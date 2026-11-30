@@ -425,7 +425,7 @@ pub mod maven {
     pub const JACOCO_MAVEN_PLUGIN: &str = "0.8.16";
 
     // renovate: datasource=maven depName=com.puppycrawl.tools:checkstyle
-    pub const CHECKSTYLE: &str = "14.4.0";
+    pub const CHECKSTYLE: &str = "14.5.0";
 
     // renovate: datasource=maven depName=org.jspecify:jspecify
     pub const JSPECIFY: &str = "1.0.1";
@@ -443,7 +443,7 @@ pub mod maven {
     pub const ASSERTJ: &str = "3.27.7";
 
     // renovate: datasource=maven depName=org.codehaus.mojo:build-helper-maven-plugin
-    pub const BUILD_HELPER_MAVEN_PLUGIN: &str = "3.8.0";
+    pub const BUILD_HELPER_MAVEN_PLUGIN: &str = "3.9.0";
 
     // renovate: datasource=maven depName=org.jetbrains.kotlin:kotlin-gradle-plugin
     pub const KOTLIN_JVM_PLUGIN: &str = "2.4.21";
