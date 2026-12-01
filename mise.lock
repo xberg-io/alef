@@ -53,25 +53,25 @@ url = "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.21.0/carg
 url_api = "https://api.github.com/repos/EmbarkStudios/cargo-deny/releases/assets/755173869"
 
 [[tools.dart]]
-version = "3.14.1"
+version = "3.14.2"
 backend = "http:dart"
-specifiers = ["3.14.1"]
+specifiers = ["3.14.2"]
 
 [tools.dart."platforms.linux-arm64"]
-checksum = "sha256:c6e5581d478ac43ecf7d7028798b1bd10aef509f5e351184c755ec7eeeb1bea9"
-url = "https://storage.googleapis.com/dart-archive/channels/stable/release/3.14.1/sdk/dartsdk-linux-arm64-release.zip"
+checksum = "sha256:f650677bdd7686bf8bc56932b57e21983a570f327a3c089a24a3e8a62b22eb53"
+url = "https://storage.googleapis.com/dart-archive/channels/stable/release/3.14.2/sdk/dartsdk-linux-arm64-release.zip"
 
 [tools.dart."platforms.linux-x64"]
-checksum = "sha256:759bed01e0aeb50e1a0b0a19474ba5c80c6087ce1d37b3214e475c81a44430e8"
-url = "https://storage.googleapis.com/dart-archive/channels/stable/release/3.14.1/sdk/dartsdk-linux-x64-release.zip"
+checksum = "sha256:0cd47a07ebb8dc45d97ad8451448c08db545441005b4592773441e58640acd61"
+url = "https://storage.googleapis.com/dart-archive/channels/stable/release/3.14.2/sdk/dartsdk-linux-x64-release.zip"
 
 [tools.dart."platforms.macos-arm64"]
-checksum = "sha256:b670699f921bf307c3f2754b56349863ee9b2878661bcd446b50b90296e11311"
-url = "https://storage.googleapis.com/dart-archive/channels/stable/release/3.14.1/sdk/dartsdk-macos-arm64-release.zip"
+checksum = "sha256:2d8893eacca70a7bdfdad82be71de5b8a36db6fbd2f05fd04011f4c7b7162679"
+url = "https://storage.googleapis.com/dart-archive/channels/stable/release/3.14.2/sdk/dartsdk-macos-arm64-release.zip"
 
 [tools.dart."platforms.windows-x64"]
-checksum = "sha256:fb2550f71e3408f2a69ff6ee29573f341991a927f8bc9ad0601dd3c9b19945c8"
-url = "https://storage.googleapis.com/dart-archive/channels/stable/release/3.14.1/sdk/dartsdk-windows-x64-release.zip"
+checksum = "sha256:8b30218b7fa0c138c86b10b2d235cf10d1cfddd78470bc28e27cea3b793c9ad5"
+url = "https://storage.googleapis.com/dart-archive/channels/stable/release/3.14.2/sdk/dartsdk-windows-x64-release.zip"
 
 [[tools."github:DevinR528/cargo-sort"]]
 version = "2.1.4"
