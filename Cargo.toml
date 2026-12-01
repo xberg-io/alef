@@ -118,7 +118,7 @@ libc = "0.2"
 # calling `TerminateJobObject`. std exposes neither, and `Child::kill` reaches the direct child
 # only. ~keep
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
   "Win32_Foundation",
   "Win32_Security",
   "Win32_System_JobObjects",
