@@ -264,6 +264,6 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
     ),
     (
         "elixir_flat_enum_jason_encoder.jinja",
-        "\n  defimpl Jason.Encoder, for: {{ app_module }}.{{ enum_name }} do\n    @doc false\n{{ clauses }}{% if needs_merge_payload %}\n    defp merge_payload(tag, %_{} = payload), do: Map.merge(tag, Map.from_struct(payload))\n    defp merge_payload(tag, payload) when is_map(payload), do: Map.merge(tag, payload)\n    defp merge_payload(tag, _payload), do: tag\n{% endif %}  end\n",
+        "\n  defimpl Jason.Encoder, for: {{ app_module }}.{{ enum_name }} do\n    @doc false\n{{ clauses }}{% if needs_merge_payload %}\n    defp merge_payload(tag, payload) when is_map(payload) do\n      case payload |> Jason.encode_to_iodata!() |> IO.iodata_to_binary() |> Jason.decode!() do\n        fields when is_map(fields) -> Map.merge(tag, fields)\n        _ -> tag\n      end\n    end\n\n    defp merge_payload(tag, _payload), do: tag\n{% endif %}  end\n",
     ),
 ];

@@ -450,7 +450,8 @@ fn escape_elixir_string_literal(value: &str) -> String {
 /// into the serde JSON the NIF deserializes. The encoder therefore emits
 /// [`serde_enum_repr`]'s shape instead of the flat map. External tagging is the bare wire string
 /// or `{"Variant": payload}`. Internal and adjacent tagging key the variant under the tag, and
-/// untagged is the payload alone.
+/// untagged is the payload alone. A variant-level `#[serde(untagged)]` overrides the container
+/// representation for that variant only, so each clause selects its own shape.
 fn elixir_flat_enum_jason_encoder(
     enum_def: &crate::core::ir::EnumDef,
     app_module: &str,
@@ -458,53 +459,57 @@ fn elixir_flat_enum_jason_encoder(
 ) -> String {
     let repr = serde_enum_repr(enum_def);
     let discriminator = elixir_safe_atom(flat_data_enum_discriminator(enum_def));
-    let has_data = declared_variants.iter().any(|variant| !variant.fields.is_empty());
+    let mut clauses = String::new();
+    let mut needs_merge_payload = false;
 
-    let clauses: String = declared_variants
-        .iter()
-        .map(|variant| {
-            let wire = escape_elixir_string_literal(&crate::codegen::naming::wire_variant_value(
-                &variant.name,
-                variant.serde_rename.as_deref(),
-                enum_def.serde_rename_all.as_deref(),
-            ));
-            let is_unit = variant.fields.is_empty();
-            let json = match &repr {
-                SerdeEnumRepr::External if is_unit => format!("\"{wire}\""),
-                SerdeEnumRepr::External => format!("%{{\"{wire}\" => payload}}"),
-                SerdeEnumRepr::Internal { tag } => {
-                    let tag = escape_elixir_string_literal(tag);
-                    let tagged = format!("%{{\"{tag}\" => \"{wire}\"}}");
-                    if is_unit {
-                        tagged
-                    } else {
-                        format!("merge_payload({tagged}, payload)")
-                    }
+    for variant in declared_variants {
+        let variant_repr = if variant.serde_untagged {
+            SerdeEnumRepr::Untagged
+        } else {
+            repr.clone()
+        };
+        let wire = escape_elixir_string_literal(&crate::codegen::naming::wire_variant_value(
+            &variant.name,
+            variant.serde_rename.as_deref(),
+            enum_def.serde_rename_all.as_deref(),
+        ));
+        let is_unit = variant.fields.is_empty();
+        let json = match &variant_repr {
+            SerdeEnumRepr::External if is_unit => format!("\"{wire}\""),
+            SerdeEnumRepr::External => format!("%{{\"{wire}\" => payload}}"),
+            SerdeEnumRepr::Internal { tag } => {
+                let tag = escape_elixir_string_literal(tag);
+                let tagged = format!("%{{\"{tag}\" => \"{wire}\"}}");
+                if is_unit {
+                    tagged
+                } else {
+                    needs_merge_payload = true;
+                    format!("merge_payload({tagged}, payload)")
                 }
-                SerdeEnumRepr::Adjacent { tag, content } => {
-                    let tag = escape_elixir_string_literal(tag);
-                    if is_unit {
-                        format!("%{{\"{tag}\" => \"{wire}\"}}")
-                    } else {
-                        let content = escape_elixir_string_literal(content);
-                        format!("%{{\"{tag}\" => \"{wire}\", \"{content}\" => payload}}")
-                    }
-                }
-                SerdeEnumRepr::Untagged if is_unit => "nil".to_string(),
-                SerdeEnumRepr::Untagged => "payload".to_string(),
-            };
-            if is_unit {
-                format!(
-                    "    def encode(%{{{discriminator}: \"{wire}\"}}, opts) do\n      Jason.Encoder.encode({json}, opts)\n    end\n"
-                )
-            } else {
-                let payload_key = crate::codegen::naming::pascal_to_snake(&variant.name);
-                format!(
-                    "    def encode(%{{{discriminator}: \"{wire}\", {payload_key}: payload}}, opts) do\n      Jason.Encoder.encode({json}, opts)\n    end\n"
-                )
             }
-        })
-        .collect();
+            SerdeEnumRepr::Adjacent { tag, content } => {
+                let tag = escape_elixir_string_literal(tag);
+                if is_unit {
+                    format!("%{{\"{tag}\" => \"{wire}\"}}")
+                } else {
+                    let content = escape_elixir_string_literal(content);
+                    format!("%{{\"{tag}\" => \"{wire}\", \"{content}\" => payload}}")
+                }
+            }
+            SerdeEnumRepr::Untagged if is_unit => "nil".to_string(),
+            SerdeEnumRepr::Untagged => "payload".to_string(),
+        };
+        if is_unit {
+            clauses.push_str(&format!(
+                "    def encode(%{{{discriminator}: \"{wire}\"}}, opts) do\n      Jason.Encoder.encode({json}, opts)\n    end\n"
+            ));
+        } else {
+            let payload_key = crate::codegen::naming::pascal_to_snake(&variant.name);
+            clauses.push_str(&format!(
+                "    def encode(%{{{discriminator}: \"{wire}\", {payload_key}: payload}}, opts) do\n      Jason.Encoder.encode({json}, opts)\n    end\n"
+            ));
+        }
+    }
 
     template_env::render(
         "elixir_flat_enum_jason_encoder.jinja",
@@ -512,7 +517,7 @@ fn elixir_flat_enum_jason_encoder(
             app_module => app_module,
             enum_name => &enum_def.name,
             clauses => &clauses,
-            needs_merge_payload => matches!(repr, SerdeEnumRepr::Internal { .. }) && has_data,
+            needs_merge_payload => needs_merge_payload,
         },
     )
 }

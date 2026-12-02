@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A flat `NifStruct` enum now emits a `Jason.Encoder` that writes its serde wire shape (the discriminator object or the bare unit string), so `Jason.encode!/1` of a DTO carrying the enum no longer raises `Protocol.UndefinedError` (#990).
 - An explicit enum default now resolves its variant through `pascal_to_snake`, matching the metadata and runtime atom, so acronym-named variants such as `IPv4` no longer fall back to `nil` (#990).
 - A `Vec<Enum>` default now renders each flat `NifStruct` element as the same decodable discriminator map a scalar field gets, instead of a bare atom (#990).
+- The flat-enum `Jason.Encoder` now honours a variant-level `#[serde(untagged)]`, emitting that variant's payload without the container's tag (#990).
+- An internally tagged flat enum's `Jason.Encoder` now re-encodes a data payload through its own `Jason.Encoder` before merging the tag, preserving custom field encodings such as bytes (#990).
 
 ## [0.132.8] - 2026-11-27
 
