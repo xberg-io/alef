@@ -865,16 +865,21 @@ fn untagged_union_without_text_types_config_no_accessor() {
     );
 }
 
-/// Regression: a field marked `binding_excluded` (e.g. a global `[crates.exclude].fields`
-/// entry hiding a force-controlled field of a foreign `source_crate` type) must be OMITTED from
-/// the emitted Kotlin data class — not kept as a nullable `= null` property. Previously the DTO
-/// emitter special-cased `binding_excluded` into a nullable field, leaking the knob into the
-/// public constructor.
+/// Regression: a field marked `binding_excluded` must be OMITTED from the emitted Kotlin data
+/// class. The field this guards is a field-level `#[cfg_attr(alef, alef(skip))]` whose real type
+/// the extract sanitizer could not resolve, so it reached the IR as the fabricated placeholder
+/// `String` with `original_type` preserving the declared name (#986). A global
+/// `[crates.exclude].fields` entry takes the same path. Previously the DTO emitter special-cased
+/// `binding_excluded` into a nullable `= null` property, leaking the knob — or the fabricated
+/// scalar — into the public constructor.
 #[test]
 fn binding_excluded_field_is_omitted_from_dto() {
     let mut hidden = make_field("tier_strategy", TypeRef::String);
+    hidden.optional = true;
+    hidden.sanitized = true;
+    hidden.original_type = Some("UpstreamError".to_string());
     hidden.binding_excluded = true;
-    hidden.binding_exclusion_reason = Some("exclude.fields".to_string());
+    hidden.binding_exclusion_reason = Some("alef(skip)".to_string());
 
     let ty = crate::core::ir::TypeDef {
         name: "ConversionOptions".to_string(),

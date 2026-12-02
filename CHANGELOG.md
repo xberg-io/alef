@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Deprecated IR items now carry native markers in the generated bindings: Java/Kotlin emit `@Deprecated` plus a `@deprecated` doc tag, Elixir emits `@deprecated` and includes the note in `@doc`, and Python emits a `DeprecationWarning` and includes the note in the wrapper docstring (#992).
+- Kotlin/Native binding data classes, sealed-class variants and error variants omit a field marked `#[cfg_attr(alef, alef(skip))]` instead of emitting the extract sanitizer's `String` placeholder for an unresolvable type, so a skipped `Option<Box<UpstreamError>>` no longer becomes `val upstream: String?` (#986).
 
 ## [0.132.8] - 2026-11-27
 

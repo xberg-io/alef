@@ -508,6 +508,7 @@ mod ir_cache_version_salt;
 mod param_provenance;
 mod qualified_rust_doc_params;
 mod redundant_exclude_entries;
+mod unrepresentable_fields;
 
 fn make_unsupported_method(type_name: &str, method_name: &str) -> crate::core::ir::UnsupportedPublicItem {
     crate::core::ir::UnsupportedPublicItem {

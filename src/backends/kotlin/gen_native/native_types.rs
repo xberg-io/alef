@@ -4,7 +4,7 @@
 //! function body emission because data classes use the Kotlin/Native type set
 //! (no `cinterop` types in struct fields).
 
-use crate::core::ir::{EnumDef, ErrorDef, TypeDef};
+use crate::core::ir::{EnumDef, ErrorDef, FieldDef, TypeDef};
 
 use super::native_type_str;
 use crate::backends::kotlin::gen_bindings::{
@@ -22,7 +22,17 @@ pub(super) fn emit_native_type(ty: &TypeDef, out: &mut String) {
             },
         ));
     }
-    if ty.fields.is_empty() {
+    // Enumerate before filtering so `original_idx` stays stable for positional field naming, then
+    // drop `binding_excluded` fields entirely — a field-level `alef(skip)` must never reach the
+    // public data class. The extract sanitizer rewrites an unresolvable field type to `String`,
+    // so emitting a skipped field here fabricates a nullable scalar the Rust side cannot fill.
+    let visible_fields: Vec<(usize, &FieldDef)> = ty
+        .fields
+        .iter()
+        .enumerate()
+        .filter(|(_, field)| !field.binding_excluded)
+        .collect();
+    if visible_fields.is_empty() {
         out.push_str(&crate::backends::kotlin::template_env::render(
             "empty_class.jinja",
             crate::alef_context! {
@@ -37,10 +47,10 @@ pub(super) fn emit_native_type(ty: &TypeDef, out: &mut String) {
             name => &ty.name,
         },
     ));
-    for (idx, field) in ty.fields.iter().enumerate() {
+    for (position, (idx, field)) in visible_fields.iter().enumerate() {
         let ty_str = native_type_str(&field.ty, field.optional);
-        let name = kotlin_field_name(&field.name, idx);
-        let comma = if idx + 1 == ty.fields.len() { "" } else { "," };
+        let name = kotlin_field_name(&field.name, *idx);
+        let comma = if position + 1 == visible_fields.len() { "" } else { "," };
         out.push_str(&crate::backends::kotlin::template_env::render(
             "class_field.jinja",
             crate::alef_context! {
@@ -142,7 +152,13 @@ pub(super) fn emit_native_enum(en: &EnumDef, out: &mut String) {
             },
         ));
         for variant in &en.variants {
-            if variant.fields.is_empty() {
+            let visible_fields: Vec<(usize, &FieldDef)> = variant
+                .fields
+                .iter()
+                .enumerate()
+                .filter(|(_, field)| !field.binding_excluded)
+                .collect();
+            if visible_fields.is_empty() {
                 out.push_str(&crate::backends::kotlin::template_env::render(
                     "sealed_object_variant.jinja",
                     crate::alef_context! {
@@ -157,10 +173,10 @@ pub(super) fn emit_native_enum(en: &EnumDef, out: &mut String) {
                         name => &variant.name,
                     },
                 ));
-                for (idx, f) in variant.fields.iter().enumerate() {
+                for (position, (idx, f)) in visible_fields.iter().enumerate() {
                     let ty_str = native_type_str(&f.ty, f.optional);
-                    let name = kotlin_field_name(&f.name, idx);
-                    let comma = if idx + 1 == variant.fields.len() { "" } else { "," };
+                    let name = kotlin_field_name(&f.name, *idx);
+                    let comma = if position + 1 == visible_fields.len() { "" } else { "," };
                     out.push_str(&crate::backends::kotlin::template_env::render(
                         "variant_class_field.jinja",
                         crate::alef_context! {
@@ -216,11 +232,17 @@ pub(super) fn emit_native_error(error: &ErrorDef, out: &mut String) {
                     name => &variant.name,
                 },
             ));
-            for (idx, f) in variant.fields.iter().enumerate() {
+            let visible_fields: Vec<(usize, &FieldDef)> = variant
+                .fields
+                .iter()
+                .enumerate()
+                .filter(|(_, field)| !field.binding_excluded)
+                .collect();
+            for (position, (idx, f)) in visible_fields.iter().enumerate() {
                 let ty_str = native_type_str(&f.ty, f.optional);
-                let name = kotlin_field_name(&f.name, idx);
+                let name = kotlin_field_name(&f.name, *idx);
                 let modifier = if name == "message" { "override " } else { "" };
-                let comma = if idx + 1 == variant.fields.len() { "" } else { "," };
+                let comma = if position + 1 == visible_fields.len() { "" } else { "," };
                 out.push_str(&crate::backends::kotlin::template_env::render(
                     "error_field.jinja",
                     crate::alef_context! {
@@ -242,4 +264,105 @@ pub(super) fn emit_native_error(error: &ErrorDef, out: &mut String) {
         }
     }
     out.push_str("}\n");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::ir::{EnumVariant, ErrorVariant, TypeRef};
+
+    fn make_field(name: &str, ty: TypeRef, optional: bool) -> FieldDef {
+        FieldDef {
+            name: name.to_string(),
+            ty,
+            optional,
+            ..FieldDef::default()
+        }
+    }
+
+    /// Regression for #986: a field-level `alef(skip)` sets `binding_excluded`, but this emitter
+    /// walked every field. When the skipped field's real type is not in the binding surface the
+    /// extract sanitizer rewrites it to `String`, so the data class fabricated
+    /// `val upstream: String?` — a value the Rust side can never populate.
+    #[test]
+    fn binding_excluded_field_is_omitted_from_native_data_class() {
+        let mut skipped = make_field("upstream", TypeRef::String, true);
+        skipped.binding_excluded = true;
+        skipped.sanitized = true;
+        skipped.original_type = Some("UpstreamError".to_string());
+
+        let ty = TypeDef {
+            name: "Failure".to_string(),
+            rust_path: "sample::Failure".to_string(),
+            fields: vec![make_field("message", TypeRef::String, false), skipped],
+            ..TypeDef::default()
+        };
+
+        let mut out = String::new();
+        emit_native_type(&ty, &mut out);
+
+        assert!(
+            out.contains("val message: String"),
+            "non-excluded field must remain: {out}"
+        );
+        assert!(
+            !out.contains("upstream") && !out.contains("String?"),
+            "binding-excluded field must be omitted entirely, never fabricated as String?: {out}"
+        );
+    }
+
+    /// The same field walk backs sealed-class variants and error variants, which also dropped the
+    /// exclusion flag. A skipped variant field must not surface as a fabricated `String`.
+    #[test]
+    fn binding_excluded_variant_fields_are_omitted_from_native_variants() {
+        let mut skipped = make_field("upstream", TypeRef::String, true);
+        skipped.binding_excluded = true;
+        skipped.sanitized = true;
+        skipped.original_type = Some("UpstreamError".to_string());
+
+        let en = EnumDef {
+            name: "Outcome".to_string(),
+            rust_path: "sample::Outcome".to_string(),
+            variants: vec![EnumVariant {
+                name: "Failed".to_string(),
+                fields: vec![make_field("message", TypeRef::String, false), skipped.clone()],
+                ..EnumVariant::default()
+            }],
+            ..EnumDef::default()
+        };
+        let mut enum_out = String::new();
+        emit_native_enum(&en, &mut enum_out);
+
+        let error = ErrorDef {
+            exception_base: None,
+            name: "SampleError".to_string(),
+            rust_path: "sample::SampleError".to_string(),
+            original_rust_path: String::new(),
+            variants: vec![ErrorVariant {
+                name: "Invalid".to_string(),
+                fields: vec![skipped],
+                ..ErrorVariant::default()
+            }],
+            doc: String::new(),
+            methods: Vec::new(),
+            binding_excluded: false,
+            binding_exclusion_reason: None,
+            version: Default::default(),
+        };
+        let mut error_out = String::new();
+        emit_native_error(&error, &mut error_out);
+
+        assert!(
+            enum_out.contains("val message: String"),
+            "non-excluded variant field must remain: {enum_out}"
+        );
+        assert!(
+            !enum_out.contains("upstream") && !enum_out.contains("String?"),
+            "excluded enum variant field must be omitted: {enum_out}"
+        );
+        assert!(
+            !error_out.contains("upstream") && !error_out.contains("String?"),
+            "excluded error variant field must be omitted: {error_out}"
+        );
+    }
 }
