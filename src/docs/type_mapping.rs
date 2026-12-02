@@ -1,5 +1,5 @@
 use crate::core::config::Language;
-use crate::core::ir::{PrimitiveType, TypeRef};
+use crate::core::ir::{FieldDef, PrimitiveType, TypeDef, TypeRef};
 use crate::docs::naming::type_name;
 
 /// ~keep The C ABI's scalar generational-handle type name, mirroring
@@ -542,6 +542,24 @@ pub(crate) fn doc_primitive(p: &PrimitiveType, lang: Language) -> String {
             PrimitiveType::F64 => "f64".to_string(),
         },
     }
+}
+
+/// Render a TypeScript/napi object property's type and optionality the way the emitted
+/// `.d.ts` declares it.
+///
+/// `doc_type`'s `T | null` describes the *value* an `Option<T>` can hold; a napi object
+/// property instead spells absence on the member name (`name?: T`) and yields `undefined` when
+/// omitted. [`crate::backends::napi::napi_field_is_optional`] is the same predicate
+/// `gen_dts`/`gen_struct` use, so the page cannot mark a property optional that the binding
+/// declares required, or vice versa. Returns the base value type (with one `Optional` layer
+/// stripped, matching that emitter) and whether the name carries the `?` marker. ~keep
+pub(crate) fn node_field_type(field: &FieldDef, owner: &TypeDef, ffi_prefix: &str) -> (String, bool) {
+    let optional = crate::backends::napi::napi_field_is_optional(field, owner);
+    let base = match &field.ty {
+        TypeRef::Optional(inner) => doc_type(inner, Language::Node, ffi_prefix),
+        other => doc_type(other, Language::Node, ffi_prefix),
+    };
+    (base, optional)
 }
 
 /// Return the boxed (object) type for Java generics.

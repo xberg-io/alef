@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `Vec<Enum>` default now renders each flat `NifStruct` element as the same decodable discriminator map a scalar field gets, instead of a bare atom (#990).
 - The flat-enum `Jason.Encoder` now honours a variant-level `#[serde(untagged)]`, emitting that variant's payload without the container's tag (#990).
 - An internally tagged flat enum's `Jason.Encoder` now re-encodes a data payload through its own `Jason.Encoder` before merging the tag, preserving custom field encodings such as bytes (#990).
+- Generated reference pages spell enum variants and optional fields the way each binding declares them: Java tagged-enum variants as their nested record names (`Formula`, not `FORMULA`), Python and TypeScript tagged discriminators as serde's wire value (`formula`), and TypeScript optional properties as `caption?: string` with an `undefined` default instead of a required `string | null` (#980).
 
 ## [0.132.8] - 2026-11-27
 

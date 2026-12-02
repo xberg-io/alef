@@ -1,6 +1,9 @@
+use crate::codegen::generators::enum_has_data_variants;
+use crate::codegen::naming::wire_variant_value;
+use crate::codegen::serde_enum_repr::serde_enum_repr;
 use crate::codegen::shared::binding_fields;
 use crate::core::config::{Language, ResolvedCrateConfig};
-use crate::core::ir::{ApiSurface, EnumDef};
+use crate::core::ir::{ApiSurface, EnumDef, EnumVariant};
 use crate::docs::descriptions::generate_enum_variant_description;
 use crate::docs::doc_cleaning::{clean_doc_inline, demote_headings_to_start_at};
 use crate::docs::enum_payload_fields::variant_field_descriptions;
@@ -42,6 +45,42 @@ fn wasm_untagged_union_note(
     Some(out)
 }
 
+/// The spelling one enum variant must take in a language page's `Value` table.
+///
+/// A plain enum exposes a host member, which [`enum_variant_name`] resolves. A *tagged data*
+/// enum has a different surface per language, and rendering the plain-enum member spelling
+/// there documents a name the binding never declares (issue #980):
+/// - Java lowers it to a sealed interface whose variants are nested records named after the
+///   Rust variant verbatim (`gen_java_tagged_union`), e.g. `NodeContent.Formula`.
+/// - Python and TypeScript lower it to a tag object/union, so the value a caller compares is
+///   serde's wire discriminator (`"formula"`), not `FORMULA`/`Formula`. A variant carrying its
+///   own `#[serde(untagged)]` is the exception: it serializes as a bare payload with no
+///   discriminator, so it keeps the no-discriminator label (`enum_variant_name`) the
+///   whole-untagged representation already uses.
+///
+/// Each arm asks the same predicate the backend's own emitter routes through, rather than
+/// re-deriving the representation here. ~keep
+fn enum_value_label(en: &EnumDef, variant: &EnumVariant, lang: Language, api: &ApiSurface, ffi_prefix: &str) -> String {
+    match lang {
+        Language::Java if crate::backends::java::gen_bindings::emits_sealed_interface(en) => variant.name.clone(),
+        Language::Python
+            if !variant.serde_untagged && enum_has_data_variants(en) && serde_enum_repr(en).tag().is_some() =>
+        {
+            wire_variant_value(
+                &variant.name,
+                variant.serde_rename.as_deref(),
+                en.serde_rename_all.as_deref(),
+            )
+        }
+        Language::Node if crate::backends::napi::emits_wire_discriminator(en, &api.types) => wire_variant_value(
+            &variant.name,
+            variant.serde_rename.as_deref(),
+            en.serde_rename_all.as_deref(),
+        ),
+        _ => enum_variant_name(&variant.name, lang, ffi_prefix),
+    }
+}
+
 pub(super) fn render_enum(
     en: &EnumDef,
     lang: Language,
@@ -81,7 +120,7 @@ pub(super) fn render_enum(
     out.push_str("| Value | Description |\n");
     out.push_str("|-------|-------------|\n");
     for variant in &en.variants {
-        let vname = enum_variant_name(&variant.name, lang, ffi_prefix);
+        let vname = enum_value_label(en, variant, lang, api, ffi_prefix);
         let mut vdoc = if !variant.doc.is_empty() {
             clean_doc_inline(&variant.doc, lang)
         } else {

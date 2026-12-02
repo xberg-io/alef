@@ -854,7 +854,7 @@ mod tests {
         );
         assert_eq!(
             format_field_default(&field, Language::Node, &api, TEST_PREFIX),
-            "`null`"
+            "`undefined`"
         );
         assert_eq!(format_field_default(&field, Language::Go, &api, TEST_PREFIX), "`nil`");
         assert_eq!(

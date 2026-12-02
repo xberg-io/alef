@@ -36,7 +36,7 @@ fn detection_policy_enum() -> EnumDef {
 
 const NULLISH_BY_LANGUAGE: &[(Language, &str)] = &[
     (Language::Python, "`None`"),
-    (Language::Node, "`null`"),
+    (Language::Node, "`undefined`"),
     (Language::Kotlin, "`null`"),
     (Language::KotlinAndroid, "`null`"),
     (Language::Swift, "`null`"),

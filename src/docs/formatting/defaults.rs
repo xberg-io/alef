@@ -24,7 +24,10 @@ pub(crate) fn format_field_default(field: &FieldDef, lang: Language, api: &ApiSu
     if field.optional {
         return match lang {
             Language::Python => "`None`".to_string(),
-            Language::Node | Language::Wasm => "`null`".to_string(),
+            // ~keep A napi object property declared `name?: T` reports `undefined` when the
+            // caller omits it; there is no `null` in the property's declared type. ~keep
+            Language::Node => "`undefined`".to_string(),
+            Language::Wasm => "`null`".to_string(),
             Language::Go => "`nil`".to_string(),
             Language::Java => "`null`".to_string(),
             Language::Csharp => "`null`".to_string(),
@@ -193,7 +196,10 @@ fn format_none_default(lang: Language, optional: bool) -> String {
     }
     match lang {
         Language::Python => "`None`".to_string(),
-        Language::Node | Language::Wasm => "`null`".to_string(),
+        // ~keep Same napi `name?: T` rule as `format_field_default` above: an omitted optional
+        // property is `undefined`, not `null`. ~keep
+        Language::Node => "`undefined`".to_string(),
+        Language::Wasm => "`null`".to_string(),
         Language::Go => "`nil`".to_string(),
         Language::Java => "`null`".to_string(),
         Language::Csharp => "`null`".to_string(),
@@ -274,7 +280,10 @@ fn format_empty_optional(lang: Language, optional: bool) -> String {
     }
     match lang {
         Language::Python => "`None`".to_string(),
-        Language::Node | Language::Wasm => "`null`".to_string(),
+        // ~keep Same napi `name?: T` rule as `format_field_default` above: an omitted optional
+        // property is `undefined`, not `null`. ~keep
+        Language::Node => "`undefined`".to_string(),
+        Language::Wasm => "`null`".to_string(),
         Language::Go => "`nil`".to_string(),
         Language::Java => "`null`".to_string(),
         Language::Csharp => "`null`".to_string(),

@@ -143,9 +143,41 @@ fn test_generate_docs_typescript_optional_field_emits_consistent_table_cells() {
         .find(|f| f.path.to_str().unwrap().contains("api-typescript"))
         .unwrap();
     assert!(
-        ts_file.content.contains("`string \\| null`"),
-        "expected pipe inside union type to be escaped, got: {}",
+        ts_file
+            .content
+            .contains("| `cacheDir?` | `string` | `undefined` | Override default cache directory. |"),
+        "napi declares an optional property `cacheDir?: string`, so the page must mark the name \
+         optional and give `undefined` as the absent value, not a required `string | null`. got: {}",
         ts_file.content,
+    );
+    assert!(
+        !ts_file.content.contains("`cacheDir` | `string \\| null`"),
+        "the old required null-union spelling must not return: {}",
+        ts_file.content,
+    );
+
+    // The TypeScript row no longer contains a union, so keep the escaping coverage on a page
+    // whose language really does spell this optional field as a union. Python's `str | None`
+    // and Elixir's `String.t() | nil` must both be escaped or the extra pipe would split the
+    // table cell (MD056).
+    let python_file = files
+        .iter()
+        .find(|f| f.path.to_str().unwrap().contains("api-python"))
+        .unwrap();
+    assert!(
+        python_file.content.contains("`str \\| None`"),
+        "expected a union type's pipe to be escaped in the Python page, got: {}",
+        python_file.content,
+    );
+
+    let elixir_file = files
+        .iter()
+        .find(|f| f.path.to_str().unwrap().contains("api-elixir"))
+        .unwrap();
+    assert!(
+        elixir_file.content.contains("`String.t() \\| nil`"),
+        "expected a union type's pipe to be escaped in the Elixir page, got: {}",
+        elixir_file.content,
     );
 }
 
