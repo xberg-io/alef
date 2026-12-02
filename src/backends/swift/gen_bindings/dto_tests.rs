@@ -688,10 +688,12 @@ fn an_unrepresentable_field_is_skipped_without_aliasing_the_containing_struct() 
     });
 }
 
-/// A type with nothing representable left after skipping must fail generation, not emit an empty
-/// struct and not alias the whole type: an alias silently drops every field and conformance.
+/// A type with nothing representable left after skipping keeps its `RustBridge` typealias (so it
+/// stays reachable) with a warning naming the omitted fields, rather than failing generation or
+/// emitting an empty struct.
+#[tracing_test::traced_test]
 #[test]
-fn a_type_whose_only_field_is_unrepresentable_fails_instead_of_aliasing() {
+fn a_type_whose_only_field_is_unrepresentable_keeps_the_bridge_typealias() {
     let ty = serde_struct(
         "ServerToolBlock",
         vec![named_field("block", TypeRef::Optional(Box::new(TypeRef::Json)))],
@@ -709,14 +711,27 @@ fn a_type_whose_only_field_is_unrepresentable_fails_instead_of_aliasing() {
         "a type with no representable field must not be classified first-class: {known:?}"
     );
 
-    let error = match SwiftBackend.generate_bindings(&api, &swift_config()) {
-        Ok(_) => panic!("generation must fail rather than alias a type with no representable field"),
-        Err(error) => error.to_string(),
-    };
+    let module = generated_swift_module(&api, "public typealias ServerToolBlock = RustBridge.ServerToolBlock");
     assert!(
-        error.contains("ServerToolBlock") && error.contains("no representable fields"),
-        "the diagnostic must name the type and say why generation stopped: {error}"
+        module.contains("public typealias ServerToolBlock = RustBridge.ServerToolBlock"),
+        "the type must stay reachable through its bridge alias:\n{module}"
     );
+    assert!(
+        !module.contains("public struct ServerToolBlock"),
+        "an empty struct must never be emitted:\n{module}"
+    );
+    logs_assert(|lines: &[&str]| {
+        if lines
+            .iter()
+            .any(|line| line.contains("ServerToolBlock") && line.contains("block"))
+        {
+            Ok(())
+        } else {
+            Err(format!(
+                "expected a warning naming the owner type and field, got: {lines:?}"
+            ))
+        }
+    });
 }
 
 /// `Option<Box<Node>>` extracts as `Option<Named(Node)>`: `Box` made the Rust value

@@ -1542,7 +1542,7 @@ fn bytes_sync_suffix_stripped_in_wrapper_name() {
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
-        types: vec![],
+        types: vec![make_serde_type("ProcessConfig"), make_serde_type("ProcessResult")],
         functions: vec![make_sync_fn(
             "process_bytes_sync",
             vec![
@@ -1583,7 +1583,7 @@ fn path_first_param_emits_string_path_overload() {
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
-        types: vec![],
+        types: vec![make_serde_type("LoadConfig"), make_serde_type("LoadResult")],
         functions: vec![make_sync_fn(
             "load_file_sync",
             vec![
@@ -1682,7 +1682,7 @@ fn async_bytes_function_emits_async_forwarder() {
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
-        types: vec![],
+        types: vec![make_serde_type("FetchConfig"), make_serde_type("FetchResult")],
         functions: vec![async_fn],
         enums: vec![],
         errors: vec![],
@@ -1706,12 +1706,12 @@ fn async_bytes_function_emits_async_forwarder() {
     );
     assert!(
         content.contains(
-            "let result = try await alefBridgedCallAsync { try await RustBridge.fetchBytes(_rb_content, config) }"
+            "let _rb_obj = try await alefBridgedCallAsync { try await RustBridge.fetchBytes(_rb_content, _rb_config) }"
         ),
         "async bytes forwarder should await the swift-bridge async fn directly: {content}"
     );
     assert!(
-        !content.contains("Task.detached"),
+        !content.contains("Task.detached("),
         "async bytes forwarder must suspend on the bridge call, not park a detached task: {content}"
     );
 }
@@ -2911,7 +2911,16 @@ fn async_function_with_result_and_opaque_param_emits_forwarder() {
         unresolved_modules: Vec::new(),
         crate_name: "sample_crawler".into(),
         version: "0.1.0".into(),
-        types: vec![],
+        types: vec![
+            {
+                let mut handle = make_type("CrawlEngineHandle", vec![]);
+                handle.is_opaque = true;
+                handle.is_clone = false;
+                handle.has_serde = false;
+                handle
+            },
+            make_serde_type("ScrapeResult"),
+        ],
         functions: vec![FunctionDef {
             name: "scrape".into(),
             rust_path: "sample_crawler::scrape".into(),

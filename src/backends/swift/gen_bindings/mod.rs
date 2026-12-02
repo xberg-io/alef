@@ -369,15 +369,20 @@ impl Backend for SwiftBackend {
                     &wire_key_type,
                     &mut body,
                 )?;
-            } else if dto::has_no_representable_fields(ty, &classifier, &recursion) {
-                anyhow::bail!(
-                    "Swift DTO '{}' has no representable fields: every visible field's type cannot \
-                     be emitted as a Swift stored property, and aliasing the whole type would \
-                     silently drop its Codable/Hashable/Sendable conformances and initializer \
-                     signature for the type and every type embedding it",
-                    ty.name
-                );
             } else {
+                if dto::has_no_representable_fields(ty, &classifier, &recursion) {
+                    let omitted: Vec<String> = crate::codegen::shared::binding_fields(&ty.fields)
+                        .map(|field| format!("{} ({:?})", field.name, field.ty))
+                        .collect();
+                    tracing::warn!(
+                        owner = %ty.name,
+                        omitted = %omitted.join(", "),
+                        "Swift DTO '{}' has no representable fields; emitting the `RustBridge` \
+                         typealias so the type stays reachable. Non-representable fields: {}",
+                        ty.name,
+                        omitted.join(", ")
+                    );
+                }
                 body.push_str(&crate::backends::swift::template_env::render(
                     "typealias.jinja",
                     crate::alef_context! {
