@@ -168,7 +168,10 @@ pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_type
     } else {
         // Default serde encoding (no `#[serde(tag)]` and no `#[serde(untagged)]`) on
         let has_unit_variant = en.variants.iter().any(|v| !has_visible_variant_fields(v));
-        let has_data_variant = en.variants.iter().any(has_visible_variant_fields);
+        let has_data_variant = en
+            .variants
+            .iter()
+            .any(|v| has_visible_variant_fields(v) || v.originally_had_data_fields);
         let needs_heterogeneous_default =
             has_unit_variant && has_data_variant && en.serde_tag.is_none() && !en.serde_untagged;
         let repr = crate::codegen::serde_enum_repr::serde_enum_repr(en);
@@ -496,12 +499,13 @@ fn payload_container_java_type(ty: &TypeRef) -> String {
 /// Expression that decodes a newtype variant payload node into its declared Kotlin type.
 ///
 /// A container payload passes a constructed `JavaType`, so Jackson recovers the element type.
-/// The scalar form keeps the existing `<Class>::class.java` shape.
-pub(super) fn payload_decode_expression(ty: &TypeRef, optional: bool, payload: &str) -> String {
-    let mut kotlin_type = kotlin_payload_type(ty);
-    if optional && !kotlin_type.ends_with('?') {
-        kotlin_type.push('?');
-    }
+/// The scalar form keeps the existing `<Class>::class.java` shape. The explicit type argument is
+/// always non-null: `Class` is invariant, so `readTreeAsValue<String?>(..., String::class.java)`
+/// does not compile on Kotlin 2.4. The Java method returns a platform type, so a JSON `null` still
+/// flows into the variant's nullable constructor parameter.
+pub(super) fn payload_decode_expression(ty: &TypeRef, payload: &str) -> String {
+    let kotlin_type = kotlin_payload_type(ty);
+    let kotlin_type = kotlin_type.trim_end_matches('?');
     let base = match ty {
         TypeRef::Optional(inner) => inner.as_ref(),
         other => other,

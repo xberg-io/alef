@@ -1060,6 +1060,78 @@ fn tagged_newtype_vec_decoder_names_the_complete_list_type() {
     );
 }
 
+/// `Option<String>` / `Option<Int>` newtype payloads are decoded into nullable constructor
+/// parameters, but the explicit `readTreeAsValue` type argument must stay non-null: `Class` is
+/// invariant, so `readTreeAsValue<String?>(..., String::class.java)` is a Kotlin 2.4 type error.
+#[test]
+fn nullable_newtype_payload_decoder_uses_a_non_null_type_argument() {
+    let mut text = make_field("_0", TypeRef::String);
+    text.optional = true;
+    let mut count = make_field("_0", TypeRef::Primitive(crate::core::ir::PrimitiveType::I32));
+    count.optional = true;
+    let en = make_enum(
+        "Payload",
+        None,
+        false,
+        None,
+        vec![
+            make_variant("None", None, vec![]),
+            make_variant("Text", None, vec![text]),
+            make_variant("Count", None, vec![count]),
+        ],
+    );
+    let mut out = String::new();
+    emit_enum(&en, &mut out, "", &[]);
+
+    assert!(
+        out.contains("ctx.readTreeAsValue<String>(payload, String::class.java)"),
+        "nullable String payload must use a non-null type argument: {out}"
+    );
+    assert!(
+        out.contains("ctx.readTreeAsValue<Int>(payload, Int::class.java)"),
+        "nullable Int payload must use a non-null type argument: {out}"
+    );
+    assert!(
+        !out.contains("readTreeAsValue<String?>") && !out.contains("readTreeAsValue<Int?>"),
+        "a nullable explicit type argument does not match an invariant Class token: {out}"
+    );
+    assert!(
+        out.contains("val value: String?") && out.contains("val value: Int?"),
+        "the constructor parameters must stay nullable: {out}"
+    );
+}
+
+/// A variant whose original payload was entirely `alef(skip)` has no representable payload. The
+/// serializer keeps the bare discriminator string, and the decoder accepts both that form and
+/// serde's `{"Ready": <payload>}` envelope so real Rust JSON still decodes.
+#[test]
+fn externally_tagged_all_excluded_variant_decodes_both_wire_forms() {
+    let mut skipped = make_field("_0", TypeRef::String);
+    skipped.binding_excluded = true;
+    let mut ready = make_variant("Ready", None, vec![skipped]);
+    ready.originally_had_data_fields = true;
+
+    let en = make_enum(
+        "Payload",
+        None,
+        false,
+        None,
+        vec![make_variant("Empty", None, vec![]), ready],
+    );
+    let mut out = String::new();
+    emit_enum(&en, &mut out, "", &[]);
+
+    assert!(
+        out.contains("gen.writeString(\"Ready\")"),
+        "the serializer keeps the bare discriminator for a payload-less data variant: {out}"
+    );
+    assert_eq!(
+        out.matches("\"Ready\" -> Payload.Ready").count(),
+        2,
+        "the decoder must accept both the bare-string form and the object envelope: {out}"
+    );
+}
+
 /// A variant whose original payload was entirely `alef(skip)` must keep the tagged sealed-class
 /// path: collapsing it to a string enum would change `{"kind":"Ready"}` into `"Ready"`.
 #[test]

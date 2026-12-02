@@ -57,7 +57,7 @@ fn variant_contexts(en: &EnumDef, payload_reference: &str) -> Vec<minijinja::Val
             let is_tuple = is_newtype_variant(variant);
             let payload_decode = if is_tuple {
                 let (_, field) = visible_variant_fields(variant)[0];
-                super::payload_decode_expression(&field.ty, field.optional, payload_reference)
+                super::payload_decode_expression(&field.ty, payload_reference)
             } else {
                 String::new()
             };
