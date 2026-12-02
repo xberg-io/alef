@@ -34,6 +34,8 @@ enum TsAuxDecl {
 struct TsField {
     name: String,
     ts_type: String,
+    /// Whether the member renders with TypeScript's `?` marker. See [`wire_field_is_optional`].
+    optional: bool,
 }
 
 /// Which spelling a [`TsMapContext`] declares field/tag names under. Mirrors
@@ -522,6 +524,7 @@ fn render_interface(name: &str, fields: &[TsField]) -> String {
             fields => fields.iter().map(|f| crate::alef_context! {
                 name => f.name,
                 ts_type => f.ts_type,
+                optional => f.optional,
             }).collect::<Vec<_>>(),
         },
     )
@@ -536,11 +539,24 @@ fn render_inline_object(fields: &[TsField]) -> String {
             fields => fields.iter().map(|f| crate::alef_context! {
                 name => f.name,
                 ts_type => f.ts_type,
+                optional => f.optional,
             }).collect::<Vec<_>>(),
         },
     )
     .trim_end()
     .to_string()
+}
+
+/// Whether a wire member must be declared with TypeScript's `?` marker.
+///
+/// A struct field rendered as a REQUIRED `key: T | undefined` still has to be spelled out in
+/// every object literal typed against the interface, so adding an optional field broke existing
+/// literals (#985). Mirrors
+/// `backends::napi::gen_bindings::wire_types::WireTypes::fields`'s predicate — the IR's `optional`
+/// flag, an `Option<T>` type, a serde-supplied field default, or the owning struct's
+/// `#[serde(default)]` (`defaulted`) — so the two binding surfaces declare the same field optional.
+fn wire_field_is_optional(field: &FieldDef, defaulted: bool) -> bool {
+    defaulted || field.optional || field.default.is_some() || matches!(field.ty, TypeRef::Optional(_))
 }
 
 struct TsMapContext<'a> {
@@ -585,7 +601,9 @@ impl TsMapContext<'_> {
             let members: Vec<String> = variant.fields.iter().map(|f| self.map_type(&f.ty)).collect();
             return format!("[{}]", members.join(", "));
         }
-        let fields = self.map_fields(&variant.fields, rename_all_fields);
+        // An enum variant carries no struct-level `#[serde(default)]`; napi passes `false` here
+        // for the identical reason.
+        let fields = self.map_fields(&variant.fields, rename_all_fields, false);
         render_inline_object(&fields)
     }
 
@@ -623,7 +641,12 @@ impl TsMapContext<'_> {
     /// `#[serde(rename = "content-type")]` emitted raw is a `.d.ts` syntax error that takes the
     /// whole `typescript_custom_section` down with it — so every key goes through
     /// `naming::ts_property_key`, shared with the napi emitter that declares the same shape. ~keep
-    fn map_fields(&mut self, fields: &[FieldDef], rename_all: Option<&str>) -> Vec<TsField> {
+    ///
+    /// `defaulted` is the owning struct's `#[serde(default)]` (`TypeDef::serde_container_default`):
+    /// it makes every omitted member fall back to a default, so each one is optional on the wire.
+    /// The napi `WireTypes::fields` takes the same flag for the same reason; an enum-variant payload
+    /// passes `false`, exactly as napi does.
+    fn map_fields(&mut self, fields: &[FieldDef], rename_all: Option<&str>, defaulted: bool) -> Vec<TsField> {
         fields
             .iter()
             .map(|f| {
@@ -634,6 +657,7 @@ impl TsMapContext<'_> {
                 TsField {
                     name: ts_property_key(&wire),
                     ts_type: self.map_field_type(f),
+                    optional: wire_field_is_optional(f, defaulted),
                 }
             })
             .collect()
@@ -739,7 +763,11 @@ impl TsMapContext<'_> {
         };
         let wire_name = format!("{ts_name}{suffix}");
         self.in_progress.insert(type_def.name.clone(), wire_name.clone());
-        let fields = self.map_fields(&type_def.fields, type_def.serde_rename_all.as_deref());
+        let fields = self.map_fields(
+            &type_def.fields,
+            type_def.serde_rename_all.as_deref(),
+            type_def.serde_container_default,
+        );
         self.in_progress.remove(&type_def.name);
         self.resolved_names.insert(type_def.name.clone(), wire_name.clone());
         self.decls.push(TsAuxDecl::Interface {

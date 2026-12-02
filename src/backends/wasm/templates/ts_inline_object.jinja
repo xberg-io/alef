@@ -1,1 +1,1 @@
-{ {% for field in fields %}{{ field.name }}: {{ field.ts_type }};{% if not loop.last %} {% endif %}{% endfor %} }
+{ {% for field in fields %}{{ field.name }}{% if field.optional %}?{% endif %}: {{ field.ts_type }};{% if not loop.last %} {% endif %}{% endfor %} }

@@ -419,6 +419,155 @@ fn optional_appends_undefined() {
     assert_eq!(ctx.map_type(&ty), "string | undefined");
 }
 
+/// Regression test for #985: an `Option<T>` struct field must be declared as an OPTIONAL
+/// TypeScript property (`key?: ...`), not a required `key: T | undefined` one. A required key
+/// forced every object literal typed against the wire interface to spell it out, so adding an
+/// optional field broke existing literals; the napi wire surface already declares the same field
+/// `key?:`.
+///
+/// Revert symptom: without the `?` this asserts `thought_signatures?: string[] | undefined;` and
+/// fails, because the interface declares a required `thought_signatures: string[] | undefined;`.
+#[test]
+fn optional_type_ref_field_is_an_optional_property() {
+    let enum_def = EnumDef {
+        name: "WithOptional".to_string(),
+        rust_path: "test_lib::WithOptional".to_string(),
+        variants: vec![tuple_variant("Data", TypeRef::Named("HasOptional".to_string()))],
+        serde_untagged: true,
+        ..Default::default()
+    };
+    let mut api = empty_api();
+    api.types = vec![TypeDef {
+        name: "HasOptional".to_string(),
+        rust_path: "test_lib::HasOptional".to_string(),
+        fields: vec![
+            FieldDef {
+                name: "content".to_string(),
+                ty: TypeRef::String,
+                ..Default::default()
+            },
+            FieldDef {
+                name: "thought_signatures".to_string(),
+                ty: TypeRef::Optional(Box::new(TypeRef::Vec(Box::new(TypeRef::String)))),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    }];
+    let plan = plan_for(&enum_def, &api);
+    assert!(
+        plan.contains(concat!(
+            "export interface AlefHasOptionalWire {\n",
+            "    content: string;\n",
+            "    thought_signatures?: string[] | undefined;\n",
+            "}",
+        )),
+        "actual:\n{}",
+        plan
+    );
+}
+
+/// The inline-object shape (a struct variant rendered by `ts_inline_object.jinja`) needs the same
+/// `?` marker as a named struct's interface — #985 applies to both renderers, which is why both
+/// templates were changed.
+#[test]
+fn optional_struct_variant_field_is_an_optional_property() {
+    let enum_def = EnumDef {
+        name: "InlineOptional".to_string(),
+        rust_path: "test_lib::InlineOptional".to_string(),
+        variants: vec![EnumVariant {
+            name: "Data".to_string(),
+            fields: vec![
+                FieldDef {
+                    name: "content".to_string(),
+                    ty: TypeRef::String,
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "thought".to_string(),
+                    ty: TypeRef::Optional(Box::new(TypeRef::String)),
+                    ..Default::default()
+                },
+            ],
+            is_tuple: false,
+            ..Default::default()
+        }],
+        serde_untagged: true,
+        ..Default::default()
+    };
+    let plan = plan_for(&enum_def, &empty_api());
+    assert!(
+        plan.contains("export type AlefInlineOptional = { content: string; thought?: string | undefined; };"),
+        "actual:\n{}",
+        plan
+    );
+}
+
+/// A `#[serde(default)]` field is omittable at deserialize time, so it is optional on the wire
+/// too — the napi emitter already declares it `?` (`WireTypes::fields`). Keeping the two surfaces
+/// in step is the other half of #985.
+#[test]
+fn defaulted_field_is_an_optional_property() {
+    let enum_def = EnumDef {
+        name: "WithDefault".to_string(),
+        rust_path: "test_lib::WithDefault".to_string(),
+        variants: vec![tuple_variant("Data", TypeRef::Named("HasDefault".to_string()))],
+        serde_untagged: true,
+        ..Default::default()
+    };
+    let mut api = empty_api();
+    api.types = vec![TypeDef {
+        name: "HasDefault".to_string(),
+        rust_path: "test_lib::HasDefault".to_string(),
+        fields: vec![FieldDef {
+            name: "limit".to_string(),
+            ty: TypeRef::Primitive(PrimitiveType::U32),
+            default: Some("u32::MAX".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    }];
+    let plan = plan_for(&enum_def, &api);
+    assert!(
+        plan.contains("export interface AlefHasDefaultWire {\n    limit?: number;\n}"),
+        "actual:\n{}",
+        plan
+    );
+}
+
+/// A struct-level `#[serde(default)]` (`TypeDef::serde_container_default`) makes every omitted
+/// member fall back to the container default, so no member is required on the wire. The napi
+/// `WireTypes::fields` already passes this as `defaulted` and marks every member `?`; the WASM
+/// surface must agree for the identical struct (#985).
+#[test]
+fn container_default_struct_fields_are_optional_properties() {
+    let enum_def = EnumDef {
+        name: "WithContainerDefault".to_string(),
+        rust_path: "test_lib::WithContainerDefault".to_string(),
+        variants: vec![tuple_variant("Data", TypeRef::Named("HasContainerDefault".to_string()))],
+        serde_untagged: true,
+        ..Default::default()
+    };
+    let mut api = empty_api();
+    api.types = vec![TypeDef {
+        name: "HasContainerDefault".to_string(),
+        rust_path: "test_lib::HasContainerDefault".to_string(),
+        serde_container_default: true,
+        fields: vec![FieldDef {
+            name: "content".to_string(),
+            ty: TypeRef::String,
+            ..Default::default()
+        }],
+        ..Default::default()
+    }];
+    let plan = plan_for(&enum_def, &api);
+    assert!(
+        plan.contains("export interface AlefHasContainerDefaultWire {\n    content?: string;\n}"),
+        "actual:\n{}",
+        plan
+    );
+}
+
 #[test]
 fn string_keyed_map_becomes_record() {
     let api = empty_api();
