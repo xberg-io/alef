@@ -14,8 +14,8 @@ use alef::backends::java::JavaBackend;
 use alef::core::backend::Backend;
 use alef::core::config::{NewAlefConfig, ResolvedCrateConfig};
 use alef::core::ir::{
-    ApiSurface, EnumDef, EnumVariant, FieldDef, FunctionDef, MethodDef, ParamDef, PrimitiveType, ReceiverKind, TypeDef,
-    TypeRef,
+    ApiSurface, DeprecationInfo, EnumDef, EnumVariant, FieldDef, FunctionDef, MethodDef, ParamDef, PrimitiveType,
+    ReceiverKind, TypeDef, TypeRef, VersionAnnotation,
 };
 
 fn make_config() -> ResolvedCrateConfig {
@@ -590,5 +590,78 @@ fn free_function_facade_emits_javadoc_above_static_method() {
             .map(|f| format!("--- {} ---\n{}", f.path.display(), f.content))
             .collect::<Vec<_>>()
             .join("\n")
+    );
+}
+
+#[test]
+fn deprecated_optional_parameter_overload_carries_the_marker_too() {
+    let backend = JavaBackend;
+    let api = ApiSurface {
+        unresolved_modules: Vec::new(),
+        crate_name: "demo".into(),
+        version: "0.1.0".into(),
+        types: vec![],
+        functions: vec![FunctionDef {
+            name: "greet".into(),
+            rust_path: "demo::greet".into(),
+            params: vec![
+                ParamDef {
+                    name: "subject".into(),
+                    ty: TypeRef::String,
+                    ..Default::default()
+                },
+                ParamDef {
+                    name: "suffix".into(),
+                    ty: TypeRef::String,
+                    optional: true,
+                    ..Default::default()
+                },
+            ],
+            return_type: TypeRef::Unit,
+            doc: "Greet someone.".into(),
+            version: VersionAnnotation {
+                deprecated: Some(DeprecationInfo {
+                    since: Some("1.0.0".into()),
+                    note: Some("use welcome instead".into()),
+                }),
+                ..Default::default()
+            },
+            ..Default::default()
+        }],
+        enums: vec![],
+        errors: vec![],
+        excluded_type_paths: ::std::collections::BTreeMap::new(),
+        excluded_trait_names: ::std::collections::HashSet::new(),
+        services: vec![],
+        handler_contracts: vec![],
+        unsupported_public_items: Vec::new(),
+    };
+    let files = backend.generate_public_api(&api, &make_config()).unwrap();
+    let facade = files
+        .iter()
+        .find(|file| file.content.contains("public final class") && file.content.contains("void greet("))
+        .expect("facade file generated");
+
+    assert!(
+        facade
+            .content
+            .contains("public static void greet(final String subject)"),
+        "required-only overload must be emitted:\n{}",
+        facade.content
+    );
+    assert_eq!(
+        facade.content.matches("@java.lang.Deprecated").count(),
+        2,
+        "primary method and optional-parameter overload must both carry the annotation:\n{}",
+        facade.content
+    );
+    assert_eq!(
+        facade
+            .content
+            .matches("@deprecated Deprecated since 1.0.0: use welcome instead")
+            .count(),
+        2,
+        "primary method and overload must both carry the Javadoc tag:\n{}",
+        facade.content
     );
 }

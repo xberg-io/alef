@@ -390,7 +390,10 @@ pub(crate) fn emit_javadoc_for_item(
     emit_javadoc_with_deprecation(out, doc, indent, throws_class, deprecated.as_deref());
     if deprecated.is_some() {
         out.push_str(indent);
-        out.push_str("@Deprecated\n");
+        // Fully qualified: a tagged-union variant record named `Deprecated`
+        // nests inside the sealed interface and would otherwise shadow the
+        // annotation for later members in that scope.
+        out.push_str("@java.lang.Deprecated\n");
     }
 }
 
@@ -559,7 +562,7 @@ mod tests {
             out.contains("@deprecated Deprecated since 1.3.0: use New instead"),
             "{out}"
         );
-        assert!(out.contains("    @Deprecated\n"), "{out}");
+        assert!(out.contains("    @java.lang.Deprecated\n"), "{out}");
     }
 
     #[test]
@@ -573,7 +576,7 @@ mod tests {
             "Exception",
         );
 
-        assert!(!out.contains("@Deprecated"), "{out}");
+        assert!(!out.contains("java.lang.Deprecated"), "{out}");
         assert!(!out.contains("@deprecated"), "{out}");
     }
 

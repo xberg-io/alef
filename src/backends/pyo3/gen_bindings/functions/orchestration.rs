@@ -280,7 +280,8 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_api_py(
         out.push_str("import json\n");
     }
     if needs_warnings {
-        out.push_str("import warnings\n");
+        // Aliased so a parameter or local named `warnings` cannot shadow the module.
+        out.push_str("import warnings as _alef_warnings\n");
     }
     out.push_str(&crate::backends::pyo3::template_env::render(
         "typing_import.jinja",

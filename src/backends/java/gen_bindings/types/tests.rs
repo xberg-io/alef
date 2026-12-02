@@ -410,13 +410,55 @@ fn deprecated_enum_and_variant_carry_native_java_markers() {
         "enum Javadoc must carry a @deprecated tag: {emitted}"
     );
     assert!(
-        emitted.contains("@Deprecated\n@SuppressWarnings(\"PMD\")"),
-        "enum must carry the native @Deprecated annotation: {emitted}"
+        emitted.contains("@java.lang.Deprecated\n@SuppressWarnings(\"PMD\")"),
+        "enum must carry the native @java.lang.Deprecated annotation: {emitted}"
     );
     assert!(
         emitted.contains("@deprecated Deprecated since 1.4.0: use LegacyFormat.New")
-            && emitted.contains("@Deprecated\n    OLD("),
+            && emitted.contains("@java.lang.Deprecated\n    OLD("),
         "deprecated variant must carry both markers: {emitted}"
+    );
+}
+
+#[test]
+fn fully_qualified_deprecated_annotation_survives_a_variant_named_deprecated() {
+    let enum_def = EnumDef {
+        name: "Action".into(),
+        serde_tag: Some("kind".into()),
+        variants: vec![
+            EnumVariant {
+                name: "Deprecated".into(),
+                fields: vec![FieldDef {
+                    name: "reason".into(),
+                    ty: TypeRef::String,
+                    ..Default::default()
+                }],
+                ..EnumVariant::default()
+            },
+            EnumVariant {
+                name: "Old".into(),
+                fields: vec![FieldDef {
+                    name: "code".into(),
+                    ty: TypeRef::Primitive(crate::core::ir::PrimitiveType::I32),
+                    ..Default::default()
+                }],
+                version: deprecated_version("2.0.0", "use Action.New"),
+                ..EnumVariant::default()
+            },
+        ],
+        version: deprecated_version("2.0.0", "use NewAction"),
+        ..EnumDef::default()
+    };
+
+    let emitted = gen_enum_class("io.xberg", &enum_def, "Xberg", &[]);
+
+    assert!(
+        emitted.contains("@java.lang.Deprecated"),
+        "marker must be fully qualified: {emitted}"
+    );
+    assert!(
+        !emitted.contains("@Deprecated"),
+        "a nested record named Deprecated must not be able to shadow the marker: {emitted}"
     );
 }
 
@@ -434,6 +476,9 @@ fn non_deprecated_enum_gets_no_java_deprecation_marker() {
 
     let emitted = gen_enum_class("io.xberg", &enum_def, "Xberg", &[]);
 
-    assert!(!emitted.contains("@Deprecated"), "unexpected annotation: {emitted}");
+    assert!(
+        !emitted.contains("@java.lang.Deprecated"),
+        "unexpected annotation: {emitted}"
+    );
     assert!(!emitted.contains("@deprecated"), "unexpected Javadoc tag: {emitted}");
 }

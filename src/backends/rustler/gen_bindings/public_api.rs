@@ -1,3 +1,4 @@
+use crate::backends::rustler::elixir_escape::escape_elixir_string_literal;
 use crate::backends::rustler::gen_bindings::helpers::{
     elixir_return_typespec, elixir_safe_param_name, elixir_typespec, emit_elixir_doc_attr,
 };
@@ -34,14 +35,14 @@ fn emit_function_doc(out: &mut String, doc: &str, version: &crate::core::ir::Ver
     match &version.deprecated {
         Some(dep) => {
             let message = crate::codegen::doc_emission::deprecation_message(dep);
-            let escaped = message.replace('\\', "\\\\").replace('"', "\\\"");
+            let escaped = escape_elixir_string_literal(&message);
             out.push_str(&format!("  @deprecated \"{escaped}\"\n"));
             let body = format!("{summary}\n\nDeprecated: {message}");
             emit_elixir_doc_attr(out, "doc", &body, "  ");
         }
         None => out.push_str(&template_env::render(
             "elixir_doc_line.jinja",
-            crate::alef_context! { doc_line => summary.replace('"', "\\\"") },
+            crate::alef_context! { doc_line => escape_elixir_string_literal(&summary) },
         )),
     }
 }

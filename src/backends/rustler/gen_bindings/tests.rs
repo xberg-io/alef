@@ -842,6 +842,46 @@ fn deprecated_function_carries_elixir_attribute_and_full_doc_note() {
 }
 
 #[test]
+fn deprecated_opaque_method_escapes_the_attribute_in_its_template() {
+    use crate::core::ir::{DeprecationInfo, MethodDef, ReceiverKind, TypeDef, TypeRef, VersionAnnotation};
+
+    let mut api = test_api();
+    api.types.push(TypeDef {
+        name: "Engine".to_string(),
+        rust_path: "my_lib::Engine".to_string(),
+        is_opaque: true,
+        doc: "An engine.".to_string(),
+        methods: vec![MethodDef {
+            name: "run".to_string(),
+            return_type: TypeRef::String,
+            receiver: Some(ReceiverKind::Ref),
+            doc: "Run the engine.".to_string(),
+            version: VersionAnnotation {
+                deprecated: Some(DeprecationInfo {
+                    since: None,
+                    note: Some(r"use #{1 + 1} and \".to_string()),
+                }),
+                ..Default::default()
+            },
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+
+    let files = RustlerBackend.generate_public_api(&api, &test_config()).unwrap();
+    let content = files
+        .iter()
+        .map(|file| file.content.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    assert!(
+        content.contains(r#"@deprecated "use \#{1 + 1} and \\""#),
+        "opaque-method template must write the escaped attribute, not the raw note:\n{content}"
+    );
+}
+
+#[test]
 fn non_deprecated_function_gets_no_elixir_deprecation_marker() {
     use crate::core::ir::{FunctionDef, ParamDef, TypeRef};
 
