@@ -35,10 +35,11 @@ use types::{
     gen_json_mapper_factory, gen_opaque_handle_class, gen_record_type,
 };
 
-/// Re-exported so e2e assertion codegen can ask "did the Java binding backend emit this enum
-/// with a `getValue()` accessor" from the same source the binding backend itself uses, instead
-/// of re-deriving the tagged/untagged-union split by hand. ~keep
-pub(crate) use types::emits_get_value;
+/// Re-exported so e2e assertion codegen and the docs pipeline can ask "did the Java binding
+/// backend emit this enum with a `getValue()` accessor / a sealed-interface variant record"
+/// from the same source the binding backend itself uses, instead of re-deriving the
+/// tagged/untagged-union split by hand. ~keep
+pub(crate) use types::{emits_get_value, emits_sealed_interface};
 
 /// Re-exported so the e2e Java assertion-agreement pinning test can drive the real binding
 /// generator directly from the same IR fixture it feeds to the real test emitter, instead of

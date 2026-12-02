@@ -55,6 +55,7 @@ fn doc_content<'a>(files: &'a [crate::core::backend::GeneratedFile], slug: &str)
         .unwrap_or_else(|| panic!("missing generated doc file for {slug}"))
 }
 
+mod binding_surface;
 mod borrowed_param_samples;
 mod enum_default_syntax;
 mod function_dedup;
