@@ -83,7 +83,13 @@ fn alias_changes_and_removal_invalidate_a_real_warm_generation_cache() {
     let verify_before = rust_snapshot(root);
     let verified = run(root, &["verify"]);
     let coverage = String::from_utf8_lossy(&verified.stdout);
-    assert!(coverage.contains("managed surface: 13 path(s)"), "{coverage}");
+    // 14 paths: the binding outputs and reference docs, plus the extension build script
+    // scaffold emits so the pyo3 cdylib links against the host interpreter's symbols.
+    assert!(coverage.contains("managed surface: 14 path(s)"), "{coverage}");
+    assert!(
+        root.join("crates/sample-py/build.rs").is_file(),
+        "the managed extension build script must exist"
+    );
     assert!(coverage.contains("0 absent"), "{coverage}");
     success(verified);
     assert_eq!(rust_snapshot(root), verify_before, "verify must be read-only");
