@@ -4,7 +4,7 @@ use super::super::types::primitive_type_name;
 use super::runtime_typed::{self, PAYLOAD_INDENT};
 use super::{
     emit_tuple_array_payload_write, is_tuple_field_name, tuple_array_arity, tuple_array_decode_arguments,
-    visible_variant_fields,
+    tuple_array_integrality_guard, visible_variant_fields,
 };
 use crate::backends::kotlin::gen_bindings::shared::kotlin_field_name_with_type;
 
@@ -153,7 +153,12 @@ pub(super) fn emit_kotlin_untagged_deserializer(out: &mut String, en: &EnumDef) 
 /// Emit a transactional untagged tuple-array arm. The variant is returned only when every visible
 /// element converts; otherwise the next variant is tried, matching serde's untagged contract.
 fn emit_untagged_tuple_array_arm(out: &mut String, name: &str, variant: &EnumVariant) {
-    out.push_str("        if (node.isArray) {\n");
+    out.push_str("        if (node.isArray");
+    if let Some(guard) = tuple_array_integrality_guard(variant, "node") {
+        out.push_str(" && ");
+        out.push_str(&guard);
+    }
+    out.push_str(") {\n");
     out.push_str("            try {\n");
     out.push_str("                return ");
     out.push_str(name);

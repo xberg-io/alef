@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Kotlin newtype payload decoders keep their explicit type argument non-null so `Option<T>` payloads compile on Kotlin 2.4, and an externally tagged variant whose fields are all `alef(skip)` decodes both its emitted bare discriminator and serde's `{"Variant": <payload>}` envelope (#986).
 - Kotlin tuple-variant payloads keep their original serde array positions when some fields are `alef(skip)`: decoders read each visible element by its original index and serializers emit an array of the original arity with `null` at skipped positions, across the tagged, externally tagged and untagged codecs (#986).
 - Untagged Kotlin tuple variants decode transactionally: a structurally matching array whose element conversion fails is caught and later variants are tried, matching serde's first-successful-deserialization rule (#986).
+- Untagged Kotlin integer tuple elements require an integral JSON number, so `[1.5,2.5]` falls through to a later float/collection variant instead of being truncated by Jackson (#986).
 
 ## [0.132.8] - 2026-11-27
 

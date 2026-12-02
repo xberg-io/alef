@@ -80,13 +80,47 @@ pub(super) fn kotlin_variant_field_name(variant: &EnumVariant, idx: usize, field
     )
 }
 
+/// True when the type is an integer primitive that Jackson would otherwise truncate from a
+/// fractional JSON number (`Int`, `Long`, `Short`, `Byte`, and the unsigned counterparts).
+pub(super) fn is_integer_primitive(ty: &TypeRef) -> bool {
+    use crate::core::ir::PrimitiveType;
+    matches!(ty, TypeRef::Primitive(p) if !matches!(p, PrimitiveType::Bool | PrimitiveType::F32 | PrimitiveType::F64))
+}
+
+/// Structural guard requiring every visible integer tuple element to be an integral JSON number.
+///
+/// `node.isIntegralNumber` is false for `1.5`; without this an untagged integer arm would accept a
+/// fractional array, truncate it through Jackson, and win over a later float/collection variant.
+pub(super) fn tuple_array_integrality_guard(variant: &EnumVariant, payload: &str) -> Option<String> {
+    let guards: Vec<String> = visible_variant_fields(variant)
+        .into_iter()
+        .filter(|(_, field)| is_integer_primitive(&field.ty))
+        .map(|(idx, _)| format!("{payload}.get({idx})?.isIntegralNumber == true"))
+        .collect();
+    (!guards.is_empty()).then(|| guards.join(" && "))
+}
+
 /// Decode arguments for a tuple-array variant, reading each visible field from its ORIGINAL
 /// position in the JSON array. Rust serde keeps the skipped positions, so `[hidden, visible]`
 /// must decode the class's single visible parameter from `.get(1)`.
 pub(super) fn tuple_array_decode_arguments(variant: &EnumVariant, payload: &str) -> String {
     visible_variant_fields(variant)
         .into_iter()
-        .map(|(idx, field)| payload_decode_expression(&field.ty, &format!("{payload}.get({idx})")))
+        .map(|(idx, field)| {
+            let node = format!("{payload}.get({idx})");
+            if !is_integer_primitive(&field.ty) {
+                return payload_decode_expression(&field.ty, &node);
+            }
+            // Tagged/heterogeneous decoders do not structurally fall through, so an integer element
+            // still has to reject a fractional number explicitly rather than let Jackson truncate.
+            format!(
+                "run {{ if ({node}?.isIntegralNumber != true) throw \
+                 com.fasterxml.jackson.databind.exc.MismatchedInputException.from(parser, \
+                 {}::class.java, \"Expected an integral tuple element\"); {} }}",
+                kotlin_class_name_for_type(&field.ty),
+                payload_decode_expression(&field.ty, &node)
+            )
+        })
         .collect::<Vec<_>>()
         .join(", ")
 }

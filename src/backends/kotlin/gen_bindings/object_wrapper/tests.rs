@@ -1311,8 +1311,11 @@ fn untagged_failed_tuple_conversion_falls_through_to_the_next_variant() {
     emit_enum(&en, &mut out, "", &[]);
 
     assert!(
-        out.contains("if (node.isArray) {\n            try {\n                return Value.Numbers("),
-        "the tuple conversion must be wrapped in a try block: {out}"
+        out.contains(
+            "if (node.isArray && node.get(0)?.isIntegralNumber == true && \
+             node.get(1)?.isIntegralNumber == true) {\n            try {\n                return Value.Numbers("
+        ),
+        "the tuple conversion must be wrapped in a try block behind the integrality guard: {out}"
     );
     assert!(
         out.contains("} catch (_: com.fasterxml.jackson.databind.exc.MismatchedInputException) {"),
@@ -1325,6 +1328,54 @@ fn untagged_failed_tuple_conversion_falls_through_to_the_next_variant() {
     assert!(
         numbers < strings,
         "the collection arm must still be reachable after a failed tuple conversion: {out}"
+    );
+}
+
+/// Jackson truncates `1.5` into an `Int` instead of throwing, so an integer tuple arm must reject
+/// non-integral JSON numbers structurally and let the later float/collection variant win.
+#[test]
+fn untagged_fractional_tuple_number_does_not_match_an_integer_variant() {
+    let en = make_enum(
+        "Value",
+        None,
+        true,
+        None,
+        vec![
+            make_variant(
+                "Numbers",
+                None,
+                vec![
+                    make_field("_0", TypeRef::Primitive(crate::core::ir::PrimitiveType::I32)),
+                    make_field("_1", TypeRef::Primitive(crate::core::ir::PrimitiveType::I32)),
+                ],
+            ),
+            make_variant(
+                "Floats",
+                None,
+                vec![make_field(
+                    "_0",
+                    TypeRef::Vec(Box::new(TypeRef::Primitive(crate::core::ir::PrimitiveType::F64))),
+                )],
+            ),
+        ],
+    );
+    let mut out = String::new();
+    emit_enum(&en, &mut out, "", &[]);
+
+    assert!(
+        out.contains(
+            "if (node.isArray && node.get(0)?.isIntegralNumber == true && \
+             node.get(1)?.isIntegralNumber == true) {"
+        ),
+        "the integer tuple arm must require integral elements: {out}"
+    );
+    let numbers = out
+        .find("if (node.isArray && node.get(0)?.isIntegralNumber == true")
+        .expect("integer tuple arm must carry the guard");
+    let floats = out.find("Value.Floats(").expect("float variant must remain emitted");
+    assert!(
+        numbers < floats,
+        "a fractional array must reach the later float variant: {out}"
     );
 }
 
