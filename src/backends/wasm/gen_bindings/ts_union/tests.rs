@@ -535,6 +535,39 @@ fn defaulted_field_is_an_optional_property() {
     );
 }
 
+/// A struct-level `#[serde(default)]` (`TypeDef::serde_container_default`) makes every omitted
+/// member fall back to the container default, so no member is required on the wire. The napi
+/// `WireTypes::fields` already passes this as `defaulted` and marks every member `?`; the WASM
+/// surface must agree for the identical struct (#985).
+#[test]
+fn container_default_struct_fields_are_optional_properties() {
+    let enum_def = EnumDef {
+        name: "WithContainerDefault".to_string(),
+        rust_path: "test_lib::WithContainerDefault".to_string(),
+        variants: vec![tuple_variant("Data", TypeRef::Named("HasContainerDefault".to_string()))],
+        serde_untagged: true,
+        ..Default::default()
+    };
+    let mut api = empty_api();
+    api.types = vec![TypeDef {
+        name: "HasContainerDefault".to_string(),
+        rust_path: "test_lib::HasContainerDefault".to_string(),
+        serde_container_default: true,
+        fields: vec![FieldDef {
+            name: "content".to_string(),
+            ty: TypeRef::String,
+            ..Default::default()
+        }],
+        ..Default::default()
+    }];
+    let plan = plan_for(&enum_def, &api);
+    assert!(
+        plan.contains("export interface AlefHasContainerDefaultWire {\n    content?: string;\n}"),
+        "actual:\n{}",
+        plan
+    );
+}
+
 #[test]
 fn string_keyed_map_becomes_record() {
     let api = empty_api();

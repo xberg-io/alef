@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- WASM wire interfaces declare optional struct fields as optional TypeScript properties (`field?: T`), matching the napi surface. They were required keys typed `T | undefined`, so adding an optional field broke every existing object literal written against the interface (#985).
+- WASM wire interfaces declare optional struct fields as optional TypeScript properties (`field?: T`), matching the napi surface — including every field of a struct with a container-level `#[serde(default)]`. They were required keys typed `T | undefined`, so adding an optional field broke every existing object literal written against the interface (#985).
 
 ## [0.132.8] - 2026-11-27
 
