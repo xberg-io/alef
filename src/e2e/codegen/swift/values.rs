@@ -144,22 +144,53 @@ pub(super) fn resolve_streaming_adapter<'a>(
         })
 }
 
+/// Backend exclusions this e2e generator must mirror: `[crates.ffi].exclude_types` and
+/// `[crates.swift].exclude_types`, plus IR items carrying `binding_excluded`.
+///
+/// The binding treats any excluded name as an opaque reference, so the e2e classifier must remove
+/// it from its candidate/enum sets too; otherwise the renderer decides a type is a first-class
+/// struct while the binding emitted `public typealias X = RustBridge.X` for it.
+pub(super) fn backend_exclude_types(
+    config: &crate::core::config::ResolvedCrateConfig,
+    type_defs: &[crate::core::ir::TypeDef],
+    enum_defs: &[crate::core::ir::EnumDef],
+) -> HashSet<String> {
+    let mut excluded: HashSet<String> = config
+        .ffi
+        .as_ref()
+        .map(|ffi| ffi.exclude_types.iter().cloned().collect())
+        .unwrap_or_default();
+    if let Some(swift) = &config.swift {
+        excluded.extend(swift.exclude_types.iter().cloned());
+    }
+    excluded.extend(
+        type_defs
+            .iter()
+            .filter(|ty| ty.binding_excluded)
+            .map(|ty| ty.name.clone()),
+    );
+    excluded.extend(
+        enum_defs
+            .iter()
+            .filter(|en| en.binding_excluded)
+            .map(|en| en.name.clone()),
+    );
+    excluded
+}
+
 /// Build the per-type Swift first-class/opaque classification map used by
 /// `render_swift_with_first_class_map`.
 ///
-/// A TypeDef is treated as first-class (Codable Swift struct → property access)
-/// when it is not opaque, has serde derives, has at least one field, and at least
-/// one binding field is supported by the shared `first_class_field_emitted`
-/// predicate against the current first-class set. Unrepresentable fields are
-/// omitted from the binding's struct, so they cannot disqualify the type. All
-/// other public types end up as typealiases to opaque `RustBridge.X` classes
-/// whose fields are swift-bridge methods (`.id()`, `.status()`).
+/// The classification is not re-derived here: it runs the binding's own
+/// [`FirstClassClassifier`], so the e2e renderer and the emitted binding cannot disagree about a
+/// type. Unrepresentable *leaf* fields are omitted from the binding's struct, so they cannot
+/// disqualify the type; an opaque reference keeps the whole type a typealias. All other public
+/// types end up as typealiases to opaque `RustBridge.X` classes whose fields are swift-bridge
+/// methods (`.id()`, `.status()`).
 ///
-/// Mirrors the fixed-point iteration in `alef-backend-swift::gen_bindings.rs`
-/// (lines 100-130). Without the fixed point, a type like `TranscriptionResponse`
-/// that holds `Option<Vec<TranscriptionSegment>>` would be wrongly classified
-/// opaque, causing the renderer to emit `.text()` against a first-class struct
-/// whose `text` is a `public let` property.
+/// Without the shared fixed point, a type like `TranscriptionResponse` that holds
+/// `Option<Vec<TranscriptionSegment>>` would be wrongly classified opaque, causing the renderer to
+/// emit `.text()` against a first-class struct whose `text` is a `public let` property.
 ///
 /// `field_types` records the next-type that each Named field traverses into,
 /// so the renderer can advance its current-type cursor through nested
@@ -171,14 +202,28 @@ pub(super) fn resolve_streaming_adapter<'a>(
 /// `result_fields` (which fails when result_fields is workspace-global across
 /// many call sites with different result types like ChatCompletionResponse,
 /// EmbeddingResponse, ModelsListResponse, etc.).
+#[cfg(test)]
 pub(super) fn build_swift_first_class_map(
     type_defs: &[crate::core::ir::TypeDef],
     enum_defs: &[crate::core::ir::EnumDef],
     e2e_config: &crate::e2e::config::E2eConfig,
     call_config: &crate::core::config::e2e::CallConfig,
 ) -> SwiftFirstClassMap {
+    build_swift_first_class_map_with_exclusions(type_defs, enum_defs, &HashSet::new(), e2e_config, call_config)
+}
+
+/// [`build_swift_first_class_map`] with the binding's exclusion set applied, so an excluded type
+/// (or a type that references one) is classified as the binding emits it.
+pub(super) fn build_swift_first_class_map_with_exclusions(
+    type_defs: &[crate::core::ir::TypeDef],
+    enum_defs: &[crate::core::ir::EnumDef],
+    exclude_types: &HashSet<String>,
+    e2e_config: &crate::e2e::config::E2eConfig,
+    call_config: &crate::core::config::e2e::CallConfig,
+) -> SwiftFirstClassMap {
     use crate::core::ir::TypeRef;
-    let recursion = crate::backends::swift::gen_bindings::dto::InlineRecursion::new(type_defs.iter());
+    let classifier =
+        crate::backends::swift::gen_bindings::dto::FirstClassClassifier::classify(type_defs, enum_defs, exclude_types);
     let mut field_types: HashMap<String, HashMap<String, String>> = HashMap::new();
     let mut vec_field_names: HashSet<String> = HashSet::new();
     // ~keep Field names whose swift-bridge getter collapses the whole field to one
@@ -201,66 +246,14 @@ pub(super) fn build_swift_first_class_map(
             _ => false,
         }
     }
-    // Seed with unit serde enum names — Codable on the Swift side and can appear
-    // as leaf fields on struct DTOs. Also seed data-variant enums (tagged + untagged)
-    // that have any fields, matching gen_bindings.rs which seeds both unit + data enums.
-    // This ensures containing structs (like ChatCompletionResponse holding Choice holding
-    // AssistantContent) are classified as first-class when all their fields are supported.
-    let unit_serde_enum_names: HashSet<String> = enum_defs
-        .iter()
-        .filter(|e| e.has_serde && e.variants.iter().all(|v| v.fields.is_empty()))
-        .map(|e| e.name.clone())
-        .collect();
-
-    let data_variant_enum_names: HashSet<String> = enum_defs
-        .iter()
-        .filter(|e| e.has_serde && e.variants.iter().any(|v| !v.fields.is_empty()))
-        .map(|e| e.name.clone())
-        .collect();
-
-    let mut known_dto_names: HashSet<String> = unit_serde_enum_names.clone();
-    known_dto_names.extend(data_variant_enum_names.iter().cloned());
-
-    // Candidate struct DTOs: non-opaque, has_serde, non-empty fields.
-    // Trait types and binding-excluded types are skipped (matches backend semantics
-    // — note backend further filters via `exclude_types`, which we don't have here,
-    // but accepting a superset is safe: types not actually emitted simply never
-    // appear in path-access chains).
-    let candidates: Vec<&crate::core::ir::TypeDef> = type_defs
-        .iter()
-        .filter(|td| !td.is_trait && !td.is_opaque && td.has_serde && !td.fields.is_empty())
-        .collect();
-
-    loop {
-        let prev = known_dto_names.len();
-        for td in &candidates {
-            if known_dto_names.contains(&td.name) {
-                continue;
-            }
-            let any_representable = td.fields.iter().filter(|f| !f.binding_excluded).any(|f| {
-                crate::backends::swift::gen_bindings::dto::first_class_field_emitted(
-                    f,
-                    &td.name,
-                    &known_dto_names,
-                    &recursion,
-                )
-            });
-            if any_representable {
-                known_dto_names.insert(td.name.clone());
-            }
-        }
-        if known_dto_names.len() == prev {
-            break;
-        }
-    }
 
     // The first-class set on SwiftFirstClassMap conceptually represents structs
     // accessed via property syntax. Unit enums never appear as the *owner* of a
     // chain segment (they are leaves), but including them is harmless since
     // `advance()` never returns them as a current_type for further traversal.
-    let first_class_types: HashSet<String> = candidates
+    let first_class_types: HashSet<String> = type_defs
         .iter()
-        .filter(|td| known_dto_names.contains(&td.name))
+        .filter(|td| classifier.is_first_class_struct(td))
         .map(|td| td.name.clone())
         .collect();
 
@@ -437,6 +430,8 @@ pub(super) fn omitted_fields_by_type(
     enums: &[crate::core::ir::EnumDef],
 ) -> HashMap<String, HashSet<String>> {
     let recursion = crate::backends::swift::gen_bindings::dto::InlineRecursion::new(type_defs.iter());
+    let classifier =
+        crate::backends::swift::gen_bindings::dto::FirstClassClassifier::classify(type_defs, enums, &HashSet::new());
     // The binding classifier seeds every serde enum and then admits structs. `first_class_types`
     // is the struct half of that fixed point; adding the serde enums reproduces the `known` set
     // the omitted-field predicate asks about.
@@ -452,9 +447,7 @@ pub(super) fn omitted_fields_by_type(
             .fields
             .iter()
             .filter(|f| !f.binding_excluded)
-            .filter(|f| {
-                !crate::backends::swift::gen_bindings::dto::first_class_field_emitted(f, &td.name, &known, &recursion)
-            })
+            .filter(|f| !classifier.field_emitted_in(f, &td.name, &known, &recursion))
             .map(|f| f.name.clone())
             .collect();
         if !omitted.is_empty() {

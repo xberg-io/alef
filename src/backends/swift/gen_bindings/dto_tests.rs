@@ -53,7 +53,7 @@ fn first_class_struct_skips_nullary_method_colliding_with_a_property() {
         &ty,
         &SwiftMapper,
         &HashSet::new(),
-        &HashSet::new(),
+        &classifier_for_types(std::slice::from_ref(&ty)),
         &InlineRecursion::default(),
         &HashSet::new(),
         &HashSet::new(),
@@ -112,7 +112,7 @@ fn first_class_struct_keeps_method_with_params_despite_same_base_name() {
         &ty,
         &SwiftMapper,
         &HashSet::new(),
-        &HashSet::new(),
+        &classifier_for_types(std::slice::from_ref(&ty)),
         &InlineRecursion::default(),
         &HashSet::new(),
         &HashSet::new(),
@@ -240,7 +240,7 @@ fn the_memberwise_init_carries_the_rust_default() {
         &ty,
         &SwiftMapper,
         &HashSet::new(),
-        &HashSet::new(),
+        &classifier_for_types(std::slice::from_ref(&ty)),
         &InlineRecursion::default(),
         &HashSet::new(),
         &HashSet::new(),
@@ -288,6 +288,10 @@ fn serde_struct(name: &str, fields: Vec<FieldDef>) -> TypeDef {
         fields,
         ..Default::default()
     }
+}
+
+fn classifier_for_types(types: &[TypeDef]) -> FirstClassClassifier {
+    FirstClassClassifier::classify(types, &[], &HashSet::new())
 }
 
 #[test]
@@ -437,7 +441,7 @@ fn should_render_a_map_field_as_a_swift_dictionary_property() {
         &ty,
         &SwiftMapper,
         &HashSet::new(),
-        &HashSet::new(),
+        &classifier_for_types(std::slice::from_ref(&ty)),
         &InlineRecursion::default(),
         &HashSet::new(),
         &HashSet::new(),
@@ -571,7 +575,7 @@ fn should_render_a_json_valued_map_field_using_the_json_value_stand_in() {
         &ty,
         &SwiftMapper,
         &HashSet::new(),
-        &HashSet::new(),
+        &classifier_for_types(std::slice::from_ref(&ty)),
         &InlineRecursion::default(),
         &HashSet::new(),
         &HashSet::new(),
@@ -621,13 +625,14 @@ fn an_unrepresentable_field_is_skipped_without_aliasing_the_containing_struct() 
     };
 
     let known = compute_first_class_dto_names(&api, &HashSet::new());
+    let classifier = FirstClassClassifier::classify(&api.types, &api.enums, &HashSet::new());
     let recursion = InlineRecursion::new(api.types.iter());
     assert!(
         known.contains("AssistantMessage"),
         "one unrepresentable field must not keep the type out of the first-class set: {known:?}"
     );
     assert!(
-        can_emit_first_class_struct(&api.types[0], &SwiftMapper, &HashSet::new(), &known, &recursion),
+        can_emit_first_class_struct(&api.types[0], &SwiftMapper, &HashSet::new(), &classifier, &recursion),
         "the type must still be emittable as a first-class struct"
     );
 
@@ -636,7 +641,7 @@ fn an_unrepresentable_field_is_skipped_without_aliasing_the_containing_struct() 
         &api.types[0],
         &SwiftMapper,
         &HashSet::new(),
-        &known,
+        &classifier,
         &recursion,
         &HashSet::new(),
         &HashSet::new(),
@@ -737,16 +742,17 @@ fn an_inline_self_reference_is_omitted_not_bound_as_a_recursive_value() {
     };
 
     let known = compute_first_class_dto_names(&api, &HashSet::new());
+    let classifier = FirstClassClassifier::classify(&api.types, &api.enums, &HashSet::new());
     let recursion = InlineRecursion::new(api.types.iter());
     assert!(
         known.contains("Node"),
         "`label` must still admit Node as a first-class struct: {known:?}"
     );
     assert!(
-        !first_class_field_emitted(&api.types[0].fields[1], "Node", &known, &recursion),
+        !first_class_field_emitted(&api.types[0].fields[1], "Node", &classifier, &recursion),
         "`next: Option<Box<Node>>` reaches Node inline and must not be emitted as a stored property"
     );
-    let visible: Vec<&str> = first_class_visible_fields(&api.types[0], &known, &recursion)
+    let visible: Vec<&str> = first_class_visible_fields(&api.types[0], &classifier, &recursion)
         .iter()
         .map(|field| field.name.as_str())
         .collect();
@@ -757,7 +763,7 @@ fn an_inline_self_reference_is_omitted_not_bound_as_a_recursive_value() {
         &api.types[0],
         &SwiftMapper,
         &HashSet::new(),
-        &known,
+        &classifier,
         &recursion,
         &HashSet::new(),
         &HashSet::new(),
@@ -822,6 +828,7 @@ fn a_mutual_inline_recursion_omits_both_cycle_edges() {
     };
 
     let known = compute_first_class_dto_names(&api, &HashSet::new());
+    let classifier = FirstClassClassifier::classify(&api.types, &api.enums, &HashSet::new());
     let recursion = InlineRecursion::new(api.types.iter());
     assert!(
         known.contains("A") && known.contains("B"),
@@ -829,7 +836,7 @@ fn a_mutual_inline_recursion_omits_both_cycle_edges() {
     );
 
     let visible = |index: usize| -> Vec<String> {
-        first_class_visible_fields(&api.types[index], &known, &recursion)
+        first_class_visible_fields(&api.types[index], &classifier, &recursion)
             .iter()
             .map(|field| field.name.clone())
             .collect()
@@ -843,7 +850,7 @@ fn a_mutual_inline_recursion_omits_both_cycle_edges() {
             ty,
             &SwiftMapper,
             &HashSet::new(),
-            &known,
+            &classifier,
             &recursion,
             &HashSet::new(),
             &HashSet::new(),

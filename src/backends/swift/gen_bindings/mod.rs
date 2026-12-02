@@ -324,8 +324,9 @@ impl Backend for SwiftBackend {
             .map(|t| t.name.clone())
             .collect();
 
-        let known_dto_names = dto::compute_first_class_dto_names(api, &exclude_types);
-        let recursion = dto::InlineRecursion::new(api.types.iter());
+        let classifier = dto::FirstClassClassifier::classify(&api.types, &api.enums, &exclude_types);
+        let known_dto_names = classifier.known().clone();
+        let recursion = dto::InlineRecursion::new(api.types.iter().filter(|t| !exclude_types.contains(&t.name)));
         let wire_key_type = dto::decoder_key_name(api, &exclude_types, &module_name);
         let zero_arg_constructible_names =
             zero_arg_default::compute_zero_arg_constructible_names(api, &known_dto_names);
@@ -347,7 +348,7 @@ impl Backend for SwiftBackend {
             .filter(|t| t.methods.is_empty() || !t.is_opaque && t.has_serde)
         {
             client::emit_doc_comment(&ty.doc, "", &mut body);
-            if dto::can_emit_first_class_struct(ty, &mapper, &exclude_fields, &known_dto_names, &recursion) {
+            if dto::can_emit_first_class_struct(ty, &mapper, &exclude_fields, &classifier, &recursion) {
                 zero_arg_default::validate_constructor_enum_defaults(api, ty, &configured_enum_features)?;
                 let dto_error_name = dto::ffi_initializer::error_type_name(api, config, &module_name);
                 let text_variants = dto::ffi_initializer::text_variants(api, &config.untagged_union_text_types)?;
@@ -356,7 +357,7 @@ impl Backend for SwiftBackend {
                     ty,
                     &mapper,
                     &exclude_fields,
-                    &known_dto_names,
+                    &classifier,
                     &recursion,
                     &zero_arg_constructible_names,
                     &unit_serde_enum_names,
@@ -368,7 +369,7 @@ impl Backend for SwiftBackend {
                     &wire_key_type,
                     &mut body,
                 )?;
-            } else if dto::has_no_representable_fields(ty, &known_dto_names, &recursion) {
+            } else if dto::has_no_representable_fields(ty, &classifier, &recursion) {
                 anyhow::bail!(
                     "Swift DTO '{}' has no representable fields: every visible field's type cannot \
                      be emitted as a Swift stored property, and aliasing the whole type would \
@@ -427,7 +428,7 @@ impl Backend for SwiftBackend {
             .types
             .iter()
             .filter(|t| !t.is_trait && !exclude_types.contains(&t.name))
-            .filter(|t| dto::can_emit_first_class_struct(t, &mapper, &exclude_fields, &known_dto_names, &recursion))
+            .filter(|t| dto::can_emit_first_class_struct(t, &mapper, &exclude_fields, &classifier, &recursion))
             .map(|t| t.name.clone())
             .collect();
         let client_class_names: std::collections::HashSet<String> =

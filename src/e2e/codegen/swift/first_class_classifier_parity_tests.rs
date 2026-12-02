@@ -48,15 +48,20 @@ fn field(name: &str, ty: TypeRef) -> FieldDef {
     }
 }
 
-/// Both classifiers' `first_class_types` set, computed over the identical `type_defs`, with no
-/// enums and no `exclude_types` on either side (both left empty is a superset the e2e side always
-/// accepted -- see `build_swift_first_class_map`'s own doc comment on `exclude_types`).
-fn both_classifiers(type_defs: &[TypeDef]) -> (HashSet<String>, HashSet<String>) {
+/// Both classifiers' `first_class_types` set over the identical `type_defs`, `enums` and backend
+/// exclusion set. The e2e side applies the same exclusions as the binding, so parity is exact
+/// rather than "e2e accepts a superset".
+fn classifier_sets(
+    type_defs: &[TypeDef],
+    enums: &[crate::core::ir::EnumDef],
+    exclude_types: &HashSet<String>,
+) -> (HashSet<String>, HashSet<String>) {
     let api = ApiSurface {
         types: type_defs.to_vec(),
+        enums: enums.to_vec(),
         ..ApiSurface::default()
     };
-    let binding_known = compute_first_class_dto_names(&api, &HashSet::new());
+    let binding_known = compute_first_class_dto_names(&api, exclude_types);
     // `first_class_types` on the binding side is `known_dto_names` restricted to type (not enum)
     // names, matching what the e2e side reports -- see the two `mod.rs`/`values.rs` filters cited
     // in this file's module doc.
@@ -68,8 +73,18 @@ fn both_classifiers(type_defs: &[TypeDef]) -> (HashSet<String>, HashSet<String>)
 
     let e2e_config = E2eConfig::default();
     let call_config = CallConfig::default();
-    let map = super::values::build_swift_first_class_map(type_defs, &[], &e2e_config, &call_config);
+    let map = super::values::build_swift_first_class_map_with_exclusions(
+        type_defs,
+        enums,
+        exclude_types,
+        &e2e_config,
+        &call_config,
+    );
     (binding_first_class, map.first_class_types)
+}
+
+fn both_classifiers(type_defs: &[TypeDef]) -> (HashSet<String>, HashSet<String>) {
+    classifier_sets(type_defs, &[], &HashSet::new())
 }
 
 fn assert_parity(case: &str, type_defs: &[TypeDef]) {
@@ -279,5 +294,137 @@ fn a_struct_with_one_representable_and_one_unrepresentable_field_agrees() {
         binding.contains("AssistantMessage"),
         "the representable field must keep the type first-class, else parity proves nothing: \
          {binding:?}"
+    );
+}
+
+fn opaque(name: &str) -> TypeDef {
+    TypeDef {
+        name: name.to_string(),
+        is_opaque: true,
+        ..TypeDef::default()
+    }
+}
+
+fn named(name: &str) -> TypeRef {
+    TypeRef::Named(name.to_string())
+}
+
+/// A non-`String`-keyed map is unrepresentable, but its *value* can still be an opaque handle.
+/// Skipping the field would leave that handle reachable only through an alias the owner never
+/// references, so both the map container and every owner of it must fall back to the alias path.
+#[test]
+fn a_non_string_map_key_does_not_hide_an_opaque_value() {
+    let type_defs = vec![
+        opaque("Handle"),
+        dto(
+            "Index",
+            vec![field(
+                "entries",
+                TypeRef::Map(
+                    Box::new(TypeRef::Primitive(crate::core::ir::PrimitiveType::U32)),
+                    Box::new(named("Handle")),
+                ),
+            )],
+        ),
+        dto(
+            "Root",
+            vec![field("label", TypeRef::String), field("index", named("Index"))],
+        ),
+    ];
+    assert_parity("non-String-keyed map holding an opaque value", &type_defs);
+    let (binding, _) = both_classifiers(&type_defs);
+    assert!(
+        !binding.contains("Index") && !binding.contains("Root"),
+        "the opaque value must keep Index — and Root, which owns it — on the alias path: {binding:?}"
+    );
+}
+
+/// Opaque fallback resolves before recursion: `A.b` is only a recursive storage edge if `B` stays
+/// a value type. `B` aliases through its opaque `handle`, so `A` must alias too instead of
+/// dropping `b` and stranding the handle.
+#[test]
+fn a_recursion_edge_into_an_opaque_alias_is_not_omitted() {
+    let type_defs = vec![
+        opaque("Handle"),
+        dto("A", vec![field("label", TypeRef::String), field("b", named("B"))]),
+        dto(
+            "B",
+            vec![
+                field("a", TypeRef::Optional(Box::new(named("A")))),
+                field("handle", named("Handle")),
+            ],
+        ),
+    ];
+    assert_parity("inline recursion into an opaque alias", &type_defs);
+    let (binding, _) = both_classifiers(&type_defs);
+    assert!(
+        !binding.contains("A") && !binding.contains("B"),
+        "a recursion edge into an alias must not be dropped to keep A first-class: {binding:?}"
+    );
+}
+
+/// `Vec`/`Map` allocate, so mutually referenced collection DTOs are finite Swift values. Neither
+/// name can bootstrap the other through the plain `Named` rule, so the classifier needs the same
+/// collection bootstrap a direct `Vec<Self>` gets.
+#[test]
+fn mutually_recursive_collection_dtos_are_first_class() {
+    let type_defs = vec![
+        dto(
+            "A",
+            vec![
+                field("label", TypeRef::String),
+                field("children", TypeRef::Vec(Box::new(named("B")))),
+            ],
+        ),
+        dto(
+            "B",
+            vec![
+                field("label", TypeRef::String),
+                field("children", TypeRef::Vec(Box::new(named("A")))),
+            ],
+        ),
+    ];
+    assert_parity("mutually recursive Vec DTOs", &type_defs);
+    let (binding, _) = both_classifiers(&type_defs);
+    assert!(
+        binding.contains("A") && binding.contains("B"),
+        "arrays break the storage recursion, so both DTOs must stay structs: {binding:?}"
+    );
+}
+
+/// The e2e classifier must apply the binding's exclusion set. An excluded `Child` is an opaque
+/// reference in the binding, so `Parent` aliases there; the e2e map must not admit either type and
+/// then render property access against aliases.
+#[test]
+fn an_excluded_child_is_opaque_on_both_sides() {
+    let type_defs = vec![
+        dto("Child", vec![field("label", TypeRef::String)]),
+        dto(
+            "Parent",
+            vec![field("label", TypeRef::String), field("child", named("Child"))],
+        ),
+    ];
+
+    let excluded: HashSet<String> = ["Child".to_string()].into_iter().collect();
+    let (binding, e2e) = classifier_sets(&type_defs, &[], &excluded);
+    assert_eq!(
+        binding,
+        e2e,
+        "binding and e2e must agree after exclusions -- binding only: {:?}, e2e only: {:?}",
+        binding.difference(&e2e).collect::<Vec<_>>(),
+        e2e.difference(&binding).collect::<Vec<_>>()
+    );
+    assert!(
+        !binding.contains("Child") && !binding.contains("Parent"),
+        "an excluded Child, and its owner, must stay aliases: {binding:?}"
+    );
+
+    // Control: without the exclusion both are first-class, so the assertion above is not passing
+    // because the classifier rejects the shape for an unrelated reason.
+    let (unexcluded_binding, unexcluded_e2e) = classifier_sets(&type_defs, &[], &HashSet::new());
+    assert_eq!(unexcluded_binding, unexcluded_e2e);
+    assert!(
+        unexcluded_binding.contains("Child") && unexcluded_binding.contains("Parent"),
+        "the unexcluded shape must be first-class on both sides: {unexcluded_binding:?}"
     );
 }

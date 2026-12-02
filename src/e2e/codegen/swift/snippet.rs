@@ -69,7 +69,9 @@ pub(super) fn render_in_session(
         .and_then(|package| package.name)
         .unwrap_or_else(|| config.name.to_upper_camel_case());
     let module = package.to_upper_camel_case();
-    let first_class_map = values::build_swift_first_class_map(type_defs, enums, e2e_config, call);
+    let swift_exclude_types = values::backend_exclude_types(config, type_defs, enums);
+    let first_class_map =
+        values::build_swift_first_class_map_with_exclusions(type_defs, enums, &swift_exclude_types, e2e_config, call);
     let override_config = e2e_config.call.overrides.get("swift");
     let result_var = call.effective_result_var();
     let mut call_fixture = fixture.clone();
