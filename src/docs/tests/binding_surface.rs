@@ -200,6 +200,90 @@ fn python_untagged_variant_row_has_no_discriminator() {
 }
 
 #[test]
+fn typescript_tagged_passthrough_enum_rows_use_wire_values() {
+    let payload = TypeDef {
+        name: "FormulaPayload".to_string(),
+        rust_path: "mylib::FormulaPayload".to_string(),
+        doc: "Formula payload.".to_string(),
+        has_serde: true,
+        fields: vec![make_field("expression", TypeRef::String, false, None)],
+        ..TypeDef::default()
+    };
+    let flattened = EnumDef {
+        name: "Content".to_string(),
+        rust_path: "mylib::Content".to_string(),
+        doc: "Flattened content.".to_string(),
+        has_serde: true,
+        serde_tag: Some("type".to_string()),
+        serde_rename_all: Some("snake_case".to_string()),
+        variants: vec![EnumVariant {
+            name: "Formula".to_string(),
+            doc: "Formula content.".to_string(),
+            is_tuple: true,
+            fields: vec![make_field(
+                "_0",
+                TypeRef::Named("FormulaPayload".to_string()),
+                false,
+                None,
+            )],
+            ..EnumVariant::default()
+        }],
+        ..EnumDef::default()
+    };
+    let adjacent = EnumDef {
+        name: "AdjacentContent".to_string(),
+        rust_path: "mylib::AdjacentContent".to_string(),
+        doc: "Adjacently tagged content.".to_string(),
+        has_serde: true,
+        serde_tag: Some("type".to_string()),
+        serde_content: Some("data".to_string()),
+        serde_rename_all: Some("snake_case".to_string()),
+        variants: vec![
+            EnumVariant {
+                name: "Text".to_string(),
+                doc: "Text content.".to_string(),
+                is_tuple: true,
+                fields: vec![make_field("_0", TypeRef::String, false, None)],
+                ..EnumVariant::default()
+            },
+            EnumVariant {
+                name: "Count".to_string(),
+                doc: "Count content.".to_string(),
+                is_tuple: true,
+                fields: vec![make_field("_0", TypeRef::Primitive(PrimitiveType::U32), false, None)],
+                ..EnumVariant::default()
+            },
+        ],
+        ..EnumDef::default()
+    };
+    let api = ApiSurface {
+        types: vec![payload],
+        enums: vec![flattened, adjacent],
+        ..make_minimal_api("0.1.0")
+    };
+    let files = generate_docs(&api, &config(), &[Language::Node], "out").unwrap();
+    let typescript = page(&files, "api-typescript.md");
+
+    assert!(
+        typescript.contains("| `formula` | Formula content."),
+        "a fully flattened internally tagged enum still discriminates on serde's wire value. \
+         got:\n{typescript}"
+    );
+    assert!(
+        !typescript.contains("| `Formula` | Formula content."),
+        "the flattened enum has no nominal `Formula` member in the emitted union. got:\n{typescript}"
+    );
+    assert!(
+        typescript.contains("| `text` | Text content.") && typescript.contains("| `count` | Count content."),
+        "an adjacently tagged content-collision enum also discriminates on wire values. got:\n{typescript}"
+    );
+    assert!(
+        !typescript.contains("| `Text` | Text content.") && !typescript.contains("| `Count` | Count content."),
+        "the adjacent enum's variants are not nominal `Text`/`Count` members. got:\n{typescript}"
+    );
+}
+
+#[test]
 fn typescript_optional_property_uses_question_mark_not_a_null_union() {
     let api = fixture();
     let files = generate_docs(&api, &config(), &[Language::Node], "out").unwrap();

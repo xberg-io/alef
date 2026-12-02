@@ -708,6 +708,23 @@ pub(super) fn dts_type(ty: &TypeRef) -> String {
     }
 }
 
+/// True when this `.d.ts` writer declares `enum_def` as a union/object discriminated by serde's
+/// wire tag value, so a consumer compares against `wire_variant_value` rather than a nominal enum
+/// member.
+///
+/// [`enums::is_tagged_data_enum`] is the first `.d.ts` branch, but it deliberately excludes the
+/// two JSON-passthrough representations that still carry a serde tag:
+/// [`enums::is_fully_flattened_internal_enum`] (the `wire_types_camel` branch below) and
+/// [`enums::is_adjacent_content_collision_enum`] (the `wire_types` branch below). Both build their
+/// members from `WireTypes::enum_members`, whose tag literal is the same serde wire value. The
+/// untagged and variant-untagged passthrough cases carry no discriminator at all and are
+/// intentionally absent here. ~keep
+pub(crate) fn emits_wire_discriminator(enum_def: &EnumDef, types: &[TypeDef]) -> bool {
+    enums::is_tagged_data_enum(enum_def, types)
+        || enums::is_fully_flattened_internal_enum(enum_def, types)
+        || enums::is_adjacent_content_collision_enum(enum_def)
+}
+
 /// `.d.ts` lines for an internally-tagged enum (`#[serde(tag = "...")]`) with at least one
 /// data-bearing variant: each variant serializes to its own flat object on the wire —
 /// `{"type":"basic","username":"...","password":"..."}` — with no other keys present, so a

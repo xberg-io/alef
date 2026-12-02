@@ -16,6 +16,11 @@ pub(crate) use gen_bindings::enums::tagged_enum_discriminant_js_name;
 /// structural-only copy that would diverge in the unresolvable-payload fallback case. See
 /// `FieldResolver::napi_flattened_newtype_variants`'s field doc for the drift this closes.
 pub(crate) use gen_bindings::enums::tagged_enum_flattened_newtype;
+/// Re-exported so the docs pipeline can ask "does this enum's `.d.ts` surface discriminate on a
+/// wire tag?" with the same representation predicates the `Decl::Enum` arm uses, instead of
+/// re-deriving the fully-flattened/adjacent split beside it. See
+/// [`gen_bindings::errors::emits_wire_discriminator`]. ~keep
+pub(crate) use gen_bindings::errors::emits_wire_discriminator;
 /// Re-exported so the TypeScript e2e snippet generator's tests can typecheck a generated
 /// snippet against the exact `.d.ts` union type this function produces, rather than a
 /// hand-guessed copy of it. See `internal_tagged_union_dts_lines`'s doc comment for why this

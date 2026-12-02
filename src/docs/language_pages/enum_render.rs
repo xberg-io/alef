@@ -72,7 +72,7 @@ fn enum_value_label(en: &EnumDef, variant: &EnumVariant, lang: Language, api: &A
                 en.serde_rename_all.as_deref(),
             )
         }
-        Language::Node if crate::backends::napi::is_tagged_data_enum(en, &api.types) => wire_variant_value(
+        Language::Node if crate::backends::napi::emits_wire_discriminator(en, &api.types) => wire_variant_value(
             &variant.name,
             variant.serde_rename.as_deref(),
             en.serde_rename_all.as_deref(),
