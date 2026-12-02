@@ -1,6 +1,6 @@
 use crate::backends::rustler::gen_bindings::helpers::{
-    gen_elixir_enum_module_with_known_types, gen_elixir_opaque_module_with_types, gen_elixir_struct_module,
-    gen_native_ex,
+    ElixirEnumDefault, ElixirFlatEnumDefault, flat_data_enum_discriminator, gen_elixir_enum_module_with_known_types,
+    gen_elixir_opaque_module_with_types, gen_elixir_struct_module, gen_native_ex, is_flat_data_enum,
 };
 use crate::backends::rustler::template_env;
 use crate::core::backend::GeneratedFile;
@@ -109,7 +109,7 @@ fn elixir_output_dir(config: &ResolvedCrateConfig) -> String {
     }
 }
 
-fn enum_defaults(api: &ApiSurface) -> HashMap<String, String> {
+fn enum_defaults(api: &ApiSurface) -> HashMap<String, ElixirEnumDefault> {
     api.enums
         .iter()
         .filter_map(|enum_def| {
@@ -118,9 +118,46 @@ fn enum_defaults(api: &ApiSurface) -> HashMap<String, String> {
                 .iter()
                 .find(|variant| variant.is_default)
                 .or_else(|| enum_def.variants.first())?;
+            // A flat `NifStruct` enum decodes every variant, unit variants included, from a map
+            // keyed by the discriminator's wire string; the atom shorthand only matches the
+            // `NifUnitEnum`/`NifTaggedEnum` shapes. Capture the map shape so `defstruct` can
+            // render a value the derived decoder accepts. ~keep
+            let flat = is_flat_data_enum(enum_def).then(|| ElixirFlatEnumDefault {
+                discriminator: flat_data_enum_discriminator(enum_def).to_string(),
+                wire_by_atom: enum_def
+                    .variants
+                    .iter()
+                    .filter(|variant| variant.fields.is_empty())
+                    .map(|variant| {
+                        (
+                            crate::codegen::naming::pascal_to_snake(&variant.name),
+                            crate::codegen::naming::wire_variant_value(
+                                &variant.name,
+                                variant.serde_rename.as_deref(),
+                                enum_def.serde_rename_all.as_deref(),
+                            ),
+                        )
+                    })
+                    .collect(),
+                payload_keys: enum_def
+                    .variants
+                    .iter()
+                    .filter(|variant| !variant.fields.is_empty() && variant.is_tuple)
+                    .map(|variant| crate::codegen::naming::pascal_to_snake(&variant.name))
+                    .collect(),
+            });
             Some((
                 enum_def.name.clone(),
-                crate::codegen::naming::pascal_to_snake(&default_variant.name),
+                ElixirEnumDefault {
+                    atom: crate::codegen::naming::pascal_to_snake(&default_variant.name),
+                    flat,
+                    unit_atoms: enum_def
+                        .variants
+                        .iter()
+                        .filter(|variant| variant.fields.is_empty())
+                        .map(|variant| crate::codegen::naming::pascal_to_snake(&variant.name))
+                        .collect(),
+                },
             ))
         })
         .collect()
@@ -170,7 +207,7 @@ fn push_struct_module_files(
     api: &ApiSurface,
     context: &PublicFileContext<'_>,
     output_dir: &str,
-    enum_defaults: &HashMap<String, String>,
+    enum_defaults: &HashMap<String, ElixirEnumDefault>,
     known_struct_types: &AHashSet<String>,
     files: &mut Vec<GeneratedFile>,
 ) {

@@ -850,3 +850,5 @@ fn gen_rustler_unimplemented_body_with_error_type_raises_runtime_error() {
         "fallible path must not also emit compile_error!: {body}"
     );
 }
+
+mod jason_encoder;

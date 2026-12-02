@@ -2,6 +2,7 @@ use crate::backends::rustler::template_env;
 use crate::codegen::cfg::is_host_owned_rust_path;
 use crate::codegen::conversions::{VariantDeclaration, enum_variant_declaration};
 use crate::codegen::doc_emission::doc_first_paragraph_joined;
+use crate::codegen::serde_enum_repr::{SerdeEnumRepr, serde_enum_repr};
 use crate::codegen::shared::binding_fields;
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::hash::{self, CommentStyle};
@@ -12,15 +13,15 @@ use std::collections::{HashMap, HashSet};
 
 use super::context::emit_elixir_doc_attr;
 use super::json_values::{
-    elixir_field_default, elixir_field_name_with_type, elixir_safe_atom, elixir_safe_attr_name, elixir_safe_param_name,
-    elixir_safe_type_name, elixir_struct_field_typespec, elixir_typespec, elixir_variant_atom,
+    ElixirEnumDefault, elixir_field_default, elixir_field_name_with_type, elixir_safe_atom, elixir_safe_attr_name,
+    elixir_safe_param_name, elixir_safe_type_name, elixir_struct_field_typespec, elixir_typespec, elixir_variant_atom,
 };
 
 /// Generate a `defmodule {AppModule}.{TypeName}` file with a `defstruct` for a non-opaque type.
 pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_struct_module(
     typ: &TypeDef,
     app_module: &str,
-    enum_defaults: &HashMap<String, String>,
+    enum_defaults: &HashMap<String, ElixirEnumDefault>,
     opaque_types: &AHashSet<String>,
     known_struct_types: &AHashSet<String>,
 ) -> String {
@@ -81,7 +82,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_struct_module(
     } else {
         out.push_str("  defstruct ");
         for (i, field) in fields.iter().enumerate() {
-            let default = elixir_field_default(field, &field.ty, enum_defaults, opaque_types);
+            let default = elixir_field_default(field, &field.ty, app_module, enum_defaults, opaque_types);
             let name = field.name.to_snake_case();
             if i == 0 {
                 out.push_str(&template_env::render(
@@ -443,6 +444,84 @@ fn escape_elixir_string_literal(value: &str) -> String {
     crate::backends::rustler::elixir_escape::escape_elixir_string_literal(value)
 }
 
+/// Emit `defimpl Jason.Encoder` for a flat `NifStruct` enum.
+///
+/// The flat map exists only at the NIF boundary. A DTO that carries this enum is Jason-encoded
+/// into the serde JSON the NIF deserializes. The encoder therefore emits
+/// [`serde_enum_repr`]'s shape instead of the flat map. External tagging is the bare wire string
+/// or `{"Variant": payload}`. Internal and adjacent tagging key the variant under the tag, and
+/// untagged is the payload alone. A variant-level `#[serde(untagged)]` overrides the container
+/// representation for that variant only, so each clause selects its own shape.
+fn elixir_flat_enum_jason_encoder(
+    enum_def: &crate::core::ir::EnumDef,
+    app_module: &str,
+    declared_variants: &[&EnumVariant],
+) -> String {
+    let repr = serde_enum_repr(enum_def);
+    let discriminator = elixir_safe_atom(flat_data_enum_discriminator(enum_def));
+    let mut clauses = String::new();
+    let mut needs_merge_payload = false;
+
+    for variant in declared_variants {
+        let variant_repr = if variant.serde_untagged {
+            SerdeEnumRepr::Untagged
+        } else {
+            repr.clone()
+        };
+        let wire = escape_elixir_string_literal(&crate::codegen::naming::wire_variant_value(
+            &variant.name,
+            variant.serde_rename.as_deref(),
+            enum_def.serde_rename_all.as_deref(),
+        ));
+        let is_unit = variant.fields.is_empty();
+        let json = match &variant_repr {
+            SerdeEnumRepr::External if is_unit => format!("\"{wire}\""),
+            SerdeEnumRepr::External => format!("%{{\"{wire}\" => payload}}"),
+            SerdeEnumRepr::Internal { tag } => {
+                let tag = escape_elixir_string_literal(tag);
+                let tagged = format!("%{{\"{tag}\" => \"{wire}\"}}");
+                if is_unit {
+                    tagged
+                } else {
+                    needs_merge_payload = true;
+                    format!("merge_payload({tagged}, payload)")
+                }
+            }
+            SerdeEnumRepr::Adjacent { tag, content } => {
+                let tag = escape_elixir_string_literal(tag);
+                if is_unit {
+                    format!("%{{\"{tag}\" => \"{wire}\"}}")
+                } else {
+                    let content = escape_elixir_string_literal(content);
+                    format!("%{{\"{tag}\" => \"{wire}\", \"{content}\" => payload}}")
+                }
+            }
+            SerdeEnumRepr::Untagged if is_unit => "nil".to_string(),
+            SerdeEnumRepr::Untagged => "payload".to_string(),
+        };
+        if is_unit {
+            clauses.push_str(&format!(
+                "    def encode(%{{{discriminator}: \"{wire}\"}}, opts) do\n      Jason.Encoder.encode({json}, opts)\n    end\n"
+            ));
+        } else {
+            let payload_key = crate::codegen::naming::pascal_to_snake(&variant.name);
+            clauses.push_str(&format!(
+                "    def encode(%{{{discriminator}: \"{wire}\", {payload_key}: payload}}, opts) do\n      Jason.Encoder.encode({json}, opts)\n    end\n"
+            ));
+        }
+    }
+
+    template_env::render(
+        "elixir_flat_enum_jason_encoder.jinja",
+        crate::alef_context! {
+            app_module => app_module,
+            enum_name => &enum_def.name,
+            clauses => &clauses,
+            needs_merge_payload => needs_merge_payload,
+        },
+    )
+}
+
 /// `core_import`/`configured_features` decide which variants this Elixir-facing module
 /// documents and exposes, via the same [`enum_variant_declaration`] authority
 /// `gen_bindings::types::gen_enum` (this crate's own NIF declaration, `gen_bindings/types.rs`)
@@ -787,6 +866,11 @@ pub(crate) fn gen_elixir_enum_module_with_known_types(
                     app_module => app_module,
                     enum_name => &enum_def.name,
                 },
+            ));
+            out.push_str(&elixir_flat_enum_jason_encoder(
+                enum_def,
+                app_module,
+                &declared_variants,
             ));
         }
     }
