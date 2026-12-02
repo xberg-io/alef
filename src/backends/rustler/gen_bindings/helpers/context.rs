@@ -8,7 +8,10 @@ use heck::ToPascalCase;
 /// Returns `(doc_first, deprecated)` where `deprecated` is empty for a
 /// non-deprecated item. The attribute value escapes backslashes and quotes so
 /// it can be interpolated into `@deprecated "..."`.
-pub(super) fn doc_first_with_deprecation(doc: &str, version: &VersionAnnotation) -> (String, String) {
+pub(in crate::backends::rustler::gen_bindings) fn doc_first_with_deprecation(
+    doc: &str,
+    version: &VersionAnnotation,
+) -> (String, String) {
     let first = doc.lines().next().unwrap_or("").trim();
     match &version.deprecated {
         Some(dep) => {
@@ -44,7 +47,12 @@ pub(in crate::backends::rustler::gen_bindings) fn get_module_info(
 ///
 /// The `indent` string is prepended to every emitted line so the helper can be used
 /// inside `defmodule` blocks (2-space indent) or at module scope.
-pub(super) fn emit_elixir_doc_attr(out: &mut String, attr: &str, doc: &str, indent: &str) {
+pub(in crate::backends::rustler::gen_bindings) fn emit_elixir_doc_attr(
+    out: &mut String,
+    attr: &str,
+    doc: &str,
+    indent: &str,
+) {
     if doc.trim().is_empty() {
         return;
     }

@@ -725,7 +725,7 @@ fn deprecated_function_warns_and_documents_the_note() {
         ..Default::default()
     };
 
-    let files = Pyo3Backend.generate_bindings(&api, &python_config()).unwrap();
+    let files = Pyo3Backend.generate_public_api(&api, &python_config()).unwrap();
     let api_py = files
         .iter()
         .find(|file| file.path.ends_with("api.py"))
@@ -764,7 +764,7 @@ fn non_deprecated_function_gets_no_python_deprecation_marker() {
         ..Default::default()
     };
 
-    let files = Pyo3Backend.generate_bindings(&api, &python_config()).unwrap();
+    let files = Pyo3Backend.generate_public_api(&api, &python_config()).unwrap();
     let api_py = files
         .iter()
         .find(|file| file.path.ends_with("api.py"))

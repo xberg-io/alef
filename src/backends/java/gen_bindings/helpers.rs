@@ -401,23 +401,25 @@ fn emit_javadoc_with_deprecation(
     throws_class: &str,
     deprecated: Option<&str>,
 ) {
-    let mut transformed = transform_rustdoc_for_java(doc, throws_class);
-    if let Some(message) = deprecated {
-        if !transformed.is_empty() {
-            transformed.push_str("\n\n");
-        }
-        transformed.push_str("@deprecated ");
-        transformed.push_str(message);
-    }
-    if transformed.is_empty() {
+    let transformed = transform_rustdoc_for_java(doc, throws_class);
+    if transformed.is_empty() && deprecated.is_none() {
         return;
     }
     out.push_str(indent);
     out.push_str("/**\n");
-    let lines: Vec<String> = transformed
+    let mut lines: Vec<String> = transformed
         .lines()
         .map(|line| escape_javadoc_line(line).trim_end().to_string())
         .collect();
+    if let Some(message) = deprecated {
+        // Escape the tag's message but not the leading `@`: escape_javadoc_line turns
+        // every `@` into `{@literal @}` so Rust doc attributes cannot become Javadoc
+        // tags, which would also neutralize this real block tag.
+        if !lines.is_empty() {
+            lines.push(String::new());
+        }
+        lines.push(format!("@deprecated {}", escape_javadoc_line(message)));
+    }
     out.push_str(&crate::backends::java::template_env::render(
         "javadoc_lines.jinja",
         crate::alef_context! {

@@ -414,7 +414,7 @@ fn deprecated_enum_and_variant_carry_native_java_markers() {
         "enum must carry the native @Deprecated annotation: {emitted}"
     );
     assert!(
-        emitted.contains("@deprecated Deprecated since 1.4.0: use LegacyFormat::New")
+        emitted.contains("@deprecated Deprecated since 1.4.0: use LegacyFormat.New")
             && emitted.contains("@Deprecated\n    OLD("),
         "deprecated variant must carry both markers: {emitted}"
     );
