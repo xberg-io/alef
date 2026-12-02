@@ -500,6 +500,10 @@ pub(super) fn render_test_method(
         .as_ref()
         .map(|s| s.exclude_types.iter().cloned().collect())
         .unwrap_or_default();
+    // Fields the binding omits from a first-class struct have no stored property and no getter,
+    // so an assertion path naming one must be skipped instead of rendered as `result.field`.
+    let swift_omitted_fields_by_type =
+        super::values::omitted_fields_by_type(type_defs, &swift_first_class_map.first_class_types, enums);
 
     // Buffer assertions and collect snippet to determine if result_var is referenced.
     let mut body_buffer = String::new();
@@ -588,6 +592,7 @@ pub(super) fn render_test_method(
                 resolved_f,
                 exclusion_root_type.as_deref(),
                 &swift_first_class_map.field_types,
+                &swift_omitted_fields_by_type,
                 &swift_excluded_fields_by_type,
                 &swift_excluded_types,
             ) {

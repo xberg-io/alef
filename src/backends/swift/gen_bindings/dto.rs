@@ -14,19 +14,136 @@ use crate::codegen::shared::binding_fields;
 use crate::codegen::type_mapper::TypeMapper;
 use crate::core::ir::{ApiSurface, DefaultValue, FieldDef, MethodDef, PrimitiveType, TypeDef, TypeRef};
 use heck::{AsSnakeCase, ToLowerCamelCase, ToSnakeCase};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 pub(super) fn can_emit_first_class_struct(
     ty: &TypeDef,
     _mapper: &SwiftMapper,
     _exclude_fields: &HashSet<String>,
     known_dto_names: &HashSet<String>,
+    recursion: &InlineRecursion,
 ) -> bool {
     !ty.is_opaque
         && ty.has_serde
         && !ty.fields.is_empty()
-        && binding_fields(&ty.fields).all(|field| first_class_field_supported(&field.ty, known_dto_names))
+        && !first_class_visible_fields(ty, known_dto_names, recursion).is_empty()
         && !ty.fields.iter().all(|f| f.binding_excluded)
+}
+
+/// Inline (non-indirected) type edges between the struct candidates that may become Swift value
+/// types.
+///
+/// `Vec`/`Map` allocate in Swift, so a cycle through either is legal and finite —
+/// `struct Node { var children: [Node] }` compiles. `Named` and `Optional` do not allocate: a
+/// value-type struct that reaches itself through only those edges has infinite size and Swift
+/// rejects it (`struct Node { var next: Node? }`). This graph answers that question from the IR
+/// alone, before classification: whether a field's type reaches its owner through inline edges
+/// must not depend on the target already being in `known`, or a type admitted by one scalar field
+/// could then bind a recursive `Optional<Self>` as a stored property.
+#[derive(Debug, Default, Clone)]
+pub(crate) struct InlineRecursion {
+    edges: HashMap<String, Vec<String>>,
+}
+
+impl InlineRecursion {
+    /// Build the inline-edge graph from every type that may be emitted as a Swift value type.
+    pub(crate) fn new<'a>(types: impl IntoIterator<Item = &'a TypeDef>) -> Self {
+        let mut edges = HashMap::new();
+        for ty in types {
+            if ty.is_trait || ty.is_opaque || !ty.has_serde {
+                continue;
+            }
+            let mut targets = Vec::new();
+            for field in binding_fields(&ty.fields) {
+                inline_targets(&field.ty, &mut targets);
+            }
+            edges.insert(ty.name.clone(), targets);
+        }
+        Self { edges }
+    }
+
+    /// Whether `ty` reaches `owner` through inline `Named`/`Optional` edges only.
+    pub(crate) fn field_is_inline_recursive(&self, ty: &TypeRef, owner: &str) -> bool {
+        let mut targets = Vec::new();
+        inline_targets(ty, &mut targets);
+        targets
+            .iter()
+            .any(|target| self.reaches(target, owner, &mut HashSet::new()))
+    }
+
+    fn reaches(&self, from: &str, owner: &str, visited: &mut HashSet<String>) -> bool {
+        if from == owner {
+            return true;
+        }
+        if !visited.insert(from.to_owned()) {
+            return false;
+        }
+        self.edges
+            .get(from)
+            .is_some_and(|targets| targets.iter().any(|target| self.reaches(target, owner, visited)))
+    }
+}
+
+fn inline_targets(ty: &TypeRef, out: &mut Vec<String>) {
+    match ty {
+        TypeRef::Named(name) => out.push(name.clone()),
+        TypeRef::Optional(inner) => inline_targets(inner, out),
+        // `Vec`/`Map` allocate, so a cycle through either is a finite Swift value; stop here so
+        // `Vec<Self>` and `Map<String, Self>` stay representable.
+        TypeRef::Vec(_) | TypeRef::Map(_, _) => {}
+        _ => {}
+    }
+}
+
+/// Whether `field` survives into the first-class Swift struct owned by `owner_name`.
+///
+/// This is the single skip predicate shared by the classifier and every emitter: a field this
+/// rejects is omitted from the stored properties, `init`, `CodingKeys` and both FFI directions,
+/// and the classifier therefore does not count it when deciding whether any representable field
+/// remains. `known_dto_names` is the classifier's fixed point, so a `Named` target is
+/// representable only once that fixed point admits it;
+/// [`is_self_reference_through_indirection`] bootstraps `Vec<Self>`/`Map<_, Self>` before the
+/// owner's own name can be in that set. `recursion` rejects an inline self/cycle independently of
+/// that set, because a type admitted by one field would otherwise make `Named(owner)` "supported"
+/// for every later field of the same owner.
+pub(crate) fn first_class_field_emitted(
+    field: &FieldDef,
+    owner_name: &str,
+    known_dto_names: &HashSet<String>,
+    recursion: &InlineRecursion,
+) -> bool {
+    !recursion.field_is_inline_recursive(&field.ty, owner_name)
+        && (first_class_field_supported(&field.ty, known_dto_names)
+            || is_self_reference_through_indirection(&field.ty, owner_name))
+}
+
+/// The binding-visible fields that become stored properties of the first-class Swift struct.
+pub(super) fn first_class_visible_fields<'a>(
+    ty: &'a TypeDef,
+    known_dto_names: &HashSet<String>,
+    recursion: &InlineRecursion,
+) -> Vec<&'a FieldDef> {
+    binding_fields(&ty.fields)
+        .filter(|field| first_class_field_emitted(field, &ty.name, known_dto_names, recursion))
+        .collect()
+}
+
+/// Whether `ty` is a serde struct whose visible fields are all unrepresentable as Swift stored
+/// properties.
+///
+/// Such a type can never become a first-class struct, but it must not fall through to
+/// `typealias` either: that silently replaces the whole type (and every type embedding it) with
+/// `RustBridge.X`, dropping its `Codable`/`Hashable`/`Sendable` conformances, stored properties
+/// and initializer signature. The emitter fails generation with a diagnostic instead.
+pub(super) fn has_no_representable_fields(
+    ty: &TypeDef,
+    known_dto_names: &HashSet<String>,
+    recursion: &InlineRecursion,
+) -> bool {
+    !ty.is_opaque
+        && ty.has_serde
+        && binding_fields(&ty.fields).next().is_some()
+        && first_class_visible_fields(ty, known_dto_names, recursion).is_empty()
 }
 
 /// Returns `true` when a field type can be represented as a stored property in a first-class
@@ -47,7 +164,7 @@ pub(super) fn can_emit_first_class_struct(
 ///   old rejection reasoned about the getter layer, which was never the constraint. ~keep
 /// - field.optional = true is handled at the call site; this function only sees the TypeRef
 ///
-/// Rejected (fall through to typealias):
+/// Rejected (the containing struct omits the field; see [`first_class_field_emitted`]):
 /// - Map whose key is not `String` — Swift's `Dictionary: Codable` emits a JSON *object* only
 ///   when `Key` is `String` or `Int`; any other key type encodes as a flat array of alternating
 ///   keys and values, which does not match the serde_json object the bridge getter produces, and
@@ -60,7 +177,8 @@ pub(super) fn can_emit_first_class_struct(
 ///   not the `String` leaf-JSON convention `SwiftMapper::json()` uses everywhere else. A bare
 ///   `Json` field stays rejected: only the Map-value position has a Codable substitute. ~keep
 /// - Path, Bytes, Duration, Char, Json (outside a Map value) — not representable as idiomatic
-///   Swift stored props without additional infra
+///   Swift stored props without additional infra. A type left with no representable field after
+///   this skip fails generation rather than aliasing the whole type.
 pub(crate) fn first_class_field_supported(ty: &TypeRef, known_dto_names: &HashSet<String>) -> bool {
     match ty {
         TypeRef::Primitive(_) | TypeRef::String => true,
@@ -121,10 +239,11 @@ pub(crate) fn api_needs_json_value_type(api: &ApiSurface, known_dto_names: &Hash
 /// relies on: `Array`/`Dictionary` box their elements, so the enclosing type still has a finite
 /// size. A *bare* `Named(self_name)` field (or an `Optional<Named(self_name)>`, which Swift's
 /// value-type `Optional` does not indirect) is deliberately NOT accepted here — Swift rejects
-/// `struct Foo { var next: Foo? }` outright, and this function must not paper over that. Only the
-/// fixed-point loop in `compute_first_class_dto_names` calls this, to bootstrap a type's own
-/// eligibility past the "referenced name must already be known" rule that would otherwise make
-/// self-reference permanently unresolvable.
+/// `struct Foo { var next: Foo? }` outright, and this function must not paper over that (the
+/// `InlineRecursion` check rejects it independently of classification). The fixed-point loop in
+/// `compute_first_class_dto_names` calls this to bootstrap a type's own eligibility past the
+/// "referenced name must already be known" rule that would otherwise make indirection
+/// permanently unresolvable.
 ///
 /// `pub(crate)`, not private: the e2e Swift generator's own fixed point
 /// (`e2e::codegen::swift::values::build_swift_first_class_map`) must apply the identical
@@ -152,11 +271,14 @@ pub(crate) fn is_self_reference_through_indirection(ty: &TypeRef, self_name: &st
 /// values (structs or serde enums), via the same fixed-point iteration used when emitting
 /// them in `emit`.
 ///
-/// A type is first-class iff it is non-opaque, has serde, non-trait, non-excluded, has visible
-/// fields, and every visible field's type is first-class-supported given the growing set — OR is
-/// a self-reference reached only through `Vec<Self>`/Map-value indirection
+/// A type is first-class iff it is non-opaque, has serde, non-trait, non-excluded, has at least
+/// one visible field that is first-class-supported given the growing set — OR one that is a
+/// self-reference reached only through `Vec<Self>`/Map-value indirection
 /// (`is_self_reference_through_indirection`), which the growing-set check alone can never satisfy
-/// since a type's own name cannot enter `known` before it does. Unit serde enums and data-variant
+/// since a type's own name cannot enter `known` before it does. Unrepresentable fields do not
+/// disqualify the type: they are omitted from the emitted struct by the same
+/// [`first_class_field_emitted`] predicate, and a type left with no representable field is kept
+/// out of `known` so the emitter can fail rather than alias it. Unit serde enums and data-variant
 /// (tagged/untagged) serde enums seed the set — they are Codable and may appear as fields.
 ///
 /// This is the authoritative classifier shared by the Swift binding emitter (`gen_bindings`) and
@@ -184,6 +306,7 @@ pub(crate) fn compute_first_class_dto_names(api: &ApiSurface, exclude_types: &Ha
         .filter(|t| !t.is_trait && !t.is_opaque && t.has_serde && !exclude_types.contains(&t.name))
         .filter(|t| !t.fields.is_empty())
         .collect();
+    let recursion = InlineRecursion::new(api.types.iter());
 
     let mut known: HashSet<String> = unit_serde_enum_names.chain(data_variant_serde_enum_names).collect();
     loop {
@@ -192,10 +315,7 @@ pub(crate) fn compute_first_class_dto_names(api: &ApiSurface, exclude_types: &Ha
             if known.contains(&ty.name) {
                 continue;
             }
-            if binding_fields(&ty.fields).all(|field| {
-                first_class_field_supported(&field.ty, &known)
-                    || is_self_reference_through_indirection(&field.ty, &ty.name)
-            }) {
+            if !first_class_visible_fields(ty, &known, &recursion).is_empty() {
                 known.insert(ty.name.clone());
             }
         }
@@ -230,7 +350,12 @@ pub(super) fn decoder_key_name(api: &ApiSurface, exclude_types: &HashSet<String>
 }
 
 /// Emits a first-class Swift struct (`public struct Foo: Codable, Sendable, Hashable`)
-/// for a non-opaque DTO that has serde derives and at least one field.
+/// for a non-opaque DTO that has serde derives and at least one representable field.
+///
+/// A field [`first_class_field_emitted`] rejects is omitted from every layer below (stored
+/// property, `init`, `CodingKeys`, `init(_ rb:)`, `intoRust()`) and reported with a warning naming
+/// the owner type and the field; the type itself stays a struct rather than collapsing into a
+/// `RustBridge.X` typealias.
 ///
 /// Layer 1: public struct declaration with `public let` stored properties,
 ///          memberwise `public init` with default-nil optionals, and `CodingKeys`
@@ -243,6 +368,7 @@ pub(super) fn emit_first_class_struct(
     mapper: &SwiftMapper,
     exclude_fields: &HashSet<String>,
     known_dto_names: &HashSet<String>,
+    recursion: &InlineRecursion,
     zero_arg_constructible_names: &HashSet<String>,
     unit_enum_names: &HashSet<String>,
     untagged_enum_names: &HashSet<String>,
@@ -257,7 +383,37 @@ pub(super) fn emit_first_class_struct(
     let type_name = &ty.name;
     let type_snake = AsSnakeCase(type_name.as_str()).to_string();
 
-    let visible_fields: Vec<_> = binding_fields(&ty.fields).collect();
+    let visible_fields = first_class_visible_fields(ty, known_dto_names, recursion);
+    let skipped_fields: Vec<&FieldDef> = binding_fields(&ty.fields)
+        .filter(|field| !first_class_field_emitted(field, &ty.name, known_dto_names, recursion))
+        .collect();
+    // A strict decoder rejects every key not in its `CodingKeys`. An omitted field is still
+    // serialized by the Rust struct (unless `serde(skip)`), so the valid Rust JSON carries a key
+    // the generated decoder would reject. There is no correct Swift decoder for that combination:
+    // fail rather than emit one that throws on every valid payload.
+    if ty.serde_deserialization.deny_unknown_fields
+        && let Some(field) = skipped_fields.iter().find(|field| !field.serde_skip)
+    {
+        anyhow::bail!(
+            "Swift DTO '{}' has serde(deny_unknown_fields) but field '{}' is omitted from the \
+             first-class struct because its type cannot be represented; the strict decoder would \
+             reject the valid Rust JSON key '{}'",
+            ty.name,
+            field.name,
+            field.name
+        );
+    }
+    for field in skipped_fields {
+        tracing::warn!(
+            owner = %ty.name,
+            field = %field.name,
+            field_type = ?field.ty,
+            "Swift DTO '{}' field '{}' has no representable Swift stored-property form; \
+             omitting it from the generated struct and keeping the type a first-class Codable struct",
+            ty.name,
+            field.name
+        );
+    }
     let mut properties = String::new();
     for field in &visible_fields {
         super::client::emit_doc_comment(&field.doc, "    ", &mut properties);
@@ -336,17 +492,20 @@ pub(super) fn emit_first_class_struct(
         )?;
     }
 
-    let ffi_init_assignments = ffi_initializer::assignments(ffi_initializer::Initializer {
-        ty,
-        mapper,
-        exclude_fields,
-        known_dto_names,
-        unit_enum_names,
-        untagged_enum_names,
-        serde_struct_names,
-        error_type_name,
-        text_variants,
-    });
+    let ffi_init_assignments = ffi_initializer::assignments(
+        ffi_initializer::Initializer {
+            ty,
+            mapper,
+            exclude_fields,
+            known_dto_names,
+            unit_enum_names,
+            untagged_enum_names,
+            serde_struct_names,
+            error_type_name,
+            text_variants,
+        },
+        &visible_fields,
+    );
 
     // when the swift-bridge `#[swift_bridge(init)] fn new(...)` extern is emitted for
     let mut into_rust_body = String::new();

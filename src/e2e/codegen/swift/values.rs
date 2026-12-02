@@ -144,30 +144,16 @@ pub(super) fn resolve_streaming_adapter<'a>(
         })
 }
 
-/// Whether a field type keeps its owner in the Swift first-class (Codable struct) set.
-///
-/// Delegates to the binding emitter's own predicate rather than restating it. This was a
-/// hand-copied mirror, and a mirror of an emit decision is exactly the shape that produced the
-/// Ruby `_0` defect: one side was taught a new rule and the other was not, so the generated
-/// assertions addressed a shape the binding had stopped emitting. Here the failure would be a
-/// Swift compile error in the generated suite -- method-call navigation (`.metaTags()`) rendered
-/// against a struct whose `metaTags` is a `public let`. ~keep
-pub(super) fn swift_first_class_field_supported(
-    ty: &crate::core::ir::TypeRef,
-    known_dto_names: &HashSet<String>,
-) -> bool {
-    crate::backends::swift::gen_bindings::dto::first_class_field_supported(ty, known_dto_names)
-}
-
 /// Build the per-type Swift first-class/opaque classification map used by
 /// `render_swift_with_first_class_map`.
 ///
 /// A TypeDef is treated as first-class (Codable Swift struct → property access)
-/// when it is not opaque, has serde derives, has at least one field, and every
-/// binding field is supported by `swift_first_class_field_supported` against the
-/// current first-class set. All other public types end up as typealiases to
-/// opaque `RustBridge.X` classes whose fields are swift-bridge methods
-/// (`.id()`, `.status()`).
+/// when it is not opaque, has serde derives, has at least one field, and at least
+/// one binding field is supported by the shared `first_class_field_emitted`
+/// predicate against the current first-class set. Unrepresentable fields are
+/// omitted from the binding's struct, so they cannot disqualify the type. All
+/// other public types end up as typealiases to opaque `RustBridge.X` classes
+/// whose fields are swift-bridge methods (`.id()`, `.status()`).
 ///
 /// Mirrors the fixed-point iteration in `alef-backend-swift::gen_bindings.rs`
 /// (lines 100-130). Without the fixed point, a type like `TranscriptionResponse`
@@ -192,6 +178,7 @@ pub(super) fn build_swift_first_class_map(
     call_config: &crate::core::config::e2e::CallConfig,
 ) -> SwiftFirstClassMap {
     use crate::core::ir::TypeRef;
+    let recursion = crate::backends::swift::gen_bindings::dto::InlineRecursion::new(type_defs.iter());
     let mut field_types: HashMap<String, HashMap<String, String>> = HashMap::new();
     let mut vec_field_names: HashSet<String> = HashSet::new();
     // ~keep Field names whose swift-bridge getter collapses the whole field to one
@@ -250,11 +237,15 @@ pub(super) fn build_swift_first_class_map(
             if known_dto_names.contains(&td.name) {
                 continue;
             }
-            let all_supported = td.fields.iter().filter(|f| !f.binding_excluded).all(|f| {
-                swift_first_class_field_supported(&f.ty, &known_dto_names)
-                    || crate::backends::swift::gen_bindings::dto::is_self_reference_through_indirection(&f.ty, &td.name)
+            let any_representable = td.fields.iter().filter(|f| !f.binding_excluded).any(|f| {
+                crate::backends::swift::gen_bindings::dto::first_class_field_emitted(
+                    f,
+                    &td.name,
+                    &known_dto_names,
+                    &recursion,
+                )
             });
-            if all_supported {
+            if any_representable {
                 known_dto_names.insert(td.name.clone());
             }
         }
@@ -272,6 +263,11 @@ pub(super) fn build_swift_first_class_map(
         .filter(|td| known_dto_names.contains(&td.name))
         .map(|td| td.name.clone())
         .collect();
+
+    // Fields the binding omits from a first-class struct. Only first-class owners are recorded:
+    // an opaque owner is still a `RustBridge` typealias whose getters expose every field, so its
+    // fields remain addressable and must not be filtered out of the navigation maps below.
+    let omitted_fields_by_type = omitted_fields_by_type(type_defs, &first_class_types, enum_defs);
 
     use crate::e2e::field_access::{StringyField, StringyFieldKind};
     // Enums are bridged as `String` on the swift-bridge surface (the binding
@@ -325,7 +321,11 @@ pub(super) fn build_swift_first_class_map(
         let mut td_stringy: Vec<StringyField> = Vec::new();
         let mut td_getter_optionality: HashMap<String, bool> = HashMap::new();
         let mut td_json_bridged: HashMap<String, bool> = HashMap::new();
+        let omitted_for_owner = omitted_fields_by_type.get(&td.name);
         for f in &td.fields {
+            if omitted_for_owner.is_some_and(|fields| fields.contains(f.name.as_str())) {
+                continue;
+            }
             if let Some(named) = inner_named(&f.ty) {
                 td_field_types.insert(f.name.clone(), named);
             }
@@ -422,6 +422,46 @@ pub(super) fn build_swift_first_class_map(
         root_type,
         stringy_fields_by_type,
     }
+}
+
+/// Fields the binding omits from a first-class struct because their type cannot be a stored
+/// property. Keyed by owner type; only first-class owners are recorded.
+///
+/// Kept out of `SwiftFirstClassMap` so its public struct literal stays source-compatible (see
+/// `tests/swift_first_class_map_compatibility.rs`). `test_method` calls this with the map's
+/// `first_class_types`; the navigation maps below call it with the same set, so an assertion and a
+/// navigation edge are filtered by one predicate.
+pub(super) fn omitted_fields_by_type(
+    type_defs: &[crate::core::ir::TypeDef],
+    first_class_types: &HashSet<String>,
+    enums: &[crate::core::ir::EnumDef],
+) -> HashMap<String, HashSet<String>> {
+    let recursion = crate::backends::swift::gen_bindings::dto::InlineRecursion::new(type_defs.iter());
+    // The binding classifier seeds every serde enum and then admits structs. `first_class_types`
+    // is the struct half of that fixed point; adding the serde enums reproduces the `known` set
+    // the omitted-field predicate asks about.
+    let mut known: HashSet<String> = first_class_types.clone();
+    known.extend(enums.iter().filter(|en| en.has_serde).map(|en| en.name.clone()));
+
+    let mut omitted_by_type = HashMap::new();
+    for td in type_defs {
+        if !first_class_types.contains(&td.name) {
+            continue;
+        }
+        let omitted: HashSet<String> = td
+            .fields
+            .iter()
+            .filter(|f| !f.binding_excluded)
+            .filter(|f| {
+                !crate::backends::swift::gen_bindings::dto::first_class_field_emitted(f, &td.name, &known, &recursion)
+            })
+            .map(|f| f.name.clone())
+            .collect();
+        if !omitted.is_empty() {
+            omitted_by_type.insert(td.name.clone(), omitted);
+        }
+    }
+    omitted_by_type
 }
 
 pub(super) fn swift_json_client_factory_call(

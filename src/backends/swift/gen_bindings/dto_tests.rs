@@ -1,5 +1,27 @@
 use super::*;
+use crate::backends::swift::gen_bindings::SwiftBackend;
+use crate::core::backend::Backend;
+use crate::core::config::{NewAlefConfig, ResolvedCrateConfig};
 use crate::core::ir::{MethodDef, ReceiverKind};
+
+fn swift_config() -> ResolvedCrateConfig {
+    let toml_src =
+        "[workspace]\nlanguages = [\"swift\"]\n[[crates]]\nname = \"test-lib\"\nsources = [\"src/lib.rs\"]\n";
+    let cfg: NewAlefConfig = toml::from_str(toml_src).expect("test config must parse");
+    cfg.resolve().expect("test config must resolve").remove(0)
+}
+
+fn generated_swift_module(api: &ApiSurface, marker: &str) -> String {
+    let files = SwiftBackend
+        .generate_bindings(api, &swift_config())
+        .expect("swift generation must succeed");
+    files
+        .into_iter()
+        .filter(|file| file.path.extension().is_some_and(|extension| extension == "swift"))
+        .find(|file| file.content.contains(marker))
+        .unwrap_or_else(|| panic!("no emitted Swift file contains {marker:?}"))
+        .content
+}
 
 /// A stored property and a nullary method with the same name both land in the first-class
 /// struct body, and Swift rejects that with `invalid redeclaration of 'providers()'`. The
@@ -32,6 +54,7 @@ fn first_class_struct_skips_nullary_method_colliding_with_a_property() {
         &SwiftMapper,
         &HashSet::new(),
         &HashSet::new(),
+        &InlineRecursion::default(),
         &HashSet::new(),
         &HashSet::new(),
         &HashSet::new(),
@@ -90,6 +113,7 @@ fn first_class_struct_keeps_method_with_params_despite_same_base_name() {
         &SwiftMapper,
         &HashSet::new(),
         &HashSet::new(),
+        &InlineRecursion::default(),
         &HashSet::new(),
         &HashSet::new(),
         &HashSet::new(),
@@ -217,6 +241,7 @@ fn the_memberwise_init_carries_the_rust_default() {
         &SwiftMapper,
         &HashSet::new(),
         &HashSet::new(),
+        &InlineRecursion::default(),
         &HashSet::new(),
         &HashSet::new(),
         &HashSet::new(),
@@ -413,6 +438,7 @@ fn should_render_a_map_field_as_a_swift_dictionary_property() {
         &SwiftMapper,
         &HashSet::new(),
         &HashSet::new(),
+        &InlineRecursion::default(),
         &HashSet::new(),
         &HashSet::new(),
         &HashSet::new(),
@@ -546,6 +572,7 @@ fn should_render_a_json_valued_map_field_using_the_json_value_stand_in() {
         &SwiftMapper,
         &HashSet::new(),
         &HashSet::new(),
+        &InlineRecursion::default(),
         &HashSet::new(),
         &HashSet::new(),
         &HashSet::new(),
@@ -565,5 +592,311 @@ fn should_render_a_json_valued_map_field_using_the_json_value_stand_in() {
     assert!(
         !out.contains("[String: String]"),
         "the Json value must not fall back to the leaf-JSON String convention:\n{out}"
+    );
+}
+
+/// The shipped defect: one `serde_json::Value` field made the whole containing type fall through
+/// to `public typealias AssistantMessage = RustBridge.AssistantMessage`, silently dropping
+/// `Codable`/`Hashable`/`Sendable`, every stored property and the initializer signature for it and
+/// every type embedding it. An unrepresentable field must be skipped instead, with a warning
+/// naming the owner and the field, while the type stays a normal first-class struct.
+#[tracing_test::traced_test]
+#[test]
+fn an_unrepresentable_field_is_skipped_without_aliasing_the_containing_struct() {
+    let ty = serde_struct(
+        "AssistantMessage",
+        vec![
+            named_field("role", TypeRef::String),
+            named_field(
+                "citations",
+                TypeRef::Optional(Box::new(TypeRef::Vec(Box::new(TypeRef::Json)))),
+            ),
+        ],
+    );
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![ty],
+        ..Default::default()
+    };
+
+    let known = compute_first_class_dto_names(&api, &HashSet::new());
+    let recursion = InlineRecursion::new(api.types.iter());
+    assert!(
+        known.contains("AssistantMessage"),
+        "one unrepresentable field must not keep the type out of the first-class set: {known:?}"
+    );
+    assert!(
+        can_emit_first_class_struct(&api.types[0], &SwiftMapper, &HashSet::new(), &known, &recursion),
+        "the type must still be emittable as a first-class struct"
+    );
+
+    let mut out = String::new();
+    emit_first_class_struct(
+        &api.types[0],
+        &SwiftMapper,
+        &HashSet::new(),
+        &known,
+        &recursion,
+        &HashSet::new(),
+        &HashSet::new(),
+        &HashSet::new(),
+        &HashSet::new(),
+        "DemoError",
+        &std::collections::HashSet::new(),
+        &Default::default(),
+        "AlefWireKey",
+        &mut out,
+    )
+    .unwrap();
+
+    assert!(
+        out.contains("public struct AssistantMessage: Codable, Sendable, Hashable"),
+        "the containing type must stay a normal struct:\n{out}"
+    );
+    assert!(
+        out.contains("public let role: String"),
+        "the representable field must survive:\n{out}"
+    );
+    assert!(
+        !out.contains("citations"),
+        "the unrepresentable field must be omitted from properties, init and FFI conversions:\n{out}"
+    );
+
+    let module = generated_swift_module(&api, "public struct AssistantMessage");
+    assert!(
+        !module.contains("public typealias AssistantMessage = RustBridge.AssistantMessage"),
+        "the whole type must never collapse into a bridge alias:\n{module}"
+    );
+
+    logs_assert(|lines: &[&str]| {
+        if lines
+            .iter()
+            .any(|line| line.contains("AssistantMessage") && line.contains("citations"))
+        {
+            Ok(())
+        } else {
+            Err(format!(
+                "expected a warning naming the owner type and field, got: {lines:?}"
+            ))
+        }
+    });
+}
+
+/// A type with nothing representable left after skipping must fail generation, not emit an empty
+/// struct and not alias the whole type: an alias silently drops every field and conformance.
+#[test]
+fn a_type_whose_only_field_is_unrepresentable_fails_instead_of_aliasing() {
+    let ty = serde_struct(
+        "ServerToolBlock",
+        vec![named_field("block", TypeRef::Optional(Box::new(TypeRef::Json)))],
+    );
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![ty],
+        ..Default::default()
+    };
+
+    let known = compute_first_class_dto_names(&api, &HashSet::new());
+    assert!(
+        !known.contains("ServerToolBlock"),
+        "a type with no representable field must not be classified first-class: {known:?}"
+    );
+
+    let error = match SwiftBackend.generate_bindings(&api, &swift_config()) {
+        Ok(_) => panic!("generation must fail rather than alias a type with no representable field"),
+        Err(error) => error.to_string(),
+    };
+    assert!(
+        error.contains("ServerToolBlock") && error.contains("no representable fields"),
+        "the diagnostic must name the type and say why generation stopped: {error}"
+    );
+}
+
+/// `Option<Box<Node>>` extracts as `Option<Named(Node)>`: `Box` made the Rust value
+/// heap-allocated, but Swift's inline `Optional` does not reproduce that indirection. Once
+/// `label` admits `Node` into `known`, a naive `Named` check would accept `next` as a stored
+/// `Node?` property, which Swift rejects as a recursive value type. The cycle check must reject
+/// it independently of first-class membership.
+#[tracing_test::traced_test]
+#[test]
+fn an_inline_self_reference_is_omitted_not_bound_as_a_recursive_value() {
+    let ty = serde_struct(
+        "Node",
+        vec![
+            named_field("label", TypeRef::String),
+            named_field("next", TypeRef::Optional(Box::new(TypeRef::Named("Node".to_string())))),
+        ],
+    );
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![ty],
+        ..Default::default()
+    };
+
+    let known = compute_first_class_dto_names(&api, &HashSet::new());
+    let recursion = InlineRecursion::new(api.types.iter());
+    assert!(
+        known.contains("Node"),
+        "`label` must still admit Node as a first-class struct: {known:?}"
+    );
+    assert!(
+        !first_class_field_emitted(&api.types[0].fields[1], "Node", &known, &recursion),
+        "`next: Option<Box<Node>>` reaches Node inline and must not be emitted as a stored property"
+    );
+    let visible: Vec<&str> = first_class_visible_fields(&api.types[0], &known, &recursion)
+        .iter()
+        .map(|field| field.name.as_str())
+        .collect();
+    assert_eq!(visible, vec!["label"], "only the scalar field is representable");
+
+    let mut out = String::new();
+    emit_first_class_struct(
+        &api.types[0],
+        &SwiftMapper,
+        &HashSet::new(),
+        &known,
+        &recursion,
+        &HashSet::new(),
+        &HashSet::new(),
+        &HashSet::new(),
+        &HashSet::new(),
+        "DemoError",
+        &std::collections::HashSet::new(),
+        &Default::default(),
+        "AlefWireKey",
+        &mut out,
+    )
+    .unwrap();
+
+    assert!(
+        out.contains("public struct Node: Codable, Sendable, Hashable"),
+        "the type must stay a normal struct:\n{out}"
+    );
+    assert!(
+        out.contains("public let label: String"),
+        "the representable field must survive:\n{out}"
+    );
+    assert!(
+        !out.contains("let next"),
+        "the inline self-reference must not become a recursive stored property:\n{out}"
+    );
+    logs_assert(|lines: &[&str]| {
+        if lines
+            .iter()
+            .any(|line| line.contains("Swift DTO 'Node'") && line.contains("'next'"))
+        {
+            Ok(())
+        } else {
+            Err(format!("expected a warning naming Node and next, got: {lines:?}"))
+        }
+    });
+}
+
+/// A two-hop inline cycle (`A { b: B }`, `B { a: A }`) is not resolved by only checking the
+/// owner's own name. Both cycle edges must be omitted while the non-cyclic fields survive.
+#[tracing_test::traced_test]
+#[test]
+fn a_mutual_inline_recursion_omits_both_cycle_edges() {
+    let a = serde_struct(
+        "A",
+        vec![
+            named_field("label", TypeRef::String),
+            named_field("b", TypeRef::Named("B".to_string())),
+        ],
+    );
+    let b = serde_struct(
+        "B",
+        vec![
+            named_field("tag", TypeRef::String),
+            named_field("a", TypeRef::Named("A".to_string())),
+        ],
+    );
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![a, b],
+        ..Default::default()
+    };
+
+    let known = compute_first_class_dto_names(&api, &HashSet::new());
+    let recursion = InlineRecursion::new(api.types.iter());
+    assert!(
+        known.contains("A") && known.contains("B"),
+        "each scalar field must admit its type despite the cycle: {known:?}"
+    );
+
+    let visible = |index: usize| -> Vec<String> {
+        first_class_visible_fields(&api.types[index], &known, &recursion)
+            .iter()
+            .map(|field| field.name.clone())
+            .collect()
+    };
+    assert_eq!(visible(0), vec!["label"], "A.b participates in the inline cycle");
+    assert_eq!(visible(1), vec!["tag"], "B.a participates in the inline cycle");
+
+    let mut out = String::new();
+    for ty in &api.types {
+        emit_first_class_struct(
+            ty,
+            &SwiftMapper,
+            &HashSet::new(),
+            &known,
+            &recursion,
+            &HashSet::new(),
+            &HashSet::new(),
+            &HashSet::new(),
+            &HashSet::new(),
+            "DemoError",
+            &std::collections::HashSet::new(),
+            &Default::default(),
+            "AlefWireKey",
+            &mut out,
+        )
+        .unwrap();
+    }
+    assert!(
+        out.contains("public let label: String") && out.contains("public let tag: String"),
+        "the non-cyclic fields must survive:\n{out}"
+    );
+    assert!(
+        !out.contains("let b: B") && !out.contains("let a: A"),
+        "both inline cycle edges must be omitted:\n{out}"
+    );
+}
+
+/// A strict decoder rejects every key absent from its `CodingKeys`. An omitted field is still
+/// serialized by the Rust struct, so the valid payload carries a key the generated decoder would
+/// reject. Generation must fail with a diagnostic naming the type and field rather than emit a
+/// decoder that throws on every valid value.
+#[test]
+fn deny_unknown_fields_with_an_omitted_field_fails_generation() {
+    let mut ty = serde_struct(
+        "StrictMessage",
+        vec![
+            named_field("role", TypeRef::String),
+            named_field(
+                "citations",
+                TypeRef::Optional(Box::new(TypeRef::Vec(Box::new(TypeRef::Json)))),
+            ),
+        ],
+    );
+    ty.serde_deserialization.deny_unknown_fields = true;
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![ty],
+        ..Default::default()
+    };
+
+    let error = match SwiftBackend.generate_bindings(&api, &swift_config()) {
+        Ok(_) => panic!("a strict decoder with an omitted serialized field must not be emitted"),
+        Err(error) => error.to_string(),
+    };
+    assert!(
+        error.contains("StrictMessage") && error.contains("citations") && error.contains("deny_unknown_fields"),
+        "the diagnostic must name the type, the field and the strict-decoder cause: {error}"
     );
 }

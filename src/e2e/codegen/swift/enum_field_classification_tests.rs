@@ -25,6 +25,10 @@ use std::collections::{HashMap, HashSet};
 fn data_node_kind_enum() -> EnumDef {
     EnumDef {
         name: "DataNodeKind".to_string(),
+        // A serde-derived unit enum is what the classifier seeds into `known`; a field enum
+        // without serde would be omitted from a first-class struct, so the synthetic IR must
+        // carry the derive it models.
+        has_serde: true,
         variants: vec![
             EnumVariant {
                 name: "KeyValue".to_string(),

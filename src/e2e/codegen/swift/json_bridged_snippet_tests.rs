@@ -70,15 +70,15 @@ fn bridged_ir() -> (Vec<TypeDef>, Vec<FunctionDef>) {
                     TypeRef::Vec(Box::new(TypeRef::Named("SectionInfo".to_string()))),
                     false,
                 ),
-                // Holds `PageMetadata` out of the first-class set, which is what makes its fields
-                // swift-bridge METHODS and so gives this file a JSON-bridged leaf to test at all.
-                // The `Map` above used to do that on its own; once a Swift `Dictionary` became a
-                // legal stored property, `PageMetadata` turned into a Codable struct and every
-                // test here lost its premise while still passing its own assertions. `Bytes` has
-                // no idiomatic Swift stored-property spelling and is still rejected. ~keep
+                // Opaque, so its fields are swift-bridge METHODS and so this file has a
+                // JSON-bridged leaf to test at all. It used to be held out by the `Bytes` field
+                // below (`thumbnail`), but an unrepresentable field is now skipped rather than
+                // demoting the whole type, and a representable field would make the parent a
+                // Codable struct whose fields are stored properties. ~keep
                 field("thumbnail", TypeRef::Bytes, false),
             ],
             has_serde: true,
+            is_opaque: true,
             ..TypeDef::default()
         },
         TypeDef {

@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The flat-enum `Jason.Encoder` now honours a variant-level `#[serde(untagged)]`, emitting that variant's payload without the container's tag (#990).
 - An internally tagged flat enum's `Jason.Encoder` now re-encodes a data payload through its own `Jason.Encoder` before merging the tag, preserving custom field encodings such as bytes (#990).
 - Generated reference pages spell enum variants and optional fields the way each binding declares them: Java tagged-enum variants as their nested record names (`Formula`, not `FORMULA`), Python and TypeScript tagged discriminators as serde's wire value (`formula`), and TypeScript optional properties as `caption?: string` with an `undefined` default instead of a required `string | null` (#980).
+- The Swift backend omits a single unrepresentable field (such as `serde_json::Value`) from its first-class struct with a warning naming the type and field, instead of aliasing the whole containing type to `RustBridge.X` and dropping its `Codable`/`Hashable`/`Sendable` conformances and initializer signature. A type left with no representable field now fails generation with a diagnostic (#988).
+- Follow-up to the Swift unrepresentable-field fix: an inline self- or mutual recursion (`Option<Box<Node>>`, `A { b: B }`/`B { a: A }`) is omitted instead of becoming a recursive value type; a `serde(deny_unknown_fields)` DTO with an omitted serialized field fails generation rather than emitting a strict decoder that rejects valid Rust JSON; and generated Swift e2e assertions no longer address omitted fields (#988).
 
 ## [0.132.8] - 2026-11-27
 
