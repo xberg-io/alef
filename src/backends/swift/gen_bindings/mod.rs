@@ -226,6 +226,17 @@ impl Backend for SwiftBackend {
             .map(|c| c.exclude_fields.iter().cloned().collect())
             .unwrap_or_default();
 
+        // One source of truth for "which functions did the Rust shim actually bridge": the
+        // same exclusion set and bridgeability predicate `gen_rust_crate` applies. Every
+        // emitter below that calls a `RustBridge` symbol or a typed forwarder filters with it.
+        let exclude_functions = gen_rust_crate::excluded_function_names(api, config);
+        let bridgeability = gen_rust_crate::shims::BridgeabilityFilter::new(
+            api,
+            &exclude_types,
+            &exclude_functions,
+            &configured_features,
+        );
+
         let mut imports: BTreeSet<String> = BTreeSet::new();
         imports.insert("import Foundation".to_string());
         if !api.types.is_empty() || !api.enums.is_empty() || !api.errors.is_empty() || !config.components.is_empty() {
@@ -472,9 +483,9 @@ impl Backend for SwiftBackend {
             }
         }
 
-        client::emit_convenience_wrappers(api, &exclude_types, &mut body);
+        client::emit_convenience_wrappers(api, &exclude_types, &exclude_functions, &bridgeability, &mut body);
 
-        overloads::emit_json_string_overloads(api, &exclude_types, &mut body);
+        overloads::emit_json_string_overloads(api, &exclude_types, &bridgeability, &mut body);
 
         overloads::emit_from_json_forwarders(
             api,
@@ -522,6 +533,7 @@ impl Backend for SwiftBackend {
             &forwarder_error_type_name,
             &client_class_names,
             &exclude_types,
+            &bridgeability,
             &mut body,
         );
 

@@ -153,6 +153,93 @@ pub(crate) fn is_bridgeable_fn(
     true
 }
 
+/// `is_bridgeable_fn`'s inputs, derived once from the IR and the same exclusion and feature
+/// filters `gen_rust_crate` applies when it decides which functions get an `extern "Rust"`
+/// declaration.
+///
+/// The Swift emitters that call `RustBridge.<fn>` (free-function forwarders, JSON-string
+/// overloads, byte/path convenience wrappers) build this too, so they cannot reference a
+/// function the Rust shim skipped.
+pub(crate) struct BridgeabilityFilter<'a> {
+    exclude_functions: &'a HashSet<String>,
+    unit_enum_names: HashSet<&'a str>,
+    type_paths: HashMap<String, String>,
+    no_serde_names: HashSet<&'a str>,
+    no_serde_enum_names: HashSet<&'a str>,
+    bridgeable_type_names: HashSet<&'a str>,
+    handle_returned_types: HashSet<String>,
+}
+
+impl<'a> BridgeabilityFilter<'a> {
+    pub(crate) fn new(
+        api: &'a crate::core::ir::ApiSurface,
+        exclude_types: &HashSet<String>,
+        exclude_functions: &'a HashSet<String>,
+        configured_features: &HashSet<&str>,
+    ) -> Self {
+        Self {
+            exclude_functions,
+            unit_enum_names: api
+                .enums
+                .iter()
+                .filter(|e| !exclude_types.contains(&e.name))
+                .filter(|e| super::feature_gate::cfg_satisfied(e.cfg.as_deref(), configured_features))
+                .filter(|e| e.variants.iter().all(|v| v.fields.is_empty()))
+                .map(|e| e.name.as_str())
+                .collect(),
+            type_paths: crate::codegen::generators::type_paths::build_type_path_lookup(api),
+            no_serde_names: api
+                .types
+                .iter()
+                .filter(|t| !t.has_serde)
+                .map(|t| t.name.as_str())
+                .collect(),
+            no_serde_enum_names: api
+                .enums
+                .iter()
+                .filter(|e| !e.has_serde)
+                .map(|e| e.name.as_str())
+                .collect(),
+            bridgeable_type_names: api
+                .types
+                .iter()
+                .filter(|t| !t.is_trait && !exclude_types.contains(&t.name))
+                .filter(|t| super::feature_gate::cfg_satisfied(t.cfg.as_deref(), configured_features))
+                .map(|t| t.name.as_str())
+                .chain(
+                    api.enums
+                        .iter()
+                        .filter(|e| !exclude_types.contains(&e.name))
+                        .filter(|e| super::feature_gate::cfg_satisfied(e.cfg.as_deref(), configured_features))
+                        .map(|e| e.name.as_str()),
+                )
+                .collect(),
+            handle_returned_types: super::type_bridge::compute_handle_returned_types(api),
+        }
+    }
+
+    /// The functions this binding excludes from the Swift surface entirely.
+    pub(crate) fn exclude_functions(&self) -> &HashSet<String> {
+        self.exclude_functions
+    }
+
+    /// Whether `gen_rust_crate` bridges `f`: not excluded, and `is_bridgeable_fn` accepts its
+    /// signature. A caller holding an un-filtered IR (the shim emitter itself) still applies the
+    /// per-function cfg gate; the Swift side receives an already cfg-filtered IR.
+    pub(crate) fn is_bridgeable(&self, f: &FunctionDef) -> bool {
+        !self.exclude_functions.contains(&f.name)
+            && is_bridgeable_fn(
+                f,
+                &self.unit_enum_names,
+                &self.type_paths,
+                &self.no_serde_names,
+                &self.no_serde_enum_names,
+                &self.bridgeable_type_names,
+                &self.handle_returned_types,
+            )
+    }
+}
+
 /// Build the call-site expression for a function parameter.
 ///
 /// Handles JSON-bridged types, Path conversion, primitive casts, and reference borrows

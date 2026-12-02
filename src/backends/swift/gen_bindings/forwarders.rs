@@ -270,20 +270,10 @@ pub(super) fn emit_free_function_forwarders(
     error_type_name: &str,
     client_class_names: &HashSet<String>,
     exclude_types: &HashSet<String>,
+    bridgeability: &crate::backends::swift::gen_rust_crate::shims::BridgeabilityFilter<'_>,
     out: &mut String,
 ) {
-    let mut exclude_functions: HashSet<String> = config
-        .swift
-        .as_ref()
-        .map(|c| c.exclude_functions.iter().cloned().collect())
-        .unwrap_or_default();
-    for contract in &api.handler_contracts {
-        if let Some(adapter) = contract.response_adapter.as_deref()
-            && let Some(short) = adapter.rsplit("::").next()
-        {
-            exclude_functions.insert(short.to_string());
-        }
-    }
+    let exclude_functions = bridgeability.exclude_functions();
 
     let capsule_types: std::collections::HashMap<String, crate::core::config::HostCapsuleTypeConfig> = config
         .swift
@@ -302,7 +292,7 @@ pub(super) fn emit_free_function_forwarders(
         .collect();
     let handle_returned_types = compute_handle_returned_types(api);
     let owned_vector_types: HashSet<String> =
-        crate::backends::swift::owned_vector_inputs::collect(api, exclude_types, &exclude_functions, |name| {
+        crate::backends::swift::owned_vector_inputs::collect(api, exclude_types, exclude_functions, |name| {
             known_dto_names.contains(name)
         })
         .into_iter()
@@ -310,10 +300,7 @@ pub(super) fn emit_free_function_forwarders(
         .collect();
 
     for func in &api.functions {
-        if func.binding_excluded || exclude_functions.contains(&func.name) {
-            continue;
-        }
-        if config.trait_bridge_manages_function(&func.name) {
+        if func.binding_excluded || !bridgeability.is_bridgeable(func) {
             continue;
         }
         if function_references_excluded_type(func, exclude_types) {

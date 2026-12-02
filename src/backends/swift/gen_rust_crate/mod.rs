@@ -56,6 +56,37 @@ use std::collections::HashSet;
 
 pub use artifacts::emit;
 
+/// The functions excluded from this crate's Swift surface: `[crates.swift]` (and `[crates.ffi]`)
+/// `exclude_functions`, handler-contract adapter functions that live behind the plugin bridge,
+/// and free functions whose wrapper the trait bridge owns.
+///
+/// The Rust shim crate and every Swift emitter that calls a `RustBridge` symbol build their
+/// exclusion set from this one function, so config can never remove a symbol on one side only.
+pub(crate) fn excluded_function_names(api: &ApiSurface, config: &ResolvedCrateConfig) -> HashSet<String> {
+    let mut functions: HashSet<String> = config
+        .swift
+        .as_ref()
+        .map(|c| c.exclude_functions.iter().cloned().collect())
+        .unwrap_or_default();
+    if let Some(ffi) = &config.ffi {
+        functions.extend(ffi.exclude_functions.iter().cloned());
+    }
+    for contract in &api.handler_contracts {
+        if let Some(adapter) = contract.response_adapter.as_deref()
+            && let Some(short) = adapter.rsplit("::").next()
+        {
+            functions.insert(short.to_string());
+        }
+    }
+    functions.extend(
+        api.functions
+            .iter()
+            .filter(|f| config.trait_bridge_manages_function(&f.name))
+            .map(|f| f.name.clone()),
+    );
+    functions
+}
+
 fn emit_lib_rs(
     api: &ApiSurface,
     config: &ResolvedCrateConfig,
@@ -191,32 +222,15 @@ fn emit_lib_rs(
     let first_class_owned =
         crate::backends::swift::gen_bindings::dto::compute_first_class_dto_names(api, exclude_types);
     let first_class_names: HashSet<&str> = first_class_owned.iter().map(|s| s.as_str()).collect();
-    let no_serde_enum_names: HashSet<&str> = api
-        .enums
-        .iter()
-        .filter(|e| !e.has_serde)
-        .map(|e| e.name.as_str())
-        .collect();
 
     let handle_returned_types: HashSet<String> = type_bridge::compute_handle_returned_types(api);
 
+    let bridgeability = shims::BridgeabilityFilter::new(api, exclude_types, exclude_functions, configured_features);
     let visible_functions: Vec<&FunctionDef> = api
         .functions
         .iter()
-        .filter(|f| !exclude_functions.contains(&f.name))
         .filter(|f| feature_gate::cfg_satisfied(f.cfg.as_deref(), configured_features))
-        .filter(|f| !config.trait_bridge_manages_function(&f.name))
-        .filter(|f| {
-            shims::is_bridgeable_fn(
-                f,
-                &unit_enum_names,
-                &type_paths,
-                &no_serde_names,
-                &no_serde_enum_names,
-                &visible_type_names,
-                &handle_returned_types,
-            )
-        })
+        .filter(|f| bridgeability.is_bridgeable(f))
         .collect();
 
     let active_bridges: Vec<(&TraitBridgeConfig, &TypeDef)> = config
