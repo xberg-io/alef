@@ -1,10 +1,12 @@
 //! Language-native documentation comment emission.
 //! Provides standardized functions for emitting doc comments in different languages.
 
+mod deprecation;
 mod emitters;
 mod sanitize;
 mod sections;
 
+pub use deprecation::{deprecation_message, escape_quoted_message};
 pub use emitters::{
     emit_c_doxygen, emit_csharp_doc, emit_dartdoc, emit_elixir_doc, emit_gleam_doc, emit_javadoc, emit_kdoc,
     emit_kdoc_ktfmt_canonical, emit_phpdoc, emit_roxygen, emit_rustdoc, emit_swift_doc, emit_yard_doc, emit_zig_doc,

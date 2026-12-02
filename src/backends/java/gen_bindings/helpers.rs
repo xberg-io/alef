@@ -1,6 +1,6 @@
 use crate::codegen::naming::to_java_name;
 use crate::core::hash::{self, CommentStyle};
-use crate::core::ir::{DefaultValue, PrimitiveType, TypeRef};
+use crate::core::ir::{DefaultValue, PrimitiveType, TypeRef, VersionAnnotation};
 use heck::ToLowerCamelCase;
 use std::collections::HashSet;
 
@@ -370,15 +370,45 @@ fn transform_rustdoc_for_java(doc: &str, throws_class: &str) -> String {
     rendered.replace("[`", "").replace("`]", "")
 }
 
-pub(crate) fn emit_javadoc(out: &mut String, doc: &str, indent: &str) {
-    emit_javadoc_with_throws(out, doc, indent, "Exception");
+/// Emit Javadoc plus the native `@Deprecated` annotation for an item carrying
+/// [`VersionAnnotation::deprecated`].
+///
+/// The annotation is emitted even when the item has no doc string: Javadoc is
+/// what IDEs show, but the compiler-visible marker is the annotation.
+pub(crate) fn emit_javadoc_for_item(
+    out: &mut String,
+    doc: &str,
+    version: &VersionAnnotation,
+    indent: &str,
+    throws_class: &str,
+) {
+    let deprecated = version.deprecated.as_ref().map(|dep| {
+        crate::codegen::doc_emission::deprecation_message(dep)
+            .replace('\n', " ")
+            .replace('\r', " ")
+    });
+    emit_javadoc_with_deprecation(out, doc, indent, throws_class, deprecated.as_deref());
+    if deprecated.is_some() {
+        out.push_str(indent);
+        out.push_str("@Deprecated\n");
+    }
 }
 
-pub(crate) fn emit_javadoc_with_throws(out: &mut String, doc: &str, indent: &str, throws_class: &str) {
-    if doc.is_empty() {
-        return;
+fn emit_javadoc_with_deprecation(
+    out: &mut String,
+    doc: &str,
+    indent: &str,
+    throws_class: &str,
+    deprecated: Option<&str>,
+) {
+    let mut transformed = transform_rustdoc_for_java(doc, throws_class);
+    if let Some(message) = deprecated {
+        if !transformed.is_empty() {
+            transformed.push_str("\n\n");
+        }
+        transformed.push_str("@deprecated ");
+        transformed.push_str(message);
     }
-    let transformed = transform_rustdoc_for_java(doc, throws_class);
     if transformed.is_empty() {
         return;
     }
@@ -504,8 +534,46 @@ pub(crate) fn gen_json_util_class(package: &str, main_class: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{escape_javadoc_line, qualify_shadowed_type};
+    use super::{emit_javadoc_for_item, escape_javadoc_line, qualify_shadowed_type};
+    use crate::core::ir::{DeprecationInfo, VersionAnnotation};
     use std::collections::HashSet;
+
+    fn deprecated_version() -> VersionAnnotation {
+        VersionAnnotation {
+            deprecated: Some(DeprecationInfo {
+                since: Some("1.3.0".to_string()),
+                note: Some("use New instead".to_string()),
+            }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn deprecated_method_gets_annotation_and_javadoc_tag() {
+        let mut out = String::new();
+        emit_javadoc_for_item(&mut out, "Old doer.", &deprecated_version(), "    ", "Exception");
+
+        assert!(
+            out.contains("@deprecated Deprecated since 1.3.0: use New instead"),
+            "{out}"
+        );
+        assert!(out.contains("    @Deprecated\n"), "{out}");
+    }
+
+    #[test]
+    fn non_deprecated_method_gets_no_annotation_or_tag() {
+        let mut out = String::new();
+        emit_javadoc_for_item(
+            &mut out,
+            "Current doer.",
+            &VersionAnnotation::default(),
+            "    ",
+            "Exception",
+        );
+
+        assert!(!out.contains("@Deprecated"), "{out}");
+        assert!(!out.contains("@deprecated"), "{out}");
+    }
 
     #[test]
     fn escapes_unicode_sequences_before_java_lexing() {

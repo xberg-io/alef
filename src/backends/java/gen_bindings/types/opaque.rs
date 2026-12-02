@@ -6,7 +6,7 @@ use crate::core::ir::{MethodDef, PrimitiveType, ReceiverKind, TypeDef, TypeRef};
 use ahash::AHashSet;
 use heck::{ToLowerCamelCase, ToSnakeCase};
 
-use crate::backends::java::gen_bindings::helpers::{emit_javadoc, safe_java_method_name};
+use crate::backends::java::gen_bindings::helpers::{emit_javadoc_for_item, safe_java_method_name};
 use crate::backends::java::gen_bindings::marshal::{is_ffi_string_return, java_ffi_return_cast, java_ffi_return_expr};
 
 mod extended;
@@ -158,7 +158,7 @@ fn render_opaque_class_body(
     let has_static_factories = !methods.static_factory_methods.is_empty();
     let needs_helpers = !methods.streaming_adapters.is_empty() || !methods.instance_methods.is_empty();
     let mut body = String::new();
-    emit_javadoc(&mut body, &typ.doc, "");
+    emit_javadoc_for_item(&mut body, &typ.doc, &typ.version, "", "Exception");
     body.push_str(&crate::backends::java::template_env::render(
         "opaque_handle_header.jinja",
         crate::alef_context! { class_name => typ.name },

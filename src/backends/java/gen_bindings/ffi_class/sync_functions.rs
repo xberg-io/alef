@@ -7,7 +7,7 @@ use ahash::{AHashMap, AHashSet};
 use heck::ToSnakeCase;
 use std::collections::{HashMap, HashSet};
 
-use super::super::helpers::{emit_javadoc_with_throws, is_bridge_param_java, render_nullable_type};
+use super::super::helpers::{emit_javadoc_for_item, is_bridge_param_java, render_nullable_type};
 use super::super::marshal::{
     ffi_param_args, is_bytes_result, is_ffi_string_return, java_ffi_return_cast, java_ffi_return_expr,
     marshal_param_to_ffi, opaque_lease_resource,
@@ -98,7 +98,7 @@ fn public_params(
 
 fn emit_method_header(out: &mut String, func: &FunctionDef, class_name: &str, return_type: &str, params: &[String]) {
     let exception_class_name = format!("{}Exception", class_name);
-    emit_javadoc_with_throws(out, &func.doc, "    ", &exception_class_name);
+    emit_javadoc_for_item(out, &func.doc, &func.version, "    ", &exception_class_name);
     out.push_str(&crate::backends::java::template_env::render(
         "ffi_method_signature.jinja",
         crate::alef_context! {

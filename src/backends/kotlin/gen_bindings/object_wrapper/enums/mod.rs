@@ -3,7 +3,7 @@ use crate::core::ir::{EnumDef, TypeRef};
 use super::types::{
     KTFMT_LINE_WIDTH, escape_kotlin_string, fits_single_line, kotlin_type_disambiguated, primitive_type_name,
 };
-use crate::backends::kotlin::gen_bindings::helpers::emit_cleaned_kdoc;
+use crate::backends::kotlin::gen_bindings::helpers::emit_kdoc_for_item;
 use crate::backends::kotlin::gen_bindings::shared::{kotlin_field_name_with_type, to_screaming_snake};
 use crate::codegen::naming::wire_variant_value;
 use crate::codegen::serde_enum_repr::SerdeEnumRepr;
@@ -19,7 +19,7 @@ use tagged::{emit_kotlin_tagged_deserializer, emit_kotlin_tagged_serializer};
 use untagged::{emit_kotlin_untagged_deserializer, emit_kotlin_untagged_serializer};
 
 pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_types: &[String]) {
-    emit_cleaned_kdoc(out, &en.doc, "");
+    emit_kdoc_for_item(out, &en.doc, &en.version, "");
     let all_unit = en.variants.iter().all(|v| v.fields.is_empty());
     if all_unit {
         out.push_str(&crate::backends::kotlin::template_env::render(
@@ -30,7 +30,7 @@ pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_type
         ));
         let names: Vec<String> = en.variants.iter().map(|v| to_screaming_snake(&v.name)).collect();
         for (idx, name) in names.iter().enumerate() {
-            emit_cleaned_kdoc(out, &en.variants[idx].doc, "    ");
+            emit_kdoc_for_item(out, &en.variants[idx].doc, &en.variants[idx].version, "    ");
             // when the Rust source uses `#[serde(rename_all = "snake_case")]`
             // or per-variant `#[serde(rename = "...")]`.
             let discriminator = wire_variant_value(
@@ -175,7 +175,7 @@ pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_type
         let variant_names: std::collections::HashSet<&str> = en.variants.iter().map(|v| v.name.as_str()).collect();
 
         for variant in &en.variants {
-            emit_cleaned_kdoc(out, &variant.doc, "    ");
+            emit_kdoc_for_item(out, &variant.doc, &variant.version, "    ");
             if variant.fields.is_empty() {
                 if declarative {
                     out.push_str("    @com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = ");

@@ -377,3 +377,63 @@ pub(super) fn make_request_type_with_multiword_fields() -> TypeDef {
 }
 
 mod default_restoration;
+
+fn deprecated_version(since: &str, note: &str) -> crate::core::ir::VersionAnnotation {
+    crate::core::ir::VersionAnnotation {
+        deprecated: Some(crate::core::ir::DeprecationInfo {
+            since: Some(since.to_string()),
+            note: Some(note.to_string()),
+        }),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn deprecated_enum_and_variant_carry_native_java_markers() {
+    let enum_def = EnumDef {
+        name: "LegacyFormat".into(),
+        doc: "Legacy format.".into(),
+        variants: vec![EnumVariant {
+            name: "Old".into(),
+            doc: "Old variant.".into(),
+            version: deprecated_version("1.4.0", "use LegacyFormat::New"),
+            ..EnumVariant::default()
+        }],
+        version: deprecated_version("1.4.0", "use Format instead"),
+        ..EnumDef::default()
+    };
+
+    let emitted = gen_enum_class("io.xberg", &enum_def, "Xberg", &[]);
+
+    assert!(
+        emitted.contains("@deprecated Deprecated since 1.4.0: use Format instead"),
+        "enum Javadoc must carry a @deprecated tag: {emitted}"
+    );
+    assert!(
+        emitted.contains("@Deprecated\n@SuppressWarnings(\"PMD\")"),
+        "enum must carry the native @Deprecated annotation: {emitted}"
+    );
+    assert!(
+        emitted.contains("@deprecated Deprecated since 1.4.0: use LegacyFormat::New")
+            && emitted.contains("@Deprecated\n    OLD("),
+        "deprecated variant must carry both markers: {emitted}"
+    );
+}
+
+#[test]
+fn non_deprecated_enum_gets_no_java_deprecation_marker() {
+    let enum_def = EnumDef {
+        name: "CurrentFormat".into(),
+        doc: "Current format.".into(),
+        variants: vec![EnumVariant {
+            name: "Plain".into(),
+            ..EnumVariant::default()
+        }],
+        ..EnumDef::default()
+    };
+
+    let emitted = gen_enum_class("io.xberg", &enum_def, "Xberg", &[]);
+
+    assert!(!emitted.contains("@Deprecated"), "unexpected annotation: {emitted}");
+    assert!(!emitted.contains("@deprecated"), "unexpected Javadoc tag: {emitted}");
+}

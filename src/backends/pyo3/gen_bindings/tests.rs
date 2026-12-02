@@ -701,3 +701,76 @@ fn long_emitted_method_signatures_preserve_promoted_required_options() {
         "both emitted bodies must unwrap their promoted binding:\n{content}"
     );
 }
+
+#[test]
+fn deprecated_function_warns_and_documents_the_note() {
+    use crate::core::ir::{ApiSurface, DeprecationInfo, FunctionDef, VersionAnnotation};
+
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        functions: vec![FunctionDef {
+            name: "old_api".to_string(),
+            rust_path: "test_lib::old_api".to_string(),
+            doc: "Do the old thing.\n\nUse the new API instead.".to_string(),
+            version: VersionAnnotation {
+                deprecated: Some(DeprecationInfo {
+                    since: Some("1.1.0".to_string()),
+                    note: Some("use `new_api`".to_string()),
+                }),
+                ..Default::default()
+            },
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let files = Pyo3Backend.generate_bindings(&api, &python_config()).unwrap();
+    let api_py = files
+        .iter()
+        .find(|file| file.path.ends_with("api.py"))
+        .expect("api.py must be emitted");
+
+    assert!(api_py.content.contains("import warnings\n"), "{}", api_py.content);
+    assert!(
+        api_py
+            .content
+            .contains("warnings.warn(\"Deprecated since 1.1.0: use `new_api`\", DeprecationWarning, stacklevel=2)"),
+        "{}",
+        api_py.content
+    );
+    assert!(
+        api_py
+            .content
+            .contains("Deprecated: Deprecated since 1.1.0: use `new_api`"),
+        "{}",
+        api_py.content
+    );
+}
+
+#[test]
+fn non_deprecated_function_gets_no_python_deprecation_marker() {
+    use crate::core::ir::{ApiSurface, FunctionDef};
+
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        functions: vec![FunctionDef {
+            name: "current_api".to_string(),
+            rust_path: "test_lib::current_api".to_string(),
+            doc: "Do the current thing.".to_string(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let files = Pyo3Backend.generate_bindings(&api, &python_config()).unwrap();
+    let api_py = files
+        .iter()
+        .find(|file| file.path.ends_with("api.py"))
+        .expect("api.py must be emitted");
+
+    assert!(!api_py.content.contains("import warnings"), "{}", api_py.content);
+    assert!(!api_py.content.contains("warnings.warn"), "{}", api_py.content);
+    assert!(!api_py.content.contains("Deprecated:"), "{}", api_py.content);
+}

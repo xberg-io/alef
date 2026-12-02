@@ -1,5 +1,30 @@
 use crate::core::config::ResolvedCrateConfig;
+use crate::core::ir::VersionAnnotation;
 use heck::ToPascalCase;
+
+/// Render the first doc line for an Elixir function wrapper, appending the
+/// deprecation note when the IR marks it deprecated.
+///
+/// Returns `(doc_first, deprecated)` where `deprecated` is empty for a
+/// non-deprecated item. The attribute value escapes backslashes and quotes so
+/// it can be interpolated into `@deprecated "..."`.
+pub(super) fn doc_first_with_deprecation(doc: &str, version: &VersionAnnotation) -> (String, String) {
+    let first = doc.lines().next().unwrap_or("").trim();
+    match &version.deprecated {
+        Some(dep) => {
+            let message = crate::codegen::doc_emission::deprecation_message(dep);
+            let note = format!("Deprecated: {message}");
+            let rendered = if first.is_empty() {
+                note
+            } else {
+                format!("{first} {note}")
+            };
+            let attribute = message.replace('\\', "\\\\").replace('"', "\\\"");
+            (rendered.replace('"', "\\\""), attribute)
+        }
+        None => (first.replace('"', "\\\""), String::new()),
+    }
+}
 
 /// Get module name and prefix from config or derive from crate name.
 pub(in crate::backends::rustler::gen_bindings) fn get_module_info(

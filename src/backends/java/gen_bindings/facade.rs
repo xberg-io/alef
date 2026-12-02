@@ -4,7 +4,7 @@ use crate::core::hash::{self, CommentStyle};
 use crate::core::ir::{ApiSurface, TypeRef};
 use std::collections::HashSet;
 
-use super::helpers::{emit_javadoc_with_throws, is_bridge_param_java, render_nullable_type};
+use super::helpers::{emit_javadoc_for_item, is_bridge_param_java, render_nullable_type};
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn gen_facade_class(
@@ -71,7 +71,7 @@ pub(crate) fn gen_facade_class(
 
             let mut javadoc = String::new();
             let exception_class = format!("{raw_class}Exception");
-            emit_javadoc_with_throws(&mut javadoc, &func.doc, "    ", &exception_class);
+            emit_javadoc_for_item(&mut javadoc, &func.doc, &func.version, "    ", &exception_class);
 
             let null_checks: Vec<String> = func
                 .params

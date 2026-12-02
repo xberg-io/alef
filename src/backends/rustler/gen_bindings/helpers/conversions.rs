@@ -11,7 +11,7 @@ use ahash::{AHashMap, AHashSet};
 use heck::ToSnakeCase;
 use std::collections::{HashMap, HashSet};
 
-use super::context::emit_elixir_doc_attr;
+use super::context::{doc_first_with_deprecation, emit_elixir_doc_attr};
 use super::json_values::{
     ElixirEnumDefault, elixir_field_default, elixir_field_name_with_type, elixir_safe_atom, elixir_safe_attr_name,
     elixir_safe_param_name, elixir_safe_type_name, elixir_struct_field_typespec, elixir_typespec, elixir_variant_atom,
@@ -274,11 +274,12 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_opaque_module_with_
                 ));
             }
 
-            let doc_first = method.doc.lines().next().unwrap_or("").replace('"', "\\\"");
+            let (doc_first, deprecated) = doc_first_with_deprecation(&method.doc, &method.version);
             out.push_str(&template_env::render(
                 "elixir_opaque_stream_method.ex.jinja",
                 crate::alef_context! {
                     doc_first => &doc_first,
+                    deprecated => &deprecated,
                     method_name => &method_name,
                     def_args => &def_args.join(", "),
                     start_fn => &start_fn,
@@ -327,7 +328,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_opaque_module_with_
             ));
         }
 
-        let doc_first = method.doc.lines().next().unwrap_or("").replace('"', "\\\"");
+        let (doc_first, deprecated) = doc_first_with_deprecation(&method.doc, &method.version);
 
         // Any method that returns Self — whether a receiver-based chainable
         // builder method (`&mut self -> Self`) or a static alternate
@@ -352,6 +353,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_opaque_module_with_
             "elixir_opaque_method_wrapper.ex.jinja",
             crate::alef_context! {
                 doc_first => &doc_first,
+                deprecated => &deprecated,
                 method_name => &method_name,
                 def_args => &def_args.join(", "),
                 returns_self => returns_self,

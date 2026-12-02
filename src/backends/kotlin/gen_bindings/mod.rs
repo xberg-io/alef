@@ -479,6 +479,7 @@ fn emit_client_method(m: &MethodDef, out: &mut String, imports: &mut BTreeSet<St
             ));
         }
     }
+    helpers::emit_deprecated_annotation(out, &m.version, "    ");
     let method_name = to_lower_camel(&m.name);
     let return_ty = kotlin_type_str_pub(&m.return_type, false, imports);
     let async_kw = if m.is_async { "suspend " } else { "" };
