@@ -13,9 +13,9 @@
 //! container reaching it only through `Option<Named>`) silently classified opposite ways on the
 //! two sides.
 //!
-//! The per-field fix (`values.rs` now calls
-//! `dto::is_self_reference_through_indirection` directly, the same `pub(crate)` function the
-//! binding emitter calls, rather than a second copy of the rule) closes the specific gap. This
+//! The per-field fix (`values.rs` now calls `dto::first_class_field_emitted` directly, the same
+//! predicate the binding classifier and emitter call, rather than a second copy of the rule)
+//! closes the specific gap. This
 //! file is the structural gate the report asked for on top of that: it runs BOTH classifiers over
 //! several IR shapes -- plain, opaque, self-referential via `Vec`, self-referential via `Map`,
 //! a cascading container, a mutual (two-hop) self-reference, and the one shape that must stay
@@ -254,5 +254,30 @@ fn a_map_field_struct_with_no_self_reference_agrees() {
         binding.contains("DownloadedDocument"),
         "the map-field shape must be first-class on the binding side, else the parity assertion \
          above proves nothing; got: {binding:?}"
+    );
+}
+
+/// One `serde_json::Value` field must not demote a type that still has a representable field:
+/// the binding skips only the unrepresentable field, and the e2e map must agree, or the generated
+/// suite renders `.citations()` method calls against a struct whose `role` is a stored property.
+#[test]
+fn a_struct_with_one_representable_and_one_unrepresentable_field_agrees() {
+    let type_defs = vec![dto(
+        "AssistantMessage",
+        vec![
+            field("role", TypeRef::String),
+            field(
+                "citations",
+                TypeRef::Optional(Box::new(TypeRef::Vec(Box::new(TypeRef::Json)))),
+            ),
+        ],
+    )];
+    assert_parity("one representable plus one unrepresentable field", &type_defs);
+
+    let (binding, _) = both_classifiers(&type_defs);
+    assert!(
+        binding.contains("AssistantMessage"),
+        "the representable field must keep the type first-class, else parity proves nothing: \
+         {binding:?}"
     );
 }

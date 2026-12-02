@@ -1,5 +1,27 @@
 use super::*;
+use crate::backends::swift::gen_bindings::SwiftBackend;
+use crate::core::backend::Backend;
+use crate::core::config::{NewAlefConfig, ResolvedCrateConfig};
 use crate::core::ir::{MethodDef, ReceiverKind};
+
+fn swift_config() -> ResolvedCrateConfig {
+    let toml_src =
+        "[workspace]\nlanguages = [\"swift\"]\n[[crates]]\nname = \"test-lib\"\nsources = [\"src/lib.rs\"]\n";
+    let cfg: NewAlefConfig = toml::from_str(toml_src).expect("test config must parse");
+    cfg.resolve().expect("test config must resolve").remove(0)
+}
+
+fn generated_swift_module(api: &ApiSurface, marker: &str) -> String {
+    let files = SwiftBackend
+        .generate_bindings(api, &swift_config())
+        .expect("swift generation must succeed");
+    files
+        .into_iter()
+        .filter(|file| file.path.extension().is_some_and(|extension| extension == "swift"))
+        .find(|file| file.content.contains(marker))
+        .unwrap_or_else(|| panic!("no emitted Swift file contains {marker:?}"))
+        .content
+}
 
 /// A stored property and a nullary method with the same name both land in the first-class
 /// struct body, and Swift rejects that with `invalid redeclaration of 'providers()'`. The
@@ -565,5 +587,122 @@ fn should_render_a_json_valued_map_field_using_the_json_value_stand_in() {
     assert!(
         !out.contains("[String: String]"),
         "the Json value must not fall back to the leaf-JSON String convention:\n{out}"
+    );
+}
+
+/// The shipped defect: one `serde_json::Value` field made the whole containing type fall through
+/// to `public typealias AssistantMessage = RustBridge.AssistantMessage`, silently dropping
+/// `Codable`/`Hashable`/`Sendable`, every stored property and the initializer signature for it and
+/// every type embedding it. An unrepresentable field must be skipped instead, with a warning
+/// naming the owner and the field, while the type stays a normal first-class struct.
+#[tracing_test::traced_test]
+#[test]
+fn an_unrepresentable_field_is_skipped_without_aliasing_the_containing_struct() {
+    let ty = serde_struct(
+        "AssistantMessage",
+        vec![
+            named_field("role", TypeRef::String),
+            named_field(
+                "citations",
+                TypeRef::Optional(Box::new(TypeRef::Vec(Box::new(TypeRef::Json)))),
+            ),
+        ],
+    );
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![ty],
+        ..Default::default()
+    };
+
+    let known = compute_first_class_dto_names(&api, &HashSet::new());
+    assert!(
+        known.contains("AssistantMessage"),
+        "one unrepresentable field must not keep the type out of the first-class set: {known:?}"
+    );
+    assert!(
+        can_emit_first_class_struct(&api.types[0], &SwiftMapper, &HashSet::new(), &known),
+        "the type must still be emittable as a first-class struct"
+    );
+
+    let mut out = String::new();
+    emit_first_class_struct(
+        &api.types[0],
+        &SwiftMapper,
+        &HashSet::new(),
+        &known,
+        &HashSet::new(),
+        &HashSet::new(),
+        &HashSet::new(),
+        &HashSet::new(),
+        "DemoError",
+        &std::collections::HashSet::new(),
+        &Default::default(),
+        "AlefWireKey",
+        &mut out,
+    )
+    .unwrap();
+
+    assert!(
+        out.contains("public struct AssistantMessage: Codable, Sendable, Hashable"),
+        "the containing type must stay a normal struct:\n{out}"
+    );
+    assert!(
+        out.contains("public let role: String"),
+        "the representable field must survive:\n{out}"
+    );
+    assert!(
+        !out.contains("citations"),
+        "the unrepresentable field must be omitted from properties, init and FFI conversions:\n{out}"
+    );
+
+    let module = generated_swift_module(&api, "public struct AssistantMessage");
+    assert!(
+        !module.contains("public typealias AssistantMessage = RustBridge.AssistantMessage"),
+        "the whole type must never collapse into a bridge alias:\n{module}"
+    );
+
+    logs_assert(|lines: &[&str]| {
+        if lines
+            .iter()
+            .any(|line| line.contains("AssistantMessage") && line.contains("citations"))
+        {
+            Ok(())
+        } else {
+            Err(format!(
+                "expected a warning naming the owner type and field, got: {lines:?}"
+            ))
+        }
+    });
+}
+
+/// A type with nothing representable left after skipping must fail generation, not emit an empty
+/// struct and not alias the whole type: an alias silently drops every field and conformance.
+#[test]
+fn a_type_whose_only_field_is_unrepresentable_fails_instead_of_aliasing() {
+    let ty = serde_struct(
+        "ServerToolBlock",
+        vec![named_field("block", TypeRef::Optional(Box::new(TypeRef::Json)))],
+    );
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![ty],
+        ..Default::default()
+    };
+
+    let known = compute_first_class_dto_names(&api, &HashSet::new());
+    assert!(
+        !known.contains("ServerToolBlock"),
+        "a type with no representable field must not be classified first-class: {known:?}"
+    );
+
+    let error = match SwiftBackend.generate_bindings(&api, &swift_config()) {
+        Ok(_) => panic!("generation must fail rather than alias a type with no representable field"),
+        Err(error) => error.to_string(),
+    };
+    assert!(
+        error.contains("ServerToolBlock") && error.contains("no representable fields"),
+        "the diagnostic must name the type and say why generation stopped: {error}"
     );
 }

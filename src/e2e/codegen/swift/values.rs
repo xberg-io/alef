@@ -144,30 +144,16 @@ pub(super) fn resolve_streaming_adapter<'a>(
         })
 }
 
-/// Whether a field type keeps its owner in the Swift first-class (Codable struct) set.
-///
-/// Delegates to the binding emitter's own predicate rather than restating it. This was a
-/// hand-copied mirror, and a mirror of an emit decision is exactly the shape that produced the
-/// Ruby `_0` defect: one side was taught a new rule and the other was not, so the generated
-/// assertions addressed a shape the binding had stopped emitting. Here the failure would be a
-/// Swift compile error in the generated suite -- method-call navigation (`.metaTags()`) rendered
-/// against a struct whose `metaTags` is a `public let`. ~keep
-pub(super) fn swift_first_class_field_supported(
-    ty: &crate::core::ir::TypeRef,
-    known_dto_names: &HashSet<String>,
-) -> bool {
-    crate::backends::swift::gen_bindings::dto::first_class_field_supported(ty, known_dto_names)
-}
-
 /// Build the per-type Swift first-class/opaque classification map used by
 /// `render_swift_with_first_class_map`.
 ///
 /// A TypeDef is treated as first-class (Codable Swift struct → property access)
-/// when it is not opaque, has serde derives, has at least one field, and every
-/// binding field is supported by `swift_first_class_field_supported` against the
-/// current first-class set. All other public types end up as typealiases to
-/// opaque `RustBridge.X` classes whose fields are swift-bridge methods
-/// (`.id()`, `.status()`).
+/// when it is not opaque, has serde derives, has at least one field, and at least
+/// one binding field is supported by the shared `first_class_field_emitted`
+/// predicate against the current first-class set. Unrepresentable fields are
+/// omitted from the binding's struct, so they cannot disqualify the type. All
+/// other public types end up as typealiases to opaque `RustBridge.X` classes
+/// whose fields are swift-bridge methods (`.id()`, `.status()`).
 ///
 /// Mirrors the fixed-point iteration in `alef-backend-swift::gen_bindings.rs`
 /// (lines 100-130). Without the fixed point, a type like `TranscriptionResponse`
@@ -250,11 +236,10 @@ pub(super) fn build_swift_first_class_map(
             if known_dto_names.contains(&td.name) {
                 continue;
             }
-            let all_supported = td.fields.iter().filter(|f| !f.binding_excluded).all(|f| {
-                swift_first_class_field_supported(&f.ty, &known_dto_names)
-                    || crate::backends::swift::gen_bindings::dto::is_self_reference_through_indirection(&f.ty, &td.name)
+            let any_representable = td.fields.iter().filter(|f| !f.binding_excluded).any(|f| {
+                crate::backends::swift::gen_bindings::dto::first_class_field_emitted(f, &td.name, &known_dto_names)
             });
-            if all_supported {
+            if any_representable {
                 known_dto_names.insert(td.name.clone());
             }
         }

@@ -25,8 +25,43 @@ pub(super) fn can_emit_first_class_struct(
     !ty.is_opaque
         && ty.has_serde
         && !ty.fields.is_empty()
-        && binding_fields(&ty.fields).all(|field| first_class_field_supported(&field.ty, known_dto_names))
+        && !first_class_visible_fields(ty, known_dto_names).is_empty()
         && !ty.fields.iter().all(|f| f.binding_excluded)
+}
+
+/// Whether `field` survives into the first-class Swift struct owned by `owner_name`.
+///
+/// This is the single skip predicate shared by the classifier and every emitter: a field this
+/// rejects is omitted from the stored properties, `init`, `CodingKeys` and both FFI directions,
+/// and the classifier therefore does not count it when deciding whether any representable field
+/// remains. `known_dto_names` is the classifier's fixed point, so a `Named` target is
+/// representable only once that fixed point admits it;
+/// [`is_self_reference_through_indirection`] bootstraps `Vec<Self>`/`Map<_, Self>` before the
+/// owner's own name can be in that set.
+pub(crate) fn first_class_field_emitted(field: &FieldDef, owner_name: &str, known_dto_names: &HashSet<String>) -> bool {
+    first_class_field_supported(&field.ty, known_dto_names)
+        || is_self_reference_through_indirection(&field.ty, owner_name)
+}
+
+/// The binding-visible fields that become stored properties of the first-class Swift struct.
+pub(super) fn first_class_visible_fields<'a>(ty: &'a TypeDef, known_dto_names: &HashSet<String>) -> Vec<&'a FieldDef> {
+    binding_fields(&ty.fields)
+        .filter(|field| first_class_field_emitted(field, &ty.name, known_dto_names))
+        .collect()
+}
+
+/// Whether `ty` is a serde struct whose visible fields are all unrepresentable as Swift stored
+/// properties.
+///
+/// Such a type can never become a first-class struct, but it must not fall through to
+/// `typealias` either: that silently replaces the whole type (and every type embedding it) with
+/// `RustBridge.X`, dropping its `Codable`/`Hashable`/`Sendable` conformances, stored properties
+/// and initializer signature. The emitter fails generation with a diagnostic instead.
+pub(super) fn has_no_representable_fields(ty: &TypeDef, known_dto_names: &HashSet<String>) -> bool {
+    !ty.is_opaque
+        && ty.has_serde
+        && binding_fields(&ty.fields).next().is_some()
+        && first_class_visible_fields(ty, known_dto_names).is_empty()
 }
 
 /// Returns `true` when a field type can be represented as a stored property in a first-class
@@ -47,7 +82,7 @@ pub(super) fn can_emit_first_class_struct(
 ///   old rejection reasoned about the getter layer, which was never the constraint. ~keep
 /// - field.optional = true is handled at the call site; this function only sees the TypeRef
 ///
-/// Rejected (fall through to typealias):
+/// Rejected (the containing struct omits the field; see [`first_class_field_emitted`]):
 /// - Map whose key is not `String` — Swift's `Dictionary: Codable` emits a JSON *object* only
 ///   when `Key` is `String` or `Int`; any other key type encodes as a flat array of alternating
 ///   keys and values, which does not match the serde_json object the bridge getter produces, and
@@ -60,7 +95,8 @@ pub(super) fn can_emit_first_class_struct(
 ///   not the `String` leaf-JSON convention `SwiftMapper::json()` uses everywhere else. A bare
 ///   `Json` field stays rejected: only the Map-value position has a Codable substitute. ~keep
 /// - Path, Bytes, Duration, Char, Json (outside a Map value) — not representable as idiomatic
-///   Swift stored props without additional infra
+///   Swift stored props without additional infra. A type left with no representable field after
+///   this skip fails generation rather than aliasing the whole type.
 pub(crate) fn first_class_field_supported(ty: &TypeRef, known_dto_names: &HashSet<String>) -> bool {
     match ty {
         TypeRef::Primitive(_) | TypeRef::String => true,
@@ -152,11 +188,14 @@ pub(crate) fn is_self_reference_through_indirection(ty: &TypeRef, self_name: &st
 /// values (structs or serde enums), via the same fixed-point iteration used when emitting
 /// them in `emit`.
 ///
-/// A type is first-class iff it is non-opaque, has serde, non-trait, non-excluded, has visible
-/// fields, and every visible field's type is first-class-supported given the growing set — OR is
-/// a self-reference reached only through `Vec<Self>`/Map-value indirection
+/// A type is first-class iff it is non-opaque, has serde, non-trait, non-excluded, has at least
+/// one visible field that is first-class-supported given the growing set — OR one that is a
+/// self-reference reached only through `Vec<Self>`/Map-value indirection
 /// (`is_self_reference_through_indirection`), which the growing-set check alone can never satisfy
-/// since a type's own name cannot enter `known` before it does. Unit serde enums and data-variant
+/// since a type's own name cannot enter `known` before it does. Unrepresentable fields do not
+/// disqualify the type: they are omitted from the emitted struct by the same
+/// [`first_class_field_emitted`] predicate, and a type left with no representable field is kept
+/// out of `known` so the emitter can fail rather than alias it. Unit serde enums and data-variant
 /// (tagged/untagged) serde enums seed the set — they are Codable and may appear as fields.
 ///
 /// This is the authoritative classifier shared by the Swift binding emitter (`gen_bindings`) and
@@ -192,10 +231,7 @@ pub(crate) fn compute_first_class_dto_names(api: &ApiSurface, exclude_types: &Ha
             if known.contains(&ty.name) {
                 continue;
             }
-            if binding_fields(&ty.fields).all(|field| {
-                first_class_field_supported(&field.ty, &known)
-                    || is_self_reference_through_indirection(&field.ty, &ty.name)
-            }) {
+            if !first_class_visible_fields(ty, &known).is_empty() {
                 known.insert(ty.name.clone());
             }
         }
@@ -230,7 +266,12 @@ pub(super) fn decoder_key_name(api: &ApiSurface, exclude_types: &HashSet<String>
 }
 
 /// Emits a first-class Swift struct (`public struct Foo: Codable, Sendable, Hashable`)
-/// for a non-opaque DTO that has serde derives and at least one field.
+/// for a non-opaque DTO that has serde derives and at least one representable field.
+///
+/// A field [`first_class_field_emitted`] rejects is omitted from every layer below (stored
+/// property, `init`, `CodingKeys`, `init(_ rb:)`, `intoRust()`) and reported with a warning naming
+/// the owner type and the field; the type itself stays a struct rather than collapsing into a
+/// `RustBridge.X` typealias.
 ///
 /// Layer 1: public struct declaration with `public let` stored properties,
 ///          memberwise `public init` with default-nil optionals, and `CodingKeys`
@@ -257,7 +298,20 @@ pub(super) fn emit_first_class_struct(
     let type_name = &ty.name;
     let type_snake = AsSnakeCase(type_name.as_str()).to_string();
 
-    let visible_fields: Vec<_> = binding_fields(&ty.fields).collect();
+    let visible_fields = first_class_visible_fields(ty, known_dto_names);
+    for field in binding_fields(&ty.fields) {
+        if !first_class_field_emitted(field, &ty.name, known_dto_names) {
+            tracing::warn!(
+                owner = %ty.name,
+                field = %field.name,
+                field_type = ?field.ty,
+                "Swift DTO '{}' field '{}' has no representable Swift stored-property form; \
+                 omitting it from the generated struct and keeping the type a first-class Codable struct",
+                ty.name,
+                field.name
+            );
+        }
+    }
     let mut properties = String::new();
     for field in &visible_fields {
         super::client::emit_doc_comment(&field.doc, "    ", &mut properties);
@@ -336,17 +390,20 @@ pub(super) fn emit_first_class_struct(
         )?;
     }
 
-    let ffi_init_assignments = ffi_initializer::assignments(ffi_initializer::Initializer {
-        ty,
-        mapper,
-        exclude_fields,
-        known_dto_names,
-        unit_enum_names,
-        untagged_enum_names,
-        serde_struct_names,
-        error_type_name,
-        text_variants,
-    });
+    let ffi_init_assignments = ffi_initializer::assignments(
+        ffi_initializer::Initializer {
+            ty,
+            mapper,
+            exclude_fields,
+            known_dto_names,
+            unit_enum_names,
+            untagged_enum_names,
+            serde_struct_names,
+            error_type_name,
+            text_variants,
+        },
+        &visible_fields,
+    );
 
     // when the swift-bridge `#[swift_bridge(init)] fn new(...)` extern is emitted for
     let mut into_rust_body = String::new();

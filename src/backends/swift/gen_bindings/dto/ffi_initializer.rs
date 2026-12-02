@@ -61,9 +61,9 @@ fn projected_read_expression(field: &FieldDef, accessor: &str, variants: &TextVa
     )
 }
 
-pub(super) fn assignments(context: Initializer<'_>) -> String {
+pub(super) fn assignments(context: Initializer<'_>, fields: &[&FieldDef]) -> String {
     let mut output = String::new();
-    for field in binding_fields(&context.ty.fields) {
+    for field in fields {
         output.push_str(&crate::backends::swift::template_env::render(
             "swift_self_assignment.swift.jinja",
             crate::alef_context! { field => swift_case_ident(&field.name.to_lower_camel_case()),

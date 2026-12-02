@@ -366,6 +366,14 @@ impl Backend for SwiftBackend {
                     &wire_key_type,
                     &mut body,
                 )?;
+            } else if dto::has_no_representable_fields(ty, &known_dto_names) {
+                anyhow::bail!(
+                    "Swift DTO '{}' has no representable fields: every visible field's type cannot \
+                     be emitted as a Swift stored property, and aliasing the whole type would \
+                     silently drop its Codable/Hashable/Sendable conformances and initializer \
+                     signature for the type and every type embedding it",
+                    ty.name
+                );
             } else {
                 body.push_str(&crate::backends::swift::template_env::render(
                     "typealias.jinja",
