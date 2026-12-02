@@ -1,7 +1,10 @@
 use crate::core::ir::{EnumDef, EnumVariant, TypeRef};
 
 use super::super::types::primitive_type_name;
-use super::{has_visible_variant_fields, is_tuple_field_name, visible_variant_fields};
+use super::{
+    has_visible_variant_fields, is_newtype_variant, tuple_array_arity, tuple_array_decode_arguments,
+    tuple_array_list_expression, visible_variant_fields,
+};
 use crate::backends::kotlin::gen_bindings::shared::kotlin_field_name_with_type;
 use crate::backends::kotlin::template_env::render;
 use crate::codegen::naming::wire_variant_value;
@@ -12,20 +15,16 @@ fn is_unit_variant(variant: &EnumVariant) -> bool {
     !has_visible_variant_fields(variant)
 }
 
-/// True when the variant is a newtype (`Variant(Inner)`) rather than a struct variant.
-fn is_newtype_variant(variant: &EnumVariant) -> bool {
-    let fields = visible_variant_fields(variant);
-    fields.len() == 1 && is_tuple_field_name(&fields[0].1.name)
-}
-
 /// The Kotlin expression yielding a variant's payload from the `value` being serialized.
 ///
-/// A newtype variant exposes it as the generated property; a struct variant *is* the payload, so
-/// the sealed base is narrowed to the variant subclass instead.
+/// A newtype variant exposes it as the generated property; a tuple-array variant keeps its
+/// original arity with `null` at skipped positions; a struct variant *is* the payload, so the
+/// sealed base is narrowed to the variant subclass instead.
 fn payload_expression(enum_name: &str, variant: &EnumVariant) -> String {
-    let fields = visible_variant_fields(variant);
-    if fields.len() == 1 && is_tuple_field_name(&fields[0].1.name) {
-        let (idx, field) = fields[0];
+    if tuple_array_arity(variant).is_some() {
+        tuple_array_list_expression(variant, "value")
+    } else if is_newtype_variant(variant) {
+        let (idx, field) = visible_variant_fields(variant)[0];
         let field_name = kotlin_field_name_with_type(
             &field.name,
             idx,
@@ -36,7 +35,7 @@ fn payload_expression(enum_name: &str, variant: &EnumVariant) -> String {
                 _ => None,
             },
             &variant.name,
-            fields.len(),
+            1,
         );
         format!("value.{field_name}")
     } else {
@@ -54,8 +53,10 @@ fn variant_contexts(en: &EnumDef, payload_reference: &str) -> Vec<minijinja::Val
                 variant.serde_rename.as_deref(),
                 en.serde_rename_all.as_deref(),
             );
-            let is_tuple = is_newtype_variant(variant);
-            let payload_decode = if is_tuple {
+            let is_tuple = is_newtype_variant(variant) || tuple_array_arity(variant).is_some();
+            let payload_decode = if tuple_array_arity(variant).is_some() {
+                tuple_array_decode_arguments(variant, payload_reference)
+            } else if is_newtype_variant(variant) {
                 let (_, field) = visible_variant_fields(variant)[0];
                 super::payload_decode_expression(&field.ty, payload_reference)
             } else {

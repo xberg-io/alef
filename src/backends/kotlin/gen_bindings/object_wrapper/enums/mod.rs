@@ -40,6 +40,96 @@ pub(super) fn has_visible_variant_fields(variant: &EnumVariant) -> bool {
     variant.fields.iter().any(|field| !field.binding_excluded)
 }
 
+/// True when the variant's payload is positional. The IR records `is_tuple`, but tests and older
+/// IR may only carry `_N` field names, so accept either signal.
+pub(super) fn is_tuple_variant(variant: &EnumVariant) -> bool {
+    variant.is_tuple || (!variant.fields.is_empty() && variant.fields.iter().all(|f| is_tuple_field_name(&f.name)))
+}
+
+/// The Rust tuple arity when serde writes the payload as a JSON array: an unnamed-field variant
+/// with more than one declared position. A single unnamed field is serde's newtype form, whose
+/// payload is the scalar value rather than an array.
+pub(super) fn tuple_array_arity(variant: &EnumVariant) -> Option<usize> {
+    is_tuple_variant(variant)
+        .then_some(variant.fields.len())
+        .filter(|arity| *arity > 1)
+}
+
+/// True when the variant is serde's newtype form: exactly one declared position, still visible.
+pub(super) fn is_newtype_variant(variant: &EnumVariant) -> bool {
+    variant.fields.len() == 1
+        && is_tuple_variant(variant)
+        && visible_variant_fields(variant).len() == 1
+        && is_tuple_field_name(&visible_variant_fields(variant)[0].1.name)
+}
+
+/// The generated Kotlin property name for a visible variant field, using its original position.
+pub(super) fn kotlin_variant_field_name(variant: &EnumVariant, idx: usize, field: &FieldDef) -> String {
+    let field_type_name = match &field.ty {
+        TypeRef::Named(name) => Some(name.as_str()),
+        TypeRef::String => Some("String"),
+        TypeRef::Primitive(p) => Some(primitive_type_name(p)),
+        _ => None,
+    };
+    kotlin_field_name_with_type(
+        &field.name,
+        idx,
+        field_type_name,
+        &variant.name,
+        visible_variant_fields(variant).len(),
+    )
+}
+
+/// Decode arguments for a tuple-array variant, reading each visible field from its ORIGINAL
+/// position in the JSON array. Rust serde keeps the skipped positions, so `[hidden, visible]`
+/// must decode the class's single visible parameter from `.get(1)`.
+pub(super) fn tuple_array_decode_arguments(variant: &EnumVariant, payload: &str) -> String {
+    visible_variant_fields(variant)
+        .into_iter()
+        .map(|(idx, field)| payload_decode_expression(&field.ty, &format!("{payload}.get({idx})")))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Kotlin `listOf(...)` expression for a tuple-array payload of the ORIGINAL arity, with `null`
+/// at skipped positions and the visible properties at their original positions.
+pub(super) fn tuple_array_list_expression(variant: &EnumVariant, value_expr: &str) -> String {
+    let visible = visible_variant_fields(variant);
+    let elements: Vec<String> = (0..variant.fields.len())
+        .map(
+            |idx| match visible.iter().find(|(visible_idx, _)| *visible_idx == idx) {
+                Some((_, field)) => format!("{value_expr}.{}", kotlin_variant_field_name(variant, idx, field)),
+                None => "null".to_string(),
+            },
+        )
+        .collect();
+    format!("listOf({})", elements.join(", "))
+}
+
+/// Write a tuple-array variant payload to `gen` at `indent`, preserving the original arity.
+///
+/// Rust serde still expects the skipped positions; the binding cannot supply those values, so it
+/// writes `null` there and the visible values at their original indices.
+pub(super) fn emit_tuple_array_payload_write(out: &mut String, indent: &str, variant: &EnumVariant, value_expr: &str) {
+    let visible = visible_variant_fields(variant);
+    out.push_str(&format!("{indent}gen.writeStartArray()\n"));
+    for idx in 0..variant.fields.len() {
+        match visible.iter().find(|(visible_idx, _)| *visible_idx == idx) {
+            Some((_, field)) => {
+                let expr = format!("{value_expr}.{}", kotlin_variant_field_name(variant, idx, field));
+                if !runtime_typed::try_emit_runtime_typed_payload_write(out, indent, &expr, &field.ty, field.optional) {
+                    out.push_str(indent);
+                    out.push_str("mapper.writeValue(gen, ");
+                    out.push_str(&expr);
+                    out.push_str(")\n");
+                }
+            }
+            None => out.push_str(&format!("{indent}gen.writeNull()\n")),
+        }
+    }
+    out.push_str(&format!("{indent}gen.writeEndArray()\n"));
+}
+
 pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_types: &[String]) {
     emit_kdoc_for_item(out, &en.doc, &en.version, "");
     let all_unit = en
@@ -219,7 +309,7 @@ pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_type
                     },
                 ));
             } else {
-                let is_newtype_variant = visible_fields.len() == 1 && is_tuple_field_name(&visible_fields[0].1.name);
+                let is_newtype_variant = is_newtype_variant(variant);
                 let emit_reset = !is_newtype_variant;
                 if needs_deserializer && emit_reset {
                     out.push_str("    @com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = com.fasterxml.jackson.databind.JsonDeserializer.None::class)\n");
@@ -339,11 +429,7 @@ pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_type
 /// fields to sit beside. Both stay on the hand-written codecs. Same predicate as the Java
 /// backend's `needs_unwrapped`. ~keep
 fn uses_declarative_polymorphism(en: &EnumDef, repr: &SerdeEnumRepr) -> bool {
-    matches!(repr, SerdeEnumRepr::Internal { .. })
-        && !en.variants.iter().any(|v| {
-            let fields = visible_variant_fields(v);
-            fields.len() == 1 && is_tuple_field_name(&fields[0].1.name)
-        })
+    matches!(repr, SerdeEnumRepr::Internal { .. }) && !en.variants.iter().any(is_newtype_variant)
 }
 
 /// [`uses_declarative_polymorphism`] for callers that hold only the enum.

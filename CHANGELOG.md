@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A Kotlin error template that references an `alef(skip)` field now renders `<unavailable>` instead of a `$fieldN` reference to a property the sealed variant no longer declares; visible placeholders keep their original indices (#986).
 - Kotlin sealed-class newtype decoders for `Vec`/`Map` payloads pass a complete `List<...>`/`Map<...>` type and a constructed Jackson `JavaType`; an internally tagged variant whose fields are all `alef(skip)` keeps the sealed tagged form, an untagged excluded-only variant decodes `null`, an error variant with no visible properties is emitted as an `object`, and a native type with only hidden fields keeps its instance methods (#986).
 - Kotlin newtype payload decoders keep their explicit type argument non-null so `Option<T>` payloads compile on Kotlin 2.4, and an externally tagged variant whose fields are all `alef(skip)` decodes both its emitted bare discriminator and serde's `{"Variant": <payload>}` envelope (#986).
+- Kotlin tuple-variant payloads keep their original serde array positions when some fields are `alef(skip)`: decoders read each visible element by its original index and serializers emit an array of the original arity with `null` at skipped positions, across the tagged, externally tagged and untagged codecs (#986).
 
 ## [0.132.8] - 2026-11-27
 

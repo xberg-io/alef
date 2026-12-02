@@ -2,7 +2,10 @@ use crate::core::ir::{EnumDef, EnumVariant, TypeRef};
 
 use super::super::types::primitive_type_name;
 use super::runtime_typed::{self, PAYLOAD_INDENT};
-use super::{is_tuple_field_name, visible_variant_fields};
+use super::{
+    emit_tuple_array_payload_write, is_tuple_field_name, tuple_array_arity, tuple_array_decode_arguments,
+    visible_variant_fields,
+};
 use crate::backends::kotlin::gen_bindings::shared::kotlin_field_name_with_type;
 
 /// Emit a `fun text(): String` method on an untagged sealed class that extracts
@@ -50,7 +53,7 @@ fn emit_text_accessor_arm(out: &mut String, name: &str, variant: &EnumVariant) {
         return;
     }
 
-    if fields.len() != 1 || !is_tuple_field_name(&fields[0].1.name) {
+    if tuple_array_arity(variant).is_some() || fields.len() != 1 || !is_tuple_field_name(&fields[0].1.name) {
         out.push_str("        is ");
         out.push_str(name);
         out.push('.');
@@ -147,6 +150,18 @@ pub(super) fn emit_kotlin_untagged_deserializer(out: &mut String, en: &EnumDef) 
     out.push_str("}\n");
 }
 
+/// Condition and constructor expression for an untagged tuple-array variant.
+fn tuple_array_deserialize_shape(name: &str, variant: &EnumVariant) -> (&'static str, String) {
+    (
+        "node.isArray",
+        format!(
+            "{name}.{}({})",
+            variant.name,
+            tuple_array_decode_arguments(variant, "node")
+        ),
+    )
+}
+
 /// Emit one `if (<condition>) return/{ ... }` arm of `deserialize` inside
 /// [`emit_kotlin_untagged_deserializer`], for a single enum variant. A fieldless variant
 /// contributes nothing -- it cannot be distinguished by JSON shape alone.
@@ -166,7 +181,9 @@ fn emit_untagged_deserialize_arm(out: &mut String, name: &str, variant: &EnumVar
         return;
     }
 
-    let (condition, inner_expr) = if fields.len() == 1 && is_tuple_field_name(&fields[0].1.name) {
+    let (condition, inner_expr) = if tuple_array_arity(variant).is_some() {
+        tuple_array_deserialize_shape(name, variant)
+    } else if fields.len() == 1 && is_tuple_field_name(&fields[0].1.name) {
         let ty = &fields[0].1.ty;
         match ty {
             TypeRef::String => ("node.isTextual", format!("{name}.{}(node.asText())", variant.name)),
@@ -272,6 +289,14 @@ fn emit_untagged_serialize_arm(out: &mut String, name: &str, variant: &EnumVaria
         out.push('.');
         out.push_str(&variant.name);
         out.push_str(" -> gen.writeNull()\n");
+    } else if tuple_array_arity(variant).is_some() {
+        out.push_str("            is ");
+        out.push_str(name);
+        out.push('.');
+        out.push_str(&variant.name);
+        out.push_str(" -> {\n");
+        emit_tuple_array_payload_write(out, PAYLOAD_INDENT, variant, "value");
+        out.push_str("            }\n");
     } else if fields.len() == 1 && is_tuple_field_name(&fields[0].1.name) {
         let (idx, field) = fields[0];
         let field_name = kotlin_field_name_with_type(

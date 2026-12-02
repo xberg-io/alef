@@ -912,10 +912,9 @@ fn binding_excluded_field_is_omitted_from_dto() {
 }
 
 /// Regression for #986 on the sealed-class path: a field-level `alef(skip)` sets
-/// `binding_excluded`, and the extract sanitizer rewrites an unresolvable type to `String`. The
-/// variant class and every custom Jackson codec must walk the same filtered view, so the skipped
-/// field is omitted and the remaining single payload keeps one name (`value`) in both the class and
-/// the codec instead of drifting to `value1` from the field's raw position.
+/// A skipped field with `binding_excluded` must be omitted; the remaining single visible field
+/// keeps one name (`value`) in the class and the codecs. The variant is still a two-position Rust
+/// tuple, so the codecs address the visible payload at original index 1.
 #[test]
 fn binding_excluded_variant_field_is_omitted_without_index_drift() {
     let mut skipped = make_field("_0", TypeRef::String);
@@ -940,12 +939,16 @@ fn binding_excluded_variant_field_is_omitted_without_index_drift() {
 
     assert!(out.contains("object Empty"), "unit variant must remain: {out}");
     assert!(
-        out.contains("data class Failed(val value: String)"),
+        out.contains("val value: String"),
         "only the visible payload must be declared: {out}"
     );
     assert!(
         !out.contains("String?"),
         "the skipped field must not surface as the sanitizer's String?: {out}"
+    );
+    assert!(
+        out.contains("payload.get(1)"),
+        "the decoder must read the visible payload at its original position: {out}"
     );
     assert!(
         out.contains("value.value"),
@@ -991,10 +994,10 @@ fn heterogeneous_newtype_vec_decoder_names_the_complete_list_type() {
     );
 }
 
-/// The same complete-type requirement applies when an earlier tuple field was skipped and the
-/// remaining single `Vec` payload is therefore the variant's visible payload.
+/// A skipped earlier tuple position must keep the original array shape: the visible `Vec` payload
+/// is decoded from element 1 with its complete list type, and the encoder writes both positions.
 #[test]
-fn heterogeneous_skipped_first_newtype_vec_decoder_names_the_complete_list_type() {
+fn heterogeneous_skipped_first_tuple_vec_decoder_uses_original_position() {
     let mut skipped = make_field("_0", TypeRef::String);
     skipped.binding_excluded = true;
     let en = make_enum(
@@ -1016,14 +1019,21 @@ fn heterogeneous_skipped_first_newtype_vec_decoder_names_the_complete_list_type(
 
     assert!(
         out.contains(
-            "ctx.readTreeAsValue<kotlin.collections.List<String>>(payload, \
+            "ctx.readTreeAsValue<kotlin.collections.List<String>>(payload.get(1), \
              ctx.typeFactory.constructCollectionType(List::class.java, ctx.typeFactory.constructType(String::class.java)))"
         ),
-        "a skipped earlier field must not degrade the Vec payload to a bare List: {out}"
+        "the visible Vec payload must be read from its original array position: {out}"
     );
     assert!(
         !out.contains("readTreeAsValue<List>"),
         "a bare List type argument does not compile: {out}"
+    );
+    assert!(
+        out.contains(
+            "gen.writeStartArray()\n                gen.writeNull()\n                \
+             mapper.writeValue(gen, value.value)\n                gen.writeEndArray()"
+        ),
+        "the encoder must keep the original array arity: {out}"
     );
 }
 
@@ -1169,6 +1179,106 @@ fn untagged_excluded_only_variant_decoder_restores_the_null_singleton() {
     assert!(
         out.contains("if (node.isNull) return Untagged.Empty"),
         "the null payload emitted by the serializer must decode back to the singleton: {out}"
+    );
+}
+
+/// A tuple variant whose earlier field is skipped still serializes as a JSON array of the ORIGINAL
+/// arity. The decoder reads the visible field from its original index, and the serializer writes
+/// `null` at the skipped position; a genuine one-field newtype at index 0 stays scalar.
+#[test]
+fn heterogeneous_tuple_variant_keeps_original_wire_positions() {
+    let mut hidden = make_field("_0", TypeRef::String);
+    hidden.binding_excluded = true;
+    let en = make_enum(
+        "Payload",
+        None,
+        false,
+        None,
+        vec![
+            make_variant("Empty", None, vec![]),
+            make_variant("Filled", None, vec![hidden, make_field("_1", TypeRef::String)]),
+            make_variant("Single", None, vec![make_field("_0", TypeRef::String)]),
+        ],
+    );
+    let mut out = String::new();
+    emit_enum(&en, &mut out, "", &[]);
+
+    assert!(
+        out.contains("Payload.Filled(ctx.readTreeAsValue<String>(payload.get(1), String::class.java))"),
+        "the visible field must be read from its original array position: {out}"
+    );
+    assert!(
+        out.contains(
+            "gen.writeStartArray()\n                gen.writeNull()\n                \
+             mapper.writeValue(gen, value.value)\n                gen.writeEndArray()"
+        ),
+        "the encoder must write an array of the original arity with null at the skipped slot: {out}"
+    );
+    assert!(
+        out.contains("Payload.Single(ctx.readTreeAsValue<String>(payload, String::class.java))"),
+        "a genuine index-0 newtype must keep decoding the scalar payload: {out}"
+    );
+}
+
+/// The tagged adjacent form has the same tuple-array requirement: decode `content` positions and
+/// serialize a list of the original arity.
+#[test]
+fn tagged_adjacent_tuple_variant_keeps_original_wire_positions() {
+    let mut hidden = make_field("_0", TypeRef::String);
+    hidden.binding_excluded = true;
+    let mut en = make_enum(
+        "Payload",
+        Some("kind"),
+        false,
+        None,
+        vec![make_variant(
+            "Filled",
+            None,
+            vec![hidden, make_field("_1", TypeRef::String)],
+        )],
+    );
+    en.serde_content = Some("data".to_string());
+    let mut out = String::new();
+    emit_enum(&en, &mut out, "", &[]);
+
+    assert!(
+        out.contains("payload().get(1)"),
+        "the adjacent decoder must read the visible field from its original position: {out}"
+    );
+    assert!(
+        out.contains("listOf(null, value.value)"),
+        "the adjacent serializer must keep the original arity with null at the skipped slot: {out}"
+    );
+}
+
+/// Untagged tuple variants use the same positional array contract.
+#[test]
+fn untagged_tuple_variant_keeps_original_wire_positions() {
+    let mut hidden = make_field("_0", TypeRef::String);
+    hidden.binding_excluded = true;
+    let en = make_enum(
+        "Payload",
+        None,
+        true,
+        None,
+        vec![
+            make_variant("Filled", None, vec![hidden, make_field("_1", TypeRef::String)]),
+            make_variant("Single", None, vec![make_field("_0", TypeRef::String)]),
+        ],
+    );
+    let mut out = String::new();
+    emit_enum(&en, &mut out, "", &[]);
+
+    assert!(
+        out.contains("Payload.Filled(ctx.readTreeAsValue<String>(node.get(1), String::class.java))"),
+        "the untagged decoder must read the visible field from its original position: {out}"
+    );
+    assert!(
+        out.contains(
+            "gen.writeStartArray()\n                gen.writeNull()\n                \
+             mapper.writeValue(gen, value.value)\n                gen.writeEndArray()"
+        ),
+        "the untagged serializer must keep the original arity with null at the skipped slot: {out}"
     );
 }
 

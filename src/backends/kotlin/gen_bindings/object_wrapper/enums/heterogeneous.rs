@@ -2,7 +2,10 @@ use crate::core::ir::EnumDef;
 
 use super::super::types::{escape_kotlin_string, primitive_type_name};
 use super::runtime_typed::{self, PAYLOAD_INDENT};
-use super::{is_tuple_field_name, visible_variant_fields};
+use super::{
+    emit_tuple_array_payload_write, is_newtype_variant, tuple_array_arity, tuple_array_decode_arguments,
+    visible_variant_fields,
+};
 use crate::backends::kotlin::gen_bindings::shared::kotlin_field_name_with_type;
 use crate::codegen::naming::wire_variant_value;
 use crate::core::ir::TypeRef;
@@ -96,7 +99,14 @@ pub(super) fn emit_kotlin_heterogeneous_default_deserializer(out: &mut String, e
             out.push('.');
             out.push_str(&variant.name);
             out.push('\n');
-        } else if fields.len() == 1 && is_tuple_field_name(&fields[0].1.name) {
+        } else if tuple_array_arity(variant).is_some() {
+            out.push_str(name);
+            out.push('.');
+            out.push_str(&variant.name);
+            out.push('(');
+            out.push_str(&tuple_array_decode_arguments(variant, "payload"));
+            out.push_str(")\n");
+        } else if is_newtype_variant(variant) {
             let (_, field) = fields[0];
             out.push_str(name);
             out.push('.');
@@ -184,7 +194,16 @@ pub(super) fn emit_kotlin_heterogeneous_default_serializer(out: &mut String, en:
             out.push_str(" -> gen.writeString(\"");
             out.push_str(&escape_kotlin_string(&discriminator));
             out.push_str("\")\n");
-        } else if fields.len() == 1 && is_tuple_field_name(&fields[0].1.name) {
+        } else if tuple_array_arity(variant).is_some() {
+            out.push_str(" -> {\n");
+            out.push_str("                gen.writeStartObject()\n");
+            out.push_str("                gen.writeFieldName(\"");
+            out.push_str(&escape_kotlin_string(&discriminator));
+            out.push_str("\")\n");
+            emit_tuple_array_payload_write(out, PAYLOAD_INDENT, variant, "value");
+            out.push_str("                gen.writeEndObject()\n");
+            out.push_str("            }\n");
+        } else if is_newtype_variant(variant) {
             let (idx, field) = fields[0];
             let field_name = kotlin_field_name_with_type(
                 &field.name,
