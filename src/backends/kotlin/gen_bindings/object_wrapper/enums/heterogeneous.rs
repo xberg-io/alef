@@ -1,8 +1,8 @@
 use crate::core::ir::EnumDef;
 
 use super::super::types::{escape_kotlin_string, primitive_type_name};
-use super::is_tuple_field_name;
 use super::runtime_typed::{self, PAYLOAD_INDENT};
+use super::{is_tuple_field_name, visible_variant_fields};
 use crate::backends::kotlin::gen_bindings::shared::kotlin_field_name_with_type;
 use crate::codegen::naming::wire_variant_value;
 use crate::core::ir::TypeRef;
@@ -35,7 +35,7 @@ pub(super) fn emit_kotlin_heterogeneous_default_deserializer(out: &mut String, e
     out.push_str("        if (node.isTextual) {\n");
     out.push_str("            return when (node.asText()) {\n");
     for variant in &en.variants {
-        if !variant.fields.is_empty() {
+        if !visible_variant_fields(variant).is_empty() {
             continue;
         }
         let discriminator = wire_variant_value(
@@ -72,7 +72,7 @@ pub(super) fn emit_kotlin_heterogeneous_default_deserializer(out: &mut String, e
     out.push_str("                    val payload = entry.value\n");
     out.push_str("                    return when (entry.key) {\n");
     for variant in &en.variants {
-        if variant.fields.is_empty() {
+        if visible_variant_fields(variant).is_empty() {
             continue;
         }
         let discriminator = wire_variant_value(
@@ -83,8 +83,9 @@ pub(super) fn emit_kotlin_heterogeneous_default_deserializer(out: &mut String, e
         out.push_str("                        \"");
         out.push_str(&escape_kotlin_string(&discriminator));
         out.push_str("\" -> ");
-        if variant.fields.len() == 1 && is_tuple_field_name(&variant.fields[0].name) {
-            let inner_class = super::kotlin_class_name_for_type(&variant.fields[0].ty);
+        let fields = visible_variant_fields(variant);
+        if fields.len() == 1 && is_tuple_field_name(&fields[0].1.name) {
+            let inner_class = super::kotlin_class_name_for_type(&fields[0].1.ty);
             out.push_str(name);
             out.push('.');
             out.push_str(&variant.name);
@@ -164,15 +165,16 @@ pub(super) fn emit_kotlin_heterogeneous_default_serializer(out: &mut String, en:
         out.push_str(name);
         out.push('.');
         out.push_str(&variant.name);
-        if variant.fields.is_empty() {
+        let fields = visible_variant_fields(variant);
+        if fields.is_empty() {
             out.push_str(" -> gen.writeString(\"");
             out.push_str(&escape_kotlin_string(&discriminator));
             out.push_str("\")\n");
-        } else if variant.fields.len() == 1 && is_tuple_field_name(&variant.fields[0].name) {
-            let field = &variant.fields[0];
+        } else if fields.len() == 1 && is_tuple_field_name(&fields[0].1.name) {
+            let (idx, field) = fields[0];
             let field_name = kotlin_field_name_with_type(
                 &field.name,
-                0,
+                idx,
                 match &field.ty {
                     TypeRef::Named(n) => Some(n.as_str()),
                     TypeRef::String => Some("String"),
@@ -180,7 +182,7 @@ pub(super) fn emit_kotlin_heterogeneous_default_serializer(out: &mut String, en:
                     _ => None,
                 },
                 &variant.name,
-                1,
+                fields.len(),
             );
             out.push_str(" -> {\n");
             out.push_str("                gen.writeStartObject()\n");

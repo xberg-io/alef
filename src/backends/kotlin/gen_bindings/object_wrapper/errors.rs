@@ -86,6 +86,13 @@ pub(crate) fn emit_error_type_with_imports(error: &ErrorDef, out: &mut String, i
 
             let mut err_field_strings: Vec<String> = Vec::with_capacity(variant.fields.len());
             for (idx, f) in variant.fields.iter().enumerate() {
+                // A field-level `alef(skip)` sets `binding_excluded`; the exception data class
+                // must not declare it. Keep `idx` as the field's original position: it names
+                // positional fields (`field{idx}`) and is the index the message template's
+                // `{n}` placeholders address, so filtering must not renumber either.
+                if f.binding_excluded {
+                    continue;
+                }
                 let ty_str = kotlin_type_with_string_imports(&f.ty, f.optional, imports);
                 let name = kotlin_field_name(&f.name, idx);
                 // ~keep A variant field that shares a name and type with an `open val` error

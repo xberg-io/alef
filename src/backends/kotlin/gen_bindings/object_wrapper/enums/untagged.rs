@@ -1,8 +1,8 @@
 use crate::core::ir::{EnumDef, EnumVariant, TypeRef};
 
 use super::super::types::primitive_type_name;
-use super::is_tuple_field_name;
 use super::runtime_typed::{self, PAYLOAD_INDENT};
+use super::{is_tuple_field_name, visible_variant_fields};
 use crate::backends::kotlin::gen_bindings::shared::kotlin_field_name_with_type;
 
 /// Emit a `fun text(): String` method on an untagged sealed class that extracts
@@ -40,7 +40,8 @@ pub(super) fn emit_kotlin_text_accessor(out: &mut String, en: &EnumDef) {
 /// Emit one `is <Name>.<Variant> -> ...` arm of the `when (this)` block inside
 /// [`emit_kotlin_text_accessor`], for a single enum variant.
 fn emit_text_accessor_arm(out: &mut String, name: &str, variant: &EnumVariant) {
-    if variant.fields.is_empty() {
+    let fields = visible_variant_fields(variant);
+    if fields.is_empty() {
         out.push_str("        is ");
         out.push_str(name);
         out.push('.');
@@ -49,7 +50,7 @@ fn emit_text_accessor_arm(out: &mut String, name: &str, variant: &EnumVariant) {
         return;
     }
 
-    if variant.fields.len() != 1 || !is_tuple_field_name(&variant.fields[0].name) {
+    if fields.len() != 1 || !is_tuple_field_name(&fields[0].1.name) {
         out.push_str("        is ");
         out.push_str(name);
         out.push('.');
@@ -58,7 +59,7 @@ fn emit_text_accessor_arm(out: &mut String, name: &str, variant: &EnumVariant) {
         return;
     }
 
-    let field = &variant.fields[0];
+    let field = fields[0].1;
     match &field.ty {
         TypeRef::String => {
             out.push_str("        is ");
@@ -150,12 +151,13 @@ pub(super) fn emit_kotlin_untagged_deserializer(out: &mut String, en: &EnumDef) 
 /// [`emit_kotlin_untagged_deserializer`], for a single enum variant. A fieldless variant
 /// contributes nothing -- it cannot be distinguished by JSON shape alone.
 fn emit_untagged_deserialize_arm(out: &mut String, name: &str, variant: &EnumVariant) {
-    if variant.fields.is_empty() {
+    let fields = visible_variant_fields(variant);
+    if fields.is_empty() {
         return;
     }
 
-    let (condition, inner_expr) = if variant.fields.len() == 1 && is_tuple_field_name(&variant.fields[0].name) {
-        let ty = &variant.fields[0].ty;
+    let (condition, inner_expr) = if fields.len() == 1 && is_tuple_field_name(&fields[0].1.name) {
+        let ty = &fields[0].1.ty;
         match ty {
             TypeRef::String => ("node.isTextual", format!("{name}.{}(node.asText())", variant.name)),
             TypeRef::Vec(elem_ty) => {
@@ -253,17 +255,18 @@ pub(super) fn emit_kotlin_untagged_serializer(out: &mut String, en: &EnumDef) {
 /// Emit one `is <Name>.<Variant> -> ...` arm of the `when (value)` block inside
 /// [`emit_kotlin_untagged_serializer`], for a single enum variant.
 fn emit_untagged_serialize_arm(out: &mut String, name: &str, variant: &EnumVariant) {
-    if variant.fields.is_empty() {
+    let fields = visible_variant_fields(variant);
+    if fields.is_empty() {
         out.push_str("            is ");
         out.push_str(name);
         out.push('.');
         out.push_str(&variant.name);
         out.push_str(" -> gen.writeNull()\n");
-    } else if variant.fields.len() == 1 && is_tuple_field_name(&variant.fields[0].name) {
-        let field = &variant.fields[0];
+    } else if fields.len() == 1 && is_tuple_field_name(&fields[0].1.name) {
+        let (idx, field) = fields[0];
         let field_name = kotlin_field_name_with_type(
             &field.name,
-            0,
+            idx,
             match &field.ty {
                 TypeRef::Named(n) => Some(n.as_str()),
                 TypeRef::String => Some("String"),
@@ -271,7 +274,7 @@ fn emit_untagged_serialize_arm(out: &mut String, name: &str, variant: &EnumVaria
                 _ => None,
             },
             &variant.name,
-            1,
+            fields.len(),
         );
         let payload_expr = format!("value.{field_name}");
         let mut payload_write = String::new();

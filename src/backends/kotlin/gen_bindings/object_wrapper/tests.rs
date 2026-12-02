@@ -911,6 +911,52 @@ fn binding_excluded_field_is_omitted_from_dto() {
     );
 }
 
+/// Regression for #986 on the sealed-class path: a field-level `alef(skip)` sets
+/// `binding_excluded`, and the extract sanitizer rewrites an unresolvable type to `String`. The
+/// variant class and every custom Jackson codec must walk the same filtered view, so the skipped
+/// field is omitted and the remaining single payload keeps one name (`value`) in both the class and
+/// the codec instead of drifting to `value1` from the field's raw position.
+#[test]
+fn binding_excluded_variant_field_is_omitted_without_index_drift() {
+    let mut skipped = make_field("_0", TypeRef::String);
+    skipped.optional = true;
+    skipped.binding_excluded = true;
+    skipped.sanitized = true;
+    skipped.original_type = Some("UpstreamError".to_string());
+
+    let en = make_enum(
+        "Outcome",
+        None,
+        false,
+        None,
+        vec![
+            make_variant("Empty", None, vec![]),
+            make_variant("Failed", None, vec![skipped, make_field("_1", TypeRef::String)]),
+        ],
+    );
+
+    let mut out = String::new();
+    emit_enum(&en, &mut out, "", &[]);
+
+    assert!(out.contains("object Empty"), "unit variant must remain: {out}");
+    assert!(
+        out.contains("data class Failed(val value: String)"),
+        "only the visible payload must be declared: {out}"
+    );
+    assert!(
+        !out.contains("String?"),
+        "the skipped field must not surface as the sanitizer's String?: {out}"
+    );
+    assert!(
+        out.contains("value.value"),
+        "the serializer must use the same single-payload name as the class: {out}"
+    );
+    assert!(
+        !out.contains("value1") && !out.contains("upstream"),
+        "the skipped field's raw position must not renumber the visible payload: {out}"
+    );
+}
+
 /// A Rust `Default` impl is not enough to make the emitted Kotlin data class constructible with
 /// no arguments: every constructor parameter must also carry a Kotlin default. A non-optional
 /// scalar with no typed default emits a bare `val count: Int`, so `Counters()` would not compile.

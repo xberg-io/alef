@@ -1,4 +1,4 @@
-use crate::core::ir::{EnumDef, TypeRef};
+use crate::core::ir::{EnumDef, EnumVariant, FieldDef, TypeRef};
 
 use super::types::{
     KTFMT_LINE_WIDTH, escape_kotlin_string, fits_single_line, kotlin_type_disambiguated, primitive_type_name,
@@ -18,9 +18,31 @@ use heterogeneous::{emit_kotlin_heterogeneous_default_deserializer, emit_kotlin_
 use tagged::{emit_kotlin_tagged_deserializer, emit_kotlin_tagged_serializer};
 use untagged::{emit_kotlin_untagged_deserializer, emit_kotlin_untagged_serializer};
 
+/// The variant fields that the generated Kotlin sealed class exposes, paired with their original
+/// position in `variant.fields`.
+///
+/// A field-level `alef(skip)` / `[crates.exclude].fields` entry sets `binding_excluded`; the
+/// public variant class must not declare it, and the extract sanitizer's `String` placeholder for
+/// an unresolvable type must never reach the class or a codec. Every consumer (class emitter and
+/// every custom serializer/deserializer) walks this one filtered view, so parameter lists,
+/// newtype detection and payload names cannot drift apart when a field is hidden.
+pub(super) fn visible_variant_fields(variant: &EnumVariant) -> Vec<(usize, &FieldDef)> {
+    variant
+        .fields
+        .iter()
+        .enumerate()
+        .filter(|(_, field)| !field.binding_excluded)
+        .collect()
+}
+
+/// True when the variant has at least one field the binding still exposes.
+pub(super) fn has_visible_variant_fields(variant: &EnumVariant) -> bool {
+    variant.fields.iter().any(|field| !field.binding_excluded)
+}
+
 pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_types: &[String]) {
     emit_kdoc_for_item(out, &en.doc, &en.version, "");
-    let all_unit = en.variants.iter().all(|v| v.fields.is_empty());
+    let all_unit = en.variants.iter().all(|v| !has_visible_variant_fields(v));
     if all_unit {
         out.push_str(&crate::backends::kotlin::template_env::render(
             "enum_class_header.jinja",
@@ -142,8 +164,8 @@ pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_type
         out.push_str("}\n");
     } else {
         // Default serde encoding (no `#[serde(tag)]` and no `#[serde(untagged)]`) on
-        let has_unit_variant = en.variants.iter().any(|v| v.fields.is_empty());
-        let has_data_variant = en.variants.iter().any(|v| !v.fields.is_empty());
+        let has_unit_variant = en.variants.iter().any(|v| !has_visible_variant_fields(v));
+        let has_data_variant = en.variants.iter().any(has_visible_variant_fields);
         let needs_heterogeneous_default =
             has_unit_variant && has_data_variant && en.serde_tag.is_none() && !en.serde_untagged;
         let repr = crate::codegen::serde_enum_repr::serde_enum_repr(en);
@@ -176,7 +198,8 @@ pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_type
 
         for variant in &en.variants {
             emit_kdoc_for_item(out, &variant.doc, &variant.version, "    ");
-            if variant.fields.is_empty() {
+            let visible_fields = visible_variant_fields(variant);
+            if visible_fields.is_empty() {
                 if declarative {
                     out.push_str("    @com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = ");
                     out.push_str(&singleton_deserializer_name(&en.name, &variant.name));
@@ -190,7 +213,7 @@ pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_type
                     },
                 ));
             } else {
-                let is_newtype_variant = variant.fields.len() == 1 && is_tuple_field_name(&variant.fields[0].name);
+                let is_newtype_variant = visible_fields.len() == 1 && is_tuple_field_name(&visible_fields[0].1.name);
                 let emit_reset = !is_newtype_variant;
                 if needs_deserializer && emit_reset {
                     out.push_str("    @com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = com.fasterxml.jackson.databind.JsonDeserializer.None::class)\n");
@@ -200,8 +223,8 @@ pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_type
                 }
 
                 let has_annotations = (needs_deserializer || needs_serializer) && emit_reset;
-                let mut variant_field_strings: Vec<String> = Vec::with_capacity(variant.fields.len());
-                for (idx, f) in variant.fields.iter().enumerate() {
+                let mut variant_field_strings: Vec<String> = Vec::with_capacity(visible_fields.len());
+                for (idx, f) in &visible_fields {
                     let ty_str = kotlin_type_disambiguated(&f.ty, f.optional, &variant_names, package);
                     let field_type_name = match &f.ty {
                         TypeRef::Named(name) => Some(name.as_str()),
@@ -209,8 +232,13 @@ pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_type
                         TypeRef::Primitive(p) => Some(primitive_type_name(p)),
                         _ => None,
                     };
-                    let name =
-                        kotlin_field_name_with_type(&f.name, idx, field_type_name, &variant.name, variant.fields.len());
+                    let name = kotlin_field_name_with_type(
+                        &f.name,
+                        *idx,
+                        field_type_name,
+                        &variant.name,
+                        visible_fields.len(),
+                    );
                     variant_field_strings.push(format!("val {name}: {ty_str}"));
                 }
 
@@ -261,7 +289,7 @@ pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_type
         out.push_str("}\n");
 
         if declarative {
-            for variant in en.variants.iter().filter(|v| v.fields.is_empty()) {
+            for variant in en.variants.iter().filter(|v| !has_visible_variant_fields(v)) {
                 push_singleton_variant_deserializer(out, &en.name, &variant.name);
             }
             return;
@@ -306,10 +334,10 @@ pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_type
 /// backend's `needs_unwrapped`. ~keep
 fn uses_declarative_polymorphism(en: &EnumDef, repr: &SerdeEnumRepr) -> bool {
     matches!(repr, SerdeEnumRepr::Internal { .. })
-        && !en
-            .variants
-            .iter()
-            .any(|v| v.fields.len() == 1 && is_tuple_field_name(&v.fields[0].name))
+        && !en.variants.iter().any(|v| {
+            let fields = visible_variant_fields(v);
+            fields.len() == 1 && is_tuple_field_name(&fields[0].1.name)
+        })
 }
 
 /// [`uses_declarative_polymorphism`] for callers that hold only the enum.
