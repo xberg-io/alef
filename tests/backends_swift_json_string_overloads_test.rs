@@ -83,6 +83,14 @@ fn make_type(name: &str, fields: Vec<FieldDef>, has_serde: bool) -> TypeDef {
     }
 }
 
+fn process_result_type() -> TypeDef {
+    make_type(
+        "ProcessResult",
+        vec![make_field("value", TypeRef::Primitive(PrimitiveType::I32), false)],
+        true,
+    )
+}
+
 fn make_function(name: &str, params: Vec<ParamDef>, return_type: TypeRef) -> FunctionDef {
     FunctionDef {
         name: name.to_string(),
@@ -140,7 +148,7 @@ fn json_string_overloads_emitted_for_serde_config() {
         unresolved_modules: Vec::new(),
         crate_name: "mylib".to_string(),
         version: "0.1.0".to_string(),
-        types: vec![config_type],
+        types: vec![config_type, process_result_type()],
         functions: vec![func],
         enums: vec![],
         errors: vec![],
@@ -203,7 +211,7 @@ fn load_bytes_from_path_or_utf8_helper_emitted() {
         unresolved_modules: Vec::new(),
         crate_name: "mylib".to_string(),
         version: "0.1.0".to_string(),
-        types: vec![config_type],
+        types: vec![config_type, process_result_type()],
         functions: vec![func],
         enums: vec![],
         errors: vec![],
@@ -270,7 +278,7 @@ fn json_string_overloads_emitted_for_async_and_sync_functions() {
         unresolved_modules: Vec::new(),
         crate_name: "mylib".to_string(),
         version: "0.1.0".to_string(),
-        types: vec![config_type],
+        types: vec![config_type, process_result_type()],
         functions: vec![sync_func, async_func],
         enums: vec![],
         errors: vec![],
