@@ -27,8 +27,7 @@ pub fn escape_quoted_message(message: &str) -> String {
     message
         .replace('\\', "\\\\")
         .replace('"', "\\\"")
-        .replace('\n', " ")
-        .replace('\r', " ")
+        .replace(['\n', '\r'], " ")
 }
 
 #[cfg(test)]

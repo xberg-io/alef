@@ -808,7 +808,6 @@ fn scrub_lock_absolute_manifest_dir_succeeds() {
     let binding_dir = tmp.path().join("binding");
     write_standalone_no_dep_crate(&binding_dir);
 
-    // binding_dir is absolute (TempDir::path() is always absolute).
     scrub_or_regenerate_lock(&binding_dir, true, true, None, &WorkspaceMembers::default())
         .expect("absolute manifest_dir must succeed in strict mode");
 

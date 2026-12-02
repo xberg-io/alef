@@ -28,7 +28,7 @@ pub(crate) fn emit_kdoc_for_item(out: &mut String, doc: &str, version: &VersionA
     let message = version
         .deprecated
         .as_ref()
-        .map(|dep| crate::codegen::doc_emission::deprecation_message(dep));
+        .map(crate::codegen::doc_emission::deprecation_message);
     if doc.is_empty() && message.is_none() {
         return;
     }
@@ -39,7 +39,7 @@ pub(crate) fn emit_kdoc_for_item(out: &mut String, doc: &str, version: &VersionA
             body.push_str("\n\n");
         }
         body.push_str("@deprecated ");
-        body.push_str(&message.replace('\n', " ").replace('\r', " "));
+        body.push_str(&message.replace(['\n', '\r'], " "));
     }
     emit_cleaned_kdoc(out, &body, indent);
 

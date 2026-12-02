@@ -382,11 +382,10 @@ pub(crate) fn emit_javadoc_for_item(
     indent: &str,
     throws_class: &str,
 ) {
-    let deprecated = version.deprecated.as_ref().map(|dep| {
-        crate::codegen::doc_emission::deprecation_message(dep)
-            .replace('\n', " ")
-            .replace('\r', " ")
-    });
+    let deprecated = version
+        .deprecated
+        .as_ref()
+        .map(|dep| crate::codegen::doc_emission::deprecation_message(dep).replace(['\n', '\r'], " "));
     emit_javadoc_with_deprecation(out, doc, indent, throws_class, deprecated.as_deref());
     if deprecated.is_some() {
         out.push_str(indent);
