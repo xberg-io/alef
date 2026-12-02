@@ -957,6 +957,149 @@ fn binding_excluded_variant_field_is_omitted_without_index_drift() {
     );
 }
 
+/// A single `Vec` newtype payload must decode into `List<String>`, not the bare `List` that
+/// `kotlin_class_name_for_type` returns, and Jackson must receive the constructed element type.
+#[test]
+fn heterogeneous_newtype_vec_decoder_names_the_complete_list_type() {
+    let en = make_enum(
+        "Payload",
+        None,
+        false,
+        None,
+        vec![
+            make_variant("None", None, vec![]),
+            make_variant(
+                "Items",
+                None,
+                vec![make_field("_0", TypeRef::Vec(Box::new(TypeRef::String)))],
+            ),
+        ],
+    );
+    let mut out = String::new();
+    emit_enum(&en, &mut out, "", &[]);
+
+    assert!(
+        out.contains(
+            "ctx.readTreeAsValue<kotlin.collections.List<String>>(payload, \
+             ctx.typeFactory.constructCollectionType(List::class.java, ctx.typeFactory.constructType(String::class.java)))"
+        ),
+        "the decoder must name the complete payload type and a recoverable Java type: {out}"
+    );
+    assert!(
+        !out.contains("readTreeAsValue<List>"),
+        "a bare List type argument does not compile: {out}"
+    );
+}
+
+/// The same complete-type requirement applies when an earlier tuple field was skipped and the
+/// remaining single `Vec` payload is therefore the variant's visible payload.
+#[test]
+fn heterogeneous_skipped_first_newtype_vec_decoder_names_the_complete_list_type() {
+    let mut skipped = make_field("_0", TypeRef::String);
+    skipped.binding_excluded = true;
+    let en = make_enum(
+        "Payload",
+        None,
+        false,
+        None,
+        vec![
+            make_variant("None", None, vec![]),
+            make_variant(
+                "Items",
+                None,
+                vec![skipped, make_field("_1", TypeRef::Vec(Box::new(TypeRef::String)))],
+            ),
+        ],
+    );
+    let mut out = String::new();
+    emit_enum(&en, &mut out, "", &[]);
+
+    assert!(
+        out.contains(
+            "ctx.readTreeAsValue<kotlin.collections.List<String>>(payload, \
+             ctx.typeFactory.constructCollectionType(List::class.java, ctx.typeFactory.constructType(String::class.java)))"
+        ),
+        "a skipped earlier field must not degrade the Vec payload to a bare List: {out}"
+    );
+    assert!(
+        !out.contains("readTreeAsValue<List>"),
+        "a bare List type argument does not compile: {out}"
+    );
+}
+
+/// The tagged deserializer has the same single-payload branch and must name the full list type.
+#[test]
+fn tagged_newtype_vec_decoder_names_the_complete_list_type() {
+    let en = make_enum(
+        "Payload",
+        Some("kind"),
+        false,
+        None,
+        vec![
+            make_variant("None", None, vec![]),
+            make_variant(
+                "Items",
+                None,
+                vec![make_field("_0", TypeRef::Vec(Box::new(TypeRef::String)))],
+            ),
+        ],
+    );
+    let mut out = String::new();
+    emit_enum(&en, &mut out, "", &[]);
+
+    assert!(
+        out.contains(
+            "ctx.readTreeAsValue<kotlin.collections.List<String>>(payload, \
+             ctx.typeFactory.constructCollectionType(List::class.java, ctx.typeFactory.constructType(String::class.java)))"
+        ),
+        "the tagged decoder must name the complete payload type: {out}"
+    );
+    assert!(
+        !out.contains("readTreeAsValue<List>"),
+        "a bare List type argument does not compile: {out}"
+    );
+}
+
+/// A variant whose original payload was entirely `alef(skip)` must keep the tagged sealed-class
+/// path: collapsing it to a string enum would change `{"kind":"Ready"}` into `"Ready"`.
+#[test]
+fn all_excluded_internally_tagged_variant_stays_sealed() {
+    let mut skipped = make_field("payload", TypeRef::String);
+    skipped.binding_excluded = true;
+    let mut variant = make_variant("Ready", None, vec![skipped]);
+    variant.originally_had_data_fields = true;
+    let en = make_enum("Status", Some("kind"), false, None, vec![variant]);
+    let mut out = String::new();
+    emit_enum(&en, &mut out, "", &[]);
+
+    assert!(
+        out.contains("sealed class Status"),
+        "internally tagged enum must stay sealed: {out}"
+    );
+    assert!(
+        !out.contains("enum class Status") && !out.contains("fromWire"),
+        "an excluded payload must not turn the enum into a wire-string enum: {out}"
+    );
+}
+
+/// An untagged variant whose only field is hidden serializes as `null`; the decoder needs a
+/// matching null arm so the singleton can round-trip.
+#[test]
+fn untagged_excluded_only_variant_decoder_restores_the_null_singleton() {
+    let mut skipped = make_field("_0", TypeRef::String);
+    skipped.binding_excluded = true;
+    let mut variant = make_variant("Empty", None, vec![skipped]);
+    variant.originally_had_data_fields = true;
+    let en = make_enum("Untagged", None, true, None, vec![variant]);
+    let mut out = String::new();
+    emit_enum(&en, &mut out, "", &[]);
+
+    assert!(
+        out.contains("if (node.isNull) return Untagged.Empty"),
+        "the null payload emitted by the serializer must decode back to the singleton: {out}"
+    );
+}
+
 /// A Rust `Default` impl is not enough to make the emitted Kotlin data class constructible with
 /// no arguments: every constructor parameter must also carry a Kotlin default. A non-optional
 /// scalar with no typed default emits a bare `val count: Int`, so `Counters()` would not compile.

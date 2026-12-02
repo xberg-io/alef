@@ -129,6 +129,21 @@ pub(crate) fn emit_error_type_with_imports(error: &ErrorDef, out: &mut String, i
                 err_field_strings.push(format!("{modifier}val {name}: {ty_str}"));
             }
 
+            if err_field_strings.is_empty() {
+                // `data class X()` is invalid Kotlin: a data class needs at least one primary
+                // constructor property. With every field excluded the variant has no payload, so
+                // emit the same singleton-object shape as a unit variant.
+                out.push_str(&crate::backends::kotlin::template_env::render(
+                    "error_object_variant.jinja",
+                    crate::alef_context! {
+                        name => &variant.name,
+                        parent_name => &error.name,
+                        message => message,
+                    },
+                ));
+                continue;
+            }
+
             let err_prefix = format!("data class {}", variant.name);
             let err_suffix = format!(" : {}(\"{message}\")", error.name);
             let use_single_line = fits_single_line("    ", &err_prefix, &err_field_strings, &err_suffix);

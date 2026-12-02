@@ -210,3 +210,24 @@ fn skipped_sensitive_field_is_unavailable_and_visible_sensitive_field_still_reda
         "the skipped field must not surface as the sanitizer's String?: {out}"
     );
 }
+
+/// A non-unit variant whose fields are all excluded has no primary-constructor property, and
+/// Kotlin forbids `data class X()`. Emit the unit-variant singleton shape instead.
+#[test]
+fn error_variant_with_only_excluded_fields_emits_an_object() {
+    let mut skipped = field("upstream", false);
+    skipped.binding_excluded = true;
+
+    let error = error_with("rejected", vec![skipped]);
+    let mut out = String::new();
+    emit_error_type_with_imports(&error, &mut out, &mut BTreeSet::new());
+
+    assert!(
+        out.contains("object Rejected : AuthError(\"rejected\")"),
+        "a payload-less error variant must be a singleton object: {out}"
+    );
+    assert!(
+        !out.contains("data class Rejected"),
+        "Kotlin rejects a data class with no primary-constructor property: {out}"
+    );
+}

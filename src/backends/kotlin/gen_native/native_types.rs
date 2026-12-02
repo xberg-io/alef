@@ -32,13 +32,30 @@ pub(super) fn emit_native_type(ty: &TypeDef, out: &mut String) {
         .enumerate()
         .filter(|(_, field)| !field.binding_excluded)
         .collect();
+    use crate::codegen::shared::partition_methods;
+    let (mut instance_methods, _) = partition_methods(&ty.methods);
+    instance_methods.retain(|method| !method.sanitized);
+
+    // With every field excluded there is no constructor property, so a data class would not
+    // compile. Keep the empty-class shortcut only when no instance method needs emitting; a type
+    // with methods becomes a plain class carrying the same method body.
     if visible_fields.is_empty() {
-        out.push_str(&crate::backends::kotlin::template_env::render(
-            "empty_class.jinja",
-            crate::alef_context! {
-                name => &ty.name,
-            },
-        ));
+        if instance_methods.is_empty() {
+            out.push_str(&crate::backends::kotlin::template_env::render(
+                "empty_class.jinja",
+                crate::alef_context! {
+                    name => &ty.name,
+                },
+            ));
+            return;
+        }
+        out.push_str("class ");
+        out.push_str(&ty.name);
+        out.push_str(" {\n");
+        for method in &instance_methods {
+            emit_native_instance_method(out, ty, method);
+        }
+        out.push_str("}\n");
         return;
     }
     out.push_str(&crate::backends::kotlin::template_env::render(
@@ -61,56 +78,52 @@ pub(super) fn emit_native_type(ty: &TypeDef, out: &mut String) {
         ));
     }
 
-    use crate::codegen::shared::partition_methods;
-    let (instance_methods, _) = partition_methods(&ty.methods);
-
     if !instance_methods.is_empty() {
         out.push_str(") {\n");
-
-        for method in instance_methods {
-            if method.sanitized {
-                continue;
-            }
-
-            let method_name = to_lower_camel(&method.name);
-            let return_type_str = native_type_str(&method.return_type, false);
-
-            // Parameters here keep their raw Rust `snake_case` spelling rather than being
-            // lower-camelCased like every other Kotlin parameter site; only the keyword
-            // escape is applied, so fixing the reserved-word break does not also migrate
-            // the parameter names of every existing Kotlin/Native consumer. ~keep
-            let params_sig: Vec<String> = method
-                .params
-                .iter()
-                .map(|p| {
-                    let ptype = native_type_str(&p.ty, p.optional);
-                    format!("{}: {ptype}", escape_kotlin_ident(&p.name))
-                })
-                .collect();
-
-            out.push_str("    fun ");
-            out.push_str(&method_name);
-            out.push('(');
-            out.push_str(&params_sig.join(", "));
-            out.push_str("): ");
-            out.push_str(&return_type_str);
-            out.push_str(" = nativeInterop.");
-            out.push_str(&ty.name);
-            out.push('_');
-            out.push_str(&method.name);
-            out.push('(');
-            out.push_str("this");
-            for p in &method.params {
-                out.push_str(", ");
-                out.push_str(&escape_kotlin_ident(&p.name));
-            }
-            out.push_str(")\n");
+        for method in &instance_methods {
+            emit_native_instance_method(out, ty, method);
         }
-
         out.push_str("}\n");
     } else {
         out.push_str(")\n");
     }
+}
+
+/// Emit one Kotlin/Native instance method backed by the `nativeInterop` shim.
+fn emit_native_instance_method(out: &mut String, ty: &TypeDef, method: &crate::core::ir::MethodDef) {
+    let method_name = to_lower_camel(&method.name);
+    let return_type_str = native_type_str(&method.return_type, false);
+
+    // Parameters here keep their raw Rust `snake_case` spelling rather than being
+    // lower-camelCased like every other Kotlin parameter site; only the keyword
+    // escape is applied, so fixing the reserved-word break does not also migrate
+    // the parameter names of every existing Kotlin/Native consumer. ~keep
+    let params_sig: Vec<String> = method
+        .params
+        .iter()
+        .map(|p| {
+            let ptype = native_type_str(&p.ty, p.optional);
+            format!("{}: {ptype}", escape_kotlin_ident(&p.name))
+        })
+        .collect();
+
+    out.push_str("    fun ");
+    out.push_str(&method_name);
+    out.push('(');
+    out.push_str(&params_sig.join(", "));
+    out.push_str("): ");
+    out.push_str(&return_type_str);
+    out.push_str(" = nativeInterop.");
+    out.push_str(&ty.name);
+    out.push('_');
+    out.push_str(&method.name);
+    out.push('(');
+    out.push_str("this");
+    for p in &method.params {
+        out.push_str(", ");
+        out.push_str(&escape_kotlin_ident(&p.name));
+    }
+    out.push_str(")\n");
 }
 
 pub(super) fn emit_native_enum(en: &EnumDef, out: &mut String) {
@@ -363,6 +376,43 @@ mod tests {
         assert!(
             !error_out.contains("upstream") && !error_out.contains("String?"),
             "excluded error variant field must be omitted: {error_out}"
+        );
+    }
+
+    /// With every field excluded there is no data-class constructor, but the type still carries
+    /// instance methods: emit a plain class with the method body instead of the empty-class
+    /// shortcut, which would silently drop them.
+    #[test]
+    fn all_excluded_fields_keep_native_instance_methods() {
+        let mut skipped = make_field("upstream", TypeRef::String, true);
+        skipped.binding_excluded = true;
+        let ty = TypeDef {
+            name: "Failure".to_string(),
+            rust_path: "sample::Failure".to_string(),
+            fields: vec![skipped],
+            methods: vec![crate::core::ir::MethodDef {
+                name: "describe".to_string(),
+                receiver: Some(crate::core::ir::ReceiverKind::Ref),
+                return_type: TypeRef::String,
+                ..crate::core::ir::MethodDef::default()
+            }],
+            ..TypeDef::default()
+        };
+
+        let mut out = String::new();
+        emit_native_type(&ty, &mut out);
+
+        assert!(
+            out.contains("class Failure {"),
+            "a class with methods is not empty: {out}"
+        );
+        assert!(
+            out.contains("fun describe(): String = nativeInterop.Failure_describe(this)"),
+            "the instance method must survive the excluded-field path: {out}"
+        );
+        assert!(
+            !out.contains("class Failure {}") && !out.contains("data class Failure"),
+            "the empty-class shortcut must not drop the method body: {out}"
         );
     }
 }

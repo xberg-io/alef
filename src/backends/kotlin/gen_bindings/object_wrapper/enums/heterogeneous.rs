@@ -85,15 +85,13 @@ pub(super) fn emit_kotlin_heterogeneous_default_deserializer(out: &mut String, e
         out.push_str("\" -> ");
         let fields = visible_variant_fields(variant);
         if fields.len() == 1 && is_tuple_field_name(&fields[0].1.name) {
-            let inner_class = super::kotlin_class_name_for_type(&fields[0].1.ty);
+            let (_, field) = fields[0];
             out.push_str(name);
             out.push('.');
             out.push_str(&variant.name);
-            out.push_str("(ctx.readTreeAsValue<");
-            out.push_str(&inner_class);
-            out.push_str(">(payload, ");
-            out.push_str(&inner_class);
-            out.push_str("::class.java))\n");
+            out.push('(');
+            out.push_str(&super::payload_decode_expression(&field.ty, field.optional, "payload"));
+            out.push_str(")\n");
         } else {
             out.push_str("ctx.readTreeAsValue<");
             out.push_str(name);

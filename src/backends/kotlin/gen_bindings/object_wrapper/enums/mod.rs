@@ -42,7 +42,10 @@ pub(super) fn has_visible_variant_fields(variant: &EnumVariant) -> bool {
 
 pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_types: &[String]) {
     emit_kdoc_for_item(out, &en.doc, &en.version, "");
-    let all_unit = en.variants.iter().all(|v| !has_visible_variant_fields(v));
+    let all_unit = en
+        .variants
+        .iter()
+        .all(|v| !has_visible_variant_fields(v) && !v.originally_had_data_fields);
     if all_unit {
         out.push_str(&crate::backends::kotlin::template_env::render(
             "enum_class_header.jinja",
@@ -439,4 +442,73 @@ pub(super) fn kotlin_class_name_for_type(ty: &TypeRef) -> String {
         TypeRef::Map(_, _) => "Map".to_string(),
         _ => "Any".to_string(),
     }
+}
+
+/// Complete Kotlin type for a newtype variant payload, including generic arguments.
+///
+/// Unlike [`kotlin_class_name_for_type`], this keeps `Vec`/`Map` element types, so a decoder
+/// declaration can never collapse to a bare `List`/`Map` type argument.
+pub(super) fn kotlin_payload_type(ty: &TypeRef) -> String {
+    match ty {
+        TypeRef::Vec(inner) => format!("kotlin.collections.List<{}>", kotlin_payload_type(inner)),
+        TypeRef::Map(key, value) => format!(
+            "kotlin.collections.Map<{}, {}>",
+            kotlin_payload_type(key),
+            kotlin_payload_type(value)
+        ),
+        TypeRef::Optional(inner) => format!("{}?", kotlin_payload_type(inner)),
+        other => kotlin_class_name_for_type(other),
+    }
+}
+
+/// A Java type that carries the complete payload type into Jackson.
+///
+/// Scalar arguments are wrapped in `constructType`, so a nested `List<Map<String, Int>>` never
+/// falls back to a raw `List::class.java` that has lost its element type.
+fn payload_java_type_argument(ty: &TypeRef) -> String {
+    match ty {
+        TypeRef::Vec(_) | TypeRef::Map(_, _) => payload_container_java_type(ty),
+        TypeRef::Optional(inner) => payload_java_type_argument(inner),
+        other => format!(
+            "ctx.typeFactory.constructType({}::class.java)",
+            kotlin_class_name_for_type(other)
+        ),
+    }
+}
+
+/// The `JavaType` expression for a `Vec`/`Map` payload with full generic arguments.
+fn payload_container_java_type(ty: &TypeRef) -> String {
+    match ty {
+        TypeRef::Vec(inner) => format!(
+            "ctx.typeFactory.constructCollectionType(List::class.java, {})",
+            payload_java_type_argument(inner)
+        ),
+        TypeRef::Map(key, value) => format!(
+            "ctx.typeFactory.constructMapType(Map::class.java, {}, {})",
+            payload_java_type_argument(key),
+            payload_java_type_argument(value)
+        ),
+        TypeRef::Optional(inner) => payload_container_java_type(inner),
+        other => format!("{}::class.java", kotlin_class_name_for_type(other)),
+    }
+}
+
+/// Expression that decodes a newtype variant payload node into its declared Kotlin type.
+///
+/// A container payload passes a constructed `JavaType`, so Jackson recovers the element type.
+/// The scalar form keeps the existing `<Class>::class.java` shape.
+pub(super) fn payload_decode_expression(ty: &TypeRef, optional: bool, payload: &str) -> String {
+    let mut kotlin_type = kotlin_payload_type(ty);
+    if optional && !kotlin_type.ends_with('?') {
+        kotlin_type.push('?');
+    }
+    let base = match ty {
+        TypeRef::Optional(inner) => inner.as_ref(),
+        other => other,
+    };
+    let java_type = match base {
+        TypeRef::Vec(_) | TypeRef::Map(_, _) => payload_container_java_type(base),
+        other => format!("{}::class.java", kotlin_class_name_for_type(other)),
+    };
+    format!("ctx.readTreeAsValue<{kotlin_type}>({payload}, {java_type})")
 }

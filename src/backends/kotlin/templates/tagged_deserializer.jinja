@@ -24,7 +24,7 @@ private class {{ class_name }}Deserializer : com.fasterxml.jackson.databind.dese
 {% if variant.is_unit %}
             "{{ variant.discriminator }}" -> {{ class_name }}.{{ variant.name }}
 {% elif variant.is_tuple %}
-            "{{ variant.discriminator }}" -> {{ class_name }}.{{ variant.name }}(ctx.readTreeAsValue<{{ variant.inner_class }}>({{ payload_reference }}, {{ variant.inner_class }}::class.java))
+            "{{ variant.discriminator }}" -> {{ class_name }}.{{ variant.name }}({{ variant.payload_decode }})
 {% else %}
             "{{ variant.discriminator }}" -> ctx.readTreeAsValue<{{ class_name }}.{{ variant.name }}>({{ payload_reference }}, {{ class_name }}.{{ variant.name }}::class.java)
 {% endif %}

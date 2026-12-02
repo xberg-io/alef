@@ -153,6 +153,16 @@ pub(super) fn emit_kotlin_untagged_deserializer(out: &mut String, en: &EnumDef) 
 fn emit_untagged_deserialize_arm(out: &mut String, name: &str, variant: &EnumVariant) {
     let fields = visible_variant_fields(variant);
     if fields.is_empty() {
+        // A variant whose fields are all `binding_excluded` still emits `null` from the serializer
+        // (its visible payload is empty), so the decoder must restore the same singleton. Genuine
+        // unit variants keep their previous no-arm behavior.
+        if !variant.fields.is_empty() {
+            out.push_str("        if (node.isNull) return ");
+            out.push_str(name);
+            out.push('.');
+            out.push_str(&variant.name);
+            out.push('\n');
+        }
         return;
     }
 

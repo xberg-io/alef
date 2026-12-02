@@ -45,7 +45,7 @@ fn payload_expression(enum_name: &str, variant: &EnumVariant) -> String {
 }
 
 /// Everything both Jackson codecs need to know about one variant.
-fn variant_contexts(en: &EnumDef) -> Vec<minijinja::Value> {
+fn variant_contexts(en: &EnumDef, payload_reference: &str) -> Vec<minijinja::Value> {
     en.variants
         .iter()
         .map(|variant| {
@@ -55,8 +55,9 @@ fn variant_contexts(en: &EnumDef) -> Vec<minijinja::Value> {
                 en.serde_rename_all.as_deref(),
             );
             let is_tuple = is_newtype_variant(variant);
-            let inner_class = if is_tuple {
-                super::kotlin_class_name_for_type(&visible_variant_fields(variant)[0].1.ty)
+            let payload_decode = if is_tuple {
+                let (_, field) = visible_variant_fields(variant)[0];
+                super::payload_decode_expression(&field.ty, field.optional, payload_reference)
             } else {
                 String::new()
             };
@@ -65,7 +66,7 @@ fn variant_contexts(en: &EnumDef) -> Vec<minijinja::Value> {
                 discriminator => discriminator,
                 is_unit => is_unit_variant(variant),
                 is_tuple => is_tuple,
-                inner_class => inner_class,
+                payload_decode => payload_decode,
                 payload_expression => payload_expression(&en.name, variant),
             }
         })
@@ -78,14 +79,15 @@ fn variant_contexts(en: &EnumDef) -> Vec<minijinja::Value> {
 /// lazily through a local function, because a unit variant's document has no content key at all.
 fn codec_context(en: &EnumDef, repr: &SerdeEnumRepr) -> minijinja::Value {
     let is_adjacent = repr.content().is_some();
+    let payload_reference = if is_adjacent { "payload()" } else { "payload" };
     crate::alef_context! {
         class_name => &en.name,
         tag_field => repr.tag().unwrap_or_default(),
         content_field => repr.content(),
         is_adjacent => is_adjacent,
         needs_content => en.variants.iter().any(|variant| !is_unit_variant(variant)),
-        payload_reference => if is_adjacent { "payload()" } else { "payload" },
-        variants => variant_contexts(en),
+        payload_reference => payload_reference,
+        variants => variant_contexts(en, payload_reference),
     }
 }
 
