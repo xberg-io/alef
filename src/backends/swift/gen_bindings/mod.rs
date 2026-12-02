@@ -325,7 +325,7 @@ impl Backend for SwiftBackend {
             .collect();
 
         let known_dto_names = dto::compute_first_class_dto_names(api, &exclude_types);
-        let recursion = dto::InlineRecursion::new(api.types.iter());
+        let recursion = dto::InlineRecursion::new(api.types.iter().filter(|t| !exclude_types.contains(&t.name)));
         let wire_key_type = dto::decoder_key_name(api, &exclude_types, &module_name);
         let zero_arg_constructible_names =
             zero_arg_default::compute_zero_arg_constructible_names(api, &known_dto_names);

@@ -159,8 +159,9 @@ impl E2eCodegen for SwiftE2eCodegen {
         // Build the Swift first-class/opaque classification map for per-segment
         // dispatch in `render_swift_with_first_class_map`. A TypeDef is treated
         // as first-class (Codable struct → property access) when it's not opaque,
-        // has serde derives, and every binding field is primitive/optional. This
-        // mirrors `can_emit_first_class_struct` in alef-backend-swift.
+        // has serde derives, has at least one representable binding field, and no
+        // binding field is an opaque reference. This mirrors
+        // `can_emit_first_class_struct` in alef-backend-swift.
         let swift_first_class_map = values::build_swift_first_class_map(type_defs, enums, e2e_config, call);
 
         let swift_first_class_map_ref = swift_first_class_map;

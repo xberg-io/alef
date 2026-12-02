@@ -144,16 +144,64 @@ pub(super) fn resolve_streaming_adapter<'a>(
         })
 }
 
+/// Whether `td` joins the first-class set at this iteration of the fixed point: at least one
+/// visible field is emitted, and none references an opaque handle.
+///
+/// An opaque reference (trait/unknown `Named`) keeps the whole type a `RustBridge` typealias so
+/// the handle stays reachable; it is never skipped as a leaf, so it must also keep the type out of
+/// the map here or the renderer would use property access against a binding that emitted an alias.
+fn is_first_class_candidate(
+    td: &crate::core::ir::TypeDef,
+    recursion: &crate::backends::swift::gen_bindings::dto::InlineRecursion,
+    known_dto_names: &HashSet<String>,
+) -> bool {
+    if crate::backends::swift::gen_bindings::dto::type_requires_opaque_bridge(td, known_dto_names, recursion) {
+        return false;
+    }
+    td.fields.iter().filter(|field| !field.binding_excluded).any(|field| {
+        crate::backends::swift::gen_bindings::dto::first_class_field_emitted(
+            field,
+            &td.name,
+            known_dto_names,
+            recursion,
+        )
+    })
+}
+
+/// The fixed point over serde struct candidates, seeded with the enum names.
+fn extend_first_class_set(
+    candidates: &[&crate::core::ir::TypeDef],
+    recursion: &crate::backends::swift::gen_bindings::dto::InlineRecursion,
+    known_dto_names: &mut HashSet<String>,
+) {
+    loop {
+        let prev = known_dto_names.len();
+        for td in candidates {
+            if known_dto_names.contains(&td.name) {
+                continue;
+            }
+            if is_first_class_candidate(td, recursion, known_dto_names) {
+                known_dto_names.insert(td.name.clone());
+            }
+        }
+        if known_dto_names.len() == prev {
+            break;
+        }
+    }
+}
+
 /// Build the per-type Swift first-class/opaque classification map used by
 /// `render_swift_with_first_class_map`.
 ///
 /// A TypeDef is treated as first-class (Codable Swift struct → property access)
-/// when it is not opaque, has serde derives, has at least one field, and at least
+/// when it is not opaque, has serde derives, has at least one field, at least
 /// one binding field is supported by the shared `first_class_field_emitted`
-/// predicate against the current first-class set. Unrepresentable fields are
-/// omitted from the binding's struct, so they cannot disqualify the type. All
-/// other public types end up as typealiases to opaque `RustBridge.X` classes
-/// whose fields are swift-bridge methods (`.id()`, `.status()`).
+/// predicate against the current first-class set, and NO binding field is an
+/// opaque reference (`field_requires_opaque_bridge`). Unrepresentable *leaf*
+/// fields are omitted from the binding's struct, so they cannot disqualify the
+/// type; an opaque reference keeps the whole type a typealias. All other public
+/// types end up as typealiases to opaque `RustBridge.X` classes whose fields are
+/// swift-bridge methods (`.id()`, `.status()`).
 ///
 /// Mirrors the fixed-point iteration in `alef-backend-swift::gen_bindings.rs`
 /// (lines 100-130). Without the fixed point, a type like `TranscriptionResponse`
@@ -231,29 +279,7 @@ pub(super) fn build_swift_first_class_map(
         .filter(|td| !td.is_trait && !td.is_opaque && td.has_serde && !td.fields.is_empty())
         .collect();
 
-    loop {
-        let prev = known_dto_names.len();
-        for td in &candidates {
-            if known_dto_names.contains(&td.name) {
-                continue;
-            }
-            let any_representable = td.fields.iter().filter(|f| !f.binding_excluded).any(|f| {
-                crate::backends::swift::gen_bindings::dto::first_class_field_emitted(
-                    f,
-                    &td.name,
-                    &known_dto_names,
-                    &recursion,
-                )
-            });
-            if any_representable {
-                known_dto_names.insert(td.name.clone());
-            }
-        }
-        if known_dto_names.len() == prev {
-            break;
-        }
-    }
-
+    extend_first_class_set(&candidates, &recursion, &mut known_dto_names);
     // The first-class set on SwiftFirstClassMap conceptually represents structs
     // accessed via property syntax. Unit enums never appear as the *owner* of a
     // chain segment (they are leaves), but including them is harmless since

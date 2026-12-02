@@ -900,3 +900,102 @@ fn deny_unknown_fields_with_an_omitted_field_fails_generation() {
         "the diagnostic must name the type, the field and the strict-decoder cause: {error}"
     );
 }
+
+/// An opaque reference is a different failure from an unrepresentable leaf. A trait handle has no
+/// Swift stored-property form either, but dropping the field would make the only handle to the
+/// opaque value unreachable, so the whole type must fall back to `RustBridge.X` exactly as it did
+/// before field skipping existed — and it must not trip the "no representable fields" bail.
+#[test]
+fn an_opaque_trait_reference_keeps_the_type_alias_instead_of_failing() {
+    let trait_def = TypeDef {
+        name: "SampleVisitor".to_string(),
+        rust_path: "demo::SampleVisitor".to_string(),
+        is_trait: true,
+        ..Default::default()
+    };
+    let visitor_field = TypeRef::Optional(Box::new(TypeRef::Named("SampleVisitor".to_string())));
+    let options = serde_struct("SampleOptions", vec![named_field("visitor", visitor_field.clone())]);
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![trait_def, options],
+        ..Default::default()
+    };
+
+    let known = compute_first_class_dto_names(&api, &HashSet::new());
+    let recursion = InlineRecursion::new(api.types.iter());
+    assert!(
+        field_requires_opaque_bridge(&visitor_field, "SampleOptions", &known, &recursion),
+        "a `Named` outside the first-class set is an opaque reference"
+    );
+    assert!(
+        !field_requires_opaque_bridge(
+            &TypeRef::Vec(Box::new(TypeRef::Named("SampleOptions".to_string()))),
+            "SampleOptions",
+            &known,
+            &recursion
+        ),
+        "the owner reached through `Vec` is legal indirection, not an opaque reference"
+    );
+    assert!(
+        !known.contains("SampleOptions"),
+        "an opaque reference must keep the type out of the set"
+    );
+    assert!(
+        !can_emit_first_class_struct(&api.types[1], &SwiftMapper, &HashSet::new(), &known, &recursion),
+        "the type cannot become a struct that drops its only opaque handle"
+    );
+    assert!(
+        !has_no_representable_fields(&api.types[1], &known, &recursion),
+        "an opaque reference must fall through to the typealias, not fail generation"
+    );
+
+    let module = generated_swift_module(&api, "public typealias SampleOptions = RustBridge.SampleOptions");
+    assert!(
+        module.contains("public typealias SampleOptions = RustBridge.SampleOptions"),
+        "the opaque handle must stay reachable through the bridge alias:\n{module}"
+    );
+}
+
+/// The #988 behaviour must survive: a skippable leaf (`serde_json::Value`) next to a representable
+/// field is omitted while the type stays a first-class Codable struct.
+#[test]
+fn a_string_and_json_struct_stays_first_class_and_skips_the_json_field() {
+    let ty = serde_struct(
+        "PageMeta",
+        vec![
+            named_field("url", TypeRef::String),
+            named_field("payload", TypeRef::Json),
+        ],
+    );
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![ty],
+        ..Default::default()
+    };
+
+    let known = compute_first_class_dto_names(&api, &HashSet::new());
+    assert!(
+        known.contains("PageMeta"),
+        "a skippable leaf must not keep the type out of the first-class set: {known:?}"
+    );
+
+    let module = generated_swift_module(&api, "public struct PageMeta");
+    assert!(
+        module.contains("public struct PageMeta: Codable, Sendable, Hashable"),
+        "the type must stay a first-class struct:\n{module}"
+    );
+    assert!(
+        module.contains("public let url: String"),
+        "the representable field must survive:\n{module}"
+    );
+    assert!(
+        !module.contains("payload"),
+        "the `Json` field must be omitted from every emitted layer:\n{module}"
+    );
+    assert!(
+        !module.contains("public typealias PageMeta = "),
+        "a skippable leaf must never alias the whole type:\n{module}"
+    );
+}
