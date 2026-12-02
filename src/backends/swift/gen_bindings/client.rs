@@ -26,9 +26,15 @@ pub(super) fn first_param_is(func_def: &FunctionDef, ty: &TypeRef) -> bool {
 pub(super) fn emit_convenience_wrappers(
     api: &ApiSurface,
     exclude_types: &std::collections::HashSet<String>,
+    exclude_functions: &std::collections::HashSet<String>,
+    bridgeability: &crate::backends::swift::gen_rust_crate::shims::BridgeabilityFilter<'_>,
     out: &mut String,
 ) {
     let all_names: std::collections::HashSet<&str> = api.functions.iter().map(|f| f.name.as_str()).collect();
+
+    let bridgeable = |f: &&FunctionDef| {
+        !f.binding_excluded && !exclude_functions.contains(&f.name) && bridgeability.is_bridgeable(f)
+    };
 
     let bytes_candidates: Vec<&FunctionDef> = api
         .functions
@@ -38,6 +44,7 @@ pub(super) fn emit_convenience_wrappers(
                 && !f.is_async
                 && !super::overloads::convenience_name_shadows_bridge(f)
                 && !super::forwarders::function_references_excluded_type(f, exclude_types)
+                && bridgeable(f)
         })
         .collect();
 
@@ -49,6 +56,7 @@ pub(super) fn emit_convenience_wrappers(
                 && !f.is_async
                 && !super::overloads::convenience_name_shadows_bridge(f)
                 && !super::forwarders::function_references_excluded_type(f, exclude_types)
+                && bridgeable(f)
         })
         .collect();
 

@@ -56,29 +56,17 @@ struct ExcludedItems {
 }
 
 fn excluded_items(api: &ApiSurface, config: &ResolvedCrateConfig) -> ExcludedItems {
-    let mut functions: HashSet<String> = config
-        .swift
-        .as_ref()
-        .map(|c| c.exclude_functions.iter().cloned().collect())
-        .unwrap_or_default();
+    let functions = super::excluded_function_names(api, config);
     let mut types: HashSet<String> = config
         .swift
         .as_ref()
         .map(|c| c.exclude_types.iter().cloned().collect())
         .unwrap_or_default();
     if let Some(ffi) = &config.ffi {
-        functions.extend(ffi.exclude_functions.iter().cloned());
         types.extend(ffi.exclude_types.iter().cloned());
     }
     types.extend(api.types.iter().filter(|t| t.binding_excluded).map(|t| t.name.clone()));
     types.extend(api.enums.iter().filter(|e| e.binding_excluded).map(|e| e.name.clone()));
-    for contract in &api.handler_contracts {
-        if let Some(adapter) = contract.response_adapter.as_deref()
-            && let Some(short) = adapter.rsplit("::").next()
-        {
-            functions.insert(short.to_string());
-        }
-    }
     let fields = config
         .swift
         .as_ref()

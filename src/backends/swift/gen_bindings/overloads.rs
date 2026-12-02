@@ -1,3 +1,4 @@
+use crate::backends::swift::gen_rust_crate::shims::BridgeabilityFilter;
 use crate::backends::swift::naming::swift_rust_shim_ident as swift_ident;
 use crate::backends::swift::type_map::SwiftMapper;
 use crate::core::ir::{ApiSurface, EnumDef, FunctionDef, PrimitiveType, TypeRef};
@@ -6,6 +7,7 @@ use heck::ToLowerCamelCase;
 pub(super) fn emit_json_string_overloads(
     api: &ApiSurface,
     exclude_types: &std::collections::HashSet<String>,
+    bridgeability: &BridgeabilityFilter<'_>,
     out: &mut String,
 ) {
     use heck::AsSnakeCase;
@@ -21,6 +23,13 @@ pub(super) fn emit_json_string_overloads(
                     .iter()
                     .any(|f| f.is_async && f.name == format!("{}_async", &func.name[..func.name.len() - 5]))
             {
+                return vec![];
+            }
+
+            // The overload delegates to the typed free-function forwarder, so skip exactly the
+            // functions the Rust shim did not bridge (or config excluded) instead of calling a
+            // wrapper that was never emitted.
+            if func.binding_excluded || !bridgeability.is_bridgeable(func) {
                 return vec![];
             }
 
@@ -530,7 +539,15 @@ pub(super) fn convenience_name_shadows_bridge(func: &FunctionDef) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::config::ResolvedCrateConfig;
     use crate::core::ir::{ParamDef, TypeDef};
+
+    fn emit_overloads(api: &ApiSurface, out: &mut String) {
+        let exclude_functions: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let features: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        let filter = BridgeabilityFilter::new(api, &std::collections::HashSet::new(), &exclude_functions, &features);
+        emit_json_string_overloads(api, &std::collections::HashSet::new(), &filter, out);
+    }
 
     /// A non-opaque serde DTO whose fields are not all first-class-supported (e.g. a
     /// `Map` field) is NOT a first-class Codable struct, so its `*FromJson` helper
@@ -677,7 +694,7 @@ mod tests {
         });
 
         let mut out = String::new();
-        emit_json_string_overloads(&api, &std::collections::HashSet::new(), &mut out);
+        emit_overloads(&api, &mut out);
 
         assert!(
             out.contains("let configA = try configAFromJson(configAJson)"),
@@ -734,7 +751,7 @@ mod tests {
         });
 
         let mut out = String::new();
-        emit_json_string_overloads(&api, &std::collections::HashSet::new(), &mut out);
+        emit_overloads(&api, &mut out);
 
         assert!(
             !out.contains("public func downloadModelSync("),
@@ -771,7 +788,7 @@ mod tests {
         });
 
         let mut out = String::new();
-        emit_json_string_overloads(&api, &std::collections::HashSet::new(), &mut out);
+        emit_overloads(&api, &mut out);
 
         assert!(
             out.contains("public func greet(_ configJson: String) throws -> String {"),
@@ -785,6 +802,131 @@ mod tests {
         assert!(
             !out.contains(".toString()"),
             "JSON overload for a String-returning function must not double-convert with .toString(). Got:\n{out}"
+        );
+    }
+
+    /// Regression test (#977): `append_polygon_annotation` returns `Vec<u8>` (`TypeRef::Bytes`),
+    /// so `gen_rust_crate::shims::is_bridgeable_fn` skips its `extern "Rust"` declaration. The
+    /// typed forwarder and the JSON-string overload used to be emitted regardless, producing a
+    /// `RustBridge.appendPolygonAnnotation` reference the shim never declared. A function named
+    /// in `[crates.swift] exclude_functions` had the matching problem: the forwarder was
+    /// suppressed but the overload still called it. Both emitters must follow the shim
+    /// predicate, while a bridgeable sibling is still emitted. ~keep
+    #[test]
+    fn forwarder_and_json_overload_follow_shim_bridgeability_and_exclusions() {
+        use crate::backends::swift::gen_bindings::forwarders;
+
+        let mut api = ApiSurface::default();
+        for name in ["PolygonAnnotationInput", "SiblingConfig"] {
+            api.types.push(TypeDef {
+                name: name.to_string(),
+                has_serde: true,
+                ..TypeDef::default()
+            });
+        }
+        api.functions.push(FunctionDef {
+            name: "append_polygon_annotation".to_string(),
+            rust_path: "sample::append_polygon_annotation".to_string(),
+            params: vec![ParamDef {
+                name: "annotation".to_string(),
+                ty: TypeRef::Named("PolygonAnnotationInput".to_string()),
+                ..ParamDef::default()
+            }],
+            return_type: TypeRef::Bytes,
+            ..FunctionDef::default()
+        });
+        api.functions.push(FunctionDef {
+            name: "excluded_bridgeable".to_string(),
+            rust_path: "sample::excluded_bridgeable".to_string(),
+            params: vec![ParamDef {
+                name: "config".to_string(),
+                ty: TypeRef::Named("SiblingConfig".to_string()),
+                ..ParamDef::default()
+            }],
+            return_type: TypeRef::String,
+            ..FunctionDef::default()
+        });
+        api.functions.push(FunctionDef {
+            name: "bridgeable_sibling".to_string(),
+            rust_path: "sample::bridgeable_sibling".to_string(),
+            params: vec![ParamDef {
+                name: "config".to_string(),
+                ty: TypeRef::Named("SiblingConfig".to_string()),
+                ..ParamDef::default()
+            }],
+            return_type: TypeRef::String,
+            ..FunctionDef::default()
+        });
+        // A `*_sync` function with a `Bytes` first parameter gets convenience wrappers that
+        // call the typed forwarder; those must follow the same predicate.
+        api.functions.push(FunctionDef {
+            name: "compress_sync".to_string(),
+            rust_path: "sample::compress_sync".to_string(),
+            params: vec![ParamDef {
+                name: "data".to_string(),
+                ty: TypeRef::Bytes,
+                ..ParamDef::default()
+            }],
+            return_type: TypeRef::Bytes,
+            ..FunctionDef::default()
+        });
+
+        let config = ResolvedCrateConfig {
+            swift: Some(crate::core::config::SwiftConfig {
+                exclude_functions: vec!["excluded_bridgeable".to_string()],
+                ..Default::default()
+            }),
+            ..ResolvedCrateConfig::default()
+        };
+        let exclude_types = std::collections::HashSet::new();
+        let exclude_functions = crate::backends::swift::gen_rust_crate::excluded_function_names(&api, &config);
+        let features: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        let filter = BridgeabilityFilter::new(&api, &exclude_types, &exclude_functions, &features);
+
+        let mut out = String::new();
+        forwarders::emit_free_function_forwarders(
+            &api,
+            &config,
+            &std::collections::HashSet::new(),
+            &std::collections::HashSet::new(),
+            &std::collections::HashSet::new(),
+            "SampleError",
+            &std::collections::HashSet::new(),
+            &exclude_types,
+            &filter,
+            &mut out,
+        );
+        crate::backends::swift::gen_bindings::client::emit_convenience_wrappers(
+            &api,
+            &exclude_types,
+            &exclude_functions,
+            &filter,
+            &mut out,
+        );
+        emit_json_string_overloads(&api, &exclude_types, &filter, &mut out);
+
+        assert!(
+            !out.contains("appendPolygonAnnotation"),
+            "a Bytes-returning function the shim cannot bridge must get neither a typed \
+             forwarder nor a JSON overload. Got:\n{out}"
+        );
+        assert!(
+            !out.contains("excludedBridgeable"),
+            "exclude_functions must suppress both the typed forwarder and the JSON overload, \
+             which used to call the removed forwarder. Got:\n{out}"
+        );
+        assert!(
+            !out.contains("compressSync") && !out.contains("func compress("),
+            "a byte/path convenience wrapper must not be emitted for a function whose typed \
+             forwarder the shim skipped. Got:\n{out}"
+        );
+        assert!(
+            out.contains("func bridgeableSibling(") && out.contains("RustBridge.bridgeableSibling("),
+            "a bridgeable, non-excluded sibling must still get its typed forwarder. Got:\n{out}"
+        );
+        assert!(
+            out.contains("public func bridgeableSibling(_ configJson: String)"),
+            "a bridgeable, non-excluded sibling must still get its JSON overload. Got:\n{out}"
         );
     }
 }
