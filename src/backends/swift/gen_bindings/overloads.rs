@@ -272,10 +272,14 @@ pub(super) fn emit_from_json_forwarders(
     out.push_str("// First-class struct types (Codable) use JSONDecoder directly.\n");
     out.push_str("// Opaque RustBridge types forward to RustBridge.\n\n");
 
+    let recursion = super::dto::InlineRecursion::new(api.types.iter());
     let first_class_set: std::collections::HashSet<&str> = api
         .types
         .iter()
-        .filter(|t| !t.is_trait && super::dto::can_emit_first_class_struct(t, mapper, exclude_fields, known_dto_names))
+        .filter(|t| {
+            !t.is_trait
+                && super::dto::can_emit_first_class_struct(t, mapper, exclude_fields, known_dto_names, &recursion)
+        })
         .map(|t| t.name.as_str())
         .collect();
 

@@ -40,6 +40,11 @@ fn metadata_ir() -> (Vec<TypeDef>, Vec<FunctionDef>) {
         },
         TypeDef {
             name: "PageMetadata".to_string(),
+            // Opaque: its fields are swift-bridge getters, so `headings`/`og_locale_alternates`
+            // are JSON-bridged strings and `favicons` is a `RustVec`. A non-opaque parent would be
+            // first-class (all its fields are representable) and expose stored properties, which
+            // removes the JSON-bridged leaf this file exists to test. ~keep
+            is_opaque: true,
             fields: vec![
                 field("title", TypeRef::String, false),
                 // `Option<Vec<HeadingInfo>>` → `fn headings(&self) -> String`

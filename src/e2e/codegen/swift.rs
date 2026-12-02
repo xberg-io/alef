@@ -307,6 +307,8 @@ mod mock_capture_gate_tests;
 #[cfg(test)]
 mod non_void_not_error_only_tests;
 #[cfg(test)]
+mod omitted_field_navigation_tests;
+#[cfg(test)]
 mod optional_display_tests;
 #[cfg(test)]
 mod optional_parent_collection_tests;
