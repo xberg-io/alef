@@ -713,7 +713,7 @@ fn sign_off_line_is_not_the_unqualified_up_to_date_sentence_when_seeds_have_drif
         "both version-bearing fixtures must be counted as drifted create-once seeds: {drifted:?}"
     );
 
-    let sign_off = report_sign_off_line(drifted.len());
+    let sign_off = report_sign_off_line(drifted.len(), 0, 0);
 
     assert_ne!(
         sign_off, "All bindings and versions are up to date.",
@@ -734,5 +734,34 @@ fn sign_off_line_is_not_the_unqualified_up_to_date_sentence_when_seeds_have_drif
 /// qualified one. ~keep
 #[test]
 fn sign_off_line_stays_the_unqualified_sentence_when_nothing_has_drifted() {
-    assert_eq!(report_sign_off_line(0), "All bindings and versions are up to date.");
+    assert_eq!(
+        report_sign_off_line(0, 0, 0),
+        "All bindings and versions are up to date."
+    );
+}
+
+/// A clean run that got there partly through the structural fallback must not print the same
+/// unqualified sentence as a fully byte-compared run: the evidence is weaker and alef#989 is
+/// exactly the case where that difference mattered.
+#[test]
+fn sign_off_line_distinguishes_a_structural_pass_from_a_byte_comparison() {
+    let sign_off = report_sign_off_line(0, 2, 0);
+
+    assert!(
+        sign_off.contains("verified by structural surface, not bytes"),
+        "the sign-off must say what kind of evidence backed the pass: {sign_off}"
+    );
+}
+
+/// A run with paths it could not check must say so in the closing line, not only in a report
+/// block a reader may skim past.
+#[test]
+fn sign_off_line_names_paths_that_could_not_be_checked() {
+    let sign_off = report_sign_off_line(0, 1, 3);
+
+    assert!(
+        sign_off.contains("3 path(s) could not be checked"),
+        "the sign-off must not present a partly-checked run as fully verified: {sign_off}"
+    );
+    assert_ne!(sign_off, "All bindings and versions are up to date.");
 }

@@ -26,6 +26,11 @@ pub(crate) struct VerifyCoverage {
     /// Managed paths whose contents were checked either through an on-disk alef marker or by a
     /// successful byte comparison with the current fresh render.
     pub(crate) managed_content_verified: usize,
+    /// Managed paths whose public surface matched a fresh render even though a formatter owns
+    /// their final bytes. Distinct from [`Self::managed_content_verified`] because the evidence
+    /// is a declaration-level comparison, not a byte comparison: formatting differences are
+    /// allowed through by design.
+    pub(crate) managed_structurally_verified: usize,
     /// Managed paths that exist but carry no marker the walk could read -- create-once seeds,
     /// formats with no comment syntax whose ownership is not recorded, create-once files, and
     /// anything whose fresh-render comparison could not run. Their presence was checked;
@@ -110,6 +115,7 @@ impl VerifyCoverage {
         managed_paths: &std::collections::HashSet<std::path::PathBuf>,
         marked_paths: &std::collections::HashSet<std::path::PathBuf>,
         fresh_render_verified_paths: &std::collections::HashSet<std::path::PathBuf>,
+        structurally_verified_paths: &std::collections::HashSet<std::path::PathBuf>,
         scan: super::verify_scan::ScanCoverage,
         counts: VerifyCoverageCounts,
     ) -> Self {
@@ -127,6 +133,8 @@ impl VerifyCoverage {
         for path in managed_paths {
             if marked_paths.contains(path) || fresh_render_verified_paths.contains(path) {
                 coverage.managed_content_verified += 1;
+            } else if structurally_verified_paths.contains(path) {
+                coverage.managed_structurally_verified += 1;
             } else if path.exists() {
                 coverage.managed_present_only += 1;
             } else {
@@ -154,8 +162,13 @@ impl VerifyCoverage {
                 self.managed_content_verified
             ),
             format!(
+                "    {} structurally verified (public surface matches this run's fresh render; a formatter \
+                 owns the final bytes, so they were not byte-compared)",
+                self.managed_structurally_verified
+            ),
+            format!(
                 "    {} present but NOT content-verified (no readable marker and no successful fresh-render \
-                 byte comparison: create-once seeds, user-owned files, or skipped formatter paths -- a \
+                 comparison: create-once seeds, user-owned files, or skipped formatter paths -- a \
                  present-but-wrong file passes)",
                 self.managed_present_only
             ),

@@ -739,3 +739,62 @@ fn a_file_owned_by_an_e2e_format_override_is_counted_rather_than_judged() {
     assert_eq!(stats.compared, 0);
     assert_eq!(stats.matched_render_exactly, 0);
 }
+
+/// alef#989's Zig half through the shared verify path: `packages/zig/src/*.zig` is owned by
+/// `zig fmt`, so the ordinary byte comparison cannot run. The public surface still can, and a
+/// deleted declaration is a finding rather than a counted skip.
+#[test]
+fn drifted_managed_paths_reports_a_deleted_member_in_a_zig_source() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let file = gen_file(
+        "packages/zig/src/sample.zig",
+        "pub fn text() []const u8 {\n    return \"text\";\n}\n\npub fn thoughtSignatures() []const u8 {\n    return \"signatures\";\n}\n",
+    );
+    let rendered = crate::cli::commands::adopt::managed_outputs(std::slice::from_ref(&file), dir.path());
+    let disk = rendered[0].content.replace(
+        "\npub fn thoughtSignatures() []const u8 {\n    return \"signatures\";\n}\n",
+        "\n",
+    );
+    std::fs::create_dir_all(dir.path().join("packages/zig/src")).unwrap();
+    std::fs::write(dir.path().join("packages/zig/src/sample.zig"), disk).unwrap();
+
+    let (drifted, stats) = drifted_managed_paths(std::slice::from_ref(&file), dir.path(), &drift_test_config());
+
+    assert_eq!(drifted.len(), 1, "the deleted member must be a finding: {drifted:?}");
+    assert!(
+        drifted[0].contains("thoughtSignatures"),
+        "the finding must name the deleted member: {drifted:?}"
+    );
+    assert_eq!(
+        stats.skipped_no_faithful_prediction, 0,
+        "a comparable Zig surface must be checked, not counted as unexaminable"
+    );
+}
+
+/// The Zig control: `zig fmt` changes layout, not declarations, so a reformatted file must pass
+/// and must be reported through the structural counter rather than the byte-comparison one.
+#[test]
+fn drifted_managed_paths_structurally_verifies_a_reformatted_zig_source() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let file = gen_file(
+        "packages/zig/src/sample.zig",
+        "pub fn text() []const u8 {\n    return \"text\";\n}\n\npub fn thoughtSignatures() []const u8 {\n    return \"signatures\";\n}\n",
+    );
+    let rendered = crate::cli::commands::adopt::managed_outputs(std::slice::from_ref(&file), dir.path());
+    let disk = rendered[0].content.replace(
+        "pub fn thoughtSignatures() []const u8 {\n    return \"signatures\";\n}",
+        "pub fn thoughtSignatures(\n) []const u8\n{\n    return \"signatures\";\n}",
+    );
+    std::fs::create_dir_all(dir.path().join("packages/zig/src")).unwrap();
+    std::fs::write(dir.path().join("packages/zig/src/sample.zig"), disk).unwrap();
+
+    let (drifted, stats) = drifted_managed_paths(std::slice::from_ref(&file), dir.path(), &drift_test_config());
+
+    assert!(drifted.is_empty(), "formatting alone must not be drift: {drifted:?}");
+    assert_eq!(
+        stats.structural_verified_paths,
+        std::collections::HashSet::from([dir.path().join("packages/zig/src/sample.zig")]),
+        "the formatted Zig file must be recorded as structurally verified"
+    );
+    assert_eq!(stats.skipped_no_faithful_prediction, 0);
+}

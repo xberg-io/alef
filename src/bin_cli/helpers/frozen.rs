@@ -392,14 +392,31 @@ pub(crate) fn drifted_seed_report_lines(frozen: &[FrozenFile]) -> Vec<String> {
 /// This does not change what `--exit-code` gates -- see [`drifted_frozen_seeds`]'s doc for why
 /// a drifted create-once seed stays non-fatal there. It only stops the sign-off from lying about
 /// a finding the same run just printed. ~keep
-pub(crate) fn report_sign_off_line(drifted_seed_count: usize) -> String {
-    if drifted_seed_count == 0 {
-        return "All bindings and versions are up to date.".to_owned();
+pub(crate) fn report_sign_off_line(
+    drifted_seed_count: usize,
+    structurally_verified_count: usize,
+    unchecked_count: usize,
+) -> String {
+    if drifted_seed_count > 0 {
+        return format!(
+            "{drifted_seed_count} frozen path(s) drifted and not enforced (see the DRIFTED block \
+             above); everything else is up to date."
+        );
     }
-    format!(
-        "{drifted_seed_count} frozen path(s) drifted and not enforced (see the DRIFTED block \
-         above); everything else is up to date."
-    )
+    if unchecked_count > 0 {
+        return format!(
+            "All checked bindings and versions are up to date; {structurally_verified_count} \
+             formatter-dependent path(s) verified by structural surface and {unchecked_count} \
+             path(s) could not be checked (named above)."
+        );
+    }
+    if structurally_verified_count > 0 {
+        return format!(
+            "All bindings and versions are up to date ({structurally_verified_count} \
+             formatter-dependent path(s) verified by structural surface, not bytes)."
+        );
+    }
+    "All bindings and versions are up to date.".to_owned()
 }
 
 /// `alef verify`'s frozen-file report -- the ADOPTABLE entries only, one line each plus its
