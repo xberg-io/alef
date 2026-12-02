@@ -392,14 +392,53 @@ pub(crate) fn drifted_seed_report_lines(frozen: &[FrozenFile]) -> Vec<String> {
 /// This does not change what `--exit-code` gates -- see [`drifted_frozen_seeds`]'s doc for why
 /// a drifted create-once seed stays non-fatal there. It only stops the sign-off from lying about
 /// a finding the same run just printed. ~keep
-pub(crate) fn report_sign_off_line(drifted_seed_count: usize) -> String {
-    if drifted_seed_count == 0 {
-        return "All bindings and versions are up to date.".to_owned();
+pub(crate) fn report_sign_off_line(
+    drifted_seed_count: usize,
+    structurally_verified_count: usize,
+    unchecked_count: usize,
+) -> String {
+    if drifted_seed_count > 0 {
+        let everything = if unchecked_count > 0 {
+            "everything else checked is up to date"
+        } else {
+            "everything else is up to date"
+        };
+        let mut line = format!(
+            "{drifted_seed_count} frozen path(s) drifted and not enforced (see the DRIFTED block \
+             above); {everything}"
+        );
+        if structurally_verified_count > 0 || unchecked_count > 0 {
+            line.push_str(" (");
+            if structurally_verified_count > 0 {
+                line.push_str(&format!(
+                    "{structurally_verified_count} formatter-dependent path(s) verified by structural surface"
+                ));
+                if unchecked_count > 0 {
+                    line.push_str(", ");
+                }
+            }
+            if unchecked_count > 0 {
+                line.push_str(&format!("{unchecked_count} path(s) could not be checked (named above)"));
+            }
+            line.push(')');
+        }
+        line.push('.');
+        return line;
     }
-    format!(
-        "{drifted_seed_count} frozen path(s) drifted and not enforced (see the DRIFTED block \
-         above); everything else is up to date."
-    )
+    if unchecked_count > 0 {
+        return format!(
+            "All checked bindings and versions are up to date; {structurally_verified_count} \
+             formatter-dependent path(s) verified by structural surface and {unchecked_count} \
+             path(s) could not be checked (named above)."
+        );
+    }
+    if structurally_verified_count > 0 {
+        return format!(
+            "All bindings and versions are up to date ({structurally_verified_count} \
+             formatter-dependent path(s) verified by structural surface, not bytes)."
+        );
+    }
+    "All bindings and versions are up to date.".to_owned()
 }
 
 /// `alef verify`'s frozen-file report -- the ADOPTABLE entries only, one line each plus its

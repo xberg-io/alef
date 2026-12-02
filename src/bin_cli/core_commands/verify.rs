@@ -356,6 +356,9 @@ pub(super) fn run(context: &DispatchContext, report_only: bool) -> Result<Option
         ));
     }
     let fresh_render_verified_paths = format_drift_stats.content_verified_paths.clone();
+    let structurally_verified_paths = format_drift_stats.structural_verified_paths.clone();
+    let structurally_verified_count = structurally_verified_paths.len();
+    let unchecked_count = format_drift_stats.unchecked_paths.len();
     let formatter_failure_count = format_drift_stats.skipped_formatter_error;
     crate::bin_cli::helpers::report_format_drift_coverage(format_drift_stats);
     // The consumer's vendored copy of alef's own `alef.toml` JSON Schema, if they keep one. It
@@ -420,6 +423,7 @@ pub(super) fn run(context: &DispatchContext, report_only: bool) -> Result<Option
         all_managed_paths: &all_managed_paths,
         marked_paths: &marked_paths,
         fresh_render_verified_paths: &fresh_render_verified_paths,
+        structurally_verified_paths: &structurally_verified_paths,
         scan_coverage,
         unmarked_seeds: &unmarked_seeds,
         drifted_seed_count: drifted_seeds.len(),
@@ -453,6 +457,8 @@ pub(super) fn run(context: &DispatchContext, report_only: bool) -> Result<Option
         // went on to assert the unqualified opposite three lines later and exited 0. ~keep
         crate::bin_cli::output::line(crate::bin_cli::helpers::frozen::report_sign_off_line(
             drifted_seeds.len(),
+            structurally_verified_count,
+            unchecked_count,
         ));
     } else {
         // Printed first and named distinctly from every finding below: for these crates, the

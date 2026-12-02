@@ -117,6 +117,8 @@ fn skips_and_counts_every_candidate_when_poly_is_unavailable() {
             skipped_no_faithful_prediction: 0,
             matched_render_exactly: 0,
             content_verified_paths: HashSet::new(),
+            structural_verified_paths: HashSet::new(),
+            unchecked_paths: BTreeMap::new(),
         },
         "every candidate must be counted as skipped, never silently dropped, when poly is absent"
     );
@@ -168,6 +170,8 @@ fn catches_a_toml_file_whose_rendered_value_genuinely_differs_from_disk() {
             skipped_no_faithful_prediction: 0,
             matched_render_exactly: 0,
             content_verified_paths: HashSet::from([real_path.clone()]),
+            structural_verified_paths: HashSet::new(),
+            unchecked_paths: BTreeMap::new(),
         }
     );
 }

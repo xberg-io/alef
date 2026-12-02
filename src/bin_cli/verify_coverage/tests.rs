@@ -33,17 +33,22 @@ fn managed_paths_split_into_verified_present_and_absent() {
         &managed,
         &marked,
         &HashSet::new(),
+        &HashSet::new(),
         ScanCoverage::default(),
         ZERO_COVERAGE_COUNTS,
     );
     assert_eq!(coverage.managed_total, 3);
     assert_eq!(coverage.managed_content_verified, 1);
+    assert_eq!(coverage.managed_structurally_verified, 0);
     assert_eq!(coverage.managed_present_only, 1);
     assert_eq!(coverage.managed_absent, 1);
     assert_eq!(
-        coverage.managed_content_verified + coverage.managed_present_only + coverage.managed_absent,
+        coverage.managed_content_verified
+            + coverage.managed_structurally_verified
+            + coverage.managed_present_only
+            + coverage.managed_absent,
         coverage.managed_total,
-        "the three buckets must partition the managed surface, or the report understates its own gap"
+        "the four buckets must partition the managed surface, or the report understates its own gap"
     );
 }
 
@@ -59,6 +64,7 @@ fn marked_files_outside_the_surface_are_counted_separately() {
     let coverage = VerifyCoverage::measure(
         &managed,
         &marked,
+        &HashSet::new(),
         &HashSet::new(),
         ScanCoverage::default(),
         ZERO_COVERAGE_COUNTS,
@@ -82,6 +88,7 @@ fn fresh_render_comparison_promotes_only_examined_markerless_paths() {
         &managed,
         &HashSet::new(),
         &compared,
+        &HashSet::new(),
         ScanCoverage::default(),
         ZERO_COVERAGE_COUNTS,
     );
@@ -100,6 +107,7 @@ fn report_states_that_presence_only_paths_are_not_content_checked() {
     let coverage = VerifyCoverage {
         managed_total: 10,
         managed_content_verified: 4,
+        managed_structurally_verified: 0,
         managed_present_only: 5,
         managed_absent: 1,
         marked_outside_surface: 2,
@@ -139,7 +147,7 @@ fn report_is_emitted_even_when_nothing_is_outside_the_surface() {
         ..VerifyCoverage::default()
     };
     let lines = coverage.report_lines();
-    assert_eq!(lines.len(), 6, "no orphan or seed line when neither applies: {lines:?}");
+    assert_eq!(lines.len(), 7, "no orphan or seed line when neither applies: {lines:?}");
     assert!(lines[0].contains("Verify coverage"));
 }
 
@@ -223,4 +231,32 @@ fn report_omits_the_drifted_seed_line_when_no_seed_drifted() {
     };
     let report = coverage.report_lines().join("\n");
     assert!(!report.contains("DOES re-render"), "{report}");
+}
+
+/// A formatter-dependent path whose public surface matched the fresh render is content-checked
+/// in a weaker, declaration-level sense. It belongs in its own bucket: calling it byte-verified
+/// would overstate the evidence, and leaving it "present only" would repeat alef#989's green
+/// report for a file verification actually examined.
+#[test]
+fn structurally_verified_paths_are_counted_apart_from_byte_verified_ones() {
+    let directory = tempfile::tempdir().expect("temporary project");
+    std::fs::write(directory.path().join("bridge.swift"), "struct X {}\n").expect("seed");
+    let managed = paths(directory.path(), &["bridge.swift"]);
+    let structural = paths(directory.path(), &["bridge.swift"]);
+
+    let coverage = VerifyCoverage::measure(
+        &managed,
+        &HashSet::new(),
+        &HashSet::new(),
+        &structural,
+        ScanCoverage::default(),
+        ZERO_COVERAGE_COUNTS,
+    );
+
+    assert_eq!(coverage.managed_total, 1);
+    assert_eq!(coverage.managed_content_verified, 0);
+    assert_eq!(coverage.managed_structurally_verified, 1);
+    assert_eq!(coverage.managed_present_only, 0);
+    let report = coverage.report_lines().join("\n");
+    assert!(report.contains("structurally verified"), "{report}");
 }

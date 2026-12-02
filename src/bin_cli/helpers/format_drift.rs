@@ -100,6 +100,7 @@
 //! process spawns. Staged files are batched by the writer context that owns them: one repo-root
 //! invocation plus one per E2E language directory represented in the candidates. ~keep
 
+use super::structural_surface;
 use crate::cli::pipeline::{FormattingOwner, PolyCoverage, formatting_owner};
 use crate::core::config::ResolvedCrateConfig;
 use std::collections::{BTreeMap, HashSet};
@@ -136,14 +137,15 @@ pub(crate) struct FormatDriftStats {
     /// Candidates whose formatter invocation failed after staging. Their raw staged bytes are
     /// not a substitute for the writer's formatted output, so they are never counted as compared. ~keep
     pub(crate) skipped_formatter_error: usize,
-    /// Candidates alef reformats with a tool whose output it does not model, so no honest
-    /// byte-level prediction exists: a `[crates.e2e.format]` override (opaque user shell), or a
-    /// residual `cargo sort -n -w` / `mix format` pass.
+    /// Candidates this run could not compare at all: no faithful byte prediction exists for a
+    /// `[crates.e2e.format]` override, a residual `cargo sort -n -w` / `mix format` pass, or a
+    /// Swift bridge with no build output, and the public-surface fallback found nothing it
+    /// understands. Each such path is also in [`Self::unchecked_paths`] with its requirement.
     ///
-    /// The alternative to counting these is to compare against the raw render anyway, which is
-    /// precisely what produced alef#478's 197 false findings. Passing them silently would be
-    /// the opposite defect. Counting is the only honest third option, and it is why this field
-    /// exists rather than the paths simply being dropped. ~keep
+    /// Comparing against the raw render anyway is precisely what produced alef#478's 197 false
+    /// findings; passing them silently is the opposite defect. Where a structural comparison is
+    /// possible ([`Self::structural_verified_paths`]) it runs instead, so this counter is the
+    /// remaining gap rather than the whole formatter-owned set. ~keep
     pub(crate) skipped_no_faithful_prediction: usize,
     /// Candidates settled by byte equality with the render itself, with no formatter tier
     /// involved -- the `.rs`/poly-absent-`.md` fast paths and every
@@ -160,6 +162,15 @@ pub(crate) struct FormatDriftStats {
     /// Coverage consumes the set itself rather than deriving a count from the counters, so
     /// duplicate multi-crate emits cannot overstate how much of the managed surface was checked. ~keep
     pub(crate) content_verified_paths: HashSet<PathBuf>,
+    /// Absolute paths whose public surface matched this run's fresh render even though a
+    /// formatter owns their final bytes, so a byte comparison is impossible. Kept apart from
+    /// `content_verified_paths` because the evidence is different: a structural match says
+    /// every extracted declaration is present and unchanged, not that the file is byte-identical.
+    pub(crate) structural_verified_paths: HashSet<PathBuf>,
+    /// Absolute paths this run could not check at all, each paired with what it would take to
+    /// check it. Counted in [`Self::skipped_no_faithful_prediction`] as well, but the paths are
+    /// kept so the report can name them instead of only counting them. ~keep
+    pub(crate) unchecked_paths: BTreeMap<PathBuf, String>,
 }
 
 #[derive(Default)]
@@ -169,6 +180,8 @@ struct DriftAccumulator {
     unpredictable: usize,
     matched_render: usize,
     content_verified_paths: HashSet<PathBuf>,
+    structural_verified_paths: HashSet<PathBuf>,
+    unchecked_paths: BTreeMap<PathBuf, String>,
 }
 
 struct TextDriftContext<'a> {
@@ -194,6 +207,8 @@ impl FormatDriftStats {
             skipped_no_faithful_prediction,
             matched_render_exactly,
             content_verified_paths,
+            structural_verified_paths,
+            unchecked_paths,
         } = other;
         self.compared += compared;
         self.skipped_missing_formatter += skipped_missing_formatter;
@@ -202,6 +217,8 @@ impl FormatDriftStats {
         self.skipped_no_faithful_prediction += skipped_no_faithful_prediction;
         self.matched_render_exactly += matched_render_exactly;
         self.content_verified_paths.extend(content_verified_paths);
+        self.structural_verified_paths.extend(structural_verified_paths);
+        self.unchecked_paths.extend(unchecked_paths);
     }
 }
 
@@ -421,7 +438,8 @@ fn write_sibling_temp_file(real_path: &Path, content: &str) -> std::io::Result<S
 ///   rendered bytes under the same basename in a colocated temp directory and compare the result. Exact rather than
 ///   approximate, and immune to poly gaining or losing an engine.
 /// - **alef reformats it with something it cannot model** ([`FormattingOwner::Residual`],
-///   [`FormattingOwner::E2eOverride`]) — counted into
+///   [`FormattingOwner::E2eOverride`]) — compared declaration by declaration through
+///   [`super::structural_surface`] when the language is Swift or Zig, and otherwise counted into
 ///   [`FormatDriftStats::skipped_no_faithful_prediction`] and reported, never silently passed.
 ///
 /// `.rs` short-circuits ahead of all three, and `.md` does too when poly is absent -- see
@@ -569,6 +587,39 @@ fn ignore_unresolved_zig_hash<'a>(path: &Path, existing: &'a str, rendered: &str
     }
 }
 
+/// Compare the public surface of a formatter-owned file instead of its bytes.
+///
+/// This is the alef#989 fallback: `alef verify` cannot reproduce what `zig fmt`, `mix format` or
+/// a `[crates.e2e.format]` override leaves on disk, but it can still tell whether every public
+/// declaration in the fresh render survives there. A path with no comparable surface stays a
+/// counted, named gap rather than a silent pass.
+fn compare_structurally(
+    full_path: &Path,
+    existing: &str,
+    rendered: &str,
+    requirement: String,
+    result: &mut DriftAccumulator,
+) {
+    match structural_surface::compare(full_path, existing, rendered) {
+        Some(drift) if drift.is_empty() => {
+            result.structural_verified_paths.insert(full_path.to_path_buf());
+        }
+        Some(drift) => {
+            result
+                .drifted
+                .push(format!("{}: {}", full_path.display(), drift.describe()));
+        }
+        None => {
+            tracing::debug!(
+                path = %full_path.display(),
+                "no structural surface to compare: {requirement}"
+            );
+            result.unpredictable += 1;
+            result.unchecked_paths.insert(full_path.to_path_buf(), requirement);
+        }
+    }
+}
+
 /// Route one authoritative text output through the same normalization and formatter ownership
 /// policy as the writer, recording either a direct comparison or a real-formatter candidate. ~keep
 fn compare_text_drift(
@@ -610,20 +661,20 @@ fn compare_text_drift(
                 .unwrap_or(context.base_dir)
                 .to_path_buf(),
         }),
-        FormattingOwner::Residual(command) => {
-            tracing::debug!(
-                path = %full_path.display(),
-                "no faithful prediction: alef reformats this path with `{command}`, whose output it does not model"
-            );
-            result.unpredictable += 1;
-        }
-        FormattingOwner::E2eOverride(command) => {
-            tracing::debug!(
-                path = %full_path.display(),
-                "no faithful prediction: a [crates.e2e.format] override (`{command}`) replaces the poly pass here"
-            );
-            result.unpredictable += 1;
-        }
+        FormattingOwner::Residual(command) => compare_structurally(
+            &full_path,
+            existing,
+            &rendered,
+            format!("requires `{command}` (its output is not modelled)"),
+            result,
+        ),
+        FormattingOwner::E2eOverride(command) => compare_structurally(
+            &full_path,
+            existing,
+            &rendered,
+            format!("requires the `[crates.e2e.format]` override `{command}` (its output is not modelled)"),
+            result,
+        ),
     }
 }
 
@@ -657,10 +708,16 @@ fn drifted_managed_paths_with(
         }
         compare_text_drift(file, full_path, &text_context, &mut result);
     }
+    let post_build = structural_surface::verify_post_build_surfaces(config, base_dir);
+    result.drifted.extend(post_build.drifted);
+    result.structural_verified_paths.extend(post_build.verified_paths);
+    result.unchecked_paths.extend(post_build.unchecked);
     let (real_drifted, mut stats) = real_formatter_drift_with(result.real_format_candidates, base_dir, is_available);
     result.drifted.extend(real_drifted);
     stats.content_verified_paths.extend(result.content_verified_paths);
-    stats.skipped_no_faithful_prediction = result.unpredictable;
+    stats.structural_verified_paths.extend(result.structural_verified_paths);
+    stats.unchecked_paths.extend(result.unchecked_paths);
+    stats.skipped_no_faithful_prediction = stats.unchecked_paths.len().max(result.unpredictable);
     stats.matched_render_exactly = result.matched_render;
     (result.drifted, stats)
 }
@@ -777,6 +834,8 @@ fn render_predicts_final_bytes(path: &Path, poly_available: bool) -> bool {
 /// checkout writable, or accept that alef cannot speak for a path it reformats with a tool it
 /// does not model. ~keep
 pub(crate) fn report_format_drift_coverage(stats: FormatDriftStats) {
+    let structural = stats.structural_verified_paths.len();
+    let unchecked = stats.unchecked_paths.len();
     let mut notes: Vec<String> = Vec::new();
     if stats.skipped_missing_formatter > 0 {
         tracing::warn!(
@@ -806,7 +865,9 @@ pub(crate) fn report_format_drift_coverage(stats: FormatDriftStats) {
             stats.skipped_formatter_error
         ));
     }
-    if stats.skipped_no_faithful_prediction > 0 {
+    // Per-path lines below name every unchecked path; the aggregate note remains only for a
+    // stats value built without paths (older callers/tests), so a count can never go invisible.
+    if stats.skipped_no_faithful_prediction > 0 && stats.unchecked_paths.is_empty() {
         notes.push(format!(
             "{} NOT CHECKED because alef reformats them with a tool whose output it does not model \
              (a [crates.e2e.format] override, `cargo sort`, or `mix format`) -- no honest byte-level \
@@ -814,16 +875,28 @@ pub(crate) fn report_format_drift_coverage(stats: FormatDriftStats) {
             stats.skipped_no_faithful_prediction
         ));
     }
-    let detail = if notes.is_empty() {
+    let detail = if notes.is_empty() && unchecked == 0 {
         "all examined.".to_string()
+    } else if notes.is_empty() {
+        "the paths not checked are named below.".to_string()
     } else {
-        format!("{}.", notes.join("; "))
+        format!("{} (the paths not checked are named below).", notes.join("; "))
     };
     crate::bin_cli::output::line(format!(
         "Formatted-output drift check: {} file(s) compared via a real `poly fmt` pass, {} matched the \
-         render with no formatter involved, {detail}",
-        stats.compared, stats.matched_render_exactly
+         render with no formatter involved, {} verified by structural surface, {} not checked. {detail}",
+        stats.compared, stats.matched_render_exactly, structural, unchecked
     ));
+    let mut structural_paths: Vec<&PathBuf> = stats.structural_verified_paths.iter().collect();
+    structural_paths.sort();
+    for path in structural_paths {
+        crate::bin_cli::output::line(format_args!("  structural surface verified: {}", path.display()));
+    }
+    let mut unchecked_paths: Vec<(&PathBuf, &String)> = stats.unchecked_paths.iter().collect();
+    unchecked_paths.sort_by(|left, right| left.0.cmp(right.0));
+    for (path, requirement) in unchecked_paths {
+        crate::bin_cli::output::line(format_args!("  unchecked: {} {requirement}", path.display()));
+    }
 }
 
 #[cfg(test)]

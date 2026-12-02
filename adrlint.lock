@@ -95,3 +95,8 @@ blake3 = "be0e5b6d6e502440085a75905ab14debfa4a332456972b3928717cfbdd43f3cc"
 number = 24
 status = "accepted"
 blake3 = "dfc2c5dbae476fa2909d3033aceba066b82948c534fa03689e7f4f4e9dd38383"
+
+[adrs."adrs/0032-verify-formatter-dependent-outputs-by-structural-surface.md"]
+number = 32
+status = "accepted"
+blake3 = "552a97ba7b07f45b35b4ec5e258cf0ef4d5f3add821a40cb3502eff5472e42d2"

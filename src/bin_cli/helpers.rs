@@ -7,6 +7,8 @@ use frozen::frozen_managed_paths;
 mod format_drift;
 pub(crate) use format_drift::{FormatDriftStats, report_format_drift_coverage};
 
+mod structural_surface;
+
 mod post_build;
 use post_build::run_required_post_builds;
 pub(crate) use post_build::{languages_have_post_build_steps, languages_with_post_build_steps};
