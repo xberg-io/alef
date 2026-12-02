@@ -5,30 +5,26 @@ use super::*;
 use std::path::Path;
 
 fn swift_ext(disk: &str, fresh: &str) -> Option<StructuralDrift> {
-    compare(
-        Path::new("packages/swift/Sources/RustBridge/liter-llm-swift.swift"),
-        disk,
-        fresh,
-    )
+    compare(Path::new("packages/swift/Sources/RustBridge/demo.swift"), disk, fresh)
 }
 
 fn zig(disk: &str, fresh: &str) -> Option<StructuralDrift> {
-    compare(Path::new("packages/zig/src/liter_llm.zig"), disk, fresh)
+    compare(Path::new("packages/zig/src/demo.zig"), disk, fresh)
 }
 
 const SWIFT_FRESH: &str = r#"import RustBridgeC
 
-extension AssistantMessageRef {
-    public func thoughtSignatures() -> RustString {
-        RustString(ptr: __swift_bridge__$AssistantMessage$thought_signatures(ptr))
+extension SampleRecordRef {
+    public func extraFields() -> RustString {
+        RustString(ptr: __swift_bridge__$SampleRecord$thought_signatures(ptr))
     }
 
     public func text() -> RustString {
-        RustString(ptr: __swift_bridge__$AssistantMessage$text(ptr))
+        RustString(ptr: __swift_bridge__$SampleRecord$text(ptr))
     }
 }
 
-public struct AssistantMessage {
+public struct SampleRecord {
     public let role: String
     public var content: RustString
 }
@@ -37,7 +33,7 @@ public struct AssistantMessage {
 #[test]
 fn swift_member_missing_from_a_fresh_render_is_reported() {
     let disk = SWIFT_FRESH.replace(
-        "    public func thoughtSignatures() -> RustString {\n        RustString(ptr: __swift_bridge__$AssistantMessage$thought_signatures(ptr))\n    }\n\n",
+        "    public func extraFields() -> RustString {\n        RustString(ptr: __swift_bridge__$SampleRecord$thought_signatures(ptr))\n    }\n\n",
         "",
     );
 
@@ -46,11 +42,11 @@ fn swift_member_missing_from_a_fresh_render_is_reported() {
     assert_eq!(drift.only_on_disk, Vec::<String>::new());
     assert_eq!(
         drift.only_in_render,
-        vec!["AssistantMessageRef.functhoughtSignatures()->RustString".to_owned()],
+        vec!["SampleRecordRef.funcextraFields()->RustString".to_owned()],
         "the fresh render must name the member disk lost: {drift:?}"
     );
     assert!(
-        drift.describe().contains("thoughtSignatures"),
+        drift.describe().contains("extraFields"),
         "the finding must name the missing member: {}",
         drift.describe()
     );
@@ -59,16 +55,16 @@ fn swift_member_missing_from_a_fresh_render_is_reported() {
 #[test]
 fn swift_formatting_only_differences_compare_equal() {
     let reformatted = r#"import RustBridgeC
-extension AssistantMessageRef
+extension SampleRecordRef
 {
-  public func thoughtSignatures(
+  public func extraFields(
   ) -> RustString {
-    RustString(ptr: __swift_bridge__$AssistantMessage$thought_signatures(ptr))
+    RustString(ptr: __swift_bridge__$SampleRecord$thought_signatures(ptr))
   }
 
-  public func text() -> RustString { RustString(ptr: __swift_bridge__$AssistantMessage$text(ptr)) }
+  public func text() -> RustString { RustString(ptr: __swift_bridge__$SampleRecord$text(ptr)) }
 }
-public struct AssistantMessage
+public struct SampleRecord
 {
   public let role: String
   public var content: RustString
@@ -89,12 +85,12 @@ fn swift_property_type_change_is_reported() {
 
     assert_eq!(
         drift.only_on_disk,
-        vec!["AssistantMessage.varcontent:String".to_owned()],
+        vec!["SampleRecord.varcontent:String".to_owned()],
         "a member that changes shape must be reported: {drift:?}"
     );
     assert_eq!(
         drift.only_in_render,
-        vec!["AssistantMessage.varcontent:RustString".to_owned()]
+        vec!["SampleRecord.varcontent:RustString".to_owned()]
     );
 }
 
@@ -107,12 +103,12 @@ pub const Client = struct {
         return "text";
     }
 
-    pub fn thoughtSignatures(self: Client) []const u8 {
+    pub fn extraFields(self: Client) []const u8 {
         return "signatures";
     }
 };
 
-pub fn assistantMessageTextFromJson(json: []const u8) ![]const u8 {
+pub fn sampleRecordTextFromJson(json: []const u8) ![]const u8 {
     return json;
 }
 
@@ -121,7 +117,7 @@ pub const Error = error{Invalid};
 
 #[test]
 fn zig_member_missing_from_a_fresh_render_is_reported() {
-    let start = ZIG_FRESH.find("    pub fn thoughtSignatures").expect("fixture member");
+    let start = ZIG_FRESH.find("    pub fn extraFields").expect("fixture member");
     let end = ZIG_FRESH[start..].find("\n    }\n").expect("fixture member close") + start + "\n    }\n".len();
     let disk = format!("{}{}", &ZIG_FRESH[..start], &ZIG_FRESH[end..]);
 
@@ -130,11 +126,11 @@ fn zig_member_missing_from_a_fresh_render_is_reported() {
     assert_eq!(drift.only_on_disk, Vec::<String>::new());
     assert_eq!(
         drift.only_in_render,
-        vec!["Client.fnthoughtSignatures(self:Client)[]constu8".to_owned()],
+        vec!["Client.fnextraFields(self:Client)[]constu8".to_owned()],
         "the fresh render must name the member disk lost: {drift:?}"
     );
     assert!(
-        drift.describe().contains("thoughtSignatures"),
+        drift.describe().contains("extraFields"),
         "the finding must name the missing member: {}",
         drift.describe()
     );
@@ -149,10 +145,10 @@ pub const Client = struct
     pub fn text(
         self: Client,
     ) []const u8 { return "text"; }
-    pub fn thoughtSignatures(self: Client) []const u8
+    pub fn extraFields(self: Client) []const u8
     { return "signatures"; }
 };
-pub fn assistantMessageTextFromJson(
+pub fn sampleRecordTextFromJson(
     json: []const u8,
 ) ![]const u8 { return json; }
 pub const Error = error{Invalid};
@@ -174,7 +170,7 @@ fn a_file_that_loses_every_declaration_is_drift_not_an_absence_of_surface() {
         drift
             .only_in_render
             .iter()
-            .any(|declaration| declaration.contains("thoughtSignatures")),
+            .any(|declaration| declaration.contains("extraFields")),
         "deleting the whole body must report every fresh declaration as missing: {drift:?}"
     );
 }
@@ -182,7 +178,7 @@ fn a_file_that_loses_every_declaration_is_drift_not_an_absence_of_surface() {
 #[test]
 fn an_unsupported_extension_has_no_structural_surface() {
     assert_eq!(
-        compare(Path::new("packages/python/liter_llm/__init__.py"), "x = 1\n", "x = 2\n"),
+        compare(Path::new("packages/python/demo/__init__.py"), "x = 1\n", "x = 2\n"),
         None
     );
 }
