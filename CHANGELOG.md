@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Elixir `defstruct` default for a data-carrying enum field now matches the flat `NifStruct` map the NIF decodes (the discriminator's wire value plus a `nil` payload for every variant field) instead of the bare first-variant atom, so a struct built from its defaults crosses the NIF boundary (#990).
 - A flat `NifStruct` enum now emits a `Jason.Encoder` that writes its serde wire shape (the discriminator object or the bare unit string), so `Jason.encode!/1` of a DTO carrying the enum no longer raises `Protocol.UndefinedError` (#990).
 - An explicit enum default now resolves its variant through `pascal_to_snake`, matching the metadata and runtime atom, so acronym-named variants such as `IPv4` no longer fall back to `nil` (#990).
+- A `Vec<Enum>` default now renders each flat `NifStruct` element as the same decodable discriminator map a scalar field gets, instead of a bare atom (#990).
 
 ## [0.132.8] - 2026-11-27
 

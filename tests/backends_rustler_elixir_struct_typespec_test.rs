@@ -788,8 +788,8 @@ fn test_struct_module_explicit_flat_enum_default_uses_canonical_snake_case() {
          got:\n{content}"
     );
     assert!(
-        content.contains("alternates: [:ipv4]"),
-        "a list element must use the same canonical snake_case atom; got:\n{content}"
+        content.contains("alternates: [%{__struct__: TestApp.IpVersion, type: \"IPv4\", custom: nil}]"),
+        "a flat enum element needs the same decodable map default as a scalar field; got:\n{content}"
     );
 }
 

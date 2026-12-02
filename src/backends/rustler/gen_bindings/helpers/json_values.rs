@@ -326,7 +326,14 @@ pub(in crate::backends::rustler::gen_bindings) fn elixir_field_default(
                 }
             }
             DefaultValue::ListLiteral(items) => {
-                let rendered: Option<Vec<String>> = items.iter().map(elixir_scalar_default).collect();
+                let element_ty = match ty {
+                    TypeRef::Vec(inner) => Some(inner.as_ref()),
+                    _ => None,
+                };
+                let rendered: Option<Vec<String>> = items
+                    .iter()
+                    .map(|item| elixir_scalar_default(item, element_ty, app_module, enum_defaults))
+                    .collect();
                 // A nested or non-scalar element falls back to the empty collection rather than
                 // a partial list, matching the extractor's all-or-nothing rule. ~keep
                 match rendered {
@@ -354,19 +361,40 @@ pub(in crate::backends::rustler::gen_bindings) fn elixir_field_default(
     elixir_zero_value(ty, app_module, enum_defaults)
 }
 
+/// The named type a collection element default resolves against, unwrapping `Optional`.
+fn elixir_element_named_type(ty: &TypeRef) -> Option<&str> {
+    match ty {
+        TypeRef::Named(name) => Some(name),
+        TypeRef::Optional(inner) => elixir_element_named_type(inner),
+        _ => None,
+    }
+}
+
 /// Render one element of a collection-literal default as Elixir source.
 ///
 /// Deliberately scalar-only: a nested list has no element type to resolve against here, and a
 /// function-call default cannot be evaluated at generation time, so both return `None` and let
-/// the caller fall back to the empty collection. ~keep
-fn elixir_scalar_default(item: &crate::core::ir::DefaultValue) -> Option<String> {
+/// the caller fall back to the empty collection. `element_ty` lets a `Vec<Enum>` element resolve
+/// to the same decodable default a scalar enum field gets, rather than an undecodable atom. ~keep
+fn elixir_scalar_default(
+    item: &crate::core::ir::DefaultValue,
+    element_ty: Option<&TypeRef>,
+    app_module: &str,
+    enum_defaults: &HashMap<String, ElixirEnumDefault>,
+) -> Option<String> {
     use crate::core::ir::DefaultValue;
     match item {
         DefaultValue::BoolLiteral(b) => Some((if *b { "true" } else { "false" }).to_string()),
         DefaultValue::StringLiteral(s) => Some(format!("\"{}\"", s.replace('"', "\\\""))),
         DefaultValue::IntLiteral(i) => Some(elixir_format_integer(*i)),
         DefaultValue::FloatLiteral(f) => Some(format!("{f}")),
-        DefaultValue::EnumVariant(v) => Some(format!(":{}", crate::codegen::naming::pascal_to_snake(v))),
+        DefaultValue::EnumVariant(v) => {
+            let atom = crate::codegen::naming::pascal_to_snake(v);
+            match element_ty.and_then(elixir_element_named_type) {
+                Some(name) => elixir_named_enum_default(name, &atom, app_module, enum_defaults),
+                None => Some(format!(":{atom}")),
+            }
+        }
         DefaultValue::ListLiteral(_)
         | DefaultValue::Empty
         | DefaultValue::Unresolved(_)
