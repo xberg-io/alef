@@ -1,7 +1,9 @@
 use alef::backends::rustler::RustlerBackend;
 use alef::core::backend::Backend;
 use alef::core::config::{ResolvedCrateConfig, new_config::NewAlefConfig};
-use alef::core::ir::{ApiSurface, CoreWrapper, EnumDef, EnumVariant, FieldDef, PrimitiveType, TypeDef, TypeRef};
+use alef::core::ir::{
+    ApiSurface, CoreWrapper, DefaultValue, EnumDef, EnumVariant, FieldDef, PrimitiveType, TypeDef, TypeRef,
+};
 
 /// Build a minimal ResolvedCrateConfig for elixir tests.
 fn make_config(app_name: &str) -> ResolvedCrateConfig {
@@ -700,6 +702,77 @@ fn test_struct_module_defaults_data_carrying_enum_field_to_decodable_flat_struct
     assert!(
         content.contains("optional_auth_header: nil"),
         "an optional enum field keeps its nil default; got:\n{content}"
+    );
+}
+
+/// The lookup key for an explicit `DefaultValue::EnumVariant` must be `pascal_to_snake`, the same
+/// rule metadata and the runtime atom use. `heck` splits `IPv4` into `i_pv4`, so the lookup missed
+/// and a flat enum's explicit default became `nil`.
+#[test]
+fn test_struct_module_explicit_flat_enum_default_uses_canonical_snake_case() {
+    let ip_version = EnumDef {
+        name: "IpVersion".to_string(),
+        rust_path: "my_crate::IpVersion".to_string(),
+        variants: vec![
+            EnumVariant {
+                name: "IPv4".to_string(),
+                is_default: true,
+                ..Default::default()
+            },
+            EnumVariant {
+                name: "Custom".to_string(),
+                fields: vec![make_field("_0", TypeRef::String, false)],
+                is_tuple: true,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    let mut version = make_field("version", TypeRef::Named("IpVersion".to_string()), false);
+    version.typed_default = Some(DefaultValue::EnumVariant("IPv4".to_string()));
+    let mut alternates = make_field(
+        "alternates",
+        TypeRef::Vec(Box::new(TypeRef::Named("IpVersion".to_string()))),
+        false,
+    );
+    alternates.typed_default = Some(DefaultValue::ListLiteral(vec![DefaultValue::EnumVariant(
+        "IPv4".to_string(),
+    )]));
+    let config_type = TypeDef {
+        name: "ResolverConfig".to_string(),
+        rust_path: "my_crate::ResolverConfig".to_string(),
+        fields: vec![version, alternates],
+        ..Default::default()
+    };
+
+    let config = make_config("test_app");
+    let api = ApiSurface {
+        crate_name: "test-app".to_string(),
+        version: "1.0.0".to_string(),
+        types: vec![config_type],
+        enums: vec![ip_version],
+        ..Default::default()
+    };
+
+    let backend = RustlerBackend;
+    let generated = backend
+        .generate_public_api(&api, &config)
+        .expect("generation must succeed");
+
+    let struct_module = generated
+        .iter()
+        .find(|f| f.path.to_string_lossy().ends_with("resolver_config.ex"))
+        .expect("should generate ResolverConfig module");
+    let content = &struct_module.content;
+
+    assert!(
+        content.contains("version: %{__struct__: TestApp.IpVersion, type: \"IPv4\", custom: nil}"),
+        "the explicit enum default must resolve through pascal_to_snake (`ipv4`, not `i_pv4`); \
+         got:\n{content}"
+    );
+    assert!(
+        content.contains("alternates: [:ipv4]"),
+        "a list element must use the same canonical snake_case atom; got:\n{content}"
     );
 }
 

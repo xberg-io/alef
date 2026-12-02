@@ -318,7 +318,7 @@ pub(in crate::backends::rustler::gen_bindings) fn elixir_field_default(
             DefaultValue::IntLiteral(i) => elixir_format_integer(*i),
             DefaultValue::FloatLiteral(f) => format!("{f}"),
             DefaultValue::EnumVariant(v) => {
-                let atom = v.to_snake_case();
+                let atom = crate::codegen::naming::pascal_to_snake(v);
                 match ty {
                     TypeRef::Named(name) => elixir_named_enum_default(name, &atom, app_module, enum_defaults)
                         .unwrap_or_else(|| format!(":{atom}")),
@@ -366,7 +366,7 @@ fn elixir_scalar_default(item: &crate::core::ir::DefaultValue) -> Option<String>
         DefaultValue::StringLiteral(s) => Some(format!("\"{}\"", s.replace('"', "\\\""))),
         DefaultValue::IntLiteral(i) => Some(elixir_format_integer(*i)),
         DefaultValue::FloatLiteral(f) => Some(format!("{f}")),
-        DefaultValue::EnumVariant(v) => Some(format!(":{}", v.to_snake_case())),
+        DefaultValue::EnumVariant(v) => Some(format!(":{}", crate::codegen::naming::pascal_to_snake(v))),
         DefaultValue::ListLiteral(_)
         | DefaultValue::Empty
         | DefaultValue::Unresolved(_)
