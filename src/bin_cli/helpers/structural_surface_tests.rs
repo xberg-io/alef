@@ -46,7 +46,7 @@ fn swift_member_missing_from_a_fresh_render_is_reported() {
     assert_eq!(drift.only_on_disk, Vec::<String>::new());
     assert_eq!(
         drift.only_in_render,
-        vec!["functhoughtSignatures()->RustString".to_owned()],
+        vec!["AssistantMessageRef.functhoughtSignatures()->RustString".to_owned()],
         "the fresh render must name the member disk lost: {drift:?}"
     );
     assert!(
@@ -89,10 +89,13 @@ fn swift_property_type_change_is_reported() {
 
     assert_eq!(
         drift.only_on_disk,
-        vec!["varcontent:String".to_owned()],
+        vec!["AssistantMessage.varcontent:String".to_owned()],
         "a member that changes shape must be reported: {drift:?}"
     );
-    assert_eq!(drift.only_in_render, vec!["varcontent:RustString".to_owned()]);
+    assert_eq!(
+        drift.only_in_render,
+        vec!["AssistantMessage.varcontent:RustString".to_owned()]
+    );
 }
 
 const ZIG_FRESH: &str = r#"const std = @import("std");
@@ -127,7 +130,7 @@ fn zig_member_missing_from_a_fresh_render_is_reported() {
     assert_eq!(drift.only_on_disk, Vec::<String>::new());
     assert_eq!(
         drift.only_in_render,
-        vec!["fnthoughtSignatures(self:Client)[]constu8".to_owned()],
+        vec!["Client.fnthoughtSignatures(self:Client)[]constu8".to_owned()],
         "the fresh render must name the member disk lost: {drift:?}"
     );
     assert!(
@@ -200,5 +203,138 @@ fn overloads_keep_their_multiplicity() {
     let drift = swift_ext(disk, fresh).expect("a Swift surface exists on both sides");
 
     assert_eq!(drift.only_in_render.len(), 1);
-    assert_eq!(drift.only_in_render[0], "funcf(a:Int)");
+    assert_eq!(drift.only_in_render[0], "X.funcf(a:Int)");
+}
+
+#[test]
+fn swift_member_moved_between_types_is_reported() {
+    let fresh = "public struct A { public func f() {} }\npublic struct B {}\n";
+    let disk = "public struct A {}\npublic struct B { public func f() {} }\n";
+    let drift = swift_ext(disk, fresh).expect("a Swift surface exists on both sides");
+
+    assert_eq!(drift.only_on_disk, vec!["B.funcf()".to_owned()]);
+    assert_eq!(drift.only_in_render, vec!["A.funcf()".to_owned()]);
+}
+
+#[test]
+fn swift_extension_member_moved_between_types_is_reported() {
+    let fresh = "extension A { public func f() {} }\nextension B {}\n";
+    let disk = "extension A {}\nextension B { public func f() {} }\n";
+    let drift = swift_ext(disk, fresh).expect("a Swift surface exists on both sides");
+
+    assert_eq!(drift.only_on_disk, vec!["B.funcf()".to_owned()]);
+    assert_eq!(drift.only_in_render, vec!["A.funcf()".to_owned()]);
+}
+
+#[test]
+fn swift_static_and_mutating_modifiers_are_part_of_the_key() {
+    let fresh = "public struct A { public static func f() {} public mutating func g() {} }\n";
+    let disk = "public struct A { public func f() {} public nonmutating func g() {} }\n";
+    let drift = swift_ext(disk, fresh).expect("a Swift surface exists on both sides");
+
+    assert_eq!(
+        drift.only_on_disk,
+        vec!["A.funcf()".to_owned(), "A.nonmutatingfuncg()".to_owned()]
+    );
+    assert_eq!(
+        drift.only_in_render,
+        vec!["A.mutatingfuncg()".to_owned(), "A.staticfuncf()".to_owned()]
+    );
+}
+
+#[test]
+fn zig_member_moved_between_types_is_reported() {
+    let fresh = "pub const A = struct { pub fn f() void {} };\npub const B = struct {};\n";
+    let disk = "pub const A = struct {};\npub const B = struct { pub fn f() void {} };\n";
+    let drift = zig(disk, fresh).expect("a Zig surface exists on both sides");
+
+    assert_eq!(drift.only_on_disk, vec!["B.fnf()void".to_owned()]);
+    assert_eq!(drift.only_in_render, vec!["A.fnf()void".to_owned()]);
+}
+
+#[test]
+fn zig_inline_modifier_is_part_of_the_key() {
+    let fresh = "pub const A = struct { pub inline fn f() void {} };\n";
+    let disk = "pub const A = struct { pub fn f() void {} };\n";
+    let drift = zig(disk, fresh).expect("a Zig surface exists on both sides");
+
+    assert_eq!(drift.only_on_disk, vec!["A.fnf()void".to_owned()]);
+    assert_eq!(drift.only_in_render, vec!["A.inlinefnf()void".to_owned()]);
+}
+
+#[test]
+fn zig_public_field_type_change_is_reported() {
+    let fresh = "pub const Client = struct { ptr: *anyopaque };\n";
+    let disk = "pub const Client = struct { ptr: usize };\n";
+    let drift = zig(disk, fresh).expect("a Zig surface exists on both sides");
+
+    assert_eq!(
+        drift.only_on_disk,
+        vec!["field:Client.ptr:usize".to_owned()],
+        "a field type change must be drift: {drift:?}"
+    );
+    assert_eq!(drift.only_in_render, vec!["field:Client.ptr:*anyopaque".to_owned()]);
+}
+
+#[test]
+fn zig_error_set_member_change_is_reported() {
+    let fresh = "pub const Error = error{Invalid};\n";
+    let disk = "pub const Error = error{Other};\n";
+    let drift = zig(disk, fresh).expect("a Zig surface exists on both sides");
+
+    assert_eq!(drift.only_on_disk, vec!["error:Error.Other".to_owned()]);
+    assert_eq!(drift.only_in_render, vec!["error:Error.Invalid".to_owned()]);
+}
+
+#[test]
+fn zig_nested_public_type_field_change_is_reported() {
+    let fresh = "pub const Outer = struct { pub const Inner = struct { value: u32 } };\n";
+    let disk = "pub const Outer = struct { pub const Inner = struct { value: usize } };\n";
+    let drift = zig(disk, fresh).expect("a Zig surface exists on both sides");
+
+    assert_eq!(drift.only_on_disk, vec!["field:Outer.Inner.value:usize".to_owned()]);
+    assert_eq!(drift.only_in_render, vec!["field:Outer.Inner.value:u32".to_owned()]);
+}
+
+#[test]
+fn zig_initializer_split_across_lines_compares_equal() {
+    let fresh = "pub const Client = struct { ptr: *anyopaque };\n";
+    let disk = "pub const Client =\n    struct {\n        ptr: *anyopaque,\n    };\n";
+    let drift = zig(disk, fresh).expect("a Zig surface exists on both sides");
+
+    assert!(
+        drift.is_empty(),
+        "an initializer wrapped onto the next line is formatting, not drift: {drift:?}"
+    );
+}
+
+#[test]
+fn zig_initializer_split_across_lines_still_reports_a_field_change() {
+    let fresh = "pub const Client = struct { ptr: *anyopaque };\n";
+    let disk = "pub const Client =\n    struct {\n        ptr: usize,\n    };\n";
+    let drift = zig(disk, fresh).expect("a Zig surface exists on both sides");
+
+    assert_eq!(drift.only_on_disk, vec!["field:Client.ptr:usize".to_owned()]);
+}
+
+#[test]
+fn swift_property_type_annotation_split_across_lines_compares_equal() {
+    let fresh = "public struct A { public var content: RustString }\n";
+    let disk = "public struct A { public var content:\n    RustString }\n";
+    let drift = swift_ext(disk, fresh).expect("a Swift surface exists on both sides");
+
+    assert!(
+        drift.is_empty(),
+        "a property type annotation wrapped onto the next line is formatting: {drift:?}"
+    );
+}
+
+#[test]
+fn swift_property_type_annotation_split_across_lines_still_reports_a_change() {
+    let fresh = "public struct A { public var content: RustString }\n";
+    let disk = "public struct A { public var content:\n    String }\n";
+    let drift = swift_ext(disk, fresh).expect("a Swift surface exists on both sides");
+
+    assert_eq!(drift.only_on_disk, vec!["A.varcontent:String".to_owned()]);
+    assert_eq!(drift.only_in_render, vec!["A.varcontent:RustString".to_owned()]);
 }

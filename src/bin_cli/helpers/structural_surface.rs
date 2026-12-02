@@ -15,6 +15,9 @@
 //! declaration shapes the Swift and Zig backends emit, and returns `None` for anything else so
 //! an unfamiliar file stays an explicitly reported gap instead of a vacuous pass.
 
+mod scopes;
+
+use scopes::{enclosing_scope, swift_scopes, zig_scopes, zig_type_member_keys};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -119,8 +122,14 @@ fn language_for(path: &Path) -> Option<Language> {
 fn extract(language: Language, content: &str) -> BTreeMap<String, usize> {
     let cleaned = strip_comments_and_strings(content, language);
     match language {
-        Language::Swift => extract_swift(&cleaned),
-        Language::Zig => extract_zig(&cleaned),
+        Language::Swift => {
+            let scopes = swift_scopes(&cleaned);
+            extract_swift(&cleaned, &scopes)
+        }
+        Language::Zig => {
+            let scopes = zig_scopes(&cleaned);
+            extract_zig(&cleaned, &scopes)
+        }
     }
 }
 
@@ -229,17 +238,19 @@ fn scan_triple_string(bytes: &[u8], out: &mut [u8], i: usize, state: &mut ScanSt
     }
 }
 
-fn extract_swift(text: &str) -> BTreeMap<String, usize> {
+fn extract_swift(text: &str, scopes: &[scopes::Scope]) -> BTreeMap<String, usize> {
     let mut declarations = BTreeMap::new();
     let mut i = 0;
     let bytes = text.as_bytes();
     while i < bytes.len() {
-        if let Some((end, word)) = word_at(text, i)
-            && (word == "public" || word == "open")
-            && !preceded_by_identifier(text, i)
-        {
+        let Some((end, word)) = word_at(text, i) else {
+            break;
+        };
+        let word_start = word_start_at(text, i);
+        if (word == "public" || word == "open") && !preceded_by_identifier(text, word_start) {
             if let Some((declaration, after)) = swift_declaration(text, end) {
-                *declarations.entry(declaration).or_insert(0) += 1;
+                let key = qualify(enclosing_scope(scopes, word_start), declaration);
+                *declarations.entry(key).or_insert(0) += 1;
                 i = after.max(end);
                 continue;
             }
@@ -252,64 +263,81 @@ fn extract_swift(text: &str) -> BTreeMap<String, usize> {
 }
 
 fn swift_declaration(text: &str, after_access: usize) -> Option<(String, usize)> {
+    let mut modifiers: Vec<&str> = Vec::new();
     let mut j = skip_whitespace(text, after_access);
     loop {
         let (end, word) = word_at(text, j)?;
         match word {
-            "public" | "open" | "private" | "fileprivate" | "internal" | "package" | "final" | "static"
-            | "override" | "convenience" | "required" | "mutating" | "nonisolated" | "unsafe" | "indirect"
-            | "dynamic" | "lazy" | "weak" | "unowned" | "optional" => {
+            "public" | "private" | "fileprivate" | "internal" | "package" => {
+                j = skip_whitespace(text, end);
+            }
+            "open" => {
+                modifiers.push("open");
+                j = skip_whitespace(text, end);
+            }
+            "final" | "static" | "override" | "convenience" | "required" | "mutating" | "nonmutating"
+            | "nonisolated" | "unsafe" | "indirect" | "dynamic" | "lazy" | "weak" | "unowned" | "optional" => {
+                modifiers.push(word);
                 j = skip_whitespace(text, end);
             }
             "class" => {
                 let next = word_at(text, skip_whitespace(text, end)).map(|(_, word)| word);
                 if matches!(next, Some("func" | "var" | "let" | "subscript" | "init")) {
+                    modifiers.push("class");
                     j = skip_whitespace(text, end);
                 } else {
-                    return swift_type_declaration(text, j, "class");
+                    return swift_type_declaration(text, j, &modifiers);
                 }
             }
-            "func" | "init" | "subscript" => return swift_signature(text, j),
-            "var" | "let" => return swift_property(text, j),
+            "func" | "init" | "subscript" => return swift_signature(text, j, &modifiers),
+            "var" | "let" => return swift_property(text, j, &modifiers),
             "struct" | "enum" | "protocol" | "extension" | "typealias" | "actor" => {
-                return swift_type_declaration(text, j, word);
+                return swift_type_declaration(text, j, &modifiers);
             }
             _ => return None,
         }
     }
 }
 
-fn swift_signature(text: &str, start: usize) -> Option<(String, usize)> {
+fn swift_signature(text: &str, start: usize, modifiers: &[&str]) -> Option<(String, usize)> {
     let end = signature_end(text, start, Language::Swift);
-    (end > start).then(|| (normalize(&text[start..end]), end))
+    (end > start).then(|| (with_modifiers(modifiers, &text[start..end]), end))
 }
 
-fn swift_property(text: &str, start: usize) -> Option<(String, usize)> {
+fn swift_property(text: &str, start: usize, modifiers: &[&str]) -> Option<(String, usize)> {
     let end = property_end(text, start);
-    (end > start).then(|| (normalize(&text[start..end]), end))
+    (end > start).then(|| (with_modifiers(modifiers, &text[start..end]), end))
 }
 
-fn swift_type_declaration(text: &str, start: usize, keyword: &str) -> Option<(String, usize)> {
+fn swift_type_declaration(text: &str, start: usize, modifiers: &[&str]) -> Option<(String, usize)> {
     let end = type_declaration_end(text, start, Language::Swift);
-    (end > start).then(|| {
-        (
-            normalize(&format!("{keyword}{}", &text[start + keyword.len()..end])),
-            end,
-        )
-    })
+    (end > start).then(|| (with_modifiers(modifiers, &text[start..end]), end))
 }
 
-fn extract_zig(text: &str) -> BTreeMap<String, usize> {
+fn with_modifiers(modifiers: &[&str], declaration: &str) -> String {
+    normalize(&format!("{}{}", modifiers.join(" "), declaration))
+}
+
+fn qualify(scope: Option<&scopes::Scope>, declaration: String) -> String {
+    match scope {
+        Some(scope) => format!("{}.{}", scope.path, declaration),
+        None => declaration,
+    }
+}
+
+fn extract_zig(text: &str, scopes: &[scopes::Scope]) -> BTreeMap<String, usize> {
     let mut declarations = BTreeMap::new();
     let mut i = 0;
     let bytes = text.as_bytes();
     while i < bytes.len() {
-        if let Some((end, word)) = word_at(text, i)
-            && word == "pub"
-            && !preceded_by_identifier(text, i)
-        {
+        let Some((end, word)) = word_at(text, i) else {
+            break;
+        };
+        let word_start = word_start_at(text, i);
+        if word == "pub" && !preceded_by_identifier(text, word_start) {
             if let Some((declaration, after)) = zig_declaration(text, end) {
-                *declarations.entry(declaration).or_insert(0) += 1;
+                let key = qualify(enclosing_scope(scopes, word_start), declaration);
+                *declarations.entry(key).or_insert(0) += 1;
                 i = after.max(end);
                 continue;
             }
@@ -318,28 +346,33 @@ fn extract_zig(text: &str) -> BTreeMap<String, usize> {
         }
         i += 1;
     }
+    for key in zig_type_member_keys(text, scopes) {
+        *declarations.entry(key).or_insert(0) += 1;
+    }
     declarations
 }
 
 fn zig_declaration(text: &str, after_pub: usize) -> Option<(String, usize)> {
+    let mut modifiers: Vec<&str> = Vec::new();
     let mut j = skip_whitespace(text, after_pub);
     loop {
         let (end, word) = word_at(text, j)?;
         match word {
             "inline" | "extern" | "export" | "threadlocal" | "noinline" => {
+                modifiers.push(word);
                 j = skip_whitespace(text, end);
             }
             "fn" => {
                 let end = signature_end(text, j, Language::Zig);
-                return (end > j).then(|| (normalize(&text[j..end]), end));
+                return (end > j).then(|| (with_modifiers(&modifiers, &text[j..end]), end));
             }
             "const" | "var" => {
                 let end = zig_value_end(text, j);
-                return (end > j).then(|| (normalize(&text[j..end]), end));
+                return (end > j).then(|| (with_modifiers(&modifiers, &text[j..end]), end));
             }
             "usingnamespace" => {
                 let end = signature_end(text, j, Language::Zig);
-                return (end > j).then(|| (normalize(&text[j..end]), end));
+                return (end > j).then(|| (with_modifiers(&modifiers, &text[j..end]), end));
             }
             _ => return None,
         }
@@ -356,12 +389,35 @@ fn zig_value_end(text: &str, start: usize) -> usize {
             b')' | b']' => depth = (depth - 1).max(0),
             b'{' if depth == 0 => return i,
             b';' if depth == 0 => return i,
-            b'\n' if depth == 0 => return i,
+            b'\n' if depth == 0 && !value_continues(text, start, i) => return i,
             _ => {}
         }
         i += 1;
     }
     bytes.len()
+}
+
+fn value_continues(text: &str, start: usize, newline: usize) -> bool {
+    let before = text[start..newline].trim_end();
+    if before.ends_with([
+        '=', ',', '(', '[', '<', ':', '.', '&', '|', '+', '-', '*', '/', '%', '^', '?', '!',
+    ]) {
+        return true;
+    }
+    if before.contains('=')
+        && let Some(next) = next_non_whitespace(text, newline + 1)
+    {
+        let rest = &text[next..];
+        if matches!(
+            rest.split(|character: char| !character.is_ascii_alphabetic())
+                .next()
+                .unwrap_or_default(),
+            "struct" | "enum" | "union" | "opaque" | "error"
+        ) {
+            return true;
+        }
+    }
+    false
 }
 
 fn signature_end(text: &str, start: usize, language: Language) -> usize {
@@ -401,13 +457,19 @@ fn property_end(text: &str, start: usize) -> usize {
             b')' => paren = (paren - 1).max(0),
             b'[' => bracket += 1,
             b']' => bracket = (bracket - 1).max(0),
-            b'{' | b'=' | b';' if paren == 0 && bracket == 0 => return i,
-            b'\n' if paren == 0 && bracket == 0 => return i,
+            b'{' | b'}' | b'=' | b';' if paren == 0 && bracket == 0 => return i,
+            b'\n' if paren == 0 && bracket == 0 && !property_continues(text, start, i) => return i,
             _ => {}
         }
         i += 1;
     }
     bytes.len()
+}
+
+fn property_continues(text: &str, start: usize, newline: usize) -> bool {
+    text[start..newline]
+        .trim_end()
+        .ends_with([':', ',', '[', '(', '<', '&', '=', '?', '!', '|'])
 }
 
 fn type_declaration_end(text: &str, start: usize, language: Language) -> usize {
@@ -450,7 +512,10 @@ fn signature_continues(text: &str, start: usize, newline: usize, language: Langu
         return false;
     };
     let rest = &text[next..];
-    if rest.starts_with('{') || rest.starts_with('}') || rest.starts_with(';') {
+    if rest.starts_with('{') {
+        return true;
+    }
+    if rest.starts_with('}') || rest.starts_with(';') {
         return false;
     }
     if rest.starts_with("->") || rest.starts_with('!') || rest.starts_with('?') {
@@ -483,7 +548,7 @@ fn looks_like_generic_open(text: &str, at: usize) -> bool {
     previous_is_type && next_is_type
 }
 
-fn normalize(declaration: &str) -> String {
+pub(super) fn normalize(declaration: &str) -> String {
     let mut normalized: String = declaration
         .chars()
         .filter(|character| !character.is_whitespace())
@@ -500,7 +565,16 @@ fn normalize(declaration: &str) -> String {
     normalized
 }
 
-fn word_at(text: &str, start: usize) -> Option<(usize, &str)> {
+pub(super) fn word_start_at(text: &str, position: usize) -> usize {
+    let bytes = text.as_bytes();
+    let mut index = position;
+    while index < bytes.len() && !is_identifier_byte(bytes[index]) {
+        index += 1;
+    }
+    index
+}
+
+pub(super) fn word_at(text: &str, start: usize) -> Option<(usize, &str)> {
     let bytes = text.as_bytes();
     let mut index = start;
     while index < bytes.len() && !is_identifier_byte(bytes[index]) {
@@ -516,15 +590,15 @@ fn word_at(text: &str, start: usize) -> Option<(usize, &str)> {
     Some((end, &text[index..end]))
 }
 
-fn is_identifier_byte(byte: u8) -> bool {
+pub(super) fn is_identifier_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
-fn preceded_by_identifier(text: &str, at: usize) -> bool {
+pub(super) fn preceded_by_identifier(text: &str, at: usize) -> bool {
     at > 0 && is_identifier_byte(text.as_bytes()[at - 1])
 }
 
-fn skip_whitespace(text: &str, start: usize) -> usize {
+pub(super) fn skip_whitespace(text: &str, start: usize) -> usize {
     let bytes = text.as_bytes();
     let mut index = start;
     while index < bytes.len() && bytes[index].is_ascii_whitespace() {
@@ -533,7 +607,7 @@ fn skip_whitespace(text: &str, start: usize) -> usize {
     index
 }
 
-fn next_non_whitespace(text: &str, start: usize) -> Option<usize> {
+pub(super) fn next_non_whitespace(text: &str, start: usize) -> Option<usize> {
     let bytes = text.as_bytes();
     let mut index = start;
     while index < bytes.len() {
@@ -545,7 +619,7 @@ fn next_non_whitespace(text: &str, start: usize) -> Option<usize> {
     None
 }
 
-fn previous_non_whitespace(text: &str, start: usize) -> Option<usize> {
+pub(super) fn previous_non_whitespace(text: &str, start: usize) -> Option<usize> {
     let bytes = text.as_bytes();
     let mut index = start;
     while index > 0 {

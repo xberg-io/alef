@@ -765,3 +765,35 @@ fn sign_off_line_names_paths_that_could_not_be_checked() {
     );
     assert_ne!(sign_off, "All bindings and versions are up to date.");
 }
+
+/// A drifted-seed run cannot drop the structural and unchecked qualifications: the old early
+/// return said "everything else is up to date" while three paths had not been checked at all.
+#[test]
+fn sign_off_line_keeps_qualifications_when_seeds_have_drifted() {
+    let sign_off = report_sign_off_line(2, 1, 3);
+
+    assert!(
+        sign_off.contains("2 frozen path(s) drifted"),
+        "the drifted-seed statement must remain: {sign_off}"
+    );
+    assert!(
+        sign_off.contains("1 formatter-dependent path(s) verified by structural surface"),
+        "the structural count must survive a drifted seed: {sign_off}"
+    );
+    assert!(
+        sign_off.contains("3 path(s) could not be checked"),
+        "unchecked paths must be named even when another finding already exists: {sign_off}"
+    );
+    assert_ne!(sign_off, report_sign_off_line(2, 0, 0));
+}
+
+/// The zero-qualification case keeps the exact prior sentence, so the added counts only appear
+/// when they carry information. ~keep
+#[test]
+fn sign_off_line_with_drifted_seeds_and_no_qualifications_is_unchanged() {
+    assert_eq!(
+        report_sign_off_line(2, 0, 0),
+        "2 frozen path(s) drifted and not enforced (see the DRIFTED block above); everything \
+         else is up to date."
+    );
+}
