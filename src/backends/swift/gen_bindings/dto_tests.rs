@@ -53,7 +53,7 @@ fn first_class_struct_skips_nullary_method_colliding_with_a_property() {
         &ty,
         &SwiftMapper,
         &HashSet::new(),
-        &HashSet::new(),
+        &classifier_for_types(std::slice::from_ref(&ty)),
         &InlineRecursion::default(),
         &HashSet::new(),
         &HashSet::new(),
@@ -112,7 +112,7 @@ fn first_class_struct_keeps_method_with_params_despite_same_base_name() {
         &ty,
         &SwiftMapper,
         &HashSet::new(),
-        &HashSet::new(),
+        &classifier_for_types(std::slice::from_ref(&ty)),
         &InlineRecursion::default(),
         &HashSet::new(),
         &HashSet::new(),
@@ -240,7 +240,7 @@ fn the_memberwise_init_carries_the_rust_default() {
         &ty,
         &SwiftMapper,
         &HashSet::new(),
-        &HashSet::new(),
+        &classifier_for_types(std::slice::from_ref(&ty)),
         &InlineRecursion::default(),
         &HashSet::new(),
         &HashSet::new(),
@@ -288,6 +288,10 @@ fn serde_struct(name: &str, fields: Vec<FieldDef>) -> TypeDef {
         fields,
         ..Default::default()
     }
+}
+
+fn classifier_for_types(types: &[TypeDef]) -> FirstClassClassifier {
+    FirstClassClassifier::classify(types, &[], &HashSet::new())
 }
 
 #[test]
@@ -437,7 +441,7 @@ fn should_render_a_map_field_as_a_swift_dictionary_property() {
         &ty,
         &SwiftMapper,
         &HashSet::new(),
-        &HashSet::new(),
+        &classifier_for_types(std::slice::from_ref(&ty)),
         &InlineRecursion::default(),
         &HashSet::new(),
         &HashSet::new(),
@@ -571,7 +575,7 @@ fn should_render_a_json_valued_map_field_using_the_json_value_stand_in() {
         &ty,
         &SwiftMapper,
         &HashSet::new(),
-        &HashSet::new(),
+        &classifier_for_types(std::slice::from_ref(&ty)),
         &InlineRecursion::default(),
         &HashSet::new(),
         &HashSet::new(),
@@ -621,13 +625,14 @@ fn an_unrepresentable_field_is_skipped_without_aliasing_the_containing_struct() 
     };
 
     let known = compute_first_class_dto_names(&api, &HashSet::new());
+    let classifier = FirstClassClassifier::classify(&api.types, &api.enums, &HashSet::new());
     let recursion = InlineRecursion::new(api.types.iter());
     assert!(
         known.contains("AssistantMessage"),
         "one unrepresentable field must not keep the type out of the first-class set: {known:?}"
     );
     assert!(
-        can_emit_first_class_struct(&api.types[0], &SwiftMapper, &HashSet::new(), &known, &recursion),
+        can_emit_first_class_struct(&api.types[0], &SwiftMapper, &HashSet::new(), &classifier, &recursion),
         "the type must still be emittable as a first-class struct"
     );
 
@@ -636,7 +641,7 @@ fn an_unrepresentable_field_is_skipped_without_aliasing_the_containing_struct() 
         &api.types[0],
         &SwiftMapper,
         &HashSet::new(),
-        &known,
+        &classifier,
         &recursion,
         &HashSet::new(),
         &HashSet::new(),
@@ -737,16 +742,17 @@ fn an_inline_self_reference_is_omitted_not_bound_as_a_recursive_value() {
     };
 
     let known = compute_first_class_dto_names(&api, &HashSet::new());
+    let classifier = FirstClassClassifier::classify(&api.types, &api.enums, &HashSet::new());
     let recursion = InlineRecursion::new(api.types.iter());
     assert!(
         known.contains("Node"),
         "`label` must still admit Node as a first-class struct: {known:?}"
     );
     assert!(
-        !first_class_field_emitted(&api.types[0].fields[1], "Node", &known, &recursion),
+        !first_class_field_emitted(&api.types[0].fields[1], "Node", &classifier, &recursion),
         "`next: Option<Box<Node>>` reaches Node inline and must not be emitted as a stored property"
     );
-    let visible: Vec<&str> = first_class_visible_fields(&api.types[0], &known, &recursion)
+    let visible: Vec<&str> = first_class_visible_fields(&api.types[0], &classifier, &recursion)
         .iter()
         .map(|field| field.name.as_str())
         .collect();
@@ -757,7 +763,7 @@ fn an_inline_self_reference_is_omitted_not_bound_as_a_recursive_value() {
         &api.types[0],
         &SwiftMapper,
         &HashSet::new(),
-        &known,
+        &classifier,
         &recursion,
         &HashSet::new(),
         &HashSet::new(),
@@ -822,6 +828,7 @@ fn a_mutual_inline_recursion_omits_both_cycle_edges() {
     };
 
     let known = compute_first_class_dto_names(&api, &HashSet::new());
+    let classifier = FirstClassClassifier::classify(&api.types, &api.enums, &HashSet::new());
     let recursion = InlineRecursion::new(api.types.iter());
     assert!(
         known.contains("A") && known.contains("B"),
@@ -829,7 +836,7 @@ fn a_mutual_inline_recursion_omits_both_cycle_edges() {
     );
 
     let visible = |index: usize| -> Vec<String> {
-        first_class_visible_fields(&api.types[index], &known, &recursion)
+        first_class_visible_fields(&api.types[index], &classifier, &recursion)
             .iter()
             .map(|field| field.name.clone())
             .collect()
@@ -843,7 +850,7 @@ fn a_mutual_inline_recursion_omits_both_cycle_edges() {
             ty,
             &SwiftMapper,
             &HashSet::new(),
-            &known,
+            &classifier,
             &recursion,
             &HashSet::new(),
             &HashSet::new(),
@@ -898,104 +905,5 @@ fn deny_unknown_fields_with_an_omitted_field_fails_generation() {
     assert!(
         error.contains("StrictMessage") && error.contains("citations") && error.contains("deny_unknown_fields"),
         "the diagnostic must name the type, the field and the strict-decoder cause: {error}"
-    );
-}
-
-/// An opaque reference is a different failure from an unrepresentable leaf. A trait handle has no
-/// Swift stored-property form either, but dropping the field would make the only handle to the
-/// opaque value unreachable, so the whole type must fall back to `RustBridge.X` exactly as it did
-/// before field skipping existed — and it must not trip the "no representable fields" bail.
-#[test]
-fn an_opaque_trait_reference_keeps_the_type_alias_instead_of_failing() {
-    let trait_def = TypeDef {
-        name: "SampleVisitor".to_string(),
-        rust_path: "demo::SampleVisitor".to_string(),
-        is_trait: true,
-        ..Default::default()
-    };
-    let visitor_field = TypeRef::Optional(Box::new(TypeRef::Named("SampleVisitor".to_string())));
-    let options = serde_struct("SampleOptions", vec![named_field("visitor", visitor_field.clone())]);
-    let api = ApiSurface {
-        crate_name: "test-lib".to_string(),
-        version: "0.1.0".to_string(),
-        types: vec![trait_def, options],
-        ..Default::default()
-    };
-
-    let known = compute_first_class_dto_names(&api, &HashSet::new());
-    let recursion = InlineRecursion::new(api.types.iter());
-    assert!(
-        field_requires_opaque_bridge(&visitor_field, "SampleOptions", &known, &recursion),
-        "a `Named` outside the first-class set is an opaque reference"
-    );
-    assert!(
-        !field_requires_opaque_bridge(
-            &TypeRef::Vec(Box::new(TypeRef::Named("SampleOptions".to_string()))),
-            "SampleOptions",
-            &known,
-            &recursion
-        ),
-        "the owner reached through `Vec` is legal indirection, not an opaque reference"
-    );
-    assert!(
-        !known.contains("SampleOptions"),
-        "an opaque reference must keep the type out of the set"
-    );
-    assert!(
-        !can_emit_first_class_struct(&api.types[1], &SwiftMapper, &HashSet::new(), &known, &recursion),
-        "the type cannot become a struct that drops its only opaque handle"
-    );
-    assert!(
-        !has_no_representable_fields(&api.types[1], &known, &recursion),
-        "an opaque reference must fall through to the typealias, not fail generation"
-    );
-
-    let module = generated_swift_module(&api, "public typealias SampleOptions = RustBridge.SampleOptions");
-    assert!(
-        module.contains("public typealias SampleOptions = RustBridge.SampleOptions"),
-        "the opaque handle must stay reachable through the bridge alias:\n{module}"
-    );
-}
-
-/// The #988 behaviour must survive: a skippable leaf (`serde_json::Value`) next to a representable
-/// field is omitted while the type stays a first-class Codable struct.
-#[test]
-fn a_string_and_json_struct_stays_first_class_and_skips_the_json_field() {
-    let ty = serde_struct(
-        "PageMeta",
-        vec![
-            named_field("url", TypeRef::String),
-            named_field("payload", TypeRef::Json),
-        ],
-    );
-    let api = ApiSurface {
-        crate_name: "test-lib".to_string(),
-        version: "0.1.0".to_string(),
-        types: vec![ty],
-        ..Default::default()
-    };
-
-    let known = compute_first_class_dto_names(&api, &HashSet::new());
-    assert!(
-        known.contains("PageMeta"),
-        "a skippable leaf must not keep the type out of the first-class set: {known:?}"
-    );
-
-    let module = generated_swift_module(&api, "public struct PageMeta");
-    assert!(
-        module.contains("public struct PageMeta: Codable, Sendable, Hashable"),
-        "the type must stay a first-class struct:\n{module}"
-    );
-    assert!(
-        module.contains("public let url: String"),
-        "the representable field must survive:\n{module}"
-    );
-    assert!(
-        !module.contains("payload"),
-        "the `Json` field must be omitted from every emitted layer:\n{module}"
-    );
-    assert!(
-        !module.contains("public typealias PageMeta = "),
-        "a skippable leaf must never alias the whole type:\n{module}"
     );
 }

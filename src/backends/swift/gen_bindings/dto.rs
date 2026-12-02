@@ -20,14 +20,14 @@ pub(super) fn can_emit_first_class_struct(
     ty: &TypeDef,
     _mapper: &SwiftMapper,
     _exclude_fields: &HashSet<String>,
-    known_dto_names: &HashSet<String>,
+    classifier: &FirstClassClassifier,
     recursion: &InlineRecursion,
 ) -> bool {
     !ty.is_opaque
         && ty.has_serde
         && !ty.fields.is_empty()
-        && !type_requires_opaque_bridge(ty, known_dto_names, recursion)
-        && !first_class_visible_fields(ty, known_dto_names, recursion).is_empty()
+        && !classifier.type_requires_opaque_bridge(ty)
+        && !first_class_visible_fields(ty, classifier, recursion).is_empty()
         && !ty.fields.iter().all(|f| f.binding_excluded)
 }
 
@@ -44,15 +44,12 @@ pub(super) fn can_emit_first_class_struct(
 #[derive(Debug, Default, Clone)]
 pub(crate) struct InlineRecursion {
     edges: HashMap<String, Vec<String>>,
-    /// Visible field types per candidate, for [`Self::is_leaf_only_candidate`].
-    field_types: HashMap<String, Vec<TypeRef>>,
 }
 
 impl InlineRecursion {
     /// Build the inline-edge graph from every type that may be emitted as a Swift value type.
     pub(crate) fn new<'a>(types: impl IntoIterator<Item = &'a TypeDef>) -> Self {
         let mut edges = HashMap::new();
-        let mut field_types = HashMap::new();
         for ty in types {
             if ty.is_trait || ty.is_opaque || !ty.has_serde {
                 continue;
@@ -62,26 +59,8 @@ impl InlineRecursion {
                 inline_targets(&field.ty, &mut targets);
             }
             edges.insert(ty.name.clone(), targets);
-            field_types.insert(
-                ty.name.clone(),
-                binding_fields(&ty.fields).map(|field| field.ty.clone()).collect(),
-            );
         }
-        Self { edges, field_types }
-    }
-
-    /// Whether `name` is a serde struct candidate whose every visible field is a leaf Swift can
-    /// never store as a stored property (`Json`, `Bytes`, `Path`, `Duration`, `Char`, a
-    /// non-`String`-keyed `Map`, or a nested form of those).
-    ///
-    /// Such a type has no representable field and no opaque handle either: the emitter fails
-    /// generation for it rather than aliasing it (see [`has_no_representable_fields`]). An owning
-    /// field of this type is therefore a skippable leaf, not an opaque reference that must pull
-    /// the owner back to a `RustBridge.X` typealias.
-    fn is_leaf_only_candidate(&self, name: &str) -> bool {
-        self.field_types
-            .get(name)
-            .is_some_and(|fields| !fields.is_empty() && fields.iter().all(intrinsically_unrepresentable))
+        Self { edges }
     }
 
     /// Whether `ty` reaches `owner` through inline `Named`/`Optional` edges only.
@@ -117,180 +96,12 @@ fn inline_targets(ty: &TypeRef, out: &mut Vec<String>) {
     }
 }
 
-/// Whether a field type can never be a Swift stored property regardless of the first-class set,
-/// *and* references no name that could be an opaque handle.
-///
-/// `Named` is never intrinsically unrepresentable: its fate depends on the classifier, so it can
-/// still become a reachable struct, an enum, or an opaque handle. A `Map<String, Json>` value is
-/// representable through the `JSONValue` stand-in, so it is excluded too.
-fn intrinsically_unrepresentable(ty: &TypeRef) -> bool {
-    match ty {
-        TypeRef::Primitive(_) | TypeRef::String | TypeRef::Named(_) => false,
-        TypeRef::Optional(inner) | TypeRef::Vec(inner) => intrinsically_unrepresentable(inner),
-        TypeRef::Map(_, value) if matches!(value.as_ref(), TypeRef::Json) => false,
-        TypeRef::Map(key, value) => !matches!(key.as_ref(), TypeRef::String) || intrinsically_unrepresentable(value),
-        _ => true,
-    }
-}
-
-/// Whether `field` survives into the first-class Swift struct owned by `owner_name`.
-///
-/// This is the single skip predicate shared by the classifier and every emitter: a field this
-/// rejects is omitted from the stored properties, `init`, `CodingKeys` and both FFI directions,
-/// and the classifier therefore does not count it when deciding whether any representable field
-/// remains. `known_dto_names` is the classifier's fixed point, so a `Named` target is
-/// representable only once that fixed point admits it;
-/// [`is_self_reference_through_indirection`] bootstraps `Vec<Self>`/`Map<_, Self>` before the
-/// owner's own name can be in that set. `recursion` rejects an inline self/cycle independently of
-/// that set, because a type admitted by one field would otherwise make `Named(owner)` "supported"
-/// for every later field of the same owner.
-///
-/// This predicate does NOT decide whether the containing type is first-class: an opaque reference
-/// ([`field_requires_opaque_bridge`]) answered `false` here does not mean the field may be
-/// skipped, only that it cannot be a stored property of a struct that must not exist.
-pub(crate) fn first_class_field_emitted(
-    field: &FieldDef,
-    owner_name: &str,
-    known_dto_names: &HashSet<String>,
-    recursion: &InlineRecursion,
-) -> bool {
-    !recursion.field_is_inline_recursive(&field.ty, owner_name)
-        && (first_class_field_supported(&field.ty, known_dto_names)
-            || is_self_reference_through_indirection(&field.ty, owner_name))
-}
-
-/// The binding-visible fields that become stored properties of the first-class Swift struct.
-pub(super) fn first_class_visible_fields<'a>(
-    ty: &'a TypeDef,
-    known_dto_names: &HashSet<String>,
-    recursion: &InlineRecursion,
-) -> Vec<&'a FieldDef> {
-    binding_fields(&ty.fields)
-        .filter(|field| first_class_field_emitted(field, &ty.name, known_dto_names, recursion))
-        .collect()
-}
-
-/// Whether a field type references a `Named` type the classifier never admits and that becomes an
-/// opaque bridge handle — a trait, an opaque type, an excluded type, a type without serde, or a
-/// candidate whose own opaque reference forces its `RustBridge.X` typealias.
-///
-/// This is a second, distinct reason a field is not emitted, and it must not be conflated with a
-/// skippable leaf (`Json`, `Bytes`, `Path`, `Duration`, `Char`, a non-`String`-keyed `Map`, inline
-/// recursion): omitting an opaque reference hides the only handle through which the Swift caller
-/// can reach that value, so the whole owning type must fall back to `RustBridge.X` instead, as it
-/// did before the field-skipping classifier existed.
-///
-/// A serde candidate that is *only* made of skippable leaves is not opaque: it is never emitted as
-/// a struct, and the field may be skipped with it ([`InlineRecursion::is_leaf_only_candidate`]).
-///
-/// The owner itself is exempt: a self-reference is recursion, not opacity. An inline
-/// `Optional<Named(owner)>` is skipped by [`InlineRecursion`], and `Vec<Named(owner)>` /
-/// `Map<_, Named(owner)>` is legal Swift indirection, so neither may force the typealias.
-pub(crate) fn field_requires_opaque_bridge(
-    ty: &TypeRef,
-    owner_name: &str,
-    known_dto_names: &HashSet<String>,
-    recursion: &InlineRecursion,
-) -> bool {
-    match ty {
-        TypeRef::Named(name) => {
-            name != owner_name && !known_dto_names.contains(name) && !recursion.is_leaf_only_candidate(name)
-        }
-        TypeRef::Optional(inner) => field_requires_opaque_bridge(inner, owner_name, known_dto_names, recursion),
-        TypeRef::Vec(inner) => field_requires_opaque_bridge(inner, owner_name, known_dto_names, recursion),
-        TypeRef::Map(key, value) => {
-            field_requires_opaque_bridge(key, owner_name, known_dto_names, recursion)
-                || field_requires_opaque_bridge(value, owner_name, known_dto_names, recursion)
-        }
-        _ => false,
-    }
-}
-
-/// Whether any binding-visible field of `ty` is an opaque reference that forces the whole type to
-/// stay a `RustBridge.X` typealias.
-///
-/// A field that [`InlineRecursion`] already skips is not an opaque reference: recursion is a
-/// skippable cycle, and the type is admitted by whatever representable field it also has. This is
-/// what lets a mutual `A { b: B }` / `B { a: A }` pair stay first-class through their scalar
-/// fields instead of deadlocking the fixed point.
-pub(crate) fn type_requires_opaque_bridge(
-    ty: &TypeDef,
-    known_dto_names: &HashSet<String>,
-    recursion: &InlineRecursion,
-) -> bool {
-    binding_fields(&ty.fields)
-        .filter(|field| !recursion.field_is_inline_recursive(&field.ty, &ty.name))
-        .any(|field| field_requires_opaque_bridge(&field.ty, &ty.name, known_dto_names, recursion))
-}
-
-/// Whether `ty` is a serde struct whose visible fields are all unrepresentable as Swift stored
-/// properties *and* none of them is an opaque reference.
-///
-/// Such a type can never become a first-class struct, but it must not fall through to
-/// `typealias` either: that silently replaces the whole type (and every type embedding it) with
-/// `RustBridge.X`, dropping its `Codable`/`Hashable`/`Sendable` conformances, stored properties
-/// and initializer signature. The emitter fails generation with a diagnostic instead. A type with
-/// an opaque reference is deliberately excluded here: its typealias is the reachability path, so
-/// it must keep falling through.
-pub(super) fn has_no_representable_fields(
-    ty: &TypeDef,
-    known_dto_names: &HashSet<String>,
-    recursion: &InlineRecursion,
-) -> bool {
-    !ty.is_opaque
-        && ty.has_serde
-        && binding_fields(&ty.fields).next().is_some()
-        && !type_requires_opaque_bridge(ty, known_dto_names, recursion)
-        && first_class_visible_fields(ty, known_dto_names, recursion).is_empty()
-}
-
-/// Returns `true` when a field type can be represented as a stored property in a first-class
-/// Swift struct and marshaled through the RustBridge FFI layer.
-///
-/// Accepted:
-/// - Primitives and Bool
-/// - String
-/// - Named(S) where S is a known DTO or enum in the same API
-/// - Vec<T> where T is itself accepted (Vec<Primitive>, Vec<String>, Vec<Named(S)>)
-/// - Optional<T> (via TypeRef::Optional) where T is accepted — covers Optional<String>,
-///   Optional<Primitive>, Optional<Named>, Optional<Vec<T>>
-/// - Map<String, V> where V is accepted — a Swift `Dictionary` is `Codable`, `Sendable` and
-///   `Hashable`, so it is a valid stored property and a valid Codable enum payload. Accepting it
-///   does not change the bridge: `field_needs_json_bridge` already collapses every Map field to
-///   one serde_json `String` getter, and `needs_json_bridge_for_swift` already makes the
-///   first-class `init(_ rb:)` JSON-decode it, so the wire form is identical either way. The
-///   old rejection reasoned about the getter layer, which was never the constraint. ~keep
-/// - field.optional = true is handled at the call site; this function only sees the TypeRef
-///
-/// Rejected (the containing struct omits the field; see [`first_class_field_emitted`]):
-/// - Map whose key is not `String` — Swift's `Dictionary: Codable` emits a JSON *object* only
-///   when `Key` is `String` or `Int`; any other key type encodes as a flat array of alternating
-///   keys and values, which does not match the serde_json object the bridge getter produces, and
-///   the mismatch is silent until decode. `Int` is excluded with the rest because it is
-///   reachable only from `isize`, which is not a portable serde map key. A `Named` key is
-///   excluded for the same reason, `Hashable` or not: a generated enum is not
-///   `CodingKeyRepresentable`, so it also lands in the array encoding. ~keep
-/// - Map<String, Json> specifically — `Json` (`serde_json::Value`) is otherwise rejected below,
-///   but as a Map *value* it renders as the Codable `JSONValue` stand-in (`swift_field_type`),
-///   not the `String` leaf-JSON convention `SwiftMapper::json()` uses everywhere else. A bare
-///   `Json` field stays rejected: only the Map-value position has a Codable substitute. ~keep
-/// - Path, Bytes, Duration, Char, Json (outside a Map value) — not representable as idiomatic
-///   Swift stored props without additional infra. A type left with no representable field after
-///   this skip fails generation rather than aliasing the whole type, unless one of its fields is
-///   an opaque reference ([`field_requires_opaque_bridge`]), which keeps the alias fallback.
-pub(crate) fn first_class_field_supported(ty: &TypeRef, known_dto_names: &HashSet<String>) -> bool {
-    match ty {
-        TypeRef::Primitive(_) | TypeRef::String => true,
-        TypeRef::Named(name) => known_dto_names.contains(name),
-        TypeRef::Vec(inner) => first_class_field_supported(inner, known_dto_names),
-        TypeRef::Optional(inner) => first_class_field_supported(inner, known_dto_names),
-        TypeRef::Map(key, value) => {
-            matches!(key.as_ref(), TypeRef::String)
-                && (matches!(value.as_ref(), TypeRef::Json) || first_class_field_supported(value, known_dto_names))
-        }
-        _ => false,
-    }
-}
+mod classifier;
+pub(crate) use classifier::FirstClassClassifier;
+pub(crate) use classifier::first_class_field_emitted;
+#[cfg(test)]
+pub(crate) use classifier::{field_requires_opaque_bridge, first_class_field_supported};
+pub(super) use classifier::{first_class_visible_fields, has_no_representable_fields};
 
 /// Swift-side type string for a field, substituting the Codable `JSONValue` stand-in wherever a
 /// `Map<String, Json>` value position appears.
@@ -367,21 +178,15 @@ pub(crate) fn is_self_reference_through_indirection(ty: &TypeRef, self_name: &st
 }
 
 /// Compute the set of struct/enum type names that are emitted as first-class Swift Codable
-/// values (structs or serde enums), via the same fixed-point iteration used when emitting
-/// them in `emit`.
+/// values (structs or serde enums).
 ///
-/// A type is first-class iff it is non-opaque, has serde, non-trait, non-excluded, has at least
-/// one visible field that is first-class-supported given the growing set — OR one that is a
-/// self-reference reached only through `Vec<Self>`/Map-value indirection
-/// (`is_self_reference_through_indirection`), which the growing-set check alone can never satisfy
-/// since a type's own name cannot enter `known` before it does — and NO visible field references
-/// a type outside the set ([`field_requires_opaque_bridge`]). Unrepresentable *leaf* fields do
-/// not disqualify the type: they are omitted from the emitted struct by the same
-/// [`first_class_field_emitted`] predicate, and a type left with no representable field is kept
-/// out of `known` so the emitter can fail rather than alias it. An opaque reference, by contrast,
-/// is never skipped: it keeps the whole type out of `known`, so the emitter falls through to the
-/// `RustBridge.X` typealias that keeps the handle reachable. Unit serde enums and data-variant
-/// (tagged/untagged) serde enums seed the set — they are Codable and may appear as fields.
+/// This is the same fixed point as [`FirstClassClassifier::classify`]: a candidate is admitted
+/// when it has at least one storable visible field and no field references the opaque alias path
+/// (see [`FirstClassClassifier`]). Unrepresentable *leaf* fields do not disqualify the type: they
+/// are omitted by the classifier's field predicate, and a type left with no representable field
+/// is kept out of the set so the emitter can fail rather than alias it. An opaque reference, by
+/// contrast, is never skipped: it puts the whole type on the `RustBridge.X` typealias path that
+/// keeps the handle reachable.
 ///
 /// This is the authoritative classifier shared by the Swift binding emitter (`gen_bindings`) and
 /// the swift-bridge Rust-crate getter emitter (`gen_rust_crate`): a `Vec<Named>` getter is
@@ -389,44 +194,9 @@ pub(crate) fn is_self_reference_through_indirection(ty: &TypeRef, self_name: &st
 /// wrapper decodes the JSON); an opaque-rendered parent must return a real `Vec<Opaque>` so the
 /// opaque element accessors resolve.
 pub(crate) fn compute_first_class_dto_names(api: &ApiSurface, exclude_types: &HashSet<String>) -> HashSet<String> {
-    let unit_serde_enum_names = api
-        .enums
-        .iter()
-        .filter(|e| !exclude_types.contains(&e.name))
-        .filter(|e| e.has_serde && e.variants.iter().all(|v| v.fields.is_empty()))
-        .map(|e| e.name.clone());
-    let data_variant_serde_enum_names = api
-        .enums
-        .iter()
-        .filter(|e| !exclude_types.contains(&e.name))
-        .filter(|e| e.has_serde && e.variants.iter().any(|v| !v.fields.is_empty()))
-        .map(|e| e.name.clone());
-
-    let candidate_types: Vec<&TypeDef> = api
-        .types
-        .iter()
-        .filter(|t| !t.is_trait && !t.is_opaque && t.has_serde && !exclude_types.contains(&t.name))
-        .filter(|t| !t.fields.is_empty())
-        .collect();
-    let recursion = InlineRecursion::new(api.types.iter().filter(|t| !exclude_types.contains(&t.name)));
-
-    let mut known: HashSet<String> = unit_serde_enum_names.chain(data_variant_serde_enum_names).collect();
-    loop {
-        let prev_len = known.len();
-        for ty in &candidate_types {
-            if known.contains(&ty.name) {
-                continue;
-            }
-            let has_opaque_reference = type_requires_opaque_bridge(ty, &known, &recursion);
-            if !has_opaque_reference && !first_class_visible_fields(ty, &known, &recursion).is_empty() {
-                known.insert(ty.name.clone());
-            }
-        }
-        if known.len() == prev_len {
-            break;
-        }
-    }
-    known
+    FirstClassClassifier::classify(&api.types, &api.enums, exclude_types)
+        .known()
+        .clone()
 }
 
 pub(super) fn decoder_key_name(api: &ApiSurface, exclude_types: &HashSet<String>, module_name: &str) -> String {
@@ -470,7 +240,7 @@ pub(super) fn emit_first_class_struct(
     ty: &TypeDef,
     mapper: &SwiftMapper,
     exclude_fields: &HashSet<String>,
-    known_dto_names: &HashSet<String>,
+    classifier: &FirstClassClassifier,
     recursion: &InlineRecursion,
     zero_arg_constructible_names: &HashSet<String>,
     unit_enum_names: &HashSet<String>,
@@ -485,10 +255,11 @@ pub(super) fn emit_first_class_struct(
     serde_policy::validate(ty, exclude_fields)?;
     let type_name = &ty.name;
     let type_snake = AsSnakeCase(type_name.as_str()).to_string();
+    let known_dto_names = classifier.known();
 
-    let visible_fields = first_class_visible_fields(ty, known_dto_names, recursion);
+    let visible_fields = first_class_visible_fields(ty, classifier, recursion);
     let skipped_fields: Vec<&FieldDef> = binding_fields(&ty.fields)
-        .filter(|field| !first_class_field_emitted(field, &ty.name, known_dto_names, recursion))
+        .filter(|field| !first_class_field_emitted(field, &ty.name, classifier, recursion))
         .collect();
     // A strict decoder rejects every key not in its `CodingKeys`. An omitted field is still
     // serialized by the Rust struct (unless `serde(skip)`), so the valid Rust JSON carries a key
@@ -1188,3 +959,7 @@ fn emit_instance_method_for_first_class_struct(
 #[cfg(test)]
 #[path = "dto_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "dto/opaque_fallback_tests.rs"]
+mod opaque_fallback_tests;
