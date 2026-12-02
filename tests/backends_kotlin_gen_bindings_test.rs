@@ -1584,6 +1584,53 @@ fn long_error_variant_emits_multi_line() {
     );
 }
 
+/// Regression for #986: a field-level `alef(skip)` on an error variant sets `binding_excluded`.
+/// The extract sanitizer rewrites an unresolvable `UpstreamError` to the `String` placeholder, but
+/// the sealed error must omit the field rather than declare `val upstream: String?`.
+#[test]
+fn binding_excluded_error_variant_field_is_omitted() {
+    let mut skipped = make_field("upstream", TypeRef::String, true);
+    skipped.binding_excluded = true;
+    skipped.sanitized = true;
+    skipped.original_type = Some("UpstreamError".to_string());
+    let err = make_error_def(
+        "LiteLlmError",
+        vec![make_error_variant(
+            "Upstream",
+            vec![
+                make_field("message", TypeRef::String, false),
+                skipped,
+                make_field("status_code", TypeRef::Primitive(PrimitiveType::I32), false),
+            ],
+            "provider call failed",
+        )],
+    );
+    let mut out = String::new();
+    let mut imports = std::collections::BTreeSet::new();
+    emit_error_type_pub(&err, &mut out, &mut imports);
+
+    assert!(
+        out.contains("data class Upstream("),
+        "reported variant must be emitted: {out:?}"
+    );
+    assert!(
+        out.contains("val message: String"),
+        "visible field must remain: {out:?}"
+    );
+    assert!(
+        out.contains("val statusCode: Int"),
+        "visible field must remain: {out:?}"
+    );
+    assert!(
+        !out.contains("upstream"),
+        "binding-excluded error field must be omitted entirely: {out:?}"
+    );
+    assert!(
+        !out.contains("String?"),
+        "binding-excluded error field must not surface as the sanitizer's String?: {out:?}"
+    );
+}
+
 #[test]
 fn dto_with_instance_methods_emits_member_functions() {
     use alef::core::ir::ReceiverKind;

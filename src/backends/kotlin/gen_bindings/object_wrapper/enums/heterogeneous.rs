@@ -1,8 +1,11 @@
 use crate::core::ir::EnumDef;
 
 use super::super::types::{escape_kotlin_string, primitive_type_name};
-use super::is_tuple_field_name;
 use super::runtime_typed::{self, PAYLOAD_INDENT};
+use super::{
+    emit_tuple_array_payload_write, is_newtype_variant, tuple_array_arity, tuple_array_decode_arguments,
+    visible_variant_fields,
+};
 use crate::backends::kotlin::gen_bindings::shared::kotlin_field_name_with_type;
 use crate::codegen::naming::wire_variant_value;
 use crate::core::ir::TypeRef;
@@ -14,6 +17,9 @@ use crate::core::ir::TypeRef;
 ///   - Data variants: single-keyed JSON object `{"VariantName": <inner>}` where
 ///     `<inner>` is the inner value serde would emit (a primitive/string for a
 ///     newtype/tuple variant, an object for a struct variant).
+///   - Data variants whose fields were all `binding_excluded`: the binding has no payload to
+///     populate, so the serializer writes the bare discriminator string and the decoder accepts
+///     both that string and serde's `{"VariantName": <payload>}` envelope, restoring the singleton.
 pub(super) fn emit_kotlin_heterogeneous_default_deserializer(out: &mut String, en: &EnumDef) {
     let name = &en.name;
     out.push('\n');
@@ -35,7 +41,7 @@ pub(super) fn emit_kotlin_heterogeneous_default_deserializer(out: &mut String, e
     out.push_str("        if (node.isTextual) {\n");
     out.push_str("            return when (node.asText()) {\n");
     for variant in &en.variants {
-        if !variant.fields.is_empty() {
+        if !visible_variant_fields(variant).is_empty() {
             continue;
         }
         let discriminator = wire_variant_value(
@@ -72,7 +78,12 @@ pub(super) fn emit_kotlin_heterogeneous_default_deserializer(out: &mut String, e
     out.push_str("                    val payload = entry.value\n");
     out.push_str("                    return when (entry.key) {\n");
     for variant in &en.variants {
-        if variant.fields.is_empty() {
+        let fields = visible_variant_fields(variant);
+        // Genuine unit variants are decoded by the textual arm above. A variant whose fields were
+        // all `binding_excluded` still appears on the wire as `{"Variant": <payload>}` because
+        // Rust serde serializes the skipped fields; accept that envelope and restore the
+        // singleton, since the binding has no payload to populate.
+        if fields.is_empty() && !variant.originally_had_data_fields {
             continue;
         }
         let discriminator = wire_variant_value(
@@ -83,16 +94,26 @@ pub(super) fn emit_kotlin_heterogeneous_default_deserializer(out: &mut String, e
         out.push_str("                        \"");
         out.push_str(&escape_kotlin_string(&discriminator));
         out.push_str("\" -> ");
-        if variant.fields.len() == 1 && is_tuple_field_name(&variant.fields[0].name) {
-            let inner_class = super::kotlin_class_name_for_type(&variant.fields[0].ty);
+        if fields.is_empty() {
             out.push_str(name);
             out.push('.');
             out.push_str(&variant.name);
-            out.push_str("(ctx.readTreeAsValue<");
-            out.push_str(&inner_class);
-            out.push_str(">(payload, ");
-            out.push_str(&inner_class);
-            out.push_str("::class.java))\n");
+            out.push('\n');
+        } else if tuple_array_arity(variant).is_some() {
+            out.push_str(name);
+            out.push('.');
+            out.push_str(&variant.name);
+            out.push('(');
+            out.push_str(&tuple_array_decode_arguments(variant, "payload"));
+            out.push_str(")\n");
+        } else if is_newtype_variant(variant) {
+            let (_, field) = fields[0];
+            out.push_str(name);
+            out.push('.');
+            out.push_str(&variant.name);
+            out.push('(');
+            out.push_str(&super::payload_decode_expression(&field.ty, "payload"));
+            out.push_str(")\n");
         } else {
             out.push_str("ctx.readTreeAsValue<");
             out.push_str(name);
@@ -133,6 +154,10 @@ pub(super) fn emit_kotlin_heterogeneous_default_deserializer(out: &mut String, e
 ///   - Unit variants: write a bare string.
 ///   - Newtype/tuple variants: write `{"VariantName": <inner>}`.
 ///   - Struct variants: write `{"VariantName": {<struct fields>}}`.
+///
+/// A data variant whose fields are all `binding_excluded` has no binding payload; it is written as
+/// the bare discriminator string, which the matching decoder also accepts alongside serde's
+/// `{"VariantName": <payload>}` object form.
 pub(super) fn emit_kotlin_heterogeneous_default_serializer(out: &mut String, en: &EnumDef) {
     let name = &en.name;
     out.push('\n');
@@ -164,15 +189,25 @@ pub(super) fn emit_kotlin_heterogeneous_default_serializer(out: &mut String, en:
         out.push_str(name);
         out.push('.');
         out.push_str(&variant.name);
-        if variant.fields.is_empty() {
+        let fields = visible_variant_fields(variant);
+        if fields.is_empty() {
             out.push_str(" -> gen.writeString(\"");
             out.push_str(&escape_kotlin_string(&discriminator));
             out.push_str("\")\n");
-        } else if variant.fields.len() == 1 && is_tuple_field_name(&variant.fields[0].name) {
-            let field = &variant.fields[0];
+        } else if tuple_array_arity(variant).is_some() {
+            out.push_str(" -> {\n");
+            out.push_str("                gen.writeStartObject()\n");
+            out.push_str("                gen.writeFieldName(\"");
+            out.push_str(&escape_kotlin_string(&discriminator));
+            out.push_str("\")\n");
+            emit_tuple_array_payload_write(out, PAYLOAD_INDENT, variant, "value");
+            out.push_str("                gen.writeEndObject()\n");
+            out.push_str("            }\n");
+        } else if is_newtype_variant(variant) {
+            let (idx, field) = fields[0];
             let field_name = kotlin_field_name_with_type(
                 &field.name,
-                0,
+                idx,
                 match &field.ty {
                     TypeRef::Named(n) => Some(n.as_str()),
                     TypeRef::String => Some("String"),
@@ -180,7 +215,7 @@ pub(super) fn emit_kotlin_heterogeneous_default_serializer(out: &mut String, en:
                     _ => None,
                 },
                 &variant.name,
-                1,
+                fields.len(),
             );
             out.push_str(" -> {\n");
             out.push_str("                gen.writeStartObject()\n");

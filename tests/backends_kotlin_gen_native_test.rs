@@ -236,6 +236,60 @@ fn native_struct_emits_data_class() {
     );
 }
 
+/// Regression for #986: a field-level `#[cfg_attr(alef, alef(skip))]` sets `binding_excluded`.
+/// When its real type is not in the binding surface the extract sanitizer rewrites it to the
+/// `String` placeholder while recording `original_type`; the native data class must omit the
+/// field entirely instead of emitting a fabricated `val upstream: String?`.
+#[test]
+fn native_struct_omits_binding_excluded_field() {
+    let mut skipped = make_field("upstream", TypeRef::String, true);
+    skipped.binding_excluded = true;
+    skipped.sanitized = true;
+    skipped.original_type = Some("UpstreamError".to_string());
+
+    let api = ApiSurface {
+        unresolved_modules: Vec::new(),
+        crate_name: "my-crate".into(),
+        version: "0.1.0".into(),
+        types: vec![make_type(
+            "Failure",
+            vec![
+                make_field("message", TypeRef::String, false),
+                skipped,
+                make_field("retry_after", TypeRef::Primitive(PrimitiveType::U32), true),
+            ],
+        )],
+        functions: vec![],
+        enums: vec![],
+        errors: vec![],
+        excluded_type_paths: ::std::collections::BTreeMap::new(),
+        excluded_trait_names: ::std::collections::HashSet::new(),
+        services: vec![],
+        handler_contracts: vec![],
+        unsupported_public_items: Vec::new(),
+    };
+    let config = make_native_config("my-crate");
+    let files = KotlinBackend.generate_bindings(&api, &config).unwrap();
+    let kt = files
+        .iter()
+        .find(|f| f.path.extension().is_some_and(|e| e == "kt"))
+        .unwrap();
+    let content = &kt.content;
+
+    assert!(
+        content.contains("val message: String"),
+        "non-excluded field must remain: {content}"
+    );
+    assert!(
+        content.contains("val retryAfter: Int?"),
+        "non-excluded optional field must remain: {content}"
+    );
+    assert!(
+        !content.contains("upstream") && !content.contains("String?"),
+        "binding-excluded field must be omitted entirely, never fabricated as String?: {content}"
+    );
+}
+
 /// Unit enum emits `enum class` with SCREAMING_SNAKE_CASE variants.
 #[test]
 fn native_unit_enum_emits_enum_class() {

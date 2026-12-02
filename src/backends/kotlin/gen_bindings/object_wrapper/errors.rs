@@ -5,7 +5,14 @@ use super::types::{fits_single_line, kotlin_type_with_string_imports, kotlin_zer
 use crate::backends::kotlin::gen_bindings::helpers::emit_kdoc_for_item;
 use crate::backends::kotlin::gen_bindings::shared::{kotlin_field_name, to_lower_camel};
 
-fn interpolate_error_message_template(template: &str, redacted: &[usize]) -> String {
+/// Interpolate an `#[error("...")]` template into a Kotlin string expression.
+///
+/// `redacted` holds the sensitive field indices (`{n}` → `<redacted>`). `hidden` holds
+/// `binding_excluded` field indices: the variant class no longer declares those properties, so a
+/// `$field{n}` reference to one would not compile. Hidden wins over `redacted` and always renders
+/// the same `<unavailable>` placeholder, so the outcome never depends on whether the hidden field
+/// also happens to be sensitive. Only declared properties are ever referenced.
+fn interpolate_error_message_template(template: &str, redacted: &[usize], hidden: &[usize]) -> String {
     let mut out = String::with_capacity(template.len());
     let mut remaining = template;
     while let Some(open) = remaining.find('{') {
@@ -14,7 +21,13 @@ fn interpolate_error_message_template(template: &str, redacted: &[usize]) -> Str
             let token = &after_open[..close];
             if token.chars().all(|c| c.is_ascii_digit()) && !token.is_empty() {
                 out.push_str(&remaining[..open]);
-                if token.parse::<usize>().is_ok_and(|index| redacted.contains(&index)) {
+                let index = token.parse::<usize>().ok();
+                if index.is_some_and(|index| hidden.contains(&index)) {
+                    out.push_str("<unavailable>");
+                    remaining = &after_open[close + 1..];
+                    continue;
+                }
+                if index.is_some_and(|index| redacted.contains(&index)) {
                     out.push_str("<redacted>");
                     remaining = &after_open[close + 1..];
                     continue;
@@ -65,7 +78,7 @@ pub(crate) fn emit_error_type_with_imports(error: &ErrorDef, out: &mut String, i
     for variant in &error.variants {
         if variant.is_unit {
             let raw_msg = variant.message_template.as_deref().unwrap_or(&variant.name);
-            let message = interpolate_error_message_template(raw_msg, &[]);
+            let message = interpolate_error_message_template(raw_msg, &[], &[]);
             out.push_str(&crate::backends::kotlin::template_env::render(
                 "error_object_variant.jinja",
                 crate::alef_context! {
@@ -82,10 +95,26 @@ pub(crate) fn emit_error_type_with_imports(error: &ErrorDef, out: &mut String, i
                 .enumerate()
                 .filter_map(|(idx, f)| f.sensitive.then_some(idx))
                 .collect();
-            let message = interpolate_error_message_template(raw_msg, &redacted);
+            // A hidden field is not a constructor parameter, so its `{n}` placeholder must not
+            // become `$field{n}`. Computed from the same original indices as `redacted`; the
+            // interpolator gives hidden precedence so the result does not depend on sensitivity.
+            let hidden: Vec<usize> = variant
+                .fields
+                .iter()
+                .enumerate()
+                .filter_map(|(idx, f)| f.binding_excluded.then_some(idx))
+                .collect();
+            let message = interpolate_error_message_template(raw_msg, &redacted, &hidden);
 
             let mut err_field_strings: Vec<String> = Vec::with_capacity(variant.fields.len());
             for (idx, f) in variant.fields.iter().enumerate() {
+                // A field-level `alef(skip)` sets `binding_excluded`; the exception data class
+                // must not declare it. Keep `idx` as the field's original position: it names
+                // positional fields (`field{idx}`) and is the index the message template's
+                // `{n}` placeholders address, so filtering must not renumber either.
+                if f.binding_excluded {
+                    continue;
+                }
                 let ty_str = kotlin_type_with_string_imports(&f.ty, f.optional, imports);
                 let name = kotlin_field_name(&f.name, idx);
                 // ~keep A variant field that shares a name and type with an `open val` error
@@ -98,6 +127,21 @@ pub(crate) fn emit_error_type_with_imports(error: &ErrorDef, out: &mut String, i
                     ""
                 };
                 err_field_strings.push(format!("{modifier}val {name}: {ty_str}"));
+            }
+
+            if err_field_strings.is_empty() {
+                // `data class X()` is invalid Kotlin: a data class needs at least one primary
+                // constructor property. With every field excluded the variant has no payload, so
+                // emit the same singleton-object shape as a unit variant.
+                out.push_str(&crate::backends::kotlin::template_env::render(
+                    "error_object_variant.jinja",
+                    crate::alef_context! {
+                        name => &variant.name,
+                        parent_name => &error.name,
+                        message => message,
+                    },
+                ));
+                continue;
             }
 
             let err_prefix = format!("data class {}", variant.name);

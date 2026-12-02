@@ -1,4 +1,4 @@
-use crate::core::ir::{EnumDef, TypeRef};
+use crate::core::ir::{EnumDef, EnumVariant, FieldDef, TypeRef};
 
 use super::types::{
     KTFMT_LINE_WIDTH, escape_kotlin_string, fits_single_line, kotlin_type_disambiguated, primitive_type_name,
@@ -18,9 +18,158 @@ use heterogeneous::{emit_kotlin_heterogeneous_default_deserializer, emit_kotlin_
 use tagged::{emit_kotlin_tagged_deserializer, emit_kotlin_tagged_serializer};
 use untagged::{emit_kotlin_untagged_deserializer, emit_kotlin_untagged_serializer};
 
+/// The variant fields that the generated Kotlin sealed class exposes, paired with their original
+/// position in `variant.fields`.
+///
+/// A field-level `alef(skip)` / `[crates.exclude].fields` entry sets `binding_excluded`; the
+/// public variant class must not declare it, and the extract sanitizer's `String` placeholder for
+/// an unresolvable type must never reach the class or a codec. Every consumer (class emitter and
+/// every custom serializer/deserializer) walks this one filtered view, so parameter lists,
+/// newtype detection and payload names cannot drift apart when a field is hidden.
+pub(super) fn visible_variant_fields(variant: &EnumVariant) -> Vec<(usize, &FieldDef)> {
+    variant
+        .fields
+        .iter()
+        .enumerate()
+        .filter(|(_, field)| !field.binding_excluded)
+        .collect()
+}
+
+/// True when the variant has at least one field the binding still exposes.
+pub(super) fn has_visible_variant_fields(variant: &EnumVariant) -> bool {
+    variant.fields.iter().any(|field| !field.binding_excluded)
+}
+
+/// True when the variant's payload is positional. The IR records `is_tuple`, but tests and older
+/// IR may only carry `_N` field names, so accept either signal.
+pub(super) fn is_tuple_variant(variant: &EnumVariant) -> bool {
+    variant.is_tuple || (!variant.fields.is_empty() && variant.fields.iter().all(|f| is_tuple_field_name(&f.name)))
+}
+
+/// The Rust tuple arity when serde writes the payload as a JSON array: an unnamed-field variant
+/// with more than one declared position. A single unnamed field is serde's newtype form, whose
+/// payload is the scalar value rather than an array.
+pub(super) fn tuple_array_arity(variant: &EnumVariant) -> Option<usize> {
+    is_tuple_variant(variant)
+        .then_some(variant.fields.len())
+        .filter(|arity| *arity > 1)
+}
+
+/// True when the variant is serde's newtype form: exactly one declared position, still visible.
+pub(super) fn is_newtype_variant(variant: &EnumVariant) -> bool {
+    variant.fields.len() == 1
+        && is_tuple_variant(variant)
+        && visible_variant_fields(variant).len() == 1
+        && is_tuple_field_name(&visible_variant_fields(variant)[0].1.name)
+}
+
+/// The generated Kotlin property name for a visible variant field, using its original position.
+pub(super) fn kotlin_variant_field_name(variant: &EnumVariant, idx: usize, field: &FieldDef) -> String {
+    let field_type_name = match &field.ty {
+        TypeRef::Named(name) => Some(name.as_str()),
+        TypeRef::String => Some("String"),
+        TypeRef::Primitive(p) => Some(primitive_type_name(p)),
+        _ => None,
+    };
+    kotlin_field_name_with_type(
+        &field.name,
+        idx,
+        field_type_name,
+        &variant.name,
+        visible_variant_fields(variant).len(),
+    )
+}
+
+/// True when the type is an integer primitive that Jackson would otherwise truncate from a
+/// fractional JSON number (`Int`, `Long`, `Short`, `Byte`, and the unsigned counterparts).
+pub(super) fn is_integer_primitive(ty: &TypeRef) -> bool {
+    use crate::core::ir::PrimitiveType;
+    matches!(ty, TypeRef::Primitive(p) if !matches!(p, PrimitiveType::Bool | PrimitiveType::F32 | PrimitiveType::F64))
+}
+
+/// Structural guard requiring every visible integer tuple element to be an integral JSON number.
+///
+/// `node.isIntegralNumber` is false for `1.5`; without this an untagged integer arm would accept a
+/// fractional array, truncate it through Jackson, and win over a later float/collection variant.
+pub(super) fn tuple_array_integrality_guard(variant: &EnumVariant, payload: &str) -> Option<String> {
+    let guards: Vec<String> = visible_variant_fields(variant)
+        .into_iter()
+        .filter(|(_, field)| is_integer_primitive(&field.ty))
+        .map(|(idx, _)| format!("{payload}.get({idx})?.isIntegralNumber == true"))
+        .collect();
+    (!guards.is_empty()).then(|| guards.join(" && "))
+}
+
+/// Decode arguments for a tuple-array variant, reading each visible field from its ORIGINAL
+/// position in the JSON array. Rust serde keeps the skipped positions, so `[hidden, visible]`
+/// must decode the class's single visible parameter from `.get(1)`.
+pub(super) fn tuple_array_decode_arguments(variant: &EnumVariant, payload: &str) -> String {
+    visible_variant_fields(variant)
+        .into_iter()
+        .map(|(idx, field)| {
+            let node = format!("{payload}.get({idx})");
+            if !is_integer_primitive(&field.ty) {
+                return payload_decode_expression(&field.ty, &node);
+            }
+            // Tagged/heterogeneous decoders do not structurally fall through, so an integer element
+            // still has to reject a fractional number explicitly rather than let Jackson truncate.
+            format!(
+                "run {{ if ({node}?.isIntegralNumber != true) throw \
+                 com.fasterxml.jackson.databind.exc.MismatchedInputException.from(parser, \
+                 {}::class.java, \"Expected an integral tuple element\"); {} }}",
+                kotlin_class_name_for_type(&field.ty),
+                payload_decode_expression(&field.ty, &node)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Kotlin `listOf(...)` expression for a tuple-array payload of the ORIGINAL arity, with `null`
+/// at skipped positions and the visible properties at their original positions.
+pub(super) fn tuple_array_list_expression(variant: &EnumVariant, value_expr: &str) -> String {
+    let visible = visible_variant_fields(variant);
+    let elements: Vec<String> = (0..variant.fields.len())
+        .map(
+            |idx| match visible.iter().find(|(visible_idx, _)| *visible_idx == idx) {
+                Some((_, field)) => format!("{value_expr}.{}", kotlin_variant_field_name(variant, idx, field)),
+                None => "null".to_string(),
+            },
+        )
+        .collect();
+    format!("listOf({})", elements.join(", "))
+}
+
+/// Write a tuple-array variant payload to `gen` at `indent`, preserving the original arity.
+///
+/// Rust serde still expects the skipped positions; the binding cannot supply those values, so it
+/// writes `null` there and the visible values at their original indices.
+pub(super) fn emit_tuple_array_payload_write(out: &mut String, indent: &str, variant: &EnumVariant, value_expr: &str) {
+    let visible = visible_variant_fields(variant);
+    out.push_str(&format!("{indent}gen.writeStartArray()\n"));
+    for idx in 0..variant.fields.len() {
+        match visible.iter().find(|(visible_idx, _)| *visible_idx == idx) {
+            Some((_, field)) => {
+                let expr = format!("{value_expr}.{}", kotlin_variant_field_name(variant, idx, field));
+                if !runtime_typed::try_emit_runtime_typed_payload_write(out, indent, &expr, &field.ty, field.optional) {
+                    out.push_str(indent);
+                    out.push_str("mapper.writeValue(gen, ");
+                    out.push_str(&expr);
+                    out.push_str(")\n");
+                }
+            }
+            None => out.push_str(&format!("{indent}gen.writeNull()\n")),
+        }
+    }
+    out.push_str(&format!("{indent}gen.writeEndArray()\n"));
+}
+
 pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_types: &[String]) {
     emit_kdoc_for_item(out, &en.doc, &en.version, "");
-    let all_unit = en.variants.iter().all(|v| v.fields.is_empty());
+    let all_unit = en
+        .variants
+        .iter()
+        .all(|v| !has_visible_variant_fields(v) && !v.originally_had_data_fields);
     if all_unit {
         out.push_str(&crate::backends::kotlin::template_env::render(
             "enum_class_header.jinja",
@@ -142,8 +291,11 @@ pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_type
         out.push_str("}\n");
     } else {
         // Default serde encoding (no `#[serde(tag)]` and no `#[serde(untagged)]`) on
-        let has_unit_variant = en.variants.iter().any(|v| v.fields.is_empty());
-        let has_data_variant = en.variants.iter().any(|v| !v.fields.is_empty());
+        let has_unit_variant = en.variants.iter().any(|v| !has_visible_variant_fields(v));
+        let has_data_variant = en
+            .variants
+            .iter()
+            .any(|v| has_visible_variant_fields(v) || v.originally_had_data_fields);
         let needs_heterogeneous_default =
             has_unit_variant && has_data_variant && en.serde_tag.is_none() && !en.serde_untagged;
         let repr = crate::codegen::serde_enum_repr::serde_enum_repr(en);
@@ -176,7 +328,8 @@ pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_type
 
         for variant in &en.variants {
             emit_kdoc_for_item(out, &variant.doc, &variant.version, "    ");
-            if variant.fields.is_empty() {
+            let visible_fields = visible_variant_fields(variant);
+            if visible_fields.is_empty() {
                 if declarative {
                     out.push_str("    @com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = ");
                     out.push_str(&singleton_deserializer_name(&en.name, &variant.name));
@@ -190,7 +343,7 @@ pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_type
                     },
                 ));
             } else {
-                let is_newtype_variant = variant.fields.len() == 1 && is_tuple_field_name(&variant.fields[0].name);
+                let is_newtype_variant = is_newtype_variant(variant);
                 let emit_reset = !is_newtype_variant;
                 if needs_deserializer && emit_reset {
                     out.push_str("    @com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = com.fasterxml.jackson.databind.JsonDeserializer.None::class)\n");
@@ -200,8 +353,8 @@ pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_type
                 }
 
                 let has_annotations = (needs_deserializer || needs_serializer) && emit_reset;
-                let mut variant_field_strings: Vec<String> = Vec::with_capacity(variant.fields.len());
-                for (idx, f) in variant.fields.iter().enumerate() {
+                let mut variant_field_strings: Vec<String> = Vec::with_capacity(visible_fields.len());
+                for (idx, f) in &visible_fields {
                     let ty_str = kotlin_type_disambiguated(&f.ty, f.optional, &variant_names, package);
                     let field_type_name = match &f.ty {
                         TypeRef::Named(name) => Some(name.as_str()),
@@ -209,8 +362,13 @@ pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_type
                         TypeRef::Primitive(p) => Some(primitive_type_name(p)),
                         _ => None,
                     };
-                    let name =
-                        kotlin_field_name_with_type(&f.name, idx, field_type_name, &variant.name, variant.fields.len());
+                    let name = kotlin_field_name_with_type(
+                        &f.name,
+                        *idx,
+                        field_type_name,
+                        &variant.name,
+                        visible_fields.len(),
+                    );
                     variant_field_strings.push(format!("val {name}: {ty_str}"));
                 }
 
@@ -261,7 +419,7 @@ pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_type
         out.push_str("}\n");
 
         if declarative {
-            for variant in en.variants.iter().filter(|v| v.fields.is_empty()) {
+            for variant in en.variants.iter().filter(|v| !has_visible_variant_fields(v)) {
                 push_singleton_variant_deserializer(out, &en.name, &variant.name);
             }
             return;
@@ -305,11 +463,7 @@ pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_type
 /// fields to sit beside. Both stay on the hand-written codecs. Same predicate as the Java
 /// backend's `needs_unwrapped`. ~keep
 fn uses_declarative_polymorphism(en: &EnumDef, repr: &SerdeEnumRepr) -> bool {
-    matches!(repr, SerdeEnumRepr::Internal { .. })
-        && !en
-            .variants
-            .iter()
-            .any(|v| v.fields.len() == 1 && is_tuple_field_name(&v.fields[0].name))
+    matches!(repr, SerdeEnumRepr::Internal { .. }) && !en.variants.iter().any(is_newtype_variant)
 }
 
 /// [`uses_declarative_polymorphism`] for callers that hold only the enum.
@@ -411,4 +565,74 @@ pub(super) fn kotlin_class_name_for_type(ty: &TypeRef) -> String {
         TypeRef::Map(_, _) => "Map".to_string(),
         _ => "Any".to_string(),
     }
+}
+
+/// Complete Kotlin type for a newtype variant payload, including generic arguments.
+///
+/// Unlike [`kotlin_class_name_for_type`], this keeps `Vec`/`Map` element types, so a decoder
+/// declaration can never collapse to a bare `List`/`Map` type argument.
+pub(super) fn kotlin_payload_type(ty: &TypeRef) -> String {
+    match ty {
+        TypeRef::Vec(inner) => format!("kotlin.collections.List<{}>", kotlin_payload_type(inner)),
+        TypeRef::Map(key, value) => format!(
+            "kotlin.collections.Map<{}, {}>",
+            kotlin_payload_type(key),
+            kotlin_payload_type(value)
+        ),
+        TypeRef::Optional(inner) => format!("{}?", kotlin_payload_type(inner)),
+        other => kotlin_class_name_for_type(other),
+    }
+}
+
+/// A Java type that carries the complete payload type into Jackson.
+///
+/// Scalar arguments are wrapped in `constructType`, so a nested `List<Map<String, Int>>` never
+/// falls back to a raw `List::class.java` that has lost its element type.
+fn payload_java_type_argument(ty: &TypeRef) -> String {
+    match ty {
+        TypeRef::Vec(_) | TypeRef::Map(_, _) => payload_container_java_type(ty),
+        TypeRef::Optional(inner) => payload_java_type_argument(inner),
+        other => format!(
+            "ctx.typeFactory.constructType({}::class.java)",
+            kotlin_class_name_for_type(other)
+        ),
+    }
+}
+
+/// The `JavaType` expression for a `Vec`/`Map` payload with full generic arguments.
+fn payload_container_java_type(ty: &TypeRef) -> String {
+    match ty {
+        TypeRef::Vec(inner) => format!(
+            "ctx.typeFactory.constructCollectionType(List::class.java, {})",
+            payload_java_type_argument(inner)
+        ),
+        TypeRef::Map(key, value) => format!(
+            "ctx.typeFactory.constructMapType(Map::class.java, {}, {})",
+            payload_java_type_argument(key),
+            payload_java_type_argument(value)
+        ),
+        TypeRef::Optional(inner) => payload_container_java_type(inner),
+        other => format!("{}::class.java", kotlin_class_name_for_type(other)),
+    }
+}
+
+/// Expression that decodes a newtype variant payload node into its declared Kotlin type.
+///
+/// A container payload passes a constructed `JavaType`, so Jackson recovers the element type.
+/// The scalar form keeps the existing `<Class>::class.java` shape. The explicit type argument is
+/// always non-null: `Class` is invariant, so `readTreeAsValue<String?>(..., String::class.java)`
+/// does not compile on Kotlin 2.4. The Java method returns a platform type, so a JSON `null` still
+/// flows into the variant's nullable constructor parameter.
+pub(super) fn payload_decode_expression(ty: &TypeRef, payload: &str) -> String {
+    let kotlin_type = kotlin_payload_type(ty);
+    let kotlin_type = kotlin_type.trim_end_matches('?');
+    let base = match ty {
+        TypeRef::Optional(inner) => inner.as_ref(),
+        other => other,
+    };
+    let java_type = match base {
+        TypeRef::Vec(_) | TypeRef::Map(_, _) => payload_container_java_type(base),
+        other => format!("{}::class.java", kotlin_class_name_for_type(other)),
+    };
+    format!("ctx.readTreeAsValue<{kotlin_type}>({payload}, {java_type})")
 }

@@ -1,7 +1,10 @@
 use crate::core::ir::{EnumDef, EnumVariant, TypeRef};
 
 use super::super::types::primitive_type_name;
-use super::is_tuple_field_name;
+use super::{
+    has_visible_variant_fields, is_newtype_variant, tuple_array_arity, tuple_array_decode_arguments,
+    tuple_array_list_expression, visible_variant_fields,
+};
 use crate::backends::kotlin::gen_bindings::shared::kotlin_field_name_with_type;
 use crate::backends::kotlin::template_env::render;
 use crate::codegen::naming::wire_variant_value;
@@ -9,24 +12,22 @@ use crate::codegen::serde_enum_repr::SerdeEnumRepr;
 
 /// True when serde writes only the tag for this variant, with no payload of any kind.
 fn is_unit_variant(variant: &EnumVariant) -> bool {
-    variant.fields.is_empty()
-}
-
-/// True when the variant is a newtype (`Variant(Inner)`) rather than a struct variant.
-fn is_newtype_variant(variant: &EnumVariant) -> bool {
-    variant.fields.len() == 1 && is_tuple_field_name(&variant.fields[0].name)
+    !has_visible_variant_fields(variant)
 }
 
 /// The Kotlin expression yielding a variant's payload from the `value` being serialized.
 ///
-/// A newtype variant exposes it as the generated property; a struct variant *is* the payload, so
-/// the sealed base is narrowed to the variant subclass instead.
+/// A newtype variant exposes it as the generated property; a tuple-array variant keeps its
+/// original arity with `null` at skipped positions; a struct variant *is* the payload, so the
+/// sealed base is narrowed to the variant subclass instead.
 fn payload_expression(enum_name: &str, variant: &EnumVariant) -> String {
-    if is_newtype_variant(variant) {
-        let field = &variant.fields[0];
+    if tuple_array_arity(variant).is_some() {
+        tuple_array_list_expression(variant, "value")
+    } else if is_newtype_variant(variant) {
+        let (idx, field) = visible_variant_fields(variant)[0];
         let field_name = kotlin_field_name_with_type(
             &field.name,
-            0,
+            idx,
             match &field.ty {
                 TypeRef::Named(n) => Some(n.as_str()),
                 TypeRef::String => Some("String"),
@@ -43,7 +44,7 @@ fn payload_expression(enum_name: &str, variant: &EnumVariant) -> String {
 }
 
 /// Everything both Jackson codecs need to know about one variant.
-fn variant_contexts(en: &EnumDef) -> Vec<minijinja::Value> {
+fn variant_contexts(en: &EnumDef, payload_reference: &str) -> Vec<minijinja::Value> {
     en.variants
         .iter()
         .map(|variant| {
@@ -52,9 +53,12 @@ fn variant_contexts(en: &EnumDef) -> Vec<minijinja::Value> {
                 variant.serde_rename.as_deref(),
                 en.serde_rename_all.as_deref(),
             );
-            let is_tuple = is_newtype_variant(variant);
-            let inner_class = if is_tuple {
-                super::kotlin_class_name_for_type(&variant.fields[0].ty)
+            let is_tuple = is_newtype_variant(variant) || tuple_array_arity(variant).is_some();
+            let payload_decode = if tuple_array_arity(variant).is_some() {
+                tuple_array_decode_arguments(variant, payload_reference)
+            } else if is_newtype_variant(variant) {
+                let (_, field) = visible_variant_fields(variant)[0];
+                super::payload_decode_expression(&field.ty, payload_reference)
             } else {
                 String::new()
             };
@@ -63,7 +67,7 @@ fn variant_contexts(en: &EnumDef) -> Vec<minijinja::Value> {
                 discriminator => discriminator,
                 is_unit => is_unit_variant(variant),
                 is_tuple => is_tuple,
-                inner_class => inner_class,
+                payload_decode => payload_decode,
                 payload_expression => payload_expression(&en.name, variant),
             }
         })
@@ -76,14 +80,15 @@ fn variant_contexts(en: &EnumDef) -> Vec<minijinja::Value> {
 /// lazily through a local function, because a unit variant's document has no content key at all.
 fn codec_context(en: &EnumDef, repr: &SerdeEnumRepr) -> minijinja::Value {
     let is_adjacent = repr.content().is_some();
+    let payload_reference = if is_adjacent { "payload()" } else { "payload" };
     crate::alef_context! {
         class_name => &en.name,
         tag_field => repr.tag().unwrap_or_default(),
         content_field => repr.content(),
         is_adjacent => is_adjacent,
         needs_content => en.variants.iter().any(|variant| !is_unit_variant(variant)),
-        payload_reference => if is_adjacent { "payload()" } else { "payload" },
-        variants => variant_contexts(en),
+        payload_reference => payload_reference,
+        variants => variant_contexts(en, payload_reference),
     }
 }
 

@@ -865,16 +865,21 @@ fn untagged_union_without_text_types_config_no_accessor() {
     );
 }
 
-/// Regression: a field marked `binding_excluded` (e.g. a global `[crates.exclude].fields`
-/// entry hiding a force-controlled field of a foreign `source_crate` type) must be OMITTED from
-/// the emitted Kotlin data class — not kept as a nullable `= null` property. Previously the DTO
-/// emitter special-cased `binding_excluded` into a nullable field, leaking the knob into the
-/// public constructor.
+/// Regression: a field marked `binding_excluded` must be OMITTED from the emitted Kotlin data
+/// class. The field this guards is a field-level `#[cfg_attr(alef, alef(skip))]` whose real type
+/// the extract sanitizer could not resolve, so it reached the IR as the fabricated placeholder
+/// `String` with `original_type` preserving the declared name (#986). A global
+/// `[crates.exclude].fields` entry takes the same path. Previously the DTO emitter special-cased
+/// `binding_excluded` into a nullable `= null` property, leaking the knob — or the fabricated
+/// scalar — into the public constructor.
 #[test]
 fn binding_excluded_field_is_omitted_from_dto() {
     let mut hidden = make_field("tier_strategy", TypeRef::String);
+    hidden.optional = true;
+    hidden.sanitized = true;
+    hidden.original_type = Some("UpstreamError".to_string());
     hidden.binding_excluded = true;
-    hidden.binding_exclusion_reason = Some("exclude.fields".to_string());
+    hidden.binding_exclusion_reason = Some("alef(skip)".to_string());
 
     let ty = crate::core::ir::TypeDef {
         name: "ConversionOptions".to_string(),
@@ -903,6 +908,474 @@ fn binding_excluded_field_is_omitted_from_dto() {
     assert!(
         !out.contains("tierStrategy") && !out.contains("tier_strategy"),
         "binding_excluded field must be omitted entirely; got:\n{out}",
+    );
+}
+
+/// Regression for #986 on the sealed-class path: a field-level `alef(skip)` sets
+/// A skipped field with `binding_excluded` must be omitted; the remaining single visible field
+/// keeps one name (`value`) in the class and the codecs. The variant is still a two-position Rust
+/// tuple, so the codecs address the visible payload at original index 1.
+#[test]
+fn binding_excluded_variant_field_is_omitted_without_index_drift() {
+    let mut skipped = make_field("_0", TypeRef::String);
+    skipped.optional = true;
+    skipped.binding_excluded = true;
+    skipped.sanitized = true;
+    skipped.original_type = Some("UpstreamError".to_string());
+
+    let en = make_enum(
+        "Outcome",
+        None,
+        false,
+        None,
+        vec![
+            make_variant("Empty", None, vec![]),
+            make_variant("Failed", None, vec![skipped, make_field("_1", TypeRef::String)]),
+        ],
+    );
+
+    let mut out = String::new();
+    emit_enum(&en, &mut out, "", &[]);
+
+    assert!(out.contains("object Empty"), "unit variant must remain: {out}");
+    assert!(
+        out.contains("val value: String"),
+        "only the visible payload must be declared: {out}"
+    );
+    assert!(
+        !out.contains("String?"),
+        "the skipped field must not surface as the sanitizer's String?: {out}"
+    );
+    assert!(
+        out.contains("payload.get(1)"),
+        "the decoder must read the visible payload at its original position: {out}"
+    );
+    assert!(
+        out.contains("value.value"),
+        "the serializer must use the same single-payload name as the class: {out}"
+    );
+    assert!(
+        !out.contains("value1") && !out.contains("upstream"),
+        "the skipped field's raw position must not renumber the visible payload: {out}"
+    );
+}
+
+/// A single `Vec` newtype payload must decode into `List<String>`, not the bare `List` that
+/// `kotlin_class_name_for_type` returns, and Jackson must receive the constructed element type.
+#[test]
+fn heterogeneous_newtype_vec_decoder_names_the_complete_list_type() {
+    let en = make_enum(
+        "Payload",
+        None,
+        false,
+        None,
+        vec![
+            make_variant("None", None, vec![]),
+            make_variant(
+                "Items",
+                None,
+                vec![make_field("_0", TypeRef::Vec(Box::new(TypeRef::String)))],
+            ),
+        ],
+    );
+    let mut out = String::new();
+    emit_enum(&en, &mut out, "", &[]);
+
+    assert!(
+        out.contains(
+            "ctx.readTreeAsValue<kotlin.collections.List<String>>(payload, \
+             ctx.typeFactory.constructCollectionType(List::class.java, ctx.typeFactory.constructType(String::class.java)))"
+        ),
+        "the decoder must name the complete payload type and a recoverable Java type: {out}"
+    );
+    assert!(
+        !out.contains("readTreeAsValue<List>"),
+        "a bare List type argument does not compile: {out}"
+    );
+}
+
+/// A skipped earlier tuple position must keep the original array shape: the visible `Vec` payload
+/// is decoded from element 1 with its complete list type, and the encoder writes both positions.
+#[test]
+fn heterogeneous_skipped_first_tuple_vec_decoder_uses_original_position() {
+    let mut skipped = make_field("_0", TypeRef::String);
+    skipped.binding_excluded = true;
+    let en = make_enum(
+        "Payload",
+        None,
+        false,
+        None,
+        vec![
+            make_variant("None", None, vec![]),
+            make_variant(
+                "Items",
+                None,
+                vec![skipped, make_field("_1", TypeRef::Vec(Box::new(TypeRef::String)))],
+            ),
+        ],
+    );
+    let mut out = String::new();
+    emit_enum(&en, &mut out, "", &[]);
+
+    assert!(
+        out.contains(
+            "ctx.readTreeAsValue<kotlin.collections.List<String>>(payload.get(1), \
+             ctx.typeFactory.constructCollectionType(List::class.java, ctx.typeFactory.constructType(String::class.java)))"
+        ),
+        "the visible Vec payload must be read from its original array position: {out}"
+    );
+    assert!(
+        !out.contains("readTreeAsValue<List>"),
+        "a bare List type argument does not compile: {out}"
+    );
+    assert!(
+        out.contains(
+            "gen.writeStartArray()\n                gen.writeNull()\n                \
+             mapper.writeValue(gen, value.value)\n                gen.writeEndArray()"
+        ),
+        "the encoder must keep the original array arity: {out}"
+    );
+}
+
+/// The tagged deserializer has the same single-payload branch and must name the full list type.
+#[test]
+fn tagged_newtype_vec_decoder_names_the_complete_list_type() {
+    let en = make_enum(
+        "Payload",
+        Some("kind"),
+        false,
+        None,
+        vec![
+            make_variant("None", None, vec![]),
+            make_variant(
+                "Items",
+                None,
+                vec![make_field("_0", TypeRef::Vec(Box::new(TypeRef::String)))],
+            ),
+        ],
+    );
+    let mut out = String::new();
+    emit_enum(&en, &mut out, "", &[]);
+
+    assert!(
+        out.contains(
+            "ctx.readTreeAsValue<kotlin.collections.List<String>>(payload, \
+             ctx.typeFactory.constructCollectionType(List::class.java, ctx.typeFactory.constructType(String::class.java)))"
+        ),
+        "the tagged decoder must name the complete payload type: {out}"
+    );
+    assert!(
+        !out.contains("readTreeAsValue<List>"),
+        "a bare List type argument does not compile: {out}"
+    );
+}
+
+/// `Option<String>` / `Option<Int>` newtype payloads are decoded into nullable constructor
+/// parameters, but the explicit `readTreeAsValue` type argument must stay non-null: `Class` is
+/// invariant, so `readTreeAsValue<String?>(..., String::class.java)` is a Kotlin 2.4 type error.
+#[test]
+fn nullable_newtype_payload_decoder_uses_a_non_null_type_argument() {
+    let mut text = make_field("_0", TypeRef::String);
+    text.optional = true;
+    let mut count = make_field("_0", TypeRef::Primitive(crate::core::ir::PrimitiveType::I32));
+    count.optional = true;
+    let en = make_enum(
+        "Payload",
+        None,
+        false,
+        None,
+        vec![
+            make_variant("None", None, vec![]),
+            make_variant("Text", None, vec![text]),
+            make_variant("Count", None, vec![count]),
+        ],
+    );
+    let mut out = String::new();
+    emit_enum(&en, &mut out, "", &[]);
+
+    assert!(
+        out.contains("ctx.readTreeAsValue<String>(payload, String::class.java)"),
+        "nullable String payload must use a non-null type argument: {out}"
+    );
+    assert!(
+        out.contains("ctx.readTreeAsValue<Int>(payload, Int::class.java)"),
+        "nullable Int payload must use a non-null type argument: {out}"
+    );
+    assert!(
+        !out.contains("readTreeAsValue<String?>") && !out.contains("readTreeAsValue<Int?>"),
+        "a nullable explicit type argument does not match an invariant Class token: {out}"
+    );
+    assert!(
+        out.contains("val value: String?") && out.contains("val value: Int?"),
+        "the constructor parameters must stay nullable: {out}"
+    );
+}
+
+/// A variant whose original payload was entirely `alef(skip)` has no representable payload. The
+/// serializer keeps the bare discriminator string, and the decoder accepts both that form and
+/// serde's `{"Ready": <payload>}` envelope so real Rust JSON still decodes.
+#[test]
+fn externally_tagged_all_excluded_variant_decodes_both_wire_forms() {
+    let mut skipped = make_field("_0", TypeRef::String);
+    skipped.binding_excluded = true;
+    let mut ready = make_variant("Ready", None, vec![skipped]);
+    ready.originally_had_data_fields = true;
+
+    let en = make_enum(
+        "Payload",
+        None,
+        false,
+        None,
+        vec![make_variant("Empty", None, vec![]), ready],
+    );
+    let mut out = String::new();
+    emit_enum(&en, &mut out, "", &[]);
+
+    assert!(
+        out.contains("gen.writeString(\"Ready\")"),
+        "the serializer keeps the bare discriminator for a payload-less data variant: {out}"
+    );
+    assert_eq!(
+        out.matches("\"Ready\" -> Payload.Ready").count(),
+        2,
+        "the decoder must accept both the bare-string form and the object envelope: {out}"
+    );
+}
+
+/// A variant whose original payload was entirely `alef(skip)` must keep the tagged sealed-class
+/// path: collapsing it to a string enum would change `{"kind":"Ready"}` into `"Ready"`.
+#[test]
+fn all_excluded_internally_tagged_variant_stays_sealed() {
+    let mut skipped = make_field("payload", TypeRef::String);
+    skipped.binding_excluded = true;
+    let mut variant = make_variant("Ready", None, vec![skipped]);
+    variant.originally_had_data_fields = true;
+    let en = make_enum("Status", Some("kind"), false, None, vec![variant]);
+    let mut out = String::new();
+    emit_enum(&en, &mut out, "", &[]);
+
+    assert!(
+        out.contains("sealed class Status"),
+        "internally tagged enum must stay sealed: {out}"
+    );
+    assert!(
+        !out.contains("enum class Status") && !out.contains("fromWire"),
+        "an excluded payload must not turn the enum into a wire-string enum: {out}"
+    );
+}
+
+/// An untagged variant whose only field is hidden serializes as `null`; the decoder needs a
+/// matching null arm so the singleton can round-trip.
+#[test]
+fn untagged_excluded_only_variant_decoder_restores_the_null_singleton() {
+    let mut skipped = make_field("_0", TypeRef::String);
+    skipped.binding_excluded = true;
+    let mut variant = make_variant("Empty", None, vec![skipped]);
+    variant.originally_had_data_fields = true;
+    let en = make_enum("Untagged", None, true, None, vec![variant]);
+    let mut out = String::new();
+    emit_enum(&en, &mut out, "", &[]);
+
+    assert!(
+        out.contains("if (node.isNull) return Untagged.Empty"),
+        "the null payload emitted by the serializer must decode back to the singleton: {out}"
+    );
+}
+
+/// A tuple variant whose earlier field is skipped still serializes as a JSON array of the ORIGINAL
+/// arity. The decoder reads the visible field from its original index, and the serializer writes
+/// `null` at the skipped position; a genuine one-field newtype at index 0 stays scalar.
+#[test]
+fn heterogeneous_tuple_variant_keeps_original_wire_positions() {
+    let mut hidden = make_field("_0", TypeRef::String);
+    hidden.binding_excluded = true;
+    let en = make_enum(
+        "Payload",
+        None,
+        false,
+        None,
+        vec![
+            make_variant("Empty", None, vec![]),
+            make_variant("Filled", None, vec![hidden, make_field("_1", TypeRef::String)]),
+            make_variant("Single", None, vec![make_field("_0", TypeRef::String)]),
+        ],
+    );
+    let mut out = String::new();
+    emit_enum(&en, &mut out, "", &[]);
+
+    assert!(
+        out.contains("Payload.Filled(ctx.readTreeAsValue<String>(payload.get(1), String::class.java))"),
+        "the visible field must be read from its original array position: {out}"
+    );
+    assert!(
+        out.contains(
+            "gen.writeStartArray()\n                gen.writeNull()\n                \
+             mapper.writeValue(gen, value.value)\n                gen.writeEndArray()"
+        ),
+        "the encoder must write an array of the original arity with null at the skipped slot: {out}"
+    );
+    assert!(
+        out.contains("Payload.Single(ctx.readTreeAsValue<String>(payload, String::class.java))"),
+        "a genuine index-0 newtype must keep decoding the scalar payload: {out}"
+    );
+}
+
+/// The tagged adjacent form has the same tuple-array requirement: decode `content` positions and
+/// serialize a list of the original arity.
+#[test]
+fn tagged_adjacent_tuple_variant_keeps_original_wire_positions() {
+    let mut hidden = make_field("_0", TypeRef::String);
+    hidden.binding_excluded = true;
+    let mut en = make_enum(
+        "Payload",
+        Some("kind"),
+        false,
+        None,
+        vec![make_variant(
+            "Filled",
+            None,
+            vec![hidden, make_field("_1", TypeRef::String)],
+        )],
+    );
+    en.serde_content = Some("data".to_string());
+    let mut out = String::new();
+    emit_enum(&en, &mut out, "", &[]);
+
+    assert!(
+        out.contains("payload().get(1)"),
+        "the adjacent decoder must read the visible field from its original position: {out}"
+    );
+    assert!(
+        out.contains("listOf(null, value.value)"),
+        "the adjacent serializer must keep the original arity with null at the skipped slot: {out}"
+    );
+}
+
+/// Untagged tuple variants use the same positional array contract.
+#[test]
+fn untagged_tuple_variant_keeps_original_wire_positions() {
+    let mut hidden = make_field("_0", TypeRef::String);
+    hidden.binding_excluded = true;
+    let en = make_enum(
+        "Payload",
+        None,
+        true,
+        None,
+        vec![
+            make_variant("Filled", None, vec![hidden, make_field("_1", TypeRef::String)]),
+            make_variant("Single", None, vec![make_field("_0", TypeRef::String)]),
+        ],
+    );
+    let mut out = String::new();
+    emit_enum(&en, &mut out, "", &[]);
+
+    assert!(
+        out.contains("Payload.Filled(ctx.readTreeAsValue<String>(node.get(1), String::class.java))"),
+        "the untagged decoder must read the visible field from its original position: {out}"
+    );
+    assert!(
+        out.contains(
+            "gen.writeStartArray()\n                gen.writeNull()\n                \
+             mapper.writeValue(gen, value.value)\n                gen.writeEndArray()"
+        ),
+        "the untagged serializer must keep the original arity with null at the skipped slot: {out}"
+    );
+}
+
+/// Serde's untagged contract picks the first variant that actually deserializes. A tuple arm that
+/// structurally matches an array but fails its element conversion must fall through, not return.
+#[test]
+fn untagged_failed_tuple_conversion_falls_through_to_the_next_variant() {
+    let en = make_enum(
+        "Value",
+        None,
+        true,
+        None,
+        vec![
+            make_variant(
+                "Numbers",
+                None,
+                vec![
+                    make_field("_0", TypeRef::Primitive(crate::core::ir::PrimitiveType::I32)),
+                    make_field("_1", TypeRef::Primitive(crate::core::ir::PrimitiveType::I32)),
+                ],
+            ),
+            make_variant(
+                "Strings",
+                None,
+                vec![make_field("_0", TypeRef::Vec(Box::new(TypeRef::String)))],
+            ),
+        ],
+    );
+    let mut out = String::new();
+    emit_enum(&en, &mut out, "", &[]);
+
+    assert!(
+        out.contains(
+            "if (node.isArray && node.get(0)?.isIntegralNumber == true && \
+             node.get(1)?.isIntegralNumber == true) {\n            try {\n                return Value.Numbers("
+        ),
+        "the tuple conversion must be wrapped in a try block behind the integrality guard: {out}"
+    );
+    assert!(
+        out.contains("} catch (_: com.fasterxml.jackson.databind.exc.MismatchedInputException) {"),
+        "an element conversion failure must be caught: {out}"
+    );
+    let numbers = out
+        .find("try {\n                return Value.Numbers(")
+        .expect("tuple arm must be transactional");
+    let strings = out.find("Value.Strings(").expect("collection arm must remain emitted");
+    assert!(
+        numbers < strings,
+        "the collection arm must still be reachable after a failed tuple conversion: {out}"
+    );
+}
+
+/// Jackson truncates `1.5` into an `Int` instead of throwing, so an integer tuple arm must reject
+/// non-integral JSON numbers structurally and let the later float/collection variant win.
+#[test]
+fn untagged_fractional_tuple_number_does_not_match_an_integer_variant() {
+    let en = make_enum(
+        "Value",
+        None,
+        true,
+        None,
+        vec![
+            make_variant(
+                "Numbers",
+                None,
+                vec![
+                    make_field("_0", TypeRef::Primitive(crate::core::ir::PrimitiveType::I32)),
+                    make_field("_1", TypeRef::Primitive(crate::core::ir::PrimitiveType::I32)),
+                ],
+            ),
+            make_variant(
+                "Floats",
+                None,
+                vec![make_field(
+                    "_0",
+                    TypeRef::Vec(Box::new(TypeRef::Primitive(crate::core::ir::PrimitiveType::F64))),
+                )],
+            ),
+        ],
+    );
+    let mut out = String::new();
+    emit_enum(&en, &mut out, "", &[]);
+
+    assert!(
+        out.contains(
+            "if (node.isArray && node.get(0)?.isIntegralNumber == true && \
+             node.get(1)?.isIntegralNumber == true) {"
+        ),
+        "the integer tuple arm must require integral elements: {out}"
+    );
+    let numbers = out
+        .find("if (node.isArray && node.get(0)?.isIntegralNumber == true")
+        .expect("integer tuple arm must carry the guard");
+    let floats = out.find("Value.Floats(").expect("float variant must remain emitted");
+    assert!(
+        numbers < floats,
+        "a fractional array must reach the later float variant: {out}"
     );
 }
 
