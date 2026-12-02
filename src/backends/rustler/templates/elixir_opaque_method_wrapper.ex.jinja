@@ -1,4 +1,5 @@
-{% if doc_first %}  @doc "{{ doc_first }}"
+{% if deprecated %}  @deprecated "{{ deprecated }}"
+{% endif %}{% if doc_first %}  @doc "{{ doc_first }}"
 {% endif %}  def {{ method_name }}({{ def_args }}) do
 {% if returns_self %}{% if preserve_result %}    case Native.{{ nif_fn }}({{ call_args }}) do
       {:ok, ref} -> {:ok, %__MODULE__{ref: ref}}

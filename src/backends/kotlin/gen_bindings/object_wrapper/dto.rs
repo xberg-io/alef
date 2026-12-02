@@ -2,7 +2,7 @@ use crate::core::ir::{MethodDef, TypeDef, TypeRef};
 use std::collections::BTreeSet;
 
 use super::types::{escape_kotlin_string, fits_single_line, kotlin_field_default, kotlin_type_with_string_imports};
-use crate::backends::kotlin::gen_bindings::helpers::emit_cleaned_kdoc;
+use crate::backends::kotlin::gen_bindings::helpers::emit_kdoc_for_item;
 use crate::backends::kotlin::gen_bindings::shared::{ValueMethodBridge, kotlin_field_name, to_lower_camel};
 use crate::core::jni::{bridge_method_name, bridgeable_value_methods, is_functional_ref_mut_value_method};
 
@@ -47,7 +47,7 @@ pub(crate) fn emit_type_with_imports(
     default_constructible_types: &std::collections::HashSet<String>,
     value_method_bridge: Option<ValueMethodBridge<'_>>,
 ) {
-    emit_cleaned_kdoc(out, &ty.doc, "");
+    emit_kdoc_for_item(out, &ty.doc, &ty.version, "");
     if ty.fields.is_empty() {
         out.push_str(&crate::backends::kotlin::template_env::render(
             "empty_class.jinja",
@@ -157,7 +157,7 @@ pub(crate) fn emit_type_with_imports(
             .zip(field_names.iter())
             .enumerate()
         {
-            emit_cleaned_kdoc(out, &field.doc, "    ");
+            emit_kdoc_for_item(out, &field.doc, &field.version, "    ");
             // Emit @JsonProperty when the Rust field carries #[serde(rename = "...")], or when
             // the plain wire name (`field.name`) would come back mangled through Jackson's
             // default bean-property derivation (see `kotlin_property_name_defeats_bean_
@@ -250,7 +250,7 @@ fn emit_value_method(
         .collect();
 
     out.push('\n');
-    emit_cleaned_kdoc(out, &method.doc, "    ");
+    emit_kdoc_for_item(out, &method.doc, &method.version, "    ");
     out.push_str("    fun ");
     out.push_str(&method_name);
     out.push('(');
@@ -572,5 +572,74 @@ mod tests {
             !out.contains("\"max_depth\""),
             "an ordinary field name must not be annotated: {out}"
         );
+    }
+
+    fn deprecated_version(since: &str, note: &str) -> crate::core::ir::VersionAnnotation {
+        crate::core::ir::VersionAnnotation {
+            deprecated: Some(crate::core::ir::DeprecationInfo {
+                since: Some(since.to_string()),
+                note: Some(note.to_string()),
+            }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn deprecated_type_carries_native_kotlin_annotation_and_kdoc_tag() {
+        let ty = TypeDef {
+            name: "LegacyConfig".to_string(),
+            rust_path: "crate::LegacyConfig".to_string(),
+            doc: "Legacy configuration.".to_string(),
+            fields: vec![make_field("value", TypeRef::String, None)],
+            version: deprecated_version("2.0.0", "use `CurrentConfig`"),
+            ..Default::default()
+        };
+
+        let mut out = String::new();
+        let mut imports = std::collections::BTreeSet::new();
+        emit_type_with_imports(
+            &ty,
+            &mut out,
+            &mut imports,
+            &std::collections::HashMap::new(),
+            &std::collections::HashSet::new(),
+            &std::collections::HashSet::new(),
+            None,
+        );
+
+        assert!(
+            out.contains("@deprecated Deprecated since 2.0.0: use `CurrentConfig`"),
+            "{out}"
+        );
+        assert!(
+            out.contains("@Deprecated(\"Deprecated since 2.0.0: use `CurrentConfig`\")"),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn non_deprecated_type_gets_no_kotlin_deprecation_marker() {
+        let ty = TypeDef {
+            name: "CurrentConfig".to_string(),
+            rust_path: "crate::CurrentConfig".to_string(),
+            doc: "Current configuration.".to_string(),
+            fields: vec![make_field("value", TypeRef::String, None)],
+            ..Default::default()
+        };
+
+        let mut out = String::new();
+        let mut imports = std::collections::BTreeSet::new();
+        emit_type_with_imports(
+            &ty,
+            &mut out,
+            &mut imports,
+            &std::collections::HashMap::new(),
+            &std::collections::HashSet::new(),
+            &std::collections::HashSet::new(),
+            None,
+        );
+
+        assert!(!out.contains("@Deprecated"), "unexpected annotation: {out}");
+        assert!(!out.contains("@deprecated"), "unexpected KDoc tag: {out}");
     }
 }

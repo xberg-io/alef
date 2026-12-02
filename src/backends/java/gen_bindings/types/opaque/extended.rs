@@ -44,7 +44,7 @@ fn emit_static_factory_header(
     class_name: &str,
     symbols: &StaticFactorySymbols,
 ) -> bool {
-    emit_javadoc(out, &method.doc, "    ");
+    emit_javadoc_for_item(out, &method.doc, &method.version, "    ", "Exception");
     out.push_str("    public static ");
     out.push_str(class_name);
     out.push(' ');

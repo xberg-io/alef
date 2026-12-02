@@ -1,6 +1,6 @@
 use crate::codegen::naming::to_java_name;
 use crate::core::hash::{self, CommentStyle};
-use crate::core::ir::{DefaultValue, PrimitiveType, TypeRef};
+use crate::core::ir::{DefaultValue, PrimitiveType, TypeRef, VersionAnnotation};
 use heck::ToLowerCamelCase;
 use std::collections::HashSet;
 
@@ -370,24 +370,59 @@ fn transform_rustdoc_for_java(doc: &str, throws_class: &str) -> String {
     rendered.replace("[`", "").replace("`]", "")
 }
 
-pub(crate) fn emit_javadoc(out: &mut String, doc: &str, indent: &str) {
-    emit_javadoc_with_throws(out, doc, indent, "Exception");
+/// Emit Javadoc plus the native `@Deprecated` annotation for an item carrying
+/// [`VersionAnnotation::deprecated`].
+///
+/// The annotation is emitted even when the item has no doc string: Javadoc is
+/// what IDEs show, but the compiler-visible marker is the annotation.
+pub(crate) fn emit_javadoc_for_item(
+    out: &mut String,
+    doc: &str,
+    version: &VersionAnnotation,
+    indent: &str,
+    throws_class: &str,
+) {
+    let deprecated = version.deprecated.as_ref().map(|dep| {
+        crate::codegen::doc_emission::deprecation_message(dep)
+            .replace('\n', " ")
+            .replace('\r', " ")
+    });
+    emit_javadoc_with_deprecation(out, doc, indent, throws_class, deprecated.as_deref());
+    if deprecated.is_some() {
+        out.push_str(indent);
+        // Fully qualified: a tagged-union variant record named `Deprecated`
+        // nests inside the sealed interface and would otherwise shadow the
+        // annotation for later members in that scope.
+        out.push_str("@java.lang.Deprecated\n");
+    }
 }
 
-pub(crate) fn emit_javadoc_with_throws(out: &mut String, doc: &str, indent: &str, throws_class: &str) {
-    if doc.is_empty() {
-        return;
-    }
+fn emit_javadoc_with_deprecation(
+    out: &mut String,
+    doc: &str,
+    indent: &str,
+    throws_class: &str,
+    deprecated: Option<&str>,
+) {
     let transformed = transform_rustdoc_for_java(doc, throws_class);
-    if transformed.is_empty() {
+    if transformed.is_empty() && deprecated.is_none() {
         return;
     }
     out.push_str(indent);
     out.push_str("/**\n");
-    let lines: Vec<String> = transformed
+    let mut lines: Vec<String> = transformed
         .lines()
         .map(|line| escape_javadoc_line(line).trim_end().to_string())
         .collect();
+    if let Some(message) = deprecated {
+        // Escape the tag's message but not the leading `@`: escape_javadoc_line turns
+        // every `@` into `{@literal @}` so Rust doc attributes cannot become Javadoc
+        // tags, which would also neutralize this real block tag.
+        if !lines.is_empty() {
+            lines.push(String::new());
+        }
+        lines.push(format!("@deprecated {}", escape_javadoc_line(message)));
+    }
     out.push_str(&crate::backends::java::template_env::render(
         "javadoc_lines.jinja",
         crate::alef_context! {
@@ -504,8 +539,46 @@ pub(crate) fn gen_json_util_class(package: &str, main_class: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{escape_javadoc_line, qualify_shadowed_type};
+    use super::{emit_javadoc_for_item, escape_javadoc_line, qualify_shadowed_type};
+    use crate::core::ir::{DeprecationInfo, VersionAnnotation};
     use std::collections::HashSet;
+
+    fn deprecated_version() -> VersionAnnotation {
+        VersionAnnotation {
+            deprecated: Some(DeprecationInfo {
+                since: Some("1.3.0".to_string()),
+                note: Some("use New instead".to_string()),
+            }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn deprecated_method_gets_annotation_and_javadoc_tag() {
+        let mut out = String::new();
+        emit_javadoc_for_item(&mut out, "Old doer.", &deprecated_version(), "    ", "Exception");
+
+        assert!(
+            out.contains("@deprecated Deprecated since 1.3.0: use New instead"),
+            "{out}"
+        );
+        assert!(out.contains("    @java.lang.Deprecated\n"), "{out}");
+    }
+
+    #[test]
+    fn non_deprecated_method_gets_no_annotation_or_tag() {
+        let mut out = String::new();
+        emit_javadoc_for_item(
+            &mut out,
+            "Current doer.",
+            &VersionAnnotation::default(),
+            "    ",
+            "Exception",
+        );
+
+        assert!(!out.contains("java.lang.Deprecated"), "{out}");
+        assert!(!out.contains("@deprecated"), "{out}");
+    }
 
     #[test]
     fn escapes_unicode_sequences_before_java_lexing() {

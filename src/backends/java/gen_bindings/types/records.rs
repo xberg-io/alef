@@ -10,7 +10,7 @@ use ahash::AHashSet;
 use super::builders::{gen_builder_nested_class, should_emit_builder};
 use super::shared::{options_field_bridge_trait_name, resolve_field_type};
 use crate::backends::java::gen_bindings::helpers::{
-    RECORD_LINE_WRAP_THRESHOLD, boxes_to_carry_literal_default, emit_javadoc, is_serde_default_marker,
+    RECORD_LINE_WRAP_THRESHOLD, boxes_to_carry_literal_default, emit_javadoc_for_item, is_serde_default_marker,
     java_literal_default, safe_java_field_name, serde_default_collection_literal,
 };
 
@@ -212,7 +212,7 @@ pub(crate) fn gen_record_type(
     } else {
         typ.doc.clone()
     };
-    emit_javadoc(&mut record_block, &doc_to_emit, "");
+    emit_javadoc_for_item(&mut record_block, &doc_to_emit, &typ.version, "", "Exception");
 
     // Check if any fields are binding-excluded (marked with #[cfg_attr(alef, alef(skip))]).
     let has_binding_excluded_fields = typ.fields.iter().any(|f| f.binding_excluded);

@@ -2,7 +2,7 @@ use crate::core::ir::ErrorDef;
 use std::collections::BTreeSet;
 
 use super::types::{fits_single_line, kotlin_type_with_string_imports, kotlin_zero_value};
-use crate::backends::kotlin::gen_bindings::helpers::emit_cleaned_kdoc;
+use crate::backends::kotlin::gen_bindings::helpers::emit_kdoc_for_item;
 use crate::backends::kotlin::gen_bindings::shared::{kotlin_field_name, to_lower_camel};
 
 fn interpolate_error_message_template(template: &str, redacted: &[usize]) -> String {
@@ -55,7 +55,7 @@ pub(crate) fn emit_error_type_with_imports(error: &ErrorDef, out: &mut String, i
             )
         })
         .collect();
-    emit_cleaned_kdoc(out, &error.doc, "");
+    emit_kdoc_for_item(out, &error.doc, &error.version, "");
     out.push_str(&crate::backends::kotlin::template_env::render(
         "error_sealed_class_header.jinja",
         crate::alef_context! {

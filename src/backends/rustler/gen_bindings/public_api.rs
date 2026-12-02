@@ -1,5 +1,6 @@
+use crate::backends::rustler::elixir_escape::escape_elixir_string_literal;
 use crate::backends::rustler::gen_bindings::helpers::{
-    elixir_return_typespec, elixir_safe_param_name, elixir_typespec,
+    elixir_return_typespec, elixir_safe_param_name, elixir_typespec, emit_elixir_doc_attr,
 };
 use crate::backends::rustler::gen_bindings::public_api_args::{
     emit_tagged_enum_encoder, function_deserialization_introduces_result, json_encode_param_indices, keyword_nif_arg,
@@ -18,6 +19,33 @@ use crate::core::ir::ApiSurface;
 use ahash::{AHashMap, AHashSet};
 use heck::{ToPascalCase, ToSnakeCase};
 use std::path::PathBuf;
+
+/// Emit the `@doc` attribute for a public function, plus `@deprecated` when the
+/// IR marks it deprecated.
+///
+/// Deprecated functions get a heredoc `@doc` carrying the full summary and the
+/// deprecation note (the source note often sits below the summary paragraph, so
+/// the summary-only line used for everything else would drop it).
+fn emit_function_doc(out: &mut String, doc: &str, version: &crate::core::ir::VersionAnnotation, fallback: &str) {
+    let summary = if doc.is_empty() {
+        fallback.to_string()
+    } else {
+        crate::codegen::doc_emission::doc_first_paragraph_joined(doc)
+    };
+    match &version.deprecated {
+        Some(dep) => {
+            let message = crate::codegen::doc_emission::deprecation_message(dep);
+            let escaped = escape_elixir_string_literal(&message);
+            out.push_str(&format!("  @deprecated \"{escaped}\"\n"));
+            let body = format!("{summary}\n\nDeprecated: {message}");
+            emit_elixir_doc_attr(out, "doc", &body, "  ");
+        }
+        None => out.push_str(&template_env::render(
+            "elixir_doc_line.jinja",
+            crate::alef_context! { doc_line => escape_elixir_string_literal(&summary) },
+        )),
+    }
+}
 
 pub(super) fn generate_public_api(
     api: &ApiSurface,
@@ -105,14 +133,6 @@ pub(super) fn generate_public_api(
         } else {
             public_fn_name.clone()
         };
-        let doc_line_raw = if func.doc.is_empty() {
-            "Function".to_string()
-        } else {
-            crate::codegen::doc_emission::doc_first_paragraph_joined(&func.doc)
-        };
-        let doc_line = doc_line_raw.replace('"', "\\\"");
-        let doc_line = doc_line.as_str();
-
         let param_types: Vec<String> = func
             .params
             .iter()
@@ -221,10 +241,7 @@ pub(super) fn generate_public_api(
             if !content.is_empty() && !content.ends_with("\n\n") {
                 content.push('\n');
             }
-            content.push_str(&template_env::render(
-                "elixir_doc_line.jinja",
-                crate::alef_context! { doc_line => doc_line },
-            ));
+            emit_function_doc(&mut content, &func.doc, &func.version, "Function");
 
             let mut spec_types: Vec<String> = required_types.to_vec();
             spec_types.push("keyword()".to_string());
@@ -299,10 +316,7 @@ pub(super) fn generate_public_api(
             if !content.is_empty() && !content.ends_with("\n\n") {
                 content.push('\n');
             }
-            content.push_str(&template_env::render(
-                "elixir_doc_line.jinja",
-                crate::alef_context! { doc_line => doc_line },
-            ));
+            emit_function_doc(&mut content, &func.doc, &func.version, "Function");
             let spec_inline = format!("  @spec {public_fn_name}({}) :: {return_spec}", param_types.join(", "));
             if spec_inline.len() > 98 {
                 let spec_broken = format!(
@@ -372,12 +386,7 @@ pub(super) fn generate_public_api(
             if !content.is_empty() && !content.ends_with("\n\n") {
                 content.push('\n');
             }
-            content.push_str(&template_env::render(
-                "elixir_doc_line.jinja",
-                crate::alef_context! {
-                    doc_line => doc_line,
-                },
-            ));
+            emit_function_doc(&mut content, &func.doc, &func.version, "Function");
             let spec_inline = format!("  @spec {public_fn_name}({}) :: {return_spec}", arity_types.join(", "));
             if spec_inline.len() > 98 {
                 let spec_broken = format!(
@@ -550,12 +559,7 @@ pub(super) fn generate_public_api(
                     },
                 ));
                 content.push_str("  end\n\n");
-                content.push_str(&template_env::render(
-                    "elixir_doc_line.jinja",
-                    crate::alef_context! {
-                        doc_line => &doc_line,
-                    },
-                ));
+                emit_function_doc(&mut content, &func.doc, &func.version, "Function");
                 let spec_inline = format!("  @spec {public_fn_name}({}) :: {return_spec}", arity_types.join(", "));
                 if spec_inline.len() > 98 {
                     let spec_broken = format!(
@@ -645,17 +649,8 @@ pub(super) fn generate_public_api(
             let nif_fn_name = format!("{}_{}", error.name.to_lowercase(), method.name);
             let return_spec =
                 elixir_return_typespec(&method.return_type, false, &opaque_types, &app_module, &public_types);
-            let doc_line = if method.doc.is_empty() {
-                format!("Returns the `{}` value for the given error message.", method.name)
-            } else {
-                crate::codegen::doc_emission::doc_first_paragraph_joined(&method.doc).replace('"', "\\\"")
-            };
-            content.push_str(&template_env::render(
-                "elixir_doc_line.jinja",
-                crate::alef_context! {
-                    doc_line => &doc_line,
-                },
-            ));
+            let fallback = format!("Returns the `{}` value for the given error message.", method.name);
+            emit_function_doc(&mut content, &method.doc, &method.version, &fallback);
             content.push_str(&template_env::render(
                 "elixir_error_spec.ex.jinja",
                 crate::alef_context! {

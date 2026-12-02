@@ -5,7 +5,7 @@ use heck::{ToLowerCamelCase, ToShoutySnakeCase};
 
 use super::serializers::{DEFAULT_TAG_FIELD, gen_sealed_union_deserializer, gen_sealed_union_serializer};
 use crate::backends::java::gen_bindings::helpers::{
-    RECORD_LINE_WRAP_THRESHOLD, emit_javadoc, escape_javadoc_line, is_tuple_field_name, java_apply_rename_all,
+    RECORD_LINE_WRAP_THRESHOLD, emit_javadoc_for_item, escape_javadoc_line, is_tuple_field_name, java_apply_rename_all,
     qualify_shadowed_type, safe_java_field_name,
 };
 use crate::codegen::java_literal::{escape_java_comment_text, escape_java_string_literal};
@@ -72,7 +72,7 @@ pub(crate) fn gen_enum_class(package: &str, enum_def: &EnumDef, main_class: &str
     } else {
         enum_def.doc.clone()
     };
-    emit_javadoc(&mut enum_javadocs, &enum_doc, "");
+    emit_javadoc_for_item(&mut enum_javadocs, &enum_doc, &enum_def.version, "", "Exception");
     let mut variants_block = String::new();
     for (i, variant) in enum_def.variants.iter().enumerate() {
         let comma = if i < enum_def.variants.len() - 1 { "," } else { ";" };
@@ -80,7 +80,7 @@ pub(crate) fn gen_enum_class(package: &str, enum_def: &EnumDef, main_class: &str
             .serde_rename
             .clone()
             .unwrap_or_else(|| java_apply_rename_all(&variant.name, enum_def.serde_rename_all.as_deref()));
-        emit_javadoc(&mut variants_block, &variant.doc, "    ");
+        emit_javadoc_for_item(&mut variants_block, &variant.doc, &variant.version, "    ", "Exception");
         variants_block.push_str("    ");
         variants_block.push_str(&crate::codegen::naming::public_host_identifier(
             crate::core::config::Language::Java,
@@ -360,7 +360,7 @@ fn push_tagged_union_class_annotations(out: &mut String, enum_def: &EnumDef, tag
     } else {
         enum_def.doc.clone()
     };
-    emit_javadoc(out, &tagged_union_doc, "");
+    emit_javadoc_for_item(out, &tagged_union_doc, &enum_def.version, "", "Exception");
     if !needs_unwrapped {
         out.push_str("@JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = \"");
         out.push_str(&escape_java_string_literal(tag_field));
@@ -419,7 +419,7 @@ fn push_tagged_union_variant(
 }
 
 fn push_tagged_union_unit_record(out: &mut String, variant: &EnumVariant, enum_def: &EnumDef) {
-    emit_javadoc(out, &variant.doc, "    ");
+    emit_javadoc_for_item(out, &variant.doc, &variant.version, "    ", "Exception");
     out.push_str("    record ");
     out.push_str(&variant.name);
     out.push_str("() implements ");
@@ -507,7 +507,7 @@ fn push_tagged_union_record_body(out: &mut String, variant: &EnumVariant, enum_d
         + enum_def.name.len()
         + " { }".len();
 
-    emit_javadoc(out, &variant.doc, "    ");
+    emit_javadoc_for_item(out, &variant.doc, &variant.version, "    ", "Exception");
     if single_len > RECORD_LINE_WRAP_THRESHOLD && field_parts.len() > 1 {
         out.push_str("    record ");
         out.push_str(&variant.name);

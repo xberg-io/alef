@@ -1,4 +1,4 @@
-use crate::backends::rustler::gen_bindings::helpers::elixir_safe_param_name;
+use crate::backends::rustler::gen_bindings::helpers::{doc_first_with_deprecation, elixir_safe_param_name};
 use crate::backends::rustler::gen_bindings::public_api_args::{
     json_encode_param_indices, method_deserialization_introduces_result, nif_arg,
 };
@@ -103,7 +103,7 @@ fn append_method_wrapper(
         format!("{type_lower}_{method_name}")
     };
     let (definition_arguments, call_arguments) = method_arguments(method, context.opaque_types, context.default_types);
-    let doc_first = method.doc.lines().next().unwrap_or("").replace('"', "\\\"");
+    let (doc_first, deprecated) = doc_first_with_deprecation(&method.doc, &method.version);
     let returns_self = matches!(&method.return_type, TypeRef::Named(name) if name == &opaque_type.name);
     let unwrap_result =
         method_deserialization_introduces_result(method, true, context.opaque_types, context.default_types);
@@ -111,6 +111,7 @@ fn append_method_wrapper(
         "elixir_top_level_opaque_method_wrapper.ex.jinja",
         crate::alef_context! {
             doc_first => &doc_first,
+            deprecated => &deprecated,
             func_name => &nif_function,
             def_args => &definition_arguments.join(", "),
             call_args => &call_arguments.join(", "),

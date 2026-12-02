@@ -799,3 +799,115 @@ fn generate_bindings_stays_silent_when_the_scaffolded_manifest_declares_the_feat
         "an up-to-date manifest must not warn"
     );
 }
+
+#[test]
+fn deprecated_function_carries_elixir_attribute_and_full_doc_note() {
+    use crate::core::ir::{DeprecationInfo, FunctionDef, ParamDef, TypeRef, VersionAnnotation};
+
+    let mut api = test_api();
+    api.functions.push(FunctionDef {
+        name: "old_api".to_string(),
+        rust_path: "my_lib::old_api".to_string(),
+        params: vec![ParamDef {
+            name: "input".to_string(),
+            ty: TypeRef::String,
+            ..Default::default()
+        }],
+        doc: "Do the old thing.\n\nUse the new API instead.".to_string(),
+        version: VersionAnnotation {
+            deprecated: Some(DeprecationInfo {
+                since: Some("1.2.0".to_string()),
+                note: Some("use new_api".to_string()),
+            }),
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+
+    let files = RustlerBackend.generate_public_api(&api, &test_config()).unwrap();
+    let content = files
+        .iter()
+        .map(|file| file.content.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    assert!(
+        content.contains("@deprecated \"Deprecated since 1.2.0: use new_api\""),
+        "missing @deprecated attribute:\n{content}"
+    );
+    assert!(
+        content.contains("Deprecated: Deprecated since 1.2.0: use new_api"),
+        "@doc must carry the deprecation note, not only the summary:\n{content}"
+    );
+}
+
+#[test]
+fn deprecated_opaque_method_escapes_the_attribute_in_its_template() {
+    use crate::core::ir::{DeprecationInfo, MethodDef, ReceiverKind, TypeDef, TypeRef, VersionAnnotation};
+
+    let mut api = test_api();
+    api.types.push(TypeDef {
+        name: "Engine".to_string(),
+        rust_path: "my_lib::Engine".to_string(),
+        is_opaque: true,
+        doc: "An engine.".to_string(),
+        methods: vec![MethodDef {
+            name: "run".to_string(),
+            return_type: TypeRef::String,
+            receiver: Some(ReceiverKind::Ref),
+            doc: "Run the engine.".to_string(),
+            version: VersionAnnotation {
+                deprecated: Some(DeprecationInfo {
+                    since: None,
+                    note: Some(r"use #{1 + 1} and \".to_string()),
+                }),
+                ..Default::default()
+            },
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+
+    let files = RustlerBackend.generate_public_api(&api, &test_config()).unwrap();
+    let content = files
+        .iter()
+        .map(|file| file.content.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    assert!(
+        content.contains(r#"@deprecated "use \#{1 + 1} and \\""#),
+        "opaque-method template must write the escaped attribute, not the raw note:\n{content}"
+    );
+}
+
+#[test]
+fn non_deprecated_function_gets_no_elixir_deprecation_marker() {
+    use crate::core::ir::{FunctionDef, ParamDef, TypeRef};
+
+    let mut api = test_api();
+    api.functions.push(FunctionDef {
+        name: "current_api".to_string(),
+        rust_path: "my_lib::current_api".to_string(),
+        params: vec![ParamDef {
+            name: "input".to_string(),
+            ty: TypeRef::String,
+            ..Default::default()
+        }],
+        doc: "Do the current thing.".to_string(),
+        ..Default::default()
+    });
+
+    let files = RustlerBackend.generate_public_api(&api, &test_config()).unwrap();
+    let content = files
+        .iter()
+        .map(|file| file.content.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    assert!(!content.contains("@deprecated"), "unexpected attribute:\n{content}");
+    assert!(
+        !content.contains("Deprecated:"),
+        "unexpected deprecation note:\n{content}"
+    );
+}

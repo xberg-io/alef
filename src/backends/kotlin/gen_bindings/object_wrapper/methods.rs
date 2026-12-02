@@ -2,7 +2,7 @@ use crate::core::ir::{FunctionDef, ParamDef, TypeRef};
 use std::collections::BTreeSet;
 
 use super::types::kotlin_type_with_string_imports;
-use crate::backends::kotlin::gen_bindings::helpers::emit_cleaned_kdoc;
+use crate::backends::kotlin::gen_bindings::helpers::emit_kdoc_for_item;
 use crate::backends::kotlin::gen_bindings::shared::to_lower_camel;
 use crate::codegen::mut_writeback;
 
@@ -14,7 +14,7 @@ pub(crate) fn emit_function(
     client_type_names: &std::collections::HashSet<&str>,
     opaque_type_names: &ahash::AHashSet<String>,
 ) {
-    emit_cleaned_kdoc(out, &f.doc, "    ");
+    emit_kdoc_for_item(out, &f.doc, &f.version, "    ");
     let params: Vec<String> = f.params.iter().map(|p| format_param_with_imports(p, imports)).collect();
 
     // A `&mut T` DTO parameter on a unit-returning function cannot be bound as an owned

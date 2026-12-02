@@ -701,3 +701,171 @@ fn long_emitted_method_signatures_preserve_promoted_required_options() {
         "both emitted bodies must unwrap their promoted binding:\n{content}"
     );
 }
+
+#[test]
+fn deprecated_function_warns_and_documents_the_note() {
+    use crate::core::ir::{ApiSurface, DeprecationInfo, FunctionDef, VersionAnnotation};
+
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        functions: vec![FunctionDef {
+            name: "old_api".to_string(),
+            rust_path: "test_lib::old_api".to_string(),
+            doc: "Do the old thing.\n\nUse the new API instead.".to_string(),
+            version: VersionAnnotation {
+                deprecated: Some(DeprecationInfo {
+                    since: Some("1.1.0".to_string()),
+                    note: Some("use `new_api`".to_string()),
+                }),
+                ..Default::default()
+            },
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let files = Pyo3Backend.generate_public_api(&api, &python_config()).unwrap();
+    let api_py = files
+        .iter()
+        .find(|file| file.path.ends_with("api.py"))
+        .expect("api.py must be emitted");
+
+    assert!(
+        api_py.content.contains("import warnings as _alef_warnings\n"),
+        "{}",
+        api_py.content
+    );
+    assert!(
+        api_py.content.contains(
+            "_alef_warnings.warn(\"Deprecated since 1.1.0: use `new_api`\", DeprecationWarning, stacklevel=2)"
+        ),
+        "{}",
+        api_py.content
+    );
+    assert!(
+        api_py
+            .content
+            .contains("Deprecated: Deprecated since 1.1.0: use `new_api`"),
+        "{}",
+        api_py.content
+    );
+}
+
+#[test]
+fn non_deprecated_function_gets_no_python_deprecation_marker() {
+    use crate::core::ir::{ApiSurface, FunctionDef};
+
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        functions: vec![FunctionDef {
+            name: "current_api".to_string(),
+            rust_path: "test_lib::current_api".to_string(),
+            doc: "Do the current thing.".to_string(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let files = Pyo3Backend.generate_public_api(&api, &python_config()).unwrap();
+    let api_py = files
+        .iter()
+        .find(|file| file.path.ends_with("api.py"))
+        .expect("api.py must be emitted");
+
+    assert!(!api_py.content.contains("import warnings"), "{}", api_py.content);
+    assert!(!api_py.content.contains("_alef_warnings.warn"), "{}", api_py.content);
+    assert!(!api_py.content.contains("Deprecated:"), "{}", api_py.content);
+}
+
+#[test]
+fn deprecated_note_quotes_and_trailing_quote_are_escaped_in_the_docstring() {
+    use crate::core::ir::{ApiSurface, DeprecationInfo, FunctionDef, VersionAnnotation};
+
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        functions: vec![FunctionDef {
+            name: "old_api".to_string(),
+            rust_path: "test_lib::old_api".to_string(),
+            doc: "Do the old thing.".to_string(),
+            version: VersionAnnotation {
+                deprecated: Some(DeprecationInfo {
+                    since: None,
+                    note: Some(r#"use "new" and """ then ""#.to_string()),
+                }),
+                ..Default::default()
+            },
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let files = Pyo3Backend.generate_public_api(&api, &python_config()).unwrap();
+    let api_py = files
+        .iter()
+        .find(|file| file.path.ends_with("api.py"))
+        .expect("api.py must be emitted");
+
+    assert!(
+        api_py
+            .content
+            .contains("Deprecated: use \\\"new\\\" and \\\"\\\"\\\" then \\\""),
+        "quotes in the note must be escaped for the triple-quoted docstring:\n{}",
+        api_py.content
+    );
+    assert!(
+        api_py.content.contains(
+            "_alef_warnings.warn(\"use \\\"new\\\" and \\\"\\\"\\\" then \\\"\", DeprecationWarning, stacklevel=2)"
+        ),
+        "the warning literal must use the same escaping:\n{}",
+        api_py.content
+    );
+}
+
+#[test]
+fn warnings_parameter_does_not_shadow_the_aliased_module() {
+    use crate::core::ir::{ApiSurface, DeprecationInfo, FunctionDef, ParamDef, TypeRef, VersionAnnotation};
+
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        functions: vec![FunctionDef {
+            name: "old_api".to_string(),
+            rust_path: "test_lib::old_api".to_string(),
+            params: vec![ParamDef {
+                name: "warnings".to_string(),
+                ty: TypeRef::String,
+                ..Default::default()
+            }],
+            doc: "Do the old thing.".to_string(),
+            version: VersionAnnotation {
+                deprecated: Some(DeprecationInfo {
+                    since: None,
+                    note: Some("use new_api".to_string()),
+                }),
+                ..Default::default()
+            },
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let files = Pyo3Backend.generate_public_api(&api, &python_config()).unwrap();
+    let api_py = files
+        .iter()
+        .find(|file| file.path.ends_with("api.py"))
+        .expect("api.py must be emitted");
+
+    assert!(
+        api_py.content.contains("def old_api(warnings: str)"),
+        "the parameter must keep its name:\n{}",
+        api_py.content
+    );
+    assert!(
+        api_py.content.contains("_alef_warnings.warn("),
+        "the warning must call the aliased module:\n{}",
+        api_py.content
+    );
+}

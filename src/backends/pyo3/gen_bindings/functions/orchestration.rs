@@ -253,6 +253,11 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_api_py(
         leaf.is_some_and(|n| capsule_types.contains_key(n))
     });
 
+    let needs_warnings = api
+        .functions
+        .iter()
+        .any(|f| !exclude_functions.contains(&f.name) && f.version.deprecated.is_some());
+
     let mut out = String::with_capacity(4096);
     out.push_str(&hash::header(CommentStyle::Hash));
     out.push_str("\"\"\"Public API for conversion.\"\"\"\n\n");
@@ -273,6 +278,10 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_api_py(
     typing_parts.sort_unstable();
     if !needed_converters.is_empty() {
         out.push_str("import json\n");
+    }
+    if needs_warnings {
+        // Aliased so a parameter or local named `warnings` cannot shadow the module.
+        out.push_str("import warnings as _alef_warnings\n");
     }
     out.push_str(&crate::backends::pyo3::template_env::render(
         "typing_import.jinja",

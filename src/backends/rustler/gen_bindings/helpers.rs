@@ -4,7 +4,7 @@ mod json_values;
 mod nif_service;
 mod params_returns;
 
-pub(super) use context::get_module_info;
+pub(super) use context::{doc_first_with_deprecation, emit_elixir_doc_attr, get_module_info};
 #[allow(unused_imports)]
 pub(super) use conversions::gen_elixir_enum_module;
 #[cfg(test)]

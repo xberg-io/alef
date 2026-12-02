@@ -167,6 +167,11 @@ pub(super) fn emit_function_wrappers(
                 crate::alef_context! { return_type => &return_type_str },
             ));
         }
+        let deprecation = func
+            .version
+            .deprecated
+            .as_ref()
+            .map(crate::codegen::doc_emission::deprecation_message);
         {
             let doc_with_period = if !func.doc.is_empty() {
                 let doc_first_para = doc_first_paragraph_joined(&func.doc);
@@ -192,9 +197,22 @@ pub(super) fn emit_function_wrappers(
                 };
                 format!("{}.", capitalized)
             };
+            let doc_with_deprecation = match &deprecation {
+                Some(message) => format!(
+                    "{doc_with_period}\n\nDeprecated: {}",
+                    crate::codegen::doc_emission::escape_quoted_message(message)
+                ),
+                None => doc_with_period,
+            };
             out.push_str(&crate::backends::pyo3::template_env::render(
                 "function_docstring.jinja",
-                crate::alef_context! { doc => &doc_with_period },
+                crate::alef_context! { doc => &doc_with_deprecation },
+            ));
+        }
+        if let Some(message) = &deprecation {
+            let escaped = crate::codegen::doc_emission::escape_quoted_message(message);
+            out.push_str(&format!(
+                "    _alef_warnings.warn(\"{escaped}\", DeprecationWarning, stacklevel=2)\n"
             ));
         }
 

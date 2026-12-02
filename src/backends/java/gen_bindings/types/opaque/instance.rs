@@ -81,7 +81,7 @@ fn instance_return_type(method: &MethodDef, is_bytes_result: bool, is_optional_r
 }
 
 fn emit_instance_method_header(out: &mut String, method: &MethodDef, symbols: &InstanceMethodSymbols) -> bool {
-    emit_javadoc(out, &method.doc, "    ");
+    emit_javadoc_for_item(out, &method.doc, &method.version, "    ", "Exception");
     out.push_str("    public ");
     out.push_str(&symbols.return_type_java);
     out.push(' ');
