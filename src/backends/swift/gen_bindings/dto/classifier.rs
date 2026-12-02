@@ -21,8 +21,9 @@ use std::collections::HashSet;
 ///   whose element is a non-`String`-keyed map value — never disappears behind a skipped field;
 /// - **leaf-only**: neither value nor alias, because every visible field is a skippable leaf
 ///   (`Json`, `Bytes`, `Path`, `Duration`, `Char`, a non-`String`-keyed `Map`, inline recursion).
-///   Such a type fails generation rather than aliasing (see `has_no_representable_fields`), and a
-///   field of this type is skipped rather than treated as an opaque reference.
+///   Such a type keeps the `RustBridge` typealias so it stays reachable, with a warning naming the
+///   omitted fields (see `has_no_representable_fields`), and a field of this type is skipped rather
+///   than treated as an opaque reference.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct FirstClassClassifier {
     known: HashSet<String>,
@@ -227,12 +228,10 @@ impl FirstClassClassifier {
     /// Whether `ty` is a serde struct whose visible fields are all unrepresentable as Swift stored
     /// properties *and* none of them is an opaque reference.
     ///
-    /// Such a type can never become a first-class struct, but it must not fall through to
-    /// `typealias` either: that silently replaces the whole type (and every type embedding it)
-    /// with `RustBridge.X`, dropping its `Codable`/`Hashable`/`Sendable` conformances, stored
-    /// properties and initializer signature. The emitter fails generation with a diagnostic
-    /// instead. A type with an opaque reference is deliberately excluded here: its typealias is
-    /// the reachability path, so it must keep falling through.
+    /// Such a type can never become a first-class struct. It keeps the `RustBridge.X` typealias
+    /// (so it stays reachable) and the emitter warns with the omitted fields. A type with an opaque
+    /// reference is deliberately excluded here: its typealias is the reachability path and needs no
+    /// warning, so it keeps falling through.
     pub(crate) fn has_no_representable_fields(&self, ty: &TypeDef, recursion: &InlineRecursion) -> bool {
         !ty.is_opaque
             && ty.has_serde
@@ -300,8 +299,8 @@ pub(crate) fn field_requires_opaque_bridge(ty: &TypeRef, owner_name: &str, class
     classifier.field_requires_opaque_bridge(ty, owner_name)
 }
 
-/// Whether `ty` has no representable field and no opaque reference, so generation must fail
-/// instead of aliasing it.
+/// Whether `ty` has no representable field and no opaque reference, so it keeps the bridge
+/// typealias (with a warning) instead of being emitted as a first-class struct.
 pub(crate) fn has_no_representable_fields(
     ty: &TypeDef,
     classifier: &FirstClassClassifier,
