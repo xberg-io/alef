@@ -228,11 +228,80 @@ fn elixir_format_integer(n: i64) -> String {
     if neg { format!("-{formatted}") } else { formatted }
 }
 
+/// How one enum value must be spelled as an Elixir default literal so the
+/// generated `defstruct` agrees with the value the NIF decodes.
+pub(in crate::backends::rustler::gen_bindings) struct ElixirEnumDefault {
+    /// Snake-cased atom body, correct for a `NifUnitEnum` and for a
+    /// `NifTaggedEnum`'s unit variants.
+    pub(in crate::backends::rustler::gen_bindings) atom: String,
+    /// Set only for the flat `NifStruct` shape (`is_flat_data_enum`), where
+    /// every variant, unit variants included, crosses the boundary as a map
+    /// carrying the discriminator string.
+    pub(in crate::backends::rustler::gen_bindings) flat: Option<ElixirFlatEnumDefault>,
+    /// Snake-cased atoms of the variants that carry no data. A `NifTaggedEnum`
+    /// decodes only these as a bare atom; a data variant is `{atom, ...}` and
+    /// cannot be spelled by a default.
+    pub(in crate::backends::rustler::gen_bindings) unit_atoms: AHashSet<String>,
+}
+
+/// The flat `NifStruct` wire shape of one enum, as needed to render a
+/// decodable default.
+pub(in crate::backends::rustler::gen_bindings) struct ElixirFlatEnumDefault {
+    /// The `#[serde(tag = "...")]` key, or the `"type"` fallback.
+    pub(in crate::backends::rustler::gen_bindings) discriminator: String,
+    /// Wire string per unit variant, keyed by its snake-cased atom.
+    pub(in crate::backends::rustler::gen_bindings) wire_by_atom: HashMap<String, String>,
+    /// Payload field names (`pascal_to_snake(variant)`) the flat struct declares
+    /// for its data variants.
+    pub(in crate::backends::rustler::gen_bindings) payload_keys: Vec<String>,
+}
+
+/// Render a flat `NifStruct` enum value for a unit variant.
+///
+/// Rustler's derived `NifStruct` decoder requires `__struct__` to name the
+/// `#[module]` and every declared field to be present (see
+/// `rustler_codegen`'s `gen_decoder`), so the literal carries the
+/// discriminator's wire string and `nil` for each payload field. A variant with
+/// no unit form (a data variant) has no renderable payload and falls back to
+/// `nil`, the same "this renderer cannot spell it" signal used elsewhere.
+fn elixir_flat_enum_default(app_module: &str, enum_name: &str, flat: &ElixirFlatEnumDefault, atom: &str) -> String {
+    let Some(wire) = flat.wire_by_atom.get(atom) else {
+        return "nil".to_string();
+    };
+    let mut out = format!(
+        "%{{__struct__: {app_module}.{enum_name}, {}: \"{}\"",
+        elixir_safe_atom(&flat.discriminator),
+        crate::backends::rustler::elixir_escape::escape_elixir_string_literal(wire),
+    );
+    for key in &flat.payload_keys {
+        out.push_str(&format!(", {key}: nil"));
+    }
+    out.push('}');
+    out
+}
+
+/// Resolve a default for a named enum type, keyed by its snake-cased variant
+/// atom. Falls back to the atom when the name is not a generated enum.
+fn elixir_named_enum_default(
+    name: &str,
+    atom: &str,
+    app_module: &str,
+    enum_defaults: &HashMap<String, ElixirEnumDefault>,
+) -> Option<String> {
+    let default = enum_defaults.get(name)?;
+    Some(match &default.flat {
+        Some(flat) => elixir_flat_enum_default(app_module, name, flat, atom),
+        None if default.unit_atoms.contains(atom) => format!(":{atom}"),
+        None => "nil".to_string(),
+    })
+}
+
 /// Derive an Elixir default expression for a struct field.
 pub(in crate::backends::rustler::gen_bindings) fn elixir_field_default(
     field: &FieldDef,
     ty: &TypeRef,
-    enum_defaults: &HashMap<String, String>,
+    app_module: &str,
+    enum_defaults: &HashMap<String, ElixirEnumDefault>,
     _opaque_types: &AHashSet<String>,
 ) -> String {
     use crate::core::ir::DefaultValue;
@@ -248,17 +317,24 @@ pub(in crate::backends::rustler::gen_bindings) fn elixir_field_default(
             DefaultValue::StringLiteral(s) => format!("\"{}\"", s.replace('"', "\\\"")),
             DefaultValue::IntLiteral(i) => elixir_format_integer(*i),
             DefaultValue::FloatLiteral(f) => format!("{f}"),
-            DefaultValue::EnumVariant(v) => format!(":{}", v.to_snake_case()),
+            DefaultValue::EnumVariant(v) => {
+                let atom = v.to_snake_case();
+                match ty {
+                    TypeRef::Named(name) => elixir_named_enum_default(name, &atom, app_module, enum_defaults)
+                        .unwrap_or_else(|| format!(":{atom}")),
+                    _ => format!(":{atom}"),
+                }
+            }
             DefaultValue::ListLiteral(items) => {
                 let rendered: Option<Vec<String>> = items.iter().map(elixir_scalar_default).collect();
                 // A nested or non-scalar element falls back to the empty collection rather than
                 // a partial list, matching the extractor's all-or-nothing rule. ~keep
                 match rendered {
                     Some(values) => format!("[{}]", values.join(", ")),
-                    None => elixir_zero_value(ty, enum_defaults),
+                    None => elixir_zero_value(ty, app_module, enum_defaults),
                 }
             }
-            DefaultValue::Empty => elixir_zero_value(ty, enum_defaults),
+            DefaultValue::Empty => elixir_zero_value(ty, app_module, enum_defaults),
             // `Unresolved`: alef could not read the real default out of `impl Default`.
             // `TupleVariant`/`StructVariant`: alef read the value, but this renderer has no
             // Elixir expression for "construct enum variant X with these field values" the way
@@ -275,7 +351,7 @@ pub(in crate::backends::rustler::gen_bindings) fn elixir_field_default(
         };
     }
 
-    elixir_zero_value(ty, enum_defaults)
+    elixir_zero_value(ty, app_module, enum_defaults)
 }
 
 /// Render one element of a collection-literal default as Elixir source.
@@ -311,7 +387,7 @@ fn elixir_scalar_default(item: &crate::core::ir::DefaultValue) -> Option<String>
 /// - Non-nilable lists → `[]`
 /// - Non-nilable maps → `%{}`
 /// - Struct/Named types → first variant default (enum) or `nil`
-fn elixir_zero_value(ty: &TypeRef, enum_defaults: &HashMap<String, String>) -> String {
+fn elixir_zero_value(ty: &TypeRef, app_module: &str, enum_defaults: &HashMap<String, ElixirEnumDefault>) -> String {
     match ty {
         TypeRef::Primitive(p) => match p {
             crate::core::ir::PrimitiveType::Bool => "false".to_string(),
@@ -325,13 +401,14 @@ fn elixir_zero_value(ty: &TypeRef, enum_defaults: &HashMap<String, String>) -> S
         TypeRef::Map(_, _) => "%{}".to_string(),
         TypeRef::Optional(_) => "nil".to_string(),
         TypeRef::Unit => "nil".to_string(),
-        TypeRef::Named(name) => {
-            if let Some(variant) = enum_defaults.get(name) {
-                format!(":{variant}")
-            } else {
-                "nil".to_string()
-            }
-        }
+        TypeRef::Named(name) => match enum_defaults.get(name) {
+            Some(default) => match &default.flat {
+                Some(flat) => elixir_flat_enum_default(app_module, name, flat, &default.atom),
+                None if default.unit_atoms.contains(&default.atom) => format!(":{}", default.atom),
+                None => "nil".to_string(),
+            },
+            None => "nil".to_string(),
+        },
     }
 }
 

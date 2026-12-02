@@ -14,7 +14,7 @@ pub(super) use conversions::{
 };
 pub(crate) use conversions::{gen_elixir_enum_module_with_known_types, is_flat_data_enum};
 pub(crate) use json_values::elixir_safe_param_name;
-pub(super) use json_values::elixir_typespec;
+pub(super) use json_values::{ElixirEnumDefault, ElixirFlatEnumDefault, elixir_typespec};
 pub(super) use nif_service::{collect_types_for_nif_derives, gen_native_ex};
 pub(super) use params_returns::{elixir_return_typespec, gen_rustler_unimplemented_body, map_return_type};
 

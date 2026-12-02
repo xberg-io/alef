@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - WASM wire interfaces declare optional struct fields as optional TypeScript properties (`field?: T`), matching the napi surface — including every field of a struct with a container-level `#[serde(default)]`. They were required keys typed `T | undefined`, so adding an optional field broke every existing object literal written against the interface (#985).
 - Swift free-function forwarders, JSON-string overloads and byte/path convenience wrappers now share the Rust shim's `is_bridgeable_fn` predicate and exclusion set, so they no longer call a `RustBridge` symbol the shim skipped (e.g. a `Vec<u8>`-returning function) and `exclude_functions` suppresses every generated caller (#977).
+- The Elixir `defstruct` default for a data-carrying enum field now matches the flat `NifStruct` map the NIF decodes (the discriminator's wire value plus a `nil` payload for every variant field) instead of the bare first-variant atom, so a struct built from its defaults crosses the NIF boundary (#990).
 
 ## [0.132.8] - 2026-11-27
 

@@ -12,15 +12,15 @@ use std::collections::{HashMap, HashSet};
 
 use super::context::emit_elixir_doc_attr;
 use super::json_values::{
-    elixir_field_default, elixir_field_name_with_type, elixir_safe_atom, elixir_safe_attr_name, elixir_safe_param_name,
-    elixir_safe_type_name, elixir_struct_field_typespec, elixir_typespec, elixir_variant_atom,
+    ElixirEnumDefault, elixir_field_default, elixir_field_name_with_type, elixir_safe_atom, elixir_safe_attr_name,
+    elixir_safe_param_name, elixir_safe_type_name, elixir_struct_field_typespec, elixir_typespec, elixir_variant_atom,
 };
 
 /// Generate a `defmodule {AppModule}.{TypeName}` file with a `defstruct` for a non-opaque type.
 pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_struct_module(
     typ: &TypeDef,
     app_module: &str,
-    enum_defaults: &HashMap<String, String>,
+    enum_defaults: &HashMap<String, ElixirEnumDefault>,
     opaque_types: &AHashSet<String>,
     known_struct_types: &AHashSet<String>,
 ) -> String {
@@ -81,7 +81,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_struct_module(
     } else {
         out.push_str("  defstruct ");
         for (i, field) in fields.iter().enumerate() {
-            let default = elixir_field_default(field, &field.ty, enum_defaults, opaque_types);
+            let default = elixir_field_default(field, &field.ty, app_module, enum_defaults, opaque_types);
             let name = field.name.to_snake_case();
             if i == 0 {
                 out.push_str(&template_env::render(

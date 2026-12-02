@@ -1,7 +1,7 @@
 use alef::backends::rustler::RustlerBackend;
 use alef::core::backend::Backend;
 use alef::core::config::{ResolvedCrateConfig, new_config::NewAlefConfig};
-use alef::core::ir::{ApiSurface, CoreWrapper, FieldDef, PrimitiveType, TypeDef, TypeRef};
+use alef::core::ir::{ApiSurface, CoreWrapper, EnumDef, EnumVariant, FieldDef, PrimitiveType, TypeDef, TypeRef};
 
 /// Build a minimal ResolvedCrateConfig for elixir tests.
 fn make_config(app_name: &str) -> ResolvedCrateConfig {
@@ -617,6 +617,142 @@ fn test_struct_module_with_known_named_type_fields() {
         crawl_module.content.contains("ssrf_policy: Xberg.SsrfPolicy.t() | nil"),
         "optional known nested DTO should be nilable; got:\n{}",
         crawl_module.content
+    );
+}
+
+/// #990: a data-carrying enum whose data variants are single-field tuples crosses the NIF as
+/// the flat `NifStruct` shape. Its derived decoder requires `__struct__` to name the module and
+/// every declared field to be present, so a unit variant decodes only from
+/// `%{__struct__: Module, type: "Bearer", api_key: nil}`, never the bare `:bearer` atom the
+/// `defstruct` used to carry, which made `%TestApp.CustomProviderConfig{}` fail to decode.
+#[test]
+fn test_struct_module_defaults_data_carrying_enum_field_to_decodable_flat_struct() {
+    let auth_header = EnumDef {
+        name: "AuthHeaderFormat".to_string(),
+        rust_path: "my_crate::AuthHeaderFormat".to_string(),
+        variants: vec![
+            EnumVariant {
+                name: "Bearer".to_string(),
+                is_default: true,
+                ..Default::default()
+            },
+            EnumVariant {
+                name: "ApiKey".to_string(),
+                fields: vec![make_field("_0", TypeRef::String, false)],
+                is_tuple: true,
+                ..Default::default()
+            },
+            EnumVariant {
+                name: "None".to_string(),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    let config_type = TypeDef {
+        name: "CustomProviderConfig".to_string(),
+        rust_path: "my_crate::CustomProviderConfig".to_string(),
+        fields: vec![
+            make_field("name", TypeRef::String, false),
+            make_field("auth_header", TypeRef::Named("AuthHeaderFormat".to_string()), false),
+            make_field(
+                "optional_auth_header",
+                TypeRef::Named("AuthHeaderFormat".to_string()),
+                true,
+            ),
+        ],
+        ..Default::default()
+    };
+
+    let config = make_config("test_app");
+    let api = ApiSurface {
+        crate_name: "test-app".to_string(),
+        version: "1.0.0".to_string(),
+        types: vec![config_type],
+        enums: vec![auth_header],
+        ..Default::default()
+    };
+
+    let backend = RustlerBackend;
+    let generated = backend
+        .generate_public_api(&api, &config)
+        .expect("generation must succeed");
+
+    let struct_module = generated
+        .iter()
+        .find(|f| f.path.to_string_lossy().ends_with("custom_provider_config.ex"))
+        .expect("should generate CustomProviderConfig module");
+    let content = &struct_module.content;
+
+    assert!(
+        content.contains("auth_header: %{__struct__: TestApp.AuthHeaderFormat, type: \"Bearer\", api_key: nil}"),
+        "the defstruct default must be the map the flat NifStruct decoder accepts, not the \
+         first-variant atom; got:\n{content}"
+    );
+    assert!(
+        !content.contains("auth_header: :bearer"),
+        "the bare atom never crosses a flat NifStruct boundary; got:\n{content}"
+    );
+    assert!(
+        content.contains("auth_header: TestApp.AuthHeaderFormat.t()"),
+        "the field typespec must agree with the map default; got:\n{content}"
+    );
+    assert!(
+        content.contains("optional_auth_header: nil"),
+        "an optional enum field keeps its nil default; got:\n{content}"
+    );
+}
+
+/// The fix must not turn unit-only enums (the `NifUnitEnum` shape, which really does decode to
+/// a bare atom) into maps: their existing atom defaults stay.
+#[test]
+fn test_struct_module_keeps_atom_default_for_unit_only_enum() {
+    let color = EnumDef {
+        name: "Color".to_string(),
+        rust_path: "my_crate::Color".to_string(),
+        variants: vec![
+            EnumVariant {
+                name: "Red".to_string(),
+                is_default: true,
+                ..Default::default()
+            },
+            EnumVariant {
+                name: "Blue".to_string(),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    let config_type = TypeDef {
+        name: "Palette".to_string(),
+        rust_path: "my_crate::Palette".to_string(),
+        fields: vec![make_field("color", TypeRef::Named("Color".to_string()), false)],
+        ..Default::default()
+    };
+
+    let config = make_config("test_app");
+    let api = ApiSurface {
+        crate_name: "test-app".to_string(),
+        version: "1.0.0".to_string(),
+        types: vec![config_type],
+        enums: vec![color],
+        ..Default::default()
+    };
+
+    let backend = RustlerBackend;
+    let generated = backend
+        .generate_public_api(&api, &config)
+        .expect("generation must succeed");
+
+    let struct_module = generated
+        .iter()
+        .find(|f| f.path.to_string_lossy().ends_with("palette.ex"))
+        .expect("should generate Palette module");
+    let content = &struct_module.content;
+
+    assert!(
+        content.contains("color: :red"),
+        "a NifUnitEnum decodes to a bare atom, so its default stays an atom; got:\n{content}"
     );
 }
 
