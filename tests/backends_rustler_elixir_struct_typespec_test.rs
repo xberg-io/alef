@@ -703,6 +703,23 @@ fn test_struct_module_defaults_data_carrying_enum_field_to_decodable_flat_struct
         content.contains("optional_auth_header: nil"),
         "an optional enum field keeps its nil default; got:\n{content}"
     );
+
+    let enum_module = generated
+        .iter()
+        .find(|f| f.path.to_string_lossy().ends_with("auth_header_format.ex"))
+        .expect("should generate AuthHeaderFormat module");
+    assert!(
+        enum_module
+            .content
+            .contains("defimpl Jason.Encoder, for: TestApp.AuthHeaderFormat"),
+        "the flat enum needs a Jason encoder so a default-built DTO can be Jason-encoded; got:\n{}",
+        enum_module.content
+    );
+    assert!(
+        enum_module.content.contains("Jason.Encoder.encode(\"Bearer\", opts)"),
+        "the default unit variant must encode to its serde wire string; got:\n{}",
+        enum_module.content
+    );
 }
 
 /// The lookup key for an explicit `DefaultValue::EnumVariant` must be `pascal_to_snake`, the same
