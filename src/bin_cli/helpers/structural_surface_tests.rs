@@ -338,3 +338,22 @@ fn swift_property_type_annotation_split_across_lines_still_reports_a_change() {
     assert_eq!(drift.only_on_disk, vec!["A.varcontent:String".to_owned()]);
     assert_eq!(drift.only_in_render, vec!["A.varcontent:RustString".to_owned()]);
 }
+
+#[test]
+fn zig_error_constant_before_a_struct_does_not_hide_its_scope() {
+    let fresh = "pub const default_error = error.Invalid;\npub const Client = struct { ptr: *anyopaque };\n";
+    let scopes = zig_scopes(fresh);
+    assert!(
+        scopes.iter().any(|scope| scope.path == "Client"),
+        "the struct after an error constant must still get a scope: {scopes:?}"
+    );
+    assert!(
+        zig_type_member_keys(fresh, &scopes).contains(&"field:Client.ptr:*anyopaque".to_owned()),
+        "the Client scope must contribute its ptr field"
+    );
+
+    let disk = "pub const default_error = error.Invalid;\npub const Client = struct { ptr: usize };\n";
+    let drift = zig(disk, fresh).expect("a Zig surface exists on both sides");
+    assert_eq!(drift.only_on_disk, vec!["field:Client.ptr:usize".to_owned()]);
+    assert_eq!(drift.only_in_render, vec!["field:Client.ptr:*anyopaque".to_owned()]);
+}

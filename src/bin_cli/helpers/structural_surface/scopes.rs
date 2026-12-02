@@ -212,6 +212,10 @@ fn next_open_brace(text: &str, start: usize) -> Option<usize> {
             b'[' => bracket += 1,
             b']' => bracket = (bracket - 1).max(0),
             b'{' if paren == 0 && bracket == 0 => return Some(index),
+            // A `;` at the declaration's top level ends it. Scanning past this point would
+            // attribute the NEXT declaration's brace to this one -- exactly how an
+            // `error.Invalid;` constant used to hide the struct that followed it. ~keep
+            b';' if paren == 0 && bracket == 0 => return None,
             _ => {}
         }
         index += 1;
