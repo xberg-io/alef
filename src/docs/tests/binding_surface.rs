@@ -151,6 +151,55 @@ fn tagged_enum_values_match_each_bindings_own_surface() {
 }
 
 #[test]
+fn python_untagged_variant_row_has_no_discriminator() {
+    let api = ApiSurface {
+        enums: vec![EnumDef {
+            name: "Block".to_string(),
+            rust_path: "mylib::Block".to_string(),
+            doc: "A block.".to_string(),
+            has_serde: true,
+            serde_tag: Some("type".to_string()),
+            serde_rename_all: Some("snake_case".to_string()),
+            variants: vec![
+                EnumVariant {
+                    name: "Text".to_string(),
+                    doc: "Tagged text.".to_string(),
+                    fields: vec![make_field("content", TypeRef::String, false, None)],
+                    ..EnumVariant::default()
+                },
+                EnumVariant {
+                    name: "Custom".to_string(),
+                    doc: "Bare payload.".to_string(),
+                    is_tuple: true,
+                    serde_untagged: true,
+                    fields: vec![make_field("_0", TypeRef::String, false, None)],
+                    ..EnumVariant::default()
+                },
+            ],
+            ..EnumDef::default()
+        }],
+        ..make_minimal_api("0.1.0")
+    };
+    let files = generate_docs(&api, &config(), &[Language::Python], "out").unwrap();
+    let python = page(&files, "api-python.md");
+
+    assert!(
+        python.contains("| `text` | Tagged text. — Fields:"),
+        "the tagged sibling still compares against serde's discriminator. got:\n{python}"
+    );
+    assert!(
+        !python.contains("| `custom` |"),
+        "a variant with its own `#[serde(untagged)]` has no discriminator, so the page must not \
+         advertise one. got:\n{python}"
+    );
+    assert!(
+        python.contains("| `CUSTOM` | Bare payload. — Fields:"),
+        "the untagged variant keeps the no-discriminator host label the whole-untagged \
+         representation already uses. got:\n{python}"
+    );
+}
+
+#[test]
 fn typescript_optional_property_uses_question_mark_not_a_null_union() {
     let api = fixture();
     let files = generate_docs(&api, &config(), &[Language::Node], "out").unwrap();

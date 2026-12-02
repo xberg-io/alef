@@ -53,18 +53,25 @@ fn wasm_untagged_union_note(
 /// - Java lowers it to a sealed interface whose variants are nested records named after the
 ///   Rust variant verbatim (`gen_java_tagged_union`), e.g. `NodeContent.Formula`.
 /// - Python and TypeScript lower it to a tag object/union, so the value a caller compares is
-///   serde's wire discriminator (`"formula"`), not `FORMULA`/`Formula`.
+///   serde's wire discriminator (`"formula"`), not `FORMULA`/`Formula`. A variant carrying its
+///   own `#[serde(untagged)]` is the exception: it serializes as a bare payload with no
+///   discriminator, so it keeps the no-discriminator label (`enum_variant_name`) the
+///   whole-untagged representation already uses.
 ///
 /// Each arm asks the same predicate the backend's own emitter routes through, rather than
 /// re-deriving the representation here. ~keep
 fn enum_value_label(en: &EnumDef, variant: &EnumVariant, lang: Language, api: &ApiSurface, ffi_prefix: &str) -> String {
     match lang {
         Language::Java if crate::backends::java::gen_bindings::emits_sealed_interface(en) => variant.name.clone(),
-        Language::Python if enum_has_data_variants(en) && serde_enum_repr(en).tag().is_some() => wire_variant_value(
-            &variant.name,
-            variant.serde_rename.as_deref(),
-            en.serde_rename_all.as_deref(),
-        ),
+        Language::Python
+            if !variant.serde_untagged && enum_has_data_variants(en) && serde_enum_repr(en).tag().is_some() =>
+        {
+            wire_variant_value(
+                &variant.name,
+                variant.serde_rename.as_deref(),
+                en.serde_rename_all.as_deref(),
+            )
+        }
         Language::Node if crate::backends::napi::is_tagged_data_enum(en, &api.types) => wire_variant_value(
             &variant.name,
             variant.serde_rename.as_deref(),
