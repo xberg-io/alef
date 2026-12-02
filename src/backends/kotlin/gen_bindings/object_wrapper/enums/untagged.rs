@@ -150,16 +150,22 @@ pub(super) fn emit_kotlin_untagged_deserializer(out: &mut String, en: &EnumDef) 
     out.push_str("}\n");
 }
 
-/// Condition and constructor expression for an untagged tuple-array variant.
-fn tuple_array_deserialize_shape(name: &str, variant: &EnumVariant) -> (&'static str, String) {
-    (
-        "node.isArray",
-        format!(
-            "{name}.{}({})",
-            variant.name,
-            tuple_array_decode_arguments(variant, "node")
-        ),
-    )
+/// Emit a transactional untagged tuple-array arm. The variant is returned only when every visible
+/// element converts; otherwise the next variant is tried, matching serde's untagged contract.
+fn emit_untagged_tuple_array_arm(out: &mut String, name: &str, variant: &EnumVariant) {
+    out.push_str("        if (node.isArray) {\n");
+    out.push_str("            try {\n");
+    out.push_str("                return ");
+    out.push_str(name);
+    out.push('.');
+    out.push_str(&variant.name);
+    out.push('(');
+    out.push_str(&tuple_array_decode_arguments(variant, "node"));
+    out.push_str(")\n");
+    out.push_str("            } catch (_: com.fasterxml.jackson.databind.exc.MismatchedInputException) {\n");
+    out.push_str("            } catch (_: com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException) {\n");
+    out.push_str("            }\n");
+    out.push_str("        }\n");
 }
 
 /// Emit one `if (<condition>) return/{ ... }` arm of `deserialize` inside
@@ -181,9 +187,13 @@ fn emit_untagged_deserialize_arm(out: &mut String, name: &str, variant: &EnumVar
         return;
     }
 
-    let (condition, inner_expr) = if tuple_array_arity(variant).is_some() {
-        tuple_array_deserialize_shape(name, variant)
-    } else if fields.len() == 1 && is_tuple_field_name(&fields[0].1.name) {
+    // Serde's untagged contract selects the first variant that successfully deserializes.
+    if tuple_array_arity(variant).is_some() {
+        emit_untagged_tuple_array_arm(out, name, variant);
+        return;
+    }
+
+    let (condition, inner_expr) = if fields.len() == 1 && is_tuple_field_name(&fields[0].1.name) {
         let ty = &fields[0].1.ty;
         match ty {
             TypeRef::String => ("node.isTextual", format!("{name}.{}(node.asText())", variant.name)),

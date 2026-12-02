@@ -1282,6 +1282,52 @@ fn untagged_tuple_variant_keeps_original_wire_positions() {
     );
 }
 
+/// Serde's untagged contract picks the first variant that actually deserializes. A tuple arm that
+/// structurally matches an array but fails its element conversion must fall through, not return.
+#[test]
+fn untagged_failed_tuple_conversion_falls_through_to_the_next_variant() {
+    let en = make_enum(
+        "Value",
+        None,
+        true,
+        None,
+        vec![
+            make_variant(
+                "Numbers",
+                None,
+                vec![
+                    make_field("_0", TypeRef::Primitive(crate::core::ir::PrimitiveType::I32)),
+                    make_field("_1", TypeRef::Primitive(crate::core::ir::PrimitiveType::I32)),
+                ],
+            ),
+            make_variant(
+                "Strings",
+                None,
+                vec![make_field("_0", TypeRef::Vec(Box::new(TypeRef::String)))],
+            ),
+        ],
+    );
+    let mut out = String::new();
+    emit_enum(&en, &mut out, "", &[]);
+
+    assert!(
+        out.contains("if (node.isArray) {\n            try {\n                return Value.Numbers("),
+        "the tuple conversion must be wrapped in a try block: {out}"
+    );
+    assert!(
+        out.contains("} catch (_: com.fasterxml.jackson.databind.exc.MismatchedInputException) {"),
+        "an element conversion failure must be caught: {out}"
+    );
+    let numbers = out
+        .find("try {\n                return Value.Numbers(")
+        .expect("tuple arm must be transactional");
+    let strings = out.find("Value.Strings(").expect("collection arm must remain emitted");
+    assert!(
+        numbers < strings,
+        "the collection arm must still be reachable after a failed tuple conversion: {out}"
+    );
+}
+
 /// A Rust `Default` impl is not enough to make the emitted Kotlin data class constructible with
 /// no arguments: every constructor parameter must also carry a Kotlin default. A non-optional
 /// scalar with no typed default emits a bare `val count: Int`, so `Counters()` would not compile.
