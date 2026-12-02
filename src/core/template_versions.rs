@@ -446,7 +446,7 @@ pub mod maven {
     pub const BUILD_HELPER_MAVEN_PLUGIN: &str = "3.9.0";
 
     // renovate: datasource=maven depName=org.jetbrains.kotlin:kotlin-gradle-plugin
-    pub const KOTLIN_JVM_PLUGIN: &str = "2.4.21";
+    pub const KOTLIN_JVM_PLUGIN: &str = "2.5.0";
 
     // Android Gradle plugin — hosted on Google's Maven repo, not Maven Central.
     // renovate: datasource=maven depName=com.android.tools.build:gradle
