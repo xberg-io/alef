@@ -5,10 +5,11 @@ use super::*;
 use crate::core::ir::{EnumDef, EnumVariant, FieldDef, PrimitiveType, TypeDef, TypeRef};
 use ahash::AHashSet;
 
-/// A field marked `optional` (bool flag, not wrapped in `TypeRef::Optional`) gets `| undefined`
-/// appended once, matching the convention used elsewhere for `Option<T>` fields.
+/// A field marked `optional` (bool flag, not wrapped in `TypeRef::Optional`) is declared as an
+/// optional property (`?`) and gets `| undefined` appended once, matching the convention used
+/// elsewhere for `Option<T>` fields (#985).
 #[test]
-fn optional_flag_field_appends_undefined_once() {
+fn optional_flag_field_is_an_optional_property_with_undefined_once() {
     let enum_def = EnumDef {
         name: "WithOptionalField".to_string(),
         rust_path: "test_lib::WithOptionalField".to_string(),
@@ -30,7 +31,7 @@ fn optional_flag_field_appends_undefined_once() {
     }];
     let plan = plan_for(&enum_def, &api);
     assert!(
-        plan.contains("export interface AlefHasOptionalWire {\n    maybe: string | undefined;\n}"),
+        plan.contains("export interface AlefHasOptionalWire {\n    maybe?: string | undefined;\n}"),
         "actual:\n{}",
         plan
     );
@@ -694,6 +695,61 @@ fn flattened_internal_enum_tag_key_uses_the_camel_case_wire_name() {
     assert!(
         !all_plans.custom_section.contains("format_type:"),
         "must not declare the snake_case discriminant key the runtime no longer produces, actual:\n{}",
+        all_plans.custom_section
+    );
+}
+
+/// #985: the camelCase `CamelWire` surface of a flattened internally-tagged enum must mark an
+/// optional payload field with `?` too. This is the shape the report showed
+/// (`WasmAssistantMessageCamelWire`) and it must agree with napi's `key?: T`, or an object
+/// literal written against the WASM interface is forced to name a field that is optional at
+/// runtime.
+///
+/// Revert symptom: without the `?` this asserts `thoughtSignatures?: string[] | undefined;` and
+/// fails, because the interface declares a required `thoughtSignatures: string[] | undefined;`.
+#[test]
+fn flattened_internal_enum_optional_payload_field_is_an_optional_property() {
+    let enum_def = EnumDef {
+        name: "MessageKind".to_string(),
+        rust_path: "test_lib::MessageKind".to_string(),
+        serde_tag: Some("kind".to_string()),
+        variants: vec![tuple_variant(
+            "Assistant",
+            TypeRef::Named("AssistantMessage".to_string()),
+        )],
+        ..Default::default()
+    };
+    let mut api = empty_api();
+    api.types = vec![TypeDef {
+        name: "AssistantMessage".to_string(),
+        rust_path: "test_lib::AssistantMessage".to_string(),
+        fields: vec![
+            FieldDef {
+                name: "content".to_string(),
+                ty: TypeRef::String,
+                ..Default::default()
+            },
+            FieldDef {
+                name: "thought_signatures".to_string(),
+                ty: TypeRef::Optional(Box::new(TypeRef::Vec(Box::new(TypeRef::String)))),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    }];
+    api.enums = vec![enum_def.clone()];
+    assert!(
+        super::super::enums::is_fully_flattened_internal_enum(&enum_def, &api.types),
+        "fixture must actually be a flattened internal enum, or this test checks nothing"
+    );
+
+    let all_plans =
+        build_flattened_internal_enum_ts_plan_for_api(&api, &[], &AHashSet::default(), &AHashSet::default(), "Alef");
+    assert!(
+        all_plans
+            .custom_section
+            .contains("thoughtSignatures?: string[] | undefined;"),
+        "actual:\n{}",
         all_plans.custom_section
     );
 }

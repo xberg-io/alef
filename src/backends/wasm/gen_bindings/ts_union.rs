@@ -34,6 +34,8 @@ enum TsAuxDecl {
 struct TsField {
     name: String,
     ts_type: String,
+    /// Whether the member renders with TypeScript's `?` marker. See [`wire_field_is_optional`].
+    optional: bool,
 }
 
 /// Which spelling a [`TsMapContext`] declares field/tag names under. Mirrors
@@ -522,6 +524,7 @@ fn render_interface(name: &str, fields: &[TsField]) -> String {
             fields => fields.iter().map(|f| crate::alef_context! {
                 name => f.name,
                 ts_type => f.ts_type,
+                optional => f.optional,
             }).collect::<Vec<_>>(),
         },
     )
@@ -536,11 +539,24 @@ fn render_inline_object(fields: &[TsField]) -> String {
             fields => fields.iter().map(|f| crate::alef_context! {
                 name => f.name,
                 ts_type => f.ts_type,
+                optional => f.optional,
             }).collect::<Vec<_>>(),
         },
     )
     .trim_end()
     .to_string()
+}
+
+/// Whether a wire member must be declared with TypeScript's `?` marker.
+///
+/// A struct field rendered as a REQUIRED `key: T | undefined` still has to be spelled out in
+/// every object literal typed against the interface, so adding an optional field broke existing
+/// literals (#985). Mirrors
+/// `backends::napi::gen_bindings::wire_types::WireTypes::fields`'s per-field predicate — the IR's
+/// `optional` flag, an `Option<T>` type, or a serde-supplied default — so the two binding surfaces
+/// declare the same field optional.
+fn wire_field_is_optional(field: &FieldDef) -> bool {
+    field.optional || field.default.is_some() || matches!(field.ty, TypeRef::Optional(_))
 }
 
 struct TsMapContext<'a> {
@@ -634,6 +650,7 @@ impl TsMapContext<'_> {
                 TsField {
                     name: ts_property_key(&wire),
                     ts_type: self.map_field_type(f),
+                    optional: wire_field_is_optional(f),
                 }
             })
             .collect()
