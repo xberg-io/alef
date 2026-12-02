@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.133.0] - 2026-12-02
+
 ### Fixed
 
 - WASM wire interfaces declare optional struct fields as optional TypeScript properties (`field?: T`), matching the napi surface — including every field of a struct with a container-level `#[serde(default)]`. They were required keys typed `T | undefined`, so adding an optional field broke every existing object literal written against the interface (#985).
@@ -18,15 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The flat-enum `Jason.Encoder` now honours a variant-level `#[serde(untagged)]`, emitting that variant's payload without the container's tag (#990).
 - An internally tagged flat enum's `Jason.Encoder` now re-encodes a data payload through its own `Jason.Encoder` before merging the tag, preserving custom field encodings such as bytes (#990).
 - Generated reference pages spell enum variants and optional fields the way each binding declares them: Java tagged-enum variants as their nested record names (`Formula`, not `FORMULA`), Python and TypeScript tagged discriminators as serde's wire value (`formula`), and TypeScript optional properties as `caption?: string` with an `undefined` default instead of a required `string | null` (#980).
-- The Swift backend omits a single unrepresentable field (such as `serde_json::Value`) from its first-class struct with a warning naming the type and field, instead of aliasing the whole containing type to `RustBridge.X` and dropping its `Codable`/`Hashable`/`Sendable` conformances and initializer signature. A type left with no representable field now fails generation with a diagnostic (#988).
-- Follow-up to the Swift unrepresentable-field fix: an inline self- or mutual recursion (`Option<Box<Node>>`, `A { b: B }`/`B { a: A }`) is omitted instead of becoming a recursive value type; a `serde(deny_unknown_fields)` DTO with an omitted serialized field fails generation rather than emitting a strict decoder that rejects valid Rust JSON; and generated Swift e2e assertions no longer address omitted fields (#988).
+- The Swift backend omits a single unrepresentable field (such as `serde_json::Value`) from its first-class struct with a warning naming the type and field, instead of aliasing the whole containing type to `RustBridge.X` and dropping its `Codable`/`Hashable`/`Sendable` conformances and initializer signature (#988).
+- Swift DTO fields that form an inline self- or mutual recursion (`Option<Box<Node>>`, `A { b: B }` / `B { a: A }`) are omitted instead of becoming recursive Swift value types (#988).
+- A `serde(deny_unknown_fields)` Swift DTO with an omitted serialized field now fails generation instead of emitting a strict decoder that rejects valid Rust JSON (#988).
+- Generated Swift e2e assertions no longer address fields the binding struct omits (#988).
 - A Swift DTO field that references an opaque type (a trait handle, an opaque or excluded type) keeps the whole containing type a `public typealias X = RustBridge.X` again instead of being skipped or failing generation with "no representable fields", so the opaque handle stays reachable. Only a field that is a genuinely unrepresentable leaf (`Json`, `Bytes`, `Path`, `Duration`, `Char`, a non-`String`-keyed `Map`, inline recursion) is omitted while the struct stays first-class (#988).
 - The Swift first-class classifier now resolves the opaque alias path before recursion and emission: a non-`String`-keyed map whose value is an opaque handle, a recursion edge into an alias, and an excluded child type all keep their owners on the `RustBridge` typealias path instead of being dropped; mutually recursive collection DTOs (`A { children: Vec<B> }` / `B { children: Vec<A> }`) bootstrap each other into first-class structs, and the Swift e2e generator applies the same exclusions and classifier as the binding (#988).
 - A Swift serde type whose visible fields are all unrepresentable (for example `ConfigWithPath { root: Path }`) keeps its `public typealias X = RustBridge.X` and stays reachable, with a warning naming the omitted fields, instead of failing generation.
-
-### Added
-
-- Deprecated IR items now carry native markers in the generated bindings: Java/Kotlin emit `@Deprecated` plus a `@deprecated` doc tag, Elixir emits `@deprecated` and includes the note in `@doc`, and Python emits a `DeprecationWarning` and includes the note in the wrapper docstring (#992).
 - Kotlin/Native binding data classes, sealed-class variants and error variants omit a field marked `#[cfg_attr(alef, alef(skip))]` instead of emitting the extract sanitizer's `String` placeholder for an unresolvable type, so a skipped `Option<Box<UpstreamError>>` no longer becomes `val upstream: String?` (#986).
 - Kotlin/JVM (including Kotlin/Android) sealed error variants and enum variant classes omit a field marked `#[cfg_attr(alef, alef(skip))]`; the enum class and its custom serializers/deserializers share one filtered field view, so a skipped field cannot surface as `val upstream: String?` or shift the visible payload's name or message-redaction index (#986).
 - A Kotlin error template that references an `alef(skip)` field now renders `<unavailable>` instead of a `$fieldN` reference to a property the sealed variant no longer declares; visible placeholders keep their original indices (#986).
@@ -36,6 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Untagged Kotlin tuple variants decode transactionally: a structurally matching array whose element conversion fails is caught and later variants are tried, matching serde's first-successful-deserialization rule (#986).
 - Untagged Kotlin integer tuple elements require an integral JSON number, so `[1.5,2.5]` falls through to a later float/collection variant instead of being truncated by Jackson (#986).
 - `alef verify` structurally compares the public surface of formatter-dependent generated files instead of reporting them only as "NOT CHECKED". A public function, property or type removed from the Swift bridge or a `zig fmt`-formatted source now fails verification and names the missing declaration; formatting-only edits still pass. Members are qualified by declaring type, caller-visible modifiers are part of the key, and Zig field/variant/error-set shapes are included, so moving or reshaping a member is drift. A Zig `error.Value` constant no longer hides the struct declaration that follows it from structural verification. The report names every structurally verified path and every path that remains unchecked, and the closing sign-off no longer reads like a fully byte-compared run (#989).
+
+### Added
+
+- Deprecated IR items now carry native markers in the generated bindings: Java/Kotlin emit `@Deprecated` plus a `@deprecated` doc tag, Elixir emits `@deprecated` and includes the note in `@doc`, and Python emits a `DeprecationWarning` and includes the note in the wrapper docstring (#992).
 
 ## [0.132.8] - 2026-11-27
 
