@@ -4,6 +4,7 @@
 use super::tests::make_config;
 use super::*;
 use crate::core::ir::ApiSurface;
+use crate::test_support::toolchain;
 
 const NATIVE_STATIC_LIBS_READER_TEST: &str = r#"package main
 
@@ -60,12 +61,15 @@ fn generated_setup_reader_returns_flags_only() {
         .iter()
         .find(|f| f.path.to_string_lossy().ends_with("cmd/setup/main.go"))
         .expect("cmd/setup/main.go must be generated");
+    let Some(go) = toolchain::GO.open() else {
+        return;
+    };
     let temp = tempfile::tempdir().unwrap();
     let setup_path = temp.path().join("main.go");
     std::fs::write(&setup_path, &setup.content).unwrap();
     let reader_test_path = temp.path().join("main_test.go");
     std::fs::write(&reader_test_path, NATIVE_STATIC_LIBS_READER_TEST).unwrap();
-    let output = std::process::Command::new("go")
+    let output = std::process::Command::new(go)
         .args([
             "test",
             "-run",
