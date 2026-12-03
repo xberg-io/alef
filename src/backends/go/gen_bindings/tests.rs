@@ -8,7 +8,7 @@ fn resolved_one(toml: &str) -> ResolvedCrateConfig {
     cfg.resolve().unwrap().remove(0)
 }
 
-fn make_config() -> ResolvedCrateConfig {
+pub(super) fn make_config() -> ResolvedCrateConfig {
     resolved_one(
         r#"
 [workspace]

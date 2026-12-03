@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The generated Go `cmd/setup` and `alef publish build` now remove terminal escape sequences from the native static libs line: colors, cursor moves, hyperlinks and any other sequence that starts with ESC. A sequence that has no end marker is removed to the end of the input. They also remove the control bytes below 0x20 and 0x7F, except that tab, line feed, vertical tab, form feed and carriage return separate flags, and they keep C1 characters. The Go reader also keeps bytes that are not valid UTF-8. A colored note ending in `-lc` and an ANSI reset made `go build` stop with `malformed #cgo argument` (xberg-io/liter-llm#628).
+
 ## [0.133.0] - 2026-12-02
 
 ### Fixed
