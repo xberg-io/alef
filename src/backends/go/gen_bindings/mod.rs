@@ -457,4 +457,7 @@ mod response_decode_tests;
 mod service_symbol_parity_tests;
 
 #[cfg(test)]
+mod setup_reader_tests;
+
+#[cfg(test)]
 mod tests;
