@@ -197,8 +197,11 @@ fn verify_passes_when_the_swift_bridge_is_only_reformatted() {
         stdout.contains("structural surface verified:"),
         "the report must distinguish a structural pass from a byte comparison:\nstdout:\n{stdout}"
     );
+    let bridge_relative = bridge
+        .strip_prefix(root)
+        .expect("the bridge lives under the fixture root");
     assert!(
-        stdout.contains(&bridge.display().to_string()),
+        stdout.contains(&bridge_relative.display().to_string()),
         "the structural pass must name the bridge file:\nstdout:\n{stdout}"
     );
     assert!(
