@@ -133,6 +133,10 @@ func platformDir(override string) (string, error) {
 		osName = "macos"
 	}
 
+	if runtime.GOOS == "darwin" && runtime.GOARCH == "amd64" {
+		return "", fmt.Errorf("unsupported platform: Intel macOS (x86_64) is not supported; only Apple Silicon (arm64) builds are published")
+	}
+
 	archName := runtime.GOARCH
 	switch runtime.GOARCH {
 	case "amd64":

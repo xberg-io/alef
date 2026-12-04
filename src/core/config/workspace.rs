@@ -107,9 +107,12 @@ pub struct WorkspaceConfig {
     /// [`crate::publish::platform::CANONICAL_TARGET_KEYS`]). Setting a key to
     /// `false` drops every matching target triple from every language's
     /// generated target list (napi platforms, elixir nif targets, C# RIDs,
-    /// ruby cross-platforms, dart native RIDs). Absent keys default to enabled,
-    /// so an empty table leaves generated output unchanged. A per-crate
-    /// `[[crates]] targets` table overrides individual keys.
+    /// ruby cross-platforms, dart native RIDs). The toggles only filter: they
+    /// cannot add a target the generated default lists omit, so `mac_intel = true`
+    /// does not restore Intel macOS, which the defaults no longer contain. Name
+    /// such a target in an explicit per-language platform list instead. Absent
+    /// keys leave the default lists unchanged. A per-crate `[[crates]] targets`
+    /// table overrides individual keys.
     #[serde(default)]
     pub targets: std::collections::BTreeMap<String, bool>,
 

@@ -265,11 +265,12 @@ fn default_component_targets_come_from_the_crate_targets_table_minus_bundled_on(
     let mut config = component_config("");
     config.crates[0].components[0].targets = None;
     config.crates[0].components[0].bundled_on = vec!["aarch64-apple-darwin".to_string()];
-    config.crates[0].targets.insert("mac_intel".to_string(), false);
+    config.crates[0].targets.insert("linux_arm64".to_string(), false);
 
     let resolved = config.resolve().unwrap().remove(0);
     let targets = crate::codegen::component::resolve_component_targets(&resolved, &resolved.components[0]);
     assert!(!targets.iter().any(|target| target == "x86_64-apple-darwin"));
+    assert!(!targets.iter().any(|target| target == "aarch64-unknown-linux-gnu"));
     assert!(!targets.iter().any(|target| target == "aarch64-apple-darwin"));
     assert!(targets.iter().any(|target| target == "x86_64-unknown-linux-gnu"));
 }
