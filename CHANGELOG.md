@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Generated Ruby RBS signatures are no longer routed through poly's `rubyfmt` engine, which cannot parse RBS and reindented them inconsistently, with mixed 2- and 4-space class/attribute depths in one file. `.rbs` is now excluded from alef's poly formatting and coverage passes on both sides, so alef's RBS emitter remains the sole formatter and keeps its consistent 2-space layout (#1015).
+
 ## [0.133.1] - 2026-12-03
 
 ### Fixed
