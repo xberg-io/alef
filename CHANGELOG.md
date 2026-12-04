@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The structural-surface verify regression test compares the reported bridge path after normalising path separators, so the Windows CI leg no longer fails when `Path::display()` renders backslashes against the report's forward-slash paths.
+
 ## [0.133.1] - 2026-12-03
 
 ### Fixed
