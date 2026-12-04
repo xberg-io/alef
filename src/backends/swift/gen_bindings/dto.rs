@@ -963,3 +963,7 @@ mod tests;
 #[cfg(test)]
 #[path = "dto/opaque_fallback_tests.rs"]
 mod opaque_fallback_tests;
+
+#[cfg(test)]
+#[path = "dto/recorded_initializer_tests.rs"]
+mod recorded_initializer_tests;
