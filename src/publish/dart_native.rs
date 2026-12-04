@@ -75,11 +75,6 @@ const WINDOWS_NATIVE_LIB_FORMATS: &[NativeLibFormat] = &[NativeLibFormat::Window
 
 const NATIVE_LIB_PATTERNS: &[NativeLibPattern] = &[
     NativeLibPattern {
-        rid: "macos-x64",
-        rust_target: "x86_64-apple-darwin",
-        formats: MACOS_NATIVE_LIB_FORMATS,
-    },
-    NativeLibPattern {
         rid: "macos-arm64",
         rust_target: "aarch64-apple-darwin",
         formats: MACOS_NATIVE_LIB_FORMATS,
