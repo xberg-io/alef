@@ -99,15 +99,15 @@ fn an_opaque_trait_reference_keeps_the_type_alias_instead_of_failing() {
     );
 }
 
-/// The #988 behaviour must survive: a skippable leaf (`serde_json::Value`) next to a representable
-/// field is omitted while the type stays a first-class Codable struct.
+/// The #988 behaviour must survive: an optional skippable leaf (`Option<serde_json::Value>`) next
+/// to a representable field is omitted while the type stays a first-class Codable struct.
 #[test]
 fn a_string_and_json_struct_stays_first_class_and_skips_the_json_field() {
     let ty = serde_struct(
         "PageMeta",
         vec![
             named_field("url", TypeRef::String),
-            named_field("payload", TypeRef::Json),
+            named_field("payload", TypeRef::Optional(Box::new(TypeRef::Json))),
         ],
     );
     let api = ApiSurface {
@@ -139,5 +139,119 @@ fn a_string_and_json_struct_stays_first_class_and_skips_the_json_field() {
     assert!(
         !module.contains("public typealias PageMeta = "),
         "a skippable leaf must never alias the whole type:\n{module}"
+    );
+}
+
+/// #1013: a **required** `Json` field cannot be omitted while the type stays first-class. The
+/// emitted struct encodes without the key, and the core's deserializer requires it, so
+/// `intoRust()` would throw for every value. The type must keep the opaque alias instead.
+#[tracing_test::traced_test]
+#[test]
+fn a_required_json_field_keeps_the_type_alias() {
+    let ty = serde_struct(
+        "PageMeta",
+        vec![
+            named_field("url", TypeRef::String),
+            named_field("payload", TypeRef::Json),
+        ],
+    );
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![ty],
+        ..Default::default()
+    };
+
+    let known = compute_first_class_dto_names(&api, &HashSet::new());
+    let classifier = FirstClassClassifier::classify(&api.types, &api.enums, &HashSet::new());
+    let recursion = InlineRecursion::new(api.types.iter());
+    assert!(
+        !known.contains("PageMeta"),
+        "a required unrepresentable field must keep the type out of the first-class set: {known:?}"
+    );
+    let required: Vec<&str> = classifier
+        .required_unrepresentable_fields(&api.types[0], &recursion)
+        .iter()
+        .map(|field| field.name.as_str())
+        .collect();
+    assert_eq!(required, vec!["payload"], "the required omitted field must be named");
+    assert!(
+        !can_emit_first_class_struct(&api.types[0], &SwiftMapper, &HashSet::new(), &classifier, &recursion),
+        "a pruned type must never still be emitted as a struct"
+    );
+
+    let module = generated_swift_module(&api, "public typealias PageMeta = RustBridge.PageMeta");
+    assert!(
+        module.contains("public typealias PageMeta = RustBridge.PageMeta"),
+        "the type must stay reachable through the bridge alias:\n{module}"
+    );
+    assert!(
+        !module.contains("public struct PageMeta"),
+        "a required unrepresentable field must not produce a struct whose `intoRust()` throws:\n{module}"
+    );
+    logs_assert(|lines: &[&str]| {
+        if lines
+            .iter()
+            .any(|line| line.contains("PageMeta") && line.contains("payload") && line.contains("required field"))
+        {
+            Ok(())
+        } else {
+            Err(format!(
+                "expected a warning naming the owner and the required omitted field, got: {lines:?}"
+            ))
+        }
+    });
+}
+
+/// Pruning iterates to a fixed point: `PageMeta` is removed for its required `Json`, which makes
+/// the required `meta: PageMeta` field on `Envelope` unrepresentable, so `Envelope` must fall back
+/// too. A single pass would leave `Envelope` as a struct whose `intoRust()` drops a required key.
+#[tracing_test::traced_test]
+#[test]
+fn a_required_child_pruned_for_its_own_required_json_prunes_its_parent() {
+    let page_meta = serde_struct(
+        "PageMeta",
+        vec![
+            named_field("url", TypeRef::String),
+            named_field("payload", TypeRef::Json),
+        ],
+    );
+    let envelope = serde_struct(
+        "Envelope",
+        vec![
+            named_field("label", TypeRef::String),
+            named_field("meta", TypeRef::Named("PageMeta".to_string())),
+        ],
+    );
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![page_meta, envelope],
+        ..Default::default()
+    };
+
+    let known = compute_first_class_dto_names(&api, &HashSet::new());
+    let classifier = FirstClassClassifier::classify(&api.types, &api.enums, &HashSet::new());
+    let recursion = InlineRecursion::new(api.types.iter());
+    assert!(
+        !known.contains("PageMeta") && !known.contains("Envelope"),
+        "the child and its parent must both leave the first-class set: {known:?}"
+    );
+    let required: Vec<&str> = classifier
+        .required_unrepresentable_fields(api.types.iter().find(|ty| ty.name == "Envelope").unwrap(), &recursion)
+        .iter()
+        .map(|field| field.name.as_str())
+        .collect();
+    assert_eq!(required, vec!["meta"], "the cascade must name the child field");
+
+    let module = generated_swift_module(&api, "public typealias Envelope = RustBridge.Envelope");
+    assert!(
+        module.contains("public typealias PageMeta = RustBridge.PageMeta")
+            && module.contains("public typealias Envelope = RustBridge.Envelope"),
+        "both types must stay reachable through their bridge aliases:\n{module}"
+    );
+    assert!(
+        !module.contains("public struct PageMeta") && !module.contains("public struct Envelope"),
+        "neither type may become a struct whose `intoRust()` drops a required key:\n{module}"
     );
 }

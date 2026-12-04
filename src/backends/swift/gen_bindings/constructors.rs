@@ -28,7 +28,7 @@ fn field_default(owner: &TypeDef, field: &FieldDef) -> Option<String> {
         .or_else(|| (field.optional || matches!(field.ty, TypeRef::Optional(_))).then(|| "nil".into()))
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, PartialEq, Eq)]
 pub(super) struct LegacyInitializer {
     params: String,
     args: String,
@@ -39,12 +39,34 @@ pub(super) fn recorded_initializers(
     fields: &[&FieldDef],
     parameters: &[String],
 ) -> anyhow::Result<Vec<LegacyInitializer>> {
-    std::iter::once(owner.legacy_constructor_fields())
+    let signatures = std::iter::once(owner.legacy_constructor_fields())
         .filter(|signature| !signature.is_empty())
-        .chain(owner.constructor_history().iter().map(Vec::as_slice))
-        .map(|signature| recorded_initializer(owner, signature, fields, parameters))
-        .filter_map(Result::transpose)
-        .collect()
+        .chain(owner.constructor_history().iter().map(Vec::as_slice));
+    let mut initializers: Vec<LegacyInitializer> = Vec::new();
+    let mut warned = std::collections::HashSet::new();
+    for signature in signatures {
+        // A recorded signature was captured before a field became unrepresentable. The field is
+        // already absent from `fields` (the first-class emitter warned about it), so keeping the
+        // name here would fail generation on a signature that can no longer be expressed. ~keep
+        for name in signature {
+            if !fields.iter().any(|field| &field.name == name) && warned.insert(name.as_str()) {
+                tracing::warn!(
+                    owner = %owner.name,
+                    field = %name,
+                    "Swift DTO '{}' recorded initializer field '{}' is not a representable Swift \
+                     stored property; dropping it from the recorded signature",
+                    owner.name,
+                    name
+                );
+            }
+        }
+        if let Some(initializer) = recorded_initializer(owner, signature, fields, parameters)?
+            && !initializers.contains(&initializer)
+        {
+            initializers.push(initializer);
+        }
+    }
+    Ok(initializers)
 }
 
 fn recorded_initializer(
@@ -53,13 +75,17 @@ fn recorded_initializer(
     fields: &[&FieldDef],
     parameters: &[String],
 ) -> anyhow::Result<Option<LegacyInitializer>> {
-    if fields.iter().map(|field| &field.name).eq(legacy.iter()) {
+    let recorded: Vec<&String> = legacy
+        .iter()
+        .filter(|name| fields.iter().any(|field| &field.name == *name))
+        .collect();
+    if recorded.is_empty() || fields.iter().map(|field| &field.name).eq(recorded.iter().copied()) {
         return Ok(None);
     }
-    let params = legacy
+    let params = recorded
         .iter()
         .map(|name| {
-            let index = fields.iter().position(|field| &field.name == name).with_context(|| {
+            let index = fields.iter().position(|field| &field.name == *name).with_context(|| {
                 format!(
                     "Swift DTO {} recorded initializer field `{name}` is unavailable",
                     owner.name
@@ -101,16 +127,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn missing_recorded_field_returns_a_contextual_error() {
+    fn a_recorded_field_omitted_from_the_visible_fields_is_dropped() {
         let mut owner = TypeDef {
             name: "Options".into(),
             ..Default::default()
         };
         owner.version.legacy_constructor_fields = vec!["missing".into()];
-        let error = recorded_initializers(&owner, &[], &[]).unwrap_err().to_string();
-        assert_eq!(
-            error,
-            "Swift DTO Options recorded initializer field `missing` is unavailable"
+        let initializers = recorded_initializers(&owner, &[], &[]).unwrap();
+        assert!(
+            initializers.is_empty(),
+            "a signature left with no visible field must not emit an initializer"
         );
     }
 }

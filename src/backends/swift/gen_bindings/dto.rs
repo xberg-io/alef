@@ -23,7 +23,8 @@ pub(super) fn can_emit_first_class_struct(
     classifier: &FirstClassClassifier,
     recursion: &InlineRecursion,
 ) -> bool {
-    !ty.is_opaque
+    classifier.is_first_class_struct(ty)
+        && !ty.is_opaque
         && ty.has_serde
         && !ty.fields.is_empty()
         && !classifier.type_requires_opaque_bridge(ty)
@@ -182,11 +183,13 @@ pub(crate) fn is_self_reference_through_indirection(ty: &TypeRef, self_name: &st
 ///
 /// This is the same fixed point as [`FirstClassClassifier::classify`]: a candidate is admitted
 /// when it has at least one storable visible field and no field references the opaque alias path
-/// (see [`FirstClassClassifier`]). Unrepresentable *leaf* fields do not disqualify the type: they
-/// are omitted by the classifier's field predicate, and a type left with no representable field
-/// is kept out of the set so the emitter can fail rather than alias it. An opaque reference, by
-/// contrast, is never skipped: it puts the whole type on the `RustBridge.X` typealias path that
-/// keeps the handle reachable.
+/// (see [`FirstClassClassifier`]). An optional or defaulted unrepresentable *leaf* field does not
+/// disqualify the type: it is omitted by the classifier's field predicate. A *required*
+/// unrepresentable field does: omitting it would leave `intoRust()` encoding without a key the
+/// core requires, so the type is pruned back to the `RustBridge.X` typealias. A type left with no
+/// representable field keeps that alias too, so it stays reachable. An opaque reference, by
+/// contrast, is never skipped: it puts the whole type on the typealias path that keeps the handle
+/// reachable.
 ///
 /// This is the authoritative classifier shared by the Swift binding emitter (`gen_bindings`) and
 /// the swift-bridge Rust-crate getter emitter (`gen_rust_crate`): a `Vec<Named>` getter is
@@ -963,3 +966,7 @@ mod tests;
 #[cfg(test)]
 #[path = "dto/opaque_fallback_tests.rs"]
 mod opaque_fallback_tests;
+
+#[cfg(test)]
+#[path = "dto/recorded_initializer_tests.rs"]
+mod recorded_initializer_tests;

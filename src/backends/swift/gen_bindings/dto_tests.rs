@@ -816,8 +816,10 @@ fn an_inline_self_reference_is_omitted_not_bound_as_a_recursive_value() {
     });
 }
 
-/// A two-hop inline cycle (`A { b: B }`, `B { a: A }`) is not resolved by only checking the
-/// owner's own name. Both cycle edges must be omitted while the non-cyclic fields survive.
+/// A two-hop inline cycle (`A { b: Option<B> }`, `B { a: Option<A> }`) is not resolved by only
+/// checking the owner's own name. Both cycle edges must be omitted while the non-cyclic fields
+/// survive. A *required* inline edge (what `Box` hides from the extractor, leaving a bare `Named`)
+/// would make the omitted field lossy and force the opaque alias instead.
 #[tracing_test::traced_test]
 #[test]
 fn a_mutual_inline_recursion_omits_both_cycle_edges() {
@@ -825,14 +827,14 @@ fn a_mutual_inline_recursion_omits_both_cycle_edges() {
         "A",
         vec![
             named_field("label", TypeRef::String),
-            named_field("b", TypeRef::Named("B".to_string())),
+            named_field("b", TypeRef::Optional(Box::new(TypeRef::Named("B".to_string())))),
         ],
     );
     let b = serde_struct(
         "B",
         vec![
             named_field("tag", TypeRef::String),
-            named_field("a", TypeRef::Named("A".to_string())),
+            named_field("a", TypeRef::Optional(Box::new(TypeRef::Named("A".to_string())))),
         ],
     );
     let api = ApiSurface {
