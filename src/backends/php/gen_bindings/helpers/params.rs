@@ -108,8 +108,8 @@ pub(crate) fn has_enum_named_field(typ: &crate::core::ir::TypeDef, enum_names: &
 }
 
 /// Generate PHP-specific function parameter list.
-/// Non-opaque Named types use `&T` (ext-php-rs only provides `FromZvalMut` for `&mut T`/`&T`,
-/// not owned `T`, when `T` is a `#[php_class]`).
+/// Non-opaque Named types use `&T` (the `php_impl` macro accepts a `&T` parameter for a
+/// `#[php_class]` type; 0.17 decodes its `FromZval` through `ClassRef<T>`, not an owned `T`).
 /// Vec<NonOpaqueCustomType> also needs &Vec<T> since the elements are php_class types.
 /// Bridge type aliases (like VisitorHandle) are mapped to raw PHP object types `&mut ZendObject`.
 pub(crate) fn gen_php_function_params(

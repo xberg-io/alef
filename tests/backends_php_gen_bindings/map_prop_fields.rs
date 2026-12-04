@@ -313,9 +313,9 @@ fn optional_named_struct_field_gets_a_working_setter_method() {
     assert!(
         content.contains("pub fn set_security_limits(&mut self, value: Option<&SecurityLimits>)"),
         "an Option<Named-struct> field must now get a real setter method so PHP can actually \
-         configure it. The parameter has to be a shared reference: class_derives! implements \
-         FromZval for &T and IntoZval for owned T, never FromZval for owned T, so taking the \
-         struct by value does not compile:\n{content}"
+         configure it. The parameter has to be a shared reference: ext-php-rs decodes a \
+         `#[php_class]` value through `ClassRef<T>` (0.17 removed the `FromZval for &T` impl \
+         that existed earlier), so taking the struct by value does not compile:\n{content}"
     );
 
     assert!(

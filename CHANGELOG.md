@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (BREAKING)
+
+- Generated PHP bindings now require ext-php-rs 0.17: they decode `#[php_class]` values through `ClassRef<T>` because 0.17 removed the `impl FromZval for &T` that earlier releases generated, so every generated Vec-element and native-return decode site was failing to compile with `E0277`. The scaffolded PHP manifest requires 0.17.0, and a consumer that pins an older ext-php-rs is raised to it on regeneration (#1017).
+
 ## [0.133.1] - 2026-12-03
 
 ### Fixed

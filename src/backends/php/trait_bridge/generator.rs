@@ -27,8 +27,9 @@ pub struct PhpBridgeGenerator {
     pub struct_param_types: std::collections::HashSet<String>,
     /// Callback-RETURN type names that get NATIVE-object marshalling — known serde structs returned
     /// directly by a method, gated to those with a generated `From<Binding> for core` conversion.
-    /// For such a return the bridge first extracts the host's native `#[php_class]` object via
-    /// `FromZval` and converts via `From<Binding>`, falling back to the `val.string()` + serde path.
+    /// For such a return the bridge first extracts the host's native `#[php_class]` object through
+    /// `ClassRef<T>`'s `FromZval` impl and converts via `From<Binding>`, falling back to the
+    /// `val.string()` + serde path.
     pub struct_return_types: std::collections::HashSet<String>,
     /// Rust-defaulted trait methods the bridge forwards to the host when the PHP
     /// object's class defines them (per the shared `forwardable_defaulted_method_names`
@@ -49,8 +50,8 @@ pub(super) fn is_php_encodable(ty: &TypeRef) -> bool {
 }
 
 /// Returns true if a `Zval` for `ty` can be decoded directly via `FromZval` (PHP -> Rust),
-/// recursing into `Vec`. Unlike napi-rs (which lacks `FromNapiValue for f32`), ext-php-rs
-/// 0.15.15 implements `FromZval` for every `PrimitiveType` variant including `f32`
+/// recursing into `Vec`. Unlike napi-rs (which lacks `FromNapiValue for f32`), ext-php-rs 0.17
+/// implements `FromZval` for every `PrimitiveType` variant including `f32`
 /// (`impl FromZval<'_> for f32` in `types/mod.rs`, converting the PHP `double` zval via
 /// `zval.double().map(|v| v as f32)`), so no primitive needs to be excluded here — this
 /// classifier is intentionally identical to [`is_php_encodable`].
@@ -61,8 +62,8 @@ pub(super) fn is_php_decodable(ty: &TypeRef) -> bool {
 impl PhpBridgeGenerator {
     /// Binding `#[php_class]` name to extract for a native-object return, when the return is a bare
     /// `Named` struct on the (conversion-gated) native-marshalled return allowlist. The bridge tries
-    /// `FromZval` (which yields `Some` only for the host's native object) and converts via
-    /// `From<Binding>` for core. `None` keeps the `val.string()` + serde path.
+    /// `ClassRef<T>::from_zval` (which yields `Some` only for the host's native object) and
+    /// converts via `From<Binding>` for core. `None` keeps the `val.string()` + serde path.
     fn native_struct_return<'a>(&self, ty: &'a TypeRef) -> Option<&'a str> {
         match ty {
             TypeRef::Named(n) if self.struct_return_types.contains(n) => Some(n.as_str()),

@@ -893,7 +893,8 @@ fn gen_struct_methods_impl(
         // constructor param. Emitting a mutator for them here would let PHP silently bypass
         // that `readonly` guarantee through a back door, so only non-prop fields qualify.
         //
-        // ~keep ext-php-rs implements `FromZval` for `&T`, not owned PHP wrapper classes.
+        // ~keep ext-php-rs 0.17 decodes `#[php_class]` values through `ClassRef<T>` (which derefs
+        // to `T`), and a `php_impl` setter still takes the class by reference rather than by value.
         if is_optional_named && !is_php_prop_scalar_with_enums(&field.ty, enum_names) {
             let inner_php_type = match &field.ty {
                 TypeRef::Optional(inner) => map_fn(inner),

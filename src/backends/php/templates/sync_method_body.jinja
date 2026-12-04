@@ -18,7 +18,7 @@ match result {
 {%- if native_return_binding %}
         // Native-object return: extract the host's native `#[php_class]` object and convert via
         // `From<{{ native_return_binding }}>` for core, falling back to the array/JSON path.
-        if let Some(native) = <&{{ native_return_binding }} as ext_php_rs::convert::FromZval>::from_zval(&val) {
+        if let Some(native) = <ext_php_rs::types::ClassRef<{{ native_return_binding }}> as ext_php_rs::convert::FromZval>::from_zval(&val) {
             Ok(native.clone().into())
         } else {
             let json_str = val.string().unwrap_or_default();
@@ -56,7 +56,7 @@ match result {
 {% else %}
     Ok(val) => {
 {%- if native_return_binding %}
-        if let Some(native) = <&{{ native_return_binding }} as ext_php_rs::convert::FromZval>::from_zval(&val) {
+        if let Some(native) = <ext_php_rs::types::ClassRef<{{ native_return_binding }}> as ext_php_rs::convert::FromZval>::from_zval(&val) {
             native.clone().into()
         } else {
             match val.string() {
