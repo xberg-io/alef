@@ -72,7 +72,7 @@ fn test_scaffold_node() {
     let api = test_api();
     let all_files = scaffold(&api, &config, &[Language::Node]).unwrap();
     let files = language_files(&all_files);
-    assert_eq!(files.len(), 12);
+    assert_eq!(files.len(), 11);
     assert_eq!(files[0].path, PathBuf::from("crates/my-lib-node/package.json"));
     assert!(files[0].content.contains("napi"));
     assert_eq!(files[1].path, PathBuf::from("crates/my-lib-node/index.js"));

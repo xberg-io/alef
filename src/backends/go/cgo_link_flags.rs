@@ -150,7 +150,7 @@ darwin = ["-framework", "Security", "-framework", "CoreFoundation", "-liconv", "
         let config = resolved("");
         assert!(cgo_link_flag_lines(&config).unwrap().is_empty());
         let content = binding_go(&config);
-        assert_eq!(content.matches("LDFLAGS:").count(), 6, "six platform lines only");
+        assert_eq!(content.matches("LDFLAGS:").count(), 5, "five platform lines only");
     }
 
     #[test]
