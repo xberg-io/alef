@@ -12,7 +12,7 @@ pub(super) fn emit_gradle_build(config: &ResolvedCrateConfig) -> String {
     format!(
         r#"{marker}
 // To build for a different host triple, replace `linuxX64()` with
-// `macosX64()` or `macosArm64()` and update the linkerOpts path accordingly.
+// `macosArm64()` and update the linkerOpts path accordingly.
 
 plugins {{
     kotlin("multiplatform") version "{kotlin_version}"

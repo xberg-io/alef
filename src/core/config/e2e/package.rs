@@ -124,7 +124,7 @@ pub struct PackageRef {
     #[serde(default)]
     pub hash: Option<String>,
     /// Platform-specific Zig package hashes keyed by platform suffix
-    /// (`linux-x86_64`, `linux-aarch64`, `macos-arm64`, `macos-x86_64`, `windows-x86_64`).
+    /// (`linux-x86_64`, `linux-aarch64`, `macos-arm64`, `windows-x86_64`).
     ///
     /// When present in registry mode, alef emits one lazy dependency per platform.
     #[serde(default)]

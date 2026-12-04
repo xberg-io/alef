@@ -72,7 +72,7 @@ fn test_scaffold_node() {
     let api = test_api();
     let all_files = scaffold(&api, &config, &[Language::Node]).unwrap();
     let files = language_files(&all_files);
-    assert_eq!(files.len(), 12);
+    assert_eq!(files.len(), 11);
     assert_eq!(files[0].path, PathBuf::from("crates/my-lib-node/package.json"));
     assert!(files[0].content.contains("napi"));
     assert_eq!(files[1].path, PathBuf::from("crates/my-lib-node/index.js"));
@@ -612,13 +612,13 @@ exclude_platforms = ["linux-x64-musl", "linux-arm64-musl"]
 }
 
 #[test]
-fn test_scaffold_node_targets_toggle_drops_mac_intel() {
+fn test_scaffold_node_targets_toggle_drops_windows_arm64() {
     // The systematic `[targets]` opt-out drops a target across the whole binding, ~keep
     // just like the node-specific `exclude_platforms`. ~keep
     let config = test_config_from_toml(
         r#"
 [crates.targets]
-mac_intel = false
+windows_arm64 = false
 "#,
     );
     let api = test_api();
@@ -634,8 +634,8 @@ mac_intel = false
         .as_object()
         .expect("optionalDependencies must be an object");
     assert!(
-        !optional_deps.contains_key("my-lib-darwin-x64"),
-        "darwin-x64 must be excluded via mac_intel = false"
+        !optional_deps.contains_key("my-lib-win32-arm64-msvc"),
+        "win32-arm64-msvc must be excluded via windows_arm64 = false"
     );
     assert!(
         optional_deps.contains_key("my-lib-darwin-arm64"),
@@ -646,8 +646,8 @@ mac_intel = false
         .as_array()
         .expect("napi.targets must be an array");
     assert!(
-        !targets.iter().any(|t| t == "x86_64-apple-darwin"),
-        "x86_64-apple-darwin must be excluded from napi.targets"
+        !targets.iter().any(|t| t == "aarch64-pc-windows-msvc"),
+        "aarch64-pc-windows-msvc must be excluded from napi.targets"
     );
     assert!(
         targets.iter().any(|t| t == "aarch64-apple-darwin"),
@@ -657,8 +657,8 @@ mac_intel = false
     assert!(
         !files
             .iter()
-            .any(|f| f.path == Path::new("crates/my-lib-node/npm/darwin-x64/package.json")),
-        "darwin-x64 per-platform stub must not be emitted"
+            .any(|f| f.path == Path::new("crates/my-lib-node/npm/win32-arm64-msvc/package.json")),
+        "win32-arm64-msvc per-platform stub must not be emitted"
     );
 
     let index_js = files
@@ -666,8 +666,33 @@ mac_intel = false
         .find(|f| f.path == Path::new("crates/my-lib-node/index.js"))
         .expect("index.js must be emitted");
     assert!(
+        !index_js.content.contains("win32-arm64-msvc"),
+        "index.js dispatch table must not reference win32-arm64-msvc"
+    );
+}
+
+#[test]
+fn test_scaffold_node_defaults_exclude_intel_macos() {
+    let config = test_config();
+    let api = test_api();
+    let files = scaffold(&api, &config, &[Language::Node]).unwrap();
+
+    let parent = files
+        .iter()
+        .find(|f| f.path == Path::new("crates/my-lib-node/package.json"))
+        .expect("parent package.json must be emitted");
+    assert!(
+        !parent.content.contains("x86_64-apple-darwin") && !parent.content.contains("darwin-x64"),
+        "default package.json must not list Intel macOS: {}",
+        parent.content
+    );
+    let index_js = files
+        .iter()
+        .find(|f| f.path == Path::new("crates/my-lib-node/index.js"))
+        .expect("index.js must be emitted");
+    assert!(
         !index_js.content.contains("darwin-x64"),
-        "index.js dispatch table must not reference darwin-x64"
+        "default index.js dispatch table must not reference darwin-x64"
     );
 }
 
