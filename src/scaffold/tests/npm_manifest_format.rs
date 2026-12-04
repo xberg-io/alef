@@ -22,7 +22,7 @@ fn assert_expanded_json_collections(file: &GeneratedFile) {
 }
 
 #[test]
-fn should_expand_all_nine_node_manifests_with_and_without_publish_metadata() {
+fn should_expand_all_eight_node_manifests_with_and_without_publish_metadata() {
     let mut rich = test_config();
     rich.scaffold.as_mut().unwrap().authors = vec!["Primary".into(), "Contributor".into(), "Other".into()];
     for config in [minimal_config_from_toml(""), rich] {
@@ -33,8 +33,8 @@ fn should_expand_all_nine_node_manifests_with_and_without_publish_metadata() {
             .collect();
         assert_eq!(
             manifests.len(),
-            9,
-            "root package and all eight platform packages must be checked"
+            8,
+            "root package and all seven platform packages must be checked"
         );
         for file in manifests {
             assert_expanded_json_collections(file);

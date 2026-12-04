@@ -22,7 +22,6 @@ const DEFAULT_PLATFORMS: &[&str] = &[
     "linux-arm64-gnu",
     "linux-x64-musl",
     "linux-arm64-musl",
-    "darwin-x64",
     "darwin-arm64",
     "win32-x64-msvc",
     "win32-arm64-msvc",
