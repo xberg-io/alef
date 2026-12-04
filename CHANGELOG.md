@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
-- **Breaking:** Intel macOS (`x86_64-apple-darwin`) is no longer in any generated default target list: the napi targets, platforms and loader dispatch (`darwin-x64`), the npm publish default platforms, the C# `RuntimeIdentifiers` (`osx-x64`), the Ruby `CROSS_PLATFORMS` (`x86_64-darwin`), the Dart native libraries (`macos-x64`), the default component targets, and alef's own release CLI matrix. The generated Go cgo preamble, Dart loader, e2e C# project, e2e C download script, Zig e2e project and component host detection no longer handle an Intel macOS host, which now fails as unsupported. The `mac_intel` toggle and an explicit target list that names Intel still work. Regenerate consumers to pick this up (ADR 0033).
+- **Breaking:** Intel macOS (`x86_64-apple-darwin`) is no longer in any generated default target list: the napi targets, platforms and loader dispatch (`darwin-x64`), the npm publish default platforms, the C# `RuntimeIdentifiers` (`osx-x64`), the Ruby `CROSS_PLATFORMS` (`x86_64-darwin`), the Dart native libraries (`macos-x64`), the default component targets, and alef's own release CLI matrix. The generated Go cgo preamble, Dart loader, e2e C# project, e2e C download script, Zig e2e project and component host detection no longer handle an Intel macOS host, which now fails as unsupported. The `mac_intel` toggle only filters the defaults, so `mac_intel = true` does not restore Intel macOS; an explicit per-language platform list can still name it. The Go `cmd/setup` tool and the Dart loader fail with an explicit Intel macOS error instead of requesting a missing asset. Regenerate consumers to pick this up (ADR 0033).
 
 ### Fixed
 

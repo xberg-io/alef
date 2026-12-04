@@ -33,7 +33,7 @@ Should the generator keep Intel macOS as a default and make each consumer opt ou
 ## Decision Outcome
 
 Chosen option: "Remove Intel macOS from the default tables and keep the `mac_intel` toggle and the generic triple
-mapping", because it gives one source of truth without breaking a consumer that names Intel in an explicit list.
+mapping", because it gives one source of truth without breaking a consumer that names Intel in an explicit per-language list.
 
 The napi targets, platforms and loader dispatch rows, the npm publish default platforms, the C# published runtime
 identifiers, the Ruby cross-compile platforms, the Dart native library patterns, `SUPPORTED_COMPONENT_TARGETS` and
@@ -41,7 +41,10 @@ alef's own release matrix (`.github/cli-targets.json`) no longer list Intel macO
 Dart loader, e2e C# project, e2e C download script and Zig e2e project no longer emit an Intel branch, and the generated
 component host detection returns an unsupported-host error on Intel macOS. The Dart loader returns no RID for an Intel
 host, which takes its existing unsupported-platform path. The `mac_intel` key, `canonical_target_key`, `csharp_rid`,
-`go_java_platform` and the triple parsers stay, so an explicit target list or `mac_intel = true` still resolves.
+`go_java_platform` and the triple parsers stay, so an explicit per-language platform list that names Intel still resolves.
+The `[targets]` toggles only filter the defaults: `mac_intel = true` cannot restore an entry the defaults omit, so an
+explicit per-language list is the way to name Intel macOS. The Go `cmd/setup` tool and the Dart loader report an
+explicit Intel macOS error instead of requesting a missing asset.
 `alef-component-runtime`'s `host_target()` is a runtime API and is unchanged. The iOS simulator text is out of scope.
 
 ### Consequences

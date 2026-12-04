@@ -851,6 +851,10 @@ fn prologue_replacement_uses_abi_current_for_arch_detection() {
     assert!(replacement.contains("'linux-x64'"), "must map to linux-x64 RID");
     assert!(replacement.contains("'macos-arm64'"), "must map to macos-arm64 RID");
     assert!(!replacement.contains("'macos-x64'"), "must not map an macos-x64 RID");
+    assert!(
+        replacement.contains("if (rid == null)") && replacement.contains("UnsupportedError"),
+        "an unresolved RID must fail with an explicit unsupported-platform error"
+    );
 }
 
 #[test]

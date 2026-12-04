@@ -187,7 +187,13 @@
     // let flutter_rust_bridge attempt a doomed relative-path dlopen. Name the
     // exact release asset, the fetch command, and the env-var override so the
     // consumer can recover.
-    final rid = nativeComputeRid() ?? Platform.operatingSystem;
+    final rid = nativeComputeRid();
+    if (rid == null) {
+      throw UnsupportedError(
+        'Native library for {{ package_name }} is unavailable on ${Platform.operatingSystem}/${Abi.current()}. '
+        'Intel macOS (x86_64) is not supported; xberg-io ships Apple Silicon (arm64) builds only.',
+      );
+    }
     throw StateError(
       'Native library for {{ package_name }} ($rid) was not found. '
       'Expected it in the versioned cache (${nativeCacheDir() ?? '<unresolved cache dir>'}) '

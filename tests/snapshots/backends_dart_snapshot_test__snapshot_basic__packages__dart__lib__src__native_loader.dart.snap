@@ -154,6 +154,11 @@ Future<String?> nativeBundledLibPath() async {
 String nativeAssetBlob() {
   final os = _osName();
   final abi = Abi.current();
+  if (os == 'macos' && abi != Abi.macosArm64) {
+    throw UnsupportedError(
+      'Intel macOS (x86_64) is not supported; xberg-io ships Apple Silicon (arm64) builds only',
+    );
+  }
   final arch = (abi == Abi.macosArm64 ||
           abi == Abi.linuxArm64 ||
           abi == Abi.windowsArm64)
@@ -184,6 +189,12 @@ String nativeAssetUrlBase() {
 /// Throws a [StateError] on checksum mismatch and an [Exception] on any HTTP
 /// or extraction failure.
 Future<String> nativeDownloadAndCacheLibrary() async {
+  if (nativeComputeRid() == null) {
+    throw UnsupportedError(
+      'Unsupported platform ${Platform.operatingSystem}/${Abi.current()} for the $nativeAssetPrefix native library. '
+      'Intel macOS (x86_64) is not supported; xberg-io ships Apple Silicon (arm64) builds only.',
+    );
+  }
   final cacheDir = nativeCacheDir();
   if (cacheDir == null) {
     throw StateError(
