@@ -13,12 +13,16 @@ use std::collections::HashSet;
 ///
 /// A type is a *candidate* when it is a non-trait, non-opaque serde type with visible fields and
 /// is not excluded. Candidates fall into three sets:
-/// - **value** (first-class): admitted into `known`, emitted as a Codable struct;
+/// - **value** (first-class): admitted into `known`, emitted as a Codable struct. A candidate
+///   with a required field it cannot store is pruned back to the alias path: the emitted struct
+///   would omit a key the core's deserializer requires, so `intoRust()` would throw on every
+///   value;
 /// - **alias**: forced onto `public typealias X = RustBridge.X` because a field reaches a name
 ///   that is not a value type (a trait, an opaque handle, an excluded or non-serde type, or
-///   another alias). Alias resolution is a fixed point and runs before any recursion or emission
-///   decision, so an opaque reference reached through `Optional`, `Vec` or `Map` — including one
-///   whose element is a non-`String`-keyed map value — never disappears behind a skipped field;
+///   another alias), or because pruning removed a required unrepresentable field. Alias
+///   resolution is a fixed point and runs before any recursion or emission decision, so an
+///   opaque reference reached through `Optional`, `Vec` or `Map` — including one whose element is
+///   a non-`String`-keyed map value — never disappears behind a skipped field;
 /// - **leaf-only**: neither value nor alias, because every visible field is a skippable leaf
 ///   (`Json`, `Bytes`, `Path`, `Duration`, `Char`, a non-`String`-keyed `Map`, inline recursion).
 ///   Such a type keeps the `RustBridge` typealias so it stays reachable, with a warning naming the
@@ -30,6 +34,8 @@ pub(crate) struct FirstClassClassifier {
     enum_names: HashSet<String>,
     candidate_names: HashSet<String>,
     alias_names: HashSet<String>,
+    /// Candidates removed from `known` because they have a required field the struct cannot store.
+    pruned: HashSet<String>,
 }
 
 impl FirstClassClassifier {
@@ -54,10 +60,14 @@ impl FirstClassClassifier {
             enum_names,
             candidate_names,
             alias_names: HashSet::new(),
+            pruned: HashSet::new(),
         };
         classifier.alias_names = classifier.compute_alias_names(types);
         let recursion = InlineRecursion::new(types.iter().filter(|t| !exclude_types.contains(&t.name)));
         classifier.known = classifier.compute_known(types, &recursion);
+        let (known, pruned) = classifier.prune_required_unrepresentable(types, &recursion);
+        classifier.known = known;
+        classifier.pruned = pruned;
         classifier
     }
 
@@ -129,6 +139,82 @@ impl FirstClassClassifier {
             }
         }
         known
+    }
+
+    /// Remove candidates whose first-class struct would drop a field the core payload still
+    /// requires.
+    ///
+    /// The struct omits every field [`Self::field_emitted`] rejects, and `intoRust()` serializes
+    /// that struct with `JSONEncoder`. If an omitted field is required by the core's deserializer
+    /// (not `Option`, no field/container serde default), the resulting JSON lacks a key serde
+    /// requires, so `intoRust()` throws for every value. Such a type must keep the opaque
+    /// `RustBridge.X` alias instead of becoming a struct.
+    ///
+    /// Pruning runs *after* [`Self::compute_known`] and iterates to a fixed point: a required
+    /// `Named` child removed here is no longer a representable field, so its parent is pruned in
+    /// the next round. It deliberately does not gate admission, because the collection bootstrap
+    /// (`A { children: Vec<B> }` / `B { children: Vec<A> }`) needs both candidates admitted before
+    /// either can be judged.
+    fn prune_required_unrepresentable(
+        &self,
+        types: &[TypeDef],
+        recursion: &InlineRecursion,
+    ) -> (HashSet<String>, HashSet<String>) {
+        let mut known = self.known.clone();
+        let mut pruned = HashSet::new();
+        loop {
+            let round: HashSet<String> = types
+                .iter()
+                .filter(|ty| self.candidate_names.contains(&ty.name) && known.contains(&ty.name))
+                .filter(|ty| {
+                    !self
+                        .required_unrepresentable_fields_given(ty, &known, recursion)
+                        .is_empty()
+                })
+                .map(|ty| ty.name.clone())
+                .collect();
+            if round.is_empty() {
+                break;
+            }
+            known.retain(|name| !round.contains(name));
+            pruned.extend(round);
+        }
+        (known, pruned)
+    }
+
+    /// Binding-visible fields this classifier cannot store but serde still requires in the core
+    /// payload, for a candidate that was pruned from the first-class set for exactly this reason.
+    ///
+    /// A non-empty result means the type cannot become a first-class struct: the emitted struct
+    /// would omit these fields, and its JSON would therefore fail the core's own deserializer.
+    /// `serde(skip)` fields are excluded because the core never reads them from the payload, and
+    /// `Option`/defaulted fields are excluded because an absent key is legal for them.
+    pub(crate) fn required_unrepresentable_fields<'a>(
+        &self,
+        ty: &'a TypeDef,
+        recursion: &InlineRecursion,
+    ) -> Vec<&'a FieldDef> {
+        if !self.pruned.contains(&ty.name) {
+            return Vec::new();
+        }
+        self.required_unrepresentable_fields_given(ty, &self.known, recursion)
+    }
+
+    fn required_unrepresentable_fields_given<'a>(
+        &self,
+        ty: &'a TypeDef,
+        known: &HashSet<String>,
+        recursion: &InlineRecursion,
+    ) -> Vec<&'a FieldDef> {
+        if ty.serde_container_default {
+            return Vec::new();
+        }
+        binding_fields(&ty.fields)
+            .filter(|field| !field.serde_skip)
+            .filter(|field| !field.optional && !matches!(field.ty, TypeRef::Optional(_)))
+            .filter(|field| !has_serde_default(field))
+            .filter(|field| !self.field_emitted_given(field, &ty.name, known, recursion))
+            .collect()
     }
 
     /// Whether any binding-visible field references an opaque handle that forces the whole type to
@@ -340,9 +426,10 @@ pub(crate) fn has_no_representable_fields(
 ///   not the `String` leaf-JSON convention `SwiftMapper::json()` uses everywhere else. A bare
 ///   `Json` field stays rejected: only the Map-value position has a Codable substitute. ~keep
 /// - Path, Bytes, Duration, Char, Json (outside a Map value) — not representable as idiomatic
-///   Swift stored props without additional infra. A type left with no representable field after
-///   this skip fails generation rather than aliasing the whole type, unless one of its fields is
-///   an opaque reference ([`field_requires_opaque_bridge`]), which keeps the alias fallback.
+///   Swift stored props without additional infra. An optional or defaulted such field is omitted
+///   while the type stays first-class; a required one prunes the whole type to the opaque
+///   `RustBridge.X` alias (see [`FirstClassClassifier::required_unrepresentable_fields`]). A type
+///   left with no representable field keeps that alias too, so it stays reachable.
 pub(crate) fn first_class_field_supported(ty: &TypeRef, known_dto_names: &HashSet<String>) -> bool {
     match ty {
         TypeRef::Primitive(_) | TypeRef::String => true,
@@ -355,4 +442,16 @@ pub(crate) fn first_class_field_supported(ty: &TypeRef, known_dto_names: &HashSe
         }
         _ => false,
     }
+}
+
+/// Whether serde fills this field when its JSON key is absent.
+///
+/// Covers both `#[serde(default)]` and `#[serde(default = "path")]`; the extractor records the
+/// latter as the attribute spelling in [`FieldDef::default`]. ~keep
+fn has_serde_default(field: &FieldDef) -> bool {
+    field.has_bare_serde_default()
+        || field
+            .default
+            .as_deref()
+            .is_some_and(|value| value.starts_with("serde(default"))
 }

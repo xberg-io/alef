@@ -370,7 +370,22 @@ impl Backend for SwiftBackend {
                     &mut body,
                 )?;
             } else {
-                if dto::has_no_representable_fields(ty, &classifier, &recursion) {
+                let required = classifier.required_unrepresentable_fields(ty, &recursion);
+                if !required.is_empty() {
+                    let omitted: Vec<String> = required
+                        .iter()
+                        .map(|field| format!("{} ({:?})", field.name, field.ty))
+                        .collect();
+                    tracing::warn!(
+                        owner = %ty.name,
+                        omitted = %omitted.join(", "),
+                        "Swift DTO '{}' cannot be a first-class struct because required field(s) \
+                         have no representable Swift stored-property form; emitting the \
+                         `RustBridge` typealias so `intoRust()` cannot fail on a missing key: {}",
+                        ty.name,
+                        omitted.join(", ")
+                    );
+                } else if dto::has_no_representable_fields(ty, &classifier, &recursion) {
                     let omitted: Vec<String> = crate::codegen::shared::binding_fields(&ty.fields)
                         .map(|field| format!("{} ({:?})", field.name, field.ty))
                         .collect();

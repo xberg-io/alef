@@ -43,14 +43,7 @@ fn serde_struct(name: &str, fields: Vec<FieldDef>) -> TypeDef {
     }
 }
 
-/// #1013: a recorded constructor signature still names a field that the first-class classifier
-/// omits (`Duration`). The field is already gone from every emitter layer, so the recorded
-/// signature must drop it too instead of failing generation. Both the legacy and the history
-/// signature reduce to the same visible prefix, so exactly one overload may be emitted — a second
-/// identical `init` is a redeclaration in Swift.
-#[tracing_test::traced_test]
-#[test]
-fn a_recorded_field_omitted_from_the_first_class_struct_is_dropped_from_its_initializer() {
+fn browser_config() -> TypeDef {
     let mut ty = serde_struct(
         "BrowserConfig",
         vec![
@@ -68,6 +61,20 @@ fn a_recorded_field_omitted_from_the_first_class_struct_is_dropped_from_its_init
     ty.has_default = true;
     ty.version.legacy_constructor_fields = vec!["name".into(), "timeout".into()];
     ty.version.constructor_history = vec![vec!["name".into(), "timeout".into(), "overall_timeout".into()]];
+    ty
+}
+
+/// #1013: a recorded constructor signature still names a field that the first-class classifier
+/// omits (`Duration`). The real `BrowserConfig` carries `#[serde(default)]`, so an absent
+/// `timeout` key is legal and the type stays first-class. The field is already gone from every
+/// emitter layer, so the recorded signature must drop it too instead of failing generation. Both
+/// the legacy and the history signature reduce to the same visible prefix, so exactly one overload
+/// may be emitted — a second identical `init` is a redeclaration in Swift.
+#[tracing_test::traced_test]
+#[test]
+fn a_recorded_field_omitted_from_the_first_class_struct_is_dropped_from_its_initializer() {
+    let mut ty = browser_config();
+    ty.serde_container_default = true;
     let api = ApiSurface {
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -122,6 +129,48 @@ fn a_recorded_field_omitted_from_the_first_class_struct_is_dropped_from_its_init
         } else {
             Err(format!(
                 "expected a warning naming the recorded initializer and the dropped field, got: {lines:?}"
+            ))
+        }
+    });
+}
+
+/// Without the container-level `#[serde(default)]`, the same required `timeout` field cannot be
+/// omitted: the first-class struct would encode without a key the core requires, so `intoRust()`
+/// would throw for every value. The type must keep the opaque alias instead.
+#[tracing_test::traced_test]
+#[test]
+fn without_a_container_default_the_required_duration_field_keeps_the_alias() {
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![browser_config()],
+        ..Default::default()
+    };
+
+    let known = compute_first_class_dto_names(&api, &HashSet::new());
+    assert!(
+        !known.contains("BrowserConfig"),
+        "a required unrepresentable field must keep the type out of the first-class set: {known:?}"
+    );
+
+    let module = generated_swift_module(&api, "public typealias BrowserConfig = RustBridge.BrowserConfig");
+    assert!(
+        module.contains("public typealias BrowserConfig = RustBridge.BrowserConfig"),
+        "the type must stay reachable through the bridge alias:\n{module}"
+    );
+    assert!(
+        !module.contains("public struct BrowserConfig"),
+        "the type must not become a struct whose `intoRust()` omits a required key:\n{module}"
+    );
+    logs_assert(|lines: &[&str]| {
+        if lines
+            .iter()
+            .any(|line| line.contains("BrowserConfig") && line.contains("timeout") && line.contains("required field"))
+        {
+            Ok(())
+        } else {
+            Err(format!(
+                "expected a warning naming the owner and the required omitted fields, got: {lines:?}"
             ))
         }
     });

@@ -21,7 +21,8 @@ fn field(name: &str, ty: TypeRef) -> FieldDef {
 }
 
 /// `Envelope` is first-class through `label`; `marker` names a type that never becomes a
-/// first-class struct, and `citations` is a leaf `Json` array. Both are omitted.
+/// first-class struct, and `citations` is a leaf `Json` array. Both are optional here (the
+/// required-field rule would otherwise keep the owner on the opaque alias), and both are omitted.
 fn type_defs() -> Vec<TypeDef> {
     vec![
         TypeDef {
@@ -29,7 +30,10 @@ fn type_defs() -> Vec<TypeDef> {
             has_serde: true,
             fields: vec![
                 field("label", TypeRef::String),
-                field("marker", TypeRef::Named("OpaqueMarker".to_string())),
+                field(
+                    "marker",
+                    TypeRef::Optional(Box::new(TypeRef::Named("OpaqueMarker".to_string()))),
+                ),
                 field(
                     "citations",
                     TypeRef::Optional(Box::new(TypeRef::Vec(Box::new(TypeRef::Json)))),

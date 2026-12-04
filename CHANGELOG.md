@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A Swift first-class DTO whose recorded constructor signature names a field the first-class classifier omits (for example a `Duration` or `PathBuf` field) now drops that field from the generated initializer with a warning instead of failing generation, and recorded signatures that become identical after the drop collapse into one overload (#1013).
+- A Swift first-class DTO whose recorded constructor signature names a field the first-class classifier omits (for example a `Duration` or `PathBuf` field) now drops that field from the generated initializer with a warning instead of failing generation, and recorded signatures that become identical after the drop collapse into one overload. A required unrepresentable field keeps the whole type an opaque `RustBridge` alias so `intoRust()` cannot fail on a missing key; optional or defaulted fields stay omitted while the type stays first-class (#1013).
 
 ## [0.133.1] - 2026-12-03
 
