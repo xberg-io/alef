@@ -165,7 +165,14 @@ fn capsule_forwarder_emits_opaque_pointer_reconstruction() {
         ..Default::default()
     };
     let mut out = String::new();
-    capsule::emit_capsule_free_function_forwarder(&func, "GetLanguage", &cfg, &mut out);
+    capsule::emit_capsule_free_function_forwarder(
+        &func,
+        "GetLanguage",
+        &cfg,
+        &HashSet::new(),
+        &HashSet::new(),
+        &mut out,
+    );
     assert!(
         out.contains("OpaquePointer(bitPattern:"),
         "capsule forwarder must reconstruct OpaquePointer via bitPattern. Got:\n{out}"
@@ -173,6 +180,53 @@ fn capsule_forwarder_emits_opaque_pointer_reconstruction() {
     assert!(
         out.contains("addr != 0"),
         "capsule forwarder must check for 0 sentinel. Got:\n{out}"
+    );
+}
+
+/// A capsule-returning free function can mix `&str` with a scalar (`get_language_with_deadline`
+/// takes an `f64` deadline). The forwarder must keep each parameter's real Swift type and pass
+/// the converted argument, instead of retyping every parameter as `String`.
+#[test]
+fn capsule_forwarder_uses_each_parameters_declared_swift_type() {
+    let func = make_function(
+        "get_language_with_deadline",
+        vec![
+            ("name", TypeRef::String),
+            ("deadline_secs", TypeRef::Primitive(PrimitiveType::F64)),
+        ],
+        TypeRef::Named("Language".to_string()),
+    );
+    let cfg = crate::core::config::HostCapsuleTypeConfig {
+        host_type: "MyLib.Language".to_string(),
+        package: String::new(),
+        package_version: String::new(),
+        construct_expr: "MyLib.Language({ptr})".to_string(),
+        ..Default::default()
+    };
+    let mut out = String::new();
+    capsule::emit_capsule_free_function_forwarder(
+        &func,
+        "getLanguageWithDeadline",
+        &cfg,
+        &HashSet::new(),
+        &HashSet::new(),
+        &mut out,
+    );
+    assert!(
+        out.contains("deadlineSecs: Double"),
+        "an f64 parameter must be typed Double:\n{out}"
+    );
+    assert!(
+        !out.contains("deadlineSecs: String"),
+        "an f64 parameter must not be retyped as String:\n{out}"
+    );
+    assert!(
+        out.contains("let _rb_name = RustString(name)"),
+        "a String parameter must be converted for the bridge:\n{out}"
+    );
+    assert!(
+        out.contains("RustBridge.getLanguageWithDeadline(_rb_name, deadlineSecs)"),
+        "the forwarder must call the bridge with the converted arguments:\n{out}"
     );
 }
 
@@ -187,7 +241,14 @@ fn capsule_forwarder_errors_when_construct_expr_empty() {
         ..Default::default()
     };
     let mut out = String::new();
-    capsule::emit_capsule_free_function_forwarder(&func, "GetLanguage", &cfg, &mut out);
+    capsule::emit_capsule_free_function_forwarder(
+        &func,
+        "GetLanguage",
+        &cfg,
+        &HashSet::new(),
+        &HashSet::new(),
+        &mut out,
+    );
     assert!(
         out.contains("ALEF ERROR"),
         "empty construct_expr must produce ALEF ERROR. Got:\n{out}"
@@ -423,7 +484,14 @@ fn capsule_forwarder_errors_when_host_type_empty() {
         ..Default::default()
     };
     let mut out = String::new();
-    capsule::emit_capsule_free_function_forwarder(&func, "GetLanguage", &cfg, &mut out);
+    capsule::emit_capsule_free_function_forwarder(
+        &func,
+        "GetLanguage",
+        &cfg,
+        &HashSet::new(),
+        &HashSet::new(),
+        &mut out,
+    );
     assert!(
         out.contains("ALEF ERROR"),
         "empty host_type must produce ALEF ERROR. Got:\n{out}"
@@ -652,7 +720,14 @@ fn async_capsule_forwarders_are_throwing_for_infallible_and_fallible_core_functi
         func.error_type = is_fallible.then(|| "SampleError".to_string());
         let mut out = String::new();
 
-        capsule::emit_async_capsule_free_function_forwarder(&func, "getLanguage", &cfg, &mut out);
+        capsule::emit_async_capsule_free_function_forwarder(
+            &func,
+            "getLanguage",
+            &cfg,
+            &HashSet::new(),
+            &HashSet::new(),
+            &mut out,
+        );
 
         assert!(
             out.contains("public func getLanguage(name: String) async throws -> MyLib.Language"),
@@ -663,7 +738,11 @@ fn async_capsule_forwarders_are_throwing_for_infallible_and_fallible_core_functi
             "the capsule facade must await the async bridge directly, got:\n{out}"
         );
         assert!(
-            out.contains("let addr = try await alefBridgedCallAsync { try await RustBridge.getLanguage(name) }"),
+            out.contains("let _rb_name = RustString(name)"),
+            "a String parameter must be converted for the async bridge, got:\n{out}"
+        );
+        assert!(
+            out.contains("let addr = try await alefBridgedCallAsync { try await RustBridge.getLanguage(_rb_name) }"),
             "the Result-returning capsule bridge call must be awaited with try, got:\n{out}"
         );
         assert!(

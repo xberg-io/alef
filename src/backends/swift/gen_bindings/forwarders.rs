@@ -322,9 +322,23 @@ pub(super) fn emit_free_function_forwarders(
         }
         if let Some(capsule_cfg) = capsule::swift_capsule_return_config(func, &capsule_types) {
             if func.is_async {
-                capsule::emit_async_capsule_free_function_forwarder(func, &swift_name, capsule_cfg, out);
+                capsule::emit_async_capsule_free_function_forwarder(
+                    func,
+                    &swift_name,
+                    capsule_cfg,
+                    known_dto_names,
+                    &owned_vector_types,
+                    out,
+                );
             } else {
-                capsule::emit_capsule_free_function_forwarder(func, &swift_name, capsule_cfg, out);
+                capsule::emit_capsule_free_function_forwarder(
+                    func,
+                    &swift_name,
+                    capsule_cfg,
+                    known_dto_names,
+                    &owned_vector_types,
+                    out,
+                );
             }
             continue;
         }

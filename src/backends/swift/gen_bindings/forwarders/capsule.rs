@@ -28,6 +28,8 @@ pub(super) fn emit_capsule_free_function_forwarder(
     func: &FunctionDef,
     swift_name: &str,
     capsule_cfg: &crate::core::config::HostCapsuleTypeConfig,
+    known_dto_names: &HashSet<String>,
+    owned_vector_types: &HashSet<String>,
     out: &mut String,
 ) {
     let host_type = match capsule_cfg.required_host_type("Language", "swift") {
@@ -42,19 +44,30 @@ pub(super) fn emit_capsule_free_function_forwarder(
         emit_doc_comment(&func.doc, "", out);
     }
 
+    let any_param_throws = func
+        .params
+        .iter()
+        .any(|param| param_conversion_throws(&param.ty, known_dto_names));
     let mut sig_params: Vec<String> = Vec::new();
+    let mut conversion_lines = String::new();
     let mut c_args: Vec<String> = Vec::new();
     for param in &func.params {
         let swift_param_name = swift_ident(&param.name.to_lower_camel_case());
-        let swift_ty = if param.optional { "String?" } else { "String" };
+        let (swift_ty, arg) = prepared_param_signature(param, &swift_param_name, known_dto_names, owned_vector_types);
         let param_default = if param.optional { " = nil" } else { "" };
         sig_params.push(format!("{swift_param_name}: {swift_ty}{param_default}"));
-        c_args.push(swift_param_name);
+        if let Some(line) = arg.setup_line {
+            conversion_lines.push_str(&crate::backends::swift::template_env::render(
+                "swift_forwarder_conversion_line.swift.jinja",
+                crate::alef_context! { line => &line, },
+            ));
+        }
+        c_args.push(arg.arg_expr);
     }
     let sig = sig_params.join(", ");
 
     let is_fallible = func.error_type.is_some();
-    let throws_clause = if is_fallible { " throws" } else { "" };
+    let throws_clause = if is_fallible || any_param_throws { " throws" } else { "" };
     let return_clause = if is_fallible {
         format!(" -> {host_type}")
     } else {
@@ -98,7 +111,7 @@ pub(super) fn emit_capsule_free_function_forwarder(
             params => &sig,
             throws_clause => throws_clause,
             return_clause => &return_clause,
-            conversion_lines => "",
+            conversion_lines => &conversion_lines,
             body => body,
         },
     ));
@@ -113,6 +126,8 @@ pub(super) fn emit_async_capsule_free_function_forwarder(
     func: &FunctionDef,
     swift_name: &str,
     capsule_cfg: &crate::core::config::HostCapsuleTypeConfig,
+    known_dto_names: &HashSet<String>,
+    owned_vector_types: &HashSet<String>,
     out: &mut String,
 ) {
     let host_type = match capsule_cfg.required_host_type("Language", "swift") {
@@ -128,13 +143,20 @@ pub(super) fn emit_async_capsule_free_function_forwarder(
     }
 
     let mut sig_params: Vec<String> = Vec::new();
+    let mut conversion_lines = String::new();
     let mut c_args: Vec<String> = Vec::new();
     for param in &func.params {
         let swift_param_name = swift_ident(&param.name.to_lower_camel_case());
-        let swift_ty = if param.optional { "String?" } else { "String" };
+        let (swift_ty, arg) = prepared_param_signature(param, &swift_param_name, known_dto_names, owned_vector_types);
         let param_default = if param.optional { " = nil" } else { "" };
         sig_params.push(format!("{swift_param_name}: {swift_ty}{param_default}"));
-        c_args.push(swift_param_name);
+        if let Some(line) = arg.setup_line {
+            conversion_lines.push_str(&crate::backends::swift::template_env::render(
+                "swift_forwarder_conversion_line.swift.jinja",
+                crate::alef_context! { line => &line, },
+            ));
+        }
+        c_args.push(arg.arg_expr);
     }
     let sig = sig_params.join(", ");
     let return_clause = format!(" -> {host_type}");
@@ -163,7 +185,7 @@ pub(super) fn emit_async_capsule_free_function_forwarder(
         swift_name,
         &sig,
         &return_clause,
-        "",
+        &conversion_lines,
         &body,
     ));
 }
