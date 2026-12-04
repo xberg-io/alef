@@ -29,6 +29,13 @@ pub struct StrictWith {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StrictAliasRead {
+    #[serde(alias = "legacy", deserialize_with = "digits::deserialize")]
+    pub value: u32,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
 pub struct AliasRead {
     #[serde(alias = "legacy", deserialize_with = "digits::deserialize")]
     pub value: u32,
