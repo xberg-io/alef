@@ -156,7 +156,7 @@ String nativeAssetBlob() {
   final abi = Abi.current();
   if (os == 'macos' && abi != Abi.macosArm64) {
     throw UnsupportedError(
-      'Intel macOS (x86_64) is not supported; xberg-io ships Apple Silicon (arm64) builds only',
+      'Intel macOS (x86_64) is not supported; only Apple Silicon (arm64) builds are published',
     );
   }
   final arch = (abi == Abi.macosArm64 ||
@@ -192,7 +192,7 @@ Future<String> nativeDownloadAndCacheLibrary() async {
   if (nativeComputeRid() == null) {
     throw UnsupportedError(
       'Unsupported platform ${Platform.operatingSystem}/${Abi.current()} for the $nativeAssetPrefix native library. '
-      'Intel macOS (x86_64) is not supported; xberg-io ships Apple Silicon (arm64) builds only.',
+      'Intel macOS (x86_64) is not supported; only Apple Silicon (arm64) builds are published.',
     );
   }
   final cacheDir = nativeCacheDir();

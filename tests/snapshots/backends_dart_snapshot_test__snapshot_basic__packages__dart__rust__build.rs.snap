@@ -286,7 +286,7 @@ const FRB_INIT_REPLACEMENT: &str = r#"  /// Resolve the prebuilt native library 
     if (rid == null) {
       throw UnsupportedError(
         'Native library for demo is unavailable on ${Platform.operatingSystem}/${Abi.current()}. '
-        'Intel macOS (x86_64) is not supported; xberg-io ships Apple Silicon (arm64) builds only.',
+        'Intel macOS (x86_64) is not supported; only Apple Silicon (arm64) builds are published.',
       );
     }
     throw StateError(
