@@ -12,7 +12,7 @@ if let Ok(handle) = tokio::runtime::Handle::try_current() {
 {% if is_result_type %}
                 Ok(val) => {
 {%- if native_return_binding %}
-                    if let Some(native) = <&{{ native_return_binding }} as ext_php_rs::convert::FromZval>::from_zval(&val) {
+                    if let Some(native) = <ext_php_rs::types::ClassRef<{{ native_return_binding }}> as ext_php_rs::convert::FromZval>::from_zval(&val) {
                         Ok(native.clone().into())
                     } else {
                         let json_str = val.string().unwrap_or_default();
@@ -41,7 +41,7 @@ if let Ok(handle) = tokio::runtime::Handle::try_current() {
 {% if is_result_type %}
             Ok(val) => {
 {%- if native_return_binding %}
-                if let Some(native) = <&{{ native_return_binding }} as ext_php_rs::convert::FromZval>::from_zval(&val) {
+                if let Some(native) = <ext_php_rs::types::ClassRef<{{ native_return_binding }}> as ext_php_rs::convert::FromZval>::from_zval(&val) {
                     Ok(native.clone().into())
                 } else {
                     let json_str = val.string().unwrap_or_default();

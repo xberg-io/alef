@@ -2,7 +2,7 @@
 let {{ php_name }}_core: Option<Vec<{% if to_core %}{{ core_import }}::{% endif %}{{ struct_name }}>> = if let Some(ht) = {{ php_name }} {
     let mut result = Vec::new();
     for (_, item) in ht.iter() {
-        if let Some(parsed) = <&{{ struct_name }} as ext_php_rs::convert::FromZval>::from_zval(item) {
+        if let Some(parsed) = <ext_php_rs::types::ClassRef<{{ struct_name }}> as ext_php_rs::convert::FromZval>::from_zval(item) {
             result.push(parsed.clone(){% if to_core %}.into(){% endif %});
         } else {
             return Err(ext_php_rs::exception::PhpException::from_message("Failed to convert array element to {{ struct_name }}".to_string()));
@@ -15,7 +15,7 @@ let {{ php_name }}_core: Option<Vec<{% if to_core %}{{ core_import }}::{% endif 
 {% else %}
 let mut {{ php_name }}_core_result: Vec<{% if to_core %}{{ core_import }}::{% endif %}{{ struct_name }}> = Vec::new();
 for (_, item) in {{ php_name }}.iter() {
-    if let Some(parsed) = <&{{ struct_name }} as ext_php_rs::convert::FromZval>::from_zval(item) {
+    if let Some(parsed) = <ext_php_rs::types::ClassRef<{{ struct_name }}> as ext_php_rs::convert::FromZval>::from_zval(item) {
         {{ php_name }}_core_result.push(parsed.clone(){% if to_core %}.into(){% endif %});
     } else {
         return Err(ext_php_rs::exception::PhpException::from_message("Failed to convert array element to {{ struct_name }}".to_string()));

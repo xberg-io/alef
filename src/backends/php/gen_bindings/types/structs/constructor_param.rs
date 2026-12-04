@@ -27,11 +27,13 @@ use ahash::AHashSet;
 /// `&mut Opaque` / a wither method) nor an untagged data enum (mapped to `serde_json::Value`,
 /// which has no ext-php-rs `FromZval` impl) is itself a `#[php_class]`-registered mirror
 /// struct — either an ordinary struct or a *tagged* data enum, both of which `PhpMapper::named`
-/// (`type_map.rs`) maps to "their own flat PHP class" rather than to a scalar. ext-php-rs 0.15's
-/// `impl<T: RegisteredClass> FromZval for &ZendClassObject<T>`
-/// (`ext-php-rs-0.15.15/src/types/class_object.rs`) lets a constructor take such a class by
-/// reference — the exact mechanism `gen_php_function_params` (`helpers/params.rs`) already uses
-/// for every other Named-struct function/method parameter in this backend. Before this arm, such
+/// (`type_map.rs`) maps to "their own flat PHP class" rather than to a scalar. ext-php-rs 0.17
+/// decodes `#[php_class]` values through `ClassRef<T>`
+/// (`impl<T: PhpClass> FromZval for ClassRef<'_, T>` in
+/// `ext-php-rs-0.17.0/src/types/class_object.rs`), which derefs to `T`, and its `php_impl` macro
+/// still accepts a `&T` parameter. That lets a constructor take such a class by reference — the
+/// exact mechanism `gen_php_function_params` (`helpers/params.rs`) already uses for every other
+/// Named-struct function/method parameter in this backend. Before this arm, such
 /// a field was never a constructor param at all: it was silently defaulted or (once the
 /// no-fabrication check landed) refused generation outright whenever the owning type had no
 /// `Default` to read it back from. Accepting it here makes the field honestly settable instead.
