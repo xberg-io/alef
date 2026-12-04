@@ -227,6 +227,26 @@ fn elixir_source_is_owned_by_mix_format_not_poly() {
     }
 }
 
+/// RBS is not Ruby: poly's `rubyfmt` engine cannot parse it and reindents a clean 2-space layout
+/// into mixed 2-/4-space depths. [`POLY_EXCLUDE_GLOBS`] keeps poly off
+/// `.rbs` on BOTH sides, so an RBS signature is nobody's but the emitter's -- the render IS the
+/// committed bytes and alef's 2-space layout is what survives.
+#[test]
+fn rbs_signatures_are_never_routed_through_polys_rubyfmt() {
+    let base = std::path::Path::new("/repo");
+    let path = base.join("packages/ruby/sig/types.rbs");
+
+    assert!(
+        POLY_EXCLUDE_GLOBS.contains(&"**/*.rbs"),
+        "poly must be told to skip RBS, not just rely on it having no engine"
+    );
+    assert_eq!(
+        formatting_owner(&path, &plain_config(), base, &PolyCoverage::covering([])),
+        FormattingOwner::None,
+        "a generated RBS file is formatted solely by alef's emitter"
+    );
+}
+
 #[test]
 fn a_cargo_manifest_is_owned_by_cargo_sort() {
     let base = std::path::Path::new("/repo");
@@ -382,7 +402,9 @@ fn the_coverage_probe_runs_a_bare_json_dry_run_with_fix_generated() {
             "--exclude",
             "**/*.exs",
             "--exclude",
-            "**/*.cs"
+            "**/*.cs",
+            "--exclude",
+            "**/*.rbs"
         ]
     );
 }

@@ -135,7 +135,9 @@ fn the_gate_runs_a_bare_dry_run_with_fix_generated() {
             "--exclude",
             "**/*.exs",
             "--exclude",
-            "**/*.cs"
+            "**/*.cs",
+            "--exclude",
+            "**/*.rbs"
         ]
     );
 }

@@ -59,12 +59,19 @@ use std::path::{Path, PathBuf};
 /// whitespace` accepts, so letting a second formatter reflow it can only move it off that
 /// contract, differently per version.
 ///
-/// Excluding rather than reformatting-after, in both cases, for one reason: a `--check` pass
+/// `.rbs`: RBS is a type-signature language, not Ruby, but poly routes it to the same `rubyfmt`
+/// engine it uses for `.rb`. That engine cannot parse RBS and reindents it inconsistently --
+/// reproduced on a clean 2-space layout, where class bodies and attribute lines came back at
+/// mixed 2- and 4-space depths in a single file. alef's RBS emitter
+/// (`backends::magnus::gen_stubs`) emits a consistent 2-space module/class layout, and it is the
+/// sole formatter for that output.
+///
+/// Excluding rather than reformatting-after, in every case, for one reason: a `--check` pass
 /// that still considers itself authoritative over files it no longer formats is the bug class,
 /// not the fix. Anchored with a bare `**/` prefix (no path component) so the same glob excludes
 /// correctly regardless of which root poly is given -- the repo root on a full regen, or a single
 /// package directory on a partial one. ~keep
-pub(crate) const POLY_EXCLUDE_GLOBS: [&str; 3] = ["**/*.ex", "**/*.exs", "**/*.cs"];
+pub(crate) const POLY_EXCLUDE_GLOBS: [&str; 4] = ["**/*.ex", "**/*.exs", "**/*.cs", "**/*.rbs"];
 
 /// The globs above, as the `--exclude <glob>` argument pairs poly takes.
 ///
