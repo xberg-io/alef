@@ -54,7 +54,6 @@ pub const PUBLISHED_RUNTIME_IDENTIFIERS: &[(&str, &str)] = &[
     ("win-arm64", "aarch64-pc-windows-msvc"),
     ("linux-x64", "x86_64-unknown-linux-gnu"),
     ("linux-arm64", "aarch64-unknown-linux-gnu"),
-    ("osx-x64", "x86_64-apple-darwin"),
     ("osx-arm64", "aarch64-apple-darwin"),
 ];
 

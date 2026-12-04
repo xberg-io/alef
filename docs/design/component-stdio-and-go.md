@@ -61,7 +61,7 @@ name = "sh"
 producer_language = "executable"
 producer_dir = "components/sidecars/sh"
 provides = [{ contract = "poly", implementation = "NewShComponent" }]
-targets = ["aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
+targets = ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
 executable = { build = "mise run sidecar:build sh {target} --out {out}", toolchain_version_cmd = "go version", inputs = ["components/sidecars/sh"] }
 ```
 

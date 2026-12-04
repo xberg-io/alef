@@ -96,6 +96,13 @@ fn every_emitted_go_file_carries_a_hash_line_after_finalize() {
         "cmd/setup/main.go must hold the setup tool, got:\n{}",
         named("cmd/setup/main.go").content
     );
+    assert!(
+        named("cmd/setup/main.go")
+            .content
+            .contains("Intel macOS (x86_64) is not supported"),
+        "cmd/setup/main.go must reject Intel macOS instead of requesting a missing asset, got:\n{}",
+        named("cmd/setup/main.go").content
+    );
 
     for file in &files {
         assert_pipeline_stamps(file);

@@ -865,19 +865,16 @@ fn test_render_csharp_csproj_advertises_all_published_runtime_identifiers() {
     let config = test_config();
     let content = render_csharp_csproj(&config, "1.9.0-rc.48");
 
-    for rid in [
-        "win-x64",
-        "win-arm64",
-        "linux-x64",
-        "linux-arm64",
-        "osx-x64",
-        "osx-arm64",
-    ] {
+    for rid in ["win-x64", "win-arm64", "linux-x64", "linux-arm64", "osx-arm64"] {
         assert!(
             content.contains(rid),
             "RuntimeIdentifiers must include {rid}: {content}"
         );
     }
+    assert!(
+        !content.contains("osx-x64"),
+        "Intel macOS must not be in the default RuntimeIdentifiers: {content}"
+    );
     assert!(
         content.contains("<RuntimeIdentifiers>"),
         "csproj must declare <RuntimeIdentifiers> (plural) for multi-RID packaging: {content}"
@@ -926,14 +923,7 @@ fn test_scaffold_csharp_emits_runtime_json_template() {
 
     // Each enabled glibc/windows/macos RID pulls in its per-RID native package pinned
     // to the placeholder. Assert against the actual package id so the test tracks config.
-    for rid in [
-        "win-x64",
-        "win-arm64",
-        "linux-x64",
-        "linux-arm64",
-        "osx-x64",
-        "osx-arm64",
-    ] {
+    for rid in ["win-x64", "win-arm64", "linux-x64", "linux-arm64", "osx-arm64"] {
         let rid_entry = runtimes[rid]
             .as_object()
             .unwrap_or_else(|| panic!("RID {rid} entry must be an object"));

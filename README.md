@@ -319,7 +319,7 @@ Unsupported bindings still generate the four management operations, but each ope
 clear platform error instead of silently omitting the API. Rust callers can use
 `alef-component-runtime::ComponentManager` directly.
 
-The initial loader supports x86-64 and ARM64 Linux GNU, x86-64 and ARM64 macOS, and x86-64 Windows
+The initial loader supports x86-64 and ARM64 Linux GNU, ARM64 macOS, and x86-64 Windows
 MSVC. Mobile and WebAssembly targets are intentionally excluded because they do not provide the same
 dynamic-loading model.
 

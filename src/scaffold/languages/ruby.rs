@@ -338,7 +338,6 @@ RSpec/NestedGroups:
         ("x86_64-linux", "x86_64-unknown-linux-gnu"),
         ("aarch64-linux", "aarch64-unknown-linux-gnu"),
         ("arm64-darwin", "aarch64-apple-darwin"),
-        ("x86_64-darwin", "x86_64-apple-darwin"),
         ("x64-mingw-ucrt", "x86_64-pc-windows-msvc"),
     ];
     let cross_platforms = RUBY_CROSS_PLATFORMS
