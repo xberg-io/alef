@@ -100,3 +100,8 @@ blake3 = "dfc2c5dbae476fa2909d3033aceba066b82948c534fa03689e7f4f4e9dd38383"
 number = 32
 status = "accepted"
 blake3 = "552a97ba7b07f45b35b4ec5e258cf0ef4d5f3add821a40cb3502eff5472e42d2"
+
+[adrs."adrs/0033-drop-intel-macos-from-the-generated-default-targets.md"]
+number = 33
+status = "accepted"
+blake3 = "ab46723d17793262dfaa17b46a186740e91df305f436ab4936c16da6ce3b7fc0"

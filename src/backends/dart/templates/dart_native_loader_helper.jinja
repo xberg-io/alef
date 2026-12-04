@@ -57,7 +57,6 @@ String? nativeComputeRid() {
     if (abi == Abi.linuxX64) return 'linux-x64';
     if (abi == Abi.linuxArm64) return 'linux-arm64';
   } else if (os == 'macos') {
-    if (abi == Abi.macosX64) return 'macos-x64';
     if (abi == Abi.macosArm64) return 'macos-arm64';
   } else if (os == 'windows') {
     if (abi == Abi.windowsX64) return 'windows-x64';
@@ -145,7 +144,7 @@ Future<String?> nativeBundledLibPath() async {
   return null;
 }
 
-/// Release-asset blob name for the current platform (`macos-x86_64`,
+/// Release-asset blob name for the current platform (`macos-aarch64`,
 /// `linux-aarch64`, …) — the asset filenames use `x86_64`/`aarch64` while the
 /// cache RID uses `x64`/`arm64`.
 String nativeAssetBlob() {

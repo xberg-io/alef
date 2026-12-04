@@ -228,7 +228,6 @@ pub(super) fn supported_zig_platforms() -> &'static [&'static str] {
         "aarch64-unknown-linux-gnu",
         "aarch64-apple-darwin",
         "x86_64-unknown-linux-gnu",
-        "x86_64-apple-darwin",
         "x86_64-pc-windows-msvc",
     ]
 }
@@ -517,8 +516,8 @@ mod detect_stale_zig_hash_tests {
             "URL must include x86_64-unknown-linux-gnu triple: {content}"
         );
         assert!(
-            content.contains("x86_64-apple-darwin"),
-            "URL must include x86_64-apple-darwin triple: {content}"
+            !content.contains("x86_64-apple-darwin"),
+            "Intel macOS must not be in the default zig platforms: {content}"
         );
         assert!(
             content.contains("x86_64-pc-windows-msvc"),

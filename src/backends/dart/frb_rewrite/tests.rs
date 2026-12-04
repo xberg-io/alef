@@ -840,13 +840,17 @@ fn prologue_replacement_uses_abi_current_for_arch_detection() {
 
     assert!(replacement.contains("Abi.linuxX64"), "must check Abi.linuxX64");
     assert!(replacement.contains("Abi.linuxArm64"), "must check Abi.linuxArm64");
-    assert!(replacement.contains("Abi.macosX64"), "must check Abi.macosX64");
+    assert!(
+        !replacement.contains("Abi.macosX64"),
+        "Intel macOS must fall through to the unsupported-platform path"
+    );
     assert!(replacement.contains("Abi.macosArm64"), "must check Abi.macosArm64");
     assert!(replacement.contains("Abi.windowsX64"), "must check Abi.windowsX64");
     assert!(replacement.contains("Abi.windowsArm64"), "must check Abi.windowsArm64");
 
     assert!(replacement.contains("'linux-x64'"), "must map to linux-x64 RID");
-    assert!(replacement.contains("'macos-x64'"), "must map to macos-x64 RID");
+    assert!(replacement.contains("'macos-arm64'"), "must map to macos-arm64 RID");
+    assert!(!replacement.contains("'macos-x64'"), "must not map an macos-x64 RID");
 }
 
 #[test]

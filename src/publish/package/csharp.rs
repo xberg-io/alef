@@ -18,7 +18,7 @@
 //! accumulating across targets) produce the full RID set on the invocation that completes
 //! staging.
 //!
-//! RID examples: `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64`, `win-x64`,
+//! RID examples: `linux-x64`, `linux-arm64`, `osx-arm64`, `win-x64`,
 //! `linux-musl-x64`, `linux-musl-arm64`.
 
 use super::PackageArtifact;

@@ -173,7 +173,6 @@ const FRB_INIT_REPLACEMENT: &str = r#"  /// Resolve the prebuilt native library 
             if (abi == Abi.linuxX64) return 'linux-x64';
             if (abi == Abi.linuxArm64) return 'linux-arm64';
           } else if (os == 'macos') {
-            if (abi == Abi.macosX64) return 'macos-x64';
             if (abi == Abi.macosArm64) return 'macos-arm64';
           } else if (os == 'windows') {
             if (abi == Abi.windowsX64) return 'windows-x64';
