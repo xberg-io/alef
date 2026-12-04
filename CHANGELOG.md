@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.134.0] - 2026-12-04
+
 ### Changed (BREAKING)
 
 - Generated PHP bindings now require ext-php-rs 0.17: they decode `#[php_class]` values through `ClassRef<T>` because 0.17 removed the `impl FromZval for &T` that earlier releases generated, so every generated Vec-element and native-return decode site was failing to compile with `E0277`. The scaffolded PHP manifest requires 0.17.0, and a consumer that pins an older ext-php-rs is raised to it on regeneration (#1017).
@@ -17,7 +19,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- The structural-surface verify regression test compares the reported bridge path after normalising path separators, so the Windows CI leg no longer fails when `Path::display()` renders backslashes against the report's forward-slash paths.
 - A Swift DTO listed in `[crates.swift] lenient_serde_types` now generates when it also carries `#[serde(alias = "...")]` and a custom input codec: clearing `deny_unknown_fields` no longer re-runs the strict unsupported-attribute check for the alias-derived policy, while the unlisted strict type still fails closed (#1012).
 - A Swift first-class DTO whose recorded constructor signature names a field the first-class classifier omits (for example a `Duration` or `PathBuf` field) now drops that field from the generated initializer with a warning instead of failing generation, and recorded signatures that become identical after the drop collapse into one overload. A required unrepresentable field keeps the whole type an opaque `RustBridge` alias so `intoRust()` cannot fail on a missing key; optional or defaulted fields stay omitted while the type stays first-class (#1013).
 - Generated Ruby RBS signatures are no longer routed through poly's `rubyfmt` engine, which cannot parse RBS and reindented them inconsistently, with mixed 2- and 4-space class/attribute depths in one file. `.rbs` is now excluded from alef's poly formatting and coverage passes on both sides, so alef's RBS emitter remains the sole formatter and keeps its consistent 2-space layout (#1015).
