@@ -305,7 +305,6 @@ pub(super) fn render_download_script(github_repo: &str, version: &str, ffi_pkg_n
     let _ = writeln!(out, "  ;;");
     let _ = writeln!(out, "darwin)");
     let _ = writeln!(out, "  case \"$ARCH\" in");
-    let _ = writeln!(out, "  x86_64) TRIPLE=\"x86_64-apple-darwin\" ;;");
     let _ = writeln!(out, "  arm64) TRIPLE=\"aarch64-apple-darwin\" ;;");
     let _ = writeln!(out, "  esac");
     let _ = writeln!(out, "  ;;");

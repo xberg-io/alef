@@ -33,15 +33,13 @@ fn alef_component_target() -> std::result::Result<&'static str, String> {{
     {{ return Ok("x86_64-unknown-linux-gnu"); }}
     #[cfg(all(target_arch = "aarch64", target_os = "linux", target_env = "gnu"))]
     {{ return Ok("aarch64-unknown-linux-gnu"); }}
-    #[cfg(all(target_arch = "x86_64", target_os = "macos"))]
-    {{ return Ok("x86_64-apple-darwin"); }}
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
     {{ return Ok("aarch64-apple-darwin"); }}
     #[cfg(all(target_arch = "x86_64", target_os = "windows", target_env = "msvc"))]
     {{ return Ok("x86_64-pc-windows-msvc"); }}
     #[allow(unreachable_code)]
     Err(format!(
-        "downloadable native components are unsupported on this host ({{}}-{{}}); supported v1 hosts are x86_64/aarch64 Linux GNU, x86_64/aarch64 macOS, and x86_64 Windows MSVC",
+        "downloadable native components are unsupported on this host ({{}}-{{}}); supported v1 hosts are x86_64/aarch64 Linux GNU, aarch64 macOS (Intel macOS is not supported), and x86_64 Windows MSVC",
         std::env::consts::ARCH,
         std::env::consts::OS,
     ))
