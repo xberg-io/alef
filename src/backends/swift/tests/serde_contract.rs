@@ -130,7 +130,7 @@ fn should_execute_real_generated_swift_serde_contract_cases() {
 
 #[test]
 fn should_confirm_custom_input_codecs_accept_strings_in_real_rust_serde() {
-    use custom_input_oracle::{AliasRead, AliasWith, StrictRead, StrictWith};
+    use custom_input_oracle::{AliasRead, AliasWith, StrictAliasRead, StrictRead, StrictWith};
 
     let canonical = serde_json::json!({"value": "7"});
     let alias = serde_json::json!({"legacy": "7"});
@@ -138,26 +138,39 @@ fn should_confirm_custom_input_codecs_accept_strings_in_real_rust_serde() {
         serde_json::from_value::<StrictRead>(canonical.clone()).unwrap().value,
         7
     );
+    assert_eq!(
+        serde_json::from_value::<StrictAliasRead>(canonical.clone())
+            .unwrap()
+            .value,
+        7
+    );
     assert_eq!(serde_json::from_value::<StrictWith>(canonical).unwrap().value, 7);
     assert_eq!(serde_json::from_value::<AliasRead>(alias.clone()).unwrap().value, 7);
+    assert_eq!(
+        serde_json::from_value::<StrictAliasRead>(alias.clone()).unwrap().value,
+        7
+    );
     assert_eq!(serde_json::from_value::<AliasWith>(alias).unwrap().value, 7);
     let number = serde_json::json!({"value": 7});
     let alias_number = serde_json::json!({"legacy": 7});
     assert!(serde_json::from_value::<StrictRead>(number.clone()).is_err());
+    assert!(serde_json::from_value::<StrictAliasRead>(number.clone()).is_err());
     assert!(serde_json::from_value::<StrictWith>(number).is_err());
     assert!(serde_json::from_value::<AliasRead>(alias_number.clone()).is_err());
+    assert!(serde_json::from_value::<StrictAliasRead>(alias_number.clone()).is_err());
     assert!(serde_json::from_value::<AliasWith>(alias_number).is_err());
 }
 
 #[test]
-fn should_reject_custom_input_codecs_only_at_the_guarded_swift_policy_boundary() {
+fn should_reject_custom_input_codecs_only_for_strict_types() {
     let api = extracted_api(include_str!("fixtures/serde_custom_input_types.rs"));
     assert_eq!(
         api.types.len(),
-        4,
-        "both input codecs in both guarded modes must be examined"
+        5,
+        "both input codecs in both guarded modes plus the strict alias shape must be examined"
     );
     let mut accepted = Vec::new();
+    let mut rejected = Vec::new();
     for owner in &api.types {
         let mut selected = api.clone();
         selected.types = vec![owner.clone()];
@@ -176,13 +189,19 @@ fn should_reject_custom_input_codecs_only_at_the_guarded_swift_policy_boundary()
                     "{}: {error}",
                     owner.name
                 );
+                rejected.push(owner.name.clone());
             }
         }
     }
     assert_eq!(
+        rejected,
+        vec!["StrictRead", "StrictWith", "StrictAliasRead"],
+        "a strict policy still fails closed"
+    );
+    assert_eq!(
         accepted,
-        Vec::<String>::new(),
-        "custom Rust input codecs must fail closed"
+        vec!["AliasRead", "AliasWith"],
+        "a permissive type decodes its aliases instead of failing on custom input codecs"
     );
 }
 
@@ -269,6 +288,57 @@ fn should_generate_a_listed_strict_custom_input_type_as_a_permissive_dto() {
     let dto = declaration(&file.content, "StrictRead");
     assert!(dto.contains("public let value: UInt32"), "{dto}");
     assert!(!dto.contains("public init(from decoder:"), "{dto}");
+}
+
+/// Issue #1012: `lenient_serde_types` clears `deny_unknown_fields` but keeps the aliases
+/// extracted from the source. Aliases are not a strict-key contract. A strict type that carries
+/// one, plus the custom input codec extraction guarded because of it, must be generated once
+/// it is listed as lenient. Without the entry the type is rejected.
+#[test]
+fn should_generate_a_listed_strict_alias_type_despite_its_custom_input_codec() {
+    let owner = custom_input_type("StrictAliasRead");
+    let policy = &owner.types[0].serde_deserialization;
+    assert!(policy.deny_unknown_fields, "the source type is strict");
+    assert_eq!(
+        policy.field_aliases["value"],
+        vec!["legacy".to_owned()],
+        "the alias survives the lenient policy reset"
+    );
+    assert!(
+        policy
+            .unsupported_field_attributes
+            .iter()
+            .any(|attribute| attribute == "deserialize_with"),
+        "extraction records the custom input codec: {policy:?}"
+    );
+
+    let unlisted = SwiftBackend
+        .generate_bindings(&owner, &configuration())
+        .expect_err("control: the unlisted strict alias type fails closed");
+    assert!(
+        unlisted.to_string().contains("StrictAliasRead")
+            && unlisted.to_string().contains("unsupported deserialize_with attributes"),
+        "{unlisted}"
+    );
+
+    let config = configuration_with_swift("lenient_serde_types = [\"StrictAliasRead\"]");
+    let files = SwiftBackend
+        .generate_bindings(&owner, &config)
+        .expect("a lenient strict type with aliases must generate");
+    let file = files
+        .iter()
+        .find(|file| file.content.contains("public struct StrictAliasRead:"))
+        .expect("generated StrictAliasRead DTO");
+    let dto = declaration(&file.content, "StrictAliasRead");
+    assert!(dto.contains("public let value: UInt32"), "{dto}");
+    assert!(
+        dto.contains("\"legacy\""),
+        "the retained alias must still be decoded: {dto}"
+    );
+    assert!(
+        !dto.contains("Unknown field"),
+        "the cleared strict policy must not reject unknown keys: {dto}"
+    );
 }
 
 #[test]

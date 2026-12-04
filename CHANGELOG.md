@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A Swift DTO listed in `[crates.swift] lenient_serde_types` now generates when it also carries `#[serde(alias = "...")]` and a custom input codec: clearing `deny_unknown_fields` no longer re-runs the strict unsupported-attribute check for the alias-derived policy, while the unlisted strict type still fails closed (#1012).
+
 ## [0.133.1] - 2026-12-03
 
 ### Fixed
