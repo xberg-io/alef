@@ -419,6 +419,69 @@ fn dto_unsigned_offsets_are_checked_before_fallible_core_call() {
 }
 
 #[test]
+fn per_input_validation_stays_inside_the_function_after_its_doc_comment() {
+    let doc = "Discover all pages reachable from `uri`.\n\n\
+               Builds an engine from `config.crawl`, calls\n\
+               `CrawlEngine.map`, and returns the discovered URLs.";
+    let f = FunctionDef {
+        name: "map_url".to_string(),
+        rust_path: "sample_crate::map_url".to_string(),
+        doc: doc.to_string(),
+        params: vec![make_param(
+            "inputs",
+            TypeRef::Vec(Box::new(TypeRef::Named("Finding".to_string()))),
+            false,
+            false,
+            false,
+        )],
+        return_type: TypeRef::Unit,
+        error_type: Some("Error".to_string()),
+        is_async: true,
+        ..FunctionDef::default()
+    };
+    let finding = TypeDef {
+        name: "Finding".to_string(),
+        fields: vec![crate::core::ir::FieldDef {
+            name: "start".to_string(),
+            ty: TypeRef::Primitive(PrimitiveType::Usize),
+            optional: true,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut generated = String::new();
+    emit_bridge_fn(
+        &mut generated,
+        &f,
+        "sample_crate",
+        &std::collections::HashMap::new(),
+        &std::collections::HashSet::from(["Finding".to_string()]),
+        &std::collections::HashSet::new(),
+        &[],
+        &[finding],
+        &[],
+    )
+    .expect("emit bridge");
+
+    let doc_block = doc
+        .lines()
+        .map(|line| format!("/// {line}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        generated.contains(&doc_block),
+        "doc comment must stay contiguous:\n{generated}"
+    );
+    let fn_open = generated.find("pub async fn map_url").expect("function opening");
+    let validation = generated.find("for item in &inputs").expect("per-input validation");
+    let core_call = generated.find("sample_crate::map_url(").expect("core call");
+    assert!(
+        fn_open < validation && validation < core_call,
+        "validation must run inside the function body before the core call:\n{generated}"
+    );
+}
+
+#[test]
 fn direct_and_optional_dto_unsigned_fields_are_checked_before_conversion() {
     let finding = TypeDef {
         name: "Finding".to_string(),
