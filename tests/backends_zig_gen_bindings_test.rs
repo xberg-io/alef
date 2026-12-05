@@ -596,6 +596,7 @@ fn enum_emits_zig_enum_or_union() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Status".into(),
             rust_path: "demo::Status".into(),
             original_rust_path: String::new(),

@@ -525,6 +525,7 @@ fn lib_rs_emits_mirror_enum_per_ir_enum() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Status".into(),
             rust_path: "demo::Status".into(),
             original_rust_path: String::new(),
@@ -2068,6 +2069,7 @@ fn mirror_enum_unit_variants_emit_rustdoc_per_variant() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "AssetCategory".into(),
             rust_path: "demo::AssetCategory".into(),
             original_rust_path: String::new(),
@@ -2153,6 +2155,7 @@ fn mirror_enum_data_variant_field_emits_rustdoc() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "AuthConfig".into(),
             rust_path: "demo::AuthConfig".into(),
             original_rust_path: String::new(),
@@ -2258,6 +2261,7 @@ fn sanitized_vec_vec_string_enum_field_uses_tuple_pair_conversion() {
     entries_field.sanitized = true;
 
     let enum_def = EnumDef {
+        is_non_exhaustive: false,
         name: "NodeContent".into(),
         rust_path: "demo_crate::NodeContent".into(),
         original_rust_path: String::new(),

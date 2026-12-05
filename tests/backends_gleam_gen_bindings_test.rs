@@ -184,6 +184,7 @@ fn enum_emits_custom_type() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Status".into(),
             rust_path: "demo::Status".into(),
             original_rust_path: String::new(),
@@ -351,6 +352,7 @@ fn enum_tuple_variant_emits_unlabeled_field() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Wrapper".into(),
             rust_path: "demo::Wrapper".into(),
             original_rust_path: String::new(),

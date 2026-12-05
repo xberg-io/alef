@@ -682,6 +682,7 @@ fn test_basic_generation() {
             version: Default::default(),
         }],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Mode".to_string(),
             rust_path: "test_lib::Mode".to_string(),
             original_rust_path: String::new(),
@@ -1616,6 +1617,7 @@ fn test_tagged_union_newtype_variants_produce_valid_java() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Message".to_string(),
             rust_path: "test_lib::Message".to_string(),
             original_rust_path: String::new(),
@@ -2392,6 +2394,7 @@ fn test_sum_type_sealed_interface_with_record_variants() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "AuthConfig".to_string(),
             rust_path: "test_lib::AuthConfig".to_string(),
             original_rust_path: String::new(),
@@ -2756,6 +2759,7 @@ fn test_tagged_enum_emits_sealed_interface_with_record_variants() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Shape".to_string(),
             rust_path: "test_lib::Shape".to_string(),
             original_rust_path: String::new(),
@@ -4274,6 +4278,7 @@ fn options_field_visitor_uses_trait_bridge_config_not_convert_literals() {
             version: Default::default(),
         }],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "FlowDecision".to_string(),
             rust_path: "test_lib::FlowDecision".to_string(),
             original_rust_path: String::new(),
@@ -4612,6 +4617,7 @@ fn options_field_visitor_context_type_with_lifetime_params_is_still_bound() {
             version: Default::default(),
         }],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "FlowDecision".to_string(),
             rust_path: "test_lib::FlowDecision".to_string(),
             original_rust_path: String::new(),
@@ -5007,6 +5013,7 @@ type = "CrawlRequest"
 
 fn make_assistant_content_enum() -> alef::core::ir::EnumDef {
     alef::core::ir::EnumDef {
+        is_non_exhaustive: false,
         name: "AssistantContent".to_string(),
         rust_path: "test_lib::AssistantContent".to_string(),
         original_rust_path: String::new(),
@@ -5342,6 +5349,7 @@ fn generate_plain_enum_content(serde_rename_all: Option<&str>, serde_rename: Opt
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "NodeContent".to_string(),
             rust_path: "test_lib::NodeContent".to_string(),
             original_rust_path: String::new(),

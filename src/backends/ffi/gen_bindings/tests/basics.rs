@@ -60,6 +60,7 @@ fn enum_return_api() -> ApiSurface {
             version: Default::default(),
         }],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Color".to_string(),
             rust_path: "my_lib::Color".to_string(),
             original_rust_path: String::new(),
@@ -350,6 +351,7 @@ fn test_cbindgen_toml_honors_ffi_exclude_types() {
         version: Default::default(),
     });
     api.enums.push(EnumDef {
+        is_non_exhaustive: false,
         name: "HiddenStatus".to_string(),
         rust_path: "my_lib::internal::HiddenStatus".to_string(),
         original_rust_path: String::new(),

@@ -181,6 +181,7 @@ fn tagged_enum_api_surface() -> ApiSurface {
     use crate::core::ir::{EnumDef, EnumVariant, FieldDef, FunctionDef, ParamDef, PrimitiveType, TypeDef, TypeRef};
 
     let page_action = EnumDef {
+        is_non_exhaustive: false,
         name: "PageAction".to_string(),
         rust_path: "demo_crawler::PageAction".to_string(),
         original_rust_path: "demo_crawler::PageAction".to_string(),

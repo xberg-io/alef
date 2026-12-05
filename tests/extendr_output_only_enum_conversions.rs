@@ -102,6 +102,7 @@ fn make_variant(name: &str, fields: Vec<FieldDef>, is_tuple: bool) -> EnumVarian
 
 fn make_enum(name: &str, variants: Vec<EnumVariant>) -> EnumDef {
     EnumDef {
+        is_non_exhaustive: false,
         name: name.to_string(),
         rust_path: format!("test_lib::{name}"),
         original_rust_path: String::new(),

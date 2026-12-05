@@ -141,6 +141,7 @@ fn test_basic_generation() {
             version: Default::default(),
         }],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Mode".to_string(),
             rust_path: "test_lib::Mode".to_string(),
             original_rust_path: String::new(),
@@ -324,6 +325,7 @@ fn test_enum_generation() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Level".to_string(),
             rust_path: "test_lib::Level".to_string(),
             original_rust_path: String::new(),
@@ -1704,6 +1706,7 @@ fn make_node_context_wasm() -> TypeDef {
 
 fn make_visit_result_wasm() -> EnumDef {
     EnumDef {
+        is_non_exhaustive: false,
         name: "WalkDecision".to_string(),
         rust_path: "my_lib::WalkDecision".to_string(),
         original_rust_path: String::new(),
@@ -2986,6 +2989,7 @@ fn test_default_factory_emitted_for_required_args_struct() {
         }],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "ToolKind".to_string(),
             rust_path: "test_lib::ToolKind".to_string(),
             original_rust_path: String::new(),
@@ -3149,6 +3153,7 @@ fn test_default_factory_skipped_when_explicit_default_method_present() {
 
 fn make_enum_def(name: &str, variants: &[&str], serde_rename_all: Option<&str>) -> EnumDef {
     EnumDef {
+        is_non_exhaustive: false,
         name: name.to_string(),
         rust_path: format!("test_lib::{name}"),
         original_rust_path: String::new(),
@@ -3395,6 +3400,7 @@ fn test_vec_of_tagged_data_enum_field_uses_js_value() {
         version: Default::default(),
     };
     let message_enum = EnumDef {
+        is_non_exhaustive: false,
         name: "Message".to_string(),
         rust_path: "test_lib::Message".to_string(),
         original_rust_path: String::new(),
@@ -3522,6 +3528,7 @@ fn test_option_and_bare_tagged_data_enum_fields_use_js_value() {
     let backend = WasmBackend;
 
     let format_enum = EnumDef {
+        is_non_exhaustive: false,
         name: "ResponseFormat".to_string(),
         rust_path: "test_lib::ResponseFormat".to_string(),
         original_rust_path: String::new(),
@@ -3783,6 +3790,7 @@ fn test_option_and_bare_tagged_data_enum_fields_use_js_value() {
 fn test_required_tagged_data_enum_field_decode_does_not_require_default() {
     let backend = WasmBackend;
     let authentication = EnumDef {
+        is_non_exhaustive: false,
         name: "Authentication".to_string(),
         rust_path: "test_lib::Authentication".to_string(),
         original_rust_path: String::new(),
@@ -4125,6 +4133,7 @@ fn test_wasm_js_name_on_unit_enum() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Mode".to_string(),
             rust_path: "test_lib::Mode".to_string(),
             original_rust_path: String::new(),
@@ -4612,6 +4621,7 @@ fn test_sanitized_tuple_vec_field_uses_js_value_in_tagged_enum() {
     let backend = WasmBackend;
 
     let node_content_enum = EnumDef {
+        is_non_exhaustive: false,
         name: "NodeContent".to_string(),
         rust_path: "test_lib::NodeContent".to_string(),
         original_rust_path: String::new(),

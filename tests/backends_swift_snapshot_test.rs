@@ -154,6 +154,7 @@ fn make_basic_api() -> ApiSurface {
             version: Default::default(),
         }],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Status".to_string(),
             rust_path: "demo::Status".to_string(),
             original_rust_path: String::new(),
@@ -405,6 +406,7 @@ fn snapshot_conversion_enum_with_data() {
         }],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Result".to_string(),
             rust_path: "demo::Result".to_string(),
             original_rust_path: String::new(),
@@ -1198,6 +1200,7 @@ fn snapshot_trait_bridge_inbound_options_field() {
         ],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "FlowDecision".to_string(),
             rust_path: "demo::callbacks::FlowDecision".to_string(),
             original_rust_path: String::new(),
@@ -1809,6 +1812,7 @@ fn snapshot_enum_variant_optional_field() {
         }],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "StreamEvent".to_string(),
             rust_path: "demo::StreamEvent".to_string(),
             original_rust_path: String::new(),
@@ -1951,6 +1955,7 @@ fn untagged_enum_field_uses_json_decoder_not_ref_init() {
         }],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "MessageContent".to_string(),
             rust_path: "demo::MessageContent".to_string(),
             original_rust_path: String::new(),

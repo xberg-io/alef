@@ -31,6 +31,7 @@ app_name = "{app_name}"
 #[test]
 fn enum_variant_with_reserved_word_end_escapes_in_module() {
     let boundary_reason = EnumDef {
+        is_non_exhaustive: false,
         name: "BoundaryReason".to_string(),
         rust_path: "my_crate::BoundaryReason".to_string(),
         original_rust_path: String::new(),
@@ -200,6 +201,7 @@ fn enum_variant_with_reserved_word_end_escapes_in_module() {
 #[test]
 fn enum_variant_with_multiple_reserved_words() {
     let keywords_enum = EnumDef {
+        is_non_exhaustive: false,
         name: "Keywords".to_string(),
         rust_path: "my_crate::Keywords".to_string(),
         original_rust_path: String::new(),

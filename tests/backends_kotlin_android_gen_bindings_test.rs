@@ -1334,6 +1334,7 @@ fn make_sealed_variant(name: &str, fields: Vec<FieldDef>, is_tuple: bool) -> Enu
 
 fn make_sealed_variants_api() -> ApiSurface {
     let format_metadata_enum = EnumDef {
+        is_non_exhaustive: false,
         name: "FormatMetadata".into(),
         rust_path: "demo::FormatMetadata".into(),
         original_rust_path: "demo::FormatMetadata".into(),
@@ -2309,6 +2310,7 @@ fn make_exclude_types_api() -> ApiSurface {
         ],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "TowerStatus".into(),
             rust_path: "demo::TowerStatus".into(),
             original_rust_path: "demo::TowerStatus".into(),
@@ -2787,6 +2789,7 @@ fn skipped_types_and_enums_are_not_emitted_as_kt_files() {
         version: Default::default(),
     };
     let included_enum = EnumDef {
+        is_non_exhaustive: false,
         name: "IncludedMode".into(),
         rust_path: "demo::IncludedMode".into(),
         original_rust_path: String::new(),
@@ -2822,6 +2825,7 @@ fn skipped_types_and_enums_are_not_emitted_as_kt_files() {
         version: Default::default(),
     };
     let skipped_enum = EnumDef {
+        is_non_exhaustive: false,
         name: "SkippedMode".into(),
         rust_path: "demo::SkippedMode".into(),
         original_rust_path: String::new(),

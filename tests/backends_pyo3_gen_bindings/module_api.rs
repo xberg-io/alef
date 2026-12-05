@@ -95,6 +95,7 @@ fn test_module_registration() {
             version: Default::default(),
         }],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Kind".to_string(),
             rust_path: "test_lib::Kind".to_string(),
             original_rust_path: String::new(),

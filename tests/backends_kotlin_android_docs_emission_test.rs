@@ -148,6 +148,7 @@ fn enum_variants_carry_kdoc() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Mode".into(),
             rust_path: "demo::Mode".into(),
             original_rust_path: String::new(),

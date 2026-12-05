@@ -80,6 +80,7 @@ fn make_node_context() -> TypeDef {
 
 fn make_visit_result() -> EnumDef {
     EnumDef {
+        is_non_exhaustive: false,
         name: "WalkDecision".to_string(),
         rust_path: "my_lib::WalkDecision".to_string(),
         original_rust_path: String::new(),

@@ -134,6 +134,7 @@ fn test_basic_generation() {
             version: Default::default(),
         }],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Mode".to_string(),
             rust_path: "test_lib::Mode".to_string(),
             original_rust_path: String::new(),
@@ -561,6 +562,7 @@ fn test_enum_generation() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Status".to_string(),
             rust_path: "test_lib::Status".to_string(),
             original_rust_path: String::new(),

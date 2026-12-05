@@ -152,6 +152,7 @@ fn test_basic_stubs() {
             version: Default::default(),
         }],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Mode".to_string(),
             rust_path: "test_lib::Mode".to_string(),
             original_rust_path: String::new(),
@@ -363,6 +364,7 @@ fn test_enum_stubs() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Status".to_string(),
             rust_path: "test_lib::Status".to_string(),
             original_rust_path: String::new(),
@@ -1240,6 +1242,7 @@ fn test_multiple_types_and_functions() {
             },
         ],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "SortOrder".to_string(),
             rust_path: "test_lib::SortOrder".to_string(),
             original_rust_path: String::new(),
@@ -1559,6 +1562,7 @@ fn test_async_method_stub_uses_async_def() {
 
 fn make_batch_status_enum_def() -> EnumDef {
     EnumDef {
+        is_non_exhaustive: false,
         name: "BatchStatus".to_string(),
         rust_path: "test_lib::BatchStatus".to_string(),
         original_rust_path: String::new(),
@@ -1690,6 +1694,7 @@ fn test_pyi_stub_escapes_python_keyword_variant_names() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "NodeType".to_string(),
             rust_path: "test_lib::NodeType".to_string(),
             original_rust_path: String::new(),
@@ -1983,6 +1988,7 @@ fn test_data_enum_typed_dict_literals_use_serde_wire_names() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Action".to_string(),
             rust_path: "test_lib::Action".to_string(),
             original_rust_path: String::new(),

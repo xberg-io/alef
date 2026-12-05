@@ -5,6 +5,7 @@ use super::*;
 
 fn make_unit_enum_def(name: &str, variants: &[&str]) -> EnumDef {
     EnumDef {
+        is_non_exhaustive: false,
         name: name.to_string(),
         rust_path: format!("test_lib::{name}"),
         original_rust_path: String::new(),
@@ -629,6 +630,7 @@ fn test_internally_tagged_enum_constructor_wraps_bare_string() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "VlmFallbackPolicy".to_string(),
             rust_path: "test_lib::VlmFallbackPolicy".to_string(),
             original_rust_path: String::new(),
@@ -721,6 +723,7 @@ fn test_internally_tagged_unit_variant_wraps_bare_string() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Greeting".to_string(),
             rust_path: "test_lib::Greeting".to_string(),
             original_rust_path: String::new(),

@@ -228,6 +228,7 @@ fn unit_enum_emits_enum_class() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Status".into(),
             rust_path: "demo::Status".into(),
             original_rust_path: String::new(),
@@ -1431,6 +1432,7 @@ fn make_error_variant(name: &str, fields: Vec<FieldDef>, message: &str) -> Error
 #[test]
 fn short_sealed_class_variant_emits_single_line() {
     let en = EnumDef {
+        is_non_exhaustive: false,
         name: "MyEnum".into(),
         rust_path: "demo::MyEnum".into(),
         original_rust_path: String::new(),
@@ -1471,6 +1473,7 @@ fn short_sealed_class_variant_emits_single_line() {
 #[test]
 fn long_sealed_class_variant_emits_multi_line() {
     let en = EnumDef {
+        is_non_exhaustive: false,
         name: "SampleLlmError".into(),
         rust_path: "demo::SampleLlmError".into(),
         original_rust_path: String::new(),

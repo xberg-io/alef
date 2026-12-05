@@ -457,6 +457,7 @@ mod tests {
             ],
             functions: vec![],
             enums: vec![EnumDef {
+                is_non_exhaustive: false,
                 name: "FlowDecision".to_string(),
                 rust_path: "sample::FlowDecision".to_string(),
                 original_rust_path: String::new(),

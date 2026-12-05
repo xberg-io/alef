@@ -84,6 +84,7 @@ fn fixture_with_input(input: serde_json::Value) -> FixtureGroup {
 /// Build synthetic enums for testing.
 fn build_test_enums() -> Vec<EnumDef> {
     let scroll_direction = EnumDef {
+        is_non_exhaustive: false,
         name: "ScrollDirection".to_string(),
         rust_path: "my_crate::ScrollDirection".to_string(),
         original_rust_path: String::new(),
@@ -137,6 +138,7 @@ fn build_test_enums() -> Vec<EnumDef> {
     };
 
     let my_action = EnumDef {
+        is_non_exhaustive: false,
         name: "MyAction".to_string(),
         rust_path: "my_crate::MyAction".to_string(),
         original_rust_path: String::new(),

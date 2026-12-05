@@ -205,6 +205,7 @@ fn simple_function_def() -> FunctionDef {
 
 fn simple_enum_def() -> EnumDef {
     EnumDef {
+        is_non_exhaustive: false,
         name: "OutputFormat".to_string(),
         rust_path: "my_crate::OutputFormat".to_string(),
         original_rust_path: String::new(),

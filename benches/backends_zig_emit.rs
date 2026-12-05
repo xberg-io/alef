@@ -109,6 +109,7 @@ fn make_enum(name: &str, variant_count: usize) -> EnumDef {
         .collect();
 
     EnumDef {
+        is_non_exhaustive: false,
         name: name.to_string(),
         rust_path: format!("demo::{name}"),
         original_rust_path: String::new(),

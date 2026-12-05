@@ -70,6 +70,7 @@ fn make_type(name: &str, fields: Vec<FieldDef>) -> TypeDef {
 
 fn make_enum(name: &str, variants: Vec<EnumVariant>, serde_tag: Option<String>) -> EnumDef {
     EnumDef {
+        is_non_exhaustive: false,
         name: name.to_string(),
         rust_path: format!("demo::{name}"),
         original_rust_path: String::new(),

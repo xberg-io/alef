@@ -3,6 +3,7 @@ use crate::core::ir::{EnumDef, EnumVariant, FieldDef, TypeRef};
 
 pub(super) fn make_simple_enum(name: &str, variants: &[&str]) -> EnumDef {
     EnumDef {
+        is_non_exhaustive: false,
         name: name.to_string(),
         rust_path: format!("test::{name}"),
         original_rust_path: String::new(),
@@ -65,6 +66,7 @@ fn gen_tagged_enum_unit_variant_uses_kind_discriminant() {
     use crate::core::ir::{FieldDef, TypeRef};
 
     let e = EnumDef {
+        is_non_exhaustive: false,
         name: "AnnotationKind".to_string(),
         rust_path: "test::AnnotationKind".to_string(),
         original_rust_path: String::new(),
@@ -156,6 +158,7 @@ fn gen_tagged_enum_tuple_variant_uses_camel_case_value() {
     use crate::core::ir::{FieldDef, TypeRef};
 
     let e = EnumDef {
+        is_non_exhaustive: false,
         name: "AnnotationKind".to_string(),
         rust_path: "test::AnnotationKind".to_string(),
         original_rust_path: String::new(),
@@ -230,6 +233,7 @@ fn gen_tagged_enum_struct_variant_emits_field_names() {
     use crate::core::ir::{FieldDef, TypeRef};
 
     let e = EnumDef {
+        is_non_exhaustive: false,
         name: "AnnotationKind".to_string(),
         rust_path: "test::AnnotationKind".to_string(),
         original_rust_path: String::new(),
@@ -308,6 +312,7 @@ fn gen_tagged_enum_struct_variant_emits_field_names() {
 #[test]
 fn gen_enum_escapes_jsdoc_block_close_in_variant_docs() {
     let e = EnumDef {
+        is_non_exhaustive: false,
         name: "CommentType".to_string(),
         rust_path: "test::CommentType".to_string(),
         original_rust_path: String::new(),
@@ -489,6 +494,7 @@ fn adjacent_tagged_enum_omits_spread_only_when_all_fields_are_set() {
 #[test]
 fn data_enum_with_a_bytes_payload_emits_a_compilable_buffer_round_trip() {
     let e = EnumDef {
+        is_non_exhaustive: false,
         name: "WsMessage".to_string(),
         rust_path: "demo::WsMessage".to_string(),
         original_rust_path: String::new(),

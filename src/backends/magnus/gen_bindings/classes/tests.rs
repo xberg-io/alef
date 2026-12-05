@@ -314,6 +314,7 @@ fn gen_struct_default_impl_explicit_still_calls_default_when_field_type_has_one(
 #[test]
 fn gen_enum_unit_variants_emit_ruby_symbols() {
     let enum_def = EnumDef {
+        is_non_exhaustive: false,
         name: "Status".to_string(),
         rust_path: "test_lib::Status".to_string(),
         original_rust_path: String::new(),
@@ -447,6 +448,7 @@ pub(super) fn make_variant(name: &str, fields: Vec<FieldDef>) -> EnumVariant {
 
 pub(super) fn make_data_enum(name: &str, serde_tag: Option<&str>) -> EnumDef {
     EnumDef {
+        is_non_exhaustive: false,
         name: name.to_string(),
         rust_path: format!("test_lib::{name}"),
         original_rust_path: String::new(),

@@ -150,7 +150,7 @@ fn catch_all(
     configured_features: Option<&[String]>,
     declaration_may_drop_variant: bool,
 ) -> bool {
-    let has_excluded_variants = !enum_def.excluded_variants.is_empty();
+    let has_excluded_variants = enum_def.admits_variants_beyond_generated_arms();
     let core_has_struct_variants = enum_def
         .variants
         .iter()

@@ -307,6 +307,7 @@ fn async_functions_fail_generation_loudly_in_ffi_mode() {
 #[test]
 fn unit_enum_emits_dart_enum() {
     let en = EnumDef {
+        is_non_exhaustive: false,
         name: "Status".to_string(),
         methods: vec![],
         doc: String::new(),

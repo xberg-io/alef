@@ -487,9 +487,25 @@ pub struct EnumDef {
     /// (e.g. Dart FRB `From<CoreType>` impls) can emit `unreachable!()` arms for them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub excluded_variants: Vec<EnumVariant>,
+    /// True when the enum carries `#[non_exhaustive]`. A downstream match cannot be exhaustive,
+    /// so every generated core-to-binding match over this enum needs a catch-all arm even though
+    /// the extractor currently sees every variant. Absence is not proof the enum is closed; only
+    /// the attribute's presence is recorded. ~keep
+    #[serde(default)]
+    pub is_non_exhaustive: bool,
     /// Version annotation (since, deprecated).
     #[serde(default)]
     pub version: VersionAnnotation,
+}
+
+impl EnumDef {
+    /// Whether a generated core-to-binding match may see variants its arm list does not cover:
+    /// variants alef was asked to exclude, or `#[non_exhaustive]`, which admits future variants
+    /// the extractor cannot know. Every such match needs a catch-all arm. ~keep
+    #[must_use]
+    pub fn admits_variants_beyond_generated_arms(&self) -> bool {
+        self.is_non_exhaustive || !self.excluded_variants.is_empty()
+    }
 }
 
 /// An enum variant.
@@ -858,6 +874,7 @@ mod tests {
     #[allow(dead_code)]
     fn enum_def_field_coverage_witness(value: EnumDef) {
         let EnumDef {
+            is_non_exhaustive: _,
             name: _,                     // identifier; every backend reads it directly
             rust_path: _,                // qualified path for From/Into codegen
             original_rust_path: _,       // From-impl target when core_import re-exports

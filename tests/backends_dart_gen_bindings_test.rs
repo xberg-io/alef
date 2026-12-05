@@ -229,6 +229,7 @@ fn unit_enum_emits_dart_enum() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Status".into(),
             rust_path: "demo::Status".into(),
             original_rust_path: String::new(),
@@ -310,6 +311,7 @@ fn data_bearing_enum_emits_sealed_class() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Shape".into(),
             rust_path: "demo::Shape".into(),
             original_rust_path: String::new(),
@@ -963,6 +965,7 @@ fn default_config_param_synthesizes_expression_from_type_metadata() {
             version: Default::default(),
         }],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Strategy".into(),
             rust_path: "demo::Strategy".into(),
             original_rust_path: String::new(),
@@ -1939,6 +1942,7 @@ fn enum_variant_named_default_is_escaped() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "HtmlTheme".into(),
             rust_path: "demo::HtmlTheme".into(),
             original_rust_path: String::new(),
@@ -2020,6 +2024,7 @@ fn tuple_variant_with_numeric_field_name_is_escaped() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "FormatMetadata".into(),
             rust_path: "demo::FormatMetadata".into(),
             original_rust_path: String::new(),

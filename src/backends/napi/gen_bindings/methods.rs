@@ -637,7 +637,7 @@ pub(super) fn gen_tagged_enum_core_to_binding(
     let has_excluded_variants = enum_conversion_needs_catch_all_for_features(
         enum_def,
         is_host_enum,
-        !enum_def.excluded_variants.is_empty(),
+        enum_def.admits_variants_beyond_generated_arms(),
         configured_features,
         true,
     );

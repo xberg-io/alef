@@ -231,6 +231,7 @@ fn test_generate_public_api_creates_all_files() {
             version: Default::default(),
         }],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "HeadingStyle".to_string(),
             rust_path: "my_lib::HeadingStyle".to_string(),
             original_rust_path: String::new(),
@@ -517,6 +518,7 @@ fn test_struct_module_has_defstruct() {
         }],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "HeadingStyle".to_string(),
             rust_path: "my_lib::HeadingStyle".to_string(),
             original_rust_path: String::new(),
@@ -772,6 +774,7 @@ fn test_simple_enum_module_has_type_and_accessors() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "HeadingStyle".to_string(),
             rust_path: "my_lib::HeadingStyle".to_string(),
             original_rust_path: String::new(),
@@ -952,6 +955,7 @@ fn test_builtin_type_function_variant_uses_safe_type_name() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Message".to_string(),
             rust_path: "my_lib::Message".to_string(),
             original_rust_path: String::new(),
@@ -1092,6 +1096,7 @@ fn test_reserved_attr_doc_variant_uses_safe_name() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "CommentKind".to_string(),
             rust_path: "my_lib::CommentKind".to_string(),
             original_rust_path: String::new(),

@@ -404,6 +404,7 @@ fn test_basic_generation() {
             version: Default::default(),
         }],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "OcrBackend".to_string(),
             rust_path: "test_lib::OcrBackend".to_string(),
             original_rust_path: String::new(),
@@ -553,6 +554,7 @@ fn type_stubs_honor_php_excludes_and_enum_wire_values() {
             version: Default::default(),
         }],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "OutputFormat".to_string(),
             rust_path: "test_lib::OutputFormat".to_string(),
             original_rust_path: String::new(),
@@ -703,6 +705,7 @@ fn test_enum_generation() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Status".to_string(),
             rust_path: "test_lib::Status".to_string(),
             original_rust_path: String::new(),

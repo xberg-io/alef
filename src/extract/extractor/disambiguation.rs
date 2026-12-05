@@ -253,6 +253,7 @@ mod tests {
 
     fn make_enum(name: &str, rust_path: &str) -> EnumDef {
         EnumDef {
+            is_non_exhaustive: false,
             name: name.to_string(),
             rust_path: rust_path.to_string(),
             original_rust_path: String::new(),

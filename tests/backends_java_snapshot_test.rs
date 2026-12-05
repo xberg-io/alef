@@ -297,6 +297,7 @@ fn print_generated_java_code() {
             },
         ],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "TextBackend".to_string(),
             rust_path: "sample_crate::TextBackend".to_string(),
             original_rust_path: String::new(),

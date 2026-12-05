@@ -156,6 +156,7 @@ fn regression_namespace_exports_functions_types_enums() {
         version: Default::default(),
     });
     api.enums.push(EnumDef {
+        is_non_exhaustive: false,
         name: "ConversionResult".to_string(),
         rust_path: "test_lib::ConversionResult".to_string(),
         original_rust_path: String::new(),

@@ -5,6 +5,7 @@ use super::*;
 /// isolation (e.g. boxed vs. non-boxed variant fields).
 fn tagged_enum_with_single_field(field: FieldDef) -> EnumDef {
     EnumDef {
+        is_non_exhaustive: false,
         name: "ModelSource".to_string(),
         rust_path: "test_lib::ModelSource".to_string(),
         original_rust_path: String::new(),

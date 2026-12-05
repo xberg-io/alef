@@ -203,6 +203,7 @@ fn make_node_context_php() -> TypeDef {
 
 fn make_visit_result_php() -> EnumDef {
     EnumDef {
+        is_non_exhaustive: false,
         name: "VisitResult".to_string(),
         rust_path: "my_lib::VisitResult".to_string(),
         original_rust_path: String::new(),

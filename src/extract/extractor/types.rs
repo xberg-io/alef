@@ -256,6 +256,7 @@ pub(crate) fn extract_enum(item: &syn::ItemEnum, crate_name: &str, module_path: 
     let is_copy = has_derive(item.attrs.as_slice(), "Copy");
     let has_serde = has_derive(item.attrs.as_slice(), "Serialize") && has_derive(item.attrs.as_slice(), "Deserialize");
     let has_default = has_derive(item.attrs.as_slice(), "Default");
+    let is_non_exhaustive = item.attrs.iter().any(|attr| attr.path().is_ident("non_exhaustive"));
 
     Some(EnumDef {
         rust_path,
@@ -274,6 +275,7 @@ pub(crate) fn extract_enum(item: &syn::ItemEnum, crate_name: &str, module_path: 
         is_copy,
         has_serde,
         has_default,
+        is_non_exhaustive,
         binding_excluded,
         binding_exclusion_reason,
         version: extract_version_annotation(&item.attrs),

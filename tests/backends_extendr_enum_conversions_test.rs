@@ -87,6 +87,7 @@ fn make_api(enums: Vec<EnumDef>, functions: Vec<FunctionDef>) -> ApiSurface {
 
 fn make_enum(name: &str, variants: Vec<EnumVariant>) -> EnumDef {
     EnumDef {
+        is_non_exhaustive: false,
         name: name.to_string(),
         rust_path: format!("test_lib::{name}"),
         original_rust_path: String::new(),

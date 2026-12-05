@@ -40,6 +40,28 @@ fn test_extract_simple_struct() {
     assert_eq!(timeout_field.doc, "Optional timeout in seconds.");
 }
 
+/// `#[non_exhaustive]` admits variants the extractor cannot see, so a generated core-to-binding
+/// match over the enum must keep a catch-all arm. Only the attribute's presence is recorded.
+#[test]
+fn test_extract_non_exhaustive_enum() {
+    let source = r#"
+        #[non_exhaustive]
+        pub enum Format {
+            Text,
+            Json,
+        }
+        pub enum Closed {
+            Text,
+            Json,
+        }
+    "#;
+
+    let surface = extract_from_source(source);
+    assert_eq!(surface.enums.len(), 2);
+    assert!(surface.enums[0].is_non_exhaustive);
+    assert!(!surface.enums[1].is_non_exhaustive);
+}
+
 #[test]
 fn test_extract_enum() {
     let source = r#"

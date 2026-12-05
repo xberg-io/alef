@@ -8,6 +8,7 @@ use alef::extract::default_value_for_enum::default_variant_name;
 fn php_enum_default_variant_uses_marked_variant() {
     // Create an enum with multiple variants where the second one is marked #[default]
     let enum_def = EnumDef {
+        is_non_exhaustive: false,
         name: "TestEnum".to_string(),
         rust_path: "test::TestEnum".to_string(),
         original_rust_path: String::new(),
@@ -73,6 +74,7 @@ fn php_enum_default_variant_uses_marked_variant() {
 fn enum_default_variant_falls_back_to_first_when_no_default_marker() {
     // Create an enum with no #[default] marker
     let enum_def = EnumDef {
+        is_non_exhaustive: false,
         name: "NoDefaultEnum".to_string(),
         rust_path: "test::NoDefaultEnum".to_string(),
         original_rust_path: String::new(),

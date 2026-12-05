@@ -15,6 +15,7 @@ fn test_enum_has_data_variants_false_for_unit_variants() {
 #[test]
 fn test_enum_has_data_variants_true_when_fields_present() {
     let enum_def = EnumDef {
+        is_non_exhaustive: false,
         name: "DataEnum".to_string(),
         rust_path: "my_crate::DataEnum".to_string(),
         original_rust_path: String::new(),
@@ -82,6 +83,7 @@ fn test_enum_has_data_variants_true_when_fields_present() {
 #[test]
 fn test_gen_enum_with_single_variant_uses_discriminant_zero() {
     let enum_def = EnumDef {
+        is_non_exhaustive: false,
         name: "Single".to_string(),
         rust_path: "my_crate::Single".to_string(),
         original_rust_path: String::new(),
@@ -164,6 +166,7 @@ fn test_gen_enum_always_derives_serde() {
 #[test]
 fn test_gen_enum_discriminant_increments_correctly() {
     let enum_def = EnumDef {
+        is_non_exhaustive: false,
         name: "Status".to_string(),
         rust_path: "my_crate::Status".to_string(),
         original_rust_path: String::new(),
@@ -261,6 +264,7 @@ fn test_gen_enum_discriminant_increments_correctly() {
 fn test_gen_enum_with_pyo3_pyclass_attr_emits_upper_snake_case_for_all_variants() {
     // Every variant in a pyo3 pyclass enum gets #[pyo3(name = "UPPER_SNAKE_CASE")] so that
     let enum_def = EnumDef {
+        is_non_exhaustive: false,
         name: "BatchStatus".to_string(),
         rust_path: "my_crate::BatchStatus".to_string(),
         original_rust_path: String::new(),
@@ -351,6 +355,7 @@ fn test_gen_enum_with_pyo3_pyclass_attr_emits_upper_snake_case_for_all_variants(
 #[test]
 fn test_gen_enum_without_pyclass_does_not_rename_python_keywords() {
     let enum_def = EnumDef {
+        is_non_exhaustive: false,
         name: "Formats".to_string(),
         rust_path: "my_crate::Formats".to_string(),
         original_rust_path: String::new(),

@@ -366,7 +366,7 @@ pub fn gen_enum_from_core_to_binding_cfg(enum_def: &EnumDef, core_import: &str, 
     let needs_catch_all = enum_conversion_needs_catch_all(
         has_unresolved_cfg_variants,
         is_host_enum,
-        !enum_def.excluded_variants.is_empty(),
+        enum_def.admits_variants_beyond_generated_arms(),
     );
 
     crate::codegen::template_env::render(

@@ -116,6 +116,7 @@ sources = ["src/lib.rs"]
 fn table_model_enum() -> EnumDef {
     use crate::core::ir::EnumVariant;
     EnumDef {
+        is_non_exhaustive: false,
         name: "TableModel".into(),
         rust_path: "test::TableModel".into(),
         original_rust_path: String::new(),
@@ -209,6 +210,7 @@ fn test_generate_types_doc_renders_enum_variants() {
 fn html_theme_enum_with_rename_all() -> EnumDef {
     use crate::core::ir::EnumVariant;
     EnumDef {
+        is_non_exhaustive: false,
         name: "HtmlTheme".into(),
         rust_path: "test::HtmlTheme".into(),
         original_rust_path: String::new(),
@@ -275,6 +277,7 @@ fn test_render_enum_for_shared_doc_emits_wire_value_column_when_rename_all_set()
 fn test_render_enum_for_shared_doc_demotes_internal_headings() {
     use crate::core::ir::EnumVariant;
     let en = EnumDef {
+        is_non_exhaustive: false,
         name: "OutputFormat".into(),
         rust_path: "test::OutputFormat".into(),
         original_rust_path: String::new(),
@@ -393,6 +396,7 @@ fn image_config_type() -> TypeDef {
 fn image_format_enum() -> EnumDef {
     use crate::core::ir::EnumVariant;
     EnumDef {
+        is_non_exhaustive: false,
         name: "ImageFormat".into(),
         rust_path: "mylib::ImageFormat".into(),
         original_rust_path: String::new(),
@@ -435,6 +439,7 @@ fn image_format_enum() -> EnumDef {
 fn unrelated_enum() -> EnumDef {
     use crate::core::ir::EnumVariant;
     EnumDef {
+        is_non_exhaustive: false,
         name: "Unrelated".into(),
         rust_path: "mylib::Unrelated".into(),
         original_rust_path: String::new(),

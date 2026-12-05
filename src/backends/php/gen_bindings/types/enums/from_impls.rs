@@ -168,7 +168,7 @@ pub(crate) fn gen_flat_data_enum_from_impls(
     if enum_conversion_needs_catch_all_for_features(
         enum_def,
         is_host_enum,
-        !enum_def.excluded_variants.is_empty(),
+        enum_def.admits_variants_beyond_generated_arms(),
         configured_features,
         true,
     ) {

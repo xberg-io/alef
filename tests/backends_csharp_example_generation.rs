@@ -165,6 +165,7 @@ fn test_generated_code_example() {
             version: Default::default(),
         }],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "OcrBackend".to_string(),
             rust_path: "sample_crate::OcrBackend".to_string(),
             original_rust_path: String::new(),
@@ -286,6 +287,7 @@ fn test_generated_code_example() {
 
 fn make_untagged_enum(name: &str) -> EnumDef {
     EnumDef {
+        is_non_exhaustive: false,
         name: name.to_string(),
         rust_path: format!("sample_crate::{name}"),
         original_rust_path: String::new(),

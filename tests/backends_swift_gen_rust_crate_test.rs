@@ -89,6 +89,7 @@ fn make_type(name: &str, fields: Vec<FieldDef>) -> TypeDef {
 
 fn make_enum(name: &str, variants: Vec<&str>) -> EnumDef {
     EnumDef {
+        is_non_exhaustive: false,
         name: name.to_string(),
         rust_path: format!("demo::{name}"),
         original_rust_path: String::new(),
@@ -877,6 +878,7 @@ fn lib_rs_struct_with_enum_field_returns_string() {
 #[test]
 fn lib_rs_struct_with_tagged_enum_field_serializes_to_json() {
     let payload = EnumDef {
+        is_non_exhaustive: false,
         name: "Payload".to_string(),
         rust_path: "demo::Payload".to_string(),
         original_rust_path: String::new(),
@@ -2748,6 +2750,7 @@ features = ["serde", "config", "download"]
 /// Helper to create a tagged enum with variants that have fields.
 fn make_tagged_enum(name: &str, variants: Vec<(&str, Vec<&str>)>) -> EnumDef {
     EnumDef {
+        is_non_exhaustive: false,
         name: name.to_string(),
         rust_path: format!("demo::{name}"),
         original_rust_path: String::new(),

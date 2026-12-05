@@ -803,6 +803,7 @@ fn extendr_wrappers_emits_roxygen_block_for_flat_data_enum_with_variant_fields()
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Payload".to_string(),
             rust_path: "test_lib::Payload".to_string(),
             original_rust_path: String::new(),
@@ -1126,6 +1127,7 @@ fn r_public_api_omits_from_json_for_unregistered_dto_roots() {
             version: Default::default(),
         }],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "SearchMode".to_string(),
             rust_path: "test_lib::SearchMode".to_string(),
             original_rust_path: String::new(),

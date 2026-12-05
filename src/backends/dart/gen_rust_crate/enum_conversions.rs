@@ -324,7 +324,7 @@ pub(super) fn emit_from_impl_for_enum(
     if crate::codegen::conversions::enum_conversion_needs_catch_all_for_features(
         en,
         is_host_enum,
-        !en.excluded_variants.is_empty(),
+        en.admits_variants_beyond_generated_arms(),
         configured_features,
         true,
     ) {
@@ -397,7 +397,9 @@ fn emit_fallible_from_core_enum(
     let needs_catch_all = crate::codegen::conversions::enum_conversion_needs_catch_all_for_features(
         en,
         is_host_enum,
-        false,
+        // Excluded variants are listed explicitly above as `false`; only a non_exhaustive enum
+        // has a variant that no arm can name. ~keep
+        en.is_non_exhaustive,
         configured_features,
         true,
     );
@@ -537,6 +539,28 @@ mod tests {
             out.matches("_ => false").count(),
             0,
             "fully enumerated variants must not emit an unreachable catch-all: {out}"
+        );
+    }
+
+    /// A `#[non_exhaustive]` core enum admits variants Dart has never heard of, so the
+    /// `representable` match must treat an unknown variant as unrepresentable instead of failing
+    /// to compile.
+    #[test]
+    fn fallible_from_core_treats_an_unknown_non_exhaustive_variant_as_unrepresentable() {
+        let en = EnumDef {
+            name: "TierStrategy".to_string(),
+            rust_path: "mylib::TierStrategy".to_string(),
+            has_serde: true,
+            is_non_exhaustive: true,
+            variants: vec![make_unit_variant("Auto", None)],
+            ..Default::default()
+        };
+        let mut out = String::new();
+        emit_from_impl_for_enum(&mut out, &en, "mylib", None);
+
+        assert!(
+            out.contains("_ => false,"),
+            "an unknown non_exhaustive variant must be reported unrepresentable: {out}"
         );
     }
 

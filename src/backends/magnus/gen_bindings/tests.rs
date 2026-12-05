@@ -202,6 +202,7 @@ fn output_path_defaults_to_packages_ruby() {
 /// from the native.rb re-export list.
 fn make_status_enum_def() -> EnumDef {
     EnumDef {
+        is_non_exhaustive: false,
         name: "Status".to_string(),
         rust_path: "sample_markdown::Status".to_string(),
         original_rust_path: String::new(),

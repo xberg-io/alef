@@ -196,6 +196,7 @@ fn test_basic_generation() {
             version: Default::default(),
         }],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Backend".to_string(),
             rust_path: "test_lib::Backend".to_string(),
             original_rust_path: String::new(),
@@ -382,6 +383,7 @@ fn test_enum_generation() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Status".to_string(),
             rust_path: "test_lib::Status".to_string(),
             original_rust_path: String::new(),
@@ -499,6 +501,7 @@ fn test_internally_tagged_enum_constructor_wraps_bare_string() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "VlmFallbackPolicy".to_string(),
             rust_path: "test_lib::VlmFallbackPolicy".to_string(),
             original_rust_path: String::new(),
@@ -1537,6 +1540,7 @@ mod trait_bridge {
             }],
             functions: vec![],
             enums: vec![EnumDef {
+                is_non_exhaustive: false,
                 name: "VisitResult".to_string(),
                 rust_path: "my_lib::VisitResult".to_string(),
                 original_rust_path: String::new(),
@@ -2207,6 +2211,7 @@ fn test_tagged_union_enum_vec_field_serde_marshalling() {
         }],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Result".to_string(),
             rust_path: "test_lib::Result".to_string(),
             original_rust_path: String::new(),
@@ -2377,6 +2382,7 @@ fn test_tuple_variant_vec_primitive_stays_as_vec() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "BytePayload".to_string(),
             rust_path: "test_lib::BytePayload".to_string(),
             original_rust_path: String::new(),
@@ -2476,6 +2482,7 @@ fn test_tuple_variant_bytes_stays_as_vec() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "SocketMessage".to_string(),
             rust_path: "test_lib::SocketMessage".to_string(),
             original_rust_path: String::new(),
@@ -2777,6 +2784,7 @@ fn test_tuple_variant_vec_named_stays_as_vec_and_uses_into() {
         }],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Payload".to_string(),
             rust_path: "test_lib::Payload".to_string(),
             original_rust_path: String::new(),
@@ -3114,6 +3122,7 @@ fn test_visitor_bridge_debug_not_duplicated() {
         }],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "VisitResult".to_string(),
             rust_path: "sample_markdown_rs::visitor::VisitResult".to_string(),
             original_rust_path: String::new(),
@@ -3295,6 +3304,7 @@ fn tagged_enum_public_api_does_not_emit_method_missing() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Message".to_string(),
             rust_path: "test_lib::Message".to_string(),
             original_rust_path: String::new(),
@@ -3430,6 +3440,7 @@ fn tagged_enum_public_api_emits_sorbet_sig_blocks() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Message".to_string(),
             rust_path: "test_lib::Message".to_string(),
             original_rust_path: String::new(),
@@ -3529,6 +3540,7 @@ fn tagged_enum_dispatcher_emits_rubocop_clean_ruby() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Message".to_string(),
             rust_path: "test_lib::Message".to_string(),
             original_rust_path: String::new(),
@@ -3648,6 +3660,7 @@ fn tagged_enum_dispatcher_uses_serde_wire_names() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Action".to_string(),
             rust_path: "test_lib::Action".to_string(),
             original_rust_path: String::new(),
@@ -3740,6 +3753,7 @@ fn tagged_enum_public_api_emits_class_hierarchy() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Message".to_string(),
             rust_path: "test_lib::Message".to_string(),
             original_rust_path: String::new(),
@@ -3907,6 +3921,7 @@ fn test_enum_yard_doc_emission() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Status".to_string(),
             rust_path: "test_lib::Status".to_string(),
             original_rust_path: String::new(),
@@ -4032,6 +4047,7 @@ fn test_enum_variant_method_yard_docs() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Result".to_string(),
             rust_path: "test_lib::Result".to_string(),
             original_rust_path: String::new(),
@@ -4246,6 +4262,7 @@ fn test_explicit_re_export_list_filters_internal_types() {
             version: Default::default(),
         }],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Status".to_string(),
             rust_path: "test_lib::Status".to_string(),
             original_rust_path: String::new(),
@@ -4477,6 +4494,7 @@ fn test_async_function_with_vec_named_params() {
         version: "0.1.0".to_string(),
         types: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Category".to_string(),
             rust_path: "test_lib::Category".to_string(),
             original_rust_path: String::new(),
@@ -4738,6 +4756,7 @@ fn test_opaque_async_method_with_vec_named_ref_param() {
             version: Default::default(),
         }],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Label".to_string(),
             rust_path: "test_lib::Label".to_string(),
             original_rust_path: String::new(),
@@ -4943,6 +4962,7 @@ fn test_internally_tagged_unit_variant_wraps_bare_string() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Greeting".to_string(),
             rust_path: "test_lib::Greeting".to_string(),
             original_rust_path: String::new(),

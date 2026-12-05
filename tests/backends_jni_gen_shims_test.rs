@@ -194,6 +194,7 @@ fn make_demo_api() -> ApiSurface {
             version: Default::default(),
         }],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "DemoModel".to_string(),
             rust_path: "demo::DemoModel".to_string(),
             original_rust_path: String::new(),

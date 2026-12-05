@@ -456,6 +456,7 @@ fn test_merge_surface_includes_functions_and_enums() {
             version: Default::default(),
         }],
         enums: vec![crate::core::ir::EnumDef {
+            is_non_exhaustive: false,
             name: "MyEnum".into(),
             rust_path: "src::MyEnum".into(),
             original_rust_path: String::new(),
@@ -555,6 +556,7 @@ fn test_merge_surface_filtered_includes_functions_and_enums() {
         ],
         enums: vec![
             crate::core::ir::EnumDef {
+                is_non_exhaustive: false,
                 name: "WantedEnum".into(),
                 rust_path: "src::WantedEnum".into(),
                 original_rust_path: String::new(),
@@ -576,6 +578,7 @@ fn test_merge_surface_filtered_includes_functions_and_enums() {
                 version: Default::default(),
             },
             crate::core::ir::EnumDef {
+                is_non_exhaustive: false,
                 name: "UnwantedEnum".into(),
                 rust_path: "src::UnwantedEnum".into(),
                 original_rust_path: String::new(),

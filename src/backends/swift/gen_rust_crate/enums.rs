@@ -173,7 +173,7 @@ pub(crate) fn emit_enum_wrapper_with_defaults(
     if crate::codegen::conversions::enum_conversion_needs_catch_all_for_features(
         en,
         is_host_enum,
-        !en.excluded_variants.is_empty(),
+        en.admits_variants_beyond_generated_arms(),
         configured_features,
         true,
     ) {

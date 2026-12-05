@@ -11,6 +11,7 @@ fn test_tagged_data_enum_tuple_variants_get_distinct_fields() {
     let backend = PhpBackend;
 
     let message_enum = EnumDef {
+        is_non_exhaustive: false,
         name: "Message".to_string(),
         rust_path: "test_lib::Message".to_string(),
         original_rust_path: String::new(),
@@ -175,6 +176,7 @@ fn test_tagged_data_enum_generates_flat_class_not_string_constants() {
     let backend = PhpBackend;
 
     let data_enum = EnumDef {
+        is_non_exhaustive: false,
         name: "SecuritySchemeInfo".to_string(),
         rust_path: "test_lib::SecuritySchemeInfo".to_string(),
         original_rust_path: String::new(),

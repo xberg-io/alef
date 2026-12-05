@@ -112,6 +112,7 @@ fn simple_type() -> TypeDef {
 
 pub(super) fn simple_enum() -> EnumDef {
     EnumDef {
+        is_non_exhaustive: false,
         name: "Backend".to_string(),
         rust_path: "my_crate::Backend".to_string(),
         original_rust_path: String::new(),
@@ -298,6 +299,32 @@ fn test_enum_from_core_to_binding_no_excluded_variants_no_catchall() {
     );
 }
 
+/// A `#[non_exhaustive]` core enum admits variants the extractor never saw, so the generated
+/// `From<core> for Binding` match must end in a catch-all even with no excluded variants.
+#[test]
+fn test_enum_from_core_to_binding_non_exhaustive_enum_has_catchall() {
+    let mut enum_def = simple_enum();
+    enum_def.is_non_exhaustive = true;
+    let result = gen_enum_from_core_to_binding(&enum_def, "my_crate");
+    assert!(
+        result.contains("_ => Default::default()"),
+        "a non_exhaustive core enum needs a catch-all arm:\n{result}"
+    );
+}
+
+/// The binding-to-core direction matches the binding's own enum, which alef declares and so
+/// keeps exhaustive; `#[non_exhaustive]` on the core type never adds an arm here.
+#[test]
+fn test_enum_from_binding_to_core_non_exhaustive_enum_has_no_catchall() {
+    let mut enum_def = simple_enum();
+    enum_def.is_non_exhaustive = true;
+    let result = gen_enum_from_binding_to_core(&enum_def, "my_crate");
+    assert!(
+        !result.contains("_ => Default::default()"),
+        "the binding-type match stays exhaustive:\n{result}"
+    );
+}
+
 #[test]
 fn test_enum_from_binding_to_core_no_excluded_variants_no_catchall() {
     let enum_def = simple_enum();
@@ -413,6 +440,7 @@ fn test_enum_from_core_to_binding_unit_only_with_struct_variants_no_catchall() {
 
 fn untagged_tuple_enum() -> EnumDef {
     EnumDef {
+        is_non_exhaustive: false,
         name: "UserContent".to_string(),
         rust_path: "my_crate::UserContent".to_string(),
         original_rust_path: String::new(),
@@ -1074,6 +1102,7 @@ fn test_arc_mutex_string_field_transparent() {
 /// template, which does not compile against a `String` field (E0599 / E0277).
 fn cache_backend_like_enum() -> EnumDef {
     EnumDef {
+        is_non_exhaustive: false,
         name: "CacheBackend".to_string(),
         rust_path: "my_crate::CacheBackend".to_string(),
         original_rust_path: String::new(),

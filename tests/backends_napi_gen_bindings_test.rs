@@ -167,6 +167,7 @@ fn test_basic_generation() {
             version: Default::default(),
         }],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Mode".to_string(),
             rust_path: "test_lib::Mode".to_string(),
             original_rust_path: String::new(),
@@ -567,6 +568,7 @@ fn test_enum_generation() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Status".to_string(),
             rust_path: "test_lib::Status".to_string(),
             original_rust_path: String::new(),
@@ -1654,6 +1656,7 @@ fn test_tagged_enum_different_named_types_per_variant_uses_into_not_serde_json()
         types: vec![make_type("SystemMessage"), make_type("UserMessage")],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Message".to_string(),
             rust_path: "test_lib::Message".to_string(),
             original_rust_path: String::new(),
@@ -1862,6 +1865,7 @@ fn make_api_napi() -> ApiSurface {
         }],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "VisitResult".to_string(),
             rust_path: "my_lib::VisitResult".to_string(),
             original_rust_path: String::new(),
@@ -3067,6 +3071,7 @@ fn test_napi_js_name_on_string_enum() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Status".to_string(),
             rust_path: "test_lib::Status".to_string(),
             original_rust_path: String::new(),
@@ -3403,6 +3408,7 @@ fn enum_and_variant_docs_emitted_as_rustdoc() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "AssetCategory".to_string(),
             rust_path: "test_lib::AssetCategory".to_string(),
             original_rust_path: String::new(),
@@ -3808,6 +3814,7 @@ fn test_trait_bridge_function_uses_alias_rust_path_outside_visitor_module() {
             version: Default::default(),
         }],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "RenderResult".to_string(),
             rust_path: "test_lib::callbacks::RenderResult".to_string(),
             original_rust_path: String::new(),

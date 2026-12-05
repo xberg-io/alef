@@ -325,6 +325,7 @@ fn plain_enum_variants_carry_summary_javadoc() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Mode".into(),
             rust_path: "demo::Mode".into(),
             original_rust_path: String::new(),
@@ -409,6 +410,7 @@ fn plain_enum_variant_multiline_summary_preserves_every_line() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Region".into(),
             rust_path: "demo::Region".into(),
             original_rust_path: String::new(),
@@ -472,6 +474,7 @@ fn sealed_interface_variant_multiline_summary_preserves_every_line() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "FallbackPolicy".into(),
             rust_path: "demo::FallbackPolicy".into(),
             original_rust_path: String::new(),

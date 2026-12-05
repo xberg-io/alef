@@ -162,6 +162,7 @@ fn test_basic_generation() {
             version: Default::default(),
         }],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "TextBackend".to_string(),
             rust_path: "sample_crate::TextBackend".to_string(),
             original_rust_path: String::new(),
@@ -329,6 +330,7 @@ fn test_enum_doc_summary_emits_separate_lines_for_class_and_variants() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "BrowserWait".to_string(),
             rust_path: "testlib::BrowserWait".to_string(),
             original_rust_path: String::new(),
@@ -2273,6 +2275,7 @@ fn test_plain_enum_without_field_default_stays_required() {
         }],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Mode".to_string(),
             rust_path: "test::Mode".to_string(),
             original_rust_path: String::new(),

@@ -188,6 +188,7 @@ fn test_trait_bridge_enum_return_type_emitted_as_concrete_type() {
 
     let mut api = make_api_with_type(trait_type);
     api.enums.push(EnumDef {
+        is_non_exhaustive: false,
         name: "OcrBackendType".to_string(),
         rust_path: "my_lib::OcrBackendType".to_string(),
         original_rust_path: String::new(),

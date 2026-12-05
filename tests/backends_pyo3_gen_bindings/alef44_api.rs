@@ -633,6 +633,7 @@ fn test_options_py_imports_data_enums_as_native_classes() {
         }],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "StructureKind".to_string(),
             rust_path: "test_lib::StructureKind".to_string(),
             original_rust_path: String::new(),

@@ -19,6 +19,7 @@ use alef::core::ir::{EnumDef, EnumVariant};
 
 fn make_color_enum() -> EnumDef {
     EnumDef {
+        is_non_exhaustive: false,
         name: "Color".to_string(),
         rust_path: "my_crate::Color".to_string(),
         original_rust_path: String::new(),

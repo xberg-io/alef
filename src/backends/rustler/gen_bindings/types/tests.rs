@@ -3,6 +3,7 @@ use crate::core::ir::{EnumVariant, FieldDef, PrimitiveType};
 
 fn unit_enum() -> EnumDef {
     EnumDef {
+        is_non_exhaustive: false,
         name: "Color".to_string(),
         rust_path: "my_crate::Color".to_string(),
         original_rust_path: String::new(),
@@ -58,6 +59,7 @@ fn unit_enum() -> EnumDef {
 
 fn data_enum() -> EnumDef {
     EnumDef {
+        is_non_exhaustive: false,
         name: "SecuritySchemeInfo".to_string(),
         rust_path: "my_crate::SecuritySchemeInfo".to_string(),
         original_rust_path: String::new(),
@@ -493,6 +495,7 @@ fn data_enum_emits_adjacent_serde_representation() {
 #[test]
 fn test_gen_enum_tuple_named_uses_nif_struct() {
     let format_enum = EnumDef {
+        is_non_exhaustive: false,
         name: "FormatMetadata".to_string(),
         rust_path: "my_crate::FormatMetadata".to_string(),
         original_rust_path: String::new(),
@@ -658,6 +661,7 @@ fn test_data_enum_from_impls_destructure_fields() {
 #[test]
 fn test_flat_data_enum_from_core_uses_full_rust_path() {
     let enum_def = EnumDef {
+        is_non_exhaustive: false,
         name: "DrawingType".to_string(),
         rust_path: "sample_crate::extraction::docx::drawing::DrawingType".to_string(),
         original_rust_path: String::new(),

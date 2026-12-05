@@ -186,6 +186,7 @@ fn test_basic_rbs_stubs() {
             version: Default::default(),
         }],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Backend".to_string(),
             rust_path: "test_lib::Backend".to_string(),
             original_rust_path: String::new(),
@@ -338,6 +339,7 @@ fn test_tagged_enum_stubs_mirror_module_and_variants() {
             version: Default::default(),
         }],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "OperationPolicy".to_string(),
             rust_path: "test_lib::OperationPolicy".to_string(),
             original_rust_path: String::new(),
@@ -602,6 +604,7 @@ fn test_enum_stubs() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Status".to_string(),
             rust_path: "test_lib::Status".to_string(),
             original_rust_path: String::new(),
@@ -1099,6 +1102,7 @@ fn test_multiline_doc_comment_is_valid_rbs() {
         }],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Mode".to_string(),
             rust_path: "test_lib::Mode".to_string(),
             original_rust_path: String::new(),

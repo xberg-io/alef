@@ -692,6 +692,7 @@ pub(super) mod tests {
             ],
             functions: vec![],
             enums: vec![EnumDef {
+                is_non_exhaustive: false,
                 name: result_type.to_string(),
                 rust_path: format!("demo::{result_type}"),
                 original_rust_path: String::new(),

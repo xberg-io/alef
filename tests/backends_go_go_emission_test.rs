@@ -326,6 +326,7 @@ fn test_untagged_enum_unmarshal_does_not_access_wire_type() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "InputDoc".to_string(),
             rust_path: "test_lib::InputDoc".to_string(),
             original_rust_path: String::new(),
@@ -439,6 +440,7 @@ fn test_untagged_enum_with_object_variants_uses_shape_discriminated_unmarshal() 
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "OcrDocument".to_string(),
             rust_path: "test_lib::OcrDocument".to_string(),
             original_rust_path: String::new(),
@@ -542,6 +544,7 @@ fn test_parent_struct_with_required_data_enum_field_emits_custom_unmarshal_json(
     let config = make_config();
 
     let ocr_document_enum = EnumDef {
+        is_non_exhaustive: false,
         name: "OcrDocument".to_string(),
         rust_path: "test_lib::OcrDocument".to_string(),
         original_rust_path: String::new(),
@@ -681,6 +684,7 @@ fn test_parent_struct_with_optional_data_enum_field_emits_custom_unmarshal_json(
     let config = make_config();
 
     let response_format_enum = EnumDef {
+        is_non_exhaustive: false,
         name: "ResponseFormat".to_string(),
         rust_path: "test_lib::ResponseFormat".to_string(),
         original_rust_path: String::new(),

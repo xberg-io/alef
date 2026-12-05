@@ -7,6 +7,7 @@ use alef::extract::default_value_for_enum::enum_default_variants_map;
 #[test]
 fn java_builder_uses_correct_default_variant_for_serde_default_enum_field() {
     let enum_def = EnumDef {
+        is_non_exhaustive: false,
         name: "MyEnumType".to_string(),
         rust_path: "test::MyEnumType".to_string(),
         original_rust_path: String::new(),
@@ -153,6 +154,7 @@ fn java_builder_uses_correct_default_variant_for_serde_default_enum_field() {
 fn enum_default_variants_map_extracts_default_variants() {
     let enums = vec![
         EnumDef {
+            is_non_exhaustive: false,
             name: "BrowserMode".to_string(),
             rust_path: "test::BrowserMode".to_string(),
             original_rust_path: String::new(),
@@ -205,6 +207,7 @@ fn enum_default_variants_map_extracts_default_variants() {
             has_default: false,
         },
         EnumDef {
+            is_non_exhaustive: false,
             name: "NoDefaultEnum".to_string(),
             rust_path: "test::NoDefaultEnum".to_string(),
             original_rust_path: String::new(),

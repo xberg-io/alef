@@ -133,6 +133,7 @@ fn make_basic_api() -> ApiSurface {
             version: Default::default(),
         }],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Status".to_string(),
             rust_path: "demo::Status".to_string(),
             original_rust_path: String::new(),

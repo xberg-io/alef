@@ -458,6 +458,7 @@ fn mpp_sealed_enum_in_common_main() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "OutputFormat".to_string(),
             rust_path: "demo::OutputFormat".to_string(),
             original_rust_path: String::new(),

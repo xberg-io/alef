@@ -61,6 +61,7 @@ fn gen_tagged_enum_struct_variant_preserves_optional_fields() {
         original_type: None,
     };
     let e = EnumDef {
+        is_non_exhaustive: false,
         name: "SecuritySchemeInfo".to_string(),
         rust_path: "test_lib::SecuritySchemeInfo".to_string(),
         original_rust_path: String::new(),

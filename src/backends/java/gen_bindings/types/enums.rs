@@ -114,7 +114,7 @@ pub(crate) fn gen_enum_class(package: &str, enum_def: &EnumDef, main_class: &str
             javadocs => enum_javadocs,
             enum_name => &enum_def.name,
             variants_block => variants_block,
-            has_excluded_variants => !excluded_variant_json_names.is_empty(),
+            has_excluded_variants => !excluded_variant_json_names.is_empty() || enum_def.is_non_exhaustive,
             excluded_variant_names => excluded_variant_json_names,
         },
     ));

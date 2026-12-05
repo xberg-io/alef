@@ -106,6 +106,7 @@ fn type_def(name: &str, rust_path: &str, is_trait: bool, methods: Vec<MethodDef>
 
 fn result_enum() -> EnumDef {
     EnumDef {
+        is_non_exhaustive: false,
         name: "FlowDecision".to_string(),
         rust_path: "my_lib::visitor::FlowDecision".to_string(),
         original_rust_path: String::new(),
@@ -449,6 +450,7 @@ fn syntax_method(name: &str, return_type: TypeRef, params: Vec<ParamDef>) -> Met
 
 fn walk_outcome_enum() -> EnumDef {
     EnumDef {
+        is_non_exhaustive: false,
         name: "WalkOutcome".to_string(),
         rust_path: "my_lib::syntax::WalkOutcome".to_string(),
         original_rust_path: String::new(),

@@ -447,6 +447,7 @@ fn unit_only_enum_emits_lower_camel_cases() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Status".into(),
             rust_path: "demo::Status".into(),
             original_rust_path: String::new(),
@@ -525,6 +526,7 @@ fn data_bearing_enum_emits_associated_values() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Shape".into(),
             rust_path: "demo::Shape".into(),
             original_rust_path: String::new(),
@@ -603,6 +605,7 @@ fn unit_enum_escapes_swift_keyword_variants_with_backticks() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "HtmlTheme".into(),
             rust_path: "demo::HtmlTheme".into(),
             original_rust_path: String::new(),
@@ -715,6 +718,7 @@ fn data_variant_serde_enum_with_bridge_safe_fields_emits_codable() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "SecuritySchemeInfo".into(),
             rust_path: "demo::SecuritySchemeInfo".into(),
             original_rust_path: String::new(),
@@ -808,6 +812,7 @@ fn data_variant_serde_enum_with_opaque_field_falls_back_to_rust_bridge_from_json
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "TaggedPayload".into(),
             rust_path: "demo::TaggedPayload".into(),
             original_rust_path: String::new(),

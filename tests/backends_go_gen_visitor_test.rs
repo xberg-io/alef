@@ -546,6 +546,7 @@ fn field(name: &str, ty: TypeRef, optional: bool) -> FieldDef {
 
 fn result_enum(name: &str, variants: Vec<EnumVariant>, serde_rename_all: Option<&str>) -> EnumDef {
     EnumDef {
+        is_non_exhaustive: false,
         name: name.to_string(),
         rust_path: format!("sample::{name}"),
         original_rust_path: String::new(),

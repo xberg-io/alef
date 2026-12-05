@@ -528,6 +528,7 @@ fn test_unit_enums_emit_constants_class_with_wire_values() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "OutputFormat".to_string(),
             rust_path: "test_lib::OutputFormat".to_string(),
             original_rust_path: String::new(),

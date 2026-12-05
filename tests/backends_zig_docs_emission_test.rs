@@ -153,6 +153,7 @@ fn unit_enum_variants_emit_zig_doc_comments_above_tag() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "LogLevel".into(),
             rust_path: "demo::LogLevel".into(),
             original_rust_path: String::new(),
@@ -228,6 +229,7 @@ fn tagged_enum_variants_emit_zig_doc_comments() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            is_non_exhaustive: false,
             name: "Payload".into(),
             rust_path: "demo::Payload".into(),
             original_rust_path: String::new(),

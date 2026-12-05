@@ -208,6 +208,7 @@ fn test_struct_module_emits_moduledoc_false_when_doc_empty() {
 #[test]
 fn test_unit_enum_module_emits_doc_on_each_variant_accessor() {
     let enum_def = EnumDef {
+        is_non_exhaustive: false,
         name: "Severity".to_string(),
         rust_path: "my_crate::Severity".to_string(),
         original_rust_path: String::new(),
@@ -310,6 +311,7 @@ fn test_unit_enum_module_emits_doc_on_each_variant_accessor() {
 #[test]
 fn test_data_enum_module_emits_typedoc_on_each_variant_alias() {
     let enum_def = EnumDef {
+        is_non_exhaustive: false,
         name: "Diagnostic".to_string(),
         rust_path: "my_crate::Diagnostic".to_string(),
         original_rust_path: String::new(),

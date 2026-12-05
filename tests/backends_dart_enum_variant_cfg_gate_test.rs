@@ -58,6 +58,7 @@ version_from = "/nonexistent/Cargo.toml"
 ///   - `Heif { quality: u8 }` — gated behind `feature = "heic"`
 fn make_image_output_format_enum() -> EnumDef {
     EnumDef {
+        is_non_exhaustive: false,
         name: "ImageOutputFormat".to_string(),
         rust_path: "demo::ImageOutputFormat".to_string(),
         original_rust_path: String::new(),
