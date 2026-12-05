@@ -38,7 +38,7 @@ fn field_assignment(field: &FieldDef, typ: &TypeDef, type_mapper: &dyn Fn(&TypeR
     let name = &field.name;
     let expected = type_mapper(&field.ty);
     let decode = format!(
-        "t.decode().map_err(|_| rustler::Error::Term(Box::new(format!(\"{}: expected {{}}\", stringify!({expected}))) ?",
+        "t.decode().map_err(|_| rustler::Error::Term(Box::new(format!(\"{}: expected {{}}\", stringify!({expected})))))?",
         name.replace('"', "\\\"")
     );
     let fallback = if field.optional {

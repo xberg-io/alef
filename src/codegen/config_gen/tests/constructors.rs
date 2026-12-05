@@ -644,4 +644,8 @@ fn test_gen_rustler_kwargs_constructor_rejects_a_present_term_that_does_not_deco
         !output.contains(".ok()"),
         "a failed decode must never fall back to the default; got:\n{output}"
     );
+    assert!(
+        output.contains(")))))?"),
+        "every wrapper around the decode error must be closed before the `?`; got:\n{output}"
+    );
 }
