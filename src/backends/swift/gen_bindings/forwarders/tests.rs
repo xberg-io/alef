@@ -105,6 +105,33 @@ fn skips_forwarder_when_vec_named_param_is_excluded() {
     assert!(function_references_excluded_type(&func, &exclude));
 }
 
+/// A `Vec<KnownDto>` parameter crosses the bridge as a typed `RustVec<RustBridge.Name>`; the
+/// facade element is a first-class Swift struct, so each one must be converted with `intoRust()`
+/// rather than JSON-encoded into a `RustVec<RustString>` the bridge cannot accept.
+#[test]
+fn converts_a_vec_of_known_dtos_through_into_rust() {
+    let known: HashSet<String> = HashSet::from(["ChatCompletionTool".to_string()]);
+    let param = crate::core::ir::ParamDef {
+        name: "tools".to_string(),
+        ty: TypeRef::Vec(Box::new(TypeRef::Named("ChatCompletionTool".to_string()))),
+        ..crate::core::ir::ParamDef::default()
+    };
+    let (_signature, argument) = prepared_param_signature(&param, "tools", &known, &HashSet::new());
+    let setup = argument.setup_line.expect("a Vec<Dto> parameter needs a conversion");
+    assert!(
+        setup.contains("RustVec<RustBridge.ChatCompletionTool>"),
+        "the vector must use the typed bridge element: {setup}"
+    );
+    assert!(
+        setup.contains("try item.intoRust()"),
+        "each facade DTO must cross the bridge through intoRust(): {setup}"
+    );
+    assert!(
+        !setup.contains("JSONEncoder"),
+        "a known DTO is not passed as a JSON string: {setup}"
+    );
+}
+
 #[test]
 fn skips_forwarder_when_optional_named_return_is_excluded() {
     let func = make_function(

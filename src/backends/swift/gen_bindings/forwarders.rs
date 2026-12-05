@@ -113,13 +113,17 @@ fn forwarder_param_signature(
             TypeRef::Named(name) if known_dto_names.contains(name) => {
                 let swift_ty = make_optional(&format!("[{name}]"));
                 let local = format!("_rb_{swift_param_name}");
+                // ~keep A known DTO crosses the bridge as its typed RustBridge wrapper, not a
+                // ~keep JSON string: `Vec<Name>` is a swift-bridge leaf while the facade type is
+                // ~keep a first-class struct, so each element goes through `intoRust()`.
+                let bridge_name = format!("RustBridge.{name}");
                 let setup = if optional || matches!(ty, TypeRef::Optional(_)) {
                     Some(format!(
-                        "let {local} = try {swift_param_name}.map {{ items -> RustVec<RustString> in let v = RustVec<RustString>(); for item in items {{ let data = try JSONEncoder().encode(item); let json = String(data: data, encoding: .utf8) ?? \"null\"; v.push(value: RustString(json)) }}; return v }}"
+                        "let {local} = try {swift_param_name}.map {{ items -> RustVec<{bridge_name}> in let v = RustVec<{bridge_name}>(); for item in items {{ v.push(value: try item.intoRust()) }}; return v }}"
                     ))
                 } else {
                     Some(format!(
-                        "let {local}: RustVec<RustString> = try ({{ () throws -> RustVec<RustString> in let v = RustVec<RustString>(); for item in {swift_param_name} {{ let data = try JSONEncoder().encode(item); let json = String(data: data, encoding: .utf8) ?? \"null\"; v.push(value: RustString(json)) }}; return v }}())"
+                        "let {local}: RustVec<{bridge_name}> = try {{ let v = RustVec<{bridge_name}>(); for item in {swift_param_name} {{ v.push(value: try item.intoRust()) }}; return v }}()"
                     ))
                 };
                 (
