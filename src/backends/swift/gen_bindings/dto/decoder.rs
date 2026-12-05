@@ -28,6 +28,7 @@ pub(crate) fn emit_decoder_init(
             aliases: None,
             wire_key_type: "AlefWireKey",
             skipped_assignments: "",
+            flatten: None,
         },
     );
 }
@@ -37,6 +38,32 @@ pub(super) struct DecoderKeys<'a> {
     pub(super) aliases: Option<&'a super::aliases::AliasDecoding>,
     pub(super) wire_key_type: &'a str,
     pub(super) skipped_assignments: &'a str,
+    pub(super) flatten: Option<&'a FlattenSpec>,
+}
+
+/// The emitter-wide decoder inputs, kept together so a caller passes one value rather than the
+/// pair `(wire_key_type, flatten)` at every call site.
+pub(super) struct DecoderSetup<'a> {
+    pub(super) wire_key_type: &'a str,
+    pub(super) flatten: Option<&'a FlattenSpec>,
+}
+
+/// A `#[serde(flatten)] serde_json::Value` field: the Swift property that receives the bag and
+/// the wire keys already claimed by named siblings. `key_type` names the dynamic `CodingKey`
+/// struct the owning type declares.
+pub(super) struct FlattenSpec {
+    pub(super) field: String,
+    pub(super) known_keys: Vec<String>,
+    pub(super) key_type: String,
+}
+
+impl FlattenSpec {
+    fn known_key_literals(&self) -> Vec<String> {
+        self.known_keys
+            .iter()
+            .map(|key| format!("\"{}\"", crate::e2e::escape::escape_swift(key)))
+            .collect()
+    }
 }
 
 impl DecoderKeys<'_> {
@@ -62,6 +89,9 @@ fn emit_preamble(keys: &DecoderKeys<'_>, out: &mut String) {
         }
         out.push_str("        let container = try decoder.container(keyedBy: CodingKeys.self)\n");
     }
+    if let Some(flatten) = keys.flatten {
+        emit_flatten_decode(flatten, out);
+    }
 }
 
 pub(super) fn emit_decoder_init_with_aliases(
@@ -73,7 +103,7 @@ pub(super) fn emit_decoder_init_with_aliases(
     keys: DecoderKeys<'_>,
 ) {
     emit_preamble(&keys, out);
-    for field in visible_fields {
+    for field in visible_fields.iter().copied().filter(|field| !field.serde_flatten) {
         let camel = swift_case_ident(&field.name.to_lower_camel_case());
         let key = keys.field(field, &camel);
         let already_optional = matches!(&field.ty, TypeRef::Optional(_));
@@ -141,4 +171,15 @@ pub(super) fn emit_decoder_init_with_aliases(
         }
     }
     out.push_str("    }\n");
+}
+
+fn emit_flatten_decode(flatten: &FlattenSpec, out: &mut String) {
+    out.push_str(&crate::backends::swift::template_env::render(
+        "swift_structural_flatten_decode.swift.jinja",
+        crate::alef_context! {
+            field => flatten.field,
+            known_keys => flatten.known_key_literals(),
+            key_type => flatten.key_type,
+        },
+    ));
 }

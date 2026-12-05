@@ -27,6 +27,7 @@ pub(crate) fn needs_decoder_init(ty: &TypeDef) -> bool {
         || binding_fields(&ty.fields).any(|field| {
             field.serde_skip
                 || field.serde_skip_serializing_if
+                || field.serde_flatten
                 || field.has_bare_serde_default()
                 || field.typed_default.is_some()
         })
@@ -66,6 +67,16 @@ mod tests {
     #[test]
     fn a_default_deriving_type_still_requires_a_custom_decoder() {
         assert!(needs_decoder_init(&ty_with(true, vec![vec_field("children", false)])));
+    }
+
+    #[test]
+    fn a_flattened_field_requires_a_custom_decoder() {
+        let mut field = vec_field("config", false);
+        field.serde_flatten = true;
+        assert!(
+            needs_decoder_init(&ty_with(false, vec![field])),
+            "the synthesized decoder cannot collect the sibling keys a flatten bag absorbs"
+        );
     }
 
     #[test]

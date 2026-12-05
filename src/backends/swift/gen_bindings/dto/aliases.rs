@@ -91,12 +91,16 @@ pub(super) fn emit_decoder_init(
     mapper: &SwiftMapper,
     fields: &[&FieldDef],
     zero_arg_names: &HashSet<String>,
+    setup: super::decoder::DecoderSetup<'_>,
     out: &mut String,
-    wire_key_type: &str,
 ) -> anyhow::Result<()> {
     let skipped_assignments = super::skipped_fields::assignments(ty, fields)?;
-    let fields: Vec<_> = fields.iter().copied().filter(|field| !field.serde_skip).collect();
-    let aliases = AliasDecoding::new(ty, &fields, wire_key_type)?;
+    let fields: Vec<_> = fields
+        .iter()
+        .copied()
+        .filter(|field| !field.serde_skip && !field.serde_flatten)
+        .collect();
+    let aliases = AliasDecoding::new(ty, &fields, setup.wire_key_type)?;
     super::decoder::emit_decoder_init_with_aliases(
         mapper,
         &fields,
@@ -106,8 +110,9 @@ pub(super) fn emit_decoder_init(
         super::decoder::DecoderKeys {
             strict: ty.serde_deserialization.deny_unknown_fields,
             aliases: aliases.as_ref(),
-            wire_key_type,
+            wire_key_type: setup.wire_key_type,
             skipped_assignments: &skipped_assignments,
+            flatten: setup.flatten,
         },
     );
     Ok(())

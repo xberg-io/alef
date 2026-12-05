@@ -1,0 +1,11 @@
+        let __alef_flatten_container = try decoder.container(keyedBy: {{ key_type }}.self)
+        var __alef_flattened: [String: JSONValue] = [:]
+        let __alef_known_keys: Set<String> = [{{ known_keys | join(", ") }}]
+        for __alef_key in __alef_flatten_container.allKeys
+        where !__alef_known_keys.contains(__alef_key.stringValue) {
+            __alef_flattened[__alef_key.stringValue] = try __alef_flatten_container.decode(
+                JSONValue.self,
+                forKey: __alef_key
+            )
+        }
+        self.{{ field }} = .object(__alef_flattened)

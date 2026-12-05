@@ -2,9 +2,10 @@ use std::collections::HashSet;
 
 use heck::ToSnakeCase;
 
-use crate::core::ir::TypeDef;
+use crate::core::ir::{TypeDef, TypeRef};
 
 pub(super) fn validate(ty: &TypeDef, exclude_fields: &HashSet<String>) -> anyhow::Result<()> {
+    validate_flatten(ty)?;
     let policy = &ty.serde_deserialization;
     let deny_unknown_fields = policy.deny_unknown_fields;
     let has_skipped_fields = ty.fields.iter().any(|field| field.serde_skip);
@@ -39,6 +40,33 @@ pub(super) fn validate(ty: &TypeDef, exclude_fields: &HashSet<String>) -> anyhow
     validate_exposure(ty, exclude_fields)?;
     if deny_unknown_fields && ty.fields.iter().any(|field| field.serde_flatten) {
         anyhow::bail!("Swift DTO '{}' has an unsupported strict serde(flatten) field", ty.name);
+    }
+    Ok(())
+}
+
+/// A `#[serde(flatten)]` field is emitted as a structural Codable field only when it is a
+/// required `serde_json::Value`: that is the shape whose Swift form (`JSONValue`) can absorb the
+/// sibling keys this struct does not name. Any other type, or an optional value whose absence
+/// has no distinct encoding, would need a merger alef cannot derive, so refuse rather than emit a
+/// struct that silently drops or misplaces the bag. ~keep
+fn validate_flatten(ty: &TypeDef) -> anyhow::Result<()> {
+    let mut flattened = ty
+        .fields
+        .iter()
+        .filter(|field| field.serde_flatten && !field.serde_skip && !field.binding_excluded);
+    let Some(field) = flattened.next() else {
+        return Ok(());
+    };
+    if flattened.next().is_some() {
+        anyhow::bail!("Swift DTO '{}' has more than one serde(flatten) field", ty.name);
+    }
+    if field.optional || !matches!(field.ty, TypeRef::Json) {
+        anyhow::bail!(
+            "Swift DTO '{}' has a serde(flatten) field '{}' that is not a required serde_json::Value; \
+             only that shape has a Codable flatten representation",
+            ty.name,
+            field.name
+        );
     }
     Ok(())
 }

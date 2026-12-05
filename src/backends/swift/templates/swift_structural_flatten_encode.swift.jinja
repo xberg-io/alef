@@ -1,0 +1,10 @@
+    public func encode(to encoder: any Encoder) throws {
+        var __alef_named = encoder.container(keyedBy: CodingKeys.self)
+{{ encoded_fields }}        if case .object(let __alef_flattened) = {{ field }} {
+            var __alef_extra = encoder.container(keyedBy: {{ key_type }}.self)
+            for (__alef_key, __alef_value) in __alef_flattened
+            where CodingKeys(stringValue: __alef_key) == nil {
+                try __alef_extra.encode(__alef_value, forKey: {{ key_type }}(stringValue: __alef_key)!)
+            }
+        }
+    }

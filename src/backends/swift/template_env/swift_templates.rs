@@ -60,6 +60,14 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
         include_str!("../templates/swift_json_value_type.swift.jinja"),
     ),
     (
+        "swift_structural_flatten_decode.swift.jinja",
+        include_str!("../templates/swift_structural_flatten_decode.swift.jinja"),
+    ),
+    (
+        "swift_structural_flatten_encode.swift.jinja",
+        include_str!("../templates/swift_structural_flatten_encode.swift.jinja"),
+    ),
+    (
         "swift_struct_property.swift.jinja",
         include_str!("../templates/swift_struct_property.swift.jinja"),
     ),

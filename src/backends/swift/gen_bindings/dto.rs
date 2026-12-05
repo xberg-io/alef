@@ -2,6 +2,8 @@ mod aliases;
 mod decoder;
 pub(super) mod ffi_initializer;
 mod field_defaults;
+#[cfg(test)]
+mod flatten_tests;
 mod serde_policy;
 mod skipped_fields;
 #[cfg(test)]
@@ -146,6 +148,43 @@ pub(crate) fn api_needs_json_value_type(api: &ApiSurface, known_dto_names: &Hash
         .any(|field| matches!(field.ty, TypeRef::Json) || contains_json_map_value(&field.ty))
 }
 
+/// The `#[serde(flatten)] serde_json::Value` field of a struct, if it has one.
+///
+/// Rust represents the bag as every sibling key the named fields do not claim. Swift's `Codable`
+/// has no flatten attribute, so the owning struct decodes the unknown keys into a `JSONValue`
+/// object and writes them back at the top level on encode; `known_keys` is what the decoder must
+/// leave to the named fields. ~keep
+fn flatten_spec(ty: &TypeDef, visible_fields: &[&FieldDef]) -> Option<decoder::FlattenSpec> {
+    let field = visible_fields
+        .iter()
+        .copied()
+        .find(|field| field.serde_flatten && !field.serde_skip)?;
+    let known_keys = visible_fields
+        .iter()
+        .filter(|other| other.name != field.name && !other.serde_skip)
+        .flat_map(|other| {
+            let canonical = crate::codegen::naming::wire_field_name(
+                &other.name,
+                other.serde_rename.as_deref(),
+                ty.serde_rename_all.as_deref(),
+            );
+            std::iter::once(canonical).chain(
+                ty.serde_deserialization
+                    .field_aliases
+                    .get(&other.name)
+                    .into_iter()
+                    .flatten()
+                    .cloned(),
+            )
+        })
+        .collect();
+    Some(decoder::FlattenSpec {
+        field: swift_case_ident(&field.name.to_lower_camel_case()),
+        known_keys,
+        key_type: "AlefFlattenKey".to_string(),
+    })
+}
+
 /// A self-reference to `self_name` reached only through Swift-legal indirection (`Vec<Self>` /
 /// `Array`, or a Map value) — the same reasoning `struct Node: Codable { var children: [Node] }`
 /// relies on: `Array`/`Dictionary` box their elements, so the enclosing type still has a finite
@@ -262,6 +301,7 @@ pub(super) fn emit_first_class_struct(
     let known_dto_names = classifier.known();
 
     let visible_fields = first_class_visible_fields(ty, classifier, recursion);
+    let flatten = flatten_spec(ty, &visible_fields);
     let skipped_fields: Vec<&FieldDef> = binding_fields(&ty.fields)
         .filter(|field| !first_class_field_emitted(field, &ty.name, classifier, recursion))
         .collect();
@@ -327,6 +367,7 @@ pub(super) fn emit_first_class_struct(
     }
 
     let needs_coding_keys = super::decoder_gate::needs_decoder_init(ty)
+        || flatten.is_some()
         || visible_fields.iter().any(|field| {
             let camel = field.name.to_lower_camel_case();
             // `#[serde(rename)]` / `#[serde(rename_all)]`, even if the camelCased identifier matches.
@@ -334,7 +375,10 @@ pub(super) fn emit_first_class_struct(
         });
     let mut coding_keys = String::new();
     if needs_coding_keys {
-        for field in visible_fields.iter().filter(|field| !field.serde_skip) {
+        for field in visible_fields
+            .iter()
+            .filter(|field| !field.serde_skip && !field.serde_flatten)
+        {
             let camel = swift_case_ident(&field.name.to_lower_camel_case());
             // `call_type` with `#[serde(rename = "type")]` must decode from `"type"`, not `"call_type"`).
             let wire_key = crate::codegen::naming::wire_field_name(
@@ -365,10 +409,43 @@ pub(super) fn emit_first_class_struct(
             mapper,
             &visible_fields,
             zero_arg_constructible_names,
+            decoder::DecoderSetup {
+                wire_key_type,
+                flatten: flatten.as_ref(),
+            },
             &mut decoder_init,
-            wire_key_type,
         )?;
     }
+    let flatten_key = flatten
+        .as_ref()
+        .map(|spec| {
+            crate::backends::swift::template_env::render(
+                "swift_strict_wire_key.swift.jinja",
+                crate::alef_context! { wire_key_type => &spec.key_type },
+            )
+        })
+        .unwrap_or_default();
+    let flatten_encode = flatten
+        .as_ref()
+        .map(|spec| {
+            let mut encoded = String::new();
+            for field in visible_fields
+                .iter()
+                .filter(|field| !field.serde_skip && !field.serde_flatten)
+            {
+                let camel = swift_case_ident(&field.name.to_lower_camel_case());
+                encoded.push_str(&format!("        try __alef_named.encode({camel}, forKey: .{camel})\n"));
+            }
+            crate::backends::swift::template_env::render(
+                "swift_structural_flatten_encode.swift.jinja",
+                crate::alef_context! {
+                    field => &spec.field,
+                    key_type => &spec.key_type,
+                    encoded_fields => encoded,
+                },
+            )
+        })
+        .unwrap_or_default();
 
     let ffi_init_assignments = ffi_initializer::assignments(
         ffi_initializer::Initializer {
@@ -448,6 +525,8 @@ pub(super) fn emit_first_class_struct(
             coding_keys => coding_keys,
             decoder_helper => decoder_helper,
             decoder_init => decoder_init,
+            flatten_key => flatten_key,
+            flatten_encode => flatten_encode,
             ffi_init_assignments => ffi_init_assignments,
             into_rust_body => into_rust_body,
             methods => methods_source,
