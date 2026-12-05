@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.134.2] - 2026-12-05
+
+### Fixed
+
+- A required bare `serde_json::Value` Swift field now uses the Codable `JSONValue` stand-in instead of pruning its containing type to an opaque `RustBridge` alias. An enum whose variant carries that type stays a real `Codable` enum, and a DTO holding the enum keeps a `Codable`, `Sendable` and `Hashable` stored property, so the generated module compiles again. A `ChatCompletionRequest` with a `response_format` no longer collapses its request type.
+
 ## [0.134.1] - 2026-12-05
 
 ### Fixed
