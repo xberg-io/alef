@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.134.3] - 2026-12-05
+
+### Fixed
+
+- A `Vec<T>` parameter whose `T` is a first-class serde DTO now crosses the Swift bridge as a typed `RustVec<RustBridge.T>` built through `intoRust()`, matching the bridge signature, instead of a `RustVec<RustString>` of JSON payloads the bridge rejects. `validateTools(provider:tools:)` compiles again.
+
 ## [0.134.2] - 2026-12-05
 
 ### Fixed
