@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.134.6] - 2026-12-05
+
+### Fixed
+
+- The Dart core-to-binding representability check for a `#[non_exhaustive]` enum that has no excluded variant is emitted with `#[allow(clippy::match_like_matches_macro)]`; with every variant representable the match reads as a `matches!` macro to clippy and failed `-D warnings`.
+
 ## [0.134.5] - 2026-12-05
 
 ### Fixed
