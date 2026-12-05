@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.134.4] - 2026-12-05
+
+### Fixed
+
+- A `#[serde(flatten)] serde_json::Value` Swift field now decodes every sibling key the named fields do not claim into the `JSONValue` bag and writes those keys back at the top level on encode, instead of requiring a literal `"config"` key that real payloads never carry. `ResponseTool` and `ResponseOutputItem` round-trip again.
+- A `serde(flatten)` field of any other type is rejected at generation time with a diagnostic naming the owning type and field, rather than emitting a decoder that drops or misplaces keys.
+
 ## [0.134.3] - 2026-12-05
 
 ### Fixed
