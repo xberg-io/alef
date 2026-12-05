@@ -155,6 +155,7 @@ fn build_config_for_frb_run_command_precedes_post_process_file() {
             PostBuildStep::PostProcessFile { .. } => "PostProcessFile",
             PostBuildStep::PatchFile { .. } => "PatchFile",
             PostBuildStep::CarryFrbCfgGates { .. } => "CarryFrbCfgGates",
+            PostBuildStep::SaltFrbContentHash { .. } => "SaltFrbContentHash",
             PostBuildStep::StageDartNatives { .. } => "StageDartNatives",
             PostBuildStep::StageFfiLibrary => "StageFfiLibrary",
             PostBuildStep::MaterializeSwiftBridge { .. } => "MaterializeSwiftBridge",
@@ -181,6 +182,7 @@ fn build_config_for_frb_run_command_precedes_post_process_file() {
             "PostProcessFile",
             "PostProcessFile",
             "CarryFrbCfgGates",
+            "SaltFrbContentHash",
             "StageDartNatives"
         ],
         "VerifyFrbCodegenVersion must come before RunCommand (alef #204: never invoke a \
@@ -354,6 +356,7 @@ skip_frb = true
                 PostBuildStep::PostProcessFile { .. } => "PostProcessFile".to_string(),
                 PostBuildStep::PatchFile { .. } => "PatchFile".to_string(),
                 PostBuildStep::CarryFrbCfgGates { .. } => "CarryFrbCfgGates".to_string(),
+                PostBuildStep::SaltFrbContentHash { .. } => "SaltFrbContentHash".to_string(),
                 PostBuildStep::StageDartNatives { lib_stem } => {
                     format!("StageDartNatives({lib_stem})")
                 }

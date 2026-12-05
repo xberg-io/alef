@@ -39,6 +39,9 @@ mod newtype_conversions;
 mod opaque;
 #[cfg(test)]
 mod optional_enum_field_tests;
+pub(crate) mod schema_salt;
+#[cfg(test)]
+mod schema_salt_tests;
 mod streaming;
 mod trait_bridge;
 mod trait_types;
@@ -189,6 +192,7 @@ fn emit_lib_rs(
     content.push_str("mod frb_generated;\n");
     content.push_str("use flutter_rust_bridge::frb;\n");
     content.push_str("pub use flutter_rust_bridge::DartFnFuture;\n");
+    content.push_str(&schema_salt::emit_const(schema_salt::layout_digest(api, config)));
     if let Some(component_api) = components::generate(config) {
         content.push('\n');
         content.push_str(&component_api);

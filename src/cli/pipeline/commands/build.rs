@@ -20,6 +20,7 @@ mod frb_cache;
 mod frb_cfg_gates;
 mod frb_constructor_defaults;
 mod frb_error_display;
+mod frb_schema_salt;
 mod frb_version_check;
 mod observability;
 mod post_process;
@@ -722,6 +723,18 @@ fn run_post_build_with_policy(
                 let source_file = base_dir.join(crate_dir).join(source_path);
                 let target_file = base_dir.join(crate_dir).join(target_path);
                 frb_cfg_gates::run(&source_file, &target_file, base_dir)?;
+            }
+            PostBuildStep::SaltFrbContentHash {
+                salt_source_path,
+                rust_generated_path,
+                dart_generated_path,
+            } => {
+                let crate_root = base_dir.join(crate_dir);
+                frb_schema_salt::run(
+                    &crate_root.join(salt_source_path),
+                    &crate_root.join(rust_generated_path),
+                    &crate_root.join(dart_generated_path),
+                )?;
             }
             PostBuildStep::StageDartNatives { lib_stem } => {
                 let package_root = base_dir.join("packages/dart");

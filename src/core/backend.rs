@@ -133,6 +133,28 @@ pub enum PostBuildStep {
         /// File to rewrite with the gates carried over (the generated `frb_generated.rs`).
         target_path: PathBuf,
     },
+    /// Fold alef's DTO-layout digest into the flutter_rust_bridge content hash reported by both
+    /// generated sides.
+    ///
+    /// FRB derives that hash from function names only (`frb_codegen`'s `generate_content_hash`),
+    /// so adding a field to an exposed struct leaves the Dart and Rust values equal and an old
+    /// Dart codec initializes against a newer native library, mis-decoding the struct. The
+    /// facade carries [`crate::backends::dart::gen_rust_crate::schema_salt::SALT_CONST_NAME`]
+    /// (a digest of the codec-relevant DTO layout); this step reads it and rewrites the hash in
+    /// both `frb_generated.rs` and `frb_generated.dart` to `hash ^ salt`. Each rewritten line
+    /// keeps the original FRB value in a marker comment, so a rerun where the FRB tool is
+    /// absent can recompute from the original instead of salting an already-salted value.
+    /// Both targets must exist before either is rewritten, so a half-generated pair is never
+    /// left with unequal hashes. ~keep
+    SaltFrbContentHash {
+        /// The alef-emitted FRB facade carrying the layout digest (`lib.rs`, relative to the
+        /// binding crate dir).
+        salt_source_path: PathBuf,
+        /// The generated Rust side (`frb_generated.rs`, relative to the binding crate dir).
+        rust_generated_path: PathBuf,
+        /// The generated Dart side (`frb_generated.dart`, relative to the binding crate dir).
+        dart_generated_path: PathBuf,
+    },
     /// Rewrite the `"name"` field of a wasm-pack-generated `package.json` to the
     /// alef-configured WASM npm package name.
     ///
@@ -306,6 +328,7 @@ impl PostBuildStep {
             | PostBuildStep::StageDartNatives { .. }
             | PostBuildStep::StageFfiLibrary
             | PostBuildStep::CarryFrbCfgGates { .. }
+            | PostBuildStep::SaltFrbContentHash { .. }
             | PostBuildStep::RewriteWasmPackageName { .. }
             | PostBuildStep::VerifyFrbBridgeCoverage { .. }
             | PostBuildStep::VerifyFrbCodegenVersion { .. } => Vec::new(),

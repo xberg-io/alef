@@ -484,8 +484,14 @@ impl DartBackend {
                 }
 
                 post_build_steps.push(PostBuildStep::CarryFrbCfgGates {
-                    source_path: rust_lib_rs_path,
-                    target_path: rust_frb_generated_path,
+                    source_path: rust_lib_rs_path.clone(),
+                    target_path: rust_frb_generated_path.clone(),
+                });
+
+                post_build_steps.push(PostBuildStep::SaltFrbContentHash {
+                    salt_source_path: rust_lib_rs_path,
+                    rust_generated_path: rust_frb_generated_path,
+                    dart_generated_path: frb_generated_path,
                 });
 
                 let lib_stem = format!("{}_dart", config.name.replace('-', "_"));

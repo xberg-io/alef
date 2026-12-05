@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Dart FRB bindings fold a stable digest of the exposed DTO field layout into the content hash both generated sides report, so adding or changing a field on a bridged struct makes a stale Dart/native pair fail at initialization instead of mis-decoding. The digest covers field names, mapped wire types, optionality and enum/error variant payloads; field and variant order count, while opaque types and excluded items do not.
+
 ## [0.134.6] - 2026-12-05
 
 ### Fixed
