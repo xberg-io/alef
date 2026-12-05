@@ -97,6 +97,27 @@ fn alef_napi_integer_error(expected: &str, detail: &str) -> napi::Error {
         format!("expected {expected} for an integer field or parameter, but received {detail}"),
     )
 }
+
+/// The sign and magnitude of a JS `bigint`, or `None` when the value is not a bigint or needs
+/// more than 128 bits. Read through the raw N-API surface because the safe `BigInt` type is
+/// gated behind napi's `napi6` feature, which a binding crate need not enable. ~keep
+fn alef_napi_bigint_magnitude(env: napi::sys::napi_env, val: napi::sys::napi_value) -> Option<(bool, u128)> {
+    let mut word_count = 0usize;
+    let status =
+        unsafe { napi::sys::napi_get_value_bigint_words(env, val, std::ptr::null_mut(), &mut word_count, std::ptr::null_mut()) };
+    if status != napi::sys::napi_ok || word_count > 2 {
+        return None;
+    }
+    let mut words = [0u64; 2];
+    let mut sign_bit = 0i32;
+    let mut count = word_count;
+    let status = unsafe { napi::sys::napi_get_value_bigint_words(env, val, &mut sign_bit, &mut count, words.as_mut_ptr()) };
+    if status != napi::sys::napi_ok {
+        return None;
+    }
+    let magnitude = u128::from(words[0]) | (u128::from(words[1]) << 64);
+    Some((sign_bit != 0, magnitude))
+}
 "#
 }
 
@@ -132,13 +153,20 @@ impl napi::bindgen_prelude::FromNapiValue for AlefNapiInt64 {
             }
             Ok(Self(value as i64))
         } else {
-            let big = unsafe { unknown.cast::<napi::bindgen_prelude::BigInt>() }.map_err(|_| {
-                alef_napi_integer_error("i64", "a value that is neither a number nor a bigint")
-            })?;
-            let (value, lossless) = big.get_i64();
-            if !lossless {
-                return Err(alef_napi_integer_error("i64", "a bigint outside the i64 range"));
-            }
+            let Some((negative, magnitude)) = alef_napi_bigint_magnitude(env, napi_val) else {
+                return Err(alef_napi_integer_error("i64", "a value that is neither a number nor a bigint"));
+            };
+            let value = if negative {
+                if magnitude > 1u128 << 63 {
+                    return Err(alef_napi_integer_error("i64", "a bigint outside the i64 range"));
+                }
+                (-(magnitude as i128)) as i64
+            } else {
+                if magnitude > i64::MAX as u128 {
+                    return Err(alef_napi_integer_error("i64", "a bigint outside the i64 range"));
+                }
+                magnitude as i64
+            };
             Ok(Self(value))
         }
     }
@@ -191,14 +219,13 @@ impl napi::bindgen_prelude::FromNapiValue for AlefNapiUint64 {
             }
             Ok(Self(value as u64))
         } else {
-            let big = unsafe { unknown.cast::<napi::bindgen_prelude::BigInt>() }.map_err(|_| {
-                alef_napi_integer_error("u64", "a value that is neither a number nor a bigint")
-            })?;
-            let (negative, value, lossless) = big.get_u64();
-            if negative || !lossless {
+            let Some((negative, magnitude)) = alef_napi_bigint_magnitude(env, napi_val) else {
+                return Err(alef_napi_integer_error("u64", "a value that is neither a number nor a bigint"));
+            };
+            if negative || magnitude > u64::MAX as u128 {
                 return Err(alef_napi_integer_error("u64", "a bigint outside the u64 range"));
             }
-            Ok(Self(value))
+            Ok(Self(magnitude as u64))
         }
     }
 }

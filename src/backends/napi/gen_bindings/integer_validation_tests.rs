@@ -226,12 +226,12 @@ fn validation_accepts_in_range_bigints() {
     let lib = generated_lib();
 
     assert!(
-        lib.contains("get_i64()") && lib.contains("get_u64()"),
-        "bigint inputs must be range-checked losslessly:\n{lib}"
+        lib.contains("alef_napi_bigint_magnitude") && lib.contains("napi_get_value_bigint_words"),
+        "a bigint must be read through the raw N-API surface, without requiring the napi6 feature:\n{lib}"
     );
     assert!(
-        lib.contains("napi::bindgen_prelude::BigInt"),
-        "the decoder must accept a bigint value:\n{lib}"
+        lib.contains("u128::from(words[0])"),
+        "the bigint words must be combined into an exact magnitude:\n{lib}"
     );
 }
 
@@ -241,12 +241,12 @@ fn validation_rejects_out_of_range_bigints() {
     let lib = generated_lib();
 
     assert!(
-        lib.contains("if !lossless"),
-        "a lossy signed bigint conversion must be rejected:\n{lib}"
+        lib.contains("magnitude > 1u128 << 63") && lib.contains("magnitude > i64::MAX as u128"),
+        "a signed bigint outside the i64 range must be rejected:\n{lib}"
     );
     assert!(
-        lib.contains("if negative || !lossless"),
-        "a negative or lossy unsigned bigint conversion must be rejected:\n{lib}"
+        lib.contains("negative || magnitude > u64::MAX as u128"),
+        "a negative or oversized unsigned bigint must be rejected:\n{lib}"
     );
     assert!(
         lib.contains("bigint outside the i64 range") && lib.contains("bigint outside the u64 range"),
