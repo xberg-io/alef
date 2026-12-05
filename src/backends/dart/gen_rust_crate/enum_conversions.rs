@@ -364,8 +364,15 @@ fn emit_fallible_from_core_enum(
     if let Some(cfg) = en.cfg.as_deref() {
         out.push_str(&format!("#[cfg({cfg})]\n"));
     }
+    // ~keep A non_exhaustive enum with no excluded variant makes every arm `true` and the
+    // ~keep catch-all `false`, which clippy reads as a `matches!` macro in disguise.
+    let allow_matches_macro = if en.is_non_exhaustive {
+        "    #[allow(clippy::match_like_matches_macro)]\n"
+    } else {
+        ""
+    };
     out.push_str(&format!(
-        "fn {fn_name}(value: {core_ty}) -> Result<{}, String> {{\n    let representable = match &value {{\n",
+        "fn {fn_name}(value: {core_ty}) -> Result<{}, String> {{\n{allow_matches_macro}    let representable = match &value {{\n",
         en.name
     ));
     for variant in &en.excluded_variants {
@@ -561,6 +568,10 @@ mod tests {
         assert!(
             out.contains("_ => false,"),
             "an unknown non_exhaustive variant must be reported unrepresentable: {out}"
+        );
+        assert!(
+            out.contains("#[allow(clippy::match_like_matches_macro)]"),
+            "an all-true representability match must not trip clippy: {out}"
         );
     }
 
