@@ -142,12 +142,10 @@ fn a_string_and_json_struct_stays_first_class_and_skips_the_json_field() {
     );
 }
 
-/// #1013: a **required** `Json` field cannot be omitted while the type stays first-class. The
-/// emitted struct encodes without the key, and the core's deserializer requires it, so
-/// `intoRust()` would throw for every value. The type must keep the opaque alias instead.
-#[tracing_test::traced_test]
+/// A **required** `Json` field is representable as the Codable `JSONValue` stand-in, so the type
+/// stays first-class and `intoRust()` can send the real value instead of dropping the key.
 #[test]
-fn a_required_json_field_keeps_the_type_alias() {
+fn a_required_json_field_stays_first_class_with_json_value() {
     let ty = serde_struct(
         "PageMeta",
         vec![
@@ -166,49 +164,39 @@ fn a_required_json_field_keeps_the_type_alias() {
     let classifier = FirstClassClassifier::classify(&api.types, &api.enums, &HashSet::new());
     let recursion = InlineRecursion::new(api.types.iter());
     assert!(
-        !known.contains("PageMeta"),
-        "a required unrepresentable field must keep the type out of the first-class set: {known:?}"
+        known.contains("PageMeta"),
+        "a required Json field has a Codable JSONValue form: {known:?}"
     );
-    let required: Vec<&str> = classifier
-        .required_unrepresentable_fields(&api.types[0], &recursion)
-        .iter()
-        .map(|field| field.name.as_str())
-        .collect();
-    assert_eq!(required, vec!["payload"], "the required omitted field must be named");
     assert!(
-        !can_emit_first_class_struct(&api.types[0], &SwiftMapper, &HashSet::new(), &classifier, &recursion),
-        "a pruned type must never still be emitted as a struct"
+        classifier
+            .required_unrepresentable_fields(&api.types[0], &recursion)
+            .is_empty(),
+        "a required Json field must no longer be reported as unrepresentable"
+    );
+    assert!(
+        can_emit_first_class_struct(&api.types[0], &SwiftMapper, &HashSet::new(), &classifier, &recursion),
+        "the type must be emitted as a struct"
     );
 
-    let module = generated_swift_module(&api, "public typealias PageMeta = RustBridge.PageMeta");
+    let module = generated_swift_module(&api, "public struct PageMeta");
     assert!(
-        module.contains("public typealias PageMeta = RustBridge.PageMeta"),
-        "the type must stay reachable through the bridge alias:\n{module}"
+        module.contains("public struct PageMeta"),
+        "the type must stay a first-class struct:\n{module}"
     );
     assert!(
-        !module.contains("public struct PageMeta"),
-        "a required unrepresentable field must not produce a struct whose `intoRust()` throws:\n{module}"
+        module.contains("public let payload: JSONValue"),
+        "the required Json field must be stored as JSONValue:\n{module}"
     );
-    logs_assert(|lines: &[&str]| {
-        if lines
-            .iter()
-            .any(|line| line.contains("PageMeta") && line.contains("payload") && line.contains("required field"))
-        {
-            Ok(())
-        } else {
-            Err(format!(
-                "expected a warning naming the owner and the required omitted field, got: {lines:?}"
-            ))
-        }
-    });
+    assert!(
+        !module.contains("public typealias PageMeta = "),
+        "the type must not collapse into a bridge alias:\n{module}"
+    );
 }
 
-/// Pruning iterates to a fixed point: `PageMeta` is removed for its required `Json`, which makes
-/// the required `meta: PageMeta` field on `Envelope` unrepresentable, so `Envelope` must fall back
-/// too. A single pass would leave `Envelope` as a struct whose `intoRust()` drops a required key.
-#[tracing_test::traced_test]
+/// A required `Json` field no longer prunes its owner, so a parent holding that owner stays
+/// first-class too instead of cascading onto the opaque alias path.
 #[test]
-fn a_required_child_pruned_for_its_own_required_json_prunes_its_parent() {
+fn a_required_json_child_keeps_its_parent_first_class() {
     let page_meta = serde_struct(
         "PageMeta",
         vec![
@@ -234,24 +222,27 @@ fn a_required_child_pruned_for_its_own_required_json_prunes_its_parent() {
     let classifier = FirstClassClassifier::classify(&api.types, &api.enums, &HashSet::new());
     let recursion = InlineRecursion::new(api.types.iter());
     assert!(
-        !known.contains("PageMeta") && !known.contains("Envelope"),
-        "the child and its parent must both leave the first-class set: {known:?}"
+        known.contains("PageMeta") && known.contains("Envelope"),
+        "the child and its parent must both stay first-class: {known:?}"
     );
-    let required: Vec<&str> = classifier
-        .required_unrepresentable_fields(api.types.iter().find(|ty| ty.name == "Envelope").unwrap(), &recursion)
-        .iter()
-        .map(|field| field.name.as_str())
-        .collect();
-    assert_eq!(required, vec!["meta"], "the cascade must name the child field");
+    assert!(
+        classifier
+            .required_unrepresentable_fields(api.types.iter().find(|ty| ty.name == "Envelope").unwrap(), &recursion)
+            .is_empty(),
+        "the child's Json field must not make the parent unrepresentable"
+    );
 
-    let module = generated_swift_module(&api, "public typealias Envelope = RustBridge.Envelope");
+    let module = generated_swift_module(&api, "public struct Envelope");
     assert!(
-        module.contains("public typealias PageMeta = RustBridge.PageMeta")
-            && module.contains("public typealias Envelope = RustBridge.Envelope"),
-        "both types must stay reachable through their bridge aliases:\n{module}"
+        module.contains("public struct PageMeta") && module.contains("public struct Envelope"),
+        "both types must stay first-class structs:\n{module}"
     );
     assert!(
-        !module.contains("public struct PageMeta") && !module.contains("public struct Envelope"),
-        "neither type may become a struct whose `intoRust()` drops a required key:\n{module}"
+        module.contains("public let meta: PageMeta"),
+        "the parent must store the child by value:\n{module}"
+    );
+    assert!(
+        !module.contains("public typealias PageMeta = ") && !module.contains("public typealias Envelope = "),
+        "neither type may collapse into a bridge alias:\n{module}"
     );
 }

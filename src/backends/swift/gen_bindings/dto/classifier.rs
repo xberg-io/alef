@@ -421,21 +421,26 @@ pub(crate) fn has_no_representable_fields(
 ///   reachable only from `isize`, which is not a portable serde map key. A `Named` key is
 ///   excluded for the same reason, `Hashable` or not: a generated enum is not
 ///   `CodingKeyRepresentable`, so it also lands in the array encoding. ~keep
-/// - Map<String, Json> specifically — `Json` (`serde_json::Value`) is otherwise rejected below,
-///   but as a Map *value* it renders as the Codable `JSONValue` stand-in (`swift_field_type`),
-///   not the `String` leaf-JSON convention `SwiftMapper::json()` uses everywhere else. A bare
-///   `Json` field stays rejected: only the Map-value position has a Codable substitute. ~keep
-/// - Path, Bytes, Duration, Char, Json (outside a Map value) — not representable as idiomatic
-///   Swift stored props without additional infra. An optional or defaulted such field is omitted
-///   while the type stays first-class; a required one prunes the whole type to the opaque
-///   `RustBridge.X` alias (see [`FirstClassClassifier::required_unrepresentable_fields`]). A type
-///   left with no representable field keeps that alias too, so it stays reachable.
+/// - Json (`serde_json::Value`) as a bare field, and Json as a Map *value*: both render as the
+///   Codable `JSONValue` stand-in (`swift_field_type`), not the `String` leaf-JSON convention
+///   `SwiftMapper::json()` uses everywhere else. Optional/Vec<Json> stay rejected: the leaf-JSON
+///   String convention is not Codable for a nested value, and no substitute is wired for those
+///   positions. ~keep
+/// - Path, Bytes, Duration, Char — not representable as idiomatic Swift stored props without
+///   additional infra. An optional or defaulted such field is omitted while the type stays
+///   first-class; a required one prunes the whole type to the opaque `RustBridge.X` alias (see
+///   [`FirstClassClassifier::required_unrepresentable_fields`]). A type left with no
+///   representable field keeps that alias too, so it stays reachable.
 pub(crate) fn first_class_field_supported(ty: &TypeRef, known_dto_names: &HashSet<String>) -> bool {
     match ty {
-        TypeRef::Primitive(_) | TypeRef::String => true,
+        TypeRef::Primitive(_) | TypeRef::String | TypeRef::Json => true,
         TypeRef::Named(name) => known_dto_names.contains(name),
-        TypeRef::Vec(inner) => first_class_field_supported(inner, known_dto_names),
-        TypeRef::Optional(inner) => first_class_field_supported(inner, known_dto_names),
+        TypeRef::Vec(inner) => {
+            !matches!(inner.as_ref(), TypeRef::Json) && first_class_field_supported(inner, known_dto_names)
+        }
+        TypeRef::Optional(inner) => {
+            !matches!(inner.as_ref(), TypeRef::Json) && first_class_field_supported(inner, known_dto_names)
+        }
         TypeRef::Map(key, value) => {
             matches!(key.as_ref(), TypeRef::String)
                 && (matches!(value.as_ref(), TypeRef::Json) || first_class_field_supported(value, known_dto_names))

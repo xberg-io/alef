@@ -360,14 +360,13 @@ fn should_reject_a_string_keyed_map_when_the_value_type_is_unknown() {
 /// Apparatus check for the two tests above: widening `Map` must not have widened anything
 /// else. Without this, an emitter that had started accepting every type would pass them.
 #[test]
-fn should_still_reject_path_bytes_duration_char_and_json_fields() {
+fn should_still_reject_path_bytes_duration_char_and_unit_fields() {
     let known = HashSet::new();
     for ty in [
         TypeRef::Path,
         TypeRef::Bytes,
         TypeRef::Duration,
         TypeRef::Char,
-        TypeRef::Json,
         TypeRef::Unit,
     ] {
         assert!(
@@ -375,6 +374,18 @@ fn should_still_reject_path_bytes_duration_char_and_json_fields() {
             "{ty:?} has no idiomatic Swift stored-property form and must still fall back"
         );
     }
+    assert!(
+        first_class_field_supported(&TypeRef::Json, &known),
+        "a bare Json field uses the Codable JSONValue stand-in"
+    );
+    assert!(
+        !first_class_field_supported(&TypeRef::Optional(Box::new(TypeRef::Json)), &known),
+        "Optional<Json> still has no Codable substitute and must stay rejected"
+    );
+    assert!(
+        !first_class_field_supported(&TypeRef::Vec(Box::new(TypeRef::Json)), &known),
+        "Vec<Json> still has no Codable substitute and must stay rejected"
+    );
 }
 
 /// The shipped defect: `HtmlMetadata` carries three `BTreeMap<String, String>` fields, so it
@@ -596,6 +607,85 @@ fn should_render_a_json_valued_map_field_using_the_json_value_stand_in() {
     assert!(
         !out.contains("[String: String]"),
         "the Json value must not fall back to the leaf-JSON String convention:\n{out}"
+    );
+}
+
+/// Regression: a required bare `Json` field used to prune the containing struct to an opaque
+/// alias. An enum carrying that struct then aliased too, and a DTO holding the enum kept a
+/// non-Codable stored property, so the generated module did not compile. `JSONValue` makes the
+/// bare field representable, so the struct, the enum and the holder all stay first-class.
+#[test]
+fn a_required_bare_json_field_keeps_its_enum_and_holder_codable() {
+    let json_schema = serde_struct(
+        "JsonSchemaFormat",
+        vec![
+            named_field("name", TypeRef::Optional(Box::new(TypeRef::String))),
+            named_field("schema", TypeRef::Json),
+        ],
+    );
+    let response_format = crate::core::ir::EnumDef {
+        name: "ResponseFormat".to_string(),
+        rust_path: "demo::ResponseFormat".to_string(),
+        has_serde: true,
+        variants: vec![crate::core::ir::EnumVariant {
+            name: "JsonSchema".to_string(),
+            is_tuple: true,
+            fields: vec![named_field("0", TypeRef::Named("JsonSchemaFormat".to_string()))],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let request = serde_struct(
+        "ChatCompletionRequest",
+        vec![named_field(
+            "response_format",
+            TypeRef::Optional(Box::new(TypeRef::Named("ResponseFormat".to_string()))),
+        )],
+    );
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![json_schema, request],
+        enums: vec![response_format],
+        ..Default::default()
+    };
+
+    let known = compute_first_class_dto_names(&api, &HashSet::new());
+    assert!(
+        known.contains("JsonSchemaFormat"),
+        "a bare Json field has a Codable JSONValue stand-in: {known:?}"
+    );
+    assert!(
+        known.contains("ChatCompletionRequest"),
+        "the DTO holding the enum must stay first-class: {known:?}"
+    );
+    assert!(
+        super::super::enums::all_variants_codable_safe(&api.enums[0], &known),
+        "the enum payload must stay Codable: {known:?}"
+    );
+
+    let mut out = String::new();
+    emit_first_class_struct(
+        &api.types[0],
+        &SwiftMapper,
+        &HashSet::new(),
+        &classifier_for_types(&api.types),
+        &InlineRecursion::default(),
+        &HashSet::new(),
+        &HashSet::new(),
+        &HashSet::new(),
+        &HashSet::new(),
+        "DemoError",
+        &std::collections::HashSet::new(),
+        &Default::default(),
+        "AlefWireKey",
+        &mut out,
+    )
+    .unwrap();
+
+    assert!(
+        out.contains("public let schema: JSONValue"),
+        "the bare Json field must be a JSONValue stored property:\n{out}"
     );
 }
 

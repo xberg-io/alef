@@ -99,6 +99,12 @@ impl Initializer<'_> {
             };
         }
         let accessor = swift_ident(&field.name.to_lower_camel_case());
+        // ~keep A bare `Json` field is a first-class `JSONValue`; its bridge getter returns the
+        // ~keep raw JSON text, so decode it structurally instead of reading a String leaf.
+        if matches!(field.ty, TypeRef::Json) {
+            let swift_type = if optional { "JSONValue?" } else { "JSONValue" };
+            return json_read(&accessor, swift_type, optional);
+        }
         if field.optional && matches!(field.ty, TypeRef::Vec(_)) {
             return json_read(&accessor, &format!("{}?", self.mapper.map_type(&field.ty)), false);
         }

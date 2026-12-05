@@ -120,6 +120,7 @@ pub(super) fn swift_field_type(mapper: &SwiftMapper, ty: &TypeRef) -> String {
         TypeRef::Map(key, value) if matches!(value.as_ref(), TypeRef::Json) => {
             format!("[{}: JSONValue]", mapper.map_type(key))
         }
+        TypeRef::Json => "JSONValue".to_string(),
         TypeRef::Optional(inner) => format!("{}?", swift_field_type(mapper, inner)),
         TypeRef::Vec(inner) => format!("[{}]", swift_field_type(mapper, inner)),
         other => mapper.map_type(other),
@@ -142,7 +143,7 @@ pub(crate) fn api_needs_json_value_type(api: &ApiSurface, known_dto_names: &Hash
         .iter()
         .filter(|t| known_dto_names.contains(&t.name))
         .flat_map(|t| binding_fields(&t.fields))
-        .any(|field| contains_json_map_value(&field.ty))
+        .any(|field| matches!(field.ty, TypeRef::Json) || contains_json_map_value(&field.ty))
 }
 
 /// A self-reference to `self_name` reached only through Swift-legal indirection (`Vec<Self>` /
