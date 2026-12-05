@@ -27,39 +27,41 @@ fn defers_to_field_type_default(field: &FieldDef) -> bool {
         && matches!(&field.ty, TypeRef::String | TypeRef::Char)
 }
 
+/// One field's constructor expression: a present term must decode into the field's type, while an
+/// absent key falls back to the field default.
+///
+/// ~keep `opts.get(..).and_then(|t| t.decode().ok())` turned a present-but-wrong term (a string
+/// where an integer belongs, a float, an out-of-range number) into the default, so a resource
+/// limit silently widened instead of failing. Only an absent key may fall back; a present term
+/// that does not decode is an error naming the field and the expected type (alef #1030).
+fn field_assignment(field: &FieldDef, typ: &TypeDef, type_mapper: &dyn Fn(&TypeRef) -> String) -> String {
+    let name = &field.name;
+    let expected = type_mapper(&field.ty);
+    let decode = format!(
+        "t.decode().map_err(|_| rustler::Error::Term(Box::new(format!(\"{}: expected {{}}\", stringify!({expected}))) ?",
+        name.replace('"', "\\\"")
+    );
+    let fallback = if field.optional {
+        "None".to_string()
+    } else if use_unwrap_or_default(field) || defers_to_field_type_default(field) {
+        "Default::default()".to_string()
+    } else {
+        default_value_for_field_in_type(field, "rust", typ)
+    };
+    format!("match opts.get(\"{name}\") {{ None => {fallback}, Some(t) => {decode} }}")
+}
+
 pub fn gen_rustler_kwargs_constructor_with_exclude(
     typ: &TypeDef,
-    _type_mapper: &dyn Fn(&TypeRef) -> String,
+    type_mapper: &dyn Fn(&TypeRef) -> String,
     exclude_fields: &HashSet<String>,
 ) -> String {
     let fields: Vec<_> = constructor_fields(typ)
         .filter(|f| !exclude_fields.contains(&f.name))
         .map(|field| {
-            let assignment = if field.optional {
-                format!("opts.get(\"{}\").and_then(|t| t.decode().ok()),", field.name)
-            } else if use_unwrap_or_default(field) {
-                format!(
-                    "opts.get(\"{}\").and_then(|t| t.decode().ok()).unwrap_or_default(),",
-                    field.name
-                )
-            } else {
-                if defers_to_field_type_default(field) {
-                    format!(
-                        "opts.get(\"{}\").and_then(|t| t.decode().ok()).unwrap_or_default(),",
-                        field.name
-                    )
-                } else {
-                    format!(
-                        "opts.get(\"{}\").and_then(|t| t.decode().ok()).unwrap_or({}),",
-                        field.name,
-                        default_value_for_field_in_type(field, "rust", typ)
-                    )
-                }
-            };
-
             crate::alef_context! {
                 name => crate::codegen::naming::internal_rust_identifier(&field.name),
-                assignment => assignment,
+                assignment => field_assignment(field, typ, type_mapper),
             }
         })
         .collect();
@@ -74,34 +76,12 @@ pub fn gen_rustler_kwargs_constructor_with_exclude(
 
 /// Generate a Rustler (Elixir) kwargs constructor for a type with `has_default`.
 /// Accepts keyword list or map, applies defaults for missing fields.
-pub fn gen_rustler_kwargs_constructor(typ: &TypeDef, _type_mapper: &dyn Fn(&TypeRef) -> String) -> String {
+pub fn gen_rustler_kwargs_constructor(typ: &TypeDef, type_mapper: &dyn Fn(&TypeRef) -> String) -> String {
     let fields: Vec<_> = constructor_fields(typ)
         .map(|field| {
-            let assignment = if field.optional {
-                format!("opts.get(\"{}\").and_then(|t| t.decode().ok()),", field.name)
-            } else if use_unwrap_or_default(field) {
-                format!(
-                    "opts.get(\"{}\").and_then(|t| t.decode().ok()).unwrap_or_default(),",
-                    field.name
-                )
-            } else {
-                if defers_to_field_type_default(field) {
-                    format!(
-                        "opts.get(\"{}\").and_then(|t| t.decode().ok()).unwrap_or_default(),",
-                        field.name
-                    )
-                } else {
-                    format!(
-                        "opts.get(\"{}\").and_then(|t| t.decode().ok()).unwrap_or({}),",
-                        field.name,
-                        default_value_for_field_in_type(field, "rust", typ)
-                    )
-                }
-            };
-
             crate::alef_context! {
                 name => crate::codegen::naming::internal_rust_identifier(&field.name),
-                assignment => assignment,
+                assignment => field_assignment(field, typ, type_mapper),
             }
         })
         .collect();

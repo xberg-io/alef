@@ -298,11 +298,11 @@ fn test_gen_rustler_kwargs_constructor_basic() {
     );
     assert!(output.contains("Self {"), "should construct Self");
     assert!(
-        output.contains("timeout: opts.get(\"timeout\").and_then(|t| t.decode().ok()).unwrap_or(30),"),
+        output.contains("timeout: match opts.get(\"timeout\") { None => 30, Some(t) => t.decode()"),
         "should apply int default for timeout"
     );
     assert!(
-        output.contains("enabled: opts.get(\"enabled\").and_then(|t| t.decode().ok()).unwrap_or(true),"),
+        output.contains("enabled: match opts.get(\"enabled\") { None => true, Some(t) => t.decode()"),
         "should apply bool default for enabled"
     );
 }
@@ -337,7 +337,7 @@ fn test_gen_rustler_kwargs_constructor_optional_field() {
     });
     let output = gen_rustler_kwargs_constructor(&typ, &simple_type_mapper);
     assert!(
-        output.contains("extra: opts.get(\"extra\").and_then(|t| t.decode().ok()),"),
+        output.contains("extra: match opts.get(\"extra\") { None => None, Some(t) => t.decode()"),
         "optional field should decode without unwrap"
     );
 }
@@ -409,7 +409,7 @@ fn test_gen_rustler_kwargs_constructor_named_type_uses_unwrap_or_default() {
     });
     let output = gen_rustler_kwargs_constructor(&typ, &simple_type_mapper);
     assert!(
-        output.contains("inner: opts.get(\"inner\").and_then(|t| t.decode().ok()).unwrap_or_default(),"),
+        output.contains("inner: match opts.get(\"inner\") { None => Default::default(), Some(t) => t.decode()"),
         "Named type with no default should use unwrap_or_default"
     );
 }
@@ -419,7 +419,7 @@ fn test_gen_rustler_kwargs_constructor_string_field_with_default_preserves_liter
     let mut typ = make_test_type();
     let output = gen_rustler_kwargs_constructor(&typ, &simple_type_mapper);
     assert!(
-        output.contains("name: opts.get(\"name\").and_then(|t| t.decode().ok()).unwrap_or(\"default\".to_string()),"),
+        output.contains("name: match opts.get(\"name\") { None => \"default\".to_string(), Some(t) => t.decode()"),
         "String field with a real default must preserve the literal, not collapse to \
          unwrap_or_default() (which would silently produce an empty string): {output}"
     );
@@ -450,7 +450,7 @@ fn test_gen_rustler_kwargs_constructor_string_field_with_default_preserves_liter
     });
     let output2 = gen_rustler_kwargs_constructor(&typ, &simple_type_mapper);
     assert!(
-        output2.contains("label: opts.get(\"label\").and_then(|t| t.decode().ok()).unwrap_or_default(),"),
+        output2.contains("label: match opts.get(\"label\") { None => Default::default(), Some(t) => t.decode()"),
         "String field with no default should use unwrap_or_default"
     );
 }

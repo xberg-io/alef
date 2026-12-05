@@ -437,11 +437,11 @@ fn test_gen_rustler_kwargs_constructor_basic() {
     );
     assert!(output.contains("Self {"), "should construct Self");
     assert!(
-        output.contains("timeout: opts.get(\"timeout\").and_then(|t| t.decode().ok()).unwrap_or(30),"),
+        output.contains("timeout: match opts.get(\"timeout\") { None => 30, Some(t) => t.decode()"),
         "should apply int default for timeout"
     );
     assert!(
-        output.contains("enabled: opts.get(\"enabled\").and_then(|t| t.decode().ok()).unwrap_or(true),"),
+        output.contains("enabled: match opts.get(\"enabled\") { None => true, Some(t) => t.decode()"),
         "should apply bool default for enabled"
     );
 }
@@ -476,7 +476,7 @@ fn test_gen_rustler_kwargs_constructor_optional_field() {
     });
     let output = gen_rustler_kwargs_constructor(&typ, &simple_type_mapper);
     assert!(
-        output.contains("extra: opts.get(\"extra\").and_then(|t| t.decode().ok()),"),
+        output.contains("extra: match opts.get(\"extra\") { None => None, Some(t) => t.decode()"),
         "optional field should decode without unwrap"
     );
 }
@@ -548,7 +548,7 @@ fn test_gen_rustler_kwargs_constructor_named_type_uses_unwrap_or_default() {
     });
     let output = gen_rustler_kwargs_constructor(&typ, &simple_type_mapper);
     assert!(
-        output.contains("inner: opts.get(\"inner\").and_then(|t| t.decode().ok()).unwrap_or_default(),"),
+        output.contains("inner: match opts.get(\"inner\") { None => Default::default(), Some(t) => t.decode()"),
         "Named type with no default should use unwrap_or_default"
     );
 }
@@ -568,7 +568,7 @@ fn test_gen_rustler_kwargs_constructor_string_field_keeps_its_literal_default() 
     let mut typ = make_test_type();
     let output = gen_rustler_kwargs_constructor(&typ, &simple_type_mapper);
     assert!(
-        output.contains("name: opts.get(\"name\").and_then(|t| t.decode().ok()).unwrap_or(\"default\".to_string()),"),
+        output.contains("name: match opts.get(\"name\") { None => \"default\".to_string(), Some(t) => t.decode()"),
         "a String field's own default must survive into the constructor; got:\n{output}"
     );
     typ.fields.push(FieldDef {
@@ -598,7 +598,7 @@ fn test_gen_rustler_kwargs_constructor_string_field_keeps_its_literal_default() 
     });
     let output2 = gen_rustler_kwargs_constructor(&typ, &simple_type_mapper);
     assert!(
-        output2.contains("label: opts.get(\"label\").and_then(|t| t.decode().ok()).unwrap_or_default(),"),
+        output2.contains("label: match opts.get(\"label\") { None => Default::default(), Some(t) => t.decode()"),
         "String field with no default should use unwrap_or_default"
     );
 }
@@ -620,7 +620,28 @@ fn test_gen_rustler_kwargs_constructor_enum_variant_on_string_field_defers_to_de
     let output = gen_rustler_kwargs_constructor(&typ, &simple_type_mapper);
 
     assert!(
-        output.contains("mode: opts.get(\"mode\").and_then(|t| t.decode().ok()).unwrap_or_default(),"),
+        output.contains("mode: match opts.get(\"mode\") { None => Default::default(), Some(t) => t.decode()"),
         "an enum-variant default on a String field has no literal here; got:\n{output}"
+    );
+}
+
+/// A present term of the wrong type must not become the default: the constructor is fallible and
+/// names the field, so an Elixir caller gets `{:error, ...}` instead of a widened limit.
+#[test]
+fn test_gen_rustler_kwargs_constructor_rejects_a_present_term_that_does_not_decode() {
+    let output = gen_rustler_kwargs_constructor(&make_test_type(), &simple_type_mapper);
+    assert!(
+        output.contains(
+            "pub fn new(opts: std::collections::HashMap<String, rustler::Term>) -> Result<Self, rustler::Error>"
+        ),
+        "the constructor must report a decode failure; got:\n{output}"
+    );
+    assert!(
+        output.contains("t.decode().map_err(|_| rustler::Error::Term"),
+        "a present term that does not decode must be an error; got:\n{output}"
+    );
+    assert!(
+        !output.contains(".ok()"),
+        "a failed decode must never fall back to the default; got:\n{output}"
     );
 }
