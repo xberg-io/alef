@@ -704,6 +704,9 @@ pub(super) fn dts_type(ty: &TypeRef) -> String {
         TypeRef::Optional(inner) => format!("{} | null", dts_type(inner)),
         TypeRef::Vec(inner) => format!("Array<{}>", dts_type(inner)),
         TypeRef::Map(k, v) => format!("Record<{}, {}>", dts_type(k), dts_type(v)),
+        TypeRef::Named(name) if crate::backends::napi::type_map::is_validated_integer_wrapper(name) => {
+            "number".to_string()
+        }
         TypeRef::Named(name) => node_type_name(name).to_string(),
     }
 }

@@ -40,6 +40,186 @@ pub(super) fn prepend_cfg(cfg: Option<&str>, item: String) -> String {
     }
 }
 
+/// Does any binding input contain a 64-bit integer that needs validation at the napi boundary?
+pub(super) fn needs_integer_validation(api: &ApiSurface) -> bool {
+    fn contains(ty: &TypeRef) -> bool {
+        match ty {
+            TypeRef::Primitive(primitive) => {
+                crate::backends::napi::type_map::validated_integer_wrapper(primitive).is_some()
+            }
+            TypeRef::Optional(inner) | TypeRef::Vec(inner) => contains(inner),
+            TypeRef::Map(key, value) => contains(key) || contains(value),
+            _ => false,
+        }
+    }
+
+    api.types.iter().any(|typ| {
+        typ.fields.iter().any(|field| contains(&field.ty))
+            || typ
+                .methods
+                .iter()
+                .any(|method| method.params.iter().any(|param| contains(&param.ty)))
+    }) || api
+        .functions
+        .iter()
+        .any(|function| function.params.iter().any(|param| contains(&param.ty)))
+        || api.enums.iter().any(|definition| {
+            definition
+                .variants
+                .iter()
+                .flat_map(|variant| &variant.fields)
+                .any(|field| contains(&field.ty))
+        })
+}
+
+/// Wrappers and helpers that validate a JS integer at the napi boundary (issue #1031).
+///
+/// `NAPI-RS` decodes `i64` with `napi_get_value_int64`, which truncates a fractional number and
+/// saturates a value beyond the range before the binding runs; `u64` has no `FromNapiValue` at
+/// all. A resource or security limit therefore changed meaning silently. These wrappers accept an
+/// exact JS integer or a `bigint` and reject anything else with `Status::InvalidArg`, so a caller
+/// sees a typed error instead of a truncated value.
+pub(super) fn integer_validation_def() -> String {
+    format!(
+        "{}{}{}",
+        integer_error_def(),
+        signed_integer_wrapper_def(),
+        unsigned_integer_wrapper_def()
+    )
+}
+
+fn integer_error_def() -> &'static str {
+    r#"
+/// The typed error both integer wrappers raise for a value that cannot be represented exactly.
+fn alef_napi_integer_error(expected: &str, detail: &str) -> napi::Error {
+    napi::Error::new(
+        napi::Status::InvalidArg,
+        format!("expected {expected} for an integer field or parameter, but received {detail}"),
+    )
+}
+"#
+}
+
+fn signed_integer_wrapper_def() -> &'static str {
+    r#"
+/// A JS `number` or `bigint` validated as an exact `i64`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[repr(transparent)]
+pub struct AlefNapiInt64(pub i64);
+
+impl napi::bindgen_prelude::TypeName for AlefNapiInt64 {
+    fn type_name() -> &'static str {
+        "number"
+    }
+
+    fn value_type() -> napi::ValueType {
+        napi::ValueType::Unknown
+    }
+}
+
+impl napi::bindgen_prelude::FromNapiValue for AlefNapiInt64 {
+    unsafe fn from_napi_value(env: napi::sys::napi_env, napi_val: napi::sys::napi_value) -> napi::Result<Self> {
+        let unknown = unsafe {
+            <napi::bindgen_prelude::Unknown<'_> as napi::bindgen_prelude::FromNapiValue>::from_napi_value(env, napi_val)
+        }?;
+        if unknown.get_type()? == napi::ValueType::Number {
+            let value: f64 = unsafe { unknown.cast() }?;
+            if !value.is_finite() || value.fract() != 0.0 {
+                return Err(alef_napi_integer_error("i64", "a fractional or non-finite number"));
+            }
+            if !(value >= -9_223_372_036_854_775_808.0 && value < 9_223_372_036_854_775_808.0) {
+                return Err(alef_napi_integer_error("i64", "a number outside the i64 range"));
+            }
+            Ok(Self(value as i64))
+        } else {
+            let big = unsafe { unknown.cast::<napi::bindgen_prelude::BigInt>() }.map_err(|_| {
+                alef_napi_integer_error("i64", "a value that is neither a number nor a bigint")
+            })?;
+            let (value, lossless) = big.get_i64();
+            if !lossless {
+                return Err(alef_napi_integer_error("i64", "a bigint outside the i64 range"));
+            }
+            Ok(Self(value))
+        }
+    }
+}
+
+impl napi::bindgen_prelude::ValidateNapiValue for AlefNapiInt64 {
+    unsafe fn validate(env: napi::sys::napi_env, napi_val: napi::sys::napi_value) -> napi::Result<napi::sys::napi_value> {
+        let _ = unsafe { <Self as napi::bindgen_prelude::FromNapiValue>::from_napi_value(env, napi_val) }?;
+        Ok(std::ptr::null_mut())
+    }
+}
+
+impl napi::bindgen_prelude::ToNapiValue for AlefNapiInt64 {
+    unsafe fn to_napi_value(env: napi::sys::napi_env, val: Self) -> napi::Result<napi::sys::napi_value> {
+        unsafe { <i64 as napi::bindgen_prelude::ToNapiValue>::to_napi_value(env, val.0) }
+    }
+}
+"#
+}
+
+fn unsigned_integer_wrapper_def() -> &'static str {
+    r#"
+/// A JS `number` or `bigint` validated as an exact `u64`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[repr(transparent)]
+pub struct AlefNapiUint64(pub u64);
+
+impl napi::bindgen_prelude::TypeName for AlefNapiUint64 {
+    fn type_name() -> &'static str {
+        "number"
+    }
+
+    fn value_type() -> napi::ValueType {
+        napi::ValueType::Unknown
+    }
+}
+
+impl napi::bindgen_prelude::FromNapiValue for AlefNapiUint64 {
+    unsafe fn from_napi_value(env: napi::sys::napi_env, napi_val: napi::sys::napi_value) -> napi::Result<Self> {
+        let unknown = unsafe {
+            <napi::bindgen_prelude::Unknown<'_> as napi::bindgen_prelude::FromNapiValue>::from_napi_value(env, napi_val)
+        }?;
+        if unknown.get_type()? == napi::ValueType::Number {
+            let value: f64 = unsafe { unknown.cast() }?;
+            if !value.is_finite() || value.fract() != 0.0 {
+                return Err(alef_napi_integer_error("u64", "a fractional or non-finite number"));
+            }
+            if !(value >= 0.0 && value < 18_446_744_073_709_551_616.0) {
+                return Err(alef_napi_integer_error("u64", "a number outside the u64 range"));
+            }
+            Ok(Self(value as u64))
+        } else {
+            let big = unsafe { unknown.cast::<napi::bindgen_prelude::BigInt>() }.map_err(|_| {
+                alef_napi_integer_error("u64", "a value that is neither a number nor a bigint")
+            })?;
+            let (negative, value, lossless) = big.get_u64();
+            if negative || !lossless {
+                return Err(alef_napi_integer_error("u64", "a bigint outside the u64 range"));
+            }
+            Ok(Self(value))
+        }
+    }
+}
+
+impl napi::bindgen_prelude::ValidateNapiValue for AlefNapiUint64 {
+    unsafe fn validate(env: napi::sys::napi_env, napi_val: napi::sys::napi_value) -> napi::Result<napi::sys::napi_value> {
+        let _ = unsafe { <Self as napi::bindgen_prelude::FromNapiValue>::from_napi_value(env, napi_val) }?;
+        Ok(std::ptr::null_mut())
+    }
+}
+
+impl napi::bindgen_prelude::ToNapiValue for AlefNapiUint64 {
+    unsafe fn to_napi_value(env: napi::sys::napi_env, val: Self) -> napi::Result<napi::sys::napi_value> {
+        // The binding has always exposed u64 as a JS number; values above i64::MAX keep the
+        // existing i64 reinterpretation rather than changing the output surface. ~keep
+        unsafe { <i64 as napi::bindgen_prelude::ToNapiValue>::to_napi_value(env, val.0 as i64) }
+    }
+}
+"#
+}
+
 pub(super) fn js_bytes_def() -> &'static str {
     r#"
 /// Wrapper for byte arrays that implements custom FromNapiValue to accept Buffer.from(...).

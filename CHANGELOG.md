@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Dart FRB bindings fold a stable digest of the exposed DTO field layout into the content hash both generated sides report, so adding or changing a field on a bridged struct makes a stale Dart/native pair fail at initialization instead of mis-decoding. The digest covers field names, mapped wire types, optionality and enum/error variant payloads; field and variant order count, while opaque types and excluded items do not.
+- Generated Node bindings validate 64-bit integer inputs instead of letting napi truncate a fractional JS number or saturate one outside the range: `#[napi(object)]` fields and `#[napi]` parameters of type `i64`/`u64` now decode through a wrapper that accepts an exact JS integer or a `bigint` and rejects anything else with a typed `InvalidArg` error, for required and optional inputs alike (#1031).
 
 ## [0.134.6] - 2026-12-05
 

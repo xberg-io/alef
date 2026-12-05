@@ -1,10 +1,19 @@
 //! NAPI-only container policy without extending shared conversion configuration.
 
 use super::transparent_newtypes::{self, Direction};
+use crate::backends::napi::type_map::validated_integer_wrapper;
 use crate::codegen::conversions::ConversionConfig;
 use crate::core::ir::{ApiSurface, FieldDef, ParamDef, TypeDef, TypeRef};
 use ahash::{AHashMap, AHashSet};
 use quote::ToTokens;
+
+/// How napi optionalized one field: whether the core type is itself optional, and whether the
+/// binding declaration adds an `Option` layer beyond the core type.
+#[derive(Clone, Copy)]
+struct FieldOptionality {
+    nested: bool,
+    binding: bool,
+}
 
 pub(in crate::backends::napi) struct ContainerContext {
     enum_keys: AHashMap<String, String>,
@@ -69,6 +78,23 @@ impl ContainerContext {
         self.policy().is_fallible(ty)
     }
 
+    /// Whether a parameter of `ty` needs an explicit binding-side conversion before the core
+    /// call: a genuinely fallible input, or a 64-bit integer whose validating wrapper must be
+    /// unwrapped into the core value. The distinction matters because only a fallible input
+    /// forces the generated function to return `napi::Result`.
+    pub(in crate::backends::napi) fn needs_input_conversion(&self, ty: &TypeRef) -> bool {
+        self.is_fallible(ty) || self.contains_validated_integer(ty)
+    }
+
+    fn contains_validated_integer(&self, ty: &TypeRef) -> bool {
+        match ty {
+            TypeRef::Primitive(primitive) => validated_integer_wrapper(primitive).is_some(),
+            TypeRef::Optional(inner) | TypeRef::Vec(inner) => self.contains_validated_integer(inner),
+            TypeRef::Map(key, value) => self.contains_validated_integer(key) || self.contains_validated_integer(value),
+            _ => false,
+        }
+    }
+
     fn policy(&self) -> transparent_newtypes::ContainerPolicy<'_> {
         transparent_newtypes::ContainerPolicy {
             enum_keys: &self.enum_keys,
@@ -78,6 +104,10 @@ impl ContainerContext {
 
     pub(in crate::backends::napi) fn binding_type_ref(&self, ty: &TypeRef) -> TypeRef {
         match ty {
+            TypeRef::Primitive(primitive) => match validated_integer_wrapper(primitive) {
+                Some(wrapper) => TypeRef::Named(wrapper.to_string()),
+                None => ty.clone(),
+            },
             TypeRef::Map(key, value) => {
                 let key = if matches!(key.as_ref(), TypeRef::Named(name) if self.enum_keys.contains_key(name)) {
                     TypeRef::String
@@ -110,6 +140,12 @@ impl ContainerContext {
 
         let policy = self.policy();
         let converted = if optional_default {
+            if !self.is_fallible(&ty) {
+                let value =
+                    transparent_newtypes::convert_expression("value", &ty, &[], Direction::ToCore, Some(&policy))
+                        .into_value();
+                return format!("({}).map(|value| {value}).unwrap_or_default()", parameter.name);
+            }
             let result = transparent_newtypes::convert_expression("value", &ty, &[], Direction::ToCore, Some(&policy))
                 .into_result();
             ConversionExpression::Value(format!(
@@ -129,6 +165,11 @@ impl ContainerContext {
         } else {
             converted
         };
+        // An integer input only unwraps its validating wrapper; it cannot fail after the
+        // boundary check, so it must not push the generated function onto a `Result` path. ~keep
+        if !self.is_fallible(&ty) {
+            return converted.into_value();
+        }
         let core = self.input_error_context(&parameter.ty);
         match converted {
             ConversionExpression::SerdeResult(result) => {
@@ -225,8 +266,10 @@ impl ContainerContext {
             return true;
         }
         match ty {
+            TypeRef::Primitive(primitive) => validated_integer_wrapper(primitive).is_some(),
             TypeRef::Map(key, value) => {
                 matches!(key.as_ref(), TypeRef::Named(name) if self.enum_keys.contains_key(name))
+                    || self.needs_conversion(key)
                     || self.needs_conversion(value)
             }
             TypeRef::Optional(inner) => contains_json(inner) || self.needs_conversion(inner),
@@ -237,8 +280,10 @@ impl ContainerContext {
 
     fn needs_output_conversion(&self, ty: &TypeRef) -> bool {
         match ty {
+            TypeRef::Primitive(primitive) => validated_integer_wrapper(primitive).is_some(),
             TypeRef::Map(key, value) => {
                 matches!(key.as_ref(), TypeRef::Named(name) if self.enum_keys.contains_key(name))
+                    || self.needs_output_conversion(key)
                     || self.needs_output_conversion(value)
             }
             TypeRef::Optional(inner) => contains_json(inner) || self.needs_output_conversion(inner),
@@ -287,27 +332,16 @@ impl ContainerContext {
         };
         let conversion = transparent_newtypes::convert_expression(&source, &ty, &[], direction, Some(&self.policy()));
         if missing_default {
-            let result = match conversion {
-                // Only core wrapping can apply here; when it leaves the value untouched, the
-                // fallible conversion is the closure's result (`Ok(x?)` is needless_question_mark).
-                transparent_newtypes::ConversionExpression::SerdeResult(result)
-                    if wrap_core_field(format!("{result}?"), field) == format!("{result}?") =>
-                {
-                    result
-                }
-                conversion => format!(
-                    "Ok({})",
-                    finish_field_conversion(
-                        conversion.into_value(),
-                        field,
-                        nested_optional,
-                        binding_optional,
-                        direction
-                    )
-                ),
-            };
-            format!(
-                "val.{binding_name}.map(|value| -> std::result::Result<_, serde_json::Error> {{ {result} }}).transpose()?.unwrap_or_default()"
+            self.missing_default_expression(
+                conversion,
+                &ty,
+                field,
+                &binding_name,
+                FieldOptionality {
+                    nested: nested_optional,
+                    binding: binding_optional,
+                },
+                direction,
             )
         } else {
             finish_field_conversion(
@@ -318,6 +352,56 @@ impl ContainerContext {
                 direction,
             )
         }
+    }
+
+    /// Convert a field napi optionalized even though the core field is required: the binding
+    /// value is absentable, so an invalid wrapper is represented as `None` and falls back to the
+    /// core default. Only a genuinely fallible nested conversion uses the `Result` channel.
+    fn missing_default_expression(
+        &self,
+        conversion: transparent_newtypes::ConversionExpression,
+        ty: &TypeRef,
+        field: &FieldDef,
+        binding_name: &str,
+        optionality: FieldOptionality,
+        direction: Direction,
+    ) -> String {
+        let FieldOptionality {
+            nested: nested_optional,
+            binding: binding_optional,
+        } = optionality;
+        if !self.is_fallible(ty) {
+            let value = finish_field_conversion(
+                conversion.into_value(),
+                field,
+                nested_optional,
+                binding_optional,
+                direction,
+            );
+            return format!("val.{binding_name}.map(|value| {value}).unwrap_or_default()");
+        }
+        let result = match conversion {
+            // Only core wrapping can apply here; when it leaves the value untouched, the
+            // fallible conversion is the closure's result (`Ok(x?)` is needless_question_mark).
+            transparent_newtypes::ConversionExpression::SerdeResult(result)
+                if wrap_core_field(format!("{result}?"), field) == format!("{result}?") =>
+            {
+                result
+            }
+            conversion => format!(
+                "Ok({})",
+                finish_field_conversion(
+                    conversion.into_value(),
+                    field,
+                    nested_optional,
+                    binding_optional,
+                    direction
+                )
+            ),
+        };
+        format!(
+            "val.{binding_name}.map(|value| -> std::result::Result<_, serde_json::Error> {{ {result} }}).transpose()?.unwrap_or_default()"
+        )
     }
 
     pub(super) fn gen_from_binding_to_core(

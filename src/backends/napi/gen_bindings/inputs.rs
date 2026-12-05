@@ -50,6 +50,17 @@ pub(in crate::backends::napi) fn has_inputs(context: Option<&ContainerContext>, 
     context.is_some_and(|context| params.iter().any(|parameter| context.is_fallible(&parameter.ty)))
 }
 
+/// Whether any parameter needs a binding-side conversion, including the validating integer
+/// wrappers that never fail. Distinct from [`has_inputs`], which decides whether the generated
+/// function must return `napi::Result`.
+fn has_input_conversions(context: Option<&ContainerContext>, params: &[ParamDef]) -> bool {
+    context.is_some_and(|context| {
+        params
+            .iter()
+            .any(|parameter| context.needs_input_conversion(&parameter.ty))
+    })
+}
+
 pub(in crate::backends::napi) fn prepare_bindings(
     generated: String,
     context: Option<&ContainerContext>,
@@ -96,13 +107,13 @@ fn bind_inputs(
     binding_name: impl Fn(&syn::Block, &ParamDef) -> String,
     annotate_core_type: bool,
 ) -> String {
-    let Some(context) = context.filter(|context| has_inputs(Some(context), params)) else {
+    let Some(context) = context.filter(|context| has_input_conversions(Some(context), params)) else {
         return generated;
     };
     let mut block: syn::Block =
         syn::parse_str(&format!("{{{generated}}}")).expect("generated input bindings must parse");
     for (parameter, declared) in params.iter().zip(signature) {
-        if !context.is_fallible(&parameter.ty) {
+        if !context.needs_input_conversion(&parameter.ty) {
             continue;
         }
         let name = binding_name(&block, parameter);
@@ -145,7 +156,7 @@ pub(in crate::backends::napi) fn call_args(
     context: Option<&ContainerContext>,
     params: &[ParamDef],
 ) -> String {
-    let Some(context) = context.filter(|context| has_inputs(Some(context), params)) else {
+    let Some(context) = context.filter(|context| has_input_conversions(Some(context), params)) else {
         return generated;
     };
     let arguments = syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated
@@ -161,7 +172,7 @@ pub(in crate::backends::napi) fn call_args(
         .zip(params)
         .map(|(argument, parameter)| {
             let original = argument.to_token_stream().to_string();
-            if !context.is_fallible(&parameter.ty) {
+            if !context.needs_input_conversion(&parameter.ty) {
                 return original;
             }
             let core = format!("{}_core", parameter.name);

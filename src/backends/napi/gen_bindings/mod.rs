@@ -15,6 +15,8 @@ pub mod enums;
 pub mod errors;
 pub mod functions;
 pub(super) mod inputs;
+#[cfg(test)]
+mod integer_validation_tests;
 pub mod methods;
 #[cfg(test)]
 mod native_wrapper_regression_tests;
@@ -248,6 +250,10 @@ impl Backend for NapiBackend {
             .collect();
 
         builder.add_item(support::js_bytes_def());
+
+        if support::needs_integer_validation(api) {
+            builder.add_item(&support::integer_validation_def());
+        }
 
         if has_traits {
             builder.add_item(support::js_visitor_ref_def());

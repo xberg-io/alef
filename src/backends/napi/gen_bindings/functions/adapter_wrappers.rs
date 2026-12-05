@@ -56,10 +56,11 @@ pub(in crate::backends::napi::gen_bindings) fn gen_adapter_wrapper(
                                 use crate::core::ir::PrimitiveType;
                                 match p {
                                     PrimitiveType::I32 => "Vec<i32>",
-                                    PrimitiveType::I64 => "Vec<i64>",
+                                    PrimitiveType::I64 => "Vec<AlefNapiInt64>",
                                     PrimitiveType::F64 => "Vec<f64>",
                                     PrimitiveType::Bool => "Vec<bool>",
                                     PrimitiveType::U8 => "Vec<u8>",
+                                    PrimitiveType::U64 => "Vec<AlefNapiUint64>",
                                     _ => "Vec<String>",
                                 }
                             }
@@ -69,11 +70,12 @@ pub(in crate::backends::napi::gen_bindings) fn gen_adapter_wrapper(
                             use crate::core::ir::PrimitiveType;
                             match p {
                                 PrimitiveType::I32 => "i32",
-                                PrimitiveType::I64 => "i64",
+                                PrimitiveType::I64 => "AlefNapiInt64",
                                 PrimitiveType::F64 => "f64",
                                 PrimitiveType::Bool => "bool",
                                 PrimitiveType::U8 => "u8",
                                 PrimitiveType::U32 => "u32",
+                                PrimitiveType::U64 => "AlefNapiUint64",
                                 PrimitiveType::Usize => "usize",
                                 _ => "String",
                             }

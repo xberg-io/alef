@@ -3,6 +3,28 @@ use crate::core::ir::PrimitiveType;
 use ahash::AHashSet;
 use std::borrow::Cow;
 
+/// Binding-side wrappers for 64-bit integer inputs.
+///
+/// `NAPI-RS` decodes a JS number into `i64` with `napi_get_value_int64`, which truncates a
+/// fractional value and saturates a value beyond the range before the binding runs. These
+/// wrappers validate the exact JS value at the napi boundary instead, and are reserved
+/// identifiers: the mapper must never apply the `Js` prefix to them.
+pub const ALEF_NAPI_INT64: &str = "AlefNapiInt64";
+pub const ALEF_NAPI_UINT64: &str = "AlefNapiUint64";
+
+/// The validating wrapper a 64-bit integer input is declared with, if it needs one.
+pub fn validated_integer_wrapper(primitive: &PrimitiveType) -> Option<&'static str> {
+    match primitive {
+        PrimitiveType::I64 => Some(ALEF_NAPI_INT64),
+        PrimitiveType::U64 => Some(ALEF_NAPI_UINT64),
+        _ => None,
+    }
+}
+
+pub fn is_validated_integer_wrapper(name: &str) -> bool {
+    name == ALEF_NAPI_INT64 || name == ALEF_NAPI_UINT64
+}
+
 /// TypeMapper for NAPI bindings.
 /// JS numbers are 53-bit safe, so U64/Usize/Isize map to i64.
 /// Named types get a configurable prefix (defaults to "Js").
@@ -58,7 +80,9 @@ impl TypeMapper for NapiMapper {
     }
 
     fn named<'a>(&self, name: &'a str) -> Cow<'a, str> {
-        if self.trait_type_names.contains(name) {
+        if is_validated_integer_wrapper(name) {
+            Cow::Borrowed(name)
+        } else if self.trait_type_names.contains(name) {
             Cow::Borrowed("JsVisitorRef")
         } else if self.capsule_type_names.contains(name) {
             Cow::Borrowed(name)

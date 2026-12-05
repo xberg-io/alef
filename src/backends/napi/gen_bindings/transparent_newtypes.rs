@@ -2,6 +2,7 @@
 //! Explicit-newtype paths describe the full Rust shape, so these conversions remove only that
 //! collapsed outer layer while preserving every nested container and ordinary named conversion. ~keep
 
+use crate::backends::napi::type_map::validated_integer_wrapper;
 use crate::codegen::conversions::ConversionConfig;
 use crate::core::ir::{
     FieldDef, NewtypeContainer, NewtypeConversion, NewtypeWrapper, NewtypeWrapperMetadata, PrimitiveType, TypeDef,
@@ -254,6 +255,7 @@ impl ContainerPolicy<'_> {
             TypeRef::Named(name) => self.fallible_types.contains(name),
             TypeRef::Map(key, value) => {
                 matches!(key.as_ref(), TypeRef::Named(name) if self.enum_keys.contains_key(name))
+                    || self.is_fallible(key)
                     || self.is_fallible(value)
             }
             TypeRef::Optional(inner) | TypeRef::Vec(inner) => self.is_fallible(inner),
@@ -330,6 +332,13 @@ pub(super) fn convert_expression(
             let value = convert_with_enum_keys("value", value, &value_paths, direction, policy);
             collect_expression(expression, "(key, value)", Value(format!("({key}, {value})")), fallible)
         }
+        // A 64-bit integer input crosses the boundary as a validating wrapper so napi cannot
+        // truncate or saturate it. Unwrap it into the core value, and wrap core values on the
+        // way back out; both are plain field accesses, never a lossy numeric cast. ~keep
+        TypeRef::Primitive(primitive) if let Some(wrapper) = validated_integer_wrapper(primitive) => match direction {
+            Direction::ToCore => Value(format!("({expression}).0")),
+            Direction::FromCore => Value(format!("{wrapper}({expression})")),
+        },
         _ if fallible => SerdeResult(format!("({expression}).try_into()")),
         _ => Value(convert_leaf(expression, ty, direction)),
     }
