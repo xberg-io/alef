@@ -81,6 +81,39 @@ impl FirstClassClassifier {
         self.candidate_names.contains(&ty.name) && self.known.contains(&ty.name)
     }
 
+    /// Whether a strict (`deny_unknown_fields`) DTO has a key contract Swift cannot preserve, so
+    /// it must keep the opaque `RustBridge` alias instead of becoming a first-class struct.
+    ///
+    /// A first-class type would silently drop `deny_unknown_fields` (unknown keys decoded by
+    /// `Codable` are ignored), and a field `with`/`deserialize_with` codec or a container
+    /// conversion changes the wire shape in a way the generated struct cannot reproduce. Before
+    /// #999 such a type stayed opaque by construction; promotion to a first-class struct must not
+    /// fail generation for it (alef #1028). ~keep
+    pub(crate) fn strict_contract_unrepresentable(ty: &TypeDef) -> bool {
+        let policy = &ty.serde_deserialization;
+        if !policy.deny_unknown_fields {
+            return false;
+        }
+        let has_skipped_fields = ty.fields.iter().any(|field| field.serde_skip);
+        let unsupported_attribute = policy
+            .unsupported_field_attributes
+            .iter()
+            .any(|attribute| attribute.as_str() != "skip" || !has_skipped_fields);
+        let unexposed_field = ty.has_private_fields
+            || ty
+                .fields
+                .iter()
+                .any(|field| !field.serde_skip && field.binding_excluded);
+        let unrepresentable_flatten = ty
+            .fields
+            .iter()
+            .any(|field| field.serde_flatten && !field.serde_skip && !field.binding_excluded);
+        unsupported_attribute
+            || ty.serde_container_conversion.is_present()
+            || unexposed_field
+            || unrepresentable_flatten
+    }
+
     /// Whether `name` may appear as a Codable value type in a first-class struct: a serde enum,
     /// or a candidate that is not forced onto the opaque alias path.
     fn is_value_type_name(&self, name: &str) -> bool {
@@ -97,6 +130,10 @@ impl FirstClassClassifier {
             let prev = alias.len();
             for ty in types.iter().filter(|ty| self.candidate_names.contains(&ty.name)) {
                 if alias.contains(&ty.name) {
+                    continue;
+                }
+                if Self::strict_contract_unrepresentable(ty) {
+                    alias.insert(ty.name.clone());
                     continue;
                 }
                 let references_alias = binding_fields(&ty.fields).any(|field| {

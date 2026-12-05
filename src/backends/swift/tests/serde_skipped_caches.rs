@@ -71,7 +71,7 @@ fn generated_declaration(api: &ApiSurface) -> String {
     source[start..end].to_owned()
 }
 
-fn assert_directional_skip_stays_unsupported() {
+fn assert_directional_skip_stays_opaque() {
     for attribute in ["skip_deserializing", "skip_serializing"] {
         let source = format!(
             concat!(
@@ -82,10 +82,15 @@ fn assert_directional_skip_stays_unsupported() {
         );
         let api = extract(&source);
         assert_eq!(api.types.len(), 1);
-        let error = SwiftBackend
+        let files = SwiftBackend
             .generate_bindings(&api, &configuration())
-            .expect_err("directional skip must remain unsupported until its distinct wire policy is modeled");
-        assert!(error.to_string().contains(attribute), "{error}");
+            .expect("a directional skip Swift cannot model keeps the opaque alias");
+        assert!(
+            files
+                .iter()
+                .any(|file| file.content.contains("typealias Directional = RustBridge.Directional")),
+            "directional skip must stay opaque until its distinct wire policy is modeled"
+        );
     }
 }
 
@@ -151,5 +156,5 @@ fn should_generate_strict_dtos_with_public_caches_but_without_skipped_wire_keys(
     assert!(declaration.contains("self.enabledSet = nil"), "{declaration}");
     assert!(declaration.contains("self.disabledSet = nil"), "{declaration}");
     assert!(!declaration.contains("old_enabled_set") && !declaration.contains("old_disabled_set"));
-    assert_directional_skip_stays_unsupported();
+    assert_directional_skip_stays_opaque();
 }

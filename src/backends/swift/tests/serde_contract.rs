@@ -84,13 +84,19 @@ fn should_leave_ordinary_struct_unknown_key_policy_permissive() {
 }
 
 #[test]
-fn should_reject_strict_flatten_shapes_instead_of_claiming_incorrect_keys() {
+fn should_keep_a_strict_flatten_shape_opaque_instead_of_claiming_incorrect_keys() {
     let source = "#[derive(Clone, serde::Serialize, serde::Deserialize)]\n\
         #[serde(deny_unknown_fields)]\n\
         pub struct Unsupported { #[serde(flatten)] pub extra: std::collections::HashMap<String, String> }";
-    let result = SwiftBackend.generate_bindings(&extracted_api(source), &configuration());
-    let error = result.expect_err("unsupported strict flatten contracts must fail generation");
-    assert!(error.to_string().contains("flatten"), "{error}");
+    let files = SwiftBackend
+        .generate_bindings(&extracted_api(source), &configuration())
+        .expect("a strict flatten contract Swift cannot reproduce stays opaque");
+    assert!(
+        files
+            .iter()
+            .any(|file| file.content.contains("typealias Unsupported = RustBridge.Unsupported")),
+        "the strict flatten type must keep the opaque alias"
+    );
 }
 
 fn swift_program() -> String {
@@ -169,39 +175,41 @@ fn should_reject_custom_input_codecs_only_for_strict_types() {
         5,
         "both input codecs in both guarded modes plus the strict alias shape must be examined"
     );
-    let mut accepted = Vec::new();
-    let mut rejected = Vec::new();
+    let mut opaque = Vec::new();
+    let mut first_class = Vec::new();
     for owner in &api.types {
         let mut selected = api.clone();
         selected.types = vec![owner.clone()];
-        match SwiftBackend.generate_bindings(&selected, &configuration()) {
-            Ok(_) => accepted.push(owner.name.clone()),
-            Err(error) => {
-                let attribute = if owner.name.ends_with("Read") {
-                    "deserialize_with"
-                } else {
-                    "with"
-                };
-                assert!(
-                    error
-                        .to_string()
-                        .contains(&format!("unsupported {attribute} attributes")),
-                    "{}: {error}",
-                    owner.name
-                );
-                rejected.push(owner.name.clone());
-            }
+        let files = SwiftBackend
+            .generate_bindings(&selected, &configuration())
+            .unwrap_or_else(|error| panic!("{} must generate: {error}", owner.name));
+        let generated = files
+            .iter()
+            .find(|file| file.path.ends_with("Sample.swift"))
+            .expect("the Swift facade");
+        if generated
+            .content
+            .contains(&format!("typealias {} = RustBridge.{}", owner.name, owner.name))
+        {
+            opaque.push(owner.name.clone());
+        } else {
+            assert!(
+                generated.content.contains(&format!("public struct {}:", owner.name)),
+                "{} must be either opaque or a first-class struct",
+                owner.name
+            );
+            first_class.push(owner.name.clone());
         }
     }
     assert_eq!(
-        rejected,
+        opaque,
         vec!["StrictRead", "StrictWith", "StrictAliasRead"],
-        "a strict policy still fails closed"
+        "a strict policy whose codecs Swift cannot reproduce keeps the opaque alias"
     );
     assert_eq!(
-        accepted,
+        first_class,
         vec!["AliasRead", "AliasWith"],
-        "a permissive type decodes its aliases instead of failing on custom input codecs"
+        "a permissive type decodes its aliases instead of going opaque"
     );
 }
 
@@ -269,12 +277,14 @@ fn custom_input_type(name: &str) -> ApiSurface {
 
 #[test]
 fn should_generate_a_listed_strict_custom_input_type_as_a_permissive_dto() {
-    let unlisted = SwiftBackend
+    let unlisted_files = SwiftBackend
         .generate_bindings(&custom_input_type("StrictRead"), &configuration())
-        .expect_err("control: the unlisted strict type fails closed");
+        .expect("an unlisted strict type with a custom codec keeps the opaque alias");
     assert!(
-        unlisted.to_string().contains("unsupported deserialize_with attributes"),
-        "{unlisted}"
+        unlisted_files
+            .iter()
+            .any(|file| file.content.contains("typealias StrictRead = RustBridge.StrictRead")),
+        "control: the unlisted strict type must stay opaque, not fail generation"
     );
 
     let config = configuration_with_swift("lenient_serde_types = [\"StrictRead\"]");
@@ -312,13 +322,14 @@ fn should_generate_a_listed_strict_alias_type_despite_its_custom_input_codec() {
         "extraction records the custom input codec: {policy:?}"
     );
 
-    let unlisted = SwiftBackend
+    let unlisted_files = SwiftBackend
         .generate_bindings(&owner, &configuration())
-        .expect_err("control: the unlisted strict alias type fails closed");
+        .expect("an unlisted strict alias type keeps the opaque alias");
     assert!(
-        unlisted.to_string().contains("StrictAliasRead")
-            && unlisted.to_string().contains("unsupported deserialize_with attributes"),
-        "{unlisted}"
+        unlisted_files.iter().any(|file| file
+            .content
+            .contains("typealias StrictAliasRead = RustBridge.StrictAliasRead")),
+        "control: the unlisted strict alias type must stay opaque, not fail generation"
     );
 
     let config = configuration_with_swift("lenient_serde_types = [\"StrictAliasRead\"]");
@@ -347,10 +358,23 @@ fn should_relax_only_the_listed_strict_type() {
     api.types
         .retain(|ty| ty.name == "StrictRead" || ty.name == "StrictWith");
     let config = configuration_with_swift("lenient_serde_types = [\"StrictWith\"]");
-    let error = SwiftBackend
+    let files = SwiftBackend
         .generate_bindings(&api, &config)
-        .expect_err("StrictRead stays strict");
-    assert!(error.to_string().contains("'StrictRead'"), "{error}");
+        .expect("the unlisted strict StrictRead stays opaque and the listed StrictWith promotes");
+    let generated = files
+        .iter()
+        .find(|file| file.path.ends_with("Sample.swift"))
+        .expect("the Swift facade");
+    assert!(
+        generated
+            .content
+            .contains("typealias StrictRead = RustBridge.StrictRead"),
+        "an unlisted strict type keeps the opaque alias"
+    );
+    assert!(
+        generated.content.contains("public struct StrictWith:"),
+        "a listed lenient type becomes a first-class struct"
+    );
     api.types.retain(|ty| ty.name == "StrictWith");
     SwiftBackend
         .generate_bindings(&api, &config)

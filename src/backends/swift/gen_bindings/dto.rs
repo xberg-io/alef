@@ -7,6 +7,8 @@ mod flatten_tests;
 mod serde_policy;
 mod skipped_fields;
 #[cfg(test)]
+mod strict_codec_tests;
+#[cfg(test)]
 pub(crate) use decoder::emit_decoder_init;
 
 use crate::backends::swift::gen_rust_crate::default_construction::EnumKinds;
