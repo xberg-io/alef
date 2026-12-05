@@ -155,7 +155,7 @@ fn owned_vector_inputs_support_repeated_clone_handles_and_checked_moves() {
 }
 
 #[test]
-fn dto_and_primitive_vector_inputs_keep_their_existing_conversion() {
+fn dto_and_primitive_vector_inputs_use_typed_element_conversions() {
     let root = tempfile::tempdir().unwrap();
     let (_, mut config) = fixture(root.path());
     config.swift.as_mut().unwrap().client_constructor_body.clear();
@@ -183,7 +183,19 @@ fn dto_and_primitive_vector_inputs_keep_their_existing_conversion() {
         .find(|file| file.path.ends_with("Sources/SampleCore/SampleCore.swift"))
         .unwrap()
         .content;
-    assert!(facade.contains("JSONEncoder().encode(item)"));
+    // A `Vec<Dto>` crosses the swift-bridge boundary as a typed vector, not as JSON strings.
+    assert!(
+        facade.contains("RustVec<RustBridge.PlainDto>"),
+        "the vector must use the typed bridge element:\n{facade}"
+    );
+    assert!(
+        facade.contains("try item.intoRust()"),
+        "each facade DTO must convert through intoRust():\n{facade}"
+    );
+    assert!(
+        !facade.contains("JSONEncoder().encode(item)"),
+        "a known DTO is not passed as a JSON string:\n{facade}"
+    );
     assert!(facade.contains("RustVec<UInt32>"));
 }
 
