@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.134.9] - 2026-12-06
+
+### Fixed
+
+- The Node integer wrapper no longer references napi's `napi6`-only bigint surface: a JS number must be an exact integer in range, and any other value is rejected with the typed error, so the binding compiles for a consumer that does not enable that feature.
+- The Rustler option constructor separates its fields with the comma the template needs after the now multi-token `match` assignment.
+
 ## [0.134.8] - 2026-12-06
 
 ### Fixed
