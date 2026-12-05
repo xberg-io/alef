@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.134.8] - 2026-12-06
+
+### Fixed
+
+- The Node integer wrapper reads a `bigint` through `napi::sys::napi_get_value_bigint_words` instead of `napi::bindgen_prelude::BigInt`, which exists only when the binding crate enables napi's `napi6` feature; a normal consumer's `i64`/`u64` inputs compile again.
+- The generated Rustler option constructor closes every wrapper around the decode error, so the generated NIF parses.
+
 ### Fixed
 
 - A strict (`deny_unknown_fields`) Swift DTO whose field codecs (`with`/`deserialize_with`), container conversion or flattened bag Swift cannot reproduce keeps the opaque `RustBridge` alias instead of failing generation, as it did before first-class promotion (#1028).
