@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.134.5] - 2026-12-05
+
+### Fixed
+
+- A `#[non_exhaustive]` core enum no longer breaks every generated binding: the extractor records the attribute, and each core-to-binding match ends in its catch-all arm (`Default::default()`, or the Dart representability check's `false` for an unknown variant). The shared enum conversion and the NAPI tagged-data, Java, Dart, PHP, Rustler, Swift and ExtendR emitters consult it, so a binding keeps compiling when the core enum can still grow.
+
 ## [0.134.4] - 2026-12-05
 
 ### Fixed
