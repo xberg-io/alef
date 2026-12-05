@@ -220,37 +220,18 @@ fn validation_accepts_in_range_numbers() {
     );
 }
 
-/// A `bigint` inside the range is accepted, so callers can pass values beyond 2^53 exactly.
+/// A value that is neither a number nor an in-range integer is rejected with the typed error.
 #[test]
-fn validation_accepts_in_range_bigints() {
+fn validation_rejects_non_number_inputs() {
     let lib = generated_lib();
 
     assert!(
-        lib.contains("alef_napi_bigint_magnitude") && lib.contains("napi_get_value_bigint_words"),
-        "a bigint must be read through the raw N-API surface, without requiring the napi6 feature:\n{lib}"
+        lib.contains("a value that is not an integer number"),
+        "a non-number input must be reported, not coerced:\n{lib}"
     );
     assert!(
-        lib.contains("u128::from(words[0])"),
-        "the bigint words must be combined into an exact magnitude:\n{lib}"
-    );
-}
-
-/// A `bigint` outside the range is rejected rather than truncated.
-#[test]
-fn validation_rejects_out_of_range_bigints() {
-    let lib = generated_lib();
-
-    assert!(
-        lib.contains("magnitude > 1u128 << 63") && lib.contains("magnitude > i64::MAX as u128"),
-        "a signed bigint outside the i64 range must be rejected:\n{lib}"
-    );
-    assert!(
-        lib.contains("negative || magnitude > u64::MAX as u128"),
-        "a negative or oversized unsigned bigint must be rejected:\n{lib}"
-    );
-    assert!(
-        lib.contains("bigint outside the i64 range") && lib.contains("bigint outside the u64 range"),
-        "an out-of-range bigint must report the reason:\n{lib}"
+        !lib.contains("napi::bindgen_prelude::BigInt") && !lib.contains("napi_get_value_bigint_words"),
+        "the wrapper must not depend on napi's napi6-only bigint surface:\n{lib}"
     );
 }
 
