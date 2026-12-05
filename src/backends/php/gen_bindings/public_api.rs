@@ -56,10 +56,28 @@ pub(super) fn generate_public_api(
         .map(|c| c.exclude_functions.iter().cloned().collect())
         .unwrap_or_default();
 
+    // A struct with a serde default on any field is emitted with a `from_json`
+    // constructor, not a no-arg `new`; default-constructing it in the facade calls a
+    // constructor the extension does not expose. Its native parameter is `Option<&T>`,
+    // so the facade passes null instead of an instance.
+    let from_json_only_types: AHashSet<String> = api
+        .types
+        .iter()
+        .filter(|t| !t.is_opaque)
+        .filter(|t| {
+            t.has_default
+                || t.fields
+                    .iter()
+                    .any(|f| f.default.is_some() || f.typed_default.is_some())
+        })
+        .map(|t| t.name.clone())
+        .collect();
+
     let no_arg_constructor_types: AHashSet<String> = api
         .types
         .iter()
         .filter(|t| !t.is_opaque && t.fields.iter().all(|f| f.optional))
+        .filter(|t| !from_json_only_types.contains(&t.name))
         .map(|t| t.name.clone())
         .collect();
 
@@ -152,6 +170,16 @@ pub(super) fn generate_public_api(
                 false
             }
         };
+        let is_optional_from_json_param = |p: &crate::core::ir::ParamDef| -> bool {
+            if let TypeRef::Named(name) = &p.ty {
+                from_json_only_types.contains(name.as_str())
+            } else {
+                false
+            }
+        };
+        let is_optional_param = |p: &crate::core::ir::ParamDef| -> bool {
+            p.optional || is_optional_default_constructible_param(p) || is_optional_from_json_param(p)
+        };
 
         let mut tail_optional = vec![true; visible_params.len()];
         let mut later_required = false;
@@ -159,7 +187,7 @@ pub(super) fn generate_public_api(
             if later_required {
                 tail_optional[idx] = false;
             }
-            let is_required = !(p.optional || is_optional_default_constructible_param(p));
+            let is_required = !is_optional_param(p);
             if is_required {
                 later_required = true;
             }
@@ -171,11 +199,10 @@ pub(super) fn generate_public_api(
                 let ptype = enum_aware_php_type(&p.ty, &enum_names);
                 let type_is_nullable = ptype.starts_with('?');
                 let is_optional_in_ir = p.optional;
-                let can_be_optional =
-                    type_is_nullable || is_optional_in_ir || is_optional_default_constructible_param(p);
+                let can_be_optional = type_is_nullable || is_optional_in_ir || is_optional_param(p);
 
-                let can_emit_default = tail_optional[idx]
-                    && (type_is_nullable || is_optional_in_ir || is_optional_default_constructible_param(p));
+                let can_emit_default =
+                    tail_optional[idx] && (type_is_nullable || is_optional_in_ir || is_optional_param(p));
 
                 if can_be_optional && can_emit_default {
                     if ptype.starts_with('?') {
@@ -218,6 +245,9 @@ pub(super) fn generate_public_api(
             .iter()
             .enumerate()
             .map(|(idx, p)| {
+                if is_optional_from_json_param(p) && tail_optional[idx] {
+                    return format!("${}", p.name);
+                }
                 if (p.optional || is_optional_default_constructible_param(p))
                     && is_optional_default_constructible_param(p)
                     && tail_optional[idx]

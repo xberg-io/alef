@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.134.1] - 2026-12-05
+
+### Fixed
+
+- A TypeScript documentation snippet whose config object carries an enum-valued field now keeps the `as <Config>` assertion the executable e2e suites already use. The typed-binding template emitted only the annotation while the literal still held bare strings, so every generated example failed `tsc` on a native enum type such as `ProcessConfig.features`.
+- The PHP facade no longer calls `new <Config>()` for an optional parameter whose class is emitted with a `from_json` constructor. `PackConfig` and similar config structs are read-only and cannot be instantiated from PHP; the facade now passes `null` and lets the native `Option<&T>` parameter apply the default.
+
 ## [0.134.0] - 2026-12-04
 
 ### Changed (BREAKING)

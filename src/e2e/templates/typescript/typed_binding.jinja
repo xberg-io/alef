@@ -1,1 +1,1 @@
-const {{ name }}: {{ type_name }} = {{ expression }};
+const {{ name }}: {{ type_name }} = {{ expression }}{% if needs_cast %} as {{ type_name }}{% endif %};

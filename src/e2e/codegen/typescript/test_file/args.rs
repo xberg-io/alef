@@ -48,6 +48,29 @@ fn handle_config_ir_type<'a>(
 /// [`crate::e2e::codegen::call_ir::TargetParams::IrAbsent`] directly, which licenses no claim, so
 /// every rendering falls back to exactly what it emitted before the seam existed for those.
 /// Mirrors the `go` emitter, which threads the same seam to the same two kinds of caller. ~keep
+/// Whether a config object carries a field whose IR type is an enum (directly or through
+/// `Option`/`Vec`). Such a literal is rendered from JSON with bare strings, which TypeScript's
+/// generated enum type rejects, so the typed binding needs an assertion. A literal whose fields
+/// are all scalar or struct-typed is already assignable and keeps the annotation alone.
+fn object_has_enum_valued_field(
+    value: &serde_json::Value,
+    type_name: &str,
+    type_defs: &[TypeDef],
+    enums: &[EnumDef],
+) -> bool {
+    let Some(object) = value.as_object() else {
+        return false;
+    };
+    let Some(type_def) = type_defs.iter().find(|definition| definition.name == type_name) else {
+        return false;
+    };
+    type_def.fields.iter().any(|field| {
+        object.contains_key(&field.name)
+            && crate::e2e::codegen::call_ir::named_type(&field.ty)
+                .is_some_and(|named| enums.iter().any(|definition| definition.name == named))
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
     input: &serde_json::Value,
@@ -576,10 +599,12 @@ pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
                                     let spliced = splice_mock_url_into_builder_code(&ts_code, &base_var);
                                     if bind_typed_json_objects {
                                         let suffix = format!(" as {opts_type}");
+                                        let needs_cast = spliced.ends_with(&suffix)
+                                            && object_has_enum_valued_field(v, &opts_type, type_defs, enums);
                                         let expression = spliced.strip_suffix(&suffix).unwrap_or(&spliced);
                                         setup_lines.push(crate::e2e::template_env::render(
                                             "typescript/typed_binding.jinja",
-                                            crate::alef_context! { name => arg.name, type_name => opts_type, expression => expression },
+                                            crate::alef_context! { name => arg.name, type_name => opts_type, expression => expression, needs_cast => needs_cast },
                                         ).trim_end().to_string());
                                         parts.push(arg.name.clone());
                                     } else {
@@ -588,10 +613,12 @@ pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
                                 }
                             } else if bind_typed_json_objects {
                                 let suffix = format!(" as {opts_type}");
+                                let needs_cast = ts_code.ends_with(&suffix)
+                                    && object_has_enum_valued_field(v, &opts_type, type_defs, enums);
                                 let expression = ts_code.strip_suffix(&suffix).unwrap_or(&ts_code);
                                 setup_lines.push(crate::e2e::template_env::render(
                                     "typescript/typed_binding.jinja",
-                                    crate::alef_context! { name => arg.name, type_name => opts_type, expression => expression },
+                                    crate::alef_context! { name => arg.name, type_name => opts_type, expression => expression, needs_cast => needs_cast },
                                 ).trim_end().to_string());
                                 parts.push(arg.name.clone());
                             } else {
