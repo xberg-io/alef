@@ -101,3 +101,54 @@ fn a_strict_dto_with_a_field_codec_generates_instead_of_failing() {
         "the type must keep the opaque alias"
     );
 }
+
+fn strict_struct_with_unrepresentable_field(name: &str, optional: bool) -> TypeDef {
+    let mut ty = strict_struct(name, &[]);
+    ty.fields.push(FieldDef {
+        name: "css_file".to_string(),
+        ty: TypeRef::Path,
+        optional,
+        ..Default::default()
+    });
+    ty
+}
+
+#[test]
+fn a_strict_dto_with_an_unrepresentable_field_stays_opaque() {
+    for optional in [true, false] {
+        let ty = strict_struct_with_unrepresentable_field("HtmlOutputConfig", optional);
+        assert!(
+            !is_first_class(&ty),
+            "omitting `css_file` would make the strict decoder reject a valid Rust key (optional={optional})"
+        );
+    }
+}
+
+#[test]
+fn a_permissive_dto_with_an_unrepresentable_field_stays_first_class() {
+    let mut ty = strict_struct_with_unrepresentable_field("LenientOutput", true);
+    ty.serde_deserialization.deny_unknown_fields = false;
+    assert!(
+        is_first_class(&ty),
+        "a permissive decoder tolerates the omitted key, so the type stays a struct"
+    );
+}
+
+#[test]
+fn a_strict_dto_with_an_unrepresentable_field_generates_instead_of_failing() {
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![strict_struct_with_unrepresentable_field("HtmlOutputConfig", true)],
+        ..Default::default()
+    };
+    let files = crate::backends::swift::gen_bindings::SwiftBackend
+        .generate_bindings(&api, &swift_config())
+        .expect("a strict DTO with an unrepresentable field must stay opaque, not fail generation");
+    assert!(
+        files.iter().any(|file| file
+            .content
+            .contains("typealias HtmlOutputConfig = RustBridge.HtmlOutputConfig")),
+        "the type must keep the opaque alias"
+    );
+}
