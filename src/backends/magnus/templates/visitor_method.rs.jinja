@@ -1,36 +1,44 @@
     fn {{ name }}({{ signature }}) -> {{ return_type }} {
-        let responds = self.rb_obj.respond_to("{{ name }}", false).unwrap_or(false);
-        if !responds {
-            return {{ default_result_expr }};
-        }
+        // The core call may run on a GVL-detached thread; the visit itself always needs the GVL,
+        // so it re-acquires it on the calling Ruby thread instead of calling into Ruby blind. ~keep
+        let callback = |ruby: &magnus::Ruby| -> {{ return_type }} {
+            let responds = self.rb_obj.respond_to("{{ name }}", false).unwrap_or(false);
+            if !responds {
+                return {{ default_result_expr }};
+            }
 
 {%- if has_args %}
-        let result: Result<magnus::Value, magnus::Error> = {{ scope_call_prefix }}self.rb_obj.funcall("{{ name }}", {{ args_tuple }}){{ scope_call_suffix }};
+            let result: Result<magnus::Value, magnus::Error> = {{ scope_call_prefix }}self.rb_obj.funcall("{{ name }}", {{ args_tuple }}){{ scope_call_suffix }};
 {%- else %}
-        let result: Result<magnus::Value, magnus::Error> = {{ scope_call_prefix }}self.rb_obj.funcall("{{ name }}", ()){{ scope_call_suffix }};
+            let result: Result<magnus::Value, magnus::Error> = {{ scope_call_prefix }}self.rb_obj.funcall("{{ name }}", ()){{ scope_call_suffix }};
 {%- endif %}
 
-        match result {
-            Err(_) => {{ default_result_expr }},
-            Ok(val) => {
-                // Hash with :custom key — e.g. { custom: '--- {text} ---' }
-                if let Some(hash) = magnus::RHash::from_value(val) {
-                    let ruby = unsafe { magnus::Ruby::get_unchecked() };
+            match result {
+                Err(_) => {{ default_result_expr }},
+                Ok(val) => {
+                    // Hash with :custom key — e.g. { custom: '--- {text} ---' }
+                    if let Some(hash) = magnus::RHash::from_value(val) {
 {%- for variant in payload_result_variants %}
-{% if variant.cfg %}                    #[cfg({{ variant.cfg }})]
-{% endif %}                    if let Some(custom_val) = hash.get(ruby.to_symbol("{{ variant.wire_name }}")) {
-                        return {{ return_type }}::{{ variant.name }}(custom_val.to_string());
+{% if variant.cfg %}                        #[cfg({{ variant.cfg }})]
+{% endif %}                        if let Some(custom_val) = hash.get(ruby.to_symbol("{{ variant.wire_name }}")) {
+                            return {{ return_type }}::{{ variant.name }}(custom_val.to_string());
+                        }
+{%- endfor %}
                     }
-{%- endfor %}
-                }
-                let s: String = val.to_string();
-                match s.as_str() {
+                    let s: String = val.to_string();
+                    match s.as_str() {
 {%- for variant in unit_result_variants %}
-{% if variant.cfg %}                    #[cfg({{ variant.cfg }})]
-{% endif %}                    "{{ variant.wire_name }}" => {{ return_type }}::{{ variant.name }},
+{% if variant.cfg %}                        #[cfg({{ variant.cfg }})]
+{% endif %}                        "{{ variant.wire_name }}" => {{ return_type }}::{{ variant.name }},
 {%- endfor %}
-                    _ => {{ unknown_string_result_expr }},
+                        _ => {{ unknown_string_result_expr }},
+                    }
                 }
             }
+        };
+        match magnus::Ruby::get() {
+            Ok(ruby) => callback(&ruby),
+            Err(_) if alef_magnus_is_detached_ruby_thread() => alef_magnus_run_with_gvl(callback),
+            Err(_) => {{ default_result_expr }},
         }
     }

@@ -156,7 +156,10 @@ pub fn gen_options_field_bridge_function(
             format!("{core_import}::{}", func.name)
         }
     };
-    let core_call = format!("{core_fn_path}({call_args})");
+    // The core call may block on network or CPU work and, when a visitor is present, calls back
+    // into Ruby; the visitor bridge re-acquires the GVL per callback, so detach here like every
+    // other sync entry point. ~keep
+    let core_call = format!("alef_magnus_run_without_gvl(move || {core_fn_path}({call_args}))");
 
     let return_wrap = match &func.return_type {
         TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
