@@ -1,7 +1,7 @@
 /// NIF shim for the `{{ variant_name }}` registration variant.
 ///
 /// Pre-builds the `{{ wrapper_type_name }}` and delegates to the base `{{ base_method }}` NIF.
-#[rustler::nif(schedule = "DirtyCpu")]
+#[rustler::nif]
 pub fn {{ nif_name }}(app: rustler::ResourceArc<{{ app_type }}>{% for param in signature_params %}, {{ param.name }}: {{ param.rust_type }}{% endfor %}, handler: rustler::LocalPid) -> NifResult<()> {
     {%- if wrapper_call %}
     // Build {{ wrapper_type_name }} via its static constructor

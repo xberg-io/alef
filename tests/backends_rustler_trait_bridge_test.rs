@@ -356,8 +356,12 @@ fn test_plugin_bridge_generates_registration_fn() {
         "registration fn must be generated with the configured name"
     );
     assert!(
-        code.code.contains(r#"#[rustler::nif(schedule = "DirtyCpu")]"#),
-        "registration fn must carry #[rustler::nif(schedule = \"DirtyCpu\")] to prevent BEAM scheduler deadlock"
+        code.code.contains("#[rustler::nif]\npub fn register_textbackend("),
+        "registration is a cheap registry insert and must stay on a normal scheduler"
+    );
+    assert!(
+        !code.code.contains(r#"#[rustler::nif(schedule = "DirtyCpu")]"#),
+        "a cheap registry NIF must not occupy a dirty scheduler thread"
     );
     assert!(
         code.code.contains("my_lib::get_registry"),

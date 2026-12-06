@@ -12,6 +12,34 @@ use crate::codegen::type_mapper::TypeMapper;
 use crate::core::ir::{CoreWrapper, FunctionDef, TypeDef, TypeRef};
 use ahash::{AHashMap, AHashSet};
 
+/// The two explicit scheduler lists from `[crates.elixir]`, passed as one value so the NIF
+/// generator stays under the argument-count budget.
+pub(in crate::backends::rustler::gen_bindings) struct SchedulerConfig<'a> {
+    pub cpu_bound: &'a AHashSet<String>,
+    pub normal: &'a AHashSet<String>,
+}
+
+/// Whether a sync NIF should run on the dirty CPU scheduler.
+///
+/// The explicit lists win: an opt-out keeps a cheap function off the dirty schedulers even when
+/// its shape matches, and an opt-in forces a shape the heuristic does not recognize. Otherwise a
+/// function that decodes bytes, a vector of DTOs or a config struct is assumed to do real work:
+/// those are the shapes that can occupy a normal BEAM scheduler thread for more than a
+/// millisecond. ~keep
+fn is_cpu_bound(func: &FunctionDef, scheduler: &SchedulerConfig<'_>) -> bool {
+    if scheduler.normal.contains(func.name.as_str()) {
+        return false;
+    }
+    if scheduler.cpu_bound.contains(func.name.as_str()) {
+        return true;
+    }
+    func.params.iter().any(|p| {
+        matches!(&p.ty, TypeRef::Bytes)
+            || matches!(&p.ty, TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(_)))
+            || matches!(&p.ty, TypeRef::Named(name) if name.ends_with("Config") || name.ends_with("Options"))
+    })
+}
+
 /// Generate a Rustler NIF free function using the shared TypeMapper.
 pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
     func: &FunctionDef,
@@ -19,7 +47,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
     opaque_types: &AHashSet<String>,
     default_types: &AHashSet<String>,
     core_import: &str,
-    cpu_bound_functions: &AHashSet<String>,
+    scheduler: &SchedulerConfig<'_>,
     types_by_name: &AHashMap<&str, &TypeDef>,
 ) -> String {
     let params_str = func
@@ -465,7 +493,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
     };
     let mut out = String::new();
     doc_emission::emit_rustdoc(&mut out, &func.doc, "");
-    let template_name = if cpu_bound_functions.contains(func.name.as_str()) {
+    let template_name = if is_cpu_bound(func, scheduler) {
         "dirty_cpu_nif_function.rs.jinja"
     } else {
         "nif_function.rs.jinja"
@@ -484,7 +512,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
 
 #[cfg(test)]
 mod tests {
-    use super::gen_nif_function;
+    use super::{SchedulerConfig, gen_nif_function};
     use crate::backends::rustler::type_map::RustlerMapper;
     use crate::core::ir::{FunctionDef, ParamDef, PrimitiveType, TypeRef};
     use ahash::{AHashMap, AHashSet};
@@ -524,7 +552,10 @@ mod tests {
             &AHashSet::default(),
             &AHashSet::default(),
             "sample_crate",
-            &AHashSet::default(),
+            &SchedulerConfig {
+                cpu_bound: &AHashSet::default(),
+                normal: &AHashSet::default(),
+            },
             &AHashMap::default(),
         );
 
@@ -535,6 +566,86 @@ mod tests {
         assert!(
             body.contains("vector_ops::score_pair(&query.clone().into(), &candidate.clone().into())"),
             "expected the function to delegate to the real core call, got: {body}"
+        );
+    }
+
+    fn parses_config(config: &str) -> bool {
+        config.contains("schedule = \"DirtyCpu\"")
+    }
+
+    /// A function that parses a config DTO or decodes a whole PDF can occupy a normal BEAM
+    /// scheduler thread for far longer than a millisecond, so it defaults to a dirty scheduler.
+    /// The opt-out list must win over that default. ~keep
+    #[test]
+    fn bytes_vec_of_named_and_config_params_default_to_the_dirty_scheduler() {
+        let bytes = FunctionDef {
+            name: "page_count".to_string(),
+            rust_path: "sample_crate::page_count".to_string(),
+            params: vec![ParamDef {
+                name: "pdf".to_string(),
+                ty: TypeRef::Bytes,
+                is_ref: true,
+                ..ParamDef::default()
+            }],
+            return_type: TypeRef::Primitive(PrimitiveType::U32),
+            ..FunctionDef::default()
+        };
+        let cfg = FunctionDef {
+            name: "extract".to_string(),
+            rust_path: "sample_crate::extract".to_string(),
+            params: vec![required_named_ref_param("options", "ExtractionOptions")],
+            return_type: TypeRef::String,
+            ..FunctionDef::default()
+        };
+        let opt_out = FunctionDef {
+            name: "cheap_lookup".to_string(),
+            rust_path: "sample_crate::cheap_lookup".to_string(),
+            params: vec![ParamDef {
+                name: "key".to_string(),
+                ty: TypeRef::Bytes,
+                is_ref: true,
+                ..ParamDef::default()
+            }],
+            return_type: TypeRef::String,
+            ..FunctionDef::default()
+        };
+        let normal: AHashSet<String> = ["cheap_lookup".to_string()].into_iter().collect();
+
+        for func in [&bytes, &cfg] {
+            let body = gen_nif_function(
+                func,
+                &RustlerMapper,
+                &AHashSet::default(),
+                &AHashSet::default(),
+                "sample_crate",
+                &SchedulerConfig {
+                    cpu_bound: &AHashSet::default(),
+                    normal: &AHashSet::default(),
+                },
+                &AHashMap::default(),
+            );
+            assert!(
+                parses_config(&body),
+                "{} must default to the dirty scheduler, got: {body}",
+                func.name
+            );
+        }
+
+        let body = gen_nif_function(
+            &opt_out,
+            &RustlerMapper,
+            &AHashSet::default(),
+            &AHashSet::default(),
+            "sample_crate",
+            &SchedulerConfig {
+                cpu_bound: &AHashSet::default(),
+                normal: &normal,
+            },
+            &AHashMap::default(),
+        );
+        assert!(
+            !parses_config(&body),
+            "an explicit normal-scheduler opt-out must win, got: {body}"
         );
     }
 }

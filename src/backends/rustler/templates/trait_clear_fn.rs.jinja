@@ -1,4 +1,4 @@
-#[rustler::nif(schedule = "DirtyCpu")]
+#[rustler::nif]
 pub fn {{ clear_fn }}(env: rustler::Env<'_>) -> rustler::Atom {
     match {{ host_path }}() {
         Ok(_) => rustler::types::atom::Atom::from_str(env, "ok").unwrap(),

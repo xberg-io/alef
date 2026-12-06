@@ -1,5 +1,6 @@
 use crate::backends::rustler::gen_bindings::functions::{
-    gen_nif_async_function, gen_nif_async_method, gen_nif_function, gen_nif_method, regate_ungated_same_name_functions,
+    SchedulerConfig, gen_nif_async_function, gen_nif_async_method, gen_nif_function, gen_nif_method,
+    regate_ungated_same_name_functions,
 };
 use crate::backends::rustler::gen_bindings::helpers::{collect_types_for_nif_derives, get_module_info};
 use crate::backends::rustler::gen_bindings::rust_items::{
@@ -53,6 +54,9 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
     exclude_types.extend(binding_excluded_names.iter().map(String::as_str));
     let cpu_bound_functions: AHashSet<String> = elixir_config
         .map(|c| c.cpu_bound_functions.iter().cloned().collect())
+        .unwrap_or_default();
+    let normal_scheduler_functions: AHashSet<String> = elixir_config
+        .map(|c| c.normal_scheduler_functions.iter().cloned().collect())
         .unwrap_or_default();
 
     let mut bridge_excluded_fields: std::collections::HashMap<String, AHashSet<String>> =
@@ -342,7 +346,10 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
                 &opaque_types,
                 &default_types,
                 &core_import,
-                &cpu_bound_functions,
+                &SchedulerConfig {
+                    cpu_bound: &cpu_bound_functions,
+                    normal: &normal_scheduler_functions,
+                },
                 &types_by_name,
             );
             let item = prepend_cfg(func.cfg.as_deref(), item);

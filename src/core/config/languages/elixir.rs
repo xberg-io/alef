@@ -76,8 +76,16 @@ pub struct ElixirConfig {
     /// Functions that should be scheduled on the dirty CPU scheduler.
     /// HTML parsing and other CPU-intensive NIFs should be listed here to avoid
     /// blocking BEAM scheduler threads.
+    ///
+    /// A function taking `Bytes`/`&[u8]`, a `Vec` of a named type, or a `Config`/`Options`
+    /// struct is scheduled on the dirty CPU scheduler automatically; list it here only to
+    /// force the choice for a shape the heuristic does not recognize.
     #[serde(default)]
     pub cpu_bound_functions: Vec<String>,
+    /// Functions the automatic dirty-CPU heuristic must leave on a normal BEAM scheduler.
+    /// Use this to undo the `Bytes`/`Vec<Named>`/`Config` default for a cheap function.
+    #[serde(default)]
+    pub normal_scheduler_functions: Vec<String>,
     /// Rust target triples for which precompiled NIFs are uploaded to the
     /// GitHub release. `RustlerPrecompiled` reads this list to know which
     /// archives to download at install time. Must agree with the consumer's
