@@ -173,10 +173,14 @@ pub fn gen_static_method(
         )
     } else {
         let core_call = format!("{core_type_path}::{}({call_args})", actual_method_name);
-        let core_call = if static_sync_detach {
-            format!("py.detach(move || {core_call})")
-        } else {
+        let core_call = if !static_sync_detach {
             core_call
+        } else if method.params.is_empty() {
+            // A zero-argument call is the function item itself; wrapping it in `move || f()` is
+            // `clippy::redundant_closure` under `-D warnings`. ~keep
+            format!("py.detach({core_type_path}::{actual_method_name})")
+        } else {
+            format!("py.detach(move || {core_call})")
         };
         if method.error_type.is_some() {
             let err_conv = match cfg.async_pattern {

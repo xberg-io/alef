@@ -266,6 +266,11 @@ pub fn gen_method(
                 )
             };
             let core_call = format!("core_self.{}({call_args})", method.name);
+            let core_call = if pyo3_sync_detach {
+                format!("py.detach(move || {core_call})")
+            } else {
+                core_call
+            };
             let result_wrap = match &method.return_type {
                 TypeRef::Named(n) if n == type_name && (method.returns_cow || method.returns_ref) => {
                     ".into_owned().into()".to_string()
