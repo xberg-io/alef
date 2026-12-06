@@ -106,18 +106,19 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_module_init(
             && typ.is_variant_wrapper
             && !config.client_constructors.contains_key(&typ.name)
             && typ.methods.iter().any(|m| m.name == "new" && m.receiver.is_none());
-        let class_used = typ.is_opaque
-            || !typ.fields.is_empty()
-            || typ.methods.iter().any(|m| !m.is_static)
-            || has_variant_wrapper_ctor;
-        let binding = if class_used { "class" } else { "_class" };
         lines.push(crate::backends::magnus::template_env::render(
             "module_class_define.rs.jinja",
             crate::alef_context! {
-                binding => binding,
+                binding => "class",
                 class_name => &typ.name,
             },
         ));
+        // Every `#[magnus::wrap]` class is backed by TypedData (`T_DATA`), never `Object`'s
+        // default `T_OBJECT` allocator. Undefining the default alloc func makes `.allocate`
+        // (and `.new` on classes without a registered singleton `new`, such as opaque factory
+        // types) fail fast with `TypeError: allocator undefined for ...` instead of returning
+        // a broken receiver that fails with `TypeError` on first method call. ~keep
+        lines.push("    class.undef_default_alloc_func();".into());
 
         // Every registration below names `{Type}::{member}` as a path (`function!`/`method!`
         // resolve it at compile time), so each one needs the SAME gate `typ.cfg` already applies
@@ -293,6 +294,7 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_module_init(
                 class_name => &enum_def.name,
             },
         ));
+        lines.push("    class.undef_default_alloc_func();".into());
         for (ruby_name, function_name, arity) in &registrations {
             lines.push(crate::backends::magnus::template_env::render(
                 "module_class_singleton_method_register.rs.jinja",

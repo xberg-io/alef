@@ -194,6 +194,7 @@ pub(super) fn gen_iterator_registration(adapter: &StreamingAdapter<'_>) -> Vec<S
                 class_name => iter_name,
             },
         ),
+        "    class.undef_default_alloc_func();".to_string(),
         render(
             "module_class_method_register.rs.jinja",
             crate::alef_context! {
@@ -318,6 +319,7 @@ mod tests {
             gen_iterator_registration(&adapter),
             vec![
                 r#"    let class = module.define_class("ChatStreamIterator", ruby.class_object())?;"#,
+                r#"    class.undef_default_alloc_func();"#,
                 r#"    class.define_method("next_chunk", method!(ChatStreamIterator::next_chunk, 0))?;"#,
                 r#"    class.define_method("each", method!(ChatStreamIterator::each, 0))?;"#,
                 r#"    class.include_module(ruby.module_enumerable())?;"#,

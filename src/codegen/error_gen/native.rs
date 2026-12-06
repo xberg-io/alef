@@ -105,6 +105,7 @@ pub fn magnus_error_methods_registrations(error: &ErrorDef) -> Vec<String> {
     lines.push(format!(
         "    let {class_var} = module.define_class(\"{struct_name}\", ruby.class_object())?;"
     ));
+    lines.push(format!("    {class_var}.undef_default_alloc_func();"));
     for method in error.methods.iter().filter(|m| {
         matches!(m.name.as_str(), "status_code" | "is_transient" | "error_type")
             || super::duration_shape(&m.return_type).is_some()

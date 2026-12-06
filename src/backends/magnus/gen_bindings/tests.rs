@@ -414,3 +414,122 @@ fn generate_bindings_stays_silent_when_the_scaffolded_manifest_declares_the_feat
         "an up-to-date manifest must not warn"
     );
 }
+
+#[test]
+fn ruby_init_undefines_default_alloc_func_for_magnus_wrapped_classes() {
+    let backend = MagnusBackend;
+    let config = make_config();
+    let mut api = make_api_surface();
+
+    // Opaque class constructed via factory function (no `new`), reproducing issue #1038 (`Pack`).
+    api.types.push(TypeDef {
+        name: "Pack".to_string(),
+        rust_path: "test_lib::Pack".to_string(),
+        is_opaque: true,
+        methods: vec![MethodDef {
+            name: "has_language".to_string(),
+            receiver: Some(ReceiverKind::Ref),
+            params: vec![ParamDef {
+                name: "lang".to_string(),
+                ty: TypeRef::String,
+                ..Default::default()
+            }],
+            return_type: TypeRef::Primitive(PrimitiveType::Bool),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+
+    // Empty non-opaque struct with no fields and no methods.
+    api.types.push(TypeDef {
+        name: "Marker".to_string(),
+        rust_path: "test_lib::Marker".to_string(),
+        is_opaque: false,
+        ..Default::default()
+    });
+
+    // Data enum with variant constructors.
+    api.enums.push(EnumDef {
+        name: "Action".to_string(),
+        rust_path: "test_lib::Action".to_string(),
+        variants: vec![
+            EnumVariant {
+                name: "Click".to_string(),
+                fields: vec![FieldDef {
+                    name: "selector".to_string(),
+                    ty: TypeRef::String,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+            EnumVariant {
+                name: "Wait".to_string(),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    });
+
+    // Error with methods (generates `AppErrorInfo` class).
+    api.errors.push(ErrorDef {
+        exception_base: None,
+        name: "AppError".to_string(),
+        rust_path: "test_lib::AppError".to_string(),
+        original_rust_path: String::new(),
+        variants: vec![],
+        doc: String::new(),
+        methods: vec![MethodDef {
+            name: "status_code".to_string(),
+            receiver: Some(ReceiverKind::Ref),
+            return_type: TypeRef::Optional(Box::new(TypeRef::Primitive(PrimitiveType::U16))),
+            ..Default::default()
+        }],
+        binding_excluded: false,
+        binding_exclusion_reason: None,
+        version: Default::default(),
+    });
+
+    let files = backend.generate_bindings(&api, &config).unwrap();
+    let lib_rs = &files
+        .iter()
+        .find(|f| f.path.to_string_lossy().ends_with("lib.rs"))
+        .expect("lib.rs must be generated")
+        .content;
+
+    let compact_init: String = lib_rs
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    assert!(
+        compact_init.contains(
+            "    let class = module.define_class(\"Pack\", ruby.class_object())?;\n    class.undef_default_alloc_func();"
+        ),
+        "opaque class `Pack` must undefine Ruby's default allocator so `Pack.new` fails fast:\n{lib_rs}"
+    );
+    assert!(
+        compact_init.contains(
+            "    let class = module.define_class(\"Config\", ruby.class_object())?;\n    class.undef_default_alloc_func();\n    class.define_singleton_method(\"new\", function!(Config::new, -1))?;"
+        ),
+        "struct `Config` must undefine default alloc func while keeping singleton `new`:\n{lib_rs}"
+    );
+    assert!(
+        compact_init.contains(
+            "    let class = module.define_class(\"Marker\", ruby.class_object())?;\n    class.undef_default_alloc_func();"
+        ),
+        "empty struct `Marker` must undefine default alloc func:\n{lib_rs}"
+    );
+    assert!(
+        compact_init.contains(
+            "    let class = module.define_class(\"Action\", ruby.class_object())?;\n    class.undef_default_alloc_func();"
+        ),
+        "data enum `Action` must undefine default alloc func:\n{lib_rs}"
+    );
+    assert!(
+        compact_init.contains(
+            "    let app_error_info_class = module.define_class(\"AppErrorInfo\", ruby.class_object())?;\n    app_error_info_class.undef_default_alloc_func();"
+        ),
+        "error info struct `AppErrorInfo` must undefine default alloc func:\n{lib_rs}"
+    );
+}
