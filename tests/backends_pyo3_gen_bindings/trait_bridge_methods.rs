@@ -209,6 +209,49 @@ fn test_gen_async_method_body_clones_ref_params() {
     );
 }
 
+/// A borrowed `Bytes` param is already owned by the caller; cloning the refcounted value is a
+/// pointer bump, while the old `to_vec()` copied the whole payload only for `PyBytes::new` to
+/// copy it again (two raster copies per OCR page). ~keep
+#[test]
+fn test_gen_async_method_body_clones_a_borrowed_bytes_param_without_copying_it() {
+    let generator = make_bridge_generator("my_lib");
+    let trait_def = make_trait_def("MyTrait", "my_lib::MyTrait", vec![]);
+    let bridge_cfg = make_bridge_cfg("MyTrait");
+    let spec = TraitBridgeSpec {
+        trait_def: &trait_def,
+        bridge_config: &bridge_cfg,
+        core_import: "my_lib",
+        wrapper_prefix: "Py",
+        type_paths: HashMap::new(),
+        lifetime_type_names: std::collections::HashSet::new(),
+        error_type: "Error".to_string(),
+        error_constructor: "Error::from({msg})".to_string(),
+    };
+
+    let method = make_method_def(
+        "process_image",
+        vec![make_param_def("image", TypeRef::Bytes, true)],
+        TypeRef::Unit,
+        true,
+        false,
+        false,
+    );
+    let body = generator.gen_async_method_body(&method, &spec);
+
+    assert!(
+        body.contains("let image = image.clone()"),
+        "a borrowed Bytes param must clone the refcounted value, got:\n{body}"
+    );
+    assert!(
+        !body.contains("image.to_vec()"),
+        "a borrowed Bytes param must not copy the payload, got:\n{body}"
+    );
+    assert!(
+        body.contains("PyBytes::new(py, &image)"),
+        "PyBytes must be built directly from the owned Bytes, got:\n{body}"
+    );
+}
+
 #[test]
 fn test_gen_async_method_body_unit_return() {
     let generator = make_bridge_generator("my_lib");

@@ -226,8 +226,8 @@ fn test_static_from_update_returns_binding_wrapper_not_core_type() {
     let content = &lib_file.content;
 
     assert!(
-        content.contains("ParseOptions::from_update(update_core).into()"),
-        "static from_update() must wrap core call with .into() to return binding wrapper;\n\
+        content.contains("ParseOptions::from_update(update_core)).into()"),
+        "static from_update() must convert the core return into the binding wrapper;\n\
          actual content around fn from_update:\n{}",
         extract_fn_snippet(content, "fn from_update")
     );

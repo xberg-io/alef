@@ -1704,3 +1704,42 @@ fn json_as_value_optional_vec_of_json_maps_converts_containers_only() {
         "fallbacks: val.fallbacks.map(|items| items.into_iter().map(|m| m.into_iter().collect()).collect())"
     );
 }
+
+/// The generated `From<Core>` consumes the core value, so an owned `String` field must move.
+/// `to_string()` copies the whole string, which for a document/page/chunk `content` is a full
+/// extra allocation per node; a `Cow` field still needs the conversion. ~keep
+#[test]
+fn owned_string_fields_move_out_of_the_consumed_core_value() {
+    let typ = TypeDef {
+        name: "Content".to_string(),
+        rust_path: "my_crate::Content".to_string(),
+        fields: vec![
+            FieldDef {
+                name: "content".to_string(),
+                ty: TypeRef::String,
+                ..FieldDef::default()
+            },
+            FieldDef {
+                name: "title".to_string(),
+                ty: TypeRef::String,
+                core_wrapper: crate::core::ir::CoreWrapper::Cow,
+                ..FieldDef::default()
+            },
+        ],
+        ..TypeDef::default()
+    };
+    let from_core = gen_from_core_to_binding_cfg(&typ, "my_crate", &AHashSet::new(), &ConversionConfig::default());
+
+    assert!(
+        from_core.contains("content: val.content,"),
+        "an owned String field must move, got:\n{from_core}"
+    );
+    assert!(
+        !from_core.contains("content: val.content.to_string()"),
+        "an owned String field must not copy, got:\n{from_core}"
+    );
+    assert!(
+        from_core.contains("title: val.title.to_string()"),
+        "a Cow field still needs the string conversion, got:\n{from_core}"
+    );
+}

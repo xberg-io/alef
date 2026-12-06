@@ -233,6 +233,21 @@ pub fn gen_from_core_to_binding_cfg(
         } else {
             conversion
         };
+        // The `From` impl consumes the core value, so an owned `String` field can move out of it.
+        // `to_string()` allocates and copies the whole value, which for a document/page/chunk
+        // `content` is a full extra copy per node. A `Cow`, `&'static str` or borrowed field keeps
+        // the string conversion (its wrapper is applied above or the core value is not owned). ~keep
+        let conversion = if field.core_wrapper == CoreWrapper::None
+            && matches!(&field.ty, TypeRef::String)
+            && !typ.has_lifetime_params
+        {
+            conversion.replace(
+                &format!("val.{}.to_string()", field.name),
+                &format!("val.{}", field.name),
+            )
+        } else {
+            conversion
+        };
         let binding_field = config.binding_field_name_owned(&typ.name, &field.name);
         let conversion = if binding_field != field.name {
             if let Some(expr) = conversion.strip_prefix(&format!("{}: ", field.name)) {

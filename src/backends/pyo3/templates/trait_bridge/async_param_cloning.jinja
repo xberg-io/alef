@@ -1,6 +1,8 @@
 {% for param in params %}
 {% if param.ty == "Bytes" and param.is_ref %}
-let {{ param.name }} = {{ param.name }}.to_vec();
+{# `Bytes::clone` is a refcount bump; PyBytes::new copies once into Python. A `to_vec()` here
+   copied the whole image, and PyBytes copied it again. ~keep #}
+let {{ param.name }} = {{ param.name }}.clone();
 {% elif param.ty == "Path" and param.is_ref %}
 let {{ param.name }}_str = {{ param.name }}.to_string_lossy().to_string();
 {% elif param.is_native_struct and param.is_ref %}
