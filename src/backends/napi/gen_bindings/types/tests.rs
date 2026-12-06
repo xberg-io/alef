@@ -639,6 +639,7 @@ fn napi_instance_transparent_string_method_converts_both_boundaries() {
         &Default::default(),
         &Default::default(),
         &Default::default(),
+        &Default::default(),
         None,
     );
 
@@ -748,6 +749,7 @@ fn napi_instance_method_borrows_an_opaque_class_argument() {
         &napi_binding_config(),
         &opaque_types,
         "Js",
+        &Default::default(),
         &Default::default(),
         &Default::default(),
         &Default::default(),

@@ -78,6 +78,8 @@ pub(super) fn gen_function(
     prefix: &str,
     capsule_types: &std::collections::HashMap<String, crate::core::config::NodeCapsuleTypeConfig>,
     mutex_types: &AHashSet<String>,
+    env_bound_types: &AHashSet<String>,
+    reserved_js_names: &AHashSet<String>,
     inputs: Option<&super::containers::ContainerContext>,
 ) -> String {
     let augmented_params: Vec<crate::core::ir::ParamDef> = func
@@ -148,10 +150,8 @@ pub(super) fn gen_function(
         None => mapper.map_type(&func.return_type),
     };
     let async_unit_result = async_unit_returns_result(func.is_async, &return_type, cfg);
-    let return_annotation = mapper.wrap_return(
-        &return_type,
-        func.error_type.is_some() || !promoted_required.is_empty() || fallible_inputs || async_unit_result,
-    );
+    let fallible = func.error_type.is_some() || !promoted_required.is_empty() || fallible_inputs || async_unit_result;
+    let return_annotation = mapper.wrap_return(&return_type, fallible);
 
     let js_name = to_node_name(&func.name);
     let js_name_attr = if js_name != func.name {
@@ -400,7 +400,7 @@ pub(super) fn gen_function(
         func.is_async,
         matches!(func.return_type, TypeRef::Unit),
     );
-    crate::backends::napi::template_env::render(
+    let sync_item = crate::backends::napi::template_env::render(
         "function_wrapper.jinja",
         crate::alef_context! {
             attrs => attrs,
@@ -411,7 +411,46 @@ pub(super) fn gen_function(
             return_annotation => return_annotation,
             body => body,
         },
-    )
+    );
+
+    // Additive `*Async` entry point: a sync core call runs on the JS thread, so offer the same
+    // work on NAPI's thread pool without changing the sync signature. Containers, mut write-back
+    // and already-async functions own their threading model, so they are skipped.
+    let async_js_name = to_node_name(&format!("{}_async", func.name));
+    if func.is_async
+        || writeback_param.is_some()
+        || func.name.ends_with("_async")
+        || reserved_js_names.contains(&async_js_name)
+    {
+        return sync_item;
+    }
+    let capsule_names: AHashSet<String> = capsule_types.keys().cloned().collect();
+    if !super::async_variants::call_supports_async_variant(
+        &augmented_params,
+        &func.return_type,
+        func.returns_ref,
+        func.returns_cow,
+        opaque_types,
+        &capsule_names,
+        env_bound_types,
+    ) {
+        return sync_item;
+    }
+    let cfg_attr = func
+        .cfg
+        .as_deref()
+        .map(|c| format!("#[cfg({c})]\n"))
+        .unwrap_or_default();
+    let variant = super::async_variants::gen_function_variant(
+        &format!("{}_async", func.name),
+        &async_js_name,
+        &params,
+        &return_type,
+        &body,
+        fallible,
+        &cfg_attr,
+    );
+    format!("{sync_item}\n\n{variant}")
 }
 
 #[cfg(test)]
@@ -477,6 +516,8 @@ mod tests {
             "Js",
             &capsule_types,
             &mutex_types,
+            &ahash::AHashSet::new(),
+            &ahash::AHashSet::new(),
             None,
         )
     }
@@ -960,6 +1001,98 @@ mod tests {
                 "{name} must not require Display:\n{output}"
             );
         }
+    }
+
+    #[test]
+    fn sync_function_gets_an_async_variant_on_the_thread_pool() {
+        use crate::core::ir::{FunctionDef, ParamDef, TypeRef};
+
+        let output = gen_probe_function(&FunctionDef {
+            name: "convert".to_owned(),
+            rust_path: "sample_core::convert".to_owned(),
+            params: vec![ParamDef {
+                name: "html".to_owned(),
+                ty: TypeRef::String,
+                ..ParamDef::default()
+            }],
+            return_type: TypeRef::String,
+            ..FunctionDef::default()
+        });
+
+        assert!(
+            output.contains("#[napi(js_name = \"convertAsync\")]"),
+            "the additive entry point must keep the sync one and expose convertAsync:\n{output}"
+        );
+        assert!(
+            output.contains(
+                "pub fn convert_async(html: String) -> napi::bindgen_prelude::AsyncTask<alef_async_task::AlefAsyncTask<String>>"
+            ),
+            "the async variant must resolve a Promise through the shared task:\n{output}"
+        );
+        assert!(
+            output.contains("alef_async_task::AlefAsyncTask::new(Box::new(move ||"),
+            "the core call must move onto the task's worker:\n{output}"
+        );
+        assert!(
+            output.contains("pub fn convert(html: String) -> String"),
+            "the sync signature must stay unchanged:\n{output}"
+        );
+    }
+
+    #[test]
+    fn borrowed_return_skips_the_async_variant() {
+        use crate::core::ir::{FunctionDef, TypeRef};
+
+        let output = gen_probe_function(&FunctionDef {
+            name: "label".to_owned(),
+            rust_path: "sample_core::label".to_owned(),
+            return_type: TypeRef::String,
+            returns_ref: true,
+            ..FunctionDef::default()
+        });
+
+        assert!(
+            !output.contains("label_async"),
+            "a borrow cannot cross into the task:\n{output}"
+        );
+    }
+
+    #[test]
+    fn opaque_parameter_skips_the_async_variant() {
+        use crate::core::ir::{FunctionDef, ParamDef, TypeRef};
+
+        let func = FunctionDef {
+            name: "consume".to_owned(),
+            rust_path: "sample_core::consume".to_owned(),
+            params: vec![ParamDef {
+                name: "client".to_owned(),
+                ty: TypeRef::Named("Client".to_owned()),
+                ..ParamDef::default()
+            }],
+            return_type: TypeRef::Unit,
+            ..FunctionDef::default()
+        };
+        use crate::backends::napi::gen_bindings::NapiBackend;
+        use crate::backends::napi::type_map::NapiMapper;
+        let mapper = NapiMapper::new("Js".to_owned());
+        let cfg = NapiBackend::binding_config("sample_core", "Js", true);
+        let output = super::gen_function(
+            &func,
+            &mapper,
+            &cfg,
+            &ahash::AHashSet::from_iter(["Client".to_owned()]),
+            &ahash::AHashSet::new(),
+            "Js",
+            &std::collections::HashMap::new(),
+            &ahash::AHashSet::new(),
+            &ahash::AHashSet::new(),
+            &ahash::AHashSet::new(),
+            None,
+        );
+        assert!(
+            !output.contains("consume_async"),
+            "an opaque handle is tied to its JS thread and cannot be moved into the task:\n{output}"
+        );
     }
 
     #[test]

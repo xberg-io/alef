@@ -263,6 +263,7 @@ fn napi_self_ref_builder_shares_arc_instead_of_cloning_returned_ref() {
         &streaming,
         &mutex,
         &capsule,
+        &ahash::AHashSet::new(),
         None,
     );
 

@@ -297,6 +297,7 @@ fn promoted_required_method_and_constructor_parameters_return_invalid_arg() {
         &ahash::AHashMap::new(),
         &empty,
         &HashMap::new(),
+        &ahash::AHashSet::new(),
         None,
     );
     let static_output = gen_static_method(&static_method, &mapper, &typ, (&cfg, None), &empty, "Js", &empty);

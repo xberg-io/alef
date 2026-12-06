@@ -23,6 +23,7 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_struct_methods(
     capsule_type_names: &AHashSet<String>,
     mutex_types: &AHashSet<String>,
     capsule_types: &std::collections::HashMap<String, crate::core::config::NodeCapsuleTypeConfig>,
+    env_bound_types: &AHashSet<String>,
     inputs: Option<&super::super::containers::ContainerContext>,
 ) -> String {
     let mut impl_builder = ImplBuilder::new(&format!("{prefix}{}", typ.name));
@@ -45,6 +46,7 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_struct_methods(
             streaming_item_types,
             mutex_types,
             capsule_types,
+            env_bound_types,
             inputs,
         ));
     }
@@ -137,6 +139,7 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
     streaming_item_types: &ahash::AHashMap<String, String>,
     mutex_types: &AHashSet<String>,
     capsule_types: &std::collections::HashMap<String, crate::core::config::NodeCapsuleTypeConfig>,
+    env_bound_types: &AHashSet<String>,
     inputs: Option<&super::super::containers::ContainerContext>,
 ) -> String {
     let fallible_inputs = super::super::inputs::has_inputs(inputs, &method.params);
@@ -166,10 +169,8 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
         mapper.map_type(&method.return_type)
     };
     let async_unit_result = async_unit_returns_result(method.is_async, &return_type, cfg);
-    let return_annotation = mapper.wrap_return(
-        &return_type,
-        method.error_type.is_some() || has_promoted_required || fallible_inputs || async_unit_result,
-    );
+    let fallible = method.error_type.is_some() || has_promoted_required || fallible_inputs || async_unit_result;
+    let return_annotation = mapper.wrap_return(&return_type, fallible);
 
     let js_name = to_node_name(&method.name);
     let js_name_attr = if js_name != method.name {
@@ -424,9 +425,49 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
     // `impl` block's gate AND-combined; `typ.cfg` is deliberately not folded in, because nothing in
     // this backend gates the struct or its impl block on it. ~keep
     attrs.push_str(&method.rust_cfg_attribute());
-    format!(
+    let sync_item = format!(
         "{attrs}#[napi{js_name_attr}]\npub {async_kw}fn {}(&self, {params}) -> {return_annotation} {{\n    \
          {body}\n}}",
         method.name
-    )
+    );
+
+    // Additive `*Async` entry point: a sync method runs on the JS thread, so offer the same work
+    // on NAPI's thread pool without changing the sync signature. Streaming adapters and
+    // already-async methods own their threading model, and a borrowed return cannot be moved into
+    // the task.
+    let async_js_name = to_node_name(&format!("{}_async", method.name));
+    // A sibling method may already resolve to that JS name (`foo_async`), which would register the
+    // same export twice.
+    if method.is_async
+        || adapter_body.is_some()
+        || method.name.ends_with("_async")
+        || typ
+            .methods
+            .iter()
+            .any(|other| other.name != method.name && to_node_name(&other.name) == async_js_name)
+    {
+        return sync_item;
+    }
+    let capsule_names: AHashSet<String> = capsule_types.keys().cloned().collect();
+    if !super::super::async_variants::call_supports_async_variant(
+        &method.params,
+        &method.return_type,
+        method.returns_ref,
+        method.returns_cow,
+        opaque_types,
+        &capsule_names,
+        env_bound_types,
+    ) {
+        return sync_item;
+    }
+    let variant = super::super::async_variants::gen_method_variant(
+        &format!("{}_async", method.name),
+        &async_js_name,
+        &params,
+        &return_type,
+        &body,
+        fallible,
+        &method.rust_cfg_attribute(),
+    );
+    format!("{sync_item}\n\n{variant}")
 }

@@ -1,5 +1,6 @@
 //! NAPI-RS (Node.js) backend: orchestration and `Backend` trait implementation.
 
+mod async_variants;
 pub mod capsule;
 #[cfg(test)]
 mod cfg_variant_e2e_tests;
@@ -116,6 +117,26 @@ impl Backend for NapiBackend {
             .with_private_accessor_fields();
         let api = &deduped_api;
         let active_trait_bridges: Vec<_> = config.trait_bridges_for(Language::Node).cloned().collect();
+        // DTOs whose fields carry a JS-backed bridge handle (`Object`, a visitor callback) are
+        // tied to the JS thread; their values cannot move into a libuv task.
+        let function_js_names: AHashSet<String> = api
+            .functions
+            .iter()
+            .map(|func| crate::codegen::naming::to_node_name(&func.name))
+            .collect();
+        let env_bound_types: AHashSet<String> = api
+            .types
+            .iter()
+            .filter(|typ| {
+                typ.fields.iter().any(|field| {
+                    crate::codegen::generators::trait_bridge::is_bridge_handle_type_ref(
+                        &field.ty,
+                        &active_trait_bridges,
+                    )
+                })
+            })
+            .map(|typ| typ.name.clone())
+            .collect();
         let visitor_accessors =
             crate::backends::napi::trait_bridge::visitor_accessors(config, api, &active_trait_bridges)?;
 
@@ -194,6 +215,8 @@ impl Backend for NapiBackend {
         if has_async {
             builder.add_item(&functions::gen_tokio_runtime());
         }
+        // Shared by every generated `*Async` entry point; dead only when none is eligible.
+        builder.add_item(&async_variants::gen_task_runtime());
 
         // Extract capsule_types from NodeConfig. Types listed here skip #[napi] opaque-class
         let capsule_types: HashMap<String, NodeCapsuleTypeConfig> = config
@@ -328,6 +351,7 @@ impl Backend for NapiBackend {
                     &capsule_type_names,
                     &mutex_types,
                     &capsule_types,
+                    &env_bound_types,
                     Some(&containers),
                 ));
                 // Client constructor — emit a #[napi(constructor)] impl
@@ -506,6 +530,8 @@ impl Backend for NapiBackend {
                     &prefix,
                     &capsule_types,
                     &mutex_types,
+                    &env_bound_types,
+                    &function_js_names,
                     Some(&containers),
                 );
                 let item = support::prepend_cfg(func.cfg.as_deref(), item);

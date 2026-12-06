@@ -77,6 +77,16 @@ pub(super) fn gen_dts(
     // here only when the binding actually generates a wrapper for it.
     let opaque_type_names: ahash::AHashSet<String> = opaque_types.iter().map(|t| t.name.clone()).collect();
     let capsule_type_names: ahash::AHashSet<String> = capsule_types.keys().cloned().collect();
+    let env_bound_types: ahash::AHashSet<String> = api
+        .types
+        .iter()
+        .filter(|typ| {
+            typ.fields.iter().any(|field| {
+                crate::codegen::generators::trait_bridge::is_bridge_handle_type_ref(&field.ty, trait_bridges)
+            })
+        })
+        .map(|typ| typ.name.clone())
+        .collect();
 
     let mut plain_types: Vec<&TypeDef> = api.types.iter().filter(|t| !t.is_opaque && !t.is_trait).collect();
     plain_types.sort_by(|a, b| a.name.cmp(&b.name));
@@ -101,6 +111,12 @@ pub(super) fn gen_dts(
         })
         .collect();
     sorted_fns.sort_by(|a, b| a.name.cmp(&b.name));
+
+    let all_fn_js_names: std::collections::HashSet<String> = api
+        .functions
+        .iter()
+        .map(|func| crate::codegen::naming::to_node_name(&func.name))
+        .collect();
 
     let mut trait_bridge_fns: Vec<(String, String, String)> = Vec::new();
     for bridge in trait_bridges {
@@ -237,6 +253,29 @@ pub(super) fn gen_dts(
                         lines.push(format!("  static {js_name}({params}): {ret}"));
                     } else {
                         lines.push(format!("  {js_name}({params}): {ret}"));
+                    }
+                    if !method.is_async
+                        && method.receiver.is_some()
+                        && streaming_item_types.get(&streaming_key).is_none()
+                        && !method.name.ends_with("_async")
+                        && adapter_bodies.get(&streaming_key).is_none()
+                        && super::async_variants::call_supports_async_variant(
+                            &method.params,
+                            &method.return_type,
+                            method.returns_ref,
+                            method.returns_cow,
+                            &opaque_type_names,
+                            &capsule_type_names,
+                            &env_bound_types,
+                        )
+                    {
+                        let async_ret = dts_return_type_capsule(
+                            &method.return_type,
+                            method.error_type.is_some(),
+                            true,
+                            capsule_types,
+                        );
+                        lines.push(format!("  {js_name}Async({params}): {async_ret}"));
                     }
                 }
                 lines.push("}".to_string());
@@ -510,6 +549,33 @@ pub(super) fn gen_dts(
                 );
                 lines.extend(format_jsdoc(&func.doc, ""));
                 lines.push(format!("export declare function {js_name}({params}): {ret};"));
+                let has_writeback =
+                    crate::codegen::mut_writeback::writeback_param(&func.params, &func.return_type, &opaque_type_names)
+                        .is_some();
+                let async_name = to_node_name(&format!("{}_async", func.name));
+                let name_taken = all_fn_js_names.contains(&async_name);
+                let bridge_managed = crate::backends::napi::trait_bridge::find_bridge_param(func, trait_bridges)
+                    .is_some()
+                    || crate::backends::napi::trait_bridge::find_options_field_binding(func, trait_bridges).is_some();
+                if !func.is_async
+                    && !has_writeback
+                    && !bridge_managed
+                    && !name_taken
+                    && !func.name.ends_with("_async")
+                    && super::async_variants::call_supports_async_variant(
+                        &func.params,
+                        &func.return_type,
+                        func.returns_ref,
+                        func.returns_cow,
+                        &opaque_type_names,
+                        &capsule_type_names,
+                        &env_bound_types,
+                    )
+                {
+                    let async_ret =
+                        dts_return_type_capsule(&func.return_type, func.error_type.is_some(), true, capsule_types);
+                    lines.push(format!("export declare function {async_name}({params}): {async_ret};"));
+                }
             }
             Decl::TraitBridgeFunction {
                 name,

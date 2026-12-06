@@ -99,6 +99,7 @@ fn adapter_body_consumes_the_fallibly_converted_input() {
         &ahash::AHashMap::new(),
         &ahash::AHashSet::new(),
         &std::collections::HashMap::new(),
+        &ahash::AHashSet::new(),
         Some(&context),
     );
 
