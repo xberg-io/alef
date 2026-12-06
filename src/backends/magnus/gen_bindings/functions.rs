@@ -168,7 +168,7 @@ gem_name = "test_lib"
     }
 
     #[test]
-    fn gen_zero_arg_sync_function_allows_redundant_closure_for_non_rust_abi_compat() {
+    fn gen_zero_arg_sync_function_allows_redundant_closure_on_wrapper_fn() {
         let mut func = simple_func("inventory", false);
         func.params.clear();
         let code = gen_function(
@@ -180,10 +180,16 @@ gem_name = "test_lib"
             &crate::core::ir::ApiSurface::default(),
         );
         assert!(
-            code.contains(
-                "{ #[allow(clippy::redundant_closure)] alef_magnus_run_without_gvl(move || test_lib::inventory()) }"
-            ),
-            "zero-arg sync calls must keep a closure (for extern \"C\" compatibility) with a targeted clippy allowance: {code}"
+            code.starts_with("#[allow(clippy::redundant_closure)]\nfn inventory()"),
+            "zero-arg sync wrapper must place #[allow(clippy::redundant_closure)] on the fn itself (no braced tail): {code}"
+        );
+        assert!(
+            code.contains("alef_magnus_run_without_gvl(move || test_lib::inventory())"),
+            "zero-arg sync wrapper must keep the closure for extern \"C\" compatibility: {code}"
+        );
+        assert!(
+            !code.contains("{ #[allow(clippy::redundant_closure)]"),
+            "must not emit a braced tail expression that triggers unused_braces: {code}"
         );
     }
 
