@@ -679,6 +679,10 @@ impl Backend for WasmBackend {
         let wasm_conv_config = crate::codegen::conversions::ConversionConfig {
             type_name_prefix: &prefix,
             map_uses_jsvalue: true,
+            // The wasm binding holds an owned `Vec<u8>` for a `Bytes` field (a `Uint8Array` at the
+            // JS boundary), so the binding->core conversion can move it instead of copying, which
+            // otherwise raises the linear-memory high-water mark for the module's lifetime. ~keep
+            bytes_fields_are_owned_vec: true,
             wasm_explicit_newtype_containers_use_jsvalue: true,
             wasm_required_tagged_enum_decode_throws: true,
             core_type_paths: Some(&wasm_type_paths),

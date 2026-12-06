@@ -5143,3 +5143,58 @@ fn field_referencing_a_known_named_type_is_not_treated_as_unbound() {
         "no omission marker should appear when every referenced type is bound:\n{content}"
     );
 }
+
+/// The wasm binding already owns a `Bytes` field as `Vec<u8>`, so binding-to-core must move it.
+/// Copying it per conversion permanently raises the linear-memory high-water mark (issue #1054).
+#[test]
+fn test_wasm_owned_bytes_field_conversion_moves_instead_of_copying() {
+    let backend = WasmBackend;
+    let typ = TypeDef {
+        name: "Upload".to_string(),
+        rust_path: "test_lib::Upload".to_string(),
+        fields: vec![make_field("bytes", TypeRef::Bytes, true)],
+        ..TypeDef::default()
+    };
+    let func = FunctionDef {
+        name: "upload".to_string(),
+        rust_path: "test_lib::upload".to_string(),
+        params: vec![ParamDef {
+            name: "input".to_string(),
+            ty: TypeRef::Named("Upload".to_string()),
+            ..ParamDef::default()
+        }],
+        return_type: TypeRef::Unit,
+        ..FunctionDef::default()
+    };
+    let api = ApiSurface {
+        unresolved_modules: Vec::new(),
+        crate_name: "test_lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![typ],
+        functions: vec![func],
+        enums: vec![],
+        errors: vec![],
+        excluded_type_paths: ::std::collections::BTreeMap::new(),
+        excluded_trait_names: ::std::collections::HashSet::new(),
+        services: vec![],
+        handler_contracts: vec![],
+        unsupported_public_items: Vec::new(),
+    };
+
+    let files = backend.generate_bindings(&api, &make_config()).unwrap();
+    let lib_rs = files.iter().find(|f| f.path.ends_with("lib.rs")).unwrap();
+    let start = lib_rs
+        .content
+        .find("impl From<WasmUpload> for test_lib::Upload")
+        .expect("Upload is an input type, so binding-to-core must be generated");
+    let block = &lib_rs.content[start..];
+    let block = &block[..block.find("\n}\n").expect("impl block must close")];
+    assert!(
+        block.contains("bytes: val.bytes.map(Into::into)"),
+        "an owned Bytes field must move into core, got:\n{block}"
+    );
+    assert!(
+        !block.contains(".to_vec()"),
+        "an owned Bytes field must not copy, got:\n{block}"
+    );
+}
