@@ -560,11 +560,19 @@ pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, co
         && !config.vec_named_to_string
         && !config.map_as_string
         && !config.map_flatten_to_string
+        && !config.bytes_fields_are_owned_vec
         && config.from_binding_skip_types.is_empty()
     {
         return field_conversion_to_core(name, ty, optional);
     }
     match ty {
+        TypeRef::Bytes if config.bytes_fields_are_owned_vec => {
+            if optional {
+                format!("{name}: val.{name}.map(Into::into)")
+            } else {
+                format!("{name}: val.{name}.into()")
+            }
+        }
         TypeRef::Primitive(p) if config.cast_large_ints_to_i64 && needs_i64_cast(p) => {
             let core_ty = core_prim_str(p);
             if optional {

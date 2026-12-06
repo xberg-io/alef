@@ -821,6 +821,7 @@ impl Backend for ConfiguredPyo3Backend {
         let py_field_renames = cfg_fields::py_field_renames(api, config);
         let pyo3_conversion_cfg = crate::codegen::conversions::ConversionConfig {
             option_duration_on_defaults: true,
+            bytes_fields_are_owned_vec: true,
             binding_field_renames: if py_field_renames.is_empty() {
                 None
             } else {
