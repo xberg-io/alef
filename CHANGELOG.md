@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.134.13] - 2026-12-06
+
 ### Fixed
 
 - A strict (`deny_unknown_fields`) Swift DTO with a field Swift cannot represent now keeps the opaque `RustBridge` alias instead of failing generation with "omitted from the first-class struct" (#1028).
