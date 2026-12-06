@@ -3,7 +3,7 @@ use std::process::Command;
 use alef::backends::magnus::MagnusBackend;
 use alef::core::backend::Backend;
 use alef::core::config::new_config::NewAlefConfig;
-use alef::core::ir::{ApiSurface, FunctionDef, MethodDef, ParamDef, PrimitiveType, TypeDef, TypeRef};
+use alef::core::ir::{ApiSurface, FunctionDef, MethodDef, PrimitiveType, ReceiverKind, TypeDef, TypeRef};
 
 fn generate_magnus_lib(api: &ApiSurface, extra_config: &str) -> String {
     let config_toml = format!(
@@ -27,7 +27,7 @@ sources = ["src/lib.rs"]
         .content
 }
 
-fn extract_items_by_name(source: &str, wanted_fns: &[&str]) -> String {
+fn extract_items_by_name(source: &str, wanted_fns: &[&str], wanted_type_substrings: &[&str]) -> String {
     let parsed = syn::parse_file(source).expect("generated Magnus lib.rs must parse");
     let mut out = String::new();
     for item in parsed.items {
@@ -38,10 +38,20 @@ fn extract_items_by_name(source: &str, wanted_fns: &[&str]) -> String {
                 .segments
                 .last()
                 .is_some_and(|seg| seg.ident == "thread_local"),
-            syn::Item::Struct(item_struct) => item_struct.ident == "AlefMagnusAsyncRuntimeGuard",
-            syn::Item::Impl(item_impl) => quote::quote!(#item_impl)
-                .to_string()
-                .contains("AlefMagnusAsyncRuntimeGuard"),
+            syn::Item::Type(item_type) => {
+                let name = item_type.ident.to_string();
+                wanted_type_substrings.iter().any(|needle| name.contains(needle))
+            }
+            syn::Item::Struct(item_struct) => {
+                let name = item_struct.ident.to_string();
+                name == "AlefMagnusAsyncRuntimeGuard"
+                    || wanted_type_substrings.iter().any(|needle| name.contains(needle))
+            }
+            syn::Item::Impl(item_impl) => {
+                let tokens = quote::quote!(#item_impl).to_string();
+                tokens.contains("AlefMagnusAsyncRuntimeGuard")
+                    || wanted_type_substrings.iter().any(|needle| tokens.contains(needle))
+            }
             syn::Item::Fn(item_fn) => {
                 let name = item_fn.sig.ident.to_string();
                 matches!(
@@ -84,7 +94,7 @@ fn zero_arg_string_and_extern_c_wrappers_compile_cleanly_under_clippy_deny_warni
     };
 
     let generated = generate_magnus_lib(&api, "");
-    let extracted = extract_items_by_name(&generated, &["greeting", "abi_code"]);
+    let extracted = extract_items_by_name(&generated, &["greeting", "abi_code"], &[]);
     assert!(
         extracted.contains("fn greeting") && extracted.contains("fn abi_code"),
         "expected both generated wrapper functions:\n{extracted}"
@@ -196,7 +206,7 @@ mod tests {{
 }
 
 #[test]
-fn detached_gvl_helper_routes_sync_callbacks_on_calling_thread_and_async_callbacks_off_thread() {
+fn generated_bridge_and_wrappers_route_sync_callbacks_on_calling_thread_and_async_callbacks_off_thread() {
     let api = ApiSurface {
         crate_name: "sample_core".to_string(),
         types: vec![TypeDef {
@@ -206,6 +216,7 @@ fn detached_gvl_helper_routes_sync_callbacks_on_calling_thread_and_async_callbac
             methods: vec![MethodDef {
                 name: "invoke".to_string(),
                 return_type: TypeRef::String,
+                receiver: Some(ReceiverKind::Ref),
                 ..Default::default()
             }],
             ..Default::default()
@@ -214,22 +225,19 @@ fn detached_gvl_helper_routes_sync_callbacks_on_calling_thread_and_async_callbac
             FunctionDef {
                 name: "run_sync".to_string(),
                 rust_path: "sample_core::run_sync".to_string(),
-                params: vec![ParamDef {
-                    name: "host".to_string(),
-                    ty: TypeRef::Named("CallbackHost".to_string()),
-                    ..Default::default()
-                }],
                 return_type: TypeRef::String,
                 ..Default::default()
             },
             FunctionDef {
                 name: "run_async".to_string(),
                 rust_path: "sample_core::run_async".to_string(),
-                params: vec![ParamDef {
-                    name: "host".to_string(),
-                    ty: TypeRef::Named("CallbackHost".to_string()),
-                    ..Default::default()
-                }],
+                return_type: TypeRef::String,
+                is_async: true,
+                ..Default::default()
+            },
+            FunctionDef {
+                name: "nested_async".to_string(),
+                rust_path: "sample_core::nested_async".to_string(),
                 return_type: TypeRef::String,
                 is_async: true,
                 ..Default::default()
@@ -243,18 +251,23 @@ fn detached_gvl_helper_routes_sync_callbacks_on_calling_thread_and_async_callbac
         r#"
 [[crates.trait_bridges]]
 trait_name = "CallbackHost"
+register_fn = "register_host"
 "#,
     );
-    assert!(
-        generated.contains("let _async_guard = alef_magnus_enter_async_runtime();"),
-        "async free function must enter async runtime guard:\n{generated}"
+    let extracted = extract_items_by_name(
+        &generated,
+        &["register_host", "run_sync", "run_async", "nested_async"],
+        &["CallbackHost"],
     );
     assert!(
-        generated.contains("Err(_) if alef_magnus_is_detached_ruby_thread() =>"),
-        "sync trait bridge must check alef_magnus_is_detached_ruby_thread:\n{generated}"
+        extracted.contains("fn register_host")
+            && extracted.contains("fn run_sync")
+            && extracted.contains("fn run_async")
+            && extracted.contains("fn nested_async")
+            && extracted.contains("impl sample_core :: CallbackHost for"),
+        "expected generated registration, wrappers, and trait bridge:\n{extracted}"
     );
 
-    let helper_code = extract_items_by_name(&generated, &[]);
     let dir = tempfile::tempdir().expect("tempdir must succeed");
     std::fs::create_dir_all(dir.path().join("src")).expect("src dir");
     std::fs::write(
@@ -269,144 +282,383 @@ edition = "2024"
 
     let lib_rs = format!(
         r#"
-use std::cell::Cell;
-use std::sync::mpsc;
-use std::thread;
+use std::sync::Arc;
 
-mod magnus {{
-    pub struct Ruby;
-    impl Ruby {{
-        /// # Safety
-        /// Test stub matching Magnus's signature.
-        pub unsafe fn get_unchecked() -> Self {{
-            Self
-        }}
+use magnus::{{Error, Ruby}};
+use magnus::value::InnerValue as _;
+
+mod tracing {{
+    macro_rules! warn_impl {{
+        ($($tt:tt)*) => {{}};
     }}
+    pub(crate) use warn_impl as warn;
 }}
 
 mod rb_sys {{
+    use std::cell::Cell;
     use std::ffi::c_void;
 
+    thread_local! {{
+        static GVL_HELD: Cell<bool> = const {{ Cell::new(true) }};
+    }}
+
+    pub fn is_gvl_held() -> bool {{
+        GVL_HELD.with(Cell::get)
+    }}
+
+    struct GvlGuard(bool);
+    impl GvlGuard {{
+        fn set(held: bool) -> Self {{
+            let prev = GVL_HELD.with(|cell| cell.replace(held));
+            Self(prev)
+        }}
+    }}
+    impl Drop for GvlGuard {{
+        fn drop(&mut self) {{
+            GVL_HELD.with(|cell| cell.set(self.0));
+        }}
+    }}
+
     /// # Safety
-    /// Test stub invoking `func(data)` synchronously on the current OS thread.
+    /// Test shim toggling the thread-local GVL flag around `func(data)`.
     pub unsafe fn rb_thread_call_without_gvl(
         func: Option<extern "C" fn(*mut c_void) -> *mut c_void>,
         data: *mut c_void,
         _ubf: Option<extern "C" fn(*mut c_void)>,
         _data2: *mut c_void,
     ) -> *mut c_void {{
+        let _guard = GvlGuard::set(false);
         func.expect("callback")(data)
     }}
 
     /// # Safety
-    /// Test stub invoking `func(data)` synchronously on the current OS thread.
+    /// Test shim toggling the thread-local GVL flag around `func(data)`.
+    pub unsafe fn rb_thread_call_without_gvl2(
+        func: Option<unsafe extern "C" fn(*mut c_void) -> *mut c_void>,
+        data: *mut c_void,
+        _ubf: Option<extern "C" fn(*mut c_void)>,
+        _data2: *mut c_void,
+    ) -> *mut c_void {{
+        let _guard = GvlGuard::set(false);
+        unsafe {{ func.expect("callback")(data) }}
+    }}
+
+    /// # Safety
+    /// Test shim restoring the thread-local GVL flag around `func(data)`.
     pub unsafe fn rb_thread_call_with_gvl(
         func: Option<extern "C" fn(*mut c_void) -> *mut c_void>,
         data: *mut c_void,
     ) -> *mut c_void {{
+        let _guard = GvlGuard::set(true);
         func.expect("callback")(data)
     }}
 }}
 
-{helper_code}
+mod magnus {{
+    use std::fmt;
+    use std::sync::{{Mutex, OnceLock}};
 
-thread_local! {{
-    static IN_SINGLE_THREAD_BLOCK_ON: Cell<bool> = const {{ Cell::new(false) }};
-}}
+    #[derive(Debug)]
+    pub struct Error(pub String);
 
-fn simulated_tokio_block_on<T>(f: impl FnOnce() -> T) -> T {{
-    IN_SINGLE_THREAD_BLOCK_ON.with(|active| {{
-        assert!(
-            !active.replace(true),
-            "Cannot start a runtime from within a runtime (nested Runtime::block_on)"
-        );
-    }});
-    struct Reset;
-    impl Drop for Reset {{
-        fn drop(&mut self) {{
-            IN_SINGLE_THREAD_BLOCK_ON.with(|active| active.set(false));
+    impl Error {{
+        pub fn new(_exc: (), msg: impl Into<String>) -> Self {{
+            Self(msg.into())
         }}
     }}
-    let _reset = Reset;
-    f()
-}}
 
-struct Dispatcher {{
-    tx: mpsc::SyncSender<Box<dyn FnOnce() + Send + 'static>>,
-}}
+    impl fmt::Display for Error {{
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {{
+            f.write_str(&self.0)
+        }}
+    }}
 
-impl Dispatcher {{
-    fn new() -> Self {{
-        let (tx, rx) = mpsc::sync_channel::<Box<dyn FnOnce() + Send + 'static>>(8);
-        thread::spawn(move || {{
-            while let Ok(job) = rx.recv() {{
-                job();
+    pub struct Ruby;
+
+    impl Ruby {{
+        pub fn get() -> Result<Self, Error> {{
+            if crate::rb_sys::is_gvl_held() {{
+                Ok(Self)
+            }} else {{
+                Err(Error("GVL not held on current thread".to_string()))
             }}
-        }});
-        Self {{ tx }}
+        }}
+
+        /// # Safety
+        /// Test shim matching Magnus's signature.
+        pub unsafe fn get_unchecked() -> Self {{
+            Self
+        }}
+
+        pub fn exception_runtime_error(&self) -> () {{}}
+
+        pub fn thread_create_from_fn<F>(&self, f: F) -> ThreadHandle
+        where
+            F: FnOnce(&Ruby) + Send + 'static,
+        {{
+            std::thread::spawn(move || {{
+                let ruby = Ruby;
+                f(&ruby);
+            }});
+            ThreadHandle
+        }}
+
+        pub fn thread_check_ints(&self) -> Result<(), Error> {{
+            Ok(())
+        }}
     }}
 
-    fn dispatch<T: Send + 'static>(&self, f: impl FnOnce() -> T + Send + 'static) -> T {{
-        let (res_tx, res_rx) = mpsc::sync_channel(1);
-        self.tx
-            .send(Box::new(move || {{
-                let _ = res_tx.send(f());
-            }}))
-            .expect("dispatcher alive");
-        res_rx.recv().expect("dispatcher reply")
+    pub struct ThreadHandle;
+
+    pub trait Object {{
+        fn ivar_set(&self, _name: &str, _val: Value) -> Result<(), Error>;
+    }}
+
+    impl Object for ThreadHandle {{
+        fn ivar_set(&self, _name: &str, _val: Value) -> Result<(), Error> {{
+            Ok(())
+        }}
+    }}
+
+    type HostCallback = Box<dyn Fn() -> String + Send + Sync + 'static>;
+
+    static CALLBACKS: OnceLock<Mutex<Vec<HostCallback>>> = OnceLock::new();
+    static STRINGS: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
+
+    #[derive(Copy, Clone)]
+    pub enum Value {{
+        Host(usize),
+        Str(usize),
+    }}
+
+    impl Value {{
+        pub fn from_host_callback(cb: impl Fn() -> String + Send + Sync + 'static) -> Self {{
+            let mut callbacks = CALLBACKS.get_or_init(|| Mutex::new(Vec::new())).lock().unwrap();
+            let idx = callbacks.len();
+            callbacks.push(Box::new(cb));
+            Self::Host(idx)
+        }}
+
+        pub fn respond_to(&self, method: &str, _include_all: bool) -> Result<bool, Error> {{
+            Ok(matches!(self, Self::Host(_)) && method == "invoke")
+        }}
+
+        pub fn funcall<M, A, R>(&self, _method: M, _args: A) -> Result<R, Error>
+        where
+            R: From<Value>,
+        {{
+            assert!(
+                crate::rb_sys::is_gvl_held(),
+                "Ruby funcall must execute with the GVL held"
+            );
+            let Self::Host(idx) = *self else {{
+                return Err(Error("not a host object".to_string()));
+            }};
+            let result = {{
+                let callbacks = CALLBACKS.get_or_init(|| Mutex::new(Vec::new())).lock().unwrap();
+                callbacks[idx]()
+            }};
+            let mut strings = STRINGS.get_or_init(|| Mutex::new(Vec::new())).lock().unwrap();
+            let str_idx = strings.len();
+            strings.push(result);
+            Ok(R::from(Self::Str(str_idx)))
+        }}
+    }}
+
+    pub trait TryConvert: Sized {{
+        fn try_convert(val: Value) -> Result<Self, Error>;
+    }}
+
+    impl TryConvert for String {{
+        fn try_convert(val: Value) -> Result<Self, Error> {{
+            match val {{
+                Value::Str(idx) => {{
+                    let strings = STRINGS.get_or_init(|| Mutex::new(Vec::new())).lock().unwrap();
+                    Ok(strings[idx].clone())
+                }}
+                Value::Host(_) => Err(Error("expected String value".to_string())),
+            }}
+        }}
+    }}
+
+    pub mod value {{
+        use super::{{Ruby, Value}};
+
+        #[derive(Copy, Clone)]
+        pub struct Opaque<T>(T);
+
+        impl<T> From<T> for Opaque<T> {{
+            fn from(value: T) -> Self {{
+                Self(value)
+            }}
+        }}
+
+        pub trait InnerValue {{
+            type Value;
+            fn get_inner_with(&self, _ruby: &Ruby) -> Self::Value;
+        }}
+
+        impl InnerValue for Opaque<Value> {{
+            type Value = Value;
+            fn get_inner_with(&self, _ruby: &Ruby) -> Value {{
+                self.0
+            }}
+        }}
     }}
 }}
 
-fn invoke_sync_trait_bridge<T: Send + 'static>(
-    dispatcher: &Dispatcher,
-    callback: impl FnOnce() -> T + Send + 'static,
-) -> T {{
-    if alef_magnus_is_detached_ruby_thread() {{
-        alef_magnus_run_with_gvl(|_ruby| callback())
-    }} else {{
-        dispatcher.dispatch(callback)
+mod tokio {{
+    pub mod runtime {{
+        use std::cell::Cell;
+        use std::future::Future;
+        use std::pin::pin;
+        use std::task::{{Context, Poll, Waker}};
+
+        thread_local! {{
+            static IN_SINGLE_THREAD_BLOCK_ON: Cell<bool> = const {{ Cell::new(false) }};
+        }}
+
+        pub struct Builder;
+
+        impl Builder {{
+            pub fn new_current_thread() -> Self {{
+                Self
+            }}
+
+            pub fn enable_all(&mut self) -> &mut Self {{
+                self
+            }}
+
+            pub fn build(&mut self) -> Result<Runtime, std::io::Error> {{
+                Ok(Runtime)
+            }}
+        }}
+
+        pub struct Runtime;
+
+        impl Runtime {{
+            pub fn block_on<F: Future>(&self, future: F) -> F::Output {{
+                IN_SINGLE_THREAD_BLOCK_ON.with(|active| {{
+                    assert!(
+                        !active.replace(true),
+                        "Cannot start a runtime from within a runtime (nested Runtime::block_on)"
+                    );
+                }});
+                struct Reset;
+                impl Drop for Reset {{
+                    fn drop(&mut self) {{
+                        IN_SINGLE_THREAD_BLOCK_ON.with(|active| active.set(false));
+                    }}
+                }}
+                let _reset = Reset;
+                let mut future = pin!(future);
+                let mut cx = Context::from_waker(Waker::noop());
+                match future.as_mut().poll(&mut cx) {{
+                    Poll::Ready(output) => output,
+                    Poll::Pending => panic!("test future must resolve immediately"),
+                }}
+            }}
+        }}
     }}
 }}
+
+mod sample_core {{
+    use std::sync::{{Arc, Mutex, OnceLock}};
+
+    pub trait CallbackHost: Send + Sync {{
+        fn invoke(&self) -> String;
+    }}
+
+    static HOST: OnceLock<Mutex<Option<Arc<dyn CallbackHost>>>> = OnceLock::new();
+
+    pub mod plugins {{
+        use super::{{Arc, CallbackHost, HOST, Mutex}};
+
+        pub fn register_host(host: Arc<dyn CallbackHost>) -> Result<(), String> {{
+            *HOST.get_or_init(|| Mutex::new(None)).lock().unwrap() = Some(host);
+            Ok(())
+        }}
+    }}
+
+    pub fn run_sync() -> String {{
+        assert!(
+            !crate::rb_sys::is_gvl_held(),
+            "generated sync wrapper must release the GVL before calling core"
+        );
+        let host = HOST
+            .get_or_init(|| Mutex::new(None))
+            .lock()
+            .unwrap()
+            .clone()
+            .expect("host registered");
+        host.invoke()
+    }}
+
+    pub async fn run_async() -> String {{
+        assert!(
+            !crate::rb_sys::is_gvl_held(),
+            "generated async wrapper must release the GVL before calling core"
+        );
+        let host = HOST
+            .get_or_init(|| Mutex::new(None))
+            .lock()
+            .unwrap()
+            .clone()
+            .expect("host registered");
+        host.invoke()
+    }}
+
+    pub async fn nested_async() -> String {{
+        "nested-async-ok".to_string()
+    }}
+}}
+
+{extracted}
 
 #[cfg(test)]
 mod tests {{
     use super::*;
+    use std::sync::Mutex;
+    use std::thread::{{self, ThreadId}};
 
     #[test]
-    fn sync_core_control_runs_callback_on_calling_thread() {{
-        let dispatcher = Dispatcher::new();
+    fn sync_core_control_and_async_reentry_both_route_through_generated_bridge() {{
         let caller = thread::current().id();
-        let callback_thread: thread::ThreadId = alef_magnus_run_without_gvl(move || {{
-            invoke_sync_trait_bridge(&dispatcher, || thread::current().id())
+        let observed = Arc::new(Mutex::new(Vec::<(String, ThreadId)>::new()));
+
+        let observed_sync = Arc::clone(&observed);
+        let sync_host = magnus::Value::from_host_callback(move || {{
+            observed_sync
+                .lock()
+                .unwrap()
+                .push(("sync".to_string(), thread::current().id()));
+            "sync-ok".to_string()
         }});
+        register_host(sync_host, "sync-host".to_string()).expect("register sync host");
+        assert_eq!(run_sync(), "sync-ok");
+
+        let observed_async = Arc::clone(&observed);
+        let async_host = magnus::Value::from_host_callback(move || {{
+            observed_async
+                .lock()
+                .unwrap()
+                .push(("async".to_string(), thread::current().id()));
+            nested_async().expect("nested async binding must succeed on dispatcher thread")
+        }});
+        register_host(async_host, "async-host".to_string()).expect("register async host");
+        let async_out = run_async().expect("generated async wrapper must succeed");
+        assert_eq!(async_out, "nested-async-ok");
+
+        let entries = observed.lock().unwrap();
+        assert_eq!(entries.len(), 2);
         assert_eq!(
-            callback_thread, caller,
+            entries[0].1, caller,
             "sync core callback must re-acquire GVL on the calling Ruby thread"
         );
-    }}
-
-    #[test]
-    fn async_core_to_sync_callback_to_async_binding_does_not_nest_block_on() {{
-        let dispatcher = Dispatcher::new();
-        let caller = thread::current().id();
-        let (callback_thread, inner_result) = alef_magnus_run_without_gvl(move || {{
-            let _async_guard = alef_magnus_enter_async_runtime();
-            simulated_tokio_block_on(|| {{
-                invoke_sync_trait_bridge(&dispatcher, || {{
-                    let cb_thread = thread::current().id();
-                    let inner = alef_magnus_run_without_gvl(|| {{
-                        let _inner_guard = alef_magnus_enter_async_runtime();
-                        simulated_tokio_block_on(|| "nested-async-ok")
-                    }});
-                    (cb_thread, inner)
-                }})
-            }})
-        }});
         assert_ne!(
-            callback_thread, caller,
-            "callback inside an active async runtime must route through the dispatcher thread"
+            entries[1].1, caller,
+            "async core callback must route through the generated dispatcher thread"
         );
-        assert_eq!(inner_result, "nested-async-ok");
     }}
 }}
 "#
@@ -421,7 +673,7 @@ mod tests {{
         .expect("cargo test must run");
     assert!(
         test.status.success(),
-        "GVL re-entry regression harness must pass:\nstdout:\n{}\nstderr:\n{}",
+        "generated bridge & wrapper GVL re-entry harness must pass:\nstdout:\n{}\nstderr:\n{}",
         String::from_utf8_lossy(&test.stdout),
         String::from_utf8_lossy(&test.stderr),
     );
