@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.134.10] - 2026-12-06
+
+### Fixed
+
+- The Node integer range checks are written with `Range::contains`, so a consumer built with `-D warnings` does not fail on `clippy::manual_range_contains`.
+
 ## [0.134.9] - 2026-12-06
 
 ### Fixed
