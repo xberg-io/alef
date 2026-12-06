@@ -1,4 +1,9 @@
 /// Run owned Rust work while the calling Ruby thread releases the GVL.
+///
+/// Every binding wrapper converts its Ruby arguments to owned Rust data before this call and
+/// converts the result back after it, so the callback never touches a Ruby value. Emitted for
+/// every crate: sync and async wrappers share it, and a crate may generate neither. ~keep
+#[allow(dead_code)]
 fn alef_magnus_run_without_gvl<F, T>(callback: F) -> T
 where
     F: FnOnce() -> T,

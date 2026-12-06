@@ -136,6 +136,56 @@ gem_name = "test_lib"
     }
 
     #[test]
+    fn gen_sync_function_releases_the_gvl_around_the_core_call() {
+        let code = gen_function(
+            &simple_func("process", false),
+            &crate::backends::magnus::type_map::MagnusMapper,
+            &Default::default(),
+            &Default::default(),
+            "test_lib",
+            &crate::core::ir::ApiSurface::default(),
+        );
+        assert!(
+            code.contains("alef_magnus_run_without_gvl(move || test_lib::process(input))"),
+            "a sync core call must run detached from the GVL: {code}"
+        );
+    }
+
+    #[test]
+    fn gen_sync_function_with_error_converts_the_error_under_the_gvl() {
+        let code = gen_function(
+            &simple_func("process", true),
+            &crate::backends::magnus::type_map::MagnusMapper,
+            &Default::default(),
+            &Default::default(),
+            "test_lib",
+            &crate::core::ir::ApiSurface::default(),
+        );
+        assert!(
+            code.contains("alef_magnus_run_without_gvl(move || test_lib::process(input)).map_err(alef_magnus_err)?"),
+            "the magnus error conversion needs the GVL and must stay outside the detached closure: {code}"
+        );
+    }
+
+    #[test]
+    fn gen_sync_function_keeps_the_gvl_for_a_borrowed_return() {
+        let mut func = simple_func("process", false);
+        func.returns_ref = true;
+        let code = gen_function(
+            &func,
+            &crate::backends::magnus::type_map::MagnusMapper,
+            &Default::default(),
+            &Default::default(),
+            "test_lib",
+            &crate::core::ir::ApiSurface::default(),
+        );
+        assert!(
+            !code.contains("alef_magnus_run_without_gvl"),
+            "a borrow cannot cross the closure boundary, so the call keeps the GVL: {code}"
+        );
+    }
+
+    #[test]
     fn gen_module_init_emits_magnus_init_attr() {
         let config = make_config();
         let api = crate::core::ir::ApiSurface {

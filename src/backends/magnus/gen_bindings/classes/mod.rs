@@ -255,17 +255,29 @@ fn gen_opaque_instance_method(
             .methods
             .iter()
             .any(|m| matches!(m.receiver.as_ref(), Some(ReceiverKind::RefMut)));
-        let inner_access = if is_owned_receiver {
-            "self.inner.as_ref().clone()".to_string()
+        // The detached closure must own its receiver: `&self` cannot hand the `Arc` field to a
+        // `move` closure, so bind it first and let the call borrow that local. A borrowed return
+        // cannot cross the closure boundary, so it keeps the GVL. ~keep
+        let (receiver_setup, inner_access) = if is_owned_receiver {
+            ("let inner = self.inner.as_ref().clone();\n        ", "inner")
         } else if has_mut_methods {
-            "self.inner.lock().unwrap()".to_string()
+            (
+                "let inner = std::sync::Arc::clone(&self.inner);\n        ",
+                "inner.lock().unwrap()",
+            )
         } else {
-            "self.inner".to_string()
+            ("let inner = std::sync::Arc::clone(&self.inner);\n        ", "inner")
         };
         let core_call = format!("{inner_access}.{}({})", method.name, call_args);
+        let core_call = if method.returns_ref || method.returns_cow {
+            core_call
+        } else {
+            format!("alef_magnus_run_without_gvl(move || {core_call})")
+        };
+        let preamble = format!("{refs_preamble}{receiver_setup}");
         if method.error_type.is_some() {
             if matches!(method.return_type, TypeRef::Unit) {
-                format!("{refs_preamble}{core_call}.map_err(alef_magnus_err)?;\n        Ok(())")
+                format!("{preamble}{core_call}.map_err(alef_magnus_err)?;\n        Ok(())")
             } else {
                 let wrap = generators::wrap_return_with_mutex(
                     "result",
@@ -277,7 +289,7 @@ fn gen_opaque_instance_method(
                     method.returns_ref,
                     method.returns_cow,
                 );
-                format!("{refs_preamble}let result = {core_call}.map_err(alef_magnus_err)?;\n        Ok({wrap})")
+                format!("{preamble}let result = {core_call}.map_err(alef_magnus_err)?;\n        Ok({wrap})")
             }
         } else {
             let wrapped = generators::wrap_return_with_mutex(
@@ -290,7 +302,7 @@ fn gen_opaque_instance_method(
                 method.returns_ref,
                 method.returns_cow,
             );
-            format!("{refs_preamble}{wrapped}")
+            format!("{preamble}{wrapped}")
         }
     } else {
         gen_magnus_unimplemented_body(&method.return_type, &method.name, method.error_type.is_some())
@@ -379,7 +391,8 @@ fn gen_opaque_async_instance_method(
                      .thread_stack_size(ASYNC_METHOD_RUNTIME_STACK_SIZE_BYTES)\n            \
                      .build()\n            \
                      .map_err(alef_magnus_err)?;\n        \
-                 let result = rt.block_on(async {{ {core_call}.await }}).map_err(alef_magnus_err)?;\n        \
+                 let result = alef_magnus_run_without_gvl(move || rt.block_on(async {{ {core_call}.await }}));\n        \
+                 let result = result.map_err(alef_magnus_err)?;\n        \
                  Ok({result_wrap})"
             )
         } else {
@@ -393,7 +406,7 @@ fn gen_opaque_async_instance_method(
                      .thread_stack_size(ASYNC_METHOD_RUNTIME_STACK_SIZE_BYTES)\n            \
                      .build()\n            \
                      .map_err(alef_magnus_err)?;\n        \
-                 let result = rt.block_on(async {{ {core_call}.await }});\n        \
+                 let result = alef_magnus_run_without_gvl(move || rt.block_on(async {{ {core_call}.await }}));\n        \
                  {result_wrap}"
             )
         }
@@ -664,6 +677,13 @@ fn gen_instance_method(
             generators::gen_lossy_binding_to_core_fields(typ, core_import, false, opaque_types, false, false, &[])
         };
         let core_call = format!("core_self.{}({})", method.name, call_args);
+        // `core_self` is owned Rust data, so the call can run detached; a borrowed return cannot
+        // cross the closure boundary and keeps the GVL. ~keep
+        let core_call = if method.returns_ref || method.returns_cow {
+            core_call
+        } else {
+            format!("alef_magnus_run_without_gvl(move || {core_call})")
+        };
         let result_wrap = non_opaque_method_result_wrap(method);
         if method.error_type.is_some() {
             format!(
@@ -733,7 +753,8 @@ fn gen_async_instance_method(
                      .thread_stack_size(ASYNC_METHOD_RUNTIME_STACK_SIZE_BYTES)\n            \
                      .build()\n            \
                      .map_err(alef_magnus_err)?;\n        \
-                 let result = rt.block_on(async {{ core_self.{name}({call_args}).await }}).map_err(alef_magnus_err)?;\n        \
+                 let result = alef_magnus_run_without_gvl(move || rt.block_on(async {{ core_self.{name}({call_args}).await }}));\n        \
+                 let result = result.map_err(alef_magnus_err)?;\n        \
                  Ok(result{result_wrap})",
                 name = method.name
             )
@@ -748,7 +769,7 @@ fn gen_async_instance_method(
                      .thread_stack_size(ASYNC_METHOD_RUNTIME_STACK_SIZE_BYTES)\n            \
                      .build()\n            \
                      .map_err(alef_magnus_err)?;\n        \
-                 let result = rt.block_on(async {{ core_self.{name}({call_args}).await }});\n        \
+                 let result = alef_magnus_run_without_gvl(move || rt.block_on(async {{ core_self.{name}({call_args}).await }}));\n        \
                  result{result_wrap}",
                 name = method.name
             )

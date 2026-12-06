@@ -162,6 +162,14 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_function(
             }
         };
         let core_call = format!("{core_fn_path}({call_args})");
+        // Every argument has been converted to owned Rust data, so the core call never touches a
+        // Ruby value and can release the GVL (the async wrapper already does). A borrowed return
+        // cannot escape the closure and keeps the GVL. ~keep
+        let core_call = if func.is_async || func.returns_ref || func.returns_cow {
+            core_call
+        } else {
+            format!("alef_magnus_run_without_gvl(move || {core_call})")
+        };
         if func.is_async {
             let wrap = generators::wrap_return_with_mutex_mapped(
                 "result",

@@ -264,12 +264,12 @@ impl Backend for MagnusBackend {
             builder.add_item("pub mod service;");
         }
 
-        if api.functions.iter().any(|func| func.is_async) {
-            builder.add_item(&crate::backends::magnus::template_env::render(
-                "function_async_gvl_helper.rs.jinja",
-                crate::alef_context! {},
-            ));
-        }
+        // Sync and async wrappers both call this helper, and a crate that generates neither still
+        // compiles it dead; the template carries `#[allow(dead_code)]` for that case. ~keep
+        builder.add_item(&crate::backends::magnus::template_env::render(
+            "function_async_gvl_helper.rs.jinja",
+            crate::alef_context! {},
+        ));
 
         if !config.components.is_empty() {
             builder.add_item(&components::generate(config));
