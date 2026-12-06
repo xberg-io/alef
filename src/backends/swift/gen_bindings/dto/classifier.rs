@@ -207,6 +207,7 @@ impl FirstClassClassifier {
                     !self
                         .required_unrepresentable_fields_given(ty, &known, recursion)
                         .is_empty()
+                        || !self.strict_omitted_fields_given(ty, &known, recursion).is_empty()
                 })
                 .map(|ty| ty.name.clone())
                 .collect();
@@ -217,6 +218,32 @@ impl FirstClassClassifier {
             pruned.extend(round);
         }
         (known, pruned)
+    }
+
+    /// Wire fields of a strict (`deny_unknown_fields`) DTO that the first-class struct would
+    /// omit. The strict Swift decoder rejects every key outside its `CodingKeys`, yet the Rust
+    /// serializer still emits the omitted field's key, so no correct strict struct exists and the
+    /// type must keep the opaque `RustBridge` alias (alef #1028).
+    pub(crate) fn strict_omitted_fields<'a>(&self, ty: &'a TypeDef, recursion: &InlineRecursion) -> Vec<&'a FieldDef> {
+        if !self.pruned.contains(&ty.name) {
+            return Vec::new();
+        }
+        self.strict_omitted_fields_given(ty, &self.known, recursion)
+    }
+
+    fn strict_omitted_fields_given<'a>(
+        &self,
+        ty: &'a TypeDef,
+        known: &HashSet<String>,
+        recursion: &InlineRecursion,
+    ) -> Vec<&'a FieldDef> {
+        if !ty.serde_deserialization.deny_unknown_fields {
+            return Vec::new();
+        }
+        binding_fields(&ty.fields)
+            .filter(|field| !field.serde_skip)
+            .filter(|field| !self.field_emitted_given(field, &ty.name, known, recursion))
+            .collect()
     }
 
     /// Binding-visible fields this classifier cannot store but serde still requires in the core

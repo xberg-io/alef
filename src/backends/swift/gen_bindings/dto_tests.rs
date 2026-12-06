@@ -982,11 +982,10 @@ fn a_mutual_inline_recursion_omits_both_cycle_edges() {
 }
 
 /// A strict decoder rejects every key absent from its `CodingKeys`. An omitted field is still
-/// serialized by the Rust struct, so the valid payload carries a key the generated decoder would
-/// reject. Generation must fail with a diagnostic naming the type and field rather than emit a
-/// decoder that throws on every valid value.
+/// serialized by the Rust struct, so no correct strict struct exists: the type keeps the opaque
+/// `RustBridge` alias, where Rust serde keeps enforcing the strict key set (alef #1028).
 #[test]
-fn deny_unknown_fields_with_an_omitted_field_fails_generation() {
+fn deny_unknown_fields_with_an_omitted_field_keeps_the_opaque_alias() {
     let mut ty = serde_struct(
         "StrictMessage",
         vec![
@@ -1005,12 +1004,19 @@ fn deny_unknown_fields_with_an_omitted_field_fails_generation() {
         ..Default::default()
     };
 
-    let error = match SwiftBackend.generate_bindings(&api, &swift_config()) {
-        Ok(_) => panic!("a strict decoder with an omitted serialized field must not be emitted"),
-        Err(error) => error.to_string(),
-    };
+    let files = SwiftBackend
+        .generate_bindings(&api, &swift_config())
+        .expect("a strict DTO with an omitted field must stay opaque, not fail generation");
     assert!(
-        error.contains("StrictMessage") && error.contains("citations") && error.contains("deny_unknown_fields"),
-        "the diagnostic must name the type, the field and the strict-decoder cause: {error}"
+        files.iter().any(|file| file
+            .content
+            .contains("typealias StrictMessage = RustBridge.StrictMessage")),
+        "the type must keep the opaque alias"
+    );
+    assert!(
+        !files.iter().any(
+            |file| file.content.contains("struct StrictMessage:") || file.content.contains("struct StrictMessage ")
+        ),
+        "no lenient first-class struct may be emitted for a strict type"
     );
 }

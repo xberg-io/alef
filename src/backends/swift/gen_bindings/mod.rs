@@ -385,6 +385,22 @@ impl Backend for SwiftBackend {
                         ty.name,
                         omitted.join(", ")
                     );
+                } else if let strict_omitted = classifier.strict_omitted_fields(ty, &recursion)
+                    && !strict_omitted.is_empty()
+                {
+                    let omitted: Vec<String> = strict_omitted
+                        .iter()
+                        .map(|field| format!("{} ({:?})", field.name, field.ty))
+                        .collect();
+                    tracing::warn!(
+                        owner = %ty.name,
+                        omitted = %omitted.join(", "),
+                        "Swift DTO '{}' has serde(deny_unknown_fields) and field(s) with no representable \
+                         Swift form; emitting the `RustBridge` typealias so Rust keeps enforcing the strict \
+                         key set: {}",
+                        ty.name,
+                        omitted.join(", ")
+                    );
                 } else if dto::has_no_representable_fields(ty, &classifier, &recursion) {
                     let omitted: Vec<String> = crate::codegen::shared::binding_fields(&ty.fields)
                         .map(|field| format!("{} ({:?})", field.name, field.ty))
