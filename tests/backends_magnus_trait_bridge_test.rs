@@ -303,3 +303,42 @@ fn should_preserve_external_options_construction_with_targeted_lint_allowance() 
         "must support non-exhaustive and private-field options: {code}"
     );
 }
+
+/// The options-field wrapper is a sync entry point like any other: its core call must release
+/// the GVL, and its visitor bridge re-acquires it per callback. Without the detach the flagship
+/// `convert(html, options)`-style call kept the GVL for the whole conversion.
+#[test]
+fn options_field_bridge_releases_the_gvl_around_the_core_call() {
+    let mut func = render_document_function();
+    func.params = vec![
+        ParamDef {
+            name: "html".to_string(),
+            ty: TypeRef::String,
+            ..ParamDef::default()
+        },
+        ParamDef {
+            name: "options".to_string(),
+            ty: TypeRef::Named("RenderOptions".to_string()),
+            ..ParamDef::default()
+        },
+    ];
+    let code = gen_options_field_bridge_function(
+        &ApiSurface::default(),
+        &func,
+        1,
+        &options_field_bridge_config(),
+        &IdentityMapper,
+        &ahash::AHashSet::new(),
+        "sample_core",
+    );
+
+    assert_eq!(
+        code.matches("alef_magnus_run_without_gvl(move ||").count(),
+        1,
+        "the core call must be the single detached expression, got: {code}"
+    );
+    assert!(
+        code.contains("alef_magnus_run_without_gvl(move || sample_core::render_document("),
+        "the detach must wrap the core call itself, not the conversion around it, got: {code}"
+    );
+}

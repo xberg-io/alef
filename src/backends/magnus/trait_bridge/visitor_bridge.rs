@@ -162,7 +162,11 @@ fn gen_visitor_method_magnus(
 }
 
 /// Build a single Magnus funcall arg expression for a visitor method parameter.
+///
+/// The emitted expression runs inside the visitor callback, where the `&magnus::Ruby` binding
+/// that holds the GVL is named `ruby`. ~keep
 fn build_magnus_arg(p: &crate::core::ir::ParamDef, bridge_cfg: &TraitBridgeConfig) -> String {
+    let ruby = "ruby";
     if let TypeRef::Named(n) = &p.ty
         && Some(n.as_str()) == bridge_cfg.context_type.as_deref()
     {
@@ -170,24 +174,17 @@ fn build_magnus_arg(p: &crate::core::ir::ParamDef, bridge_cfg: &TraitBridgeConfi
     }
     if p.optional && matches!(&p.ty, TypeRef::String) {
         return format!(
-            "{{ let ruby = unsafe {{ magnus::Ruby::get_unchecked() }}; match {} {{ Some(s) => ruby.str_new(s).as_value(), None => ruby.qnil().as_value() }} }}",
-            p.name
+            "{{ match {name} {{ Some(s) => {ruby}.str_new(s).as_value(), None => {ruby}.qnil().as_value() }} }}",
+            name = p.name,
         );
     }
     if matches!(&p.ty, TypeRef::String) && p.is_ref {
-        return format!(
-            "{{ let ruby = unsafe {{ magnus::Ruby::get_unchecked() }}; ruby.str_new({}) }}",
-            p.name
-        );
+        return format!("{ruby}.str_new({name})", name = p.name);
     }
     if matches!(&p.ty, TypeRef::String) {
-        return format!(
-            "{{ let ruby = unsafe {{ magnus::Ruby::get_unchecked() }}; ruby.str_new({}.as_str()) }}",
-            p.name
-        );
+        return format!("{ruby}.str_new({name}.as_str())", name = p.name);
     }
     if matches!(&p.ty, TypeRef::Vec(_)) {
-        let ruby = "unsafe { magnus::Ruby::get_unchecked() }";
         return format!(
             "{{ let arr = {ruby}.ary_new_capa({name}.len()); for item in {name} {{ let _ = arr.push(item.to_string()); }} arr }}",
             name = p.name,
@@ -299,6 +296,41 @@ mod tests {
         assert!(
             generated.contains("Custom"),
             "the gated payload variant must still be referenced, got:\n{generated}"
+        );
+    }
+
+    /// A visitor callback always needs the GVL. The core call it is invoked from may run on a
+    /// GVL-detached thread, so the method must re-acquire the GVL there instead of calling into
+    /// Ruby through `Ruby::get_unchecked` — which is undefined behaviour without it.
+    #[test]
+    fn visitor_method_reacquires_the_gvl_instead_of_calling_ruby_blind() {
+        use crate::codegen::visitor_result::VisitorResultMetadata;
+
+        let metadata = VisitorResultMetadata {
+            default_variant: variant("Continue", "continue", None),
+            unit_variants: vec![variant("Continue", "continue", None)],
+            string_payload_variants: vec![],
+        };
+        let method = MethodDef {
+            name: "visit".to_string(),
+            ..Default::default()
+        };
+        let bridge_cfg = TraitBridgeConfig::default();
+        let type_paths = std::collections::HashMap::new();
+
+        let generated = gen_visitor_method_magnus(&method, &bridge_cfg, &type_paths, &metadata, None);
+
+        assert!(
+            generated.contains("Err(_) if alef_magnus_is_detached_ruby_thread() => alef_magnus_run_with_gvl(callback)"),
+            "a detached Ruby thread must re-acquire the GVL, got:\n{generated}"
+        );
+        assert!(
+            !generated.contains("get_unchecked"),
+            "the method body must run with the GVL held, got:\n{generated}"
+        );
+        assert!(
+            generated.contains("let callback = |ruby: &magnus::Ruby|"),
+            "the whole body must move inside the GVL-holding callback, got:\n{generated}"
         );
     }
 
