@@ -2005,3 +2005,60 @@ fn rustler_gates_a_cfg_gated_nif_method_and_keeps_no_nif_name_list_to_disagree_w
 
 #[path = "backends_rustler_gen_public_api/trait_bridge.rs"]
 mod trait_bridge;
+
+/// Every async NIF used to spawn a 32 MiB OS thread and build a fresh Tokio runtime for the
+/// call. One process-wide runtime (with the 16 MiB worker stack) replaces all of them. ~keep
+#[test]
+fn async_nifs_share_one_process_wide_runtime() {
+    let api = ApiSurface {
+        unresolved_modules: Vec::new(),
+        crate_name: "my-lib".to_string(),
+        version: "1.0.0".to_string(),
+        types: vec![],
+        functions: vec![FunctionDef {
+            name: "extract_async".to_string(),
+            rust_path: "my_lib::extract_async".to_string(),
+            params: vec![ParamDef {
+                name: "input".to_string(),
+                ty: TypeRef::String,
+                ..ParamDef::default()
+            }],
+            return_type: TypeRef::String,
+            is_async: true,
+            error_type: None,
+            ..FunctionDef::default()
+        }],
+        enums: vec![],
+        errors: vec![],
+        excluded_type_paths: ::std::collections::BTreeMap::new(),
+        excluded_trait_names: ::std::collections::HashSet::new(),
+        services: vec![],
+        handler_contracts: vec![],
+        unsupported_public_items: Vec::new(),
+    };
+
+    let files = RustlerBackend
+        .generate_bindings(&api, &make_config("shared_runtime"))
+        .unwrap();
+    let lib_rs = files.iter().find(|f| f.path.ends_with("lib.rs")).unwrap();
+
+    assert!(
+        lib_rs
+            .content
+            .contains("fn alef_nif_runtime() -> &'static tokio::runtime::Runtime"),
+        "an async NIF must use the shared runtime helper"
+    );
+    assert_eq!(
+        lib_rs
+            .content
+            .matches("tokio::runtime::Builder::new_multi_thread()")
+            .count(),
+        1,
+        "exactly one runtime may be built, inside the shared helper:\n{}",
+        lib_rs.content
+    );
+    assert!(
+        !lib_rs.content.contains("std::thread::Builder::new()"),
+        "an async NIF must not spawn an OS thread per call"
+    );
+}

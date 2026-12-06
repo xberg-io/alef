@@ -1,0 +1,16 @@
+/// The single Tokio runtime every NIF body drives.
+///
+/// Building a runtime (and its worker threads) per call is slow, and dropping one from inside a
+/// runtime context can panic. The 16 MiB worker stack keeps a deep extraction future from
+/// overflowing the ~2 MB default and aborting the process with SIGBUS. ~keep
+fn alef_nif_runtime() -> &'static tokio::runtime::Runtime {
+    static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
+    RUNTIME.get_or_init(|| {
+        const NIF_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
+        tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .thread_stack_size(NIF_RUNTIME_STACK_SIZE_BYTES)
+            .build()
+            .expect("failed to build the shared NIF runtime")
+    })
+}

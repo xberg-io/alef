@@ -124,6 +124,10 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
         include_str!("../templates/async_result_body.rs.jinja"),
     ),
     (
+        "nif_runtime_helper.rs.jinja",
+        include_str!("../templates/nif_runtime_helper.rs.jinja"),
+    ),
+    (
         "async_infallible_body.rs.jinja",
         include_str!("../templates/async_infallible_body.rs.jinja"),
     ),

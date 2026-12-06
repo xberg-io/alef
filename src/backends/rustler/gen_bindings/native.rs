@@ -375,11 +375,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
             for imp in &bridge.imports {
                 builder.add_import(imp);
             }
-            let bridge_code = bridge.code.replace(
-                "drop(tokio::task::spawn_blocking(move || {",
-                "drop(std::thread::spawn(move || {",
-            );
-            builder.add_item(&bridge_code);
+            builder.add_item(&bridge.code);
         }
     }
 
@@ -387,6 +383,22 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
         let ctx = crate::alef_context! {};
         builder.add_item(&crate::backends::rustler::template_env::render(
             "trait_support_nifs.rs.jinja",
+            ctx,
+        ));
+    }
+
+    let has_async_work = has_trait_bridges
+        || !api.services.is_empty()
+        || api.functions.iter().any(|f| f.is_async)
+        || api.types.iter().filter(|t| !t.is_trait).any(|t| {
+            t.methods
+                .iter()
+                .any(|m| m.is_async && !exclude_functions.contains(m.name.as_str()))
+        });
+    if has_async_work {
+        let ctx = crate::alef_context! {};
+        builder.add_item(&crate::backends::rustler::template_env::render(
+            "nif_runtime_helper.rs.jinja",
             ctx,
         ));
     }
