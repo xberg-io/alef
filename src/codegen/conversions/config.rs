@@ -99,6 +99,10 @@ pub struct ConversionConfig<'a> {
     /// (giving the real default, e.g. `Duration::from_secs(30)`) instead of `Duration::ZERO`.
     /// Used by PyO3 to prevent validation failures when `request_timeout` is unset.
     pub option_duration_on_defaults: bool,
+    /// When true, `Bytes` fields are held as an owned `Vec<u8>` in the binding struct, so
+    /// binding->core moves them with `Into` instead of copying through `.to_vec()`. Only valid
+    /// where the binding field type is exactly `Vec<u8>` (PyO3). ~keep
+    pub bytes_fields_are_owned_vec: bool,
     /// When true, binding enums include data variant fields (Magnus).
     /// When false (default), binding enums are unit-only and data is lost in conversion.
     pub binding_enums_have_data: bool,

@@ -320,6 +320,15 @@ pub(crate) fn gen_native_lib(
                 ));
             }
         }
+        if crate::codegen::shared::split_bytes_field(typ).is_some() {
+            accessor_handles.push(crate::backends::java::template_env::render(
+                "method_handle_from_json_with_bytes.jinja",
+                crate::alef_context! {
+                    handle_name => format!("{}_{}_FROM_JSON_WITH_BYTES", prefix.to_uppercase(), type_upper),
+                    ffi_name => format!("{}_{}_from_json_with_bytes", prefix, type_snake),
+                },
+            ));
+        }
         let free_handle = format!("{}_{}_FREE", prefix.to_uppercase(), type_upper);
         let free_ffi = format!("{}_{}_free", prefix, type_snake);
         if emitted_free_handles.insert(free_handle.clone()) {

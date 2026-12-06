@@ -5,7 +5,7 @@ use ahash::{AHashMap, AHashSet};
 use heck::ToSnakeCase;
 use std::collections::{HashMap, HashSet};
 
-use super::marshal::gen_helper_methods;
+use super::marshal::{gen_helper_methods, split_bytes_types};
 
 mod async_wrappers;
 mod conversion_internals;
@@ -18,6 +18,8 @@ use conversion_internals::{BridgeParamContext, gen_convert_with_visitor_internal
 use sync_functions::{SyncFunctionMethodParams, SyncFunctionMethodWithVisitorParams};
 use visitor_bridge::visitor_bridge_for_function;
 
+#[cfg(test)]
+mod split_bytes_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -82,6 +84,8 @@ pub(crate) fn gen_main_class(
         .map(|t| t.name.clone())
         .collect();
 
+    let split_bytes = split_bytes_types(api);
+
     let clear_fn_handles: AHashMap<String, String> = config
         .trait_bridges_for(crate::core::config::Language::Java)
         .filter_map(|b| {
@@ -116,6 +120,7 @@ pub(crate) fn gen_main_class(
                 clear_fn_handles: &clear_fn_handles,
                 visitor_bridge: visitor_bridge_for_function(func, config).as_ref(),
                 capsule_types,
+                split_bytes: &split_bytes,
             },
         );
         body.push('\n');
