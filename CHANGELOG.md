@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.134.12] - 2026-12-06
+
+### Added
+
+- Node: a sync core free function or opaque instance method whose parameters and return are owned Rust data now also gets an additive `*Async` entry point. It hands the call to NAPI's libuv thread pool through `AsyncTask`, so the JS event loop stays free; the sync signature is unchanged. JS-backed handles (visitors, capsules), streaming adapters, mut write-back and borrowed returns keep the sync-only shape, and a panic becomes a rejected Promise instead of aborting the process.
+
+### Fixed
+
+- Python: generated sync `new`/`default` methods stay zero-argument instead of taking an injected `py` handle that their internal `Self::new()` / `Self::default()` call sites do not pass.
+
 ## [0.134.11] - 2026-12-06
 
 ### Changed
