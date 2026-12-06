@@ -27,6 +27,9 @@ pub(super) struct NativeArg {
     /// Expression that materialises the owned value, evaluated BEFORE `spawn_blocking` while the
     /// borrowed params are still in scope.
     pub owned_expr: String,
+    /// Expression that encodes the owned binding into an Erlang term inside `env`. Bytes are
+    /// binary terms, not integer lists, so they need their own encoder.
+    pub encode_expr: String,
 }
 
 /// Build the native-arg descriptors for a trait method's params.
@@ -38,10 +41,19 @@ pub(super) fn build_native_args(params: &[ParamDef], struct_param_types: &HashSe
         .iter()
         .map(|p| {
             let key = p.name.strip_prefix('_').unwrap_or(&p.name).to_string();
+            let binding = format!("{}_arg", p.name);
+            let encode_expr = if matches!(&p.ty, TypeRef::Bytes) {
+                // `Vec<u8>` encodes as a list of integers; the Elixir host expects a binary, so
+                // copy into an `OwnedBinary` and encode that. ~keep
+                format!("rustler::Binary::from_owned(rustler::OwnedBinary::from_slice(&{binding}), env).encode(env)")
+            } else {
+                format!("{binding}.encode(env)")
+            };
             NativeArg {
                 key,
-                binding: format!("{}_arg", p.name),
+                binding,
                 owned_expr: owned_arg_expr(p, struct_param_types),
+                encode_expr,
             }
         })
         .collect()
@@ -72,6 +84,10 @@ fn owned_arg_expr(p: &ParamDef, struct_param_types: &HashSet<String>) -> String 
                 format!("{name}.clone()")
             }
         }
+        // Bytes and paths used to fall through to the Debug arm, so the host received
+        // `"[137, 80, ...]"` / `"\"path\""` text instead of a binary / string it can use. ~keep
+        TypeRef::Bytes => format!("{name}.to_vec()"),
+        TypeRef::Path => format!("{name}.to_string_lossy().into_owned()"),
         TypeRef::Primitive(
             PrimitiveType::Bool
             | PrimitiveType::U8

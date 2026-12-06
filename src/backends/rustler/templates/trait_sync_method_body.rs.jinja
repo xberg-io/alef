@@ -16,7 +16,7 @@ drop(tokio::task::spawn_blocking(move || {
     let _ = env.send_and_clear(&pid, |env| {
         let {% if native_args %}mut {% endif %}args_map = rustler::Term::map_new(env);
 {%- for arg in native_args %}
-        args_map = args_map.map_put("{{ arg.key }}".encode(env), {{ arg.binding }}.encode(env)).expect("map_put");
+        args_map = args_map.map_put("{{ arg.key }}".encode(env), {{ arg.encode_expr }}).expect("map_put");
 {%- endfor %}
         (rustler::types::atom::Atom::from_str(env, "trait_call").unwrap(), method, args_map, reply_id).encode(env)
     });

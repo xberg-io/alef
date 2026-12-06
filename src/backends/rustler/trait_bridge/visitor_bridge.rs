@@ -162,6 +162,7 @@ fn gen_visitor_method_async(
                 key => a.key,
                 binding => a.binding,
                 owned_expr => a.owned_expr,
+                encode_expr => a.encode_expr,
             }
         })
         .collect();

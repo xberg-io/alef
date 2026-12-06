@@ -162,3 +162,56 @@ fn options_field_bridge_renders_visitor_setup_template() {
             "options_core.renderer = Some(std::sync::Arc::new(std::sync::Mutex::new(bridge)) as sample::RenderVisitorHandle);"
         ));
 }
+
+/// Bytes used to reach the catch-all `format!("{:?}", name)` arm, so the Elixir host received
+/// `"[137, 80, ...]"` text instead of a binary, and paths arrived with surrounding quotes. Both
+/// must encode as the native Elixir types the host can use. ~keep
+#[test]
+fn bytes_and_path_callback_args_encode_as_binary_and_string() {
+    let (api, mut trait_type, bridge) = crate::codegen::visitor_context::test_support::neutral_visitor_fixture();
+    trait_type.methods[0].params.push(ParamDef {
+        name: "image_bytes".to_string(),
+        ty: TypeRef::Bytes,
+        is_ref: true,
+        ..ParamDef::default()
+    });
+    trait_type.methods[0].params.push(ParamDef {
+        name: "source_path".to_string(),
+        ty: TypeRef::Path,
+        is_ref: true,
+        ..ParamDef::default()
+    });
+
+    let output = crate::backends::rustler::trait_bridge::gen_trait_bridge(
+        &trait_type,
+        &bridge,
+        "sample_core",
+        "SampleError",
+        "SampleError::Message { message: {msg} }",
+        &api,
+    )
+    .expect("visitor bridge should generate");
+
+    assert!(
+        output.code.contains(
+            "rustler::Binary::from_owned(rustler::OwnedBinary::from_slice(&image_bytes_arg), env).encode(env)"
+        ),
+        "bytes must encode as a native binary, got:\n{}",
+        output.code
+    );
+    assert!(
+        output.code.contains("= source_path.to_string_lossy().into_owned()"),
+        "a path must materialise as a plain string, got:\n{}",
+        output.code
+    );
+    assert!(
+        !output.code.contains("format!(\"{:?}\", image_bytes)"),
+        "bytes must not fall through to the Debug arm, got:\n{}",
+        output.code
+    );
+    assert!(
+        !output.code.contains("map_put(\"image_bytes\".encode(env), )"),
+        "every native arg needs an encode expression, got:\n{}",
+        output.code
+    );
+}
