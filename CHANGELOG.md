@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.134.11] - 2026-12-06
+
+### Changed
+
+- Ruby: generated sync free functions, sync instance methods and blocking async instance methods run their core call under `rb_thread_call_without_gvl`, so a blocking call no longer stalls every other Ruby thread. A core call that returns a borrow of its receiver keeps the GVL, since that lifetime cannot cross the detached closure.
+- Python: generated sync class and static methods call the core through `py.detach`, so a blocking call no longer holds the GIL. `new`/`default` stay plain because generated code calls them without a Python handle, and a borrowed return keeps the GIL.
+- Elixir: opaque sync methods are scheduled on the dirty CPU scheduler instead of a BEAM scheduler thread.
+
 ## [0.134.10] - 2026-12-06
 
 ### Fixed
