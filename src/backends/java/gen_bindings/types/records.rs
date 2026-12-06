@@ -310,6 +310,23 @@ pub(crate) fn gen_record_type(
         ));
     }
 
+    if let Some(bytes_field) = crate::codegen::shared::split_bytes_field(typ) {
+        let args: Vec<String> = visible_fields
+            .iter()
+            .map(|f| {
+                if f.name == bytes_field.name {
+                    "null".to_string()
+                } else {
+                    safe_java_field_name(&f.name)
+                }
+            })
+            .collect();
+        record_block.push_str(&crate::backends::java::template_env::render(
+            "record_without_bytes.jinja",
+            crate::alef_context! { type_name => &typ.name, args => args.join(", ") },
+        ));
+    }
+
     if will_emit_builder {
         record_block.push('\n');
         record_block.push_str("    // CPD-OFF\n");

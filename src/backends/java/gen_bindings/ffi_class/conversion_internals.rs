@@ -6,7 +6,7 @@ use heck::ToSnakeCase;
 use std::collections::HashSet;
 
 use super::super::helpers::{is_bridge_param_java, render_nullable_type};
-use super::super::marshal::{ffi_param_args, marshal_param_to_ffi, opaque_lease_resource};
+use super::super::marshal::{SplitBytesTypes, ffi_param_args, marshal_param_to_ffi, opaque_lease_resource};
 use super::params_returns::return_type_name;
 use super::visitor_bridge::VisitorFunctionBridge;
 
@@ -92,6 +92,7 @@ fn emit_visitor_param_marshalling(
             opaque_types,
             prefix,
             "nativeResources",
+            &SplitBytesTypes::default(),
         );
     }
 }

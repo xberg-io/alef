@@ -148,6 +148,18 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/bytes_result_call.jinja"),
     ),
     (
+        "method_handle_from_json_with_bytes.jinja",
+        include_str!("templates/method_handle_from_json_with_bytes.jinja"),
+    ),
+    (
+        "marshal_split_bytes_named.jinja",
+        include_str!("templates/marshal_split_bytes_named.jinja"),
+    ),
+    (
+        "record_without_bytes.jinja",
+        include_str!("templates/record_without_bytes.jinja"),
+    ),
+    (
         "method_handle_from_json.jinja",
         include_str!("templates/method_handle_from_json.jinja"),
     ),

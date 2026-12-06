@@ -1,0 +1,5 @@
+
+    /** Copy of this record without the byte payload, sent as metadata next to the bytes. */
+    {{ type_name }} withoutBytes() {
+        return new {{ type_name }}({{ args }});
+    }

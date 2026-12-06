@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::super::helpers::{emit_javadoc_for_item, is_bridge_param_java, render_nullable_type};
 use super::super::marshal::{
-    ffi_param_args, is_bytes_result, is_ffi_string_return, java_ffi_return_cast, java_ffi_return_expr,
+    SplitBytesTypes, ffi_param_args, is_bytes_result, is_ffi_string_return, java_ffi_return_cast, java_ffi_return_expr,
     marshal_param_to_ffi, opaque_lease_resource,
 };
 use super::params_returns::public_arg_names;
@@ -141,6 +141,7 @@ fn emit_try_and_marshalling(
     opaque_types: &AHashSet<String>,
     bridge_param_names: &HashSet<String>,
     bridge_type_aliases: &HashSet<String>,
+    split_bytes: &SplitBytesTypes,
 ) {
     let lease_resources = func
         .params
@@ -155,7 +156,15 @@ fn emit_try_and_marshalling(
         "ffi_try_finally_block_start.jinja",
         crate::alef_context! { lease_resources },
     ));
-    emit_param_marshalling(out, func, prefix, opaque_types, bridge_param_names, bridge_type_aliases);
+    emit_param_marshalling(
+        out,
+        func,
+        prefix,
+        opaque_types,
+        bridge_param_names,
+        bridge_type_aliases,
+        split_bytes,
+    );
 }
 
 fn emit_param_marshalling(
@@ -165,6 +174,7 @@ fn emit_param_marshalling(
     opaque_types: &AHashSet<String>,
     bridge_param_names: &HashSet<String>,
     bridge_type_aliases: &HashSet<String>,
+    split_bytes: &SplitBytesTypes,
 ) {
     for param in &func.params {
         if is_bridge_param_java(param, bridge_param_names, bridge_type_aliases) {
@@ -177,6 +187,7 @@ fn emit_param_marshalling(
             opaque_types,
             prefix,
             "nativeResources",
+            split_bytes,
         );
     }
 }
@@ -244,6 +255,7 @@ pub(super) fn gen_sync_function_method(out: &mut String, params: SyncFunctionMet
             clear_fn_handles,
             visitor_bridge: None,
             capsule_types,
+            split_bytes: &SplitBytesTypes::default(),
         },
     );
 }
@@ -259,6 +271,7 @@ pub(super) struct SyncFunctionMethodWithVisitorParams<'a> {
     pub(super) clear_fn_handles: &'a AHashMap<String, String>,
     pub(super) visitor_bridge: Option<&'a VisitorFunctionBridge>,
     pub(super) capsule_types: &'a HashMap<String, HostCapsuleTypeConfig>,
+    pub(super) split_bytes: &'a SplitBytesTypes,
 }
 
 pub(super) fn gen_sync_function_method_with_visitor(out: &mut String, params: SyncFunctionMethodWithVisitorParams<'_>) {
@@ -273,6 +286,7 @@ pub(super) fn gen_sync_function_method_with_visitor(out: &mut String, params: Sy
         clear_fn_handles,
         visitor_bridge,
         capsule_types,
+        split_bytes,
     } = params;
 
     if let Some(capsule_config) = capsule_return_config(func, capsule_types) {
@@ -302,6 +316,7 @@ pub(super) fn gen_sync_function_method_with_visitor(out: &mut String, params: Sy
             has_visitor_bridge,
             clear_fn_handles,
             visitor_bridge,
+            split_bytes,
         },
     );
 }
@@ -316,6 +331,7 @@ struct RegularSyncMethodParams<'a> {
     has_visitor_bridge: bool,
     clear_fn_handles: &'a AHashMap<String, String>,
     visitor_bridge: Option<&'a VisitorFunctionBridge>,
+    split_bytes: &'a SplitBytesTypes,
 }
 
 fn emit_regular_sync_method(out: &mut String, params: RegularSyncMethodParams<'_>) {
@@ -329,6 +345,7 @@ fn emit_regular_sync_method(out: &mut String, params: RegularSyncMethodParams<'_
         has_visitor_bridge,
         clear_fn_handles,
         visitor_bridge,
+        split_bytes,
     } = params;
     // A `&mut T` DTO parameter on a unit-returning function cannot be bound as an owned
     // by-value parameter returning void: see `emit_writeback_return`'s doc comment (issue
@@ -350,7 +367,15 @@ fn emit_regular_sync_method(out: &mut String, params: RegularSyncMethodParams<'_
     if has_visitor_bridge {
         emit_visitor_dispatch(out, func, bridge_param_names, bridge_type_aliases, visitor_bridge);
     }
-    emit_try_and_marshalling(out, func, prefix, opaque_types, bridge_param_names, bridge_type_aliases);
+    emit_try_and_marshalling(
+        out,
+        func,
+        prefix,
+        opaque_types,
+        bridge_param_names,
+        bridge_type_aliases,
+        split_bytes,
+    );
     let invocation = SyncInvocation::new(SyncInvocationParams {
         func,
         prefix,
@@ -418,7 +443,15 @@ pub(super) fn gen_capsule_function_method(out: &mut String, params: CapsuleFunct
         &return_type,
         &public_params(func, bridge_param_names, bridge_type_aliases),
     );
-    emit_try_and_marshalling(out, func, prefix, opaque_types, bridge_param_names, bridge_type_aliases);
+    emit_try_and_marshalling(
+        out,
+        func,
+        prefix,
+        opaque_types,
+        bridge_param_names,
+        bridge_type_aliases,
+        &SplitBytesTypes::default(),
+    );
     let call_args = ffi_call_args(func, opaque_types, bridge_param_names, bridge_type_aliases);
     emit_capsule_result_call(out, func, prefix, &call_args);
     emit_capsule_construct(out, config, class_name);

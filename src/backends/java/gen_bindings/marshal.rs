@@ -1,6 +1,6 @@
 use crate::backends::java::type_map::java_ffi_type;
 use crate::core::ir::{FunctionDef, ParamDef, PrimitiveType, TypeRef};
-use ahash::AHashSet;
+use ahash::{AHashMap, AHashSet};
 use heck::ToSnakeCase;
 
 /// Returns true when the function's Rust return type is `Result<Vec<u8>>` (or
@@ -176,7 +176,49 @@ struct NamedFieldShape {
     optional: bool,
 }
 
-fn marshal_named(out: &mut String, name: &str, type_name: &str, shape: NamedFieldShape, prefix: &str, resources: &str) {
+/// A serde record whose single optional byte field travels through the byte-aware
+/// `{prefix}_{type}_from_json_with_bytes` C entry point instead of the JSON document.
+#[derive(Clone, Debug)]
+pub(crate) struct SplitBytesType {
+    /// Java accessor of the byte field (`bytes`).
+    pub bytes_accessor: String,
+    /// Java accessor of a `uri` field that must be empty for the split path, when the record has one.
+    pub uri_accessor: Option<String>,
+}
+
+/// Split-bytes records by type name.
+pub(crate) type SplitBytesTypes = AHashMap<String, SplitBytesType>;
+
+/// Collect every record that opts into split byte transport (see
+/// [`crate::codegen::shared::split_bytes_field`]) and is reachable through the FFI `from_json_with_bytes` symbol.
+pub(crate) fn split_bytes_types(api: &crate::core::ir::ApiSurface) -> SplitBytesTypes {
+    api.types
+        .iter()
+        .filter_map(|typ| {
+            let field = crate::codegen::shared::split_bytes_field(typ)?;
+            let uri_accessor = crate::codegen::shared::binding_fields(&typ.fields)
+                .find(|f| f.name == "uri" && f.ty == TypeRef::String && !f.serde_skip)
+                .map(|f| crate::codegen::naming::to_java_name(&f.name));
+            Some((
+                typ.name.clone(),
+                SplitBytesType {
+                    bytes_accessor: crate::codegen::naming::to_java_name(&field.name),
+                    uri_accessor,
+                },
+            ))
+        })
+        .collect()
+}
+
+fn marshal_named(
+    out: &mut String,
+    name: &str,
+    type_name: &str,
+    shape: NamedFieldShape,
+    prefix: &str,
+    resources: &str,
+    split_bytes: &SplitBytesTypes,
+) {
     let NamedFieldShape { opaque, optional } = shape;
     if opaque {
         let template = if optional {
@@ -189,6 +231,20 @@ fn marshal_named(out: &mut String, name: &str, type_name: &str, shape: NamedFiel
     }
     let type_upper = type_name.to_snake_case().to_uppercase();
     let prefix_upper = prefix.to_uppercase();
+    if let Some(split) = split_bytes.get(type_name) {
+        out.push_str(&crate::backends::java::template_env::render(
+            "marshal_split_bytes_named.jinja",
+            crate::alef_context! {
+                cname => format!("c{name}"), name,
+                bytes_accessor => &split.bytes_accessor,
+                uri_accessor => &split.uri_accessor,
+                from_json_handle => format!("NativeLib.{prefix_upper}_{type_upper}_FROM_JSON"),
+                from_json_with_bytes_handle => format!("NativeLib.{prefix_upper}_{type_upper}_FROM_JSON_WITH_BYTES"),
+                free_handle => format!("NativeLib.{prefix_upper}_{type_upper}_FREE"), resources,
+            },
+        ));
+        return;
+    }
     let template = if optional {
         "marshal_optional_named_type.jinja"
     } else {
@@ -244,6 +300,7 @@ fn marshal_optional(
     opaque_types: &AHashSet<String>,
     prefix: &str,
     resources: &str,
+    split_bytes: &SplitBytesTypes,
 ) {
     match inner {
         TypeRef::String | TypeRef::Char => render_marshaled_value(out, "marshal_optional_string.jinja", name),
@@ -259,6 +316,7 @@ fn marshal_optional(
             },
             prefix,
             resources,
+            split_bytes,
         ),
         TypeRef::Primitive(primitive) => marshal_optional_primitive(out, name, primitive),
         _ => {}
@@ -272,6 +330,7 @@ pub(crate) fn marshal_param_to_ffi(
     opaque_types: &AHashSet<String>,
     prefix: &str,
     resources: &str,
+    split_bytes: &SplitBytesTypes,
 ) {
     match ty {
         TypeRef::String | TypeRef::Char => render_marshaled_value(out, "marshal_string.jinja", name),
@@ -287,8 +346,9 @@ pub(crate) fn marshal_param_to_ffi(
             },
             prefix,
             resources,
+            split_bytes,
         ),
-        TypeRef::Optional(inner) => marshal_optional(out, name, inner, opaque_types, prefix, resources),
+        TypeRef::Optional(inner) => marshal_optional(out, name, inner, opaque_types, prefix, resources, split_bytes),
         TypeRef::Vec(inner) | TypeRef::Map(_, inner) => {
             let java_writer = build_collection_writer_for(inner, ty, opaque_types);
             out.push_str(&crate::backends::java::template_env::render(
