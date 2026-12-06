@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Ruby: zero-argument sync free functions now pass the function item directly to `alef_magnus_run_without_gvl` instead of emitting a redundant `move || fn()` closure that fails `clippy::redundant_closure` under `-D warnings`.
+- Ruby: sync trait bridge callbacks invoked from a Ruby thread detached by `alef_magnus_run_without_gvl` now re-acquire the GVL on that calling Ruby thread via `rb_thread_call_with_gvl` instead of routing through the single background dispatcher thread, preserving `Thread.current` and allowing concurrent Ruby callbacks without deadlocking.
+
 ## [0.134.15] - 2026-12-06
 
 ### Fixed
@@ -18,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Node: a tagged enum variant's `i64`/`u64` field is unwrapped from and rewrapped into the validating integer wrapper in the generated `From` impls, so a regenerated binding compiles instead of assigning `Option<AlefNapiInt64>` to `Option<i64>`.
+### Fixed
+
+- Ruby: zero-argument sync free functions now pass the function item directly to `alef_magnus_run_without_gvl` instead of emitting a redundant `move || fn()` closure that fails `clippy::redundant_closure` under `-D warnings`.
+- Ruby: sync trait bridge callbacks invoked from a Ruby thread detached by `alef_magnus_run_without_gvl` now re-acquire the GVL on that calling Ruby thread via `rb_thread_call_with_gvl` instead of routing through the single background dispatcher thread, preserving `Thread.current` and allowing concurrent Ruby callbacks without deadlocking.
 
 ## [0.134.13] - 2026-12-06
 

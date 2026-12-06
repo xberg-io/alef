@@ -168,6 +168,28 @@ gem_name = "test_lib"
     }
 
     #[test]
+    fn gen_zero_arg_sync_function_passes_function_item_directly_to_gvl_helper() {
+        let mut func = simple_func("inventory", false);
+        func.params.clear();
+        let code = gen_function(
+            &func,
+            &crate::backends::magnus::type_map::MagnusMapper,
+            &Default::default(),
+            &Default::default(),
+            "test_lib",
+            &crate::core::ir::ApiSurface::default(),
+        );
+        assert!(
+            code.contains("alef_magnus_run_without_gvl(test_lib::inventory)"),
+            "a zero-arg sync core call must pass the function item directly without a redundant closure: {code}"
+        );
+        assert!(
+            !code.contains("move || test_lib::inventory()"),
+            "must not emit a clippy::redundant_closure for zero-arg sync calls: {code}"
+        );
+    }
+
+    #[test]
     fn gen_sync_function_keeps_the_gvl_for_a_borrowed_return() {
         let mut func = simple_func("process", false);
         func.returns_ref = true;

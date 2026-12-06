@@ -1,3 +1,17 @@
+std::thread_local! {
+    static ALEF_MAGNUS_GVL_DETACH_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Returns true when the current OS thread is a Ruby thread detached via `alef_magnus_run_without_gvl`.
+///
+/// Trait bridges use this to distinguish a GVL-detached Ruby thread (which must re-acquire the GVL
+/// on itself via `rb_thread_call_with_gvl` to preserve `Thread.current` and allow concurrent
+/// Ruby callbacks) from a non-Ruby worker thread (which must use the background dispatcher). ~keep
+#[allow(dead_code)]
+fn alef_magnus_is_detached_ruby_thread() -> bool {
+    ALEF_MAGNUS_GVL_DETACH_DEPTH.with(|depth| depth.get() > 0)
+}
+
 /// Run owned Rust work while the calling Ruby thread releases the GVL.
 ///
 /// Every binding wrapper converts its Ruby arguments to owned Rust data before this call and
@@ -8,6 +22,17 @@ fn alef_magnus_run_without_gvl<F, T>(callback: F) -> T
 where
     F: FnOnce() -> T,
 {
+    if alef_magnus_is_detached_ruby_thread() {
+        return callback();
+    }
+
+    struct DetachGuard;
+    impl Drop for DetachGuard {
+        fn drop(&mut self) {
+            ALEF_MAGNUS_GVL_DETACH_DEPTH.with(|depth| depth.set(depth.get().saturating_sub(1)));
+        }
+    }
+
     struct RunState<F, T> {
         callback: Option<F>,
         result: Option<std::thread::Result<T>>,
@@ -23,6 +48,8 @@ where
             state.result = Some(Err(Box::new("Alef Magnus callback already consumed")));
             return std::ptr::null_mut();
         };
+        ALEF_MAGNUS_GVL_DETACH_DEPTH.with(|depth| depth.set(depth.get() + 1));
+        let _guard = DetachGuard;
         state.result = Some(std::panic::catch_unwind(std::panic::AssertUnwindSafe(callback)));
         std::ptr::null_mut()
     }
@@ -44,6 +71,66 @@ where
     }
 
     match state.result.expect("Alef Magnus callback did not run") {
+        Ok(result) => result,
+        Err(payload) => std::panic::resume_unwind(payload),
+    }
+}
+
+/// Re-acquire the GVL on the calling Ruby thread while inside `alef_magnus_run_without_gvl`.
+///
+/// Must only be called when `alef_magnus_is_detached_ruby_thread()` is true. ~keep
+#[allow(dead_code)]
+fn alef_magnus_run_with_gvl<F, T>(callback: F) -> T
+where
+    F: FnOnce(&magnus::Ruby) -> T,
+{
+    struct ReattachGuard(usize);
+    impl Drop for ReattachGuard {
+        fn drop(&mut self) {
+            ALEF_MAGNUS_GVL_DETACH_DEPTH.with(|depth| depth.set(self.0));
+        }
+    }
+
+    struct RunState<F, T> {
+        callback: Option<F>,
+        result: Option<std::thread::Result<T>>,
+    }
+
+    extern "C" fn run_with_gvl<F, T>(data: *mut std::ffi::c_void) -> *mut std::ffi::c_void
+    where
+        F: FnOnce(&magnus::Ruby) -> T,
+    {
+        // SAFETY: `data` points to the caller's RunState for the duration of this callback,
+        // and `rb_thread_call_with_gvl` invokes it on this Ruby thread with the GVL held.
+        let state = unsafe { &mut *(data as *mut RunState<F, T>) };
+        let Some(callback) = state.callback.take() else {
+            state.result = Some(Err(Box::new("Alef Magnus GVL callback already consumed")));
+            return std::ptr::null_mut();
+        };
+        let saved = ALEF_MAGNUS_GVL_DETACH_DEPTH.with(|depth| depth.replace(0));
+        let _guard = ReattachGuard(saved);
+        // SAFETY: `rb_thread_call_with_gvl` guarantees the current thread holds the GVL.
+        let ruby = unsafe { magnus::Ruby::get_unchecked() };
+        state.result = Some(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            callback(&ruby)
+        })));
+        std::ptr::null_mut()
+    }
+
+    let mut state = RunState {
+        callback: Some(callback),
+        result: None,
+    };
+    // SAFETY: caller verified this OS thread is a Ruby thread detached via
+    // `alef_magnus_run_without_gvl`, and `state` remains live until the call returns.
+    unsafe {
+        rb_sys::rb_thread_call_with_gvl(
+            Some(run_with_gvl::<F, T>),
+            &mut state as *mut RunState<F, T> as *mut std::ffi::c_void,
+        );
+    }
+
+    match state.result.expect("Alef Magnus GVL callback did not run") {
         Ok(result) => result,
         Err(payload) => std::panic::resume_unwind(payload),
     }
