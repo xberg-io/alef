@@ -128,6 +128,10 @@ pub fn gen_static_method(
     // return cannot cross the closure boundary and keeps the GIL. ~keep
     let static_sync_detach = !method.is_async
         && cfg.async_pattern == AsyncPattern::Pyo3FutureIntoPy
+        // `new`/`default` are called from generated code as `Self::new()` / `Self::default()`
+        // with no `py` handle, and they only build a value, so they stay zero-argument calls.
+        && method.name != "new"
+        && method.name != "default"
         && !method.returns_ref
         && !method.returns_cow;
 

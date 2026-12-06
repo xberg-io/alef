@@ -140,6 +140,46 @@ fn sync_pyo3_instance_method_with_borrowed_return_keeps_gil() {
     );
 }
 
+/// `new` and `default` are invoked from generated code as `Self::new()` / `Self::default()` with no
+/// Python handle, so they must never take the injected `py` parameter or detach.
+#[test]
+fn sync_pyo3_new_and_default_stay_zero_argument() {
+    use crate::codegen::generators::gen_static_method;
+    use crate::core::ir::{MethodDef, TypeDef};
+
+    for name in ["new", "default"] {
+        let method = MethodDef {
+            name: name.to_owned(),
+            is_static: true,
+            return_type: TypeRef::Named("Pack".to_owned()),
+            ..MethodDef::default()
+        };
+        let typ = TypeDef {
+            name: "Pack".to_owned(),
+            rust_path: "sample_core::Pack".to_owned(),
+            is_opaque: true,
+            is_clone: true,
+            ..TypeDef::default()
+        };
+        let mapper = crate::backends::pyo3::type_map::Pyo3Mapper::new();
+        let cfg = crate::backends::pyo3::gen_bindings::config::binding_config("sample_core", true);
+        let output = gen_static_method(
+            &method,
+            &mapper,
+            &cfg,
+            &typ,
+            &ahash::AHashMap::new(),
+            &ahash::AHashSet::new(),
+            &ahash::AHashSet::new(),
+        );
+        assert!(
+            !output.contains("py: Python"),
+            "`{name}` is called internally without a Python handle:\n{output}"
+        );
+        assert!(!output.contains("py.detach"), "`{name}` must not detach:\n{output}");
+    }
+}
+
 /// classify_param_type returns Plain for a bare Named type.
 #[test]
 fn classify_param_type_returns_plain_for_named() {

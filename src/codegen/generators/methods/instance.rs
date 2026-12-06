@@ -89,6 +89,9 @@ pub fn gen_method(
     // closure, so it keeps the GIL. ~keep
     let pyo3_sync_detach = cfg.async_pattern == AsyncPattern::Pyo3FutureIntoPy
         && !method.is_async
+        // `default` is called from generated signature defaults as `Self::default()` with no `py`
+        // handle, and it only builds a config value, so it must stay a zero-argument call.
+        && method.name != "default"
         && !is_owned_receiver
         && !is_ref_mut_receiver
         && !method.returns_ref
