@@ -344,6 +344,9 @@ impl TraitBridgeGenerator for MagnusBridgeGenerator {
              }};\n\
              match magnus::Ruby::get() {{\n\
                  Ok(ruby) => callback(&ruby, self.inner.get_inner_with(&ruby)),\n\
+                 Err(_) if alef_magnus_is_detached_ruby_thread() => {{\n\
+                     alef_magnus_run_with_gvl(|ruby| callback(ruby, self.inner.get_inner_with(ruby)))\n\
+                 }}\n\
                  Err(_) => match self.runtime_dispatcher.dispatch(callback) {{\n\
                      Ok(result) => result,\n\
                      Err(error) => {dispatch_failure},\n\
@@ -827,6 +830,20 @@ mod forwarding_tests {
                 .code
                 .contains("RbOcrBackendBridgeDefaultSupportsTableDetection(self).supports_table_detection()"),
             "fallback must run the Rust default via the delegate:\n{}",
+            output.code
+        );
+        assert!(
+            output
+                .code
+                .contains("Err(_) if alef_magnus_is_detached_ruby_thread() =>"),
+            "sync trait bridge must re-acquire GVL on the calling Ruby thread when detached:\n{}",
+            output.code
+        );
+        assert!(
+            output
+                .code
+                .contains("alef_magnus_run_with_gvl(|ruby| callback(ruby, self.inner.get_inner_with(ruby)))"),
+            "detached Ruby thread must run the callback via alef_magnus_run_with_gvl:\n{}",
             output.code
         );
     }

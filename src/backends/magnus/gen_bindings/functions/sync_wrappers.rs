@@ -164,7 +164,9 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_function(
         let core_call = format!("{core_fn_path}({call_args})");
         // Every argument has been converted to owned Rust data, so the core call never touches a
         // Ruby value and can release the GVL (the async wrapper already does). A borrowed return
-        // cannot escape the closure and keeps the GVL. ~keep
+        // cannot escape the closure and keeps the GVL. Zero-arg calls keep a closure so non-Rust
+        // ABIs (such as `extern "C" fn`) still compile, with `#[allow(clippy::redundant_closure)]`
+        // emitted on the wrapper function below. ~keep
         let core_call = if func.is_async || func.returns_ref || func.returns_cow {
             core_call
         } else {
@@ -254,9 +256,13 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_function(
     } else {
         gen_magnus_unimplemented_body(&func.return_type, &func.name, has_error)
     };
-    // Add #[allow(unused_variables)] to functions with unimplemented bodies to suppress warnings for unused params
+    // Add #[allow(unused_variables)] to functions with unimplemented bodies to suppress warnings for unused params,
+    // and #[allow(clippy::redundant_closure)] on zero-arg detached wrappers so `move || core::fn()` stays clean
+    // under `-D warnings` without breaking `extern "C" fn` items or emitting braced return blocks.
     let allow_attr = if !can_delegate && !serde_recoverable {
         "#[allow(unused_variables)]\n"
+    } else if func.params.is_empty() && !func.is_async && !func.returns_ref && !func.returns_cow {
+        "#[allow(clippy::redundant_closure)]\n"
     } else {
         ""
     };
