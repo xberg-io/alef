@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.134.16] - 2026-12-06
+
 ### Fixed
 
 - Ruby: zero-argument sync free functions now add a targeted `#[allow(clippy::redundant_closure)]` around `alef_magnus_run_without_gvl(move || ...)` so generated crates stay clean under `-D warnings` while preserving `extern "C" fn` compatibility.
@@ -23,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Node: a tagged enum variant's `i64`/`u64` field is unwrapped from and rewrapped into the validating integer wrapper in the generated `From` impls, so a regenerated binding compiles instead of assigning `Option<AlefNapiInt64>` to `Option<i64>`.
+
 ### Fixed
 
 - Ruby: zero-argument sync free functions now pass the function item directly to `alef_magnus_run_without_gvl` instead of emitting a redundant `move || fn()` closure that fails `clippy::redundant_closure` under `-D warnings`.
