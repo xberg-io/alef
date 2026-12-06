@@ -128,7 +128,7 @@ impl napi::bindgen_prelude::FromNapiValue for AlefNapiInt64 {
             if !value.is_finite() || value.fract() != 0.0 {
                 return Err(alef_napi_integer_error("i64", "a fractional or non-finite number"));
             }
-            if !(value >= -9_223_372_036_854_775_808.0 && value < 9_223_372_036_854_775_808.0) {
+            if !(-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&value) {
                 return Err(alef_napi_integer_error("i64", "a number outside the i64 range"));
             }
             Ok(Self(value as i64))
@@ -180,7 +180,7 @@ impl napi::bindgen_prelude::FromNapiValue for AlefNapiUint64 {
             if !value.is_finite() || value.fract() != 0.0 {
                 return Err(alef_napi_integer_error("u64", "a fractional or non-finite number"));
             }
-            if !(value >= 0.0 && value < 18_446_744_073_709_551_616.0) {
+            if !(0.0..18_446_744_073_709_551_616.0).contains(&value) {
                 return Err(alef_napi_integer_error("u64", "a number outside the u64 range"));
             }
             Ok(Self(value as u64))
