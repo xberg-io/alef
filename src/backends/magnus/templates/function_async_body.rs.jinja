@@ -1,4 +1,5 @@
 let async_result = alef_magnus_run_without_gvl(move || -> Result<_, String> {
+    let _async_guard = alef_magnus_enter_async_runtime();
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

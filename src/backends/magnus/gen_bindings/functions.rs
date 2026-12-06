@@ -168,7 +168,7 @@ gem_name = "test_lib"
     }
 
     #[test]
-    fn gen_zero_arg_sync_function_passes_function_item_directly_to_gvl_helper() {
+    fn gen_zero_arg_sync_function_allows_redundant_closure_for_non_rust_abi_compat() {
         let mut func = simple_func("inventory", false);
         func.params.clear();
         let code = gen_function(
@@ -180,12 +180,10 @@ gem_name = "test_lib"
             &crate::core::ir::ApiSurface::default(),
         );
         assert!(
-            code.contains("alef_magnus_run_without_gvl(test_lib::inventory)"),
-            "a zero-arg sync core call must pass the function item directly without a redundant closure: {code}"
-        );
-        assert!(
-            !code.contains("move || test_lib::inventory()"),
-            "must not emit a clippy::redundant_closure for zero-arg sync calls: {code}"
+            code.contains(
+                "{ #[allow(clippy::redundant_closure)] alef_magnus_run_without_gvl(move || test_lib::inventory()) }"
+            ),
+            "zero-arg sync calls must keep a closure (for extern \"C\" compatibility) with a targeted clippy allowance: {code}"
         );
     }
 

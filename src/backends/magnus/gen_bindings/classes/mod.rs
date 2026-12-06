@@ -391,7 +391,7 @@ fn gen_opaque_async_instance_method(
                      .thread_stack_size(ASYNC_METHOD_RUNTIME_STACK_SIZE_BYTES)\n            \
                      .build()\n            \
                      .map_err(alef_magnus_err)?;\n        \
-                 let result = alef_magnus_run_without_gvl(move || rt.block_on(async {{ {core_call}.await }}));\n        \
+                 let result = alef_magnus_run_without_gvl(move || {{ let _async_guard = alef_magnus_enter_async_runtime(); rt.block_on(async {{ {core_call}.await }}) }});\n        \
                  let result = result.map_err(alef_magnus_err)?;\n        \
                  Ok({result_wrap})"
             )
@@ -406,7 +406,7 @@ fn gen_opaque_async_instance_method(
                      .thread_stack_size(ASYNC_METHOD_RUNTIME_STACK_SIZE_BYTES)\n            \
                      .build()\n            \
                      .map_err(alef_magnus_err)?;\n        \
-                 let result = alef_magnus_run_without_gvl(move || rt.block_on(async {{ {core_call}.await }}));\n        \
+                 let result = alef_magnus_run_without_gvl(move || {{ let _async_guard = alef_magnus_enter_async_runtime(); rt.block_on(async {{ {core_call}.await }}) }});\n        \
                  {result_wrap}"
             )
         }
@@ -753,7 +753,7 @@ fn gen_async_instance_method(
                      .thread_stack_size(ASYNC_METHOD_RUNTIME_STACK_SIZE_BYTES)\n            \
                      .build()\n            \
                      .map_err(alef_magnus_err)?;\n        \
-                 let result = alef_magnus_run_without_gvl(move || rt.block_on(async {{ core_self.{name}({call_args}).await }}));\n        \
+                 let result = alef_magnus_run_without_gvl(move || {{ let _async_guard = alef_magnus_enter_async_runtime(); rt.block_on(async {{ core_self.{name}({call_args}).await }}) }});\n        \
                  let result = result.map_err(alef_magnus_err)?;\n        \
                  Ok(result{result_wrap})",
                 name = method.name
@@ -769,7 +769,7 @@ fn gen_async_instance_method(
                      .thread_stack_size(ASYNC_METHOD_RUNTIME_STACK_SIZE_BYTES)\n            \
                      .build()\n            \
                      .map_err(alef_magnus_err)?;\n        \
-                 let result = alef_magnus_run_without_gvl(move || rt.block_on(async {{ core_self.{name}({call_args}).await }}));\n        \
+                 let result = alef_magnus_run_without_gvl(move || {{ let _async_guard = alef_magnus_enter_async_runtime(); rt.block_on(async {{ core_self.{name}({call_args}).await }}) }});\n        \
                  result{result_wrap}",
                 name = method.name
             )
