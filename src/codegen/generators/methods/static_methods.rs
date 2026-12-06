@@ -123,6 +123,14 @@ pub fn gen_static_method(
     let adapter_key = format!("{}.{}", type_name, method.name);
     let adapter_override = adapter_bodies.get(&adapter_key).cloned();
 
+    // A sync static method runs on the caller's thread with the GIL held; the core call is pure
+    // Rust after argument conversion, so detach it like the sync free functions. A borrowed
+    // return cannot cross the closure boundary and keeps the GIL. ~keep
+    let static_sync_detach = !method.is_async
+        && cfg.async_pattern == AsyncPattern::Pyo3FutureIntoPy
+        && !method.returns_ref
+        && !method.returns_cow;
+
     let body = if let Some(adapter_body) = adapter_override {
         adapter_body
     } else if !can_delegate {
@@ -161,6 +169,11 @@ pub fn gen_static_method(
         )
     } else {
         let core_call = format!("{core_type_path}::{}({call_args})", actual_method_name);
+        let core_call = if static_sync_detach {
+            format!("py.detach(move || {core_call})")
+        } else {
+            core_call
+        };
         if method.error_type.is_some() {
             let err_conv = match cfg.async_pattern {
                 AsyncPattern::Pyo3FutureIntoPy => {
@@ -232,6 +245,12 @@ pub fn gen_static_method(
                 wrapped_params,
                 "\n    ) -> ".to_string(),
             )
+        } else if static_sync_detach {
+            (
+                format!("pub fn {}(py: Python<'_>,\n        ", method.name),
+                wrapped_params,
+                "\n    ) -> ".to_string(),
+            )
         } else {
             (
                 format!("pub fn {}(\n        ", method.name),
@@ -242,6 +261,12 @@ pub fn gen_static_method(
     } else if static_needs_py {
         (
             format!("pub fn {}{method_lifetime}(py: Python<'py>, ", method.name),
+            params,
+            ") -> ".to_string(),
+        )
+    } else if static_sync_detach {
+        (
+            format!("pub fn {}(py: Python<'_>, ", method.name),
             params,
             ") -> ".to_string(),
         )

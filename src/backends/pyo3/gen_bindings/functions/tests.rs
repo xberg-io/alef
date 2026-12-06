@@ -43,6 +43,103 @@ fn sync_pyo3_free_fn_releases_gil_around_core_call() {
     );
 }
 
+/// Sync PyO3 instance methods must release the GIL across the blocking core call, exactly like
+/// the sync free functions. Without it one call stalls every other Python thread for its
+/// duration.
+#[test]
+fn sync_pyo3_instance_method_releases_gil_around_core_call() {
+    use crate::codegen::generators::gen_method;
+    use crate::core::ir::{MethodDef, ReceiverKind, TypeDef};
+
+    let method = MethodDef {
+        name: "process".to_owned(),
+        params: vec![crate::core::ir::ParamDef {
+            name: "text".to_owned(),
+            ty: TypeRef::String,
+            optional: false,
+            default: None,
+            ..crate::core::ir::ParamDef::default()
+        }],
+        return_type: TypeRef::Primitive(crate::core::ir::PrimitiveType::U64),
+        receiver: Some(ReceiverKind::Ref),
+        ..MethodDef::default()
+    };
+    let typ = TypeDef {
+        name: "Pack".to_owned(),
+        rust_path: "sample_core::Pack".to_owned(),
+        is_opaque: true,
+        is_clone: true,
+        ..TypeDef::default()
+    };
+    let mapper = crate::backends::pyo3::type_map::Pyo3Mapper::new();
+    let cfg = crate::backends::pyo3::gen_bindings::config::binding_config("sample_core", true);
+
+    let output = gen_method(
+        &method,
+        &mapper,
+        &cfg,
+        &typ,
+        true,
+        &ahash::AHashSet::new(),
+        &ahash::AHashSet::new(),
+        &ahash::AHashMap::new(),
+    );
+
+    assert!(
+        output.contains("py: Python<'_>"),
+        "expected an injected `py` handle on the sync method:\n{output}"
+    );
+    assert!(
+        output.contains("let inner = self.inner.clone();"),
+        "the detached closure must own its receiver:\n{output}"
+    );
+    assert!(
+        output.contains("py.detach(move || inner.process("),
+        "expected the core call wrapped in `py.detach`:\n{output}"
+    );
+}
+
+/// A borrowed return cannot cross the `py.detach` closure, so that method keeps the GIL.
+#[test]
+fn sync_pyo3_instance_method_with_borrowed_return_keeps_gil() {
+    use crate::codegen::generators::gen_method;
+    use crate::core::ir::{MethodDef, ReceiverKind, TypeDef};
+
+    let method = MethodDef {
+        name: "label".to_owned(),
+        params: vec![],
+        return_type: TypeRef::String,
+        receiver: Some(ReceiverKind::Ref),
+        returns_ref: true,
+        ..MethodDef::default()
+    };
+    let typ = TypeDef {
+        name: "Pack".to_owned(),
+        rust_path: "sample_core::Pack".to_owned(),
+        is_opaque: true,
+        is_clone: true,
+        ..TypeDef::default()
+    };
+    let mapper = crate::backends::pyo3::type_map::Pyo3Mapper::new();
+    let cfg = crate::backends::pyo3::gen_bindings::config::binding_config("sample_core", true);
+
+    let output = gen_method(
+        &method,
+        &mapper,
+        &cfg,
+        &typ,
+        true,
+        &ahash::AHashSet::new(),
+        &ahash::AHashSet::new(),
+        &ahash::AHashMap::new(),
+    );
+
+    assert!(
+        !output.contains("py.detach"),
+        "a borrow cannot cross the closure boundary:\n{output}"
+    );
+}
+
 /// classify_param_type returns Plain for a bare Named type.
 #[test]
 fn classify_param_type_returns_plain_for_named() {

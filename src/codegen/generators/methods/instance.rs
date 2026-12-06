@@ -83,6 +83,17 @@ pub fn gen_method(
 
     let self_needs_mutex = is_opaque && mutex_types.contains(type_name.as_str());
 
+    // A sync pyclass method runs on the caller's thread with the GIL held, so a blocking core
+    // call stalls every other Python thread. Detach it like the sync free functions already do.
+    // A method that consumes the receiver or returns a borrow of it cannot move its data into the
+    // closure, so it keeps the GIL. ~keep
+    let pyo3_sync_detach = cfg.async_pattern == AsyncPattern::Pyo3FutureIntoPy
+        && !method.is_async
+        && !is_owned_receiver
+        && !is_ref_mut_receiver
+        && !method.returns_ref
+        && !method.returns_cow;
+
     let opaque_can_delegate = is_opaque
         && !method.sanitized
         && (!is_ref_mut_receiver || self_needs_mutex)
@@ -452,7 +463,26 @@ pub fn gen_method(
             method.error_type.as_deref(),
         )
     } else {
-        let core_call = make_core_call(&method.name);
+        let (detach_prelude, core_call) = if pyo3_sync_detach {
+            if is_opaque {
+                let receiver = if self_needs_mutex {
+                    "inner.lock().unwrap()"
+                } else {
+                    "inner"
+                };
+                (
+                    "let inner = self.inner.clone();\n        ".to_string(),
+                    format!("py.detach(move || {receiver}.{}({call_args}))", method.name),
+                )
+            } else {
+                (
+                    format!("let core_self = {core_type_path}::from(self.clone());\n        "),
+                    format!("py.detach(move || core_self.{}({call_args}))", method.name),
+                )
+            }
+        } else {
+            (String::new(), make_core_call(&method.name))
+        };
         if method.error_type.is_some() {
             let err_conv = match cfg.async_pattern {
                 AsyncPattern::Pyo3FutureIntoPy => {
@@ -467,7 +497,7 @@ pub fn gen_method(
             };
             if is_opaque {
                 if matches!(method.return_type, TypeRef::Unit) {
-                    format!("{core_call}{err_conv}?;\n        Ok(())")
+                    format!("{detach_prelude}{core_call}{err_conv}?;\n        Ok(())")
                 } else {
                     let wrap = wrap_return_with_mutex_mapped(
                         &result_expr,
@@ -480,10 +510,10 @@ pub fn gen_method(
                         method.returns_cow,
                         mapper,
                     );
-                    format!("let result = {core_call}{err_conv}?;\n        Ok({wrap})")
+                    format!("{detach_prelude}let result = {core_call}{err_conv}?;\n        Ok({wrap})")
                 }
             } else {
-                format!("{core_call}{err_conv}")
+                format!("{detach_prelude}{core_call}{err_conv}")
             }
         } else if is_opaque {
             let unwrapped_call = apply_return_newtype_unwrap(&core_call, &method.return_newtype_wrapper);
@@ -503,9 +533,9 @@ pub fn gen_method(
                 cfg.cast_uints_to_i32,
                 cfg.cast_large_ints_to_f64,
             );
-            format!("{wrapped}{cast}")
+            format!("{detach_prelude}{wrapped}{cast}")
         } else {
-            core_call
+            format!("{detach_prelude}{core_call}")
         }
     };
     let adapter_key = format!("{}.{}", type_name, method.name);
@@ -538,9 +568,16 @@ pub fn gen_method(
     } else {
         body
     };
-    let self_param = match (needs_py, params.is_empty()) {
-        (true, true) => "&self, py: Python<'py>",
-        (true, false) => "&self, py: Python<'py>, ",
+    let inject_py = needs_py || pyo3_sync_detach;
+    let self_param = match (inject_py, params.is_empty()) {
+        (true, true) => match needs_py {
+            true => "&self, py: Python<'py>",
+            false => "&self, py: Python<'_>",
+        },
+        (true, false) => match needs_py {
+            true => "&self, py: Python<'py>, ",
+            false => "&self, py: Python<'_>, ",
+        },
         (false, true) => "&self",
         (false, false) => "&self, ",
     };
@@ -556,7 +593,13 @@ pub fn gen_method(
 
     let (sig_start, sig_params, sig_end) = if self_param.len() + params.len() > 100 {
         let wrapped_params = param_strings.join(",\n        ");
-        let py_param = if needs_py { "\n        py: Python<'py>," } else { "" };
+        let py_param = if needs_py {
+            "\n        py: Python<'py>,"
+        } else if pyo3_sync_detach {
+            "\n        py: Python<'_>,"
+        } else {
+            ""
+        };
         (
             format!(
                 "pub fn {}{method_lifetime}(\n        &self,{}\n        ",
@@ -573,7 +616,7 @@ pub fn gen_method(
         )
     };
 
-    let total_params = method.params.len() + 1 + if needs_py { 1 } else { 0 };
+    let total_params = method.params.len() + 1 + if inject_py { 1 } else { 0 };
     let sig_defaults = if cfg.needs_signature {
         function_sig_defaults(&method.params)
     } else {
