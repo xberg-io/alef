@@ -282,6 +282,8 @@ edition = "2024"
 
     let lib_rs = format!(
         r#"
+#![allow(dead_code, unused_variables)]
+
 use std::sync::Arc;
 
 use magnus::{{Error, Ruby}};
