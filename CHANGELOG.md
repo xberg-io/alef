@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.134.15] - 2026-12-06
+
+### Fixed
+
+- Ruby: streaming methods and their iterator polls (`crawl_stream`, `next_chunk`) run their `block_on` under `rb_thread_call_without_gvl`; only the yield to the Ruby block keeps the GVL. A consumer's stream no longer stalls every other Ruby thread while it waits for the next chunk.
+
 ## [0.134.14] - 2026-12-06
 
 ### Fixed

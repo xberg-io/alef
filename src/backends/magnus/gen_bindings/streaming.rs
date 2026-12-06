@@ -105,12 +105,14 @@ impl {iter_name} {{
         use magnus::value::ReprValue;
         let inner = self.inner.clone();
         let runtime = self.runtime.clone();
-        let chunk_opt = runtime.block_on(async move {{
-            let mut guard = inner.lock().await;
-            match guard.as_mut() {{
-                Some(stream) => futures::StreamExt::next(stream).await,
-                None => None,
-            }}
+        let chunk_opt = alef_magnus_run_without_gvl(move || {{
+            runtime.block_on(async move {{
+                let mut guard = inner.lock().await;
+                match guard.as_mut() {{
+                    Some(stream) => futures::StreamExt::next(stream).await,
+                    None => None,
+                }}
+            }})
         }});
         let ruby = unsafe {{ Ruby::get_unchecked() }};
         match chunk_opt {{
@@ -123,9 +125,11 @@ impl {iter_name} {{
                 // Drop the stream to release any resources.
                 let inner = self.inner.clone();
                 let runtime = self.runtime.clone();
-                runtime.block_on(async move {{
-                    let mut guard = inner.lock().await;
-                    *guard = None;
+                alef_magnus_run_without_gvl(move || {{
+                    runtime.block_on(async move {{
+                        let mut guard = inner.lock().await;
+                        *guard = None;
+                    }})
                 }});
                 Ok(ruby.qnil().as_value())
             }}
@@ -285,6 +289,23 @@ mod tests {
         assert!(
             !code.contains("sample_llm::"),
             "iterator struct must not contain hardcoded sample_llm:: — got:\n{code}"
+        );
+    }
+
+    #[test]
+    fn iterator_blocking_polls_release_the_gvl() {
+        let config = make_streaming_adapter("my_crate");
+        let adapter = StreamingAdapter::from_config(&config, "MyModule", "my_crate").unwrap();
+        let code = gen_iterator_struct(&adapter);
+        assert_eq!(
+            code.matches("alef_magnus_run_without_gvl").count(),
+            2,
+            "both the next-chunk poll and the stream drop must run detached:\n{code}"
+        );
+        assert!(
+            !code.contains("runtime.block_on(async move {{")
+                || code.contains("alef_magnus_run_without_gvl(move || {{\n            runtime.block_on"),
+            "no block_on may run while the GVL is held:\n{code}"
         );
     }
 

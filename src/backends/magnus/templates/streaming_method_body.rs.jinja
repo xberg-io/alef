@@ -17,8 +17,13 @@
             .map_err(|e| {
                 magnus::Error::new(unsafe { Ruby::get_unchecked() }.exception_runtime_error(), e.to_string())
             })?);
-        let stream = runtime.block_on(async { {{ core_call }}.await })
-            .map_err(alef_magnus_err)?;
+        // The stream is established by a network call; run it detached so the Ruby thread
+        // keeps the GVL while it waits.
+        let stream = {
+            let runtime = runtime.clone();
+            alef_magnus_run_without_gvl(move || runtime.block_on(async { {{ core_call }}.await }))
+        }
+        .map_err(alef_magnus_err)?;
         let iterator = {{ iter_name }} {
             inner: Arc::new(tokio::sync::Mutex::new(Some(stream))),
             runtime,
