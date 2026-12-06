@@ -251,8 +251,17 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_method(
     };
     let mut out = String::new();
     doc_emission::emit_rustdoc(&mut out, &method.doc, "");
+    // An opaque method is a call on a live resource (a parser, a client, a crawler), not a field
+    // accessor, so it can block for longer than a scheduler slice. Run it on the dirty CPU
+    // scheduler so it cannot stall the BEAM scheduler threads. Non-opaque methods stay plain
+    // because they are cheap value operations. ~keep
+    let template_name = if is_opaque {
+        "dirty_cpu_nif_function.rs.jinja"
+    } else {
+        "nif_function.rs.jinja"
+    };
     out.push_str(&template_env::render(
-        "nif_function.rs.jinja",
+        template_name,
         crate::alef_context! {
             func_name => &method_fn_name,
             params_str => &params.join(", "),
@@ -261,4 +270,53 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_method(
         },
     ));
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_method() -> MethodDef {
+        MethodDef {
+            name: "process".to_string(),
+            receiver: Some(ReceiverKind::Ref),
+            return_type: TypeRef::String,
+            ..Default::default()
+        }
+    }
+
+    fn render(is_opaque: bool) -> String {
+        let method = sample_method();
+        let types: AHashMap<&str, &TypeDef> = AHashMap::new();
+        gen_nif_method(
+            "Pack",
+            "sample_core::Pack",
+            &method,
+            &RustlerMapper,
+            is_opaque,
+            &AHashSet::new(),
+            &AHashSet::new(),
+            "sample_core",
+            &Default::default(),
+            &types,
+        )
+    }
+
+    #[test]
+    fn opaque_sync_method_runs_on_the_dirty_cpu_scheduler() {
+        let output = render(true);
+        assert!(
+            output.contains("schedule = \"DirtyCpu\""),
+            "an opaque method can outlive a scheduler slice and must not block one:\n{output}"
+        );
+    }
+
+    #[test]
+    fn non_opaque_sync_method_stays_on_the_normal_scheduler() {
+        let output = render(false);
+        assert!(
+            !output.contains("schedule = \"DirtyCpu\""),
+            "a cheap value method must not pay for a dirty scheduler:\n{output}"
+        );
+    }
 }
