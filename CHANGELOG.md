@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Ruby: compiled Clippy (`-D warnings`) and runtime GVL re-entry regression tests covering zero-argument `String` / `extern "C"` wrappers and sync vs. async trait-bridge callback routing.
+
 ## [0.134.17] - 2026-12-06
 
 ### Fixed
