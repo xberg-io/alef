@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crate::core::ir::{DefaultValue, FieldDef, TypeDef, TypeRef};
+use crate::core::ir::{DefaultValue, FieldDef, PrimitiveType, TypeDef, TypeRef};
 
 use super::shared::{constructor_fields, default_value_for_field_in_type, use_unwrap_or_default};
 
@@ -41,10 +41,21 @@ fn as_type_path_prefix(type_str: &str) -> String {
 /// and, on failure, raise a `TypeError` naming the field instead of silently discarding the
 /// error. Optional fields filter Ruby `nil` before this conversion, since `RHash::get`
 /// distinguishes a missing key from a present nil value. ~keep
-fn try_convert_or_raise(field_name: &str, type_prefix: &str) -> String {
-    format!(
-        "{type_prefix}::try_convert(v).map_err(|e| magnus::Error::new(unsafe {{ magnus::Ruby::get_unchecked() }}.exception_type_error(), format!(\"invalid value for `{field_name}`: {{}}\", e)))?"
-    )
+fn try_convert_or_raise(field_name: &str, type_prefix: &str, strict_integer: bool) -> String {
+    let convert = format!(
+        "{type_prefix}::try_convert(v).map_err(|e| magnus::Error::new(unsafe {{ magnus::Ruby::get_unchecked() }}.exception_type_error(), format!(\"invalid value for `{field_name}`: {{}}\", e)))"
+    );
+    // Ruby's own `to_int` coerces a Float by truncating it (`1.5` becomes `1`), which magnus's
+    // `Integer::try_convert` follows through `rb_to_int`. For a resource or security limit that
+    // silently changes the caller's meaning, so reject anything that is not a real Ruby Integer
+    // before converting. ~keep
+    if strict_integer {
+        format!(
+            "{{ if magnus::Integer::from_value(v).is_none() {{ return Err(magnus::Error::new(unsafe {{ magnus::Ruby::get_unchecked() }}.exception_type_error(), format!(\"invalid value for `{field_name}`: expected an Integer\"))); }} {convert}? }}"
+        )
+    } else {
+        format!("{convert}?")
+    }
 }
 
 /// Generate a hash-based Magnus constructor for types with many fields.
@@ -69,7 +80,22 @@ fn gen_magnus_hash_constructor(
                 Some(DefaultValue::FunctionCall(_) | DefaultValue::PublicFunctionCall(_))
             );
 
-            let try_convert = try_convert_or_raise(&field.name, &type_prefix);
+            let strict_integer = matches!(
+                effective_inner_ty,
+                TypeRef::Primitive(
+                    PrimitiveType::U8
+                        | PrimitiveType::U16
+                        | PrimitiveType::U32
+                        | PrimitiveType::U64
+                        | PrimitiveType::I8
+                        | PrimitiveType::I16
+                        | PrimitiveType::I32
+                        | PrimitiveType::I64
+                        | PrimitiveType::Usize
+                        | PrimitiveType::Isize
+                )
+            );
+            let try_convert = try_convert_or_raise(&field.name, &type_prefix, strict_integer);
 
             // `None => Default::default()` resolves against the *generated* re-declaration of the
             // field's type, never the core one. A core `impl Default` carrying

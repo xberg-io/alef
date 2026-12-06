@@ -169,10 +169,15 @@ fn test_gen_magnus_kwargs_constructor_hash_path_for_many_fields() {
     assert!(output.contains("ruby.to_symbol("), "should use symbol lookup");
     assert!(
         output.contains(
-            "field_0: match kwargs.get(ruby.to_symbol(\"field_0\")).filter(|v| !v.is_nil()) { Some(v) => Some(u32::try_convert(v).map_err(|e| magnus::Error::new(unsafe { magnus::Ruby::get_unchecked() }.exception_type_error(), format!(\"invalid value for `field_0`: {}\", e)))?), None => None },"
+            "field_0: match kwargs.get(ruby.to_symbol(\"field_0\")).filter(|v| !v.is_nil()) { Some(v) => Some({ if magnus::Integer::from_value(v).is_none()"
         ),
-        "optional field must map absent or nil to None, and raise a TypeError \
-         (never silently default) when the key is present but fails to convert; got:\n{output}"
+        "optional integer field must reject a non-Integer value before converting; got:\n{output}"
+    );
+    assert!(
+        output.contains(
+            "u32::try_convert(v).map_err(|e| magnus::Error::new(unsafe { magnus::Ruby::get_unchecked() }.exception_type_error(), format!(\"invalid value for `field_0`: {}\", e)))?"
+        ),
+        "optional field must raise a TypeError (never silently default) when the key is present but fails to convert; got:\n{output}"
     );
     assert!(
         output.contains("field_0:").then_some(()).is_some(),

@@ -97,6 +97,29 @@ fn test_gen_csharp_record() {
     assert!(output.contains("init;"));
 }
 
+/// A Float coerced to an integer limit is a silent semantic change (Ruby truncates 1.5 to 1),
+/// so the kwargs constructor rejects anything that is not a real Ruby Integer before converting
+/// and names the field. Boolean and String fields keep the plain conversion. ~keep
+#[test]
+fn test_gen_magnus_kwargs_constructor_rejects_non_integer_values_for_integer_fields() {
+    let typ = make_test_type();
+    let output = gen_magnus_kwargs_constructor(&typ, &simple_type_mapper, &HashSet::new());
+
+    assert_eq!(
+        output.matches("magnus::Integer::from_value(v).is_none()").count(),
+        1,
+        "only integer fields should get the Integer guard: {output}"
+    );
+    assert!(
+        output.contains("invalid value for `timeout`: expected an Integer"),
+        "the guard must name the rejected field: {output}"
+    );
+    assert!(
+        !output.contains("invalid value for `enabled`: expected an Integer"),
+        "a bool field must not use the Integer guard: {output}"
+    );
+}
+
 #[test]
 fn test_gen_magnus_kwargs_constructor_hash_path_for_many_fields() {
     let mut fields: Vec<FieldDef> = (0..16)
@@ -166,10 +189,15 @@ fn test_gen_magnus_kwargs_constructor_hash_path_for_many_fields() {
     assert!(output.contains("ruby.to_symbol("), "should use symbol lookup");
     assert!(
         output.contains(
-            "field_0: match kwargs.get(ruby.to_symbol(\"field_0\")).filter(|v| !v.is_nil()) { Some(v) => Some(u32::try_convert(v).map_err(|e| magnus::Error::new(unsafe { magnus::Ruby::get_unchecked() }.exception_type_error(), format!(\"invalid value for `field_0`: {}\", e)))?), None => None },"
+            "field_0: match kwargs.get(ruby.to_symbol(\"field_0\")).filter(|v| !v.is_nil()) { Some(v) => Some({ if magnus::Integer::from_value(v).is_none()"
         ),
-        "optional field must map absent or nil to None, and raise a TypeError \
-         (never silently default) when the key is present but fails to convert; got:\n{output}"
+        "optional integer field must reject a non-Integer value before converting; got:\n{output}"
+    );
+    assert!(
+        output.contains(
+            "u32::try_convert(v).map_err(|e| magnus::Error::new(unsafe { magnus::Ruby::get_unchecked() }.exception_type_error(), format!(\"invalid value for `field_0`: {}\", e)))?"
+        ),
+        "optional field must raise a TypeError (never silently default) when the key is present but fails to convert; got:\n{output}"
     );
     assert!(
         output.contains("field_0:").then_some(()).is_some(),
