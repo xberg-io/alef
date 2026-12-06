@@ -2,9 +2,18 @@
         set_last_error(1, "Null pointer passed for parameter '{{ name }}'");
         {{ fail_ret }}
     }
+{% if is_ref %}
+    // SAFETY: a null {{ name }} maps to None; otherwise the pointer is valid for {{ name }}_len bytes. The slice borrows the caller's buffer only for the duration of this call.
+    let {{ rs_name }}: Option<&[u8]> = if {{ name }}.is_null() {
+        None
+    } else {
+        Some(unsafe { std::slice::from_raw_parts({{ name }}, {{ name }}_len) })
+    };
+{% else %}
     // SAFETY: a null {{ name }} maps to None; otherwise the pointer is valid for {{ name }}_len bytes.
     let {{ rs_name }} = if {{ name }}.is_null() {
         None
     } else {
         Some(unsafe { std::slice::from_raw_parts({{ name }}, {{ name }}_len) }.to_vec())
     };
+{% endif %}

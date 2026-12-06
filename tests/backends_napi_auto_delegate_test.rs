@@ -227,12 +227,8 @@ fn free_fn_optional_bytes_param_converts_option_buffer_not_option_to_vec() {
     let content = lib_rs(&api(vec![], vec![analyze]));
 
     assert!(
-        content.contains("let document_bytes: Option<Vec<u8>> = document_bytes.map(|b| b.to_vec());"),
-        "optional bytes param must convert via .map(|b| b.to_vec()):\n{content}"
-    );
-    assert!(
-        !content.contains("let document_bytes: Vec<u8> = document_bytes.to_vec();"),
-        "must not call .to_vec() directly on Option<Buffer>:\n{content}"
+        !content.contains("document_bytes.map(|b| b.to_vec())"),
+        "a borrowed sync buffer must not be copied:\n{content}"
     );
     assert!(
         content.contains("document_bytes.as_deref()"),

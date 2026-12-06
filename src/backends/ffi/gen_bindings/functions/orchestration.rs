@@ -486,14 +486,11 @@ fn gen_method_wrapper_impl(
                         rs
                     }
                 }
-                TypeRef::Bytes if !p.optional => {
-                    if p.is_ref {
-                        format!("&{rs}")
-                    } else {
-                        rs
-                    }
-                }
-                TypeRef::String | TypeRef::Char | TypeRef::Bytes if p.optional => {
+                // A borrowed byte param is bound as `&[u8]` already; re-borrowing it would
+                // reintroduce the indirection the conversion just avoided. ~keep
+                TypeRef::Bytes if !p.optional => rs,
+                TypeRef::Bytes if p.optional => rs,
+                TypeRef::String | TypeRef::Char if p.optional => {
                     if p.is_ref {
                         super::params::optional_borrowed_param_call_arg(p, &rs)
                     } else if p.core_wrapper == CoreWrapper::Cow {
@@ -1173,13 +1170,9 @@ fn gen_free_function_impl(
                         rs
                     }
                 }
-                TypeRef::Bytes if !p.optional => {
-                    if p.is_ref {
-                        format!("&{rs}")
-                    } else {
-                        rs
-                    }
-                }
+                // A borrowed byte param is bound as `&[u8]` already; re-borrowing it would
+                // reintroduce the indirection the conversion just avoided. ~keep
+                TypeRef::Bytes if !p.optional => rs,
                 TypeRef::Named(_) if !p.optional => {
                     if p.is_mut || !p.is_ref {
                         rs
@@ -1187,7 +1180,8 @@ fn gen_free_function_impl(
                         format!("&{rs}")
                     }
                 }
-                TypeRef::String | TypeRef::Char | TypeRef::Bytes if p.optional => {
+                TypeRef::Bytes if p.optional => rs,
+                TypeRef::String | TypeRef::Char if p.optional => {
                     if p.is_ref {
                         super::params::optional_borrowed_param_call_arg(p, &rs)
                     } else if p.core_wrapper == CoreWrapper::Cow {

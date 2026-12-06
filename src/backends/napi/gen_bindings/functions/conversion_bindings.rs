@@ -19,15 +19,14 @@ pub(super) fn gen_vec_f32_conversion_bindings(params: &[ParamDef]) -> String {
 }
 
 /// Generate let bindings for napi::Buffer parameters that need conversion to Vec<u8>.
-/// NAPI gives us napi::Buffer which dereferences to &[u8], but we need Vec<u8>.
 ///
-/// For optional params the binding type is `Option<Buffer>`, which has no `.to_vec()`; emit
-/// `.map(|b| b.to_vec())` so the result is `Option<Vec<u8>>` and a later `.as_deref()` at the
-/// call site yields `Option<&[u8]>`.
-pub(super) fn gen_napi_buffer_conversion_bindings(params: &[ParamDef]) -> String {
+/// NAPI gives us `napi::Buffer`, which dereferences to `[u8]`, so a borrowed parameter can cross
+/// the call directly as `&buffer` / `buffer.as_deref()`. Only an async call needs the owned copy:
+/// the JS value can be reclaimed while the future is suspended. ~keep
+pub(super) fn gen_napi_buffer_conversion_bindings(params: &[ParamDef], copy_borrowed: bool) -> String {
     let mut bindings = String::new();
     for p in params {
-        if is_bytes_param(&p.ty) {
+        if is_bytes_param(&p.ty) && (copy_borrowed || !p.is_ref) {
             let template = if p.optional {
                 "buffer_conversion_binding_optional.jinja"
             } else {

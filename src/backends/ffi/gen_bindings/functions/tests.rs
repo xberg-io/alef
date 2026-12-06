@@ -449,3 +449,41 @@ fn consuming_byte_input_companion_moves_only_the_selected_handle() {
     assert!(!consumed.contains("locked_handle_ptr::<sample_crate::Input>"));
     assert!(consumed.contains("locked_handle_ptr::<sample_crate::Config>"));
 }
+
+/// A borrowed byte parameter used to be copied into a `Vec<u8>` that the call then borrowed
+/// again, doubling the peak memory for a whole PDF. The caller's buffer outlives the synchronous
+/// call, so bind the slice directly. ~keep
+#[test]
+fn borrowed_bytes_param_borrows_the_caller_buffer_instead_of_copying_it() {
+    let return_type = TypeRef::Unit;
+    let path_map = AHashMap::new();
+    let enum_names = AHashSet::new();
+    let context = conversion_context(&return_type, &path_map, &enum_names);
+    let borrowed = ParamDef {
+        name: "pdf".to_string(),
+        ty: TypeRef::Bytes,
+        is_ref: true,
+        ..ParamDef::default()
+    };
+    let output = gen_param_conversion_with_enums(&borrowed, &context);
+    assert!(
+        output.contains("let pdf_rs: &[u8] ="),
+        "a borrowed byte param must bind a slice, got:\n{output}"
+    );
+    assert!(
+        !output.contains(".to_vec()"),
+        "a borrowed byte param must not copy, got:\n{output}"
+    );
+
+    let owned = ParamDef {
+        name: "pdf".to_string(),
+        ty: TypeRef::Bytes,
+        is_ref: false,
+        ..ParamDef::default()
+    };
+    let output = gen_param_conversion_with_enums(&owned, &context);
+    assert!(
+        output.contains("let pdf_rs = if pdf.is_null()") && output.contains(".to_vec()"),
+        "an owned byte param still needs its own Vec, got:\n{output}"
+    );
+}

@@ -262,7 +262,7 @@ pub(super) fn gen_function(
             String::new()
         };
         let_bindings.push_str(&gen_vec_f32_conversion_bindings(&func.params));
-        let_bindings.push_str(&gen_napi_buffer_conversion_bindings(&func.params));
+        let_bindings.push_str(&gen_napi_buffer_conversion_bindings(&func.params, true));
         let_bindings.push_str(&napi_newtype_param_bindings(&func.params));
         let core_call = format!("Box::pin({core_fn_path}({call_args}))");
         if let Some(var) = &writeback_var {
@@ -322,7 +322,7 @@ pub(super) fn gen_function(
             String::new()
         };
         let_bindings.push_str(&gen_vec_f32_conversion_bindings(&func.params));
-        let_bindings.push_str(&gen_napi_buffer_conversion_bindings(&func.params));
+        let_bindings.push_str(&gen_napi_buffer_conversion_bindings(&func.params, false));
         let_bindings.push_str(&napi_newtype_param_bindings(&func.params));
 
         if let Some(var) = &writeback_var {
