@@ -198,7 +198,7 @@ pub(super) fn emit_getters(
         ) {
             emit_string_like_getter(ty, field, &ctx, out);
         } else {
-            emit_remaining_getter(ty, field, &ctx, out);
+            emit_remaining_getter(field, &ctx, out);
         }
         // A carried private-field value is read through the core's public accessor.
         if crate::codegen::private_accessors::is_private_accessor_field(ty, field) {
@@ -215,7 +215,7 @@ pub(super) fn emit_getters(
 
 /// Emit the getter for the field shapes with no dedicated emitter: bytes, durations, serde-backed
 /// vectors and primitives, and plain clones.
-fn emit_remaining_getter(ty: &TypeDef, field: &crate::core::ir::FieldDef, ctx: &GetterCtx, out: &mut String) {
+fn emit_remaining_getter(field: &crate::core::ir::FieldDef, ctx: &GetterCtx, out: &mut String) {
     let template = if matches!(field.ty, TypeRef::Bytes) {
         if field.optional {
             "getter_optional_bytes.jinja"
@@ -228,12 +228,11 @@ fn emit_remaining_getter(ty: &TypeDef, field: &crate::core::ir::FieldDef, ctx: &
         } else {
             "getter_duration.jinja"
         }
-    } else if ty.has_serde && matches!(&field.ty, TypeRef::Vec(_) | TypeRef::Primitive(_)) {
-        if field.optional {
-            "getter_serde_optional.jinja"
-        } else {
-            "getter_serde.jinja"
-        }
+    } else if matches!(&field.ty, TypeRef::Primitive(_)) {
+        // A primitive is `Copy`, so read it directly. The serde round-trip this replaces went
+        // through `serde_json::Value`, which turned a NaN or infinite float into `null` and then
+        // `unwrap_or_default()` silently returned 0. ~keep
+        "getter_primitive.jinja"
     } else {
         "getter_simple_clone.jinja"
     };
@@ -556,36 +555,16 @@ fn emit_vec_getter(
             ));
         }
     } else {
-        if ty.has_serde {
-            if field.optional {
-                out.push_str(&crate::backends::swift::template_env::render(
-                    "getter_vec_primitive_serde_optional.jinja",
-                    crate::alef_context! {
-                        getter_name => &ctx.getter_name,
-                        return_type => &ctx.bridge_ty_owned,
-                        name => &ctx.name,
-                    },
-                ));
-            } else {
-                out.push_str(&crate::backends::swift::template_env::render(
-                    "getter_vec_primitive_serde.jinja",
-                    crate::alef_context! {
-                        getter_name => &ctx.getter_name,
-                        return_type => &ctx.bridge_ty_owned,
-                        name => &ctx.name,
-                    },
-                ));
-            }
-        } else {
-            out.push_str(&crate::backends::swift::template_env::render(
-                "getter_vec_primitive_clone.jinja",
-                crate::alef_context! {
-                    getter_name => &ctx.getter_name,
-                    return_type => &ctx.bridge_ty_owned,
-                    name => &ctx.name,
-                },
-            ));
-        }
+        // The bridge type of a primitive is the core primitive itself, so cloning the vector
+        // preserves NaN/inf and skips building a temporary `Vec<Value>` element by element. ~keep
+        out.push_str(&crate::backends::swift::template_env::render(
+            "getter_vec_primitive_clone.jinja",
+            crate::alef_context! {
+                getter_name => &ctx.getter_name,
+                return_type => &ctx.bridge_ty_owned,
+                name => &ctx.name,
+            },
+        ));
     }
 }
 

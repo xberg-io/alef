@@ -2903,3 +2903,63 @@ fn function_with_vec_tagged_enum_param_uses_json_deserial() {
         lib.content
     );
 }
+
+/// A serde-bearing struct used to route primitive getters through `serde_json::Value`. That
+/// round-trip allocated per read and turned a NaN or infinite float into `null`, which
+/// `unwrap_or_default()` then reported as 0. The bridge type of a primitive is the core primitive
+/// itself, so the getters must read it directly. ~keep
+#[test]
+fn serde_struct_primitive_and_vec_primitive_getters_avoid_the_json_round_trip() {
+    let mut ty = make_type(
+        "Embedding",
+        vec![
+            make_field("score", TypeRef::Primitive(PrimitiveType::F64)),
+            make_field("data", TypeRef::Vec(Box::new(TypeRef::Primitive(PrimitiveType::F32)))),
+            make_field("dim", TypeRef::Primitive(PrimitiveType::Usize)),
+        ],
+    );
+    ty.has_serde = true;
+    let api = ApiSurface {
+        unresolved_modules: Vec::new(),
+        crate_name: "demo".into(),
+        version: "0.1.0".into(),
+        types: vec![ty],
+        functions: vec![],
+        enums: vec![],
+        errors: vec![],
+        excluded_type_paths: ::std::collections::BTreeMap::new(),
+        excluded_trait_names: ::std::collections::HashSet::new(),
+        services: vec![],
+        handler_contracts: vec![],
+        unsupported_public_items: Vec::new(),
+    };
+
+    let files = gen_rust_crate::emit(&api, &make_config()).unwrap();
+    let lib = files.iter().find(|f| f.path.ends_with("lib.rs")).unwrap();
+
+    assert!(
+        lib.content
+            .contains("pub fn score(&self) -> f64 {\n        self.0.score\n    }"),
+        "a primitive getter must read the field directly, got:\n{}",
+        lib.content
+    );
+    assert!(
+        lib.content
+            .contains("pub fn dim(&self) -> usize {\n        self.0.dim\n    }"),
+        "a usize getter must read the field directly, got:\n{}",
+        lib.content
+    );
+    assert!(
+        lib.content
+            .contains("pub fn data(&self) -> Vec<f32> {\n        self.0.data.clone()\n    }"),
+        "a Vec<primitive> getter must clone the vector, got:\n{}",
+        lib.content
+    );
+    assert!(
+        !lib.content.contains("serde_json::to_value(&self.0.score)")
+            && !lib.content.contains("serde_json::to_value(&self.0.data)")
+            && !lib.content.contains("serde_json::to_value(&self.0.dim)"),
+        "primitive getters must not go through serde_json, got:\n{}",
+        lib.content
+    );
+}

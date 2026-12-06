@@ -27,10 +27,9 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
     ),
     ("getter_bytes.jinja", include_str!("../templates/getter_bytes.jinja")),
     (
-        "getter_serde_optional.jinja",
-        include_str!("../templates/getter_serde_optional.jinja"),
+        "getter_primitive.jinja",
+        include_str!("../templates/getter_primitive.jinja"),
     ),
-    ("getter_serde.jinja", include_str!("../templates/getter_serde.jinja")),
     (
         "getter_simple_clone.jinja",
         include_str!("../templates/getter_simple_clone.jinja"),
@@ -67,14 +66,6 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
     (
         "getter_vec_complex_skip.jinja",
         include_str!("../templates/getter_vec_complex_skip.jinja"),
-    ),
-    (
-        "getter_vec_primitive_serde_optional.jinja",
-        include_str!("../templates/getter_vec_primitive_serde_optional.jinja"),
-    ),
-    (
-        "getter_vec_primitive_serde.jinja",
-        include_str!("../templates/getter_vec_primitive_serde.jinja"),
     ),
     (
         "getter_vec_primitive_clone.jinja",
