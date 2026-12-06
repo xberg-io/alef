@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.134.17] - 2026-12-06
+
+### Fixed
+
+- Ruby: an options-field visitor bridge (`convert(html, options)` with a `visitor` field) runs its core call under `rb_thread_call_without_gvl` like every other sync entry point, and the visitor bridge re-acquires the GVL on the calling Ruby thread per callback instead of calling into Ruby through `Ruby::get_unchecked`. Previously the flagship call kept the GVL for the whole conversion and the visitor path was undefined behaviour once detached.
+- Python: a delegatable DTO method's core call releases the GIL, so the injected `py` handle is used instead of being dead weight on a method that took the DTO fast path.
+- Python: a zero-argument static method passes its core function item to `py.detach` instead of a `move || f()` closure, which `clippy::redundant_closure` rejects under `-D warnings`.
+
 ## [0.134.16] - 2026-12-06
 
 ### Fixed
