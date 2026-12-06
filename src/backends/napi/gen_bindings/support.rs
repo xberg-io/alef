@@ -276,8 +276,11 @@ impl napi::bindgen_prelude::FromNapiValue for JsBytes {
 
 impl napi::bindgen_prelude::ToNapiValue for JsBytes {
     unsafe fn to_napi_value(env: napi::sys::napi_env, val: Self) -> napi::Result<napi::sys::napi_value> {
-        // Delegate to Vec<u8>'s implementation (which returns an Uint8Array/Buffer).
-        unsafe { <Vec<u8> as napi::bindgen_prelude::ToNapiValue>::to_napi_value(env, val.0) }
+        // `Vec<u8>`'s generic sequence encoding sets one array element per byte, so an image or
+        // attachment returned as `number[]`. A `Buffer` is the host type the TypeScript surface
+        // already declares (`Uint8Array`) and keeps the payload as one allocation. ~keep
+        let buffer = napi::bindgen_prelude::Buffer::from(val.0);
+        unsafe { <napi::bindgen_prelude::Buffer as napi::bindgen_prelude::ToNapiValue>::to_napi_value(env, buffer) }
     }
 }
 "#

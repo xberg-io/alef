@@ -342,6 +342,10 @@ fn test_bytes_struct_fields_use_jsbytes_and_modern_ts_types() {
         !content.contains("serde_bytes"),
         "bare/optional bytes fields should use JsBytes, not serde_bytes attrs:\n{content}"
     );
+    assert!(
+        content.contains("napi::bindgen_prelude::Buffer::from(val.0)"),
+        "a returned bytes field must cross as a Buffer, not a per-byte number array:\n{content}"
+    );
 }
 
 #[test]
@@ -545,7 +549,7 @@ fn test_type_mapping() {
     for expected in [
         "pub struct JsNumbers {",
         "pub u32_val: u32",
-        "pub i64_val: i64",
+        "pub i64_val: AlefNapiInt64",
         "pub string_val: Option<String>",
         "pub string_list: Vec<String>",
         "pub opt_string: Option<String>",
