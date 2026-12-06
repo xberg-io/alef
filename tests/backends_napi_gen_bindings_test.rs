@@ -4072,8 +4072,12 @@ fn napi_emits_a_cfg_gated_method_with_its_gate_above_the_napi_attribute() {
 
     assert_eq!(
         content.matches(GATE).count(),
-        1,
-        "exactly the gated method should carry the gate, and the ungated control none, got:\n{content}"
+        2,
+        "the gated method and its additive async variant both carry the gate, and the ungated control none, got:\n{content}"
+    );
+    assert!(
+        content.contains("#[cfg(feature = \"streaming\")]\n    #[napi(js_name = \"gatedStreamAsync\")]"),
+        "the async variant is gated too:\n{content}"
     );
 
     let gate_at = content.find(GATE).expect("the gated method must carry its gate");

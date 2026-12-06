@@ -11,6 +11,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Ruby: compiled Clippy (`-D warnings`) and runtime GVL re-entry regression tests covering zero-argument `String` / `extern "C"` wrappers and sync vs. async trait-bridge callback routing.
 
+### Changed
+
+- Elixir: async NIFs, the sync trait bridge and service entrypoints share one process-wide Tokio runtime (16 MiB worker stack) instead of spawning a 32 MiB thread and building a runtime per call.
+- Rustler: a NIF taking `Bytes`, a `Vec` of a named type or a `Config`/`Options` struct defaults to the dirty CPU scheduler; `[crates.elixir] normal_scheduler_functions` opts a cheap function back out, and the registration/clear/unregister NIFs are no longer dirty.
+- NAPI: a returned bytes field crosses as a `Buffer` instead of a per-byte number array; a synchronous call passes a borrowed `Buffer` without copying it.
+- FFI: a borrowed `&[u8]` param binds the caller's slice instead of copying it into a `Vec<u8>`.
+- WASM: a `Bytes` field moves from the binding into core instead of being copied.
+- Swift: primitive and `Vec<primitive>` getters read the field directly instead of round-tripping through `serde_json::Value` (NaN/inf no longer become 0).
+- Conversions: an owned `String` field moves out of the consumed core value instead of `to_string()` copying it; a Python async bridge clones a borrowed `Bytes` by refcount instead of copying it twice.
+
+### Fixed
+
+- Ruby: an integer option field rejects a fractional or integral Float (and any non-Integer) with a `TypeError` naming the field instead of truncating it.
+- Elixir: a plugin bridge passes `Bytes` as a native binary and `Path` as a string instead of `Debug`-formatted text.
+
 ## [0.134.17] - 2026-12-06
 
 ### Fixed
