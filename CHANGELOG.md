@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.134.14] - 2026-12-06
+
+### Fixed
+
+- Node: a tagged enum variant's `i64`/`u64` field is unwrapped from and rewrapped into the validating integer wrapper in the generated `From` impls, so a regenerated binding compiles instead of assigning `Option<AlefNapiInt64>` to `Option<i64>`.
+
 ## [0.134.13] - 2026-12-06
 
 ### Fixed

@@ -154,6 +154,9 @@ fn binding_to_core_field_expr(
                 format!("val.{binding_field_name}.and_then(|s| serde_json::from_str::<{core_type}>(&s).ok())")
             }
             TypeRef::Named(_) => format!("val.{binding_field_name}.map(|v| v.into())"),
+            TypeRef::Primitive(p) if crate::backends::napi::type_map::validated_integer_wrapper(p).is_some() => {
+                format!("val.{binding_field_name}.map(|v| v.0)")
+            }
             TypeRef::Primitive(p) if needs_napi_cast(p) => {
                 let core_ty = core_prim_str(p);
                 format!("val.{binding_field_name}.map(|v| v as {core_ty})")
@@ -176,6 +179,9 @@ fn binding_to_core_field_expr(
             }
             TypeRef::Named(_) => format!("val.{binding_field_name}.map(|v| v.into()).unwrap_or_default()"),
             TypeRef::Path => format!("val.{binding_field_name}.map(std::path::PathBuf::from).unwrap_or_default()"),
+            TypeRef::Primitive(p) if crate::backends::napi::type_map::validated_integer_wrapper(p).is_some() => {
+                format!("val.{binding_field_name}.0")
+            }
             TypeRef::Primitive(p) if needs_napi_cast(p) => {
                 let core_ty = core_prim_str(p);
                 format!("val.{binding_field_name}.map(|v| v as {core_ty}).unwrap_or_default()")
@@ -418,6 +424,10 @@ fn core_to_binding_field_init(
                 let v = if field.is_boxed { "(*v)" } else { "v" };
                 format!("{f}: {f}.map(|v| {v}.into())")
             }
+            TypeRef::Primitive(p) if crate::backends::napi::type_map::validated_integer_wrapper(p).is_some() => {
+                let wrapper = crate::backends::napi::type_map::validated_integer_wrapper(p).unwrap();
+                format!("{f}: {f}.map({wrapper})")
+            }
             TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(_)) => {
                 format!("{f}: {f}.map(|v| v.into_iter().map(Into::into).collect())")
             }
@@ -440,6 +450,10 @@ fn core_to_binding_field_init(
                 | crate::core::ir::PrimitiveType::Isize => format!("{f}: Some({f} as i64)"),
                 _ => format!("{f}: Some({f})"),
             },
+            TypeRef::Primitive(p) if crate::backends::napi::type_map::validated_integer_wrapper(p).is_some() => {
+                let wrapper = crate::backends::napi::type_map::validated_integer_wrapper(p).unwrap();
+                format!("{f}: Some({wrapper}({f}))")
+            }
             TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(_)) => {
                 format!("{f}: Some({f}.into_iter().map(Into::into).collect())")
             }
@@ -936,6 +950,48 @@ mod tests {
         assert!(
             !core_to_binding.contains("let ExcelMetadata"),
             "no destructure-let may be emitted without a resolved type, got:\n{core_to_binding}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod validated_integer_variant_tests {
+    use super::{binding_to_core_field_expr, core_to_binding_field_init};
+    use crate::core::ir::{FieldDef, PrimitiveType, TypeRef};
+
+    fn integer_field(optional: bool) -> FieldDef {
+        FieldDef {
+            name: "amount".to_string(),
+            ty: TypeRef::Primitive(PrimitiveType::I64),
+            optional,
+            ..FieldDef::default()
+        }
+    }
+
+    #[test]
+    fn tagged_enum_optional_i64_variant_field_unwraps_the_validating_wrapper() {
+        let field = integer_field(true);
+        assert_eq!(
+            binding_to_core_field_expr("amount", &field, false, false, "test_core", None),
+            "val.amount.map(|v| v.0)",
+            "the binding field is Option<AlefNapiInt64>, the core field Option<i64>"
+        );
+        assert_eq!(
+            core_to_binding_field_init("amount", &field, false, false, None),
+            "amount: amount.map(AlefNapiInt64)"
+        );
+    }
+
+    #[test]
+    fn tagged_enum_required_i64_variant_field_unwraps_the_validating_wrapper() {
+        let field = integer_field(false);
+        assert_eq!(
+            binding_to_core_field_expr("amount", &field, false, false, "test_core", None),
+            "val.amount.0"
+        );
+        assert_eq!(
+            core_to_binding_field_init("amount", &field, false, false, None),
+            "amount: Some(AlefNapiInt64(amount))"
         );
     }
 }
