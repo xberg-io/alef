@@ -5198,3 +5198,71 @@ fn test_wasm_owned_bytes_field_conversion_moves_instead_of_copying() {
         "an owned Bytes field must not copy, got:\n{block}"
     );
 }
+
+/// A `HashMap<String, Vec<u8>>` field (e.g. OCR `tessdata_bytes`) used to cross through
+/// `serde_wasm_bindgen`'s per-byte sequence path, which copies one JS number per byte on every
+/// conversion. It must be walked directly as an object/`Map` of `Uint8Array`s instead (issue
+/// #1054). ~keep
+#[test]
+fn test_wasm_map_of_bytes_field_walks_js_object_without_serde() {
+    let backend = WasmBackend;
+    let typ = TypeDef {
+        name: "OcrConfig".to_string(),
+        rust_path: "test_lib::OcrConfig".to_string(),
+        fields: vec![make_field(
+            "tessdata_bytes",
+            TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::Bytes)),
+            false,
+        )],
+        ..TypeDef::default()
+    };
+    let func = FunctionDef {
+        name: "configure".to_string(),
+        rust_path: "test_lib::configure".to_string(),
+        params: vec![ParamDef {
+            name: "config".to_string(),
+            ty: TypeRef::Named("OcrConfig".to_string()),
+            ..ParamDef::default()
+        }],
+        return_type: TypeRef::Unit,
+        ..FunctionDef::default()
+    };
+    let api = ApiSurface {
+        unresolved_modules: Vec::new(),
+        crate_name: "test_lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![typ],
+        functions: vec![func],
+        enums: vec![],
+        errors: vec![],
+        excluded_type_paths: ::std::collections::BTreeMap::new(),
+        excluded_trait_names: ::std::collections::HashSet::new(),
+        services: vec![],
+        handler_contracts: vec![],
+        unsupported_public_items: Vec::new(),
+    };
+
+    let files = backend.generate_bindings(&api, &make_config()).unwrap();
+    let lib_rs = files.iter().find(|f| f.path.ends_with("lib.rs")).unwrap();
+
+    let start = lib_rs
+        .content
+        .find("impl From<WasmOcrConfig> for test_lib::OcrConfig")
+        .expect("OcrConfig is an input type, so binding-to-core must be generated");
+    let block = &lib_rs.content[start..];
+    let block = &block[..block.find("\n}\n").expect("impl block must close")];
+
+    assert!(
+        block.contains("tessdata_bytes: __alef_js_bytes_map(&val.tessdata_bytes)"),
+        "a map-of-bytes field must be walked directly, got:\n{block}"
+    );
+    assert!(
+        !block.contains("serde_wasm_bindgen::from_value(val.tessdata_bytes.clone())"),
+        "a map-of-bytes field must not use serde_wasm_bindgen on the whole map, got:\n{block}"
+    );
+    assert!(
+        lib_rs.content.contains("fn __alef_js_bytes_map(")
+            && lib_rs.content.contains("js_sys::Uint8Array::new(&value).to_vec()"),
+        "the generated crate must define the direct Uint8Array walk helper"
+    );
+}

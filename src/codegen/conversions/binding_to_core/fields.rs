@@ -305,6 +305,29 @@ pub fn field_conversion_to_core(name: &str, ty: &TypeRef, optional: bool) -> Str
     }
 }
 
+/// Whether `ty` is a string-keyed map of byte payloads that the wasm binding stores as one
+/// `JsValue`. Returns the optionality the generated expression must honor, so a field whose IR
+/// type is `Option<Map<..>>` and one whose only optional marker is `optional` both map over the
+/// `Option` exactly once.
+fn map_of_bytes_jsvalue_shape(ty: &TypeRef, optional: bool) -> Option<bool> {
+    match ty {
+        TypeRef::Map(key, value)
+            if matches!(key.as_ref(), TypeRef::String) && matches!(value.as_ref(), TypeRef::Bytes) =>
+        {
+            Some(optional)
+        }
+        TypeRef::Optional(inner) => match inner.as_ref() {
+            TypeRef::Map(key, value)
+                if matches!(key.as_ref(), TypeRef::String) && matches!(value.as_ref(), TypeRef::Bytes) =>
+            {
+                Some(true)
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// Binding→core field conversion with backend-specific config (i64 casts, etc.).
 pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, config: &ConversionConfig) -> String {
     if optional && matches!(ty, TypeRef::Optional(_)) {
@@ -316,6 +339,17 @@ pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, co
     }
 
     if config.map_uses_jsvalue {
+        // A `HashMap<_, Vec<u8>>` field crosses as one `JsValue` because wasm-bindgen has no map
+        // ABI. Decoding it through `serde_wasm_bindgen` walks each byte as a JS number, so walk
+        // the object/`Map` directly and read every value as a `Uint8Array` instead. The serde
+        // path remains only for a shape that is neither an object nor a `Map`. ~keep
+        if let Some(is_optional) = map_of_bytes_jsvalue_shape(ty, optional) {
+            return if is_optional {
+                format!("{name}: val.{name}.as_ref().map(__alef_js_bytes_map)")
+            } else {
+                format!("{name}: __alef_js_bytes_map(&val.{name})")
+            };
+        }
         // A `Vec<Map<..>>` is declared as `JsValue` like a nested `Vec`, so it cannot be iterated.
         let is_nested_vec = matches!(ty, TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Vec(_) | TypeRef::Map(_, _) | TypeRef::Primitive(PrimitiveType::Bool)));
         let is_vec_json = matches!(ty, TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Json));

@@ -1,6 +1,7 @@
 //! WASM (wasm-bindgen) backend: orchestration and `Backend` trait implementation.
 
 pub(crate) mod adapters;
+mod bytes_map;
 mod cfg;
 mod components;
 pub mod enums;
@@ -190,6 +191,7 @@ impl Backend for WasmBackend {
             builder.add_item(&gen_env_shims(&env_shims));
         }
 
+        bytes_map::add_helper_if_needed(&mut builder, api);
         let opaque_types: AHashSet<String> = ts_union::wasm_opaque_type_names(api, &exclude_types);
         let mutex_types: AHashSet<String> = api
             .types
