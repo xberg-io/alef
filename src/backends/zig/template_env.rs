@@ -238,6 +238,14 @@ static TEMPLATES: &[(&str, &str)] = &[
     ),
     ("thunk_if_error.jinja", include_str!("templates/thunk_if_error.jinja")),
     (
+        "thunk_writeback_result.jinja",
+        include_str!("templates/thunk_writeback_result.jinja"),
+    ),
+    (
+        "thunk_infallible_writeback.jinja",
+        include_str!("templates/thunk_infallible_writeback.jinja"),
+    ),
+    (
         "thunk_infallible_return.jinja",
         include_str!("templates/thunk_infallible_return.jinja"),
     ),

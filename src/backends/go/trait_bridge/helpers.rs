@@ -25,13 +25,16 @@ pub(super) fn method_with_excluded_substituted(method: &MethodDef, excluded: &Ha
 /// For simple primitives (bool, i32, etc.), the function returns the value directly
 /// and does not use an out_result parameter. For complex types, uses the out_result + out_error pattern.
 #[allow(dead_code)]
-pub(super) fn c_trampoline_signature(_export_name: &str, method: &MethodDef) -> String {
+pub(super) fn c_trampoline_signature(_export_name: &str, method: &MethodDef, writeback: Option<&str>) -> String {
     let mut params = vec!["void* user_data".to_string()];
     for p in &method.params {
         let cty = rust_to_plain_c_type(&p.ty);
         params.push(format!("{} {}", cty, p.name));
         if matches!(p.ty, TypeRef::Bytes) {
             params.push(format!("size_t {}_len", p.name));
+        }
+        if writeback == Some(p.name.as_str()) {
+            params.push(format!("char** out_{}", p.name));
         }
     }
 

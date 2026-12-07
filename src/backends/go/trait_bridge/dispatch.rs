@@ -31,7 +31,13 @@ fn gen_panic_recovery(out: &mut String, trait_pascal: &str, method_pascal: &str,
 
 /// Generate one trampoline function (implementation without //export).
 /// The //export declaration is in binding.go to avoid duplicate definitions.
-pub(super) fn gen_trampoline(out: &mut String, trait_name: &str, trait_pascal: &str, method: &MethodDef) {
+pub(super) fn gen_trampoline(
+    out: &mut String,
+    trait_name: &str,
+    trait_pascal: &str,
+    method: &MethodDef,
+    writeback: Option<&str>,
+) {
     let method_pascal = method.name.to_pascal_case();
     let export_name = format!("go{}{}", trait_pascal, method_pascal);
 
@@ -41,6 +47,9 @@ pub(super) fn gen_trampoline(out: &mut String, trait_name: &str, trait_pascal: &
         params.push(format!("{} {}", p.name, c_type));
         if matches!(p.ty, TypeRef::Bytes) {
             params.push(format!("{}Len C.size_t", p.name));
+        }
+        if writeback == Some(p.name.as_str()) {
+            params.push(format!("out{} **C.char", capitalize(&p.name)));
         }
     }
 
@@ -122,7 +131,13 @@ pub(super) fn gen_trampoline(out: &mut String, trait_name: &str, trait_pascal: &
 
     let mut call_args = Vec::new();
     for p in &method.params {
-        call_args.push(format!("go{}", capitalize(&p.name)));
+        if writeback == Some(p.name.as_str()) {
+            // The generated interface method takes the write-back DTO by pointer so the host can
+            // mutate the trampoline's local copy in place; marshal it afterwards.
+            call_args.push(format!("&go{}", capitalize(&p.name)));
+        } else {
+            call_args.push(format!("go{}", capitalize(&p.name)));
+        }
     }
 
     out.push_str("\t// Call the method\n");
@@ -158,6 +173,14 @@ pub(super) fn gen_trampoline(out: &mut String, trait_name: &str, trait_pascal: &
         if !matches!(&method.return_type, TypeRef::Unit) {
             gen_result_conversion(out, &method.return_type, is_simple_primitive);
         }
+    } else if writeback.is_some() && matches!(method.return_type, TypeRef::Unit) {
+        // Infallible unit-returning write-back method: call it as a statement; there is no result
+        // to bind, and the updated document comes from the local the host mutated.
+        out.push_str(&format!(
+            "\t\timpl.{}({})\n",
+            method.name.to_pascal_case(),
+            call_args.join(", ")
+        ));
     } else {
         out.push_str(&crate::backends::go::template_env::render(
             "impl_method_call_result.jinja",
@@ -171,6 +194,15 @@ pub(super) fn gen_trampoline(out: &mut String, trait_name: &str, trait_pascal: &
         if !matches!(&method.return_type, TypeRef::Unit) {
             gen_result_conversion(out, &method.return_type, is_simple_primitive);
         }
+    }
+
+    if let Some(name) = writeback {
+        let local = format!("go{}", capitalize(name));
+        let out_name = format!("out{}", capitalize(name));
+        out.push_str(&format!("\tif {out_name} != nil {{\n"));
+        out.push_str(&format!("\t\tjsonBytes, _ := json.Marshal({local})\n"));
+        out.push_str(&format!("\t\t*{out_name} = C.CString(string(jsonBytes))\n"));
+        out.push_str("\t}\n");
     }
 
     if !is_simple_primitive {

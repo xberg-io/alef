@@ -906,3 +906,70 @@ fn make_vtable_thunks_preserve_c_abi_types() {
         "complex fallible vtable returns must return a safe placeholder: {out}"
     );
 }
+
+/// #1049 / host write-back: a `&mut` post-processor document gets an `out_document` slot after
+/// the document argument, the thunk duplicates the host's returned JSON into it, and the vtable
+/// slot is the generated thunk. A shared document keeps the pre-fix signature.
+#[test]
+fn writeback_process_declares_out_document_and_marshals_the_host_json() {
+    let mut param = make_param("document", TypeRef::Named("Document".to_string()));
+    param.is_ref = true;
+    param.is_mut = true;
+    let trait_def = make_trait_def(
+        "PostProcessor",
+        vec![make_method("process", vec![param], TypeRef::Unit, Some("SampleError"))],
+    );
+    let bridge_cfg = make_bridge_cfg("PostProcessor", None);
+
+    let mut out = String::new();
+    emit_trait_bridge(
+        "sample",
+        "SampleError",
+        &bridge_cfg,
+        &trait_def,
+        &HashSet::new(),
+        &mut out,
+    );
+
+    assert!(
+        out.contains("document: [*c]const u8, out_document: ?*[*c]u8, out_error: ?*[*c]u8"),
+        "vtable slot must place out_document between the parameter and out_error;\nactual:\n{out}"
+    );
+    assert!(
+        out.contains("if (out_document) |ptr|"),
+        "thunk must write through the reply slot;\nactual:\n{out}"
+    );
+    assert!(
+        out.contains("std.heap.c_allocator.dupeSentinel(u8, std.mem.span(value), 0)"),
+        "thunk must copy the host's returned JSON into the allocator the reply free uses;\nactual:\n{out}"
+    );
+    assert!(
+        out.contains(".process = struct {"),
+        "vtable slot must be assigned the generated thunk;\nactual:\n{out}"
+    );
+}
+
+#[test]
+fn non_mut_zig_process_has_no_writeback_slot() {
+    let param = make_param("document", TypeRef::Named("Document".to_string()));
+    let trait_def = make_trait_def(
+        "PostProcessor",
+        vec![make_method("process", vec![param], TypeRef::Unit, Some("SampleError"))],
+    );
+    let bridge_cfg = make_bridge_cfg("PostProcessor", None);
+
+    let mut out = String::new();
+    emit_trait_bridge(
+        "sample",
+        "SampleError",
+        &bridge_cfg,
+        &trait_def,
+        &HashSet::new(),
+        &mut out,
+    );
+
+    assert!(
+        !out.contains("out_document"),
+        "a shared document param must not gain a reply slot;\nactual:\n{out}"
+    );
+}

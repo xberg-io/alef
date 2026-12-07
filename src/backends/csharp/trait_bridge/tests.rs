@@ -673,3 +673,68 @@ fn bridge_adapter_omits_methods_that_have_no_vtable_slot() {
         "forwarding a method the interface does not declare would not compile;\nactual:\n{content}"
     );
 }
+
+/// #1049 / host write-back: the C# delegate and callback for a `&mut` post-processor document
+/// must declare the `out_document` reply slot after the document argument, the vtable slot must
+/// be assigned that callback, and the callback must marshal the mutated managed document into it.
+#[test]
+fn writeback_callback_declares_out_param_and_marshals_document() {
+    let mut trait_def = make_trait_def("PostProcessor");
+    trait_def.methods = vec![writeback_method(true)];
+    let bridge_cfg = make_bridge_cfg("PostProcessor", None);
+    let bridges = vec![("PostProcessor".to_string(), &bridge_cfg, &trait_def)];
+    let visible_types: HashSet<&str> = ["PostProcessor", "Document"].into_iter().collect();
+    let content = gen_trait_bridges_file("SampleCrate", "sample_crate", &bridges, &visible_types).content;
+
+    assert!(
+        content.contains("private delegate int ProcessFn(IntPtr userData, IntPtr document, IntPtr outDocument);"),
+        "delegate must declare the reply slot after the document;\nactual:\n{content}"
+    );
+    assert!(
+        content.contains("private int ProcessFnCallback(IntPtr userData, IntPtr document, IntPtr outDocument)"),
+        "callback must declare the reply slot after the document;\nactual:\n{content}"
+    );
+    assert!(
+        content.contains("var processFn = new ProcessFn(ProcessFnCallback);"),
+        "vtable slot must pass the callback trampoline;\nactual:\n{content}"
+    );
+    assert!(
+        content.contains("Marshal.WriteIntPtr(")
+            && content.contains("outDocument,")
+            && content.contains("Marshal.StringToCoTaskMemUTF8(__wb_json)"),
+        "callback must marshal the mutated document into the reply slot;\nactual:\n{content}"
+    );
+}
+
+/// A shared (`&Document`) post-processor must keep the pre-fix signature.
+#[test]
+fn non_mut_csharp_callback_has_no_writeback_slot() {
+    let mut trait_def = make_trait_def("PostProcessor");
+    trait_def.methods = vec![writeback_method(false)];
+    let bridge_cfg = make_bridge_cfg("PostProcessor", None);
+    let bridges = vec![("PostProcessor".to_string(), &bridge_cfg, &trait_def)];
+    let visible_types: HashSet<&str> = ["PostProcessor", "Document"].into_iter().collect();
+    let content = gen_trait_bridges_file("SampleCrate", "sample_crate", &bridges, &visible_types).content;
+
+    assert!(
+        !content.contains("outDocument") && !content.contains("__wb_json"),
+        "a shared document param must not gain a reply path;\nactual:\n{content}"
+    );
+}
+
+fn writeback_method(is_mut: bool) -> crate::core::ir::MethodDef {
+    crate::core::ir::MethodDef {
+        name: "process".to_string(),
+        params: vec![crate::core::ir::ParamDef {
+            name: "document".to_string(),
+            ty: TypeRef::Named("Document".to_string()),
+            is_ref: true,
+            is_mut,
+            ..Default::default()
+        }],
+        return_type: TypeRef::Unit,
+        error_type: Some("Error".to_string()),
+        receiver: Some(crate::core::ir::ReceiverKind::Ref),
+        ..Default::default()
+    }
+}

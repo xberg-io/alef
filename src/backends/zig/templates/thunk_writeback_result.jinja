@@ -1,0 +1,13 @@
+                    if ({{ ok_binding }} == null) {
+                        if (out_{{ param_name }}) |ptr| ptr.* = null;
+                        return 0;
+                    }
+                    const __alef_wb = std.heap.c_allocator.dupeSentinel(u8, std.mem.span({{ ok_binding }}), 0) catch {
+                        if (out_error) |ptr| ptr.* = null;
+                        return 1;
+                    };
+                    if (out_{{ param_name }}) |ptr| {
+                        ptr.* = @ptrCast(__alef_wb.ptr);
+                    } else {
+                        std.heap.c_allocator.free(__alef_wb);
+                    }

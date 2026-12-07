@@ -3,10 +3,15 @@ use crate::core::ir::{MethodDef, TypeDef, TypeRef};
 use heck::ToPascalCase;
 
 /// Generate the Go interface method signature for a trait method.
-pub(super) fn gen_interface_method(out: &mut String, method: &MethodDef) {
+pub(super) fn gen_interface_method(out: &mut String, method: &MethodDef, writeback: Option<&str>) {
     let mut params = Vec::new();
     for p in &method.params {
         let go_type = rust_to_go_type(&p.ty);
+        let go_type = if writeback == Some(p.name.as_str()) {
+            format!("*{go_type}")
+        } else {
+            go_type
+        };
         params.push(format!("{} {}", p.name, go_type));
     }
 
@@ -100,9 +105,16 @@ fn gen_bridge_trait_method(
     excluded_named_types: &std::collections::HashSet<&str>,
 ) {
     let method_pascal = method.name.to_pascal_case();
+    let writeback =
+        crate::codegen::generators::trait_bridge::writeback_param(method, &std::collections::HashSet::new());
     let mut params = Vec::new();
     for p in &method.params {
         let go_type = rust_to_go_type_with_excluded(&p.ty, excluded_named_types);
+        let go_type = if writeback.is_some_and(|wb| wb.name == p.name) {
+            format!("*{go_type}")
+        } else {
+            go_type
+        };
         params.push(format!("{} {}", p.name, go_type));
     }
 
