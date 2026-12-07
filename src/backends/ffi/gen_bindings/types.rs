@@ -253,6 +253,73 @@ pub(super) fn gen_field_accessor(
     ))
 }
 
+/// Emit `{prefix}_{type}_{field}_get(handle, index) -> AlefHandle` for a `Vec<Named>` field.
+///
+/// The plain getter for a `Vec<Named>` field crosses the whole array as one JSON string, so a
+/// host that only needs one element's `Bytes` field (an image, a file) has to parse every byte of
+/// every element as a decimal array. This accessor hands out one element handle instead; the host
+/// can then read that element's own zero-JSON `Bytes` accessor (`{prefix}_{elem}_{bytes}_len`)
+/// and never touch the array JSON.
+pub(super) fn gen_vec_named_element_accessor(
+    typ: &TypeDef,
+    field: &FieldDef,
+    prefix: &str,
+    core_import: &str,
+    path_map: &AHashMap<String, String>,
+    clone_names: &AHashSet<String>,
+) -> Option<String> {
+    if typ.has_lifetime_params || field.optional || field.sanitized || field.binding_excluded {
+        return None;
+    }
+    let TypeRef::Vec(inner) = &field.ty else {
+        return None;
+    };
+    let TypeRef::Named(element) = inner.as_ref() else {
+        return None;
+    };
+    if !clone_names.contains(element.as_str()) {
+        return None;
+    }
+
+    let type_snake = c_symbol_component(&typ.name);
+    let field_name = &field.name;
+    let qualified = core_type_path(typ, core_import);
+    let element_path = path_map
+        .get(element.as_str())
+        .filter(|path| !path.is_empty())
+        .cloned()
+        .unwrap_or_else(|| format!("{core_import}::{element}"));
+
+    Some(format!(
+        r#"/// Get one element of the `{field_name}` list as an owned `{element}` handle.
+///
+/// Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+/// freed with `{prefix}_{element_snake}_free`.
+/// # Safety
+/// `handle` must be a valid handle returned by this library.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn {prefix}_{type_snake}_{field_name}_get(handle: AlefHandle, index: usize) -> AlefHandle {{
+    catch_ffi_panic(0, || {{
+    clear_last_error();
+    if handle == 0 {{
+        set_last_error(ALEF_INVALID_HANDLE_ERROR, "zero is not a valid handle");
+        return 0;
+    }}
+    let element = with_handle::<{qualified}, _>(handle, |obj| obj.{field_name}.get(index).cloned());
+    match element {{
+        Err(error) => {{ set_handle_error(&error); 0 }}
+        Ok(None) => {{ set_last_error(1, "index out of range"); 0 }}
+        Ok(Some(value)) => match insert_handle::<{element_path}>(value) {{
+            Ok(handle) => handle,
+            Err(error) => {{ set_handle_error(&error); 0 }}
+        }},
+    }}
+    }})
+}}
+"#,
+        element_snake = c_symbol_component(element),
+    ))
+}
 /// Generate a companion `{prefix}_{type_snake}_has_{field_name}` presence accessor for an
 /// optional scalar field, so callers can distinguish `None` from a zero-valued `Some` before
 /// trusting the sibling getter's return value. Only call when

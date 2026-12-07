@@ -2,8 +2,8 @@ use crate::adapters::AdapterBodies;
 use crate::backends::ffi::gen_bindings::functions::{
     gen_cancellable_free_function, gen_cancellable_method_wrapper, gen_free_function, gen_free_function_len_companion,
     gen_free_function_result_presence_wrapper, gen_method_result_presence_wrapper, gen_method_wrapper,
-    gen_owned_free_function, gen_streaming_method_wrapper, is_owned_default_constructor, returns_bytes_out_params,
-    returns_c_char, should_skip_method_wrapper,
+    gen_owned_batch_free_function, gen_owned_free_function, gen_streaming_method_wrapper, is_owned_default_constructor,
+    returns_bytes_out_params, returns_c_char, should_skip_method_wrapper,
 };
 use crate::backends::ffi::gen_bindings::helpers;
 use crate::backends::ffi::gen_bindings::helpers::{
@@ -18,7 +18,7 @@ use crate::backends::ffi::gen_bindings::types::{
     gen_enum_free, gen_enum_from_i32, gen_enum_from_i32_rs_helper, gen_enum_from_json, gen_enum_to_i32,
     gen_enum_to_json, gen_enum_to_string, gen_field_accessor, gen_field_presence_accessor,
     gen_opaque_static_constructor, gen_type_free, gen_type_from_json, gen_type_new, gen_type_to_json,
-    is_static_constructor,
+    gen_vec_named_element_accessor, is_static_constructor,
 };
 use crate::backends::ffi::type_map::optional_leaf_needs_presence_signal;
 use crate::codegen::builder::RustFileBuilder;
@@ -367,6 +367,11 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
                 if field.optional && optional_leaf_needs_presence_signal(&field.ty) {
                     builder.add_item(&gen_field_presence_accessor(typ, field, prefix, &core_import));
                 }
+                if let Some(accessor) =
+                    gen_vec_named_element_accessor(typ, field, prefix, &core_import, path_map, clone_names)
+                {
+                    builder.add_item(&accessor);
+                }
             }
         }
 
@@ -672,6 +677,18 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
         ));
         if let Some(param) = crate::codegen::shared::split_bytes_owned_param(func, api, prefix) {
             builder.add_item(&gen_owned_free_function(
+                func,
+                prefix,
+                &core_import,
+                path_map,
+                ffi_param_enums,
+                serde_names,
+                capsule_cfg,
+                returns_owned_borrowed_handle,
+                &param.name,
+            ));
+        } else if let Some(param) = crate::codegen::shared::split_bytes_batch_param(func, api, prefix) {
+            builder.add_item(&gen_owned_batch_free_function(
                 func,
                 prefix,
                 &core_import,

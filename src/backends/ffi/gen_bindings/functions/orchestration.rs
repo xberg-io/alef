@@ -804,6 +804,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_free_function(
         returns_serialized_handle,
         false,
         None,
+        None,
     )
 }
 
@@ -830,6 +831,38 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_owned_free_function(
         returns_serialized_handle,
         false,
         Some(owned_param),
+        None,
+    )
+}
+
+/// The `{symbol}_owned` companion of a batch function whose input element opts into split-byte
+/// transport (`Vec<T>` where `T::from_json_with_bytes` exists). It takes one `AlefHandle` per
+/// element instead of serialising every element — bytes included — into the batch JSON payload,
+/// mirroring the single-input `_owned` entry point.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::backends::ffi::gen_bindings) fn gen_owned_batch_free_function(
+    func: &FunctionDef,
+    prefix: &str,
+    core_import: &str,
+    path_map: &AHashMap<String, String>,
+    enum_names: &AHashSet<String>,
+    serde_names: &AHashSet<String>,
+    capsule_cfg: Option<&crate::core::config::FfiCapsuleTypeConfig>,
+    returns_serialized_handle: bool,
+    owned_batch_param: &str,
+) -> String {
+    gen_free_function_impl(
+        func,
+        prefix,
+        core_import,
+        path_map,
+        enum_names,
+        serde_names,
+        capsule_cfg,
+        returns_serialized_handle,
+        false,
+        None,
+        Some(owned_batch_param),
     )
 }
 
@@ -858,6 +891,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_cancellable_free_function(
             returns_serialized_handle,
             true,
             None,
+            None,
         )
     })
 }
@@ -874,11 +908,12 @@ fn gen_free_function_impl(
     returns_serialized_handle: bool,
     cancellable: bool,
     owned_param: Option<&str>,
+    owned_batch_param: Option<&str>,
 ) -> String {
     let base_ffi_name = c_consumer::free_function_symbol(prefix, &func.name);
     let ffi_name = if cancellable {
         c_consumer::cancellable_symbol(&base_ffi_name)
-    } else if owned_param.is_some() {
+    } else if owned_param.is_some() || owned_batch_param.is_some() {
         format!("{base_ffi_name}_owned")
     } else {
         base_ffi_name.clone()
@@ -914,7 +949,8 @@ fn gen_free_function_impl(
     let ffi_param_count = func.params.len()
         + func.params.iter().filter(|p| matches!(p.ty, TypeRef::Bytes)).count()
         + if is_bytes_result { 3 } else { 0 }
-        + usize::from(cancellable);
+        + usize::from(cancellable)
+        + usize::from(owned_batch_param.is_some());
     let allow_clippy = if ffi_param_count > 7 {
         Some("clippy::too_many_arguments".to_string())
     } else {
@@ -960,6 +996,15 @@ fn gen_free_function_impl(
         };
         if owned_param == Some(p.name.as_str()) {
             params.push(format!("    {param_name}: *mut AlefHandle"));
+            continue;
+        }
+        if owned_batch_param == Some(p.name.as_str()) {
+            params.push(format!("    {param_name}: *const AlefHandle"));
+            if will_be_unimplemented {
+                params.push(format!("    _{param_name}_len: usize"));
+            } else {
+                params.push(format!("    {param_name}_len: usize"));
+            }
             continue;
         }
         params.push(format!(
@@ -1060,7 +1105,7 @@ fn gen_free_function_impl(
     // this never trips `clippy::vec_init_then_push`. ~keep
     let mut handle_requests = Vec::new();
     for parameter in &func.params {
-        if owned_param == Some(parameter.name.as_str()) {
+        if owned_param == Some(parameter.name.as_str()) || owned_batch_param == Some(parameter.name.as_str()) {
             continue;
         }
         let Some(type_name) = named_handle_type(&parameter.ty) else {
@@ -1099,20 +1144,8 @@ fn gen_free_function_impl(
     for p in func
         .params
         .iter()
-        .filter(|p| owned_param != Some(p.name.as_str()))
-        .chain(func.params.iter().filter(|p| owned_param == Some(p.name.as_str())))
+        .filter(|p| owned_param != Some(p.name.as_str()) && owned_batch_param != Some(p.name.as_str()))
     {
-        if owned_param == Some(p.name.as_str()) {
-            let name = &p.name;
-            let TypeRef::Named(typ) = &p.ty else {
-                unreachable!("owned parameter is named")
-            };
-            let typ = named_type_path(typ, core_import, path_map);
-            out.push_str(&format!(
-                "        if {name}.is_null() {{\n            set_last_error(ALEF_INVALID_HANDLE_ERROR, \"Null ownership slot for '{name}'\");\n            {fail_ret}\n        }}\n        // SAFETY: the caller supplies a writable, exclusively borrowed handle slot.\n        let {name}_rs = match take_handle::<{typ}>(unsafe {{ *{name} }}) {{\n            Ok(value) => {{\n                unsafe {{ *{name} = 0 }};\n                value\n            }}\n            Err(error) => {{ set_handle_error(&error); {fail_ret} }}\n        }};\n"
-            ));
-            continue;
-        }
         out.push_str(&crate::backends::ffi::template_env::render(
             "emitted_code_block.jinja",
             crate::alef_context! {
@@ -1126,6 +1159,37 @@ fn gen_free_function_impl(
                     enum_names,
                 }),
             },
+        ));
+    }
+    if let Some(name) = owned_batch_param {
+        let param = func
+            .params
+            .iter()
+            .find(|p| p.name == name)
+            .expect("owned batch parameter is present");
+        let TypeRef::Vec(inner) = &param.ty else {
+            unreachable!("owned batch parameter is a Vec")
+        };
+        let TypeRef::Named(typ) = inner.as_ref() else {
+            unreachable!("owned batch element is named")
+        };
+        let typ = named_type_path(typ, core_import, path_map);
+        out.push_str(&format!(
+            "        let mut {name}_rs: Vec<{typ}> = Vec::with_capacity({name}_len);\n        if !{name}.is_null() {{\n            for __alef_i in 0..{name}_len {{\n                // SAFETY: the caller supplies `{name}_len` readable handle slots.\n                let __alef_handle = unsafe {{ *{name}.add(__alef_i) }};\n                if __alef_handle == 0 {{\n                    set_last_error(ALEF_INVALID_HANDLE_ERROR, \"Null element in '{name}'\");\n                    {fail_ret}\n                }}\n                match take_handle::<{typ}>(__alef_handle) {{\n                    Ok(value) => {name}_rs.push(value),\n                    Err(error) => {{ set_handle_error(&error); {fail_ret} }}\n                }}\n            }}\n        }}\n"
+        ));
+    }
+    if let Some(name) = owned_param {
+        let p = func
+            .params
+            .iter()
+            .find(|p| p.name == name)
+            .expect("owned parameter is present");
+        let TypeRef::Named(typ) = &p.ty else {
+            unreachable!("owned parameter is named")
+        };
+        let typ = named_type_path(typ, core_import, path_map);
+        out.push_str(&format!(
+            "        if {name}.is_null() {{\n            set_last_error(ALEF_INVALID_HANDLE_ERROR, \"Null ownership slot for '{name}'\");\n            {fail_ret}\n        }}\n        // SAFETY: the caller supplies a writable, exclusively borrowed handle slot.\n        let {name}_rs = match take_handle::<{typ}>(unsafe {{ *{name} }}) {{\n            Ok(value) => {{\n                unsafe {{ *{name} = 0 }};\n                value\n            }}\n            Err(error) => {{ set_handle_error(&error); {fail_ret} }}\n        }};\n"
         ));
     }
 

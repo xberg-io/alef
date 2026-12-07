@@ -1927,3 +1927,136 @@ fn optional_bytes_api(return_type: TypeRef, error_type: Option<String>) -> ApiSu
         unsupported_public_items: Vec::new(),
     }
 }
+
+/// #1048: a batch function whose first argument is `Vec<T>` (where `T` opts into split-byte
+/// transport via `from_json_with_bytes`) used to serialise every element, bytes included, into
+/// one JSON payload. It must get the same byte-aware `_owned` companion as a single input, taking
+/// one already-constructed `AlefHandle` per element.
+#[test]
+fn split_byte_batch_input_gets_per_element_owned_companion() {
+    let mut api = sample_api();
+    let typ = &mut api.types[0];
+    typ.has_serde = true;
+    typ.fields.push(FieldDef {
+        name: "payload".into(),
+        ty: TypeRef::Bytes,
+        optional: true,
+        ..Default::default()
+    });
+    let bytes = ParamDef {
+        name: "bytes".into(),
+        ty: TypeRef::Bytes,
+        ..Default::default()
+    };
+    typ.methods.extend([
+        MethodDef {
+            name: "from_bytes".into(),
+            is_static: true,
+            params: vec![bytes.clone()],
+            return_type: TypeRef::Named(typ.name.clone()),
+            ..Default::default()
+        },
+        MethodDef {
+            name: "from_json_with_bytes".into(),
+            is_static: true,
+            params: vec![
+                bytes,
+                ParamDef {
+                    name: "metadata_json".into(),
+                    ty: TypeRef::String,
+                    ..Default::default()
+                },
+            ],
+            return_type: TypeRef::Named(typ.name.clone()),
+            error_type: Some("Error".into()),
+            ..Default::default()
+        },
+    ]);
+    let type_name = typ.name.clone();
+    api.functions.push(FunctionDef {
+        name: "extract_batch".into(),
+        rust_path: "my_lib::extract_batch".into(),
+        params: vec![ParamDef {
+            name: "inputs".into(),
+            ty: TypeRef::Vec(Box::new(TypeRef::Named(type_name.clone()))),
+            ..Default::default()
+        }],
+        return_type: TypeRef::Named(type_name),
+        is_async: true,
+        ..Default::default()
+    });
+
+    let source = FfiBackend
+        .generate_bindings(&api, &sample_config())
+        .unwrap()
+        .into_iter()
+        .find(|file| file.path.ends_with("lib.rs"))
+        .unwrap()
+        .content;
+
+    let companion = source
+        .split("fn my_lib_extract_batch_owned(")
+        .nth(1)
+        .unwrap_or_else(|| panic!("missing batch byte-aware companion:\n{source}"));
+    assert!(
+        companion.contains("inputs: *const AlefHandle") && companion.contains("inputs_len: usize"),
+        "batch companion must take one handle per element:\n{companion}"
+    );
+    assert!(
+        companion.contains("take_handle::<my_lib::Config>"),
+        "batch companion must consume each element handle:\n{companion}"
+    );
+    assert!(
+        !companion.contains("\"inputs\":"),
+        "batch companion must not re-serialise the elements into JSON:\n{companion}"
+    );
+}
+
+/// #1045: a `Vec<Named>` field crosses as one JSON string, so every nested `Bytes` field becomes a
+/// decimal array. The element accessor lets a host walk the list and use each element's own
+/// zero-JSON `Bytes` accessor instead.
+#[test]
+fn vec_named_field_gets_indexed_element_accessor() {
+    let mut api = sample_api();
+    api.types.push(TypeDef {
+        name: "Image".into(),
+        rust_path: "my_lib::Image".into(),
+        is_clone: true,
+        has_serde: true,
+        fields: vec![FieldDef {
+            name: "data".into(),
+            ty: TypeRef::Bytes,
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    api.types.push(TypeDef {
+        name: "Document".into(),
+        rust_path: "my_lib::Document".into(),
+        is_clone: true,
+        has_serde: true,
+        fields: vec![FieldDef {
+            name: "images".into(),
+            ty: TypeRef::Vec(Box::new(TypeRef::Named("Image".into()))),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+
+    let source = FfiBackend
+        .generate_bindings(&api, &sample_config())
+        .unwrap()
+        .into_iter()
+        .find(|file| file.path.ends_with("lib.rs"))
+        .unwrap()
+        .content;
+
+    assert!(
+        source.contains("fn my_lib_document_images_get(handle: AlefHandle, index: usize) -> AlefHandle"),
+        "Vec<Named> field must expose an indexed element handle accessor:\n{source}"
+    );
+    assert!(
+        source.contains("fn my_lib_image_data(handle: AlefHandle, out_len: *mut usize) -> *mut u8"),
+        "the element's Bytes field must keep its zero-JSON accessor:\n{source}"
+    );
+}
