@@ -1,0 +1,15 @@
+{% if has_error %}
+        let envelope = {{ call_expr }};
+        let __updated: Option<{{ native_ty }}> =
+            decode_inbound_envelope::<Option<{{ native_ty }}>>(&envelope{{ trait_argument }})?;
+{% else %}
+        let json = {{ call_expr }};
+        let __updated: Option<{{ native_ty }}> =
+            ::serde_json::from_str(&json).expect("swift {{ trait_snake }}.{{ method_snake }} returned invalid updated JSON");
+{% endif %}
+        if let Some(__updated) = __updated {
+            *{{ param }} = __updated;
+        }
+{% if has_error %}
+        Ok(())
+{% endif %}

@@ -28,6 +28,7 @@ pub(super) fn emit_inbound_method_impl(
     method: &MethodDef,
     trait_snake: &str,
     trait_argument: &str,
+    trait_name: &str,
     source_crate: &str,
     type_paths: &std::collections::HashMap<String, String>,
     error_type: &str,
@@ -108,7 +109,51 @@ pub(super) fn emit_inbound_method_impl(
     }
 
     let call_args: Vec<String> = method.params.iter().map(inbound_local_name).collect();
-    let call_expr = format!("self.inner.alef_{method_snake}({})", call_args.join(", "));
+    let call_args_str = call_args.join(", ");
+    let direct_call = format!("self.inner.alef_{method_snake}({call_args_str})");
+    let call_expr = if method.is_async {
+        // The extern "Swift" shim is a synchronous call: it runs on the caller's thread and can
+        // block on I/O or CPU work (OCR, file reads). Move it to the blocking pool so the async
+        // runtime worker stays free. The `&self` borrow is held by this async method across the
+        // await, so the raw address cannot dangle.
+        let box_name = format!("Swift{trait_name}Box");
+        let join = if method.error_type.is_some() {
+            format!(
+                ".await.map_err(|e| plugin_error_from_string(format!(\"swift {trait_snake}.{method_snake} blocking task failed: {{e}}\"){trait_argument}))?"
+            )
+        } else {
+            ".await.expect(\"swift blocking task panicked\")".to_string()
+        };
+        format!(
+            "{{\n            let __alef_inner_addr = &self.inner as *const ffi::{box_name} as usize;\n            tokio::task::spawn_blocking(move || {{\n                // SAFETY: `self` is borrowed by this async method for the whole await, so the\n                // wrapper outlives the blocking task.\n                let inner = unsafe {{ &*(__alef_inner_addr as *const ffi::{box_name}) }};\n                inner.alef_{method_snake}({call_args_str})\n            }}){join}\n        }}"
+        )
+    } else {
+        direct_call
+    };
+
+    let opaque_type_names: std::collections::HashSet<String> = api
+        .types
+        .iter()
+        .filter(|t| t.is_opaque)
+        .map(|t| t.name.clone())
+        .collect();
+    if let Some(writeback) = crate::codegen::generators::trait_bridge::writeback_param(method, &opaque_type_names) {
+        let native_ty = inbound_native_return_ty(&writeback.ty, source_crate, type_paths);
+        out.push_str(&crate::backends::swift::template_env::render(
+            "inbound_method_writeback.rs.jinja",
+            crate::alef_context! {
+                call_expr => &call_expr,
+                native_ty => native_ty,
+                trait_argument => trait_argument,
+                trait_snake => trait_snake,
+                method_snake => &method_snake,
+                param => &writeback.name,
+                has_error => method.error_type.is_some(),
+            },
+        ));
+        out.push_str("    }\n\n");
+        return;
+    }
 
     let is_mime_types_pattern = method.returns_ref
         && matches!(&method.return_type, TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::String));
@@ -554,6 +599,7 @@ mod tests {
             &method,
             "document_sink",
             "",
+            "DocumentSink",
             "fixture_core",
             &std::collections::HashMap::new(),
             "SinkError",
@@ -610,6 +656,7 @@ mod tests {
             &method,
             "document_sink",
             "",
+            "DocumentSink",
             "fixture_core",
             &std::collections::HashMap::new(),
             "SinkError",
@@ -637,6 +684,104 @@ mod tests {
         assert!(
             !out.contains("let json = self.inner.alef_stats_history();"),
             "must not treat Option<Vec<String>> as a single JSON blob, got:\n{out}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod writeback_and_blocking_tests {
+    use super::*;
+
+    fn document_api() -> ApiSurface {
+        ApiSurface {
+            crate_name: "fixture_core".to_string(),
+            types: vec![crate::core::ir::TypeDef {
+                name: "Document".to_string(),
+                rust_path: "fixture_core::Document".to_string(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+    }
+
+    fn post_processor(is_async: bool, fallible: bool) -> MethodDef {
+        MethodDef {
+            name: "process".to_string(),
+            params: vec![ParamDef {
+                name: "document".to_string(),
+                ty: TypeRef::Named("Document".to_string()),
+                is_ref: true,
+                is_mut: true,
+                ..Default::default()
+            }],
+            return_type: TypeRef::Unit,
+            is_async,
+            receiver: Some(crate::core::ir::ReceiverKind::Ref),
+            error_type: fallible.then(|| "SinkError".to_string()),
+            ..Default::default()
+        }
+    }
+
+    /// #1049: the Swift host returns the (optionally) updated document as JSON; the Rust wrapper
+    /// must apply it to the caller's `&mut` parameter instead of discarding it.
+    #[test]
+    fn mut_dto_post_processor_applies_the_swift_reply() {
+        let api = document_api();
+        let mut out = String::new();
+        emit_inbound_method_impl(
+            &mut out,
+            &post_processor(false, true),
+            "post_processor",
+            "",
+            "PostProcessor",
+            "fixture_core",
+            &std::collections::HashMap::new(),
+            "SinkError",
+            false,
+            &std::collections::HashSet::new(),
+            &api,
+        );
+
+        assert!(
+            out.contains("decode_inbound_envelope::<Option<fixture_core::Document>>(&envelope)"),
+            "fallible write-back must decode the optional updated document:\n{out}"
+        );
+        assert!(
+            out.contains("if let Some(__updated) = __updated") && out.contains("*document = __updated"),
+            "write-back must assign to the caller's `&mut` parameter:\n{out}"
+        );
+    }
+
+    /// #1052: the extern "Swift" shim is synchronous; an async trait method must run it on the
+    /// blocking pool instead of parking an async runtime worker.
+    #[test]
+    fn async_inbound_method_runs_the_shim_on_the_blocking_pool() {
+        let api = document_api();
+        let mut method = post_processor(true, true);
+        method.return_type = TypeRef::String;
+        method.params.clear();
+        let mut out = String::new();
+        emit_inbound_method_impl(
+            &mut out,
+            &method,
+            "post_processor",
+            "",
+            "PostProcessor",
+            "fixture_core",
+            &std::collections::HashMap::new(),
+            "SinkError",
+            false,
+            &std::collections::HashSet::new(),
+            &api,
+        );
+
+        assert!(
+            out.contains("tokio::task::spawn_blocking(move ||"),
+            "async method must offload the shim call:\n{out}"
+        );
+        assert!(
+            out.contains("inner.alef_process()"),
+            "the shim call must move into the blocking task:\n{out}"
         );
     }
 }

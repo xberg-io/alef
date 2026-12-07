@@ -88,7 +88,7 @@ fn adapter_source(trait_name: &str, methods: Vec<MethodDef>) -> String {
     let trait_def = trait_def_with(trait_name, methods);
     let cfg = bridge_cfg(trait_name);
     let bridges = vec![(trait_name.to_string(), &cfg, &trait_def)];
-    let files = gen_trait_bridge_files(&bridges, &HashSet::new(), &HashSet::new());
+    let files = gen_trait_bridge_files(&bridges, &HashSet::new(), &HashSet::new(), &HashSet::new());
     files
         .into_iter()
         .find(|(name, _)| name == &format!("Swift{trait_name}Bridge.swift"))

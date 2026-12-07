@@ -4,7 +4,7 @@ let args_json = serde_json::json!({
 {% endfor %}
 })
 .to_string();
-let __resp = match self.__alef_dispatch("{{ method_name }}", &args_json) {
+let __resp = match {{ dispatch_call }} {
     Ok(v) => v,
     Err(e) => {
 {% if has_error %}
@@ -37,6 +37,25 @@ if let Some(e) = __value.get("err").and_then(|v| v.as_str()) {
     return Default::default();
 {% endif %}
 }
+{% if writeback %}
+let __wb = __value
+    .get_mut("ok")
+    .map(serde_json::Value::take)
+    .unwrap_or(serde_json::Value::Null);
+if !__wb.is_null() {
+    match serde_json::from_value::<{{ writeback.core_ty }}>(__wb) {
+        Ok(__wb_value) => *{{ writeback.param }} = __wb_value,
+{% if has_error %}
+        Err(e) => return Err({{ deser_error_expr }}),
+{% else %}
+        Err(e) => tracing::warn!(wrapper = "{{ wrapper }}", method = "{{ method_name }}", error = %e, "host returned an invalid updated value; leaving the original unchanged"),
+{% endif %}
+    }
+}
+{% if has_error %}
+Ok(())
+{% endif %}
+{% else %}
 {% if is_unit %}
 {% if has_error %}
 Ok(())
@@ -53,5 +72,6 @@ serde_json::from_value::<{{ return_ty }}>(__ok).unwrap_or_else(|e| {
     tracing::warn!(wrapper = "{{ wrapper }}", method = "{{ method_name }}", error = %e, "host returned a value that does not match the expected return type; returning default");
     Default::default()
 })
+{% endif %}
 {% endif %}
 {% endif %}

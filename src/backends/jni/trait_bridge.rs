@@ -29,6 +29,9 @@ pub struct JniBridgeGenerator {
     pub forwardable_defaulted: HashSet<String>,
     /// Map of type name → fully-qualified Rust path for return-type deserialization.
     pub type_paths: HashMap<String, String>,
+    /// Opaque core types: a `&mut` parameter of one of these is mutated through the
+    /// host's live handle, so it must not be treated as a JSON write-back DTO.
+    pub opaque_type_names: HashSet<String>,
 }
 
 impl JniBridgeGenerator {
@@ -44,10 +47,22 @@ impl JniBridgeGenerator {
         }
     }
 
-    fn method_body(&self, method: &MethodDef, spec: &TraitBridgeSpec) -> String {
+    fn method_body(&self, method: &MethodDef, spec: &TraitBridgeSpec, async_dispatch: bool) -> String {
         let name = &method.name;
         let has_error = method.error_type.is_some();
         let is_unit = matches!(method.return_type, TypeRef::Unit);
+        let writeback =
+            crate::codegen::generators::trait_bridge::writeback_param(method, &self.opaque_type_names).map(|p| {
+                crate::alef_context! {
+                    param => &p.name,
+                    core_ty => format_type_ref(&p.ty, &self.type_paths),
+                }
+            });
+        let dispatch_call = if async_dispatch {
+            format!("self.__alef_dispatch_async(\"{name}\", &args_json).await")
+        } else {
+            format!("self.__alef_dispatch(\"{name}\", &args_json)")
+        };
 
         let args: Vec<minijinja::Value> = method
             .params
@@ -79,8 +94,10 @@ impl JniBridgeGenerator {
                 method_name => name,
                 wrapper => spec.wrapper_name(),
                 args => args,
+                dispatch_call => dispatch_call,
                 has_error => has_error,
                 is_unit => is_unit,
+                writeback => writeback,
                 return_ty => format_type_ref(&method.return_type, &self.type_paths),
                 dispatch_error_expr => dispatch_error_expr,
                 parse_error_expr => parse_error_expr,
@@ -121,11 +138,11 @@ impl TraitBridgeGenerator for JniBridgeGenerator {
     }
 
     fn gen_sync_method_body(&self, method: &MethodDef, spec: &TraitBridgeSpec) -> String {
-        self.method_body(method, spec)
+        self.method_body(method, spec, false)
     }
 
     fn gen_async_method_body(&self, method: &MethodDef, spec: &TraitBridgeSpec) -> String {
-        self.method_body(method, spec)
+        self.method_body(method, spec, true)
     }
 
     fn gen_constructor(&self, spec: &TraitBridgeSpec) -> String {
@@ -206,6 +223,12 @@ pub fn gen_plugin_trait_bridge(
         register_symbol: register_symbol.to_string(),
         forwardable_defaulted,
         type_paths: type_paths.clone(),
+        opaque_type_names: api
+            .types
+            .iter()
+            .filter(|t| t.is_opaque)
+            .map(|t| t.name.clone())
+            .collect(),
     };
 
     let lifetime_type_names: HashSet<String> = api
@@ -227,4 +250,110 @@ pub fn gen_plugin_trait_bridge(
     };
 
     gen_bridge_all(&spec, &generator)
+}
+
+#[cfg(test)]
+mod writeback_and_dispatch_tests {
+    use super::*;
+    use crate::core::ir::{ParamDef, ReceiverKind};
+
+    fn document_type() -> TypeDef {
+        TypeDef {
+            name: "Document".to_string(),
+            rust_path: "my_lib::Document".to_string(),
+            ..Default::default()
+        }
+    }
+
+    fn post_processor_trait(is_mut: bool, is_async: bool) -> TypeDef {
+        TypeDef {
+            name: "PostProcessor".to_string(),
+            rust_path: "my_lib::PostProcessor".to_string(),
+            is_trait: true,
+            methods: vec![MethodDef {
+                name: "process".to_string(),
+                params: vec![ParamDef {
+                    name: "document".to_string(),
+                    ty: TypeRef::Named("Document".to_string()),
+                    is_ref: true,
+                    is_mut,
+                    ..Default::default()
+                }],
+                return_type: TypeRef::Unit,
+                is_async,
+                receiver: Some(ReceiverKind::Ref),
+                error_type: Some("my_lib::Error".to_string()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+    }
+
+    fn generate(trait_def: &TypeDef) -> String {
+        let mut api = ApiSurface {
+            crate_name: "my-lib".to_string(),
+            ..Default::default()
+        };
+        api.types.push(trait_def.clone());
+        api.types.push(document_type());
+        let bridge_cfg = TraitBridgeConfig {
+            trait_name: trait_def.name.clone(),
+            ..Default::default()
+        };
+        gen_plugin_trait_bridge(
+            trait_def,
+            &bridge_cfg,
+            "Java_dev_sample_Bridge_nativeRegisterPostProcessor",
+            "my_lib",
+            BridgeErrorBinding {
+                error_type: "my_lib::Error",
+                error_constructor: "my_lib::Error::from({msg})",
+            },
+            &api,
+        )
+        .code
+    }
+
+    /// #1049: the Kotlin host receives its own copy of a post-processor document; the reply's
+    /// `ok` value must be decoded back into the caller's `&mut` parameter instead of dropped.
+    #[test]
+    fn mut_dto_param_is_written_back_from_the_reply() {
+        let code = generate(&post_processor_trait(true, false));
+        assert!(
+            code.contains("serde_json::from_value::<my_lib::Document>(__wb)"),
+            "bridge must decode the host's updated document:\n{code}"
+        );
+        assert!(
+            code.contains("*document = __wb_value"),
+            "bridge must write the reply into the caller's `&mut` param:\n{code}"
+        );
+    }
+
+    /// #1049: a shared `&Document` parameter is not a write-back and stays unchanged.
+    #[test]
+    fn shared_dto_param_has_no_writeback() {
+        let code = generate(&post_processor_trait(false, false));
+        assert!(
+            !code.contains("__wb"),
+            "shared param must not gain a reply path:\n{code}"
+        );
+    }
+
+    /// #1052: a suspend method's dispatch must run on the blocking pool, not the async worker.
+    #[test]
+    fn async_method_dispatches_through_spawn_blocking() {
+        let code = generate(&post_processor_trait(true, true));
+        assert!(
+            code.contains("self.__alef_dispatch_async(\"process\", &args_json).await"),
+            "async trait method must await the blocking dispatch:\n{code}"
+        );
+        assert!(
+            code.contains("async fn __alef_dispatch_async"),
+            "bridge must expose the blocking dispatch helper:\n{code}"
+        );
+        assert!(
+            code.contains("tokio::task::spawn_blocking(move ||") && code.contains("attach_current_thread(|env|"),
+            "dispatch helper must attach the JVM on the blocking pool:\n{code}"
+        );
+    }
 }

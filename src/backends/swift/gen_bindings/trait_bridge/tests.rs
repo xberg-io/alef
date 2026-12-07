@@ -105,7 +105,7 @@ fn optional_trait_signatures_agree_across_swift_extern_and_rust_wrapper() {
     trait_def.methods = vec![method];
     let bridge_cfg = make_bridge_cfg("SecretExchange");
     let bridges = vec![("SecretExchange".to_string(), &bridge_cfg, &trait_def)];
-    let swift = gen_trait_bridge_files(&bridges, &HashSet::new(), &HashSet::new())
+    let swift = gen_trait_bridge_files(&bridges, &HashSet::new(), &HashSet::new(), &HashSet::new())
         .into_iter()
         .find(|(name, _)| name == "SwiftSecretExchangeBridge.swift")
         .expect("Swift trait bridge")
@@ -143,7 +143,7 @@ fn test_trait_bridge_protocol_generated() {
     let bridge_cfg = make_bridge_cfg("TextBackend");
     let bridges = vec![("TextBackend".to_string(), &bridge_cfg, &trait_def)];
     let exclude_types = HashSet::new();
-    let files = gen_trait_bridge_files(&bridges, &exclude_types, &HashSet::new());
+    let files = gen_trait_bridge_files(&bridges, &exclude_types, &HashSet::new(), &HashSet::new());
 
     assert_eq!(files.len(), 2);
     assert_eq!(files[0].0, "SwiftPluginBridge.swift");
@@ -163,7 +163,7 @@ fn test_trait_bridge_excludes_swift_language() {
     bridge_cfg.exclude_languages = vec!["swift".to_string()];
     let bridges = vec![("TextBackend".to_string(), &bridge_cfg, &trait_def)];
     let exclude_types = HashSet::new();
-    let files = gen_trait_bridge_files(&bridges, &exclude_types, &HashSet::new());
+    let files = gen_trait_bridge_files(&bridges, &exclude_types, &HashSet::new(), &HashSet::new());
 
     assert!(files.is_empty());
 }
@@ -175,7 +175,7 @@ fn test_trait_bridge_skips_non_function_param() {
     bridge_cfg.bind_via = BridgeBinding::OptionsField;
     let bridges = vec![("TextBackend".to_string(), &bridge_cfg, &trait_def)];
     let exclude_types = HashSet::new();
-    let files = gen_trait_bridge_files(&bridges, &exclude_types, &HashSet::new());
+    let files = gen_trait_bridge_files(&bridges, &exclude_types, &HashSet::new(), &HashSet::new());
 
     assert!(files.is_empty());
 }
@@ -342,7 +342,7 @@ fn test_no_register_fn_in_trait_bridge_file() {
     let bridge_cfg = make_bridge_cfg("DocumentExtractor");
     let bridges = vec![("DocumentExtractor".to_string(), &bridge_cfg, &trait_def)];
     let exclude_types = HashSet::new();
-    let files = gen_trait_bridge_files(&bridges, &exclude_types, &HashSet::new());
+    let files = gen_trait_bridge_files(&bridges, &exclude_types, &HashSet::new(), &HashSet::new());
 
     assert_eq!(files.len(), 2);
     let content = &files[1].1;
@@ -413,7 +413,7 @@ fn test_excluded_type_in_method_becomes_string() {
     let mut exclude_types = HashSet::new();
     exclude_types.insert("PrivatePayload".to_string());
 
-    let files = gen_trait_bridge_files(&bridges, &exclude_types, &HashSet::new());
+    let files = gen_trait_bridge_files(&bridges, &exclude_types, &HashSet::new(), &HashSet::new());
     assert_eq!(files.len(), 2);
     let content = &files[1].1;
 
@@ -557,7 +557,7 @@ fn test_b3_string_return_conversion_trait_adapter() {
     let bridges = vec![("TextExtractor".to_string(), &bridge_cfg, &trait_def)];
     let exclude_types = HashSet::new();
 
-    let files = gen_trait_bridge_files(&bridges, &exclude_types, &HashSet::new());
+    let files = gen_trait_bridge_files(&bridges, &exclude_types, &HashSet::new(), &HashSet::new());
     assert_eq!(files.len(), 2);
     let content = &files[1].1;
 
@@ -578,7 +578,7 @@ fn text_processor_protocol_inherits_swift_plugin_bridge() {
     let bridge_cfg = make_bridge_cfg("TextProcessor");
     let bridges = vec![("TextProcessor".to_string(), &bridge_cfg, &trait_def)];
     let exclude_types = HashSet::new();
-    let files = gen_trait_bridge_files(&bridges, &exclude_types, &HashSet::new());
+    let files = gen_trait_bridge_files(&bridges, &exclude_types, &HashSet::new(), &HashSet::new());
 
     let protocol_file = files
         .iter()
@@ -614,7 +614,7 @@ fn umbrella_module_reexports_every_protocol_the_rustbridge_target_declares() {
     let bridges = vec![("EmbeddingBackend".to_string(), &bridge_cfg, &trait_def)];
     let exclude_types = HashSet::new();
 
-    let rust_bridge_files = gen_trait_bridge_files(&bridges, &exclude_types, &HashSet::new());
+    let rust_bridge_files = gen_trait_bridge_files(&bridges, &exclude_types, &HashSet::new(), &HashSet::new());
     let protocol_filename = rust_bridge_files
         .iter()
         .map(|(name, _)| name.as_str())

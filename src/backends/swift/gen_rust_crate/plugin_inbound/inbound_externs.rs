@@ -67,7 +67,11 @@ pub(crate) fn emit_extern_block_for_inbound_registration(
 /// Also emits a phantom `Vec<Swift{Trait}Box>` function inside an `extern "Rust"` block
 /// to force swift-bridge-build to generate the Vec accessor symbols (`__swift_bridge__$Vec_*`)
 /// that the auto-generated Swift Vec extension references.
-pub(crate) fn emit_extern_block_for_inbound(trait_def: &TypeDef, bridge_config: &TraitBridgeConfig) -> String {
+pub(crate) fn emit_extern_block_for_inbound(
+    trait_def: &TypeDef,
+    bridge_config: &TraitBridgeConfig,
+    opaque_type_names: &std::collections::HashSet<String>,
+) -> String {
     let trait_name = &trait_def.name;
     let box_name = format!("Swift{trait_name}Box");
     let _trait_snake = heck::AsSnakeCase(trait_name.as_str()).to_string();
@@ -104,7 +108,13 @@ pub(crate) fn emit_extern_block_for_inbound(trait_def: &TypeDef, bridge_config: 
             params.push(format!("{name}: {bridge_ty}"));
         }
 
-        let return_ty = inbound_return_type(method);
+        let return_ty =
+            if crate::codegen::generators::trait_bridge::writeback_param(method, opaque_type_names).is_some() {
+                // The host returns the (optionally) updated DTO as JSON -- `"null"` means unchanged.
+                "String".to_string()
+            } else {
+                inbound_return_type(method)
+            };
         let params_str = params.join(", ");
         block.push_str(&crate::backends::swift::template_env::render(
             "inbound_swift_method.rs.jinja",
@@ -119,4 +129,49 @@ pub(crate) fn emit_extern_block_for_inbound(trait_def: &TypeDef, bridge_config: 
 
     block.push_str("    }\n\n");
     block
+}
+
+#[cfg(test)]
+mod writeback_tests {
+    use super::*;
+
+    fn writeback_trait() -> TypeDef {
+        TypeDef {
+            name: "PostProcessor".to_string(),
+            rust_path: "fixture_core::PostProcessor".to_string(),
+            is_trait: true,
+            methods: vec![crate::core::ir::MethodDef {
+                name: "process".to_string(),
+                params: vec![crate::core::ir::ParamDef {
+                    name: "document".to_string(),
+                    ty: crate::core::ir::TypeRef::Named("Document".to_string()),
+                    is_ref: true,
+                    is_mut: true,
+                    ..Default::default()
+                }],
+                return_type: crate::core::ir::TypeRef::Unit,
+                receiver: Some(crate::core::ir::ReceiverKind::Ref),
+                error_type: Some("SinkError".to_string()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+    }
+
+    /// #1049: the extern "Swift" shim for a `&mut` post-processor returns the updated document
+    /// JSON, so the Rust side has something to write back.
+    #[test]
+    fn mut_dto_shim_returns_the_updated_document_json() {
+        let trait_def = writeback_trait();
+        let cfg = TraitBridgeConfig {
+            trait_name: "PostProcessor".to_string(),
+            ..Default::default()
+        };
+        let block = emit_extern_block_for_inbound(&trait_def, &cfg, &std::collections::HashSet::new());
+
+        assert!(
+            block.contains("fn alef_process(&self, document: String) -> String;"),
+            "write-back shim must return the updated document JSON:\n{block}"
+        );
+    }
 }

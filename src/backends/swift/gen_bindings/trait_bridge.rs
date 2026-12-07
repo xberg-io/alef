@@ -31,6 +31,7 @@ pub fn gen_trait_bridge_files(
     bridges: &[(String, &TraitBridgeConfig, &TypeDef)],
     exclude_types: &HashSet<String>,
     first_class_types: &HashSet<String>,
+    opaque_types: &HashSet<String>,
 ) -> Vec<(String, String)> {
     let mut files = Vec::new();
 
@@ -61,7 +62,7 @@ pub fn gen_trait_bridge_files(
             combined_exclude.insert(first_class.clone());
         }
 
-        let content = gen_single_trait_bridge_file(trait_name, bridge_cfg, trait_def, &combined_exclude);
+        let content = gen_single_trait_bridge_file(trait_name, bridge_cfg, trait_def, &combined_exclude, opaque_types);
         let protocol = bridge_protocol_name(trait_name);
         let filename = format!("{protocol}.swift");
         files.push((filename, content));
@@ -134,6 +135,7 @@ fn gen_single_trait_bridge_file(
     _bridge_cfg: &TraitBridgeConfig,
     trait_def: &TypeDef,
     exclude_types: &HashSet<String>,
+    opaque_types: &HashSet<String>,
 ) -> String {
     let bridge_exclude_types = excluded_named_type_bridge_policy(trait_def, exclude_types);
 
@@ -143,7 +145,14 @@ fn gen_single_trait_bridge_file(
     for method in &trait_def.methods {
         let method_camel = method.name.to_lower_camel_case();
         let params_sig = swift_method_params(&method.params, &bridge_exclude_types);
-        let return_type = swift_return_type(&method.return_type, &bridge_exclude_types);
+        let writeback = crate::codegen::generators::trait_bridge::writeback_param(method, opaque_types);
+        let return_type = if let Some(wb) = writeback {
+            // A `&mut` DTO post-processor returns the (optionally) updated value, as JSON (the
+            // DTO is excluded from the RustBridge module); `nil` means unchanged.
+            format!("{}?", swift_return_type(&wb.ty, &bridge_exclude_types))
+        } else {
+            swift_return_type(&method.return_type, &bridge_exclude_types)
+        };
         let throws = if method.error_type.is_some() { " throws" } else { "" };
         // NOTE: async is removed — Swift{Trait}Bridge is now fully sync to match plugin protocol shape
 
@@ -163,7 +172,8 @@ fn gen_single_trait_bridge_file(
     for method in &trait_def.methods {
         let method_camel = method.name.to_lower_camel_case();
         let params_sig = swift_method_params(&method.params, &bridge_exclude_types);
-        let return_type = if method.error_type.is_some() {
+        let writeback = crate::codegen::generators::trait_bridge::writeback_param(method, opaque_types);
+        let return_type = if writeback.is_some() || method.error_type.is_some() {
             "String".to_string()
         } else {
             swift_return_type(&method.return_type, &bridge_exclude_types)
@@ -174,7 +184,24 @@ fn gen_single_trait_bridge_file(
 
         let call_args = build_adapter_call_args(method);
         let call_args_str = call_args.join(", ");
-        let method_body = if method.error_type.is_some() {
+        let method_body = if writeback.is_some() {
+            if method.error_type.is_some() {
+                // Fallible: carry the optional updated JSON under `ok`, like every other
+                // fallible shim, so the Rust side decodes one envelope shape.
+                let success_body = "            return \"{\\\"ok\\\": \\(result ?? \"null\")}\"\n".to_string();
+                crate::backends::swift::template_env::render(
+                    "swift_trait_adapter_error_body.swift.jinja",
+                    crate::alef_context! {
+                        method_name => &method_camel,
+                        call_args => &call_args_str,
+                        success_body => success_body,
+                        binds_result => true,
+                    },
+                )
+            } else {
+                format!("        return self.bridge.{method_camel}({call_args_str}) ?? \"null\"\n")
+            }
+        } else if method.error_type.is_some() {
             // NOTE: async is removed, so only 'try' is used (not 'try await')
             let success_body = trait_adapter_success_body(&method.return_type, &bridge_exclude_types);
             crate::backends::swift::template_env::render(
@@ -525,3 +552,59 @@ mod tests;
 
 #[cfg(test)]
 mod void_binding_tests;
+
+#[cfg(test)]
+mod writeback_protocol_tests {
+    use super::*;
+    use crate::core::ir::{MethodDef, ParamDef, ReceiverKind};
+
+    fn writeback_trait() -> TypeDef {
+        TypeDef {
+            name: "PostProcessor".to_string(),
+            rust_path: "fixture_core::PostProcessor".to_string(),
+            is_trait: true,
+            methods: vec![MethodDef {
+                name: "process".to_string(),
+                params: vec![ParamDef {
+                    name: "document".to_string(),
+                    ty: TypeRef::Named("Document".to_string()),
+                    is_ref: true,
+                    is_mut: true,
+                    ..Default::default()
+                }],
+                return_type: TypeRef::Unit,
+                receiver: Some(ReceiverKind::Ref),
+                error_type: Some("SinkError".to_string()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+    }
+
+    /// #1049: a Swift conformance cannot mutate a JSON string in place, so the generated protocol
+    /// returns the (optionally) updated document and the adapter forwards it under `ok`.
+    #[test]
+    fn mut_dto_protocol_returns_optional_document_and_adapter_envelopes_it() {
+        let trait_def = writeback_trait();
+        let cfg = TraitBridgeConfig {
+            trait_name: "PostProcessor".to_string(),
+            ..Default::default()
+        };
+        let bridges = vec![("PostProcessor".to_string(), &cfg, &trait_def)];
+        let files = gen_trait_bridge_files(&bridges, &HashSet::new(), &HashSet::new(), &HashSet::new());
+        let swift = files
+            .iter()
+            .find(|(name, _)| name.contains("PostProcessor"))
+            .map(|(_, content)| content)
+            .expect("bridge file");
+
+        assert!(
+            swift.contains("func process(document: String) throws -> String?"),
+            "protocol must return the optional updated document:\n{swift}"
+        );
+        assert!(
+            swift.contains("{\\\"ok\\\": \\(result ?? \"null\")}"),
+            "adapter must carry the optional document under the `ok` envelope:\n{swift}"
+        );
+    }
+}

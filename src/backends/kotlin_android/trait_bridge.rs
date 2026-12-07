@@ -168,6 +168,13 @@ pub(crate) fn gen_jni_dispatcher_file_with_exceptions(
     imports.insert("com.fasterxml.jackson.databind.PropertyNamingStrategies".to_string());
     let mut any_async = false;
 
+    let opaque_type_names: std::collections::HashSet<String> = api
+        .types
+        .iter()
+        .filter(|t| t.is_opaque)
+        .map(|t| t.name.clone())
+        .collect();
+
     let own_methods: Vec<&crate::core::ir::MethodDef> = trait_def
         .methods
         .iter()
@@ -202,7 +209,13 @@ pub(crate) fn gen_jni_dispatcher_file_with_exceptions(
             } else {
                 call
             };
-            let call_expr = if matches!(method.return_type, crate::core::ir::TypeRef::Unit) {
+            let call_expr = if crate::codegen::generators::trait_bridge::writeback_param(method, &opaque_type_names)
+                .is_some()
+            {
+                // A `&mut` DTO post-processor: the interface returns the (optionally) updated
+                // value, so the dispatcher's `ok` slot carries it back to the native bridge.
+                call
+            } else if matches!(method.return_type, crate::core::ir::TypeRef::Unit) {
                 format!("{{\n                        {call}\n                        null\n                    }}")
             } else {
                 call
@@ -738,6 +751,73 @@ mod dispatcher_tests {
         assert!(
             dispatcher.contains("import com.fasterxml.jackson.databind.PropertyNamingStrategies"),
             "PropertyNamingStrategies must be imported:\n{dispatcher}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod writeback_dispatcher_tests {
+    use super::*;
+    use crate::core::ir::{MethodDef, ParamDef, ReceiverKind};
+
+    /// #1049: the dispatcher must return the post-processor's updated document under `ok`, not
+    /// the `null` a Unit-returning Kotlin call would produce.
+    #[test]
+    fn writeback_method_dispatches_the_updated_document() {
+        let trait_def = TypeDef {
+            name: "PostProcessor".into(),
+            rust_path: "my_lib::PostProcessor".into(),
+            is_trait: true,
+            methods: vec![MethodDef {
+                name: "process".into(),
+                params: vec![ParamDef {
+                    name: "document".into(),
+                    ty: crate::core::ir::TypeRef::Named("Document".into()),
+                    is_ref: true,
+                    is_mut: true,
+                    ..Default::default()
+                }],
+                return_type: crate::core::ir::TypeRef::Unit,
+                receiver: Some(ReceiverKind::Ref),
+                error_type: Some("my_lib::Error".into()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let api = crate::core::ir::ApiSurface {
+            crate_name: "my-lib".into(),
+            types: vec![
+                trait_def.clone(),
+                TypeDef {
+                    name: "Document".into(),
+                    rust_path: "my_lib::Document".into(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        let bridge_cfg = TraitBridgeConfig {
+            trait_name: "PostProcessor".into(),
+            ..Default::default()
+        };
+        let (_, dispatcher) = gen_jni_dispatcher_file_with_exceptions(
+            "dev.sample_crate",
+            "PostProcessor",
+            &bridge_cfg,
+            &trait_def,
+            &api,
+            &std::collections::HashSet::new(),
+            false,
+        );
+
+        let arm = dispatcher.split("\"process\" -> ").nth(1).expect("dispatch arm");
+        assert!(
+            arm.trim_start().starts_with("impl.process("),
+            "write-back arm must return the host value directly, not the unit block:\n{arm}"
+        );
+        assert!(
+            !arm.trim_start().starts_with("{\n"),
+            "write-back arm must not wrap the call in a unit-returning block:\n{arm}"
         );
     }
 }

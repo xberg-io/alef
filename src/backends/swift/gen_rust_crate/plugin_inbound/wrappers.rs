@@ -118,6 +118,7 @@ pub(crate) fn emit_inbound_wrapper(
             method,
             &trait_snake,
             &trait_argument,
+            trait_name,
             source_crate,
             type_paths,
             error_type,

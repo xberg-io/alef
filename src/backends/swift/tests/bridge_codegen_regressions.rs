@@ -53,7 +53,7 @@ fn bridge_source(trait_def: &TypeDef) -> String {
         ..Default::default()
     };
     let bridges = vec![(trait_def.name.clone(), &bridge_cfg, trait_def)];
-    let files = gen_trait_bridge_files(&bridges, &HashSet::new(), &HashSet::new());
+    let files = gen_trait_bridge_files(&bridges, &HashSet::new(), &HashSet::new(), &HashSet::new());
     let wanted = format!("Swift{}Bridge.swift", trait_def.name);
     files
         .into_iter()
