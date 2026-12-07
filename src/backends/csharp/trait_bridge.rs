@@ -437,6 +437,9 @@ fn gen_single_trait_bridge(
                     parts.push(format!("UIntPtr {len_name}"));
                 }
             }
+            if let Some(writeback) = writeback_param_name(method) {
+                parts.push(format!("IntPtr out{}", to_csharp_name(&writeback.name)));
+            }
             let unmanaged_params = parts.join(", ");
             let is_primitive_return = matches!(&method.return_type, TypeRef::Primitive(_) | TypeRef::Unit);
             let delegate_return_type = if is_primitive_return {
@@ -666,6 +669,9 @@ fn gen_single_trait_bridge(
                 sig_parts.push(format!("UIntPtr {len_name}"));
             }
         }
+        if let Some(writeback) = writeback_param_name(method) {
+            sig_parts.push(format!("IntPtr out{}", to_csharp_name(&writeback.name)));
+        }
         let unmanaged_param_sig = sig_parts.join(", ");
 
         let params_decl = unmanaged_param_sig.clone();
@@ -796,6 +802,23 @@ fn gen_single_trait_bridge(
                 "callback_void_call.jinja",
                 crate::alef_context! { method_pascal, param_call },
             ));
+            if let Some(writeback) = writeback_param_name(method) {
+                let local = writeback.name.to_lower_camel_case();
+                let managed = format!("managed_{local}");
+                let json_local = format!("json_{local}");
+                let out_name = format!("out{}", to_csharp_name(&writeback.name));
+                // A visible DTO was deserialised into `managed_<param>`; an excluded/internal one
+                // stays a raw JSON string in `json_<param>`, which the host cannot mutate anyway.
+                let serialize_expr = match &writeback.ty {
+                    TypeRef::Named(n) if visible_type_names.contains(n.as_str()) => {
+                        format!("{managed}.ToFfiJson()")
+                    }
+                    _ => json_local,
+                };
+                callbacks.push_str(&format!(
+                    "            if ({out_name} != IntPtr.Zero) {{\n                try {{\n                    string __wb_json = ({serialize_expr}) ?? string.Empty;\n                    global::System.Runtime.InteropServices.Marshal.WriteIntPtr(\n                        {out_name},\n                        global::System.Runtime.InteropServices.Marshal.StringToCoTaskMemUTF8(__wb_json));\n                }} catch {{\n                    global::System.Runtime.InteropServices.Marshal.WriteIntPtr({out_name}, IntPtr.Zero);\n                    throw;\n                }}\n            }}\n"
+                ));
+            }
             callbacks.push_str("            return 0;\n");
         } else if is_primitive_return {
             let method_call_syntax = if method.params.is_empty() {
@@ -937,6 +960,11 @@ fn gen_single_trait_bridge(
     ));
 
     slot_names
+}
+
+/// The `&mut` DTO parameter whose host-side mutation must be marshalled back, if any.
+fn writeback_param_name(method: &crate::core::ir::MethodDef) -> Option<&crate::core::ir::ParamDef> {
+    crate::codegen::generators::trait_bridge::writeback_param(method, &std::collections::HashSet::new())
 }
 
 fn _to_json_string(_obj: &dyn std::any::Any) -> String {

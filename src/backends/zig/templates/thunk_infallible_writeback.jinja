@@ -1,0 +1,13 @@
+                const __alef_wb = self.{{ method_snake }}({{ args_str }});
+                if (__alef_wb) |__alef_json| {
+                    const __alef_owned = std.heap.c_allocator.dupeSentinel(u8, std.mem.span(__alef_json), 0) catch {
+                        return;
+                    };
+                    if (out_{{ param_name }}) |ptr| {
+                        ptr.* = @ptrCast(__alef_owned.ptr);
+                    } else {
+                        std.heap.c_allocator.free(__alef_owned);
+                    }
+                } else if (out_{{ param_name }}) |ptr| {
+                    ptr.* = null;
+                }

@@ -138,6 +138,42 @@ pub(crate) fn split_bytes_owned_param<'a>(
     (!split_bytes_factory::has_public_callable_symbol(api, prefix, &companion)).then_some(param)
 }
 
+/// Select the disposable first argument of a split-byte **batch** async call.
+///
+/// `extract(input: ExtractInput)` gets a byte-aware `_owned` companion that takes the already
+/// constructed input by handle. The batch shape `extract_batch(inputs: Vec<ExtractInput>)` needs
+/// the same answer: a companion that takes one handle per element, so the bytes never go through
+/// the batch JSON payload. Returns the `Vec<T>` parameter when `T` opts into split transport.
+pub(crate) fn split_bytes_batch_param<'a>(
+    func: &'a crate::core::ir::FunctionDef,
+    api: &crate::core::ir::ApiSurface,
+    prefix: &str,
+) -> Option<&'a ParamDef> {
+    let param = func.params.first()?;
+    // Unlike the single-input companion (which returns the built DTO), a batch call commonly
+    // returns `Vec<T>`; both shapes are fine here, the guard only keeps the selector off
+    // primitive-returning helpers.
+    if !func.is_async
+        || func.sanitized
+        || !matches!(func.return_type, TypeRef::Named(_) | TypeRef::Vec(_))
+        || param.optional
+        || param.is_ref
+        || param.is_mut
+    {
+        return None;
+    }
+    let TypeRef::Vec(inner) = &param.ty else { return None };
+    let TypeRef::Named(name) = inner.as_ref() else {
+        return None;
+    };
+    split_bytes_field(api.types.iter().find(|typ| typ.name == *name)?)?;
+    let companion = format!(
+        "{}_owned",
+        crate::codegen::c_consumer::free_function_symbol(prefix, &func.name)
+    );
+    (!split_bytes_factory::has_public_callable_symbol(api, prefix, &companion)).then_some(param)
+}
+
 /// Returns true if this parameter is required but must be promoted to optional
 /// because it follows an optional parameter in the list.
 /// PyO3 requires that required params come before all optional params.

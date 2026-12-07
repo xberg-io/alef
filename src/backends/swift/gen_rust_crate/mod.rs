@@ -437,7 +437,13 @@ fn emit_lib_rs(
         }
     }
     for (bridge_cfg, trait_def) in &active_bridges {
-        extern_blocks.push(plugin_inbound::emit_extern_block_for_inbound(trait_def, bridge_cfg));
+        let opaque_type_names_std: std::collections::HashSet<String> =
+            opaque_type_names_ahash.iter().cloned().collect();
+        extern_blocks.push(plugin_inbound::emit_extern_block_for_inbound(
+            trait_def,
+            bridge_cfg,
+            &opaque_type_names_std,
+        ));
     }
     for (bridge_cfg, trait_def) in &active_bridges {
         if bridge_cfg.bind_via != BridgeBinding::OptionsField {

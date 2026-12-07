@@ -107,6 +107,10 @@ public final class {{ bridge_class }} implements AutoCloseable {
             {{ unmarshal }}
 {% endfor %}
             {{ method.direct_return_stmt }}
+{% if method.writeback_local %}
+            String __alef_wb_json = {% if method.writeback_raw %}{{ method.writeback_local }}{% else %}JSON.writeValueAsString({{ method.writeback_local }}){% endif %};
+            {{ method.writeback_out }}.set(ValueLayout.ADDRESS, 0, arena.allocateFrom(__alef_wb_json));
+{% endif %}
         } catch (Throwable e) {
             LOGGER.log(System.Logger.Level.WARNING,
                 "host '{{ method.name }}' threw{% if method.direct_default_stmt %}; returning default{% endif %}", e);
@@ -135,6 +139,10 @@ public final class {{ bridge_class }} implements AutoCloseable {
             // Optional<non-primitive>/Bytes return) — the value cannot be
             // marshaled; the call still runs for its effects.
             impl.{{ method.name }}({{ method.call_args }});
+{% elif method.writeback_local %}
+            impl.{{ method.name }}({{ method.call_args }});
+            String __alef_wb_json = {% if method.writeback_raw %}{{ method.writeback_local }}{% else %}JSON.writeValueAsString({{ method.writeback_local }}){% endif %};
+            {{ method.writeback_out }}.set(ValueLayout.ADDRESS, 0, arena.allocateFrom(__alef_wb_json));
 {% else %}
             impl.{{ method.name }}({{ method.call_args }});
 {% endif %}

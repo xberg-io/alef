@@ -30,7 +30,11 @@ impl FfiBridgeGenerator {
             &spec.bridge_config.ffi_skip_methods,
         );
 
+        let opaque_type_names: std::collections::HashSet<String> = std::collections::HashSet::new();
         for method in &own_methods {
+            // The FFI trait bridge marshals every `Named` parameter as JSON (see
+            // `c_param_type`), so there is no host-owned handle to exclude here.
+            let writeback = crate::codegen::generators::trait_bridge::writeback_param(method, &opaque_type_names);
             if !method.doc.is_empty() {
                 let method_doc_lines: Vec<&str> = method
                     .doc
@@ -50,6 +54,9 @@ impl FfiBridgeGenerator {
                 params.push(format!("{}: {}", p.name, cty));
                 if matches!(p.ty, crate::core::ir::TypeRef::Bytes) {
                     params.push(format!("{}_len: usize", p.name));
+                }
+                if writeback.is_some_and(|w| w.name == p.name) {
+                    params.push(format!("out_{}: *mut *mut std::ffi::c_char", p.name));
                 }
             }
             let has_error = method.error_type.is_some();

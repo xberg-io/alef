@@ -529,6 +529,8 @@ fn gen_bridge_file(
         }
         let direct = direct_return(method);
         let has_error = method.error_type.is_some();
+        let writeback =
+            crate::codegen::generators::trait_bridge::writeback_param(method, &std::collections::HashSet::new());
 
         let (has_out_result, has_out_error) = if has_error {
             (!matches!(method.return_type, TypeRef::Unit), true)
@@ -541,6 +543,12 @@ fn gen_bridge_file(
             )
         };
 
+        if let Some(writeback) = writeback {
+            // The FFI vtable appends `out_<param>` immediately after the parameter, before
+            // out_result/out_error; the upcall stub must declare it in the same position.
+            method_type_params.push("MemorySegment.class".to_string());
+            let _ = writeback;
+        }
         if has_out_result {
             method_type_params.push("MemorySegment.class".to_string());
         }
@@ -558,6 +566,9 @@ fn gen_bridge_file(
             if matches!(param.ty, TypeRef::Bytes) {
                 func_desc_params.push("ValueLayout.JAVA_LONG".to_string());
             }
+        }
+        if writeback.is_some() {
+            func_desc_params.push("ValueLayout.ADDRESS".to_string());
         }
         if has_out_result {
             func_desc_params.push("ValueLayout.ADDRESS".to_string());
@@ -614,6 +625,8 @@ fn gen_bridge_file(
             }
             let direct = direct_return(method);
             let has_error = method.error_type.is_some();
+            let writeback =
+                crate::codegen::generators::trait_bridge::writeback_param(method, &std::collections::HashSet::new());
             let (has_out_result, has_out_error) = if has_error {
                 (!matches!(method.return_type, TypeRef::Unit), true)
             } else if direct.is_some() {
@@ -624,6 +637,9 @@ fn gen_bridge_file(
                     infallible_slot_has_out_error(&method.return_type),
                 )
             };
+            if let Some(writeback) = writeback {
+                sig_params.push(format!("MemorySegment out{}", writeback.name.to_pascal_case()));
+            }
             if has_out_result {
                 sig_params.push("MemorySegment outResult".to_string());
             }
@@ -705,6 +721,14 @@ fn gen_bridge_file(
                 direct_default_stmt => direct_default_stmt,
                 marshal_result => has_out_result,
                 has_out_error => has_out_error,
+                writeback_local => writeback.map(|wb| java_param_name(&wb.name)),
+                writeback_out => writeback.map(|wb| format!("out{}", wb.name.to_pascal_case())),
+                writeback_raw => writeback.is_some_and(|wb| match &wb.ty {
+                    TypeRef::Named(name) => {
+                        !visible_type_names.contains(name.as_str()) || excluded_types.contains(name)
+                    }
+                    _ => false,
+                }),
             }
         })
         .collect();

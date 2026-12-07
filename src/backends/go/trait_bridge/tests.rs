@@ -214,7 +214,7 @@ fn trampoline_bytes_param_includes_len_companion() {
         version: Default::default(),
     };
     let mut out = String::new();
-    gen_trampoline(&mut out, "Ingester", "Ingester", &method);
+    gen_trampoline(&mut out, "Ingester", "Ingester", &method, None);
 
     assert!(
         out.contains("payloadLen C.size_t"),
@@ -270,7 +270,7 @@ fn c_trampoline_signature_bytes_param_includes_len_companion() {
         binding_exclusion_reason: None,
         version: Default::default(),
     };
-    let sig = c_trampoline_signature("goIngesterProcess", &method);
+    let sig = c_trampoline_signature("goIngesterProcess", &method, None);
     assert!(
         sig.contains("size_t payload_len"),
         "C preamble sig must include `size_t payload_len`;\nactual:\n{sig}"
@@ -615,7 +615,7 @@ fn trampoline_callback_result_name_does_not_collide_with_param_name() {
     };
     let mut out = String::new();
 
-    gen_trampoline(&mut out, "Renderer", "Renderer", &method);
+    gen_trampoline(&mut out, "Renderer", "Renderer", &method, None);
 
     assert!(
         out.contains("callbackResult, err := impl.RenderResult(goResult)"),
@@ -689,4 +689,112 @@ fn gen_trait_bridges_file_vtable_struct_name_comes_from_ffi_prefix_not_crate_nam
         "still spelling the crate-name-derived vtable struct name, which the FFI backend never \
          declares:\n{out}"
     );
+}
+
+/// #1049 / host write-back: a `&mut` post-processor document gets an `out_document` reply slot
+/// in the Go trampoline, after the document argument and before the out_error slot, and the
+/// trampoline marshals the (possibly mutated) local back into it.
+#[test]
+fn writeback_trampoline_declares_out_param_and_marshals_document() {
+    let method = writeback_method(true);
+    let mut out = String::new();
+    gen_trampoline(&mut out, "PostProcessor", "PostProcessor", &method, Some("document"));
+
+    let document_at = out.find("document *C.char").expect("document param");
+    let out_at = out.find("outDocument **C.char").expect("outDocument param");
+    let error_at = out.find("outError **C.char").expect("outError param");
+    assert!(
+        document_at < out_at && out_at < error_at,
+        "outDocument must sit between document and outError;\nactual:\n{out}"
+    );
+    assert!(
+        out.contains("if outDocument != nil {")
+            && out.contains("jsonBytes, _ := json.Marshal(goDocument)")
+            && out.contains("*outDocument = C.CString(string(jsonBytes))"),
+        "trampoline must marshal the mutated document into the reply slot;\nactual:\n{out}"
+    );
+    assert!(
+        out.contains("impl.Process(&goDocument)"),
+        "the interface must receive the document by pointer so the host can mutate it;\nactual:\n{out}"
+    );
+}
+
+/// The C preamble declaration cgo type-checks against the Go trampoline, so it must spell the
+/// reply slot in the same position.
+#[test]
+fn writeback_c_trampoline_signature_places_out_param_after_document() {
+    let method = writeback_method(true);
+    let sig = c_trampoline_signature("goPostProcessorProcess", &method, Some("document"));
+    assert!(
+        sig.contains("char* document, char** out_document, char** out_error"),
+        "C declaration must place out_document between document and out_error;\nactual:\n{sig}"
+    );
+}
+
+/// A non-mut post-processor must keep the pre-fix signature byte-for-byte.
+#[test]
+fn non_mut_trampoline_has_no_writeback_slot() {
+    let method = writeback_method(false);
+    let mut out = String::new();
+    gen_trampoline(&mut out, "PostProcessor", "PostProcessor", &method, None);
+    let sig = c_trampoline_signature("goPostProcessorProcess", &method, None);
+
+    assert!(
+        !out.contains("outDocument") && !out.contains("json.Marshal(goDocument)"),
+        "a shared document param must not gain a reply path;\nactual:\n{out}"
+    );
+    assert!(
+        !sig.contains("out_document"),
+        "a shared document param must not gain an out slot;\nactual:\n{sig}"
+    );
+}
+
+/// The vtable constructor assigns the method slot to the trampoline that now declares the reply
+/// slot, so the pointer the Rust side invokes has the extra argument.
+#[test]
+fn writeback_vtable_slot_assignment_uses_the_trampoline() {
+    let trait_def = TypeDef {
+        name: "PostProcessor".to_string(),
+        rust_path: "sample_crate::PostProcessor".to_string(),
+        is_trait: true,
+        methods: vec![writeback_method(true)],
+        ..Default::default()
+    };
+    let bridge_cfg = TraitBridgeConfig {
+        trait_name: "PostProcessor".to_string(),
+        register_fn: Some("register_post_processor".to_string()),
+        ..Default::default()
+    };
+    let api = ApiSurface {
+        types: vec![trait_def],
+        ..Default::default()
+    };
+    let config = ResolvedCrateConfig {
+        name: "sample_crate".to_string(),
+        trait_bridges: vec![bridge_cfg],
+        ..Default::default()
+    };
+
+    let out = gen_trait_bridges_file(&api, &config, "sample_crate", "sc", "sc.h", "../ffi", "../..");
+    assert!(
+        out.contains("vtable->process = (void(*)(void))goPostProcessorProcess;"),
+        "vtable slot must be assigned the trampoline;\nactual:\n{out}"
+    );
+}
+
+fn writeback_method(is_mut: bool) -> crate::core::ir::MethodDef {
+    crate::core::ir::MethodDef {
+        name: "process".to_string(),
+        params: vec![crate::core::ir::ParamDef {
+            name: "document".to_string(),
+            ty: TypeRef::Named("Document".to_string()),
+            is_ref: true,
+            is_mut,
+            ..Default::default()
+        }],
+        return_type: TypeRef::Unit,
+        error_type: Some("Error".to_string()),
+        receiver: Some(crate::core::ir::ReceiverKind::Ref),
+        ..Default::default()
+    }
 }

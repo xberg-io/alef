@@ -14,6 +14,7 @@ mod registration;
 mod spec;
 mod trait_impl;
 mod wrapper;
+mod writeback;
 
 pub use carrier_prune::{language_surface, prune_inactive_bridge_carriers, validated_language_surface};
 pub use delegates::{default_delegate_name, forwarded_defaulted_methods, gen_bridge_default_delegates};
@@ -37,6 +38,7 @@ pub use registration::{
 pub use spec::{TraitBridgeSpec, own_vtable_methods, trait_snake_of, visitor_callback_methods, vtable_slot_names};
 pub use trait_impl::gen_bridge_trait_impl;
 pub use wrapper::{gen_bridge_debug_impl, gen_bridge_plugin_impl, gen_bridge_wrapper_struct, plugin_lifecycle_methods};
+pub use writeback::writeback_param;
 
 #[cfg(test)]
 mod tests;

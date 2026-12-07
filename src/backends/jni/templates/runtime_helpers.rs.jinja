@@ -154,23 +154,35 @@ impl std::fmt::Display for JniHostException {
 impl std::error::Error for JniHostException {}
 
 struct JniDispatchError {
-    jni_error: jni::errors::Error,
+    jni_error: Option<jni::errors::Error>,
+    message: Option<String>,
     host_exception: Option<JniHostException>,
 }
 
 impl From<jni::errors::Error> for JniDispatchError {
     fn from(jni_error: jni::errors::Error) -> Self {
-        Self { jni_error, host_exception: None }
+        Self { jni_error: Some(jni_error), message: None, host_exception: None }
     }
 }
 
 impl std::fmt::Display for JniDispatchError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.jni_error.fmt(f)
+        if let Some(message) = &self.message {
+            return f.write_str(message);
+        }
+        match &self.jni_error {
+            Some(error) => error.fmt(f),
+            None => f.write_str("Java callback failed"),
+        }
     }
 }
 
 impl JniDispatchError {
+    #[allow(dead_code)]
+    fn spawn_failure(message: String) -> Self {
+        Self { jni_error: None, message: Some(message), host_exception: None }
+    }
+
     fn capture(env: &mut Env<'_>, jni_error: jni::errors::Error) -> Self {
         let host_exception = env.exception_occurred().and_then(|exception| {
             env.exception_clear();
@@ -183,7 +195,7 @@ impl JniDispatchError {
                 }
             }
         });
-        Self { jni_error, host_exception }
+        Self { jni_error: Some(jni_error), message: None, host_exception }
     }
 
     #[allow(dead_code)]

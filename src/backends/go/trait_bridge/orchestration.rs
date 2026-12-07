@@ -80,7 +80,12 @@ pub fn gen_trait_bridges_file(
             {
                 let export_name = format!("go{}{}", pascal, method.name.to_pascal_case());
                 let method_substituted = method_with_excluded_substituted(method, &excluded_named_types);
-                let c_sig = c_trampoline_signature(&export_name, &method_substituted);
+                let writeback = crate::codegen::generators::trait_bridge::writeback_param(
+                    method,
+                    &std::collections::HashSet::new(),
+                );
+                let c_sig =
+                    c_trampoline_signature(&export_name, &method_substituted, writeback.map(|wb| wb.name.as_str()));
                 let c_return_type = c_callback_return_type(&method_substituted);
                 out.push_str(&crate::backends::go::template_env::render(
                     "extern_trampoline_decl.jinja",
@@ -344,7 +349,9 @@ pub(super) fn gen_trait_bridge(
         .filter(|m| !bridge_cfg.ffi_skip_methods.contains(&m.name))
     {
         let method_substituted = method_with_excluded_substituted(method, excluded_named_types);
-        gen_interface_method(out, &method_substituted);
+        let writeback =
+            crate::codegen::generators::trait_bridge::writeback_param(method, &std::collections::HashSet::new());
+        gen_interface_method(out, &method_substituted, writeback.map(|wb| wb.name.as_str()));
     }
 
     out.push_str("}\n");
@@ -371,7 +378,15 @@ pub(super) fn gen_trait_bridge(
             },
         ));
         let method_substituted = method_with_excluded_substituted(method, excluded_named_types);
-        gen_trampoline(out, trait_name, &trait_pascal, &method_substituted);
+        let writeback =
+            crate::codegen::generators::trait_bridge::writeback_param(method, &std::collections::HashSet::new());
+        gen_trampoline(
+            out,
+            trait_name,
+            &trait_pascal,
+            &method_substituted,
+            writeback.map(|wb| wb.name.as_str()),
+        );
     }
 
     gen_plugin_trampolines(out, trait_name, &trait_pascal);

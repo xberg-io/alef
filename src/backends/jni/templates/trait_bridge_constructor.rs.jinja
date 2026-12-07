@@ -44,7 +44,33 @@ impl {{ wrapper_name }} {
         Ok(bridge)
     }
 
-    /// Route one trait method call to the dispatcher on an attached JVM thread.
+    /// Route one trait method call through `spawn_blocking` so a suspend method's worker is not
+    /// blocked on JNI thread attachment and the host callback (which can do I/O or OCR work).
+    ///
+    /// The global reference is borrowed for the whole await; only its raw JNI id crosses the
+    /// thread boundary, and the blocking thread reads it inside its own attach guard.
+    async fn __alef_dispatch_async(
+        &self,
+        method: &str,
+        args_json: &str,
+    ) -> std::result::Result<String, {% if preserve_exceptions %}JniDispatchError{% else %}String{% endif %}> {
+        let jvm = self.jvm.clone();
+        let object = self.inner.as_obj().as_raw();
+        let method = method.to_string();
+        let args_json = args_json.to_string();
+        tokio::task::spawn_blocking(move || {
+            jvm.attach_current_thread(|env| {
+                // SAFETY: `object` is the global reference owned by `self`, borrowed across the
+                // await by the caller, so it stays valid for the whole blocking call.
+                let obj = unsafe { jni::objects::JObject::from_raw(env, object) };
+                jni_dispatch_json(env, &obj, &method, &args_json)
+                    {% if preserve_exceptions %}.map_err(|error| JniDispatchError::capture(env, error)){% else %}.map_err(|e| e.to_string()){% endif %}
+            })
+        })
+        .await
+        {% if preserve_exceptions %}.map_err(|e| JniDispatchError::spawn_failure(format!("spawn_blocking failed in {method}: {e}"))){% else %}.map_err(|e| format!("spawn_blocking failed in {method}: {e}")){% endif %}?
+    }
+
 {% if preserve_exceptions %}
     fn __alef_dispatch(&self, method: &str, args_json: &str) -> std::result::Result<String, JniDispatchError> {
         self.jvm.attach_current_thread(|env| {

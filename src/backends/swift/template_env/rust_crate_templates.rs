@@ -171,6 +171,10 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
         include_str!("../templates/inbound_method_result_unit.rs.jinja"),
     ),
     (
+        "inbound_method_writeback.rs.jinja",
+        include_str!("../templates/inbound_method_writeback.rs.jinja"),
+    ),
+    (
         "inbound_method_result_value.rs.jinja",
         include_str!("../templates/inbound_method_result_value.rs.jinja"),
     ),

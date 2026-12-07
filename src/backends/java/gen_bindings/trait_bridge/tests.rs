@@ -1052,3 +1052,96 @@ fn vtable_keeps_a_slot_for_a_method_returning_an_invisible_type() {
         files.interface_content
     );
 }
+
+/// #1049 / host write-back: the Panama upcall stub for a `&mut` post-processor document carries
+/// the `out_document` reply segment after the document and before out_error, and the handler
+/// marshals the (possibly mutated) managed document into it.
+#[test]
+fn writeback_process_stub_declares_out_document_and_marshals_it() {
+    let mut document = ParamDef {
+        name: "document".to_string(),
+        ty: TypeRef::Named("Document".to_string()),
+        ..Default::default()
+    };
+    document.is_ref = true;
+    document.is_mut = true;
+    let trait_def = make_trait(
+        "PostProcessor",
+        vec![make_method("process", TypeRef::Unit, vec![document])],
+    );
+    let visible = all_named_visible(&trait_def.methods);
+    let excluded = HashSet::new();
+    let files = gen_trait_bridge_files(
+        &trait_def,
+        "krz",
+        "dev.sample_crate",
+        false,
+        None,
+        None,
+        &visible,
+        &excluded,
+        &[],
+    );
+
+    assert!(
+        files.bridge_content.contains(
+            "private int handleProcess(MemorySegment userData, MemorySegment document_in, MemorySegment outDocument, MemorySegment outError)"
+        ),
+        "handler must declare outDocument between document and outError;\nactual:\n{}",
+        files.bridge_content
+    );
+    assert!(
+        files
+            .bridge_content
+            .contains("FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS)"),
+        "function descriptor must carry the extra reply pointer;\nactual:\n{}",
+        files.bridge_content
+    );
+    assert!(
+        files
+            .bridge_content
+            .contains("outDocument.set(ValueLayout.ADDRESS, 0, arena.allocateFrom(__alef_wb_json))"),
+        "handler must marshal the mutated document into the reply slot;\nactual:\n{}",
+        files.bridge_content
+    );
+    assert!(
+        files
+            .bridge_content
+            .contains("vtable.set(ValueLayout.ADDRESS, offset, stubProcess);"),
+        "vtable slot must be assigned the upcall stub;\nactual:\n{}",
+        files.bridge_content
+    );
+}
+
+#[test]
+fn non_mut_java_process_has_no_writeback_slot() {
+    let document = ParamDef {
+        name: "document".to_string(),
+        ty: TypeRef::Named("Document".to_string()),
+        is_ref: true,
+        ..Default::default()
+    };
+    let trait_def = make_trait(
+        "PostProcessor",
+        vec![make_method("process", TypeRef::Unit, vec![document])],
+    );
+    let visible = all_named_visible(&trait_def.methods);
+    let excluded = HashSet::new();
+    let files = gen_trait_bridge_files(
+        &trait_def,
+        "krz",
+        "dev.sample_crate",
+        false,
+        None,
+        None,
+        &visible,
+        &excluded,
+        &[],
+    );
+
+    assert!(
+        !files.bridge_content.contains("outDocument") && !files.bridge_content.contains("__alef_wb_json"),
+        "a shared document param must not gain a reply path;\nactual:\n{}",
+        files.bridge_content
+    );
+}

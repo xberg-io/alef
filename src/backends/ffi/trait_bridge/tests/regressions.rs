@@ -811,3 +811,144 @@ fn bug4_registration_surface_omits_excluded_bridge() {
         "an ffi-excluded bridge must report no registration surface; got {surface:?}"
     );
 }
+
+/// #1049: a post-processor shaped `fn process(&self, document: &mut Document, ...) -> Result<()>`
+/// used to serialize the document, call the host, and discard whatever the host returned — the
+/// mutation was silently lost. The vtable must carry an `out_<param>` reply slot and the bridge
+/// must deserialize it into the caller's `&mut` parameter.
+#[test]
+fn writeback_mut_dto_param_gets_out_slot_and_is_applied() {
+    use crate::backends::ffi::trait_bridge::gen_trait_bridge;
+
+    let document = make_trait_def("Document", vec![]);
+    let mut method = make_method("process", TypeRef::Unit, true, true);
+    method.params.push(crate::core::ir::ParamDef {
+        name: "document".to_string(),
+        ty: TypeRef::Named("Document".to_string()),
+        is_ref: true,
+        is_mut: true,
+        ..Default::default()
+    });
+    let trait_def = make_trait_def("PostProcessor", vec![method]);
+    let bridge_cfg = sample_bridge_cfg("PostProcessor");
+    let mut api = sample_api();
+    api.types.push(document);
+
+    let code = gen_trait_bridge(
+        &trait_def,
+        &bridge_cfg,
+        "ml",
+        "my_lib",
+        "MyError",
+        "MyError::from({msg})",
+        None,
+        &api,
+    );
+
+    assert!(
+        code.contains("out_document: *mut *mut std::ffi::c_char"),
+        "vtable must expose a reply slot for a `&mut` DTO param:\n{code}"
+    );
+    assert!(
+        code.contains("&mut _out_document"),
+        "vtable call must pass the reply slot:\n{code}"
+    );
+    assert!(
+        code.contains("serde_json::from_str::<my_lib::Document>(&__alef_wb_json)"),
+        "bridge must deserialize the host's updated document:\n{code}"
+    );
+    assert!(
+        code.contains("*document = __alef_wb_value"),
+        "bridge must write the reply into the caller's `&mut` param:\n{code}"
+    );
+}
+
+/// #1049: the shared borrow case (`&Document`) is not a write-back and must keep the pre-fix
+/// byte-for-byte vtable (no reply slot), so existing non-mut post-processors are unaffected.
+#[test]
+fn non_mut_dto_param_keeps_vtable_unchanged() {
+    use crate::backends::ffi::trait_bridge::gen_trait_bridge;
+
+    let document = make_trait_def("Document", vec![]);
+    let mut method = make_method("process", TypeRef::Unit, true, true);
+    method.params.push(crate::core::ir::ParamDef {
+        name: "document".to_string(),
+        ty: TypeRef::Named("Document".to_string()),
+        is_ref: true,
+        is_mut: false,
+        ..Default::default()
+    });
+    let trait_def = make_trait_def("PostProcessor", vec![method]);
+    let bridge_cfg = sample_bridge_cfg("PostProcessor");
+    let mut api = sample_api();
+    api.types.push(document);
+
+    let code = gen_trait_bridge(
+        &trait_def,
+        &bridge_cfg,
+        "ml",
+        "my_lib",
+        "MyError",
+        "MyError::from({msg})",
+        None,
+        &api,
+    );
+
+    assert!(
+        !code.contains("out_document") && !code.contains("__alef_wb_"),
+        "a shared `&Document` param must not gain a reply slot:\n{code}"
+    );
+}
+
+/// #1049 async: the reply slot is hoisted out of the `spawn_blocking` closure (a copy of the
+/// null pointer would be written inside the closure and lost) and applied after the await.
+#[test]
+fn writeback_async_mut_dto_param_applies_after_spawn_blocking() {
+    use crate::backends::ffi::trait_bridge::gen_trait_bridge;
+
+    let document = make_trait_def("Document", vec![]);
+    let mut method = make_method("process", TypeRef::Unit, true, true);
+    method.is_async = true;
+    method.params.push(crate::core::ir::ParamDef {
+        name: "document".to_string(),
+        ty: TypeRef::Named("Document".to_string()),
+        is_ref: true,
+        is_mut: true,
+        ..Default::default()
+    });
+    let trait_def = make_trait_def("PostProcessor", vec![method]);
+    let bridge_cfg = sample_bridge_cfg("PostProcessor");
+    let mut api = sample_api();
+    api.types.push(document);
+
+    let code = gen_trait_bridge(
+        &trait_def,
+        &bridge_cfg,
+        "ml",
+        "my_lib",
+        "MyError",
+        "MyError::from({msg})",
+        None,
+        &api,
+    );
+
+    assert!(
+        code.contains("let __alef_wb_document = document;"),
+        "async write-back must keep the caller's borrow outside the closure:\n{code}"
+    );
+    assert!(
+        code.contains("let mut _out_document: *mut std::ffi::c_char = std::ptr::null_mut();")
+            && code.contains("(__alef_body, _out_document as usize)"),
+        "async write-back must allocate the slot inside the 'static closure and return it:\n{code}"
+    );
+    assert!(
+        code.contains("*__alef_wb_document = __alef_wb_value"),
+        "async write-back must assign to the caller's `&mut` after the await:\n{code}"
+    );
+    let apply = code.find("*__alef_wb_document = __alef_wb_value").unwrap();
+    let spawn = code.find("tokio::task::spawn_blocking(move || _task.call())").unwrap();
+    assert!(
+        apply > spawn,
+        "write-back must run after the spawn_blocking call:\n{code}"
+    );
+}

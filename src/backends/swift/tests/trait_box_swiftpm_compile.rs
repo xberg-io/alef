@@ -433,7 +433,7 @@ fn materialize_package(root: &Path) -> std::io::Result<()> {
         })
         .collect();
 
-    for (filename, content) in gen_trait_bridge_files(&trait_defs, &exclude, &HashSet::new()) {
+    for (filename, content) in gen_trait_bridge_files(&trait_defs, &exclude, &HashSet::new(), &HashSet::new()) {
         std::fs::write(rust_bridge.join(filename), content)?;
     }
     for file in emit_function_param_box_files(&api, &config, &rust_bridge, &exclude) {

@@ -723,8 +723,14 @@ impl Backend for SwiftBackend {
             base_path.join("Sources").join(&module_name)
         };
 
+        let opaque_types: std::collections::HashSet<String> = api
+            .types
+            .iter()
+            .filter(|t| t.is_opaque)
+            .map(|t| t.name.clone())
+            .collect();
         for (filename, content) in
-            trait_bridge::gen_trait_bridge_files(&trait_bridge_configs, &box_exclude, &first_class_types)
+            trait_bridge::gen_trait_bridge_files(&trait_bridge_configs, &box_exclude, &first_class_types, &opaque_types)
         {
             let path = rust_bridge_sources.join(&filename);
             files.push(GeneratedFile {

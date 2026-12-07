@@ -114,17 +114,26 @@ fn trait_snake(trait_name: &str) -> String {
     trait_name.to_snake_case()
 }
 
+/// The `&mut` DTO parameter whose host-side mutation must be marshalled back, if any.
+fn zig_writeback_param(method: &MethodDef) -> Option<&crate::core::ir::ParamDef> {
+    crate::codegen::generators::trait_bridge::writeback_param(method, &std::collections::HashSet::new())
+}
+
 /// Emit a Zig param name for the C-ABI slot, expanding `Bytes` to ptr+len.
 ///
 /// Returns a list of `(c_param_name, c_param_type)` pairs.
 fn vtable_c_params(method: &MethodDef) -> Vec<(String, String)> {
     let mut params = vec![("ud".to_string(), "?*anyopaque".to_string())];
+    let writeback = zig_writeback_param(method);
     for p in &method.params {
         if matches!(p.ty, TypeRef::Bytes) {
             params.push((format!("{}_ptr", p.name), "[*c]const u8".to_string()));
             params.push((format!("{}_len", p.name), "usize".to_string()));
         } else {
             params.push((p.name.clone(), vtable_param_type(&p.ty).to_string()));
+        }
+        if writeback.is_some_and(|wb| wb.name == p.name) {
+            params.push((format!("out_{}", p.name), "?*[*c]u8".to_string()));
         }
     }
     if method_needs_out_result(method) {
@@ -252,6 +261,8 @@ pub fn emit_make_vtable(
         let needs_out_result = method_needs_out_result(method);
         let has_error_type = method.error_type.is_some();
         let is_infallible_complex = !has_error_type && needs_out_result;
+        let writeback = zig_writeback_param(method);
+        let writeback_name = writeback.map(|wb| wb.name.as_str());
 
         if has_error_type {
             let has_result_out = !matches!(method.return_type, TypeRef::Unit);
@@ -286,6 +297,14 @@ pub fn emit_make_vtable(
                         success_path_diverges = true;
                     }
                 }
+            } else if let Some(writeback_name) = writeback_name {
+                out.push_str(&crate::backends::zig::template_env::render(
+                    "thunk_writeback_result.jinja",
+                    crate::alef_context! {
+                        ok_binding => &ok_binding,
+                        param_name => writeback_name,
+                    },
+                ));
             } else {
                 out.push_str(&crate::backends::zig::template_env::render(
                     "thunk_if_ok_result.jinja",
@@ -321,13 +340,24 @@ pub fn emit_make_vtable(
         } else {
             match &method.return_type {
                 TypeRef::Unit => {
-                    out.push_str(&crate::backends::zig::template_env::render(
-                        "thunk_if_error.jinja",
-                        crate::alef_context! {
-                            method_snake => &method_snake,
-                            args_str => &args_str,
-                        },
-                    ));
+                    if let Some(writeback_name) = writeback_name {
+                        out.push_str(&crate::backends::zig::template_env::render(
+                            "thunk_infallible_writeback.jinja",
+                            crate::alef_context! {
+                                method_snake => &method_snake,
+                                args_str => &args_str,
+                                param_name => writeback_name,
+                            },
+                        ));
+                    } else {
+                        out.push_str(&crate::backends::zig::template_env::render(
+                            "thunk_if_error.jinja",
+                            crate::alef_context! {
+                                method_snake => &method_snake,
+                                args_str => &args_str,
+                            },
+                        ));
+                    }
                 }
                 TypeRef::Primitive(_) => {
                     out.push_str(&crate::backends::zig::template_env::render(
@@ -444,6 +474,7 @@ pub fn emit_trait_bridge(
         let method_snake = method.name.to_snake_case();
 
         let mut params = vec!["user_data: ?*anyopaque".to_string()];
+        let writeback = zig_writeback_param(method);
         for p in &method.params {
             let ty = vtable_param_type(&p.ty);
             if matches!(p.ty, TypeRef::Bytes) {
@@ -451,6 +482,9 @@ pub fn emit_trait_bridge(
                 params.push(format!("{}_len: usize", p.name));
             } else {
                 params.push(format!("{}: {ty}", p.name));
+            }
+            if writeback.is_some_and(|wb| wb.name == p.name) {
+                params.push(format!("out_{}: ?*[*c]u8", p.name));
             }
         }
 

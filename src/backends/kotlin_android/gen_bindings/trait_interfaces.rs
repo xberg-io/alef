@@ -191,6 +191,12 @@ fn emit_trait_methods(
         .map(|t| t.name.as_str())
         .chain(api.enums.iter().map(|e| e.name.as_str()))
         .collect();
+    let opaque_type_names: std::collections::HashSet<String> = api
+        .types
+        .iter()
+        .filter(|t| t.is_opaque)
+        .map(|t| t.name.clone())
+        .collect();
 
     for method in &trait_def.methods {
         if method.sanitized || method.is_static {
@@ -211,7 +217,19 @@ fn emit_trait_methods(
             .collect::<Vec<_>>()
             .join(", ");
         let return_type_ref = substitute_trait_carrier_type(api, bridge, &method.return_type);
-        let return_type = kotlin_type_str_visible(&return_type_ref, false, &visible_type_names, imports);
+        let return_type = if let Some(wback) =
+            crate::codegen::generators::trait_bridge::writeback_param(method, &opaque_type_names)
+        {
+            // A `&mut` DTO post-processor returns the (optionally) updated value so the bridge
+            // can write it back; `null` means the host left it unchanged.
+            let wb_ref = substitute_trait_carrier_type(api, bridge, &wback.ty);
+            format!(
+                "{}?",
+                kotlin_type_str_visible(&wb_ref, false, &visible_type_names, imports)
+            )
+        } else {
+            kotlin_type_str_visible(&return_type_ref, false, &visible_type_names, imports)
+        };
         body.push_str(&format_method_signature(
             suspend_keyword,
             &method_name,
@@ -271,4 +289,69 @@ fn should_project_trait_carrier(api: &ApiSurface, bridge: &TraitBridgeConfig, ty
                 .types
                 .iter()
                 .any(|typ| typ.name == type_name && (typ.binding_excluded || typ.is_opaque)))
+}
+
+#[cfg(test)]
+mod writeback_tests {
+    use super::*;
+    use crate::core::ir::{MethodDef, ParamDef, ReceiverKind};
+
+    /// #1049: a `&mut` post-processor document cannot be mutated through a Kotlin value, so the
+    /// generated interface returns the (optionally) updated document and the dispatcher's `ok`
+    /// slot carries it back to Rust.
+    #[test]
+    fn mut_dto_post_processor_returns_updated_document() {
+        let trait_def = TypeDef {
+            name: "PostProcessor".to_string(),
+            rust_path: "my_lib::PostProcessor".to_string(),
+            is_trait: true,
+            methods: vec![MethodDef {
+                name: "process".to_string(),
+                params: vec![ParamDef {
+                    name: "document".to_string(),
+                    ty: TypeRef::Named("Document".to_string()),
+                    is_ref: true,
+                    is_mut: true,
+                    ..Default::default()
+                }],
+                return_type: TypeRef::Unit,
+                receiver: Some(ReceiverKind::Ref),
+                error_type: Some("my_lib::Error".to_string()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let api = ApiSurface {
+            crate_name: "my-lib".to_string(),
+            version: "1.0.0".to_string(),
+            types: vec![
+                trait_def.clone(),
+                TypeDef {
+                    name: "Document".to_string(),
+                    rust_path: "my_lib::Document".to_string(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        let bridge = TraitBridgeConfig {
+            trait_name: "PostProcessor".to_string(),
+            ..Default::default()
+        };
+        let mut imports = BTreeSet::new();
+        let mut body = String::new();
+        emit_trait_methods(
+            &api,
+            &bridge,
+            &trait_def,
+            &std::collections::HashSet::new(),
+            &mut imports,
+            &mut body,
+        );
+
+        assert!(
+            body.contains("process(document: Document): Document?"),
+            "write-back method must return the updated document:\n{body}"
+        );
+    }
 }

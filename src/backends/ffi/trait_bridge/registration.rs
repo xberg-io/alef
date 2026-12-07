@@ -354,7 +354,23 @@ impl TraitBridgeGenerator for FfiBridgeGenerator {
             "let user_data = self.user_data;
 ",
         );
+        // A `Unit`-returning method with one `&mut T` DTO parameter gets a reply slot. The
+        // original borrow is moved aside so the `spawn_blocking` closure can own a clone for the
+        // JSON input while the caller's `&mut` stays available for the write-back after the
+        // await. `opaque_type_names` is empty: every `Named` trait-bridge parameter crosses as
+        // JSON here, so there is no host-owned handle to exclude.
+        let opaque_type_names: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let writeback = crate::codegen::generators::trait_bridge::writeback_param(method, &opaque_type_names);
         for p in &method.params {
+            if writeback.is_some_and(|wb| wb.name == p.name) {
+                out.push_str(&format!(
+                    "let __alef_wb_{0} = {0};
+let {0} = (*__alef_wb_{0}).clone();
+",
+                    p.name
+                ));
+                continue;
+            }
             let clone_expr = match &p.ty {
                 TypeRef::Path => format!("{}.to_path_buf()", p.name),
                 TypeRef::Bytes => format!("{}.to_vec()", p.name),
@@ -370,7 +386,91 @@ impl TraitBridgeGenerator for FfiBridgeGenerator {
             ));
         }
         out.push('\n');
-
+        if let Some(wb) = writeback {
+            // The reply slot must be allocated *inside* the closure: `spawn_blocking` needs
+            // `'static`, so the slot cannot be a borrow of the async frame. The closure returns
+            // the slot with the result, and the write-back runs after the await against the
+            // caller's `&mut` (the clone was consumed by the closure).
+            out.push_str(&format!(
+                "let _task = _SendFn(move || {{
+    let mut _out_{name}: *mut std::ffi::c_char = std::ptr::null_mut();
+    let __alef_body = (|| {{
+",
+                name = wb.name
+            ));
+            for line in sync_body.lines() {
+                out.push_str(&format!("        {line}\n"));
+            }
+            out.push_str(&format!(
+                "    }})();
+    (__alef_body, _out_{name} as usize)
+}});
+",
+                name = wb.name
+            ));
+            out.push_str(&format!(
+                "let (__alef_result, __alef_out_{name}_addr) = tokio::task::spawn_blocking(move || _task.call())
+",
+                name = wb.name
+            ));
+            out.push_str(
+                ".await
+",
+            );
+            out.push_str(&format!(
+                "let _out_{name} = __alef_out_{name}_addr as *mut std::ffi::c_char;
+",
+                name = wb.name
+            ));
+            if has_error {
+                let inner_error_constructor = spec.make_error("e.to_string()");
+                let spawn_error_constructor =
+                    spec.make_error(&format!("format!(\"spawn_blocking failed in {method_name}: {{}}\", e)"));
+                out.push_str(&crate::backends::ffi::template_env::render(
+                    "ffi_async_map_err_method.jinja",
+                    crate::alef_context! {
+                        spawn_error_constructor => &spawn_error_constructor,
+                    },
+                ));
+                out.push_str(
+                    "let __alef_result = __alef_result.map_err(|e: Box<dyn std::error::Error + Send + Sync>| ",
+                );
+                out.push_str(&inner_error_constructor);
+                out.push_str(
+                    ");
+__alef_result?;
+",
+                );
+                out.push_str(&self.gen_writeback_apply(
+                    wb,
+                    method,
+                    spec,
+                    "self.vtable",
+                    &format!("__alef_wb_{}", wb.name),
+                ));
+                out.push_str(
+                    "Ok(())
+",
+                );
+            } else {
+                out.push_str(
+                    ".unwrap_or_else(|_| ((), 0usize));
+",
+                );
+                out.push_str(&self.gen_writeback_apply(
+                    wb,
+                    method,
+                    spec,
+                    "self.vtable",
+                    &format!("__alef_wb_{}", wb.name),
+                ));
+                out.push_str(
+                    "__alef_result
+",
+                );
+            }
+            return out;
+        }
         out.push_str(
             "let _task = _SendFn(move || {
 ",

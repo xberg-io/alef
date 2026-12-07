@@ -135,12 +135,20 @@ fn status_callback(field: &str, name: &str) -> Callback {
 fn method_callback(method: &MethodDef) -> Callback {
     let mut params = vec!["const void *user_data".to_string()];
     let mut initializers = vec!["(void)user_data;".to_string()];
+    // A `&mut` post-processor document gets a reply slot in the FFI vtable; the C stub must
+    // declare it or the field initializer is an incompatible function pointer.
+    let writeback =
+        crate::codegen::generators::trait_bridge::writeback_param(method, &std::collections::HashSet::new());
     for parameter in &method.params {
         params.push(format!("{} {}", c_type(&parameter.ty), parameter.name));
         initializers.push(format!("(void){};", parameter.name));
         if matches!(parameter.ty, TypeRef::Bytes) {
             params.push(format!("size_t {}_len", parameter.name));
             initializers.push(format!("(void){}_len;", parameter.name));
+        }
+        if writeback.is_some_and(|writeback| writeback.name == parameter.name) {
+            params.push(format!("char **out_{}", parameter.name));
+            initializers.push(format!("*out_{} = NULL;", parameter.name));
         }
     }
     let (out_params, return_type) = crate::backends::ffi::trait_bridge::FfiBridgeGenerator::c_return_convention(
