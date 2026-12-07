@@ -34,10 +34,10 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_function(
             {
                 return "magnus::Value".to_string();
             }
-            mapper.map_type(ty)
+            crate::backends::magnus::type_map::param_type(ty)
         })
     };
-    let return_type = mapper.map_type(&func.return_type);
+    let return_type = crate::backends::magnus::type_map::exposed_type(&func.return_type);
     let force_result_for_deser = !variadic
         && func.error_type.is_none()
         && !func.is_async
@@ -124,6 +124,10 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_function(
                         optional => p.optional,
                     },
                 ));
+            } else if let Some(binding) =
+                crate::backends::magnus::type_map::bytes_param_binding(&p.name, &p.ty, p.optional)
+            {
+                deser_lines.push(binding);
             }
         }
     }
@@ -173,17 +177,19 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_function(
             format!("alef_magnus_run_without_gvl(move || {core_call})")
         };
         if func.is_async {
-            let wrap = generators::wrap_return_with_mutex_mapped(
-                "result",
-                &func.return_type,
-                "",
-                opaque_types,
-                mutex_types,
-                false,
-                func.returns_ref,
-                false,
-                mapper,
-            );
+            let wrap = super::super::method_result_wrap::function_bytes_result(func, "result").unwrap_or_else(|| {
+                generators::wrap_return_with_mutex_mapped(
+                    "result",
+                    &func.return_type,
+                    "",
+                    opaque_types,
+                    mutex_types,
+                    false,
+                    func.returns_ref,
+                    false,
+                    mapper,
+                )
+            });
             if func.error_type.is_some() {
                 crate::backends::magnus::template_env::render(
                     "function_async_body.rs.jinja",
@@ -204,17 +210,19 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_function(
                 )
             }
         } else if func.error_type.is_some() {
-            let wrap = generators::wrap_return_with_mutex_mapped(
-                "result",
-                &func.return_type,
-                "",
-                opaque_types,
-                mutex_types,
-                false,
-                func.returns_ref,
-                false,
-                mapper,
-            );
+            let wrap = super::super::method_result_wrap::function_bytes_result(func, "result").unwrap_or_else(|| {
+                generators::wrap_return_with_mutex_mapped(
+                    "result",
+                    &func.return_type,
+                    "",
+                    opaque_types,
+                    mutex_types,
+                    false,
+                    func.returns_ref,
+                    false,
+                    mapper,
+                )
+            });
             crate::backends::magnus::template_env::render(
                 "function_result_body.rs.jinja",
                 crate::alef_context! {
@@ -223,17 +231,20 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_function(
                 },
             )
         } else if variadic || force_result_for_deser {
-            let inner = generators::wrap_return_with_mutex_mapped(
-                &core_call,
-                &func.return_type,
-                "",
-                opaque_types,
-                mutex_types,
-                false,
-                func.returns_ref,
-                false,
-                mapper,
-            );
+            let inner = super::super::method_result_wrap::function_bytes_result(func, &format!("({core_call})"))
+                .unwrap_or_else(|| {
+                    generators::wrap_return_with_mutex_mapped(
+                        &core_call,
+                        &func.return_type,
+                        "",
+                        opaque_types,
+                        mutex_types,
+                        false,
+                        func.returns_ref,
+                        false,
+                        mapper,
+                    )
+                });
             crate::backends::magnus::template_env::render(
                 "function_variadic_ok_body.rs.jinja",
                 crate::alef_context! {
@@ -241,16 +252,20 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_function(
                 },
             )
         } else {
-            generators::wrap_return_with_mutex_mapped(
-                &core_call,
-                &func.return_type,
-                "",
-                opaque_types,
-                mutex_types,
-                false,
-                func.returns_ref,
-                false,
-                mapper,
+            super::super::method_result_wrap::function_bytes_result(func, &format!("({core_call})")).unwrap_or_else(
+                || {
+                    generators::wrap_return_with_mutex_mapped(
+                        &core_call,
+                        &func.return_type,
+                        "",
+                        opaque_types,
+                        mutex_types,
+                        false,
+                        func.returns_ref,
+                        false,
+                        mapper,
+                    )
+                },
             )
         }
     } else {

@@ -128,6 +128,10 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
         include_str!("../templates/nif_runtime_helper.rs.jinja"),
     ),
     (
+        "rustler_bytes_type.rs.jinja",
+        include_str!("../templates/rustler_bytes_type.rs.jinja"),
+    ),
+    (
         "async_infallible_body.rs.jinja",
         include_str!("../templates/async_infallible_body.rs.jinja"),
     ),

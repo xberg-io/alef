@@ -18,6 +18,13 @@ impl RustlerMapper {
 }
 
 impl TypeMapper for RustlerMapper {
+    /// `Vec<u8>`'s Encoder is the generic sequence encoder, so a byte payload would reach Elixir
+    /// as a list of integers. [`AlefBytes`] encodes as an Erlang binary and decodes from one
+    /// (or from a legacy integer list). Non-byte `Vec<u8>` stays the numeric sequence it is.
+    fn bytes(&self) -> Cow<'static, str> {
+        Cow::Borrowed("AlefBytes")
+    }
+
     fn json(&self) -> Cow<'static, str> {
         Cow::Borrowed("String")
     }

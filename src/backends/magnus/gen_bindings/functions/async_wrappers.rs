@@ -42,10 +42,10 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_async_function(
             {
                 return "magnus::Value".to_string();
             }
-            mapper.map_type(ty)
+            crate::backends::magnus::type_map::param_type(ty)
         })
     };
-    let return_type = mapper.map_type(&func.return_type);
+    let return_type = crate::backends::magnus::type_map::exposed_type(&func.return_type);
     let return_annotation = mapper.wrap_return(&return_type, ASYNC_RETURN_IS_FALLIBLE);
 
     let can_delegate = crate::codegen::shared::can_auto_delegate_function(func, opaque_types);
@@ -122,6 +122,10 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_async_function(
                         optional => p.optional,
                     },
                 ));
+            } else if let Some(binding) =
+                crate::backends::magnus::type_map::bytes_param_binding(&p.name, &p.ty, p.optional)
+            {
+                deser_lines.push(binding);
             }
         }
     }
@@ -160,17 +164,20 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_async_function(
             }
         };
         let core_call = format!("{core_fn_path}({call_args})");
-        let result_wrap = generators::wrap_return_with_mutex_mapped(
-            "result",
-            &func.return_type,
-            "",
-            opaque_types,
-            mutex_types,
-            false,
-            func.returns_ref,
-            false,
-            mapper,
-        );
+        let result_wrap =
+            super::super::method_result_wrap::function_bytes_result(func, "result").unwrap_or_else(|| {
+                generators::wrap_return_with_mutex_mapped(
+                    "result",
+                    &func.return_type,
+                    "",
+                    opaque_types,
+                    mutex_types,
+                    false,
+                    func.returns_ref,
+                    false,
+                    mapper,
+                )
+            });
         if func.error_type.is_some() {
             crate::backends::magnus::template_env::render(
                 "function_async_body.rs.jinja",

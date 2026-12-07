@@ -2734,12 +2734,12 @@ fn test_opaque_owned_builder_return_rewraps_arc() {
     let content = &lib.content;
 
     assert!(
-        content.contains("Self { inner: Arc::new(self.inner.as_ref().clone().path(path)) }"),
-        "Owned opaque builder return must wrap the returned core value in Arc, got:\n{content}"
+        content.contains("Self { inner: Arc::new(alef_magnus_run_without_gvl(move || inner.path(path))) }"),
+        "Owned opaque builder return must wrap the detached core call in Arc, got:\n{content}"
     );
     assert!(
-        !content.contains("Self { inner: self.inner.as_ref().clone().path(path) }"),
-        "Owned opaque builder return must not treat method-call result as an existing Arc, got:\n{content}"
+        !content.contains("Self { inner: alef_magnus_run_without_gvl(move || inner.path(path)) }"),
+        "Owned opaque builder return must not treat the detached call result as an existing Arc, got:\n{content}"
     );
 }
 
@@ -5321,5 +5321,83 @@ fn magnus_gates_the_wrapper_fn_and_its_define_method_registration_together() {
     assert!(
         content.contains("class.define_method(\"ungated_ping\""),
         "the ungated control must still be registered:\n{content}"
+    );
+}
+
+/// A `Vec<u8>` field used to reach Ruby as an `Array` of integers. Byte payloads
+/// (`TypeRef::Bytes`, optional, and `Vec<Vec<u8>>`) must cross as binary Ruby `Strings`, in
+/// accessors, method returns and params (issue #1043).
+#[test]
+fn test_bytes_fields_and_methods_cross_as_ruby_strings() {
+    let api = ApiSurface {
+        crate_name: "test_lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![TypeDef {
+            name: "Payload".to_string(),
+            rust_path: "test_lib::Payload".to_string(),
+            fields: vec![
+                make_field("data", TypeRef::Bytes, false),
+                make_field("thumbnail", TypeRef::Optional(Box::new(TypeRef::Bytes)), false),
+                make_field("pages", TypeRef::Vec(Box::new(TypeRef::Bytes)), false),
+            ],
+            methods: vec![MethodDef {
+                name: "round_trip".to_string(),
+                params: vec![ParamDef {
+                    name: "payload".to_string(),
+                    ty: TypeRef::Bytes,
+                    ..ParamDef::default()
+                }],
+                return_type: TypeRef::Bytes,
+                receiver: Some(ReceiverKind::Ref),
+                ..MethodDef::default()
+            }],
+            is_opaque: false,
+            is_clone: true,
+            has_serde: true,
+            ..TypeDef::default()
+        }],
+        functions: vec![],
+        enums: vec![],
+        errors: vec![],
+        ..ApiSurface::default()
+    };
+
+    let files = MagnusBackend.generate_bindings(&api, &make_config()).unwrap();
+    let lib = files
+        .iter()
+        .find(|f| f.path.to_string_lossy().contains("lib.rs"))
+        .unwrap();
+    let content = &lib.content;
+
+    assert!(
+        content.contains("fn data(&self) -> magnus::RString")
+            && content.contains("magnus::RString::from_slice(&self.data)"),
+        "a Bytes field accessor must return a Ruby String built from the bytes:\n{content}"
+    );
+    assert!(
+        content.contains("fn thumbnail(&self) -> Option<magnus::RString>")
+            && content.contains("self.thumbnail.as_ref().map(|value| magnus::RString::from_slice(value))"),
+        "an optional Bytes accessor must map the Option to a Ruby String:\n{content}"
+    );
+    assert!(
+        content.contains("fn pages(&self) -> Vec<magnus::RString>")
+            && content.contains("self.pages.iter().map(|value| magnus::RString::from_slice(value)).collect()"),
+        "a Vec<Bytes> accessor must return an Array of Ruby Strings:\n{content}"
+    );
+    assert!(
+        content.contains("fn round_trip(&self, payload: magnus::RString) -> magnus::RString"),
+        "a Bytes param and return must both be Ruby Strings:\n{content}"
+    );
+    assert!(
+        content.contains("let payload = unsafe { payload.as_slice() }.to_vec();"),
+        "a Bytes param must be copied into a Vec<u8> before the core call:\n{content}"
+    );
+    assert!(
+        content.contains("magnus::RString::from_slice(&(alef_magnus_run_without_gvl"),
+        "a Bytes return must be converted to a Ruby String after the core call:\n{content}"
+    );
+    assert!(
+        !content.contains("fn data(&self) -> Vec<u8>"),
+        "a Bytes accessor must not expose Vec<u8> (Ruby Array):\n{content}"
     );
 }
