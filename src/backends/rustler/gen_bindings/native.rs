@@ -21,6 +21,34 @@ use crate::core::ir::{ApiSurface, TypeRef};
 use ahash::AHashSet;
 use std::path::PathBuf;
 
+fn type_mentions_bytes(ty: &TypeRef) -> bool {
+    match ty {
+        TypeRef::Bytes => true,
+        TypeRef::Optional(inner) | TypeRef::Vec(inner) => type_mentions_bytes(inner),
+        TypeRef::Map(key, value) => type_mentions_bytes(key) || type_mentions_bytes(value),
+        _ => false,
+    }
+}
+
+/// Whether the generated crate needs the [`AlefBytes`] wrapper, which is what turns a byte
+/// payload into an Erlang binary instead of a list of integers.
+fn api_mentions_bytes(api: &ApiSurface) -> bool {
+    api.types.iter().any(|typ| {
+        typ.fields.iter().any(|field| type_mentions_bytes(&field.ty))
+            || typ.methods.iter().any(|method| {
+                type_mentions_bytes(&method.return_type)
+                    || method.params.iter().any(|param| type_mentions_bytes(&param.ty))
+            })
+    }) || api.functions.iter().any(|func| {
+        type_mentions_bytes(&func.return_type) || func.params.iter().any(|param| type_mentions_bytes(&param.ty))
+    }) || api.enums.iter().any(|enum_def| {
+        enum_def
+            .variants
+            .iter()
+            .any(|variant| variant.fields.iter().any(|field| type_mentions_bytes(&field.ty)))
+    })
+}
+
 /// Prepend `#[cfg(<pred>)]` to a code item when the source symbol carries a cfg predicate.
 fn prepend_cfg(cfg: Option<&str>, item: String) -> String {
     match cfg {
@@ -126,6 +154,13 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
             .any(|f| matches!(&f.return_type, TypeRef::Map(_, _)));
     if has_maps {
         builder.add_import("std::collections::HashMap");
+    }
+
+    if api_mentions_bytes(api) {
+        builder.add_item(&crate::backends::rustler::template_env::render(
+            "rustler_bytes_type.rs.jinja",
+            crate::alef_context! {},
+        ));
     }
 
     let custom_mods = config.custom_modules.for_language(Language::Elixir);

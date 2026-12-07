@@ -606,6 +606,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/rust_trait_method_block_on.jinja"),
     ),
     (
+        "dart_runtime_helper.rs.jinja",
+        include_str!("templates/dart_runtime_helper.rs.jinja"),
+    ),
+    (
         "rust_trait_method_ok_await.jinja",
         include_str!("templates/rust_trait_method_ok_await.jinja"),
     ),

@@ -1,9 +1,56 @@
 use crate::codegen::type_mapper::TypeMapper;
-use crate::core::ir::{PrimitiveType, TypeRef};
+use crate::core::ir::{ParamDef, PrimitiveType, TypeRef};
 use std::borrow::Cow;
 
 /// TypeMapper for Magnus (Ruby) bindings — default Rust types with String for Json.
 pub struct MagnusMapper;
+
+/// Rust type a wrapper parameter accepts so a Ruby `String` decodes as a byte payload instead of
+/// requiring an `Array` of integers. `Optional` is normally applied by `shared::function_params`
+/// around the inner type; a `TypeRef::Optional` still reaching here is mapped explicitly.
+pub fn param_type(ty: &TypeRef) -> String {
+    match ty {
+        TypeRef::Bytes => "magnus::RString".to_string(),
+        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Bytes) => "Vec<magnus::RString>".to_string(),
+        TypeRef::Optional(inner) => format!("Option<{}>", param_type(inner)),
+        _ => MagnusMapper.map_type(ty),
+    }
+}
+
+/// A let-binding that converts the Ruby-facing byte parameter(s) back into the `Vec<u8>` shape the
+/// core call expects. Shadowing the parameter keeps the existing shared call-argument builder
+/// working: it already emits the bare parameter name for `TypeRef::Bytes`.
+pub fn bytes_param_binding(name: &str, ty: &TypeRef, optional: bool) -> Option<String> {
+    match ty {
+        TypeRef::Bytes if optional => Some(format!(
+            "let {name} = {name}.map(|value| unsafe {{ value.as_slice() }}.to_vec());"
+        )),
+        TypeRef::Bytes => Some(format!("let {name} = unsafe {{ {name}.as_slice() }}.to_vec();")),
+        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Bytes) => Some(if optional {
+            format!(
+                "let {name} = {name}.map(|items| items.into_iter().map(|value| unsafe {{ value.as_slice() }}.to_vec()).collect::<Vec<Vec<u8>>>());"
+            )
+        } else {
+            format!(
+                "let {name} = {name}.into_iter().map(|value| unsafe {{ value.as_slice() }}.to_vec()).collect::<Vec<Vec<u8>>>();"
+            )
+        }),
+        TypeRef::Optional(inner) => bytes_param_binding(name, inner, true),
+        _ => None,
+    }
+}
+
+/// All byte-parameter conversions for a signature. A non-opaque method only converts the
+/// mirrored receiver's fields and otherwise passes parameters straight through, so its `Bytes`
+/// parameters need these bindings; the opaque path builds them in `build_method_preamble`.
+pub fn bytes_params_preamble(params: &[ParamDef]) -> String {
+    params
+        .iter()
+        .filter(|p| !p.sanitized)
+        .filter_map(|p| bytes_param_binding(&p.name, &p.ty, p.optional))
+        .map(|binding| format!("{binding} "))
+        .collect()
+}
 
 impl TypeMapper for MagnusMapper {
     fn json(&self) -> Cow<'static, str> {
@@ -42,6 +89,63 @@ pub fn rbs_marshalled_type(ty: &TypeRef) -> String {
             format!("Hash[{}, {}]", rbs_marshalled_type(key), rbs_marshalled_type(value))
         }
         other => rbs_type(other),
+    }
+}
+
+/// The Rust type a generated accessor or method return exposes for `ty`.
+///
+/// A byte payload must be a Ruby `String`, not `Vec<u8>` (magnus encodes a `Vec` as a Ruby
+/// `Array` of integers). This differs from [`MagnusMapper::map_type`], which stays `Vec<u8>` for
+/// the binding's own mirror-struct fields: those are serde-decoded from Ruby data and must keep
+/// the numeric storage type.
+pub fn exposed_type(ty: &TypeRef) -> String {
+    match ty {
+        TypeRef::Bytes => "magnus::RString".to_string(),
+        TypeRef::Optional(inner) if is_byte_payload(inner) => format!("Option<{}>", exposed_type(inner)),
+        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Bytes) => "Vec<magnus::RString>".to_string(),
+        _ => MagnusMapper.map_type(ty),
+    }
+}
+
+fn is_byte_payload(ty: &TypeRef) -> bool {
+    match ty {
+        TypeRef::Bytes => true,
+        TypeRef::Vec(inner) => matches!(inner.as_ref(), TypeRef::Bytes),
+        TypeRef::Optional(inner) => is_byte_payload(inner),
+        _ => false,
+    }
+}
+
+/// Convert a byte payload expression into the Ruby-facing representation of [`exposed_type`].
+///
+/// `borrowed` must be true when `expr` is a place expression (`self.field`) rather than an owned
+/// value, or the generated iterator would move out of a borrow. `optional` mirrors the field's
+/// optional flag for a `TypeRef::Bytes` (a `TypeRef::Optional` is handled recursively).
+pub fn bytes_to_ruby(expr: &str, ty: &TypeRef, optional: bool, borrowed: bool) -> Option<String> {
+    match ty {
+        TypeRef::Bytes if optional => Some(if borrowed {
+            format!("{expr}.as_ref().map(|value| magnus::RString::from_slice(value))")
+        } else {
+            format!("{expr}.map(|value| magnus::RString::from_slice(&value))")
+        }),
+        TypeRef::Bytes => Some(format!("magnus::RString::from_slice(&{expr})")),
+        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Bytes) => Some(if optional {
+            if borrowed {
+                format!(
+                    "{expr}.as_ref().map(|items| items.iter().map(|value| magnus::RString::from_slice(value)).collect())"
+                )
+            } else {
+                format!(
+                    "{expr}.map(|items| items.into_iter().map(|value| magnus::RString::from_slice(&value)).collect())"
+                )
+            }
+        } else if borrowed {
+            format!("{expr}.iter().map(|value| magnus::RString::from_slice(value)).collect()")
+        } else {
+            format!("{expr}.into_iter().map(|value| magnus::RString::from_slice(&value)).collect()")
+        }),
+        TypeRef::Optional(inner) => bytes_to_ruby(expr, inner, true, borrowed),
+        _ => None,
     }
 }
 

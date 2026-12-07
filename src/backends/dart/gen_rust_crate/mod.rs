@@ -611,11 +611,22 @@ fn emit_lib_rs(
     }
 
     let dart_backend_name = "dart";
+    let mut emitted_runtime_helper = false;
     for bridge_cfg in config.trait_bridges_for(Language::Dart) {
         if bridge_cfg.exclude_languages.iter().any(|l| l == dart_backend_name) {
             continue;
         }
         if let Some(trait_def) = api.types.iter().find(|t| t.name == bridge_cfg.trait_name && t.is_trait) {
+            // Trait callbacks drive the one process-wide runtime instead of building a runtime
+            // (and its 32 MiB thread) per call. Emitted once, before the first callback body. ~keep
+            if !emitted_runtime_helper {
+                content.push('\n');
+                content.push_str(&crate::backends::dart::template_env::render(
+                    "dart_runtime_helper.rs.jinja",
+                    crate::alef_context! {},
+                ));
+                emitted_runtime_helper = true;
+            }
             content.push('\n');
             let lifetime_type_names: std::collections::HashSet<String> = api
                 .types
