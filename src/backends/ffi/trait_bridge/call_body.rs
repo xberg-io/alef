@@ -1,7 +1,7 @@
 //! `gen_vtable_call_body` — generates the body of sync vtable-forwarding methods.
 
 use crate::codegen::generators::trait_bridge::{TraitBridgeSpec, format_type_ref};
-use crate::core::ir::{MethodDef, PrimitiveType, TypeRef};
+use crate::core::ir::{MethodDef, ParamDef, PrimitiveType, TypeRef};
 
 use super::{FfiBridgeGenerator, helpers::default_for_type};
 
@@ -28,6 +28,13 @@ impl FfiBridgeGenerator {
         if method.returns_ref && matches!(&method.return_type, TypeRef::Vec(_)) {
             return format!("self.{name}_strs\n");
         }
+
+        // A `Unit`-returning method with one `&mut T` DTO parameter is the post-processor shape:
+        // the host gets its own copy of the document, so the bridge must give it an out-slot to
+        // hand the (optionally) updated value back. `opaque_type_names` is empty because every
+        // `Named` parameter crosses here as JSON -- there is no host-owned handle to exclude.
+        let opaque_type_names: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let writeback = crate::codegen::generators::trait_bridge::writeback_param(method, &opaque_type_names);
 
         let mut out = String::with_capacity(512);
         let has_error = method.error_type.is_some();
@@ -277,6 +284,17 @@ impl FfiBridgeGenerator {
             if matches!(&p.ty, TypeRef::Bytes) {
                 call_args.push(format!("{}.len()", p.name));
             }
+            if writeback.is_some_and(|w| w.name == p.name) {
+                // The async wrapper declares this slot inside its `spawn_blocking` closure and
+                // returns it alongside the call result; the sync body declares it here. Either
+                // way the callee writes through `&mut`, never through a copied null pointer.
+                if !inside_closure {
+                    out.push_str("let mut _out_");
+                    out.push_str(&p.name);
+                    out.push_str(": *mut std::ffi::c_char = std::ptr::null_mut();\n");
+                }
+                call_args.push(format!("&mut _out_{}", p.name));
+            }
         }
 
         let needs_result_out = matches!(
@@ -356,6 +374,10 @@ impl FfiBridgeGenerator {
                 },
             ));
 
+            if !inside_closure && let Some(wb) = writeback {
+                out.push_str(&self.gen_writeback_apply(wb, method, spec, "self.vtable", &wb.name));
+            }
+
             match &method.return_type {
                 TypeRef::Unit => {
                     out.push_str(
@@ -429,6 +451,9 @@ impl FfiBridgeGenerator {
                 }
             }
         } else {
+            if !inside_closure && let Some(wb) = writeback {
+                out.push_str(&self.gen_writeback_apply(wb, method, spec, "self.vtable", &wb.name));
+            }
             match &method.return_type {
                 TypeRef::Unit => {}
                 TypeRef::String | TypeRef::Char | TypeRef::Path => {
@@ -496,6 +521,50 @@ impl FfiBridgeGenerator {
             }
         }
 
+        out
+    }
+
+    /// Emit the statement that applies a host-written reply to the caller's `&mut` parameter.
+    ///
+    /// `target_expr` is the expression naming the mutable target: the parameter itself in a sync
+    /// bridge, or the hoisted borrow captured outside the async `spawn_blocking` closure. A null
+    /// out-slot means the host left the value unchanged (the pre-fix, and still supported, case).
+    pub(super) fn gen_writeback_apply(
+        &self,
+        param: &ParamDef,
+        method: &MethodDef,
+        spec: &TraitBridgeSpec,
+        vtable_expr: &str,
+        target_expr: &str,
+    ) -> String {
+        let name = &param.name;
+        let core_ty = format_type_ref(&param.ty, &spec.type_paths);
+        let mut out = String::with_capacity(512);
+
+        out.push_str(&format!("if !_out_{name}.is_null() {{\n"));
+        out.push_str("    // SAFETY: the callee wrote the out-slot as a valid NUL-terminated JSON string.\n");
+        out.push_str(&format!(
+            "    let __alef_wb_json = unsafe {{ std::ffi::CStr::from_ptr(_out_{name}) }}.to_string_lossy().into_owned();\n"
+        ));
+        out.push_str(&format!("    if let Some(free_fn) = {vtable_expr}.free_string {{\n"));
+        out.push_str("        // SAFETY: free_fn is the vtable-provided destructor for callback strings.\n");
+        out.push_str(&format!("        unsafe {{ free_fn(_out_{name}) }};\n"));
+        out.push_str("    }\n");
+        out.push_str(&format!(
+            "    match serde_json::from_str::<{core_ty}>(&__alef_wb_json) {{\n        Ok(__alef_wb_value) => *{target_expr} = __alef_wb_value,\n        Err(e) => {{\n"
+        ));
+        if method.error_type.is_some() {
+            let err = spec.make_error(&format!(
+                "format!(\"Plugin '{{}}' method '{name}' returned an invalid updated value: {{}}\", self.cached_name, e)"
+            ));
+            out.push_str(&format!("            return Err({err});\n"));
+        } else {
+            out.push_str(&format!(
+                "            tracing::warn!(wrapper = \"{0}\", method = \"{name}\", error = %e, \"host returned an invalid updated value; leaving the original unchanged\");\n",
+                spec.wrapper_name()
+            ));
+        }
+        out.push_str("        }\n    }\n}\n");
         out
     }
 }
