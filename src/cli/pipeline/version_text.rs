@@ -1,9 +1,112 @@
 mod cargo_lock;
 pub(super) use cargo_lock::sync_cargo_lock_path_versions;
 
-use crate::core::config::{CitationAuthor, CitationConfig};
+use super::version_core::to_pep440;
+use crate::core::config::{CitationAuthor, CitationConfig, TextReplacement};
+use crate::core::version::{to_r_version, to_rubygems_prerelease};
 use std::sync::LazyLock;
-use tracing::debug;
+use tracing::{debug, warn};
+
+/// Regex for matching semantic version strings.
+pub(super) static SEMVER_RE: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(r"\d+\.\d+\.\d+(-[a-zA-Z0-9._]+)*").expect("valid regex"));
+
+/// Whether version-sync's *catch-all* rewrites may touch this file.
+///
+/// The named-filename branches above (`package.json`, `Cargo.toml`, `pyproject.toml`,
+/// `version.rb`, `.gemspec`, `gleam.toml`) are a declared contract: a consumer listing
+/// one is asking for that specific field to be rewritten, and they stay unguarded. The
+/// two catch-alls are different — a blanket `SEMVER_RE.replace_all` and a user-supplied
+/// regex will rewrite *whatever the glob happens to match*, so a slightly wide pattern
+/// silently edits hand-written files.
+///
+/// Only marker-bearing extensions can be judged. Per `marker_comment_style`, a file alef
+/// cannot stamp never carries a marker even when alef wrote every byte, so for those
+/// (`.md`, `.json`, `.lock`, `Makefile`, …) absence proves nothing and they stay
+/// permitted — refusing there would freeze legitimate regeneration, and it is why
+/// `--regen` still replaces a generated README.
+///
+/// ~keep alef #A1: `sync.text_replacements`'s `search`/`replace` pair is consumer-authored and
+/// path-named, unlike `sync.extra_paths`'s blanket `SEMVER_RE` -- one could argue that is
+/// explicit-enough consent to skip this guard entirely. Deliberately kept anyway: a
+/// `text_replacements` glob (`packages/*/README.md`, `docs/**/*.mdx`) can still reach a file the
+/// consumer did not mean to hand alef write access to, and the regex itself only constrains
+/// *what* gets replaced inside a match, not *which* files the glob touches -- the same "glob
+/// wider than intended" risk `sync.extra_paths` has, just with a narrower blast radius per file.
+/// The defect this fix actually closes is the CALL ORDER (below), not this guard's scope: the
+/// caller now proves the substitution would change something before asking this guard whether
+/// the write is even permitted, so an already-correct file is never refused in the first place.
+pub(super) fn catch_all_rewrite_is_permitted(path: &std::path::Path, content: &str) -> bool {
+    if super::generate::marker_comment_style(path).is_none() {
+        return true;
+    }
+    if crate::core::hash::content_has_alef_marker(content) {
+        return true;
+    }
+    // A refusal here changed nothing on disk if the file never had a semver-shaped
+    // substring to begin with (e.g. a Cargo.toml member using `version.workspace =
+    // true`, which has no literal version field for either the catch-all or the
+    // named-filename branches to touch). That case is expected and not worth an
+    // alarming `warn!` — only a file that actually had a rewrite candidate and got
+    // refused anyway is the surprising, worth-a-warning case. ~keep
+    if !SEMVER_RE.is_match(content) {
+        debug!(
+            path = %path.display(),
+            "version-sync: skipping a catch-all rewrite; this stampable file carries no alef marker and \
+             no semver-shaped substring"
+        );
+        return false;
+    }
+    warn!(
+        path = %path.display(),
+        "version-sync: skipping a catch-all rewrite; this stampable file carries no alef marker, so alef \
+         treats it as hand-written. If alef does own it, give it a provenance marker or move it to a \
+         named-filename branch"
+    );
+    false
+}
+
+/// Warn that a *declared* version-sync target -- a `sync.text_replacements` entry a consumer
+/// named explicitly -- was not rewritten to the new version.
+///
+/// This is a stronger claim than an ordinary skipped rewrite: a consumer that lists a path here
+/// is asking alef to keep that file's version pin current, so a refused write leaves the repo
+/// internally inconsistent (this file stale, everything else current) with nothing at regen time
+/// connecting the refusal to the sync contract it just broke. The break only surfaces later, at
+/// `alef validate versions`, far from the cause -- so this stays a WARN emitted right here rather
+/// than a hard error: failing `sync_versions` itself would turn one unwritable file into a stop
+/// for the whole `alef all` pipeline, which is worse than the staleness it prevents. `alef
+/// validate versions` remains the authoritative hard gate for the drift this leaves behind. ~keep
+pub(super) fn warn_sync_target_not_updated(path: &std::path::Path, version: &str, reason: &str) {
+    warn!(
+        path = %path.display(),
+        expected_version = version,
+        "version-sync: declared sync.text_replacements target was not updated to {version} -- {reason}. It \
+         stays pinned to a stale version until the write succeeds or the entry is removed from \
+         sync.text_replacements"
+    );
+}
+
+/// Warn that a declared `sync.text_replacements` `search` pattern matched nothing at all in a
+/// file alef successfully opened.
+///
+/// ~keep alef #A2: a pattern that never matches is indistinguishable on disk from a file that is
+/// already current -- both leave the file byte-for-byte unchanged -- so nothing here signalled
+/// the difference before this warning existed. A real downstream incident this closes: a
+/// `text_replacements` entry searched for a downstream repo's `.git` URL with `from:`, but the target file
+/// had moved to a non-`.git` URL with `branch:`; the pattern matched nothing for three releases in
+/// a row and every one of those runs looked identical to "already correct." The same rule applies
+/// here as everywhere else this fix touches: a substitution must prove it changed something, or
+/// it must say so.
+pub(super) fn warn_sync_target_pattern_matched_nothing(path: &std::path::Path, pattern: &str) {
+    warn!(
+        path = %path.display(),
+        pattern,
+        "version-sync: declared sync.text_replacements search pattern '{pattern}' matched nothing in this \
+         file. If the file's shape changed (a different URL scheme, a renamed field), update the pattern -- \
+         a silent non-match is indistinguishable from an already-current file"
+    );
+}
 
 /// Update the `RequireNativeSetup_<ident>` version-skew sentinel in
 /// `packages/go/native_setup.go` after a version bump.
@@ -917,4 +1020,143 @@ pub(super) fn sync_docs_version_badges(
         }
     }
     updated
+}
+
+/// What applying one `sync.text_replacements` rule to a file's content did. ~keep
+pub(super) enum TextReplacementOutcome {
+    /// The rule's `search` regex matched nothing in this content.
+    NotFound,
+    /// The rule matched, but the content already holds the replacement text.
+    AlreadyCurrent,
+    /// The rule matched and rewrote the content.
+    Rewritten(String),
+}
+
+/// Expand the version placeholders a `sync.text_replacements` `search`/`replace` value may
+/// carry: `{version}`, `{python_version}`, `{ruby_version}` and `{r_version}`.
+///
+/// The one place these are expanded, so `sync-versions`' on-disk rewrite and the docs stage's
+/// in-memory rewrite can never interpret the same configured rule differently. ~keep
+fn expand_version_placeholders(template: &str, version: &str) -> String {
+    template
+        .replace("{python_version}", &to_pep440(version))
+        .replace("{ruby_version}", &to_rubygems_prerelease(version))
+        .replace("{r_version}", &to_r_version(version))
+        .replace("{version}", version)
+}
+
+/// Apply one `sync.text_replacements` rule to a file's content.
+///
+/// This is the whole rule semantics in one place -- placeholder expansion, the `search` regex,
+/// `replace_all`, and the "already current" idempotency check -- with no I/O and no ownership
+/// decision, so both callers make those decisions themselves from the same outcome:
+/// `apply_text_replacement_to_path` (the on-disk `sync-versions` path) and
+/// [`apply_sync_text_replacements_to_rendered`] (the docs stage's in-memory pages). Returns the
+/// compiled-regex error rather than logging it, so each caller reports it in its own vocabulary.
+pub(super) fn apply_text_replacement_to_content(
+    content: &str,
+    replacement: &TextReplacement,
+    version: &str,
+) -> Result<TextReplacementOutcome, regex::Error> {
+    let search = expand_version_placeholders(&replacement.search, version);
+    let replace = expand_version_placeholders(&replacement.replace, version);
+    let re = regex::Regex::new(&search)?;
+
+    // A substitution must prove it changed something before the ownership guard or a write is
+    // even considered. `is_match` first (not just comparing the rewritten bytes) separately
+    // catches the pattern matching nothing at all, rather than folding it into the same silence
+    // as "the file already has the target text" -- see
+    // `warn_sync_target_pattern_matched_nothing`'s doc. ~keep
+    if !re.is_match(content) {
+        return Ok(TextReplacementOutcome::NotFound);
+    }
+    let new_content = re.replace_all(content, replace.as_str()).into_owned();
+    if new_content == content {
+        return Ok(TextReplacementOutcome::AlreadyCurrent);
+    }
+    Ok(TextReplacementOutcome::Rewritten(new_content))
+}
+
+/// Apply the workspace's `sync.text_replacements` rules to a rendered docs page's content.
+///
+/// `alef docs` renders every reference page in memory before writing it and `alef verify`
+/// re-renders the same pages to diff them against disk. Neither used to run this stage, so a
+/// committed correction to a generated page was reported as drift by `alef verify` and silently
+/// overwritten by the next `alef docs` (alef#1060) -- the correction had no source of truth
+/// outside the generated file itself. Both now call this function on the bytes they are about to
+/// write or compare, so a rule targeting a rendered page is part of what "correct" means on both
+/// sides of that comparison.
+///
+/// Semantics are deliberately the same as `sync-versions`' `apply_sync_text_replacements`: the
+/// `path` glob is matched over the page's path relative to `workspace_root` (the in-memory
+/// equivalent of expanding `glob::glob` from the workspace root), rules apply in declaration
+/// order, and the regex work delegates to [`apply_text_replacement_to_content`] so search and
+/// replacement cannot drift. The ownership guard is the same
+/// [`catch_all_rewrite_is_permitted`] `sync-versions` consults, though generated pages carry the
+/// alef marker so it always permits them. A rule whose glob or regex does not compile, whose
+/// `search` matches nothing, or whose rewrite the guard refuses leaves the page unchanged and
+/// warns exactly like the on-disk path does.
+///
+/// Only the files passed in are touched -- the docs stage's own rendered set -- so a rule aimed
+/// at a bindings source file (which `sync-versions` legitimately rewrites) stays inert here.
+pub(crate) fn apply_sync_text_replacements_to_rendered(
+    content: &str,
+    rendered_path: &std::path::Path,
+    workspace_root: &std::path::Path,
+    replacements: &[TextReplacement],
+    version: &str,
+) -> String {
+    if replacements.is_empty() {
+        return content.to_string();
+    }
+    // Match on `/`-separated strings: the glob a consumer writes uses `/`, while a Windows
+    // `Path` renders its separators as `\`, and `Pattern::matches` is the same matcher
+    // `glob::glob` expands with. Matching both the path as given and its `workspace_root`-
+    // relative form covers an absolute `output` override without changing relative patterns. ~keep
+    let normalize = |path: &std::path::Path| path.to_string_lossy().replace('\\', "/");
+    let candidate = normalize(rendered_path);
+    let relative = rendered_path
+        .strip_prefix(workspace_root)
+        .map(normalize)
+        .unwrap_or_default();
+
+    let mut current = content.to_string();
+    for replacement in replacements {
+        let pattern = match glob::Pattern::new(&replacement.path) {
+            Ok(pattern) => pattern,
+            Err(e) => {
+                debug!("Invalid glob pattern '{}': {e}", replacement.path);
+                continue;
+            }
+        };
+        if !pattern.matches(&candidate) && (relative.is_empty() || !pattern.matches(&relative)) {
+            continue;
+        }
+        match apply_text_replacement_to_content(&current, replacement, version) {
+            Ok(TextReplacementOutcome::NotFound) => {
+                warn_sync_target_pattern_matched_nothing(rendered_path, &replacement.search);
+            }
+            Ok(TextReplacementOutcome::AlreadyCurrent) => {}
+            Ok(TextReplacementOutcome::Rewritten(rewritten)) => {
+                if catch_all_rewrite_is_permitted(rendered_path, &current) {
+                    current = rewritten;
+                } else {
+                    warn_sync_target_not_updated(
+                        rendered_path,
+                        version,
+                        "alef's ownership guard refused the write (no alef marker on a stampable file, so it \
+                         reads as hand-written)",
+                    );
+                }
+            }
+            Err(e) => {
+                warn_sync_target_not_updated(
+                    rendered_path,
+                    version,
+                    &format!("the configured search regex is invalid: {e}"),
+                );
+            }
+        }
+    }
+    current
 }

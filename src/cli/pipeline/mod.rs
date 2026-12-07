@@ -64,4 +64,5 @@ pub(crate) use version::{prepare_version_sync, sync_versions_prepared};
 pub use version_core::{set_version, verify_versions};
 pub(crate) use version_lockfiles::check_release_lock_freshness;
 pub(crate) use version_registry::sync_registry_package_versions;
+pub(crate) use version_text::apply_sync_text_replacements_to_rendered;
 pub use workspace_lints::ensure_workspace_alef_meta_check_cfg;

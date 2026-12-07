@@ -818,6 +818,25 @@ mod docs_drift_tests {
     const DRIFT_FIXTURE_ALEF_TOML: &str =
         "[workspace]\nlanguages = [\"python\"]\n\n[[crates]]\nname = \"docslib\"\nsources = [\"src/lib.rs\"]\n";
 
+    /// alef#1060's fixture: a `sync.text_replacements` rule aimed at a rendered API reference
+    /// page. `[workspace.docs]` is present but empty purely to disable the docs stage cache, so
+    /// the second `alef docs` run really re-renders instead of short-circuiting on a cache hit --
+    /// otherwise "the second run did not revert the correction" would pass vacuously. ~keep
+    const TEXT_REPLACEMENT_FIXTURE_ALEF_TOML: &str = r#"[workspace]
+languages = ["python"]
+
+[workspace.docs]
+
+[[workspace.sync.text_replacements]]
+path = "docs/reference/api-python.md"
+search = "Python API Reference"
+replace = "Python API Reference (corrected by sync.text_replacements)"
+
+[[crates]]
+name = "docslib"
+sources = ["src/lib.rs"]
+"#;
+
     fn write_source(root: &std::path::Path, doc_comment: &str) {
         std::fs::create_dir_all(root.join("src")).expect("create src dir");
         std::fs::write(
@@ -831,15 +850,25 @@ mod docs_drift_tests {
     /// docs` command against it, exactly as an operator would. Returns the fixture's root and its
     /// `alef.toml` path.
     fn run_alef_docs(doc_comment: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+        run_alef_docs_with_config(doc_comment, DRIFT_FIXTURE_ALEF_TOML)
+    }
+
+    fn run_alef_docs_with_config(doc_comment: &str, alef_toml: &str) -> (tempfile::TempDir, std::path::PathBuf) {
         let dir = tempfile::tempdir().expect("tempdir");
         let root = dir.path().canonicalize().unwrap_or_else(|_| dir.path().to_path_buf());
         write_source(&root, doc_comment);
         std::fs::write(root.join("Cargo.toml"), DRIFT_FIXTURE_CARGO_TOML).expect("write Cargo.toml");
-        std::fs::write(root.join("alef.toml"), DRIFT_FIXTURE_ALEF_TOML).expect("write alef.toml");
+        std::fs::write(root.join("alef.toml"), alef_toml).expect("write alef.toml");
         let config_path = root.join("alef.toml");
-        let _cwd = crate::test_support::CwdGuard::enter(&root);
+        rerun_alef_docs(&root, &config_path);
+        (dir, config_path)
+    }
+
+    /// Re-runs the real `alef docs` command against an existing fixture root.
+    fn rerun_alef_docs(root: &std::path::Path, config_path: &std::path::Path) {
+        let _cwd = crate::test_support::CwdGuard::enter(root);
         let context = DispatchContext {
-            config_path: config_path.clone(),
+            config_path: config_path.to_path_buf(),
             crate_filter: Vec::new(),
         };
         super::super::handle(
@@ -851,7 +880,6 @@ mod docs_drift_tests {
             &context,
         )
         .expect("alef docs must succeed against this fixture");
-        (dir, config_path)
     }
 
     /// The exact `find_missing_and_frozen_generated_files` call `alef verify` itself makes, so
@@ -905,6 +933,46 @@ mod docs_drift_tests {
         assert!(
             drifted.is_empty(),
             "an up-to-date docs tree must not be reported drifted, got: {drifted:?}"
+        );
+    }
+
+    /// alef#1060, end to end through the real `alef docs` write path and the real `alef verify`
+    /// render path: a `[[workspace.sync.text_replacements]]` rule aimed at a rendered API
+    /// reference page must survive regeneration.
+    ///
+    /// Before the fix, `alef docs` and `alef verify`'s render never applied these rules (only
+    /// `sync-versions` did). A consumer therefore could not commit a correction to a generated
+    /// page: the page on disk held text the generator would never emit, so `alef verify
+    /// --exit-code` reported it drifted, and the next `alef docs` rewrote the correction away.
+    #[test]
+    fn a_committed_sync_text_replacement_survives_alef_docs_and_verifies_clean() {
+        let (dir, config_path) = run_alef_docs_with_config("Greets someone.", TEXT_REPLACEMENT_FIXTURE_ALEF_TOML);
+        let root = dir.path().to_path_buf();
+        let page = root.join("docs/reference/api-python.md");
+        let corrected = "Python API Reference (corrected by sync.text_replacements)";
+
+        let first = std::fs::read_to_string(&page).expect("read rendered api-python.md");
+        assert!(
+            first.contains(corrected),
+            "the rendered page must carry the configured text replacement; got:\n{first}"
+        );
+
+        // The second run re-renders from the template (the stage cache is disabled by the
+        // fixture's `[workspace.docs]`), so a leftover correction would have to come from the
+        // replacement being applied again -- not from the previous file surviving untouched.
+        rerun_alef_docs(&root, &config_path);
+        let second = std::fs::read_to_string(&page).expect("re-read rendered api-python.md");
+        assert_eq!(
+            first, second,
+            "a second `alef docs` run must reproduce the corrected page byte-for-byte, not revert it"
+        );
+
+        // `alef verify` re-renders the same pages in memory and diffs them against disk; it must
+        // see the correction too, or a committed corrected page is permanent drift.
+        let drifted = drifted_paths(&root, &config_path);
+        assert!(
+            drifted.is_empty(),
+            "a committed page corrected by sync.text_replacements must not be reported drifted, got: {drifted:?}"
         );
     }
 }

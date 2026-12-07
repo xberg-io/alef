@@ -18,74 +18,17 @@ use super::version_registry::sync_registry_package_versions;
 use super::version_swift::{apply_prepared_swift_checksum, precompute_swift_checksum, sync_swift_package_versions};
 use super::version_swift_prebuilt::{PreparedSwiftBundle, has_prebuilt, require_no_prebuilt};
 use super::version_text::{
+    SEMVER_RE, TextReplacementOutcome, apply_text_replacement_to_content, catch_all_rewrite_is_permitted,
     read_workspace_license, remove_stale_kotlin_android_plugin, render_citation_cff, replace_citation_version,
     replace_gradle_project_version, replace_version_pattern, restore_gleam_dep_ranges, sync_cargo_lock_path_versions,
     sync_docs_version_badges, sync_e2e_dart_pubspec_lock, sync_e2e_go_mod, sync_e2e_java_pom, sync_gemfile_lock,
     sync_go_cmd_setup_version_ident, sync_go_native_setup_sentinel, sync_swift_binary_release_url,
+    warn_sync_target_not_updated, warn_sync_target_pattern_matched_nothing,
 };
 use super::version_workspace::{
     sync_extra_cargo_manifest_version, sync_rust_test_app_version, sync_workspace_cargo_toml_versions,
 };
 use crate::core::version::{to_go_version_ident, to_r_version, to_rubygems_prerelease};
-
-/// Regex for matching semantic version strings.
-static SEMVER_RE: LazyLock<regex::Regex> =
-    LazyLock::new(|| regex::Regex::new(r"\d+\.\d+\.\d+(-[a-zA-Z0-9._]+)*").expect("valid regex"));
-
-/// Whether version-sync's *catch-all* rewrites may touch this file.
-///
-/// The named-filename branches above (`package.json`, `Cargo.toml`, `pyproject.toml`,
-/// `version.rb`, `.gemspec`, `gleam.toml`) are a declared contract: a consumer listing
-/// one is asking for that specific field to be rewritten, and they stay unguarded. The
-/// two catch-alls are different — a blanket `SEMVER_RE.replace_all` and a user-supplied
-/// regex will rewrite *whatever the glob happens to match*, so a slightly wide pattern
-/// silently edits hand-written files.
-///
-/// Only marker-bearing extensions can be judged. Per `marker_comment_style`, a file alef
-/// cannot stamp never carries a marker even when alef wrote every byte, so for those
-/// (`.md`, `.json`, `.lock`, `Makefile`, …) absence proves nothing and they stay
-/// permitted — refusing there would freeze legitimate regeneration, and it is why
-/// `--regen` still replaces a generated README.
-///
-/// ~keep alef #A1: `sync.text_replacements`'s `search`/`replace` pair is consumer-authored and
-/// path-named, unlike `sync.extra_paths`'s blanket `SEMVER_RE` -- one could argue that is
-/// explicit-enough consent to skip this guard entirely. Deliberately kept anyway: a
-/// `text_replacements` glob (`packages/*/README.md`, `docs/**/*.mdx`) can still reach a file the
-/// consumer did not mean to hand alef write access to, and the regex itself only constrains
-/// *what* gets replaced inside a match, not *which* files the glob touches -- the same "glob
-/// wider than intended" risk `sync.extra_paths` has, just with a narrower blast radius per file.
-/// The defect this fix actually closes is the CALL ORDER (below), not this guard's scope: the
-/// caller now proves the substitution would change something before asking this guard whether
-/// the write is even permitted, so an already-correct file is never refused in the first place.
-fn catch_all_rewrite_is_permitted(path: &std::path::Path, content: &str) -> bool {
-    if super::generate::marker_comment_style(path).is_none() {
-        return true;
-    }
-    if crate::core::hash::content_has_alef_marker(content) {
-        return true;
-    }
-    // A refusal here changed nothing on disk if the file never had a semver-shaped
-    // substring to begin with (e.g. a Cargo.toml member using `version.workspace =
-    // true`, which has no literal version field for either the catch-all or the
-    // named-filename branches to touch). That case is expected and not worth an
-    // alarming `warn!` — only a file that actually had a rewrite candidate and got
-    // refused anyway is the surprising, worth-a-warning case. ~keep
-    if !SEMVER_RE.is_match(content) {
-        debug!(
-            path = %path.display(),
-            "version-sync: skipping a catch-all rewrite; this stampable file carries no alef marker and \
-             no semver-shaped substring"
-        );
-        return false;
-    }
-    warn!(
-        path = %path.display(),
-        "version-sync: skipping a catch-all rewrite; this stampable file carries no alef marker, so alef \
-         treats it as hand-written. If alef does own it, give it a provenance marker or move it to a \
-         named-filename branch"
-    );
-    false
-}
 
 /// Report, once per consumer-supplied pattern, that its expansion reached files git ignores.
 ///
@@ -101,48 +44,6 @@ fn warn_refused_matches(surface: &str, pattern: &str, refused: usize) {
     warn!(
         "version-sync: {surface} pattern '{pattern}' matched {refused} git-ignored file(s), which were not \
          rewritten. Narrow the pattern if that is a surprise"
-    );
-}
-
-/// Warn that a *declared* version-sync target -- a `sync.text_replacements` entry a consumer
-/// named explicitly -- was not rewritten to the new version.
-///
-/// This is a stronger claim than an ordinary skipped rewrite: a consumer that lists a path here
-/// is asking alef to keep that file's version pin current, so a refused write leaves the repo
-/// internally inconsistent (this file stale, everything else current) with nothing at regen time
-/// connecting the refusal to the sync contract it just broke. The break only surfaces later, at
-/// `alef validate versions`, far from the cause -- so this stays a WARN emitted right here rather
-/// than a hard error: failing `sync_versions` itself would turn one unwritable file into a stop
-/// for the whole `alef all` pipeline, which is worse than the staleness it prevents. `alef
-/// validate versions` remains the authoritative hard gate for the drift this leaves behind. ~keep
-fn warn_sync_target_not_updated(path: &std::path::Path, version: &str, reason: &str) {
-    warn!(
-        path = %path.display(),
-        expected_version = version,
-        "version-sync: declared sync.text_replacements target was not updated to {version} -- {reason}. It \
-         stays pinned to a stale version until the write succeeds or the entry is removed from \
-         sync.text_replacements"
-    );
-}
-
-/// Warn that a declared `sync.text_replacements` `search` pattern matched nothing at all in a
-/// file alef successfully opened.
-///
-/// ~keep alef #A2: a pattern that never matches is indistinguishable on disk from a file that is
-/// already current -- both leave the file byte-for-byte unchanged -- so nothing here signalled
-/// the difference before this warning existed. A real downstream incident this closes: a
-/// `text_replacements` entry searched for a downstream repo's `.git` URL with `from:`, but the target file
-/// had moved to a non-`.git` URL with `branch:`; the pattern matched nothing for three releases in
-/// a row and every one of those runs looked identical to "already correct." The same rule applies
-/// here as everywhere else this fix touches: a substitution must prove it changed something, or
-/// it must say so.
-fn warn_sync_target_pattern_matched_nothing(path: &std::path::Path, pattern: &str) {
-    warn!(
-        path = %path.display(),
-        pattern,
-        "version-sync: declared sync.text_replacements search pattern '{pattern}' matched nothing in this \
-         file. If the file's shape changed (a different URL scheme, a renamed field), update the pattern -- \
-         a silent non-match is indistinguishable from an already-current file"
     );
 }
 
@@ -1016,46 +917,22 @@ fn apply_text_replacement_to_path(
         }
     };
 
-    let pep440 = to_pep440(version);
-    let rubygems = to_rubygems_prerelease(version);
-    let r_ver = to_r_version(version);
-    let search = replacement
-        .search
-        .replace("{python_version}", &pep440)
-        .replace("{ruby_version}", &rubygems)
-        .replace("{r_version}", &r_ver)
-        .replace("{version}", version);
-    let replace = replacement
-        .replace
-        .replace("{python_version}", &pep440)
-        .replace("{ruby_version}", &rubygems)
-        .replace("{r_version}", &r_ver)
-        .replace("{version}", version);
-
-    let re = match regex::Regex::new(&search) {
-        Ok(re) => re,
+    let new_content = match apply_text_replacement_to_content(&content, replacement, version) {
+        Ok(TextReplacementOutcome::NotFound) => {
+            warn_sync_target_pattern_matched_nothing(path, &replacement.search);
+            return;
+        }
+        Ok(TextReplacementOutcome::AlreadyCurrent) => {
+            // Matched, but the file already holds the target text -- nothing to write.
+            return;
+        }
+        Ok(TextReplacementOutcome::Rewritten(new_content)) => new_content,
         Err(e) => {
             warn_sync_target_not_updated(path, version, &format!("the configured search regex is invalid: {e}"));
             return;
         }
     };
 
-    // ~keep A substitution must prove it changed something before either the ownership guard or
-    // the write is even considered. Checking `is_match` first (not just `new_content != content`)
-    // separately catches the pattern matching nothing at all, rather than folding it into the
-    // same silence as "the file already has the target text" -- see
-    // `warn_sync_target_pattern_matched_nothing`'s doc.
-    if !re.is_match(&content) {
-        warn_sync_target_pattern_matched_nothing(path, &replacement.search);
-        return;
-    }
-
-    let new_content = re.replace_all(&content, replace.as_str()).to_string();
-    if new_content == content {
-        // Matched, but the file already holds the target text -- nothing to write, nothing to
-        // warn about.
-        return;
-    }
     if !catch_all_rewrite_is_permitted(path, &content) {
         warn_sync_target_not_updated(
             path,
