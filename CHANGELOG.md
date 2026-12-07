@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Elixir: async NIFs, the sync trait bridge and service entrypoints share one process-wide Tokio runtime (16 MiB worker stack) instead of spawning a 32 MiB thread and building a runtime per call.
 - Rustler: a NIF taking `Bytes`, a `Vec` of a named type or a `Config`/`Options` struct defaults to the dirty CPU scheduler; `[crates.elixir] normal_scheduler_functions` opts a cheap function back out, and the registration/clear/unregister NIFs are no longer dirty.
-- NAPI: a returned bytes field crosses as a `Buffer` instead of a per-byte number array; a synchronous call passes a borrowed `Buffer` without copying it.
+- NAPI: a returned bytes field crosses as a `Buffer` instead of a per-byte number array; a synchronous call passes a borrowed `Buffer` without copying it. A `Vec<f32>` field, parameter or return crosses as a `Float32Array` instead of a number array that widened every element to f64, and the TypeScript surface matches.
 - Node and Python: a read-only struct parameter handed to a host callback is rebuilt with its `#[serde(skip)]` bulk byte fields (OCR `traineddata`, 4-15 MB per language) defaulted instead of deep-cloned per page.
 - Python: an async trait-bridge callback takes both GIL acquisitions on the blocking pool instead of a runtime worker, and a write-back document is handed over by move rather than cloned per callback.
 - FFI: a borrowed `&[u8]` param binds the caller's slice instead of copying it into a `Vec<u8>`.
