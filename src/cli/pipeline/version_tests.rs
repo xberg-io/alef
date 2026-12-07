@@ -40,6 +40,8 @@ mod readme_regen;
 mod registry_bump_hash_ordering;
 #[path = "version_tests/registry_dep_pin.rs"]
 mod registry_dep_pin;
+#[path = "version_tests/rendered_text_replacements.rs"]
+mod rendered_text_replacements;
 #[path = "version_tests/swift_checksum.rs"]
 mod swift_checksum;
 #[path = "version_tests/swift_placeholder.rs"]

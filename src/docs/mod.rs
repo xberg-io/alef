@@ -296,6 +296,24 @@ fn generate_docs_stage_impl(
         }
     }
 
+    // `[[workspace.sync.text_replacements]]` was a `sync-versions`-only surface, so a committed
+    // correction to a rendered page was drift to `alef verify` and was overwritten by the next
+    // `alef docs` (alef#1060). Applying it here -- on the final rendered bytes, before any caller
+    // writes or compares them -- is what gives such a correction one source of truth on both
+    // paths. Only this stage's own rendered pages are touched, never the bindings files the same
+    // rules also list. ~keep
+    if let Some(sync) = &config.sync {
+        for file in &mut files {
+            file.content = crate::cli::pipeline::apply_sync_text_replacements_to_rendered(
+                &file.content,
+                &file.path,
+                workspace_root,
+                &sync.text_replacements,
+                &api.version,
+            );
+        }
+    }
+
     (files, result)
 }
 
