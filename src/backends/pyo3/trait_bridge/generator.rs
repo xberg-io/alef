@@ -47,6 +47,12 @@ pub struct Pyo3BridgeGenerator {
     /// generic mapping path. Structs and data-carrying enums are NOT in this set and keep the
     /// strict JSON/mapping deserialization, since a bare string can't represent their fields.
     pub unit_enum_return_types: std::collections::HashSet<String>,
+    /// Native-marshalled structs whose binding DTO round-trips EVERY core field (nothing is
+    /// binding-excluded, serde-skipped or sanitized away) and which have a `Default`. An async
+    /// method taking one of these by `&mut` can `mem::take` the caller's value and swap the
+    /// host's answer back for it, instead of deep-cloning the value into the callback and
+    /// field-merging the answer afterwards.
+    pub swap_writeback_types: std::collections::HashSet<String>,
     /// Read-only native-struct params whose core value carries payload a host cannot use
     /// (`#[serde(skip)]` byte blobs): param type name → the helper that builds the host-facing
     /// core value without copying that payload. Types absent here keep the plain conversion.
@@ -128,7 +134,9 @@ impl Pyo3BridgeGenerator {
 
 impl TraitBridgeGenerator for Pyo3BridgeGenerator {
     fn foreign_object_type(&self) -> &str {
-        "Py<PyAny>"
+        // Shared so an async method can move the handle into `spawn_blocking` and take the GIL
+        // there, instead of attaching on the async runtime's worker just to bump the refcount. ~keep
+        "std::sync::Arc<Py<PyAny>>"
     }
 
     fn gen_lifecycle_presence_check(&self, method: &MethodDef, _spec: &TraitBridgeSpec) -> Option<String> {
@@ -159,7 +167,14 @@ impl TraitBridgeGenerator for Pyo3BridgeGenerator {
         let name = &method.name;
 
         if let Some(writeback) = writeback::method_shape(method, spec, &self.struct_param_types) {
-            let py_args = self.async_py_args(method);
+            // A writeback type whose DTO keeps every core field can be taken out of the caller and
+            // swapped back, instead of cloned in and field-merged out (see the swap template). An
+            // options-dataclass lift is excluded: it needs the native object, which the swap path
+            // already owns.
+            let swap = self.swap_writeback_types.contains(&writeback.binding_type)
+                && !self.options_dataclass_types.contains(&writeback.binding_type);
+            let mut_arg = swap.then_some((writeback.param_name.as_str(), "__alef_native.clone_ref(py)"));
+            let py_args = self.async_py_args_with(method, mut_arg);
             let run_args = if py_args.is_empty() {
                 "bound_method,".to_string()
             } else {
@@ -170,7 +185,7 @@ impl TraitBridgeGenerator for Pyo3BridgeGenerator {
             } else {
                 format!("obj.call_method1(\"{name}\", ({py_args}))")
             };
-            let param_cloning = self.param_cloning(method, None);
+            let param_cloning = self.param_cloning(method, swap.then_some(writeback.param_name.as_str()));
             let error_expr = callback_error(
                 spec,
                 &format!("format!(\"Plugin '{{}}' method '{name}' failed: {{}}\", cached_name, e)"),
@@ -183,8 +198,13 @@ impl TraitBridgeGenerator for Pyo3BridgeGenerator {
                 writeback.binding_type,
             ));
             let spawn_error_expr = spec.make_error("format!(\"spawn_blocking failed: {}\", e)");
+            let template = if swap {
+                "trait_bridge/async_method_mut_writeback_swap.jinja"
+            } else {
+                "trait_bridge/async_method_mut_writeback.jinja"
+            };
             return crate::backends::pyo3::template_env::render(
-                "trait_bridge/async_method_mut_writeback.jinja",
+                template,
                 crate::alef_context! {
                     method_name => name,
                     call => call,
@@ -194,6 +214,7 @@ impl TraitBridgeGenerator for Pyo3BridgeGenerator {
                     mut_native_ty => writeback.binding_type,
                     mut_core_ty => writeback.core_type,
                     merge_fn => writeback.merge_fn,
+                    error_type => spec.error_type,
                     error_expr => error_expr,
                     json_error_expr => json_error_expr,
                     deserialize_error_expr => deserialize_error_expr,
@@ -594,6 +615,7 @@ mod opaque_tests {
             forwardable_defaulted: Default::default(),
             options_dataclass_types: Default::default(),
             unit_enum_return_types: Default::default(),
+            swap_writeback_types: Default::default(),
             host_param_helpers: Default::default(),
         };
         let method = MethodDef {

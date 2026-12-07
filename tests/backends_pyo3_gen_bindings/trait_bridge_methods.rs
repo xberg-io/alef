@@ -292,6 +292,7 @@ fn make_struct_aware_generator(core_import: &str, struct_params: &[&str]) -> Pyo
         forwardable_defaulted: std::collections::HashSet::new(),
         options_dataclass_types: std::collections::HashSet::new(),
         unit_enum_return_types: std::collections::HashSet::new(),
+        swap_writeback_types: Default::default(),
         host_param_helpers: Default::default(),
     }
 }
@@ -543,6 +544,145 @@ fn test_options_dataclass_param_lifted_before_host_call() {
     assert!(
         !body.contains("__alef_options_from_native"),
         "non-options structs must keep the native object:\n{body}"
+    );
+}
+
+/// The async methods used to take the GIL on the caller's thread twice (a `clone_ref` and a
+/// `copy_context`) before hopping to the blocking pool. A tokio worker parked in `attach` stalls
+/// the whole runtime, so both acquisitions must happen inside `spawn_blocking`. ~keep
+#[test]
+fn test_gen_async_method_bodies_take_the_gil_inside_spawn_blocking() {
+    let generator = make_bridge_generator("my_lib");
+    let trait_def = make_trait_def("MyTrait", "my_lib::MyTrait", vec![]);
+    let bridge_cfg = make_bridge_cfg("MyTrait");
+    let spec = TraitBridgeSpec {
+        trait_def: &trait_def,
+        bridge_config: &bridge_cfg,
+        core_import: "my_lib",
+        wrapper_prefix: "Py",
+        type_paths: HashMap::new(),
+        lifetime_type_names: std::collections::HashSet::new(),
+        error_type: "Error".to_string(),
+        error_constructor: "Error::from({msg})".to_string(),
+    };
+
+    let shapes = [
+        make_method_def("unit", vec![], TypeRef::Unit, true, false, false),
+        make_method_def("string", vec![], TypeRef::String, true, false, false),
+        make_method_def("named", vec![], TypeRef::Named("Doc".to_string()), true, false, false),
+    ];
+    for method in shapes {
+        let body = generator.gen_async_method_body(&method, &spec);
+        let spawn = body.find("spawn_blocking").expect("async body spawns a blocking task");
+        let attach = body
+            .find("Python::attach")
+            .expect("async body attaches inside the task");
+        assert!(
+            spawn < attach,
+            "method '{}' must not touch the GIL before `spawn_blocking`:\n{body}",
+            method.name
+        );
+        assert_eq!(
+            body.matches("Python::attach").count(),
+            1,
+            "method '{}' must acquire the GIL exactly once, inside the blocking task:\n{body}",
+            method.name
+        );
+        assert!(
+            body.contains("std::sync::Arc::clone(&self.inner)") && body.contains("(*__alef_inner).clone_ref(py)"),
+            "method '{}' must share the handle by refcount and clone the Python pointer under the \
+             GIL it takes in the blocking task:\n{body}",
+            method.name
+        );
+    }
+}
+
+fn make_doc_writeback_generator(swap: bool) -> Pyo3BridgeGenerator {
+    let mut generator = make_struct_aware_generator("my_lib", &["Doc", "DocConfig"]);
+    if swap {
+        generator.swap_writeback_types.insert("Doc".to_string());
+    }
+    generator
+}
+
+fn doc_writeback_method() -> MethodDef {
+    MethodDef {
+        params: vec![
+            ParamDef {
+                is_mut: true,
+                ..make_param_def("result", TypeRef::Named("Doc".to_string()), true)
+            },
+            make_param_def("config", TypeRef::Named("DocConfig".to_string()), true),
+        ],
+        ..make_method_def("process", vec![], TypeRef::Unit, true, true, false)
+    }
+}
+
+/// A writeback type whose binding DTO keeps every core field is taken out of the caller and
+/// swapped back: cloning it first copied the whole document into every post-processor callback
+/// for nothing, and the field-by-field merge afterwards was redundant. ~keep
+#[test]
+fn test_async_mut_writeback_swaps_a_lossless_document_instead_of_cloning_it() {
+    let generator = make_doc_writeback_generator(true);
+    let trait_def = make_trait_def("PostProcessor", "my_lib::PostProcessor", vec![]);
+    let bridge_cfg = make_bridge_cfg("PostProcessor");
+    let spec = struct_param_spec(&trait_def, &bridge_cfg);
+
+    let body = generator.gen_async_method_body(&doc_writeback_method(), &spec);
+
+    assert!(
+        body.contains("let __alef_doc = std::mem::take(result);"),
+        "the document must be taken out of the caller instead of cloned:\n{body}"
+    );
+    assert!(
+        !body.contains("result.clone()") && !body.contains("let result_owned = result"),
+        "a lossless writeback must not clone the document:\n{body}"
+    );
+    assert!(
+        body.contains("*result = __alef_document;"),
+        "the document must be put back:\n{body}"
+    );
+    assert!(
+        body.contains("if py_result.is_none()") && body.contains("obj.borrow().clone()"),
+        "`None` (host left the object alone) must read the unchanged document back out of it:\n{body}"
+    );
+    assert!(
+        !body.contains("__alef_post_processor_process_merge_public_fields("),
+        "a whole-document swap must not fall back to the field merge:\n{body}"
+    );
+    assert!(
+        body.contains("Err((<Doc>::from(__alef_native.bind(py).borrow().clone()), error))"),
+        "a host error must restore the caller's document before propagating:\n{body}"
+    );
+}
+
+/// A writeback type that drops a field at the binding boundary (here `#[serde(skip)]`) must keep
+/// the clone-and-merge path: replacing the whole value would silently reset that field. ~keep
+#[test]
+fn test_async_mut_writeback_keeps_clone_and_merge_for_a_lossy_type() {
+    let generator = make_doc_writeback_generator(true);
+    let trait_def = make_trait_def("PostProcessor", "my_lib::PostProcessor", vec![]);
+    let bridge_cfg = make_bridge_cfg("PostProcessor");
+    let spec = struct_param_spec(&trait_def, &bridge_cfg);
+
+    let mut method = doc_writeback_method();
+    method.is_async = true;
+    // Only the swap-eligibility input differs: the caller resolves it from the type's fields.
+    let mut lossy_generator = generator;
+    lossy_generator.swap_writeback_types.clear();
+    let body = lossy_generator.gen_async_method_body(&method, &spec);
+
+    assert!(
+        body.contains("let result_owned = result.clone();"),
+        "a lossy writeback type must keep cloning the document:\n{body}"
+    );
+    assert!(
+        !body.contains("std::mem::take(result)"),
+        "a lossy writeback type must not be taken:\n{body}"
+    );
+    assert!(
+        body.contains("__alef_py_post_processor_bridge_process_merge_public_fields(result, __alef_value);"),
+        "a lossy writeback type must merge public fields back:\n{body}"
     );
 }
 

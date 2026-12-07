@@ -150,6 +150,7 @@ fn make_bridge_generator(core_import: &str) -> Pyo3BridgeGenerator {
         options_dataclass_types: std::collections::HashSet::new(),
         unit_enum_return_types: std::collections::HashSet::new(),
         host_param_helpers: Default::default(),
+        swap_writeback_types: Default::default(),
     }
 }
 

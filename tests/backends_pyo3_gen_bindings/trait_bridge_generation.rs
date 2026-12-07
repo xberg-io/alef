@@ -95,8 +95,9 @@ fn test_gen_trait_bridge_wrapper_struct_has_required_fields() {
     .expect("trait bridge generation should succeed");
 
     assert!(
-        code.code.contains("inner: Py<PyAny>"),
-        "wrapper struct must hold inner Py<PyAny>"
+        code.code.contains("inner: std::sync::Arc<Py<PyAny>>"),
+        "wrapper struct must hold the Python handle behind an `Arc`, so an async method can move \
+         it into `spawn_blocking` without taking the GIL on the runtime thread"
     );
     assert!(
         code.code.contains("cached_name: String"),

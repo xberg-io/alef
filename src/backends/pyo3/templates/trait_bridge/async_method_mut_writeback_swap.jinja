@@ -1,0 +1,72 @@
+let __alef_inner = std::sync::Arc::clone(&self.inner);
+let cached_name = self.cached_name.clone();
+
+{{ param_cloning }}
+
+// Take the document instead of cloning it. The binding DTO consumes every field at the call
+// site and the host's answer replaces the whole value, so the clone this used to do was a full
+// deep copy of the document per callback for nothing. `None` means the host left the object it
+// was handed alone, so the document comes straight back out of that same object; a host error
+// restores it the same way, leaving the caller's document intact. ~keep
+let __alef_doc = std::mem::take({{ mut_param_name }});
+
+// Both GIL acquisitions happen on the blocking pool, never on the async runtime's worker: an
+// `attach` on a tokio worker parks it until the interpreter is free, and every callback here is
+// invoked from one. ~keep
+let __alef_out: std::result::Result<{{ mut_core_ty }}, ({{ mut_core_ty }}, {{ error_type }})> =
+    tokio::task::spawn_blocking(move || {
+        Python::attach(|py| {
+            // The document is moved into a Python object we keep a handle to, so it can be read
+            // back out on the `None` and error paths. `Py::new` only fails on allocation failure,
+            // where the document is unrecoverable anyway.
+            let __alef_native = match Py::new(py, {{ mut_native_ty }}::from(__alef_doc)) {
+                Ok(native) => native,
+                Err(e) => return Err(({{ mut_core_ty }}::default(), {{ spawn_error_expr }})),
+            };
+            let __alef_back = (|| -> pyo3::PyResult<{{ mut_native_ty }}> {
+                let obj = __alef_native.bind(py);
+                let ctx = py
+                    .import("contextvars")
+                    .and_then(|m| m.call_method0("copy_context"))
+                    .map_err(|e| {{ error_expr }})?
+                    .into_bound(py);
+
+                let bound_method = obj.getattr("{{ method_name }}").map_err(|e| {{ error_expr }})?;
+                let py_result = ctx.call_method1("run", ({{ run_args }}))
+                    .map_err(|e| {{ error_expr }})?;
+
+                // `None` means the host left the value unchanged — read it back as handed over.
+                if py_result.is_none() {
+                    return Ok(obj.borrow().clone());
+                }
+                // Native fast-path: the host returned the (possibly modified) binding object directly.
+                if let Ok(native) = py_result.extract::<{{ mut_native_ty }}>() {
+                    return Ok(native);
+                }
+                // Fallback: the host returned a plain mapping — round-trip through JSON.
+                let json_val: String = py
+                    .import("json")
+                    .and_then(|m| m.call_method1("dumps", (py_result,)))
+                    .and_then(|v| v.extract())
+                    .map_err(|e| {{ json_error_expr }})?;
+                serde_json::from_str::<{{ mut_native_ty }}>(&json_val).map_err(|e| {{ deserialize_error_expr }})
+            })();
+            match __alef_back {
+                Ok(native) => Ok(<{{ mut_core_ty }}>::from(native)),
+                Err(error) => Err((<{{ mut_core_ty }}>::from(__alef_native.bind(py).borrow().clone()), error)),
+            }
+        })
+    })
+    .await
+    .map_err(|e| ({{ mut_core_ty }}::default(), {{ spawn_error_expr }}))?;
+
+match __alef_out {
+    Ok(__alef_document) => {
+        *{{ mut_param_name }} = __alef_document;
+        Ok(())
+    }
+    Err((__alef_document, __alef_error)) => {
+        *{{ mut_param_name }} = __alef_document;
+        Err(__alef_error)
+    }
+}
