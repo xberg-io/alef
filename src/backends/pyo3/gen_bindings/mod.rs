@@ -242,6 +242,12 @@ impl Backend for ConfiguredPyo3Backend {
 
         support_items::add_json_helpers(&mut builder);
 
+        // Every generated sync callback (trait method, visitor, plugin lifecycle) and the
+        // service handler bridges call `crate::alef_run_off_worker`, so emit it once here.
+        if !active_trait_bridges.is_empty() || !api.services.is_empty() {
+            support_items::add_worker_offload(&mut builder);
+        }
+
         let custom_mods = config.custom_modules.for_language(Language::Python);
         for module in custom_mods {
             builder.add_item(&format!("pub mod {module};"));

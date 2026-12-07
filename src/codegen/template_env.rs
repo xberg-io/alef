@@ -585,6 +585,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         "generators/trait_bridge/default_delegate.jinja",
         include_str!("templates/generators/trait_bridge/default_delegate.jinja"),
     ),
+    (
+        "generators/worker_offload.rs.jinja",
+        include_str!("templates/generators/worker_offload.rs.jinja"),
+    ),
     ("doc_jsdoc_param.jinja", include_str!("templates/doc_jsdoc_param.jinja")),
     (
         "doc_jsdoc_param_desc.jinja",

@@ -1,0 +1,24 @@
+/// Run a synchronous callback that blocks on foreign-thread work off the async worker. ~keep
+///
+/// A generated sync trait method or plugin lifecycle hook can attach a foreign runtime (Python
+/// GIL, JVM), call a Swift extern shim or wait for another thread (a napi threadsafe call).
+/// Doing that inline parks whichever thread the core calls from, normally a Tokio worker. On a
+/// multi-thread runtime the call moves into `block_in_place`, which hands the worker's core back
+/// to the executor. A current-thread runtime has no spare worker and panics there, and off a
+/// runtime entirely (host thread, test) there is nothing to move off, so both call directly. ~keep
+fn alef_run_off_worker<F, R>(f: F) -> R
+where
+    F: FnOnce() -> R,
+{
+    if alef_should_block_in_place() {
+        tokio::task::block_in_place(f)
+    } else {
+        f()
+    }
+}
+
+/// Whether `block_in_place` is safe and useful on the calling thread. ~keep
+fn alef_should_block_in_place() -> bool {
+    tokio::runtime::Handle::try_current()
+        .is_ok_and(|handle| handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread)
+}

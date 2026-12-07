@@ -1,5 +1,5 @@
 fn {{ method_name }}({{ sig }}) -> {{ ret_ty }} {
-    Python::attach(|py| {
+    crate::alef_run_off_worker(|| Python::attach(|py| {
         let obj = self.python_obj.bind(py);
         if !obj.hasattr("{{ method_name }}").unwrap_or(false) {
             return {{ default_result_expr }};
@@ -70,5 +70,5 @@ fn {{ method_name }}({{ sig }}) -> {{ ret_ty }} {
                 }
             }
         }
-    })
+    }))
 }

@@ -78,6 +78,10 @@ impl<'py> pyo3::conversion::IntoPyObject<'py> for PyVisitorRef {
     );
 }
 
+pub(super) fn add_worker_offload(builder: &mut RustFileBuilder) {
+    builder.add_item(&crate::codegen::worker_offload::helper_source());
+}
+
 pub(super) fn add_json_helpers(builder: &mut RustFileBuilder) {
     builder.add_item(
         r#"

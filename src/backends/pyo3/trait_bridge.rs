@@ -355,6 +355,80 @@ mod tests {
             sync_body.contains("call_method1(\"run\""),
             "sync bridge must invoke the host method via ctx.run:\n{sync_body}"
         );
+        assert!(
+            sync_body.starts_with("crate::alef_run_off_worker(|| Python::attach("),
+            "a sync bridge attaches the GIL off the async worker:\n{sync_body}"
+        );
+    }
+
+    /// A sync trait method and its defaulted-method presence guard both acquire the GIL through
+    /// the generated off-worker helper, so a core running on a Tokio worker never parks it while
+    /// attaching Python.
+    #[test]
+    fn sync_presence_guard_attaches_off_the_async_worker() {
+        use crate::codegen::generators::trait_bridge::{TraitBridgeGenerator, TraitBridgeSpec};
+        use crate::core::config::TraitBridgeConfig;
+        use crate::core::ir::{MethodDef, ReceiverKind, TypeDef, TypeRef};
+        use std::collections::{HashMap, HashSet};
+
+        let trait_def = TypeDef {
+            name: "SampleService".to_owned(),
+            rust_path: "sample_core::SampleService".to_owned(),
+            is_trait: true,
+            is_opaque: true,
+            ..TypeDef::default()
+        };
+        let bridge_cfg = TraitBridgeConfig {
+            trait_name: "SampleService".to_owned(),
+            register_fn: Some("register_sample".to_owned()),
+            ..TraitBridgeConfig::default()
+        };
+        let spec = TraitBridgeSpec {
+            trait_def: &trait_def,
+            bridge_config: &bridge_cfg,
+            core_import: "sample_core",
+            wrapper_prefix: "Py",
+            type_paths: HashMap::new(),
+            lifetime_type_names: HashSet::new(),
+            error_type: "SampleError".to_owned(),
+            error_constructor: "SampleError::Message { message: {msg} }".to_owned(),
+        };
+        let generator = super::Pyo3BridgeGenerator {
+            core_import: "sample_core".to_owned(),
+            type_paths: HashMap::new(),
+            error_type: "SampleError".to_owned(),
+            opaque_param_types: HashSet::new(),
+            struct_param_types: HashSet::new(),
+            struct_return_types: HashSet::new(),
+            forwardable_defaulted: HashSet::from(["should_process".to_owned()]),
+            options_dataclass_types: HashSet::new(),
+            unit_enum_return_types: HashSet::new(),
+            swap_writeback_types: Default::default(),
+            host_param_helpers: Default::default(),
+        };
+        let method = MethodDef {
+            name: "should_process".to_owned(),
+            params: vec![],
+            return_type: TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool),
+            receiver: Some(ReceiverKind::Ref),
+            has_default_impl: true,
+            ..MethodDef::default()
+        };
+
+        let presence = generator
+            .gen_method_presence_check(&method, &spec)
+            .expect("a forwardable defaulted method must be presence-checked");
+        assert!(
+            presence.starts_with("crate::alef_run_off_worker(|| Python::attach("),
+            "the presence guard must take the GIL off the async worker:\n{presence}"
+        );
+        let lifecycle = generator
+            .gen_lifecycle_presence_check(&method, &spec)
+            .expect("a lifecycle hook must be presence-checked");
+        assert!(
+            lifecycle.starts_with("crate::alef_run_off_worker(|| Python::attach("),
+            "the lifecycle presence guard must take the GIL off the async worker:\n{lifecycle}"
+        );
     }
 
     /// When a host returns a value that does not match a struct return type, the bridge
@@ -973,6 +1047,11 @@ mod tests {
         .expect("visitor bridge should generate");
 
         crate::codegen::visitor_context::test_support::assert_neutral_visitor_output(&output.code);
+        assert!(
+            output.code.contains("crate::alef_run_off_worker(|| Python::attach("),
+            "a visitor callback must attach the GIL off the async worker:\n{}",
+            output.code
+        );
         assert!(output.code.contains("\"display_name\""));
         assert!(output.code.contains("d.get_item(\"type\")"), "{}", output.code);
         assert!(

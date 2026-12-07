@@ -197,6 +197,53 @@ fn make_api_surface() -> ApiSurface {
 }
 
 #[test]
+fn sync_trait_callbacks_and_plugin_hooks_run_off_the_async_worker() {
+    let mut api = make_api_surface();
+    api.types.push(make_trait_def(
+        "OcrBackend",
+        "my_lib::OcrBackend",
+        vec![
+            make_method_def("process", vec![], TypeRef::Unit, false, true, false),
+            make_method_def(
+                "should_process",
+                vec![],
+                TypeRef::Primitive(PrimitiveType::Bool),
+                false,
+                false,
+                true,
+            ),
+        ],
+    ));
+    let mut bridge = make_bridge_cfg("OcrBackend");
+    bridge.register_fn = Some("register_ocr".to_string());
+    bridge.super_trait = Some("Plugin".to_string());
+    let mut config = make_config();
+    config.replace_trait_bridges(vec![bridge]);
+
+    let lib = Pyo3Backend
+        .generate_bindings(&api, &config)
+        .expect("generate pyo3 bindings")
+        .into_iter()
+        .find(|file| file.path.ends_with("lib.rs"))
+        .expect("generated pyo3 lib.rs")
+        .content;
+
+    assert!(
+        lib.contains("fn alef_run_off_worker<F, R>"),
+        "a crate with trait bridges must emit the shared off-worker helper:\n{lib}"
+    );
+    let offloaded: Vec<&str> = lib
+        .match_indices("crate::alef_run_off_worker(|| Python::attach(")
+        .map(|(start, _)| &lib[start..(start + 120).min(lib.len())])
+        .collect();
+    assert!(
+        offloaded.len() >= 5,
+        "sync bodies, presence guards and both plugin lifecycle hooks must attach off the worker, got {}:\n{lib}",
+        offloaded.len()
+    );
+}
+
+#[test]
 fn excluded_python_function_param_bridge_emits_no_wrapper_reference() {
     let mut api = make_api_surface();
     api.types.push(make_trait_def(

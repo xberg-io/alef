@@ -137,6 +137,7 @@ pub(crate) fn scaffold_python_cargo(
     let extra_deps = render_extra_deps(config, Language::Python);
 
     let has_trait_bridges = config.trait_bridges_for(Language::Python).next().is_some();
+    let has_services = !api.services.is_empty();
     let has_streaming = config
         .adapters
         .iter()
@@ -154,7 +155,7 @@ pub(crate) fn scaffold_python_cargo(
         }
         all_deps.push_str(&format!("tracing = \"{}\"", versions.get("cargo:tracing")));
     }
-    if (has_trait_bridges || has_streaming) && !all_deps.contains("tokio = ") {
+    if (has_trait_bridges || has_streaming || has_services) && !all_deps.contains("tokio = ") {
         if !all_deps.is_empty() {
             all_deps.push('\n');
         }
@@ -202,7 +203,7 @@ pub(crate) fn scaffold_python_cargo(
         machete_ignored.push("async-trait");
         machete_ignored.push("tracing");
     }
-    if has_trait_bridges || has_streaming {
+    if has_trait_bridges || has_streaming || has_services {
         machete_ignored.push("tokio");
     }
     if has_streaming {

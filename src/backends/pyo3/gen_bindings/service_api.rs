@@ -411,6 +411,65 @@ mod tests {
         );
     }
 
+    /// The async-callable handler branch takes the GIL three times; every acquisition must be
+    /// moved off the async worker instead of attaching on it.
+    #[test]
+    fn handler_bridge_attaches_the_gil_off_the_async_worker() {
+        let surface = make_fixture_surface();
+        let config = make_test_config();
+        let output = gen_service_rs(&surface, &config);
+        assert_eq!(
+            output
+                .matches("crate::alef_run_off_worker(|| pyo3::Python::attach")
+                .count(),
+            3,
+            "clone, coroutine construction and result conversion must each run off the worker:\n{output}"
+        );
+        assert!(
+            !output.contains("= pyo3::Python::attach"),
+            "no GIL acquisition may remain inline on the worker:\n{output}"
+        );
+    }
+
+    /// A service-only crate (no trait bridges) still emits the shared helper, because its
+    /// handler bridge calls it from `service.rs`.
+    #[test]
+    fn service_only_crate_emits_worker_offload_helper() {
+        use crate::core::backend::Backend;
+
+        let surface = make_fixture_surface();
+        let config: ResolvedCrateConfig = {
+            use crate::core::config::NewAlefConfig;
+            let raw: NewAlefConfig = toml::from_str(
+                r#"
+[workspace]
+languages = ["python"]
+
+[[crates]]
+name = "my-crate"
+sources = ["src/lib.rs"]
+
+[crates.python]
+module_name = "_my_crate"
+"#,
+            )
+            .expect("test config must parse");
+            raw.resolve().expect("test config must resolve").remove(0)
+        };
+        let files = crate::backends::pyo3::Pyo3Backend
+            .generate_bindings(&surface, &config)
+            .expect("pyo3 binding generation must succeed");
+        let lib = files
+            .iter()
+            .find(|file| file.path.ends_with("lib.rs"))
+            .expect("pyo3 backend must emit lib.rs");
+        assert!(
+            lib.content.contains("fn alef_run_off_worker<F, R>"),
+            "service.rs calls crate::alef_run_off_worker, so lib.rs must define it:\n{}",
+            lib.content
+        );
+    }
+
     /// `gen_service_rs` emits the `#[pyfunction]` run entry point.
     #[test]
     fn rust_output_contains_pyfunction_run() {

@@ -1,4 +1,4 @@
-Python::attach(|py| {
+crate::alef_run_off_worker(|| Python::attach(|py| {
     let obj = self.inner.bind(py);
     py.import("contextvars")
         .and_then(|m| m.call_method0("copy_context"))
@@ -65,4 +65,4 @@ Python::attach(|py| {
             Default::default()
         })
 {% endif %}
-})
+}))
