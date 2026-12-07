@@ -508,7 +508,9 @@ impl Pyo3BridgeGenerator {
                 }
                 // (`{Binding}::from(core_value)`). PyO3 auto-converts the `#[pyclass]` to a Python
                 (TypeRef::Named(n), true) if self.is_native_struct_param(n) => {
-                    let native = match self.host_param_helpers.get(n) {
+                    // A `&mut` param is the caller's own value: every field of it must survive the
+                    // call, so it never goes through the host-facing conversion.
+                    let native = match self.host_param_helpers.get(n).filter(|_| !p.is_mut) {
                         Some(helper) => format!("{}::from({helper}({}))", n, p.name),
                         None => format!("{}::from((*{}).clone())", n, p.name),
                     };
