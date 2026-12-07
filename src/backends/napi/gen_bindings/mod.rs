@@ -611,6 +611,9 @@ impl Backend for NapiBackend {
             cast_large_ints_to_i64: true,
             cast_f32_to_f64: true,
             vec_f32_as_float32_array: true,
+            // `JsBytes` owns its `Vec<u8>` and converts into one by move, so a binding-to-core
+            // conversion must not copy the payload a second time with `to_vec()`. ~keep
+            bytes_fields_are_owned_vec: true,
             optionalize_defaults: true,
             optionalize_bare_field_defaults: true,
             option_duration_on_defaults: true,

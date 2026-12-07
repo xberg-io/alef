@@ -49,3 +49,33 @@ fn owned_vec_bytes_move_out_of_a_map_without_copying_each_value() {
         "backends whose binding stores `Buffer`/`Uint8Array` keep their converting form"
     );
 }
+
+/// A `bytes::Bytes` core field needs the `Vec<u8>` step even when the binding value is owned:
+/// `Vec::<u8>::from` moves `JsBytes`/`Vec<u8>`, then `Bytes::from(Vec)` is free. ~keep
+#[test]
+fn owned_vec_bytes_still_reach_a_bytes_core_field_without_copying() {
+    use crate::codegen::conversions::apply_core_wrapper_to_core;
+    use crate::core::ir::CoreWrapper;
+
+    let cfg = ConversionConfig {
+        bytes_fields_are_owned_vec: true,
+        ..Default::default()
+    };
+    let moved = field_conversion_to_core_cfg("data", &TypeRef::Bytes, false, &cfg);
+    assert_eq!(
+        apply_core_wrapper_to_core(&moved, "data", &CoreWrapper::Bytes, &CoreWrapper::None, false),
+        "data: Vec::<u8>::from(val.data).into()"
+    );
+    let moved_optional = field_conversion_to_core_cfg("data", &TypeRef::Bytes, true, &cfg);
+    assert_eq!(
+        apply_core_wrapper_to_core(&moved_optional, "data", &CoreWrapper::Bytes, &CoreWrapper::None, true),
+        "data: val.data.map(|v| Vec::<u8>::from(v).into())"
+    );
+
+    let copied = field_conversion_to_core_cfg("data", &TypeRef::Bytes, false, &ConversionConfig::default());
+    assert_eq!(
+        apply_core_wrapper_to_core(&copied, "data", &CoreWrapper::Bytes, &CoreWrapper::None, false),
+        "data: val.data.to_vec().into()",
+        "the default converting path is unchanged"
+    );
+}

@@ -56,11 +56,23 @@ pub fn apply_core_wrapper_to_core(
         }
         CoreWrapper::Bytes => {
             if let Some(expr) = conversion.strip_prefix(&format!("{name}: ")) {
-                let already_converted_non_opt =
-                    expr == format!("val.{name}.into()") || expr == format!("val.{name}.to_vec().into()");
+                // An owned binding payload (`JsBytes` or a `Vec<u8>`) moves through `Vec<u8>` into
+                // `Bytes`: `Vec::<u8>::from` takes it by value instead of copying, and the outer
+                // `.into()` is what the core field's `Bytes` type needs. `From<T> for T` makes the
+                // identity case a no-op. ~keep
+                if expr == format!("val.{name}.into()") {
+                    return format!("{name}: Vec::<u8>::from(val.{name}).into()");
+                }
+                if expr
+                    .strip_prefix(&format!("val.{name}"))
+                    .is_some_and(|suffix| suffix == ".map(Into::into)")
+                {
+                    return format!("{name}: val.{name}.map(|v| Vec::<u8>::from(v).into())");
+                }
+                let already_converted_non_opt = expr == format!("val.{name}.to_vec().into()");
                 let already_converted_opt = expr
                     .strip_prefix(&format!("val.{name}"))
-                    .map(|s| s == ".map(Into::into)" || s == ".map(|v| v.to_vec().into())")
+                    .map(|s| s == ".map(|v| v.to_vec().into())")
                     .unwrap_or(false);
                 if already_converted_non_opt || already_converted_opt {
                     conversion.to_string()
