@@ -25,6 +25,7 @@ fn emit_void_return(out: &mut String, invocation: &SyncInvocation<'_>) {
             args => invocation.call_args.join(", "),
         },
     ));
+    invocation.emit_owned_batch_cleanup(out);
     if invocation.func.error_type.is_some() {
         out.push_str("            checkLastError();\n");
     }
@@ -43,6 +44,7 @@ fn emit_clear_return(out: &mut String, invocation: &SyncInvocation<'_>) {
             call_args => call_args.join(", "),
         },
     ));
+    invocation.emit_owned_batch_cleanup(out);
     out.push_str("            if (primitiveResult != 0) {\n");
     out.push_str("                MemorySegment errPtr = outErr.get(ValueLayout.ADDRESS, 0);\n");
     out.push_str("                String msg = errPtr.equals(MemorySegment.NULL) ? \"clear failed (rc=\" + primitiveResult + \")\" : errPtr.reinterpret(Long.MAX_VALUE).getString(0);\n");
@@ -190,6 +192,7 @@ fn emit_bytes_return(out: &mut String, invocation: &SyncInvocation<'_>) {
             optional => invocation.is_optional_return,
         },
     ));
+    invocation.emit_owned_batch_cleanup(out);
     emit_catch(out, invocation.class_name);
 }
 
@@ -212,6 +215,7 @@ fn emit_primitive_return(out: &mut String, invocation: &SyncInvocation<'_>) {
             call_args => &call_args,
         },
     ));
+    invocation.emit_owned_batch_cleanup(out);
     if invocation.func.error_type.is_some() {
         out.push_str("            checkLastError();\n");
     }
@@ -253,6 +257,7 @@ pub(super) fn emit_writeback_return(
             args => invocation.call_args.join(", "),
         },
     ));
+    invocation.emit_owned_batch_cleanup(out);
     if invocation.func.error_type.is_some() {
         out.push_str("            checkLastError();\n");
     }
@@ -286,6 +291,7 @@ fn emit_result_pointer_call(out: &mut String, invocation: &SyncInvocation<'_>) {
             args => invocation.call_args.join(", "),
         },
     ));
+    invocation.emit_owned_batch_cleanup(out);
 }
 
 pub(super) fn emit_null_check(out: &mut String, optional: bool) {

@@ -1999,12 +1999,25 @@ fn split_byte_batch_input_gets_per_element_owned_companion() {
         .nth(1)
         .unwrap_or_else(|| panic!("missing batch byte-aware companion:\n{source}"));
     assert!(
-        companion.contains("inputs: *const AlefHandle") && companion.contains("inputs_len: usize"),
-        "batch companion must take one handle per element:\n{companion}"
+        companion.contains("inputs: *mut AlefHandle") && companion.contains("inputs_len: usize"),
+        "batch companion must take a writable handle slot per element:\n{companion}"
     );
     assert!(
         companion.contains("take_handle::<my_lib::Config>"),
         "batch companion must consume each element handle:\n{companion}"
+    );
+    assert!(
+        companion.contains("if inputs.is_null() && inputs_len != 0")
+            && companion.contains("Null batch handle array with non-zero length"),
+        "a null array with a non-zero length must be rejected:\n{companion}"
+    );
+    assert!(
+        companion.contains("unsafe { *inputs.add(__alef_i) = 0 }"),
+        "each consumed slot must be zeroed so a mid-batch failure cannot double-free:\n{companion}"
+    );
+    assert!(
+        source.contains("set to zero when ownership transfers, even if extraction fails"),
+        "the exported doc comment must state the ownership contract:\n{source}"
     );
     assert!(
         !companion.contains("\"inputs\":"),

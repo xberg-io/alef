@@ -836,9 +836,13 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_owned_free_function(
 }
 
 /// The `{symbol}_owned` companion of a batch function whose input element opts into split-byte
-/// transport (`Vec<T>` where `T::from_json_with_bytes` exists). It takes one `AlefHandle` per
+/// transport (`Vec<T>` where `T::from_json_with_bytes` exists). It takes one handle slot per
 /// element instead of serialising every element — bytes included — into the batch JSON payload,
 /// mirroring the single-input `_owned` entry point.
+///
+/// Ownership: the array is `*mut AlefHandle`; each successfully consumed slot is zeroed as
+/// ownership transfers, so a failure part-way through leaves the already-consumed slots at 0 and
+/// every non-zero slot caller-owned. See the generated doc comment on the exported symbol.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::backends::ffi::gen_bindings) fn gen_owned_batch_free_function(
     func: &FunctionDef,
@@ -930,15 +934,18 @@ fn gen_free_function_impl(
 
     let doc_comment = ffi_doxygen_block(&if cancellable {
         cancellable_doc(&func.doc, &base_ffi_name, prefix)
+    } else if let Some(param) = owned_param {
+        format!(
+            "{}\n\nThe {param} pointer must address a writable handle. The slot is cleared when ownership transfers, even if extraction fails. A nonzero handle remains caller-owned.",
+            func.doc
+        )
+    } else if let Some(param) = owned_batch_param {
+        format!(
+            "{}\n\nThe {param} pointer must address a writable array of `{param}_len` handle slots. Each consumed slot is set to zero when ownership transfers, even if extraction fails; a non-zero slot remains caller-owned and must be freed by the caller. A null array with a non-zero `{param}_len` is an error.",
+            func.doc
+        )
     } else {
-        if let Some(param) = owned_param {
-            format!(
-                "{}\n\nThe {param} pointer must address a writable handle. The slot is cleared when ownership transfers, even if extraction fails. A nonzero handle remains caller-owned.",
-                func.doc
-            )
-        } else {
-            func.doc.clone()
-        }
+        func.doc.clone()
     });
 
     let has_error = func.error_type.is_some();
@@ -999,7 +1006,7 @@ fn gen_free_function_impl(
             continue;
         }
         if owned_batch_param == Some(p.name.as_str()) {
-            params.push(format!("    {param_name}: *const AlefHandle"));
+            params.push(format!("    {param_name}: *mut AlefHandle"));
             if will_be_unimplemented {
                 params.push(format!("    _{param_name}_len: usize"));
             } else {
@@ -1175,7 +1182,7 @@ fn gen_free_function_impl(
         };
         let typ = named_type_path(typ, core_import, path_map);
         out.push_str(&format!(
-            "        let mut {name}_rs: Vec<{typ}> = Vec::with_capacity({name}_len);\n        if !{name}.is_null() {{\n            for __alef_i in 0..{name}_len {{\n                // SAFETY: the caller supplies `{name}_len` readable handle slots.\n                let __alef_handle = unsafe {{ *{name}.add(__alef_i) }};\n                if __alef_handle == 0 {{\n                    set_last_error(ALEF_INVALID_HANDLE_ERROR, \"Null element in '{name}'\");\n                    {fail_ret}\n                }}\n                match take_handle::<{typ}>(__alef_handle) {{\n                    Ok(value) => {name}_rs.push(value),\n                    Err(error) => {{ set_handle_error(&error); {fail_ret} }}\n                }}\n            }}\n        }}\n"
+            "        if {name}.is_null() && {name}_len != 0 {{\n            set_last_error(ALEF_INVALID_HANDLE_ERROR, \"Null batch handle array with non-zero length for '{name}'\");\n            {fail_ret}\n        }}\n        let mut {name}_rs: Vec<{typ}> = Vec::with_capacity({name}_len);\n        if !{name}.is_null() {{\n            for __alef_i in 0..{name}_len {{\n                // SAFETY: the caller supplies `{name}_len` writable handle slots.\n                let __alef_handle = unsafe {{ *{name}.add(__alef_i) }};\n                if __alef_handle == 0 {{\n                    set_last_error(ALEF_INVALID_HANDLE_ERROR, \"Null element in '{name}'\");\n                    {fail_ret}\n                }}\n                match take_handle::<{typ}>(__alef_handle) {{\n                    Ok(value) => {{\n                        // Ownership moved out; zero the slot so a mid-batch failure leaves the\n                        // caller able to free every still-non-zero slot exactly once.\n                        unsafe {{ *{name}.add(__alef_i) = 0 }};\n                        {name}_rs.push(value);\n                    }}\n                    Err(error) => {{ set_handle_error(&error); {fail_ret} }}\n                }}\n            }}\n        }}\n"
         ));
     }
     if let Some(name) = owned_param {

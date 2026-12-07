@@ -216,6 +216,7 @@ fn mut_dto_param_writes_back_the_mutated_value() {
             has_visitor_bridge: false,
             clear_fn_handles: &AHashMap::new(),
             capsule_types: &HashMap::new(),
+            owned_batch_param: None,
         },
     );
 
@@ -292,6 +293,7 @@ fn immutable_dto_param_gets_no_writeback() {
             has_visitor_bridge: false,
             clear_fn_handles: &AHashMap::new(),
             capsule_types: &HashMap::new(),
+            owned_batch_param: None,
         },
     );
 
@@ -329,6 +331,7 @@ fn owned_dto_param_is_unchanged() {
             has_visitor_bridge: false,
             clear_fn_handles: &AHashMap::new(),
             capsule_types: &HashMap::new(),
+            owned_batch_param: None,
         },
     );
 

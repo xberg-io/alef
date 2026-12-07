@@ -27,6 +27,8 @@ struct SyncInvocation<'a> {
     is_optional_return: bool,
     dispatch_return_type: TypeRef,
     is_clear_fn: bool,
+    /// The `Vec<T>` parameter routed through the batch `_OWNED` entry point, if any.
+    owned_batch_param: Option<&'a ParamDef>,
 }
 
 struct SyncInvocationParams<'a> {
@@ -37,6 +39,7 @@ struct SyncInvocationParams<'a> {
     bridge_param_names: &'a HashSet<String>,
     bridge_type_aliases: &'a HashSet<String>,
     clear_fn_handles: &'a AHashMap<String, String>,
+    owned_batch_param: Option<&'a ParamDef>,
 }
 
 impl<'a> SyncInvocation<'a> {
@@ -49,6 +52,7 @@ impl<'a> SyncInvocation<'a> {
             bridge_param_names,
             bridge_type_aliases,
             clear_fn_handles,
+            owned_batch_param,
         } = params;
         let (is_optional_return, dispatch_return_type) = match &func.return_type {
             TypeRef::Optional(inner) => (true, (**inner).clone()),
@@ -59,12 +63,37 @@ impl<'a> SyncInvocation<'a> {
             prefix,
             class_name,
             opaque_types,
-            ffi_handle: ffi_handle(func, prefix, clear_fn_handles),
-            call_args: ffi_call_args(func, opaque_types, bridge_param_names, bridge_type_aliases),
+            ffi_handle: ffi_handle(func, prefix, clear_fn_handles, owned_batch_param.is_some()),
+            call_args: ffi_call_args(
+                func,
+                opaque_types,
+                bridge_param_names,
+                bridge_type_aliases,
+                owned_batch_param,
+            ),
             is_optional_return,
             dispatch_return_type,
             is_clear_fn: clear_fn_handles.contains_key(&func.name),
+            owned_batch_param,
         }
+    }
+
+    /// Transfer every handle the native batch entry point consumed out of `NativeResources`.
+    ///
+    /// The `_OWNED` batch companion zeroes each slot it takes; a slot still holding a handle was
+    /// not consumed and stays registered, so `NativeResources.close()` frees exactly the handles
+    /// the caller still owns. Running this immediately after the invoke (before any status check
+    /// can throw) is what prevents a failed batch from double-freeing consumed handles.
+    fn emit_owned_batch_cleanup(&self, out: &mut String) {
+        let Some(param) = self.owned_batch_param else {
+            return;
+        };
+        out.push_str(&crate::backends::java::template_env::render(
+            "ffi_owned_batch_cleanup.jinja",
+            crate::alef_context! {
+                cname => format!("c{}", to_java_name(&param.name)),
+            },
+        ));
     }
 }
 
@@ -134,6 +163,9 @@ fn emit_visitor_dispatch(
     out.push_str(");\n        }\n\n");
 }
 
+// ~keep The generator threads the whole emission context through; grouping it again would only
+// move the same list to one call site.
+#[allow(clippy::too_many_arguments)]
 fn emit_try_and_marshalling(
     out: &mut String,
     func: &FunctionDef,
@@ -142,6 +174,7 @@ fn emit_try_and_marshalling(
     bridge_param_names: &HashSet<String>,
     bridge_type_aliases: &HashSet<String>,
     split_bytes: &SplitBytesTypes,
+    owned_batch_param: Option<&ParamDef>,
 ) {
     let lease_resources = func
         .params
@@ -164,9 +197,12 @@ fn emit_try_and_marshalling(
         bridge_param_names,
         bridge_type_aliases,
         split_bytes,
+        owned_batch_param,
     );
 }
 
+// ~keep Same emission context as `emit_try_and_marshalling`; see the note there.
+#[allow(clippy::too_many_arguments)]
 fn emit_param_marshalling(
     out: &mut String,
     func: &FunctionDef,
@@ -175,9 +211,38 @@ fn emit_param_marshalling(
     bridge_param_names: &HashSet<String>,
     bridge_type_aliases: &HashSet<String>,
     split_bytes: &SplitBytesTypes,
+    owned_batch_param: Option<&ParamDef>,
 ) {
     for param in &func.params {
         if is_bridge_param_java(param, bridge_param_names, bridge_type_aliases) {
+            continue;
+        }
+        if owned_batch_param.is_some_and(|batch| batch.name == param.name) {
+            let TypeRef::Vec(inner) = &param.ty else {
+                unreachable!("owned batch parameter is a Vec")
+            };
+            let TypeRef::Named(element) = inner.as_ref() else {
+                unreachable!("owned batch element is named")
+            };
+            let split = split_bytes
+                .get(element)
+                .unwrap_or_else(|| panic!("split-bytes batch element `{element}` has no split-byte field"));
+            let type_upper = element.to_snake_case().to_uppercase();
+            let prefix_upper = prefix.to_uppercase();
+            out.push_str(&crate::backends::java::template_env::render(
+                "marshal_split_bytes_batch.jinja",
+                crate::alef_context! {
+                    name => to_java_name(&param.name),
+                    cname => format!("c{}", to_java_name(&param.name)),
+                    bytes_accessor => &split.bytes_accessor,
+                    uri_accessor => &split.uri_accessor,
+                    from_json_handle => format!("NativeLib.{prefix_upper}_{type_upper}_FROM_JSON"),
+                    from_json_with_bytes_handle => {
+                        format!("NativeLib.{prefix_upper}_{type_upper}_FROM_JSON_WITH_BYTES")
+                    },
+                    free_handle => format!("NativeLib.{prefix_upper}_{type_upper}_FREE"),
+                },
+            ));
             continue;
         }
         marshal_param_to_ffi(
@@ -197,12 +262,16 @@ fn ffi_call_args(
     opaque_types: &AHashSet<String>,
     bridge_param_names: &HashSet<String>,
     bridge_type_aliases: &HashSet<String>,
+    owned_batch_param: Option<&ParamDef>,
 ) -> Vec<String> {
     func.params
         .iter()
         .flat_map(|param| {
             if is_bridge_param_java(param, bridge_param_names, bridge_type_aliases) {
                 vec!["MemorySegment.NULL".to_string()]
+            } else if owned_batch_param.is_some_and(|batch| batch.name == param.name) {
+                let java_name = to_java_name(&param.name);
+                vec![format!("c{java_name}Handles"), format!("(long) c{java_name}Count")]
             } else {
                 ffi_param_args(&to_java_name(&param.name), &effective_param_type(param), opaque_types)
             }
@@ -210,10 +279,20 @@ fn ffi_call_args(
         .collect()
 }
 
-fn ffi_handle(func: &FunctionDef, prefix: &str, clear_fn_handles: &AHashMap<String, String>) -> String {
-    clear_fn_handles.get(&func.name).map_or_else(
-        || format!("NativeLib.{}_{}", prefix.to_uppercase(), func.name.to_uppercase()),
-        |handle| format!("NativeLib.{}", handle),
+fn ffi_handle(
+    func: &FunctionDef,
+    prefix: &str,
+    clear_fn_handles: &AHashMap<String, String>,
+    owned_batch: bool,
+) -> String {
+    if let Some(handle) = clear_fn_handles.get(&func.name) {
+        return format!("NativeLib.{handle}");
+    }
+    let suffix = if owned_batch { "_OWNED" } else { "" };
+    format!(
+        "NativeLib.{}_{}{suffix}",
+        prefix.to_uppercase(),
+        func.name.to_uppercase()
     )
 }
 
@@ -227,6 +306,7 @@ pub(super) struct SyncFunctionMethodParams<'a> {
     pub(super) has_visitor_bridge: bool,
     pub(super) clear_fn_handles: &'a AHashMap<String, String>,
     pub(super) capsule_types: &'a HashMap<String, HostCapsuleTypeConfig>,
+    pub(super) owned_batch_param: Option<&'a ParamDef>,
 }
 
 #[allow(dead_code)]
@@ -241,6 +321,7 @@ pub(super) fn gen_sync_function_method(out: &mut String, params: SyncFunctionMet
         has_visitor_bridge,
         clear_fn_handles,
         capsule_types,
+        owned_batch_param,
     } = params;
     gen_sync_function_method_with_visitor(
         out,
@@ -256,6 +337,7 @@ pub(super) fn gen_sync_function_method(out: &mut String, params: SyncFunctionMet
             visitor_bridge: None,
             capsule_types,
             split_bytes: &SplitBytesTypes::default(),
+            owned_batch_param,
         },
     );
 }
@@ -272,6 +354,7 @@ pub(super) struct SyncFunctionMethodWithVisitorParams<'a> {
     pub(super) visitor_bridge: Option<&'a VisitorFunctionBridge>,
     pub(super) capsule_types: &'a HashMap<String, HostCapsuleTypeConfig>,
     pub(super) split_bytes: &'a SplitBytesTypes,
+    pub(super) owned_batch_param: Option<&'a ParamDef>,
 }
 
 pub(super) fn gen_sync_function_method_with_visitor(out: &mut String, params: SyncFunctionMethodWithVisitorParams<'_>) {
@@ -287,6 +370,7 @@ pub(super) fn gen_sync_function_method_with_visitor(out: &mut String, params: Sy
         visitor_bridge,
         capsule_types,
         split_bytes,
+        owned_batch_param,
     } = params;
 
     if let Some(capsule_config) = capsule_return_config(func, capsule_types) {
@@ -318,6 +402,7 @@ pub(super) fn gen_sync_function_method_with_visitor(out: &mut String, params: Sy
             clear_fn_handles,
             visitor_bridge,
             split_bytes,
+            owned_batch_param,
         },
     );
 }
@@ -333,6 +418,7 @@ struct RegularSyncMethodParams<'a> {
     clear_fn_handles: &'a AHashMap<String, String>,
     visitor_bridge: Option<&'a VisitorFunctionBridge>,
     split_bytes: &'a SplitBytesTypes,
+    owned_batch_param: Option<&'a ParamDef>,
 }
 
 fn emit_regular_sync_method(out: &mut String, params: RegularSyncMethodParams<'_>) {
@@ -347,6 +433,7 @@ fn emit_regular_sync_method(out: &mut String, params: RegularSyncMethodParams<'_
         clear_fn_handles,
         visitor_bridge,
         split_bytes,
+        owned_batch_param,
     } = params;
     // A `&mut T` DTO parameter on a unit-returning function cannot be bound as an owned
     // by-value parameter returning void: see `emit_writeback_return`'s doc comment (issue
@@ -376,6 +463,7 @@ fn emit_regular_sync_method(out: &mut String, params: RegularSyncMethodParams<'_
         bridge_param_names,
         bridge_type_aliases,
         split_bytes,
+        owned_batch_param,
     );
     let invocation = SyncInvocation::new(SyncInvocationParams {
         func,
@@ -385,6 +473,7 @@ fn emit_regular_sync_method(out: &mut String, params: RegularSyncMethodParams<'_
         bridge_param_names,
         bridge_type_aliases,
         clear_fn_handles,
+        owned_batch_param,
     });
     if let Some(wb) = writeback {
         let handle_var = format!("c{}", to_java_name(&wb.name));
@@ -454,8 +543,9 @@ pub(super) fn gen_capsule_function_method(out: &mut String, params: CapsuleFunct
         bridge_param_names,
         bridge_type_aliases,
         split_bytes,
+        None,
     );
-    let call_args = ffi_call_args(func, opaque_types, bridge_param_names, bridge_type_aliases);
+    let call_args = ffi_call_args(func, opaque_types, bridge_param_names, bridge_type_aliases, None);
     emit_capsule_result_call(out, func, prefix, &call_args);
     emit_capsule_construct(out, config, class_name);
 }

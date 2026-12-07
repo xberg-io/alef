@@ -152,3 +152,87 @@ fn split_bytes_record_declares_without_bytes_and_native_lib_the_handle() {
         "got:\n{native}"
     );
 }
+
+fn api_with_batch(typ: TypeDef) -> ApiSurface {
+    ApiSurface {
+        types: vec![typ],
+        functions: vec![FunctionDef {
+            name: "extract_batch".into(),
+            rust_path: "demo::extract_batch".into(),
+            return_type: TypeRef::Named("Input".into()),
+            error_type: Some("Error".into()),
+            is_async: true,
+            params: vec![ParamDef {
+                name: "inputs".into(),
+                ty: TypeRef::Vec(Box::new(TypeRef::Named("Input".into()))),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+}
+
+/// #1039 batch half: a `Vec<T>` whose element opts into split-byte transport goes through the
+/// byte-aware `_OWNED` batch entry point with one handle per element, not one JSON payload that
+/// re-encodes every element's bytes as decimal numbers.
+#[test]
+fn split_bytes_batch_param_uses_the_owned_entry_point() {
+    let api = api_with_batch(split_input());
+    let out = main_class(&api);
+
+    assert!(
+        out.contains("MemorySegment cinputsHandles = MemorySegment.NULL;")
+            && out.contains("cinputsHandles = arena.allocate(ValueLayout.ADDRESS, cinputsCount)"),
+        "batch must build a native array of handles;\nactual:\n{out}"
+    );
+    assert!(
+        out.contains("NativeLib.DEMO_INPUT_FROM_JSON_WITH_BYTES.invoke("),
+        "each element must use the byte-aware constructor;\nactual:\n{out}"
+    );
+    assert!(
+        out.contains("NativeLib.DEMO_EXTRACT_BATCH_OWNED.invoke(cinputsHandles, (long) cinputsCount)"),
+        "the call must use the batch _OWNED entry point with the handle array;\nactual:\n{out}"
+    );
+    assert!(
+        out.contains("nativeResources.transfer(cinputsBuilt.get(__alef_i))"),
+        "consumed handles must be transferred out of the cleanup set;\nactual:\n{out}"
+    );
+}
+
+/// The `_OWNED` downcall handle must declare the writable handle array plus its length in the
+/// parameter position the FFI companion uses (`*mut AlefHandle, usize`).
+#[test]
+fn split_bytes_batch_native_handle_declares_handle_array_and_length() {
+    let api = api_with_batch(split_input());
+    let native = crate::backends::java::gen_bindings::native_lib::gen_native_lib(
+        &api,
+        &ResolvedCrateConfig::default(),
+        "dev.demo",
+        "demo",
+        false,
+    );
+
+    assert!(
+        native.contains("DEMO_EXTRACT_BATCH_OWNED = LINKER.downcallHandle("),
+        "got:\n{native}"
+    );
+    assert!(native.contains("demo_extract_batch_owned"), "got:\n{native}");
+    assert!(
+        native.contains("FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG)"),
+        "batch _OWNED must take ADDRESS (handle array) then JAVA_LONG (length);\nactual:\n{native}"
+    );
+}
+
+/// A batch whose element has no split-byte constructor must keep the JSON path.
+#[test]
+fn batch_without_split_bytes_keeps_json_marshalling() {
+    let mut typ = split_input();
+    typ.methods.clear();
+    let out = main_class(&api_with_batch(typ));
+
+    assert!(
+        !out.contains("_OWNED") && !out.contains("cinputsHandles"),
+        "a non-split batch must not use the owned path;\nactual:\n{out}"
+    );
+}

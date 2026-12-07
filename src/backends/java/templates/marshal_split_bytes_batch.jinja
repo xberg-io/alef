@@ -1,0 +1,27 @@
+            MemorySegment {{ cname }}Handles = MemorySegment.NULL;
+            long {{ cname }}Count = 0L;
+            java.util.List<MemorySegment> {{ cname }}Built = new java.util.ArrayList<>();
+            if ({{ name }} != null && !{{ name }}.isEmpty()) {
+                {{ cname }}Count = {{ name }}.size();
+                {{ cname }}Handles = arena.allocate(ValueLayout.ADDRESS, {{ cname }}Count);
+                for (int __alef_i = 0; __alef_i < {{ cname }}Count; __alef_i++) {
+                    var __alef_element = {{ name }}.get(__alef_i);
+                    var __alef_bytes = __alef_element.{{ bytes_accessor }}();
+                    MemorySegment __alef_handle;
+                    if (__alef_bytes != null{% if uri_accessor %} && __alef_element.{{ uri_accessor }}() == null{% endif %}) {
+                        var __alef_meta = arena.allocateFrom(MAPPER.writeValueAsString(__alef_element.withoutBytes()));
+                        var __alef_data = arena.allocateFrom(ValueLayout.JAVA_BYTE, __alef_bytes);
+                        __alef_handle = (MemorySegment) {{ from_json_with_bytes_handle }}.invoke(__alef_data, (long) __alef_bytes.length, __alef_meta);
+                    } else {
+                        var __alef_json = arena.allocateFrom(MAPPER.writeValueAsString(__alef_element));
+                        __alef_handle = (MemorySegment) {{ from_json_handle }}.invoke(__alef_json);
+                    }
+                    if (__alef_handle.equals(MemorySegment.NULL)) {
+                        checkLastError();
+                        throw new IllegalStateException("failed to create {{ name }} element from JSON");
+                    }
+                    {{ cname }}Built.add(__alef_handle);
+                    nativeResources.register(__alef_handle, handle -> {{ free_handle }}.invoke(handle));
+                    {{ cname }}Handles.setAtIndex(ValueLayout.ADDRESS, __alef_i, __alef_handle);
+                }
+            }

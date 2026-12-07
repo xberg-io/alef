@@ -61,6 +61,7 @@ pub(crate) fn gen_sync_function_method(
             has_visitor_bridge,
             clear_fn_handles,
             capsule_types,
+            owned_batch_param: None,
         },
     );
 }
@@ -121,6 +122,7 @@ pub(crate) fn gen_main_class(
                 visitor_bridge: visitor_bridge_for_function(func, config).as_ref(),
                 capsule_types,
                 split_bytes: &split_bytes,
+                owned_batch_param: crate::codegen::shared::split_bytes_batch_param(func, api, prefix),
             },
         );
         body.push('\n');
