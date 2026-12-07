@@ -440,6 +440,69 @@ features = ["mobile"]
         }
     }
 
+    /// The generated `Next` shim must not hold the stream mutex across the blocking
+    /// `block_on(stream.next())`: a slow chunk would otherwise keep `close()` (or any other
+    /// consumer) waiting behind the poll, and a producer that never yields deadlocks it.
+    #[test]
+    fn streaming_next_shim_polls_without_holding_the_stream_lock() {
+        use crate::core::config::extras::{AdapterConfig, AdapterParam, AdapterPattern};
+        use crate::core::ir::TypeDef;
+
+        let adapter = AdapterConfig {
+            name: "stream_items".to_string(),
+            pattern: AdapterPattern::Streaming,
+            core_path: "demo::Engine::stream_items".to_string(),
+            params: vec![AdapterParam {
+                name: "request".to_string(),
+                ty: "demo::StreamRequest".to_string(),
+                optional: false,
+            }],
+            returns: None,
+            error_type: Some("demo::StreamError".to_string()),
+            owner_type: Some("Engine".to_string()),
+            item_type: Some("StreamItem".to_string()),
+            gil_release: false,
+            trait_name: None,
+            trait_method: None,
+            detect_async: false,
+            request_type: Some("demo::StreamRequest".to_string()),
+            skip_languages: Vec::new(),
+        };
+        let ty = TypeDef {
+            name: "Engine".to_string(),
+            rust_path: "demo::Engine".to_string(),
+            is_opaque: true,
+            ..TypeDef::default()
+        };
+        let mut out = String::new();
+        emit_streaming_shims(&mut out, "start", "next", "free", &ty, &adapter);
+        syn::parse_file(&out).expect("the generated streaming shims are valid Rust");
+
+        let next = out
+            .split("#[unsafe(no_mangle)]")
+            .find(|shim| shim.contains("fn next("))
+            .expect("the Next shim is emitted");
+        let poll = next.find("block_on").expect("the Next shim polls the stream");
+        let before = &next[..poll];
+        assert!(
+            before.contains(".take()"),
+            "the stream must be taken out of the mutex before the blocking poll:\n{next}"
+        );
+        assert!(
+            !before.contains(".as_mut()"),
+            "no guard may borrow the stream across the blocking poll:\n{next}"
+        );
+        let after = &next[poll..];
+        assert!(
+            after.contains("stream.lock()"),
+            "the stream must be put back after the poll:\n{next}"
+        );
+        assert!(
+            after.contains("*guard = if open { Some(stream) } else { None }"),
+            "the polled stream must be restored only while it is still open:\n{next}"
+        );
+    }
+
     /// The generated `throw_jni_error` helper must use `env.throw_new(...).is_err()`
     /// and fall back to `java/lang/RuntimeException` rather than silently discarding
     /// a failed throw (which would leave the Kotlin caller with no exception pending

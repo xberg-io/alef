@@ -4,6 +4,9 @@
 #[php(name = r#"{{ class_name }}"#)]
 pub struct {{ handle }} {
     stream: std::sync::Mutex<Option<{{ stream_type }}>>,
+    /// Set by `close()`. `next()` checks it after its blocking poll so a stream closed while a
+    /// chunk was in flight is dropped instead of being put back into the slot.
+    closed: std::sync::atomic::AtomicBool,
 }
 
 impl {{ handle }} {
@@ -12,7 +15,10 @@ impl {{ handle }} {
         const FUNCTION: &str = r#"{{ function_name }}"#;
         const SOURCE: &str = r#"{% include 'php_stream_wrapper.php.jinja' %}"#;
         let to_exception = |e: &dyn std::fmt::Display| ext_php_rs::exception::PhpException::from_message(e.to_string());
-        let handle = Self { stream: std::sync::Mutex::new(Some(stream)) };
+        let handle = Self {
+            stream: std::sync::Mutex::new(Some(stream)),
+            closed: std::sync::atomic::AtomicBool::new(false),
+        };
         let handle = ext_php_rs::convert::IntoZval::into_zval(handle, false).map_err(|e| to_exception(&e))?;
         let generator = match ext_php_rs::types::ZendCallable::try_from_name(FUNCTION) {
             Ok(callable) => callable,
@@ -29,29 +35,52 @@ impl {{ handle }} {
 impl {{ handle }} {
     /// The next chunk as JSON text, or `null` at the end of the stream. A failure of the stream
     /// throws here, after the chunks that came before it.
+    ///
+    /// Only one call may be in flight per handle: the stream lives outside the mutex while it is
+    /// polled, so a concurrent `next()` sees the empty slot and reports the end of the stream.
     pub fn next(&self) -> std::result::Result<Option<String>, ext_php_rs::exception::PhpException> {
         use futures_util::StreamExt;
-        let mut guard = self.stream.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(stream) = guard.as_mut() else {
+        // Take the stream out of the slot before waiting on it. Holding the mutex across the
+        // blocking poll would make `close()` wait for the next chunk, which never resolves when
+        // the producer stalls; the empty slot is what lets `close()` run concurrently.
+        let stream = self.stream.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let Some(mut stream) = stream else {
             return Ok(None);
         };
-        match WORKER_RUNTIME.block_on(stream.next()) {
-            Some(Ok(chunk)) => serde_json::to_string(&chunk)
-                .map(Some)
-                .map_err(|e| ext_php_rs::exception::PhpException::from_message(e.to_string())),
+        if self.closed.load(std::sync::atomic::Ordering::Acquire) {
+            return Ok(None);
+        }
+        let next = WORKER_RUNTIME.block_on(stream.next());
+        let mut guard = self.stream.lock().unwrap_or_else(|e| e.into_inner());
+        // `close()` may have run while the poll was in flight. Drop the local stream instead of
+        // restoring it, so a closed handle stays closed and never resumes producing chunks.
+        if self.closed.load(std::sync::atomic::Ordering::Acquire) {
+            return Ok(None);
+        }
+        match next {
+            Some(Ok(chunk)) => {
+                *guard = Some(stream);
+                serde_json::to_string(&chunk)
+                    .map(Some)
+                    .map_err(|e| ext_php_rs::exception::PhpException::from_message(e.to_string()))
+            }
             Some(Err(e)) => {
                 *guard = None;
+                self.closed.store(true, std::sync::atomic::Ordering::Release);
                 Err(alef_php_err(e))
             }
             None => {
                 *guard = None;
+                self.closed.store(true, std::sync::atomic::Ordering::Release);
                 Ok(None)
             }
         }
     }
 
-    /// Drop the stream. The generator calls this when it ends or is destroyed.
+    /// Drop the stream. The generator calls this when it ends or is destroyed. Safe to call
+    /// while `next()` is blocked: the poll no longer holds the mutex.
     pub fn close(&self) {
+        self.closed.store(true, std::sync::atomic::Ordering::Release);
         *self.stream.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 }

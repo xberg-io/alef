@@ -32,3 +32,102 @@ pub(super) fn gen_php_body(
     let handle = crate::backends::php::template_env::render("php_stream_handle.rs.jinja", context);
     Ok((body.trim_end().to_string(), Some(handle.trim_end().to_string())))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::config::extras::{AdapterConfig, AdapterParam, AdapterPattern};
+    use crate::core::config::resolved::ResolvedCrateConfig;
+
+    fn streaming_adapter() -> AdapterConfig {
+        AdapterConfig {
+            name: "stream_items".to_string(),
+            pattern: AdapterPattern::Streaming,
+            core_path: "stream_items".to_string(),
+            params: vec![AdapterParam {
+                name: "request".to_string(),
+                ty: "StreamRequest".to_string(),
+                optional: false,
+            }],
+            returns: None,
+            error_type: Some("StreamError".to_string()),
+            owner_type: Some("Engine".to_string()),
+            item_type: Some("StreamItem".to_string()),
+            gil_release: false,
+            trait_name: None,
+            trait_method: None,
+            detect_async: false,
+            request_type: Some("sample_crate::StreamRequest".to_string()),
+            skip_languages: Vec::new(),
+        }
+    }
+
+    fn config() -> ResolvedCrateConfig {
+        ResolvedCrateConfig {
+            name: "sample-crate".to_string(),
+            ..ResolvedCrateConfig::default()
+        }
+    }
+
+    fn generated_handle() -> String {
+        let handle = gen_php_body(&streaming_adapter(), &config())
+            .expect("the streaming handle is generated")
+            .1
+            .expect("the PHP streaming adapter emits a handle");
+        syn::parse_file(&handle).expect("the generated PHP stream handle is valid Rust");
+        handle
+    }
+
+    /// The handle's `next()` must release the stream mutex before the blocking poll. Holding it
+    /// across `WORKER_RUNTIME.block_on(stream.next())` makes `close()` wait for the next chunk,
+    /// which deadlocks when the producer stalls.
+    #[test]
+    fn stream_next_releases_the_lock_before_the_blocking_poll() {
+        let handle = generated_handle();
+        let next = handle.split("pub fn next").nth(1).expect("the handle emits next()");
+        let next = next.split("pub fn close").next().expect("next() precedes close()");
+        let poll = next.find("block_on").expect("next() polls the stream");
+        let before = &next[..poll];
+        assert!(
+            before.contains(".take()"),
+            "the stream must be taken out of the mutex before the blocking poll:\n{next}"
+        );
+        assert!(
+            !before.contains(".as_mut()"),
+            "no guard may borrow the stream across the blocking poll:\n{next}"
+        );
+        let after = &next[poll..];
+        assert!(
+            after.contains("stream.lock()"),
+            "the stream must be put back after the poll:\n{next}"
+        );
+        assert!(
+            after.contains("*guard = Some(stream)"),
+            "a successful poll must restore the stream for the next call:\n{next}"
+        );
+        assert!(
+            after.contains("self.closed.load"),
+            "the restore must be gated on the handle still being open:\n{next}"
+        );
+    }
+
+    /// `close()` must be able to mark the handle closed while a poll is in flight, and the
+    /// handle must carry that flag so `next()` cannot resurrect the dropped stream afterwards.
+    #[test]
+    fn close_marks_the_handle_closed_before_dropping_the_stream() {
+        let handle = generated_handle();
+        assert!(
+            handle.contains("closed: std::sync::atomic::AtomicBool"),
+            "the handle needs a closed flag for the close/next race:\n{handle}"
+        );
+        let close = handle.split("pub fn close").nth(1).expect("the handle emits close()");
+        let mark = close
+            .find("closed.store(true")
+            .expect("close() must mark the handle closed");
+        let drop = close.find("= None").expect("close() must drop the stream");
+        assert!(
+            mark < drop,
+            "close() must publish the closed flag before dropping the stream:\n{close}"
+        );
+    }
+}
