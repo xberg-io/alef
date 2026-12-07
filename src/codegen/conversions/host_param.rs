@@ -74,9 +74,11 @@ pub fn gen_host_param_helper(typ: &TypeDef, core_path: &str, helper: &str) -> Op
     // A cfg-gated field this crate's own feature set leaves out still exists on the core type
     // when the core crate enables that feature; the trailer fills those from the core default
     // exactly like the generated `From<Binding>` conversions do. ~keep
-    let trailer = (typ.has_stripped_cfg_fields || typ.has_default)
-        .then_some("        ..Default::default()\n")
-        .unwrap_or_default();
+    let trailer = if typ.has_stripped_cfg_fields || typ.has_default {
+        "        ..Default::default()\n"
+    } else {
+        ""
+    };
     Some(format!(
         "/// Build the `{core_path}` a host callback receives without copying payload the host\n\
          /// cannot use ({skipped}).\n\

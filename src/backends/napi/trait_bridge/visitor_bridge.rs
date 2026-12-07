@@ -412,6 +412,9 @@ fn json_encode_expr(value_expr: &str) -> String {
 /// Debug-string fallback, root cause of a class of production argument-corruption bugs): it is
 /// recorded into `unsupported` instead, and the caller that owns the whole generation pass
 /// turns a non-empty `unsupported` into a hard `anyhow::bail!` naming every site.
+// ~keep One argument per thing the caller already has in scope; the context struct is built
+// here unconditionally, so grouping them again would only move the same list to a call site.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn build_napi_args(
     method: &MethodDef,
     bridge_cfg: &TraitBridgeConfig,
