@@ -23,3 +23,4 @@ mod stream_error_messages;
 mod visitor;
 
 mod streaming_callable_tests;
+mod vec_element_accessors;

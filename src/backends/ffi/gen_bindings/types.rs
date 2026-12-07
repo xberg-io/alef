@@ -289,6 +289,13 @@ pub(super) fn gen_vec_named_element_accessor(
         .filter(|path| !path.is_empty())
         .cloned()
         .unwrap_or_else(|| format!("{core_import}::{element}"));
+    // `Vec<Arc<T>>` yields `Arc<T>` from `.cloned()`; the element handle stores an owned `T`, so
+    // unwrap the shared pointer without a second clone when the last reference is dropped. ~keep
+    let value_expr = if field.vec_inner_core_wrapper == CoreWrapper::Arc {
+        "std::sync::Arc::unwrap_or_clone(value)"
+    } else {
+        "value"
+    };
 
     Some(format!(
         r#"/// Get one element of the `{field_name}` list as an owned `{element}` handle.
@@ -309,7 +316,7 @@ pub unsafe extern "C" fn {prefix}_{type_snake}_{field_name}_get(handle: AlefHand
     match element {{
         Err(error) => {{ set_handle_error(&error); 0 }}
         Ok(None) => {{ set_last_error(1, "index out of range"); 0 }}
-        Ok(Some(value)) => match insert_handle::<{element_path}>(value) {{
+        Ok(Some(value)) => match insert_handle::<{element_path}>({value_expr}) {{
             Ok(handle) => handle,
             Err(error) => {{ set_handle_error(&error); 0 }}
         }},
