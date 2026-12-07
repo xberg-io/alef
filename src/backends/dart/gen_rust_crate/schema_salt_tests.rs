@@ -236,6 +236,22 @@ fn adding_a_field_changes_the_emitted_facade_digest() {
     assert_ne!(extract_salt(&before), extract_salt(&after));
 }
 
+/// `~keep` is an annotation for alef's own lint pass, never text a consumer reads. Emitting it
+/// into the facade makes the internal marker leak into a generated, committed snapshot where it
+/// means nothing (and trips the generated-output keep-marker invariant).
+#[test]
+fn emitted_facade_comment_carries_no_internal_keep_marker() {
+    let facade = super::schema_salt::emit_const(7);
+    assert!(
+        !facade.contains("~keep"),
+        "the salt explanation must not leak the internal keep marker: {facade}"
+    );
+    assert!(
+        facade.contains("SaltFrbContentHash"),
+        "the explanation itself must survive: {facade}"
+    );
+}
+
 fn generated_facade(surface: &ApiSurface, config: &ResolvedCrateConfig) -> String {
     let files = super::emit(surface, config).expect("the sample surface generates");
     files

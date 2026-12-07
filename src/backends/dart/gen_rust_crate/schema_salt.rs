@@ -154,7 +154,7 @@ pub(crate) fn emit_const(digest: i32) -> String {
     format!(
         "\n// {SALT_MARKER}: mixes the exposed DTO field layout into flutter_rust_bridge's\n\
          // function-name-only content hash; the SaltFrbContentHash post-build step folds it into\n\
-         // the hash reported by both generated sides. ~keep\n\
+         // the hash reported by both generated sides.\n\
          #[allow(dead_code, missing_docs)]\n\
          const {SALT_CONST_NAME}: i32 = {digest};\n"
     )
