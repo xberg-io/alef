@@ -222,6 +222,43 @@ pub(crate) fn gen_native_lib(
         };
         function_handles.push(handle_code);
 
+        if let Some(batch) = crate::codegen::shared::split_bytes_batch_param(func, api, prefix) {
+            // The byte-aware batch companion replaces the JSON `Vec<T>` parameter with a
+            // writable `AlefHandle` array plus its length, so the descriptor carries one extra
+            // ADDRESS/JAVA_LONG pair at that position.
+            let owned_handle_name = format!("{}_{}_OWNED", prefix.to_uppercase(), func.name.to_uppercase());
+            let owned_ffi_name = format!(
+                "{}_owned",
+                crate::codegen::c_consumer::free_function_symbol(prefix, &func.name)
+            );
+            let mut owned_param_layouts: Vec<String> = Vec::new();
+            for param in &func.params {
+                if param.name == batch.name {
+                    owned_param_layouts.push("ValueLayout.ADDRESS".to_string());
+                    owned_param_layouts.push("ValueLayout.JAVA_LONG".to_string());
+                } else {
+                    push_param_layouts(std::slice::from_ref(param), &enum_names, &mut owned_param_layouts);
+                }
+            }
+            let owned_return_layout = if is_bytes_result(func) {
+                owned_param_layouts.push("ValueLayout.ADDRESS".to_string());
+                owned_param_layouts.push("ValueLayout.ADDRESS".to_string());
+                owned_param_layouts.push("ValueLayout.ADDRESS".to_string());
+                "ValueLayout.JAVA_LONG".to_string()
+            } else {
+                gen_ffi_layout_with_enums(&func.return_type, &enum_names)
+            };
+            let owned_layout = gen_function_descriptor(&owned_return_layout, &owned_param_layouts);
+            function_handles.push(crate::backends::java::template_env::render(
+                "method_handle_normal.jinja",
+                crate::alef_context! {
+                    handle_name => owned_handle_name,
+                    ffi_name => owned_ffi_name,
+                    layout => owned_layout,
+                },
+            ));
+        }
+
         // Deliberately gated on `result_presence_companion_exists` alone, with no second
         // condition: the wrapper emitter in `ffi_class::sync_functions::returns` consults that
         // same predicate and cannot see `ffi_excluded`, so any extra condition here would let the

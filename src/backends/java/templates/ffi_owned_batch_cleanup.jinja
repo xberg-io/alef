@@ -1,0 +1,5 @@
+            for (int __alef_i = 0; __alef_i < {{ cname }}Count; __alef_i++) {
+                if ({{ cname }}Handles.getAtIndex(ValueLayout.ADDRESS, __alef_i).equals(MemorySegment.NULL)) {
+                    nativeResources.transfer({{ cname }}Built.get(__alef_i));
+                }
+            }

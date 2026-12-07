@@ -156,6 +156,14 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/marshal_split_bytes_named.jinja"),
     ),
     (
+        "marshal_split_bytes_batch.jinja",
+        include_str!("templates/marshal_split_bytes_batch.jinja"),
+    ),
+    (
+        "ffi_owned_batch_cleanup.jinja",
+        include_str!("templates/ffi_owned_batch_cleanup.jinja"),
+    ),
+    (
         "record_without_bytes.jinja",
         include_str!("templates/record_without_bytes.jinja"),
     ),
