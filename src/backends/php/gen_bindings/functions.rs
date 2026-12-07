@@ -13,4 +13,6 @@ pub(crate) use methods::{
 pub(crate) use params::{PhpFunctionTarget, PhpParamTypeSets};
 
 #[cfg(test)]
+mod bytes_return_tests;
+#[cfg(test)]
 mod error_tests;

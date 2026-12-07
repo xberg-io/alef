@@ -44,7 +44,10 @@ pub(crate) fn gen_instance_method(
     // A `Json` parameter is decoded in the call arguments with `?`, so the wrapper returns a result.
     let json_wrap =
         method.error_type.is_none() && has_json_param(&method.params) && !adapter_bodies.contains_key(&adapter_key);
-    let return_annotation = mapper.wrap_return(&return_type, method.error_type.is_some() || json_wrap);
+    let mut return_annotation = mapper.wrap_return(&return_type, method.error_type.is_some() || json_wrap);
+    if is_php_bytes_return(&method.return_type) {
+        return_annotation = override_bytes_return_type(&return_annotation);
+    }
 
     let can_delegate = shared::can_auto_delegate(method, opaque_types);
 
@@ -408,7 +411,10 @@ pub(crate) fn gen_static_method(
     let params = gen_php_function_params(&method.params, mapper, opaque_types, &empty_bridges);
     let return_type = mapper.map_type(&method.return_type);
     let json_wrap = method.error_type.is_none() && has_json_param(&method.params);
-    let return_annotation = mapper.wrap_return(&return_type, method.error_type.is_some() || json_wrap);
+    let mut return_annotation = mapper.wrap_return(&return_type, method.error_type.is_some() || json_wrap);
+    if is_php_bytes_return(&method.return_type) {
+        return_annotation = override_bytes_return_type(&return_annotation);
+    }
 
     let can_delegate = shared::can_auto_delegate(method, opaque_types);
     let core_type_path = typ.rust_path.replace('-', "_");

@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Python: every async trait-bridge body uses the `Bound` that `Python::import("contextvars")` already returns instead of rebinding it with `.into_bound(py)`, which pyo3 0.30 rejects (`E0599`, the method lives on the unimported `BoundObject` trait), so a regenerated crate compiles again.
+- PHP: a `Bytes` / `Option<Bytes>` return on an opaque instance method, an async instance method or a static method declares `ext_php_rs::binary::Binary<u8>` instead of `Vec<u8>`, matching the body's `Binary::new` wrapper, so the generated bindings compile again (`E0308`).
 - Ruby: a variadic `Bytes` parameter is scanned as a Ruby String again, so the generated preamble no longer wraps an unnecessary `unsafe { value.as_slice() }` around a `Vec<u8>` decode.
 - Elixir: a fallible async NIF returns its `Result` from the shared-runtime body instead of applying `?` a second time, so the generated NIF compiles again (`E0277` on every fallible async function).
 - `alef diff`: a managed TOML's preview no longer carries the on-disk `# alef:hash:` line into one side of the comparison, so a clean tree reports no pending change and `alef diff --exit-code` can pass again.

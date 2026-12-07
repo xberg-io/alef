@@ -203,7 +203,10 @@ pub(crate) fn gen_async_instance_method(
     let adapter_key = format!("{type_name}.{}", method.name);
     let json_wrap =
         method.error_type.is_none() && has_json_param(&method.params) && !adapter_bodies.contains_key(&adapter_key);
-    let return_annotation = mapper.wrap_return(&return_type, method.error_type.is_some() || json_wrap);
+    let mut return_annotation = mapper.wrap_return(&return_type, method.error_type.is_some() || json_wrap);
+    if is_php_bytes_return(&method.return_type) {
+        return_annotation = override_bytes_return_type(&return_annotation);
+    }
 
     let can_delegate = shared::can_auto_delegate(method, opaque_types);
 
