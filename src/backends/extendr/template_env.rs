@@ -94,6 +94,10 @@ static TEMPLATES: &[(&str, &str)] = &[
     ),
     ("r_use_dyn_lib.jinja", include_str!("templates/r_use_dyn_lib.jinja")),
     (
+        "r_runtime_helper.jinja",
+        include_str!("templates/r_runtime_helper.jinja"),
+    ),
+    (
         "r_namespace_use_dyn_lib.jinja",
         include_str!("templates/r_namespace_use_dyn_lib.jinja"),
     ),

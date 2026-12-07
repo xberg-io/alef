@@ -1,6 +1,6 @@
 use alef::backends::rustler::RustlerBackend;
 use alef::core::backend::Backend;
-use alef::core::config::{ResolvedCrateConfig, new_config::NewAlefConfig};
+use alef::core::config::{AdapterConfig, AdapterParam, AdapterPattern, ResolvedCrateConfig, new_config::NewAlefConfig};
 use alef::core::ir::{
     ApiSurface, CoreWrapper, DefaultValue, EnumDef, EnumVariant, ErrorDef, ErrorVariant, FieldDef, FunctionDef,
     MethodDef, ParamDef, PrimitiveType, ReceiverKind, TypeDef, TypeRef,
@@ -2062,6 +2062,78 @@ fn async_nifs_share_one_process_wide_runtime() {
     assert!(
         !lib_rs.content.contains("std::thread::Builder::new()"),
         "an async NIF must not spawn an OS thread per call"
+    );
+}
+
+/// A streaming adapter emits standalone `*_start`/`*_next` NIFs that drive the shared runtime,
+/// but the streaming method is synchronous in the IR, so the `has_async_work` scan alone misses
+/// it. The helper must be emitted for the adapter's own runtime calls. ~keep
+#[test]
+fn streaming_adapter_emits_the_shared_nif_runtime() {
+    let api = ApiSurface {
+        unresolved_modules: Vec::new(),
+        crate_name: "my-lib".to_string(),
+        version: "1.0.0".to_string(),
+        types: vec![TypeDef {
+            name: "Client".to_string(),
+            rust_path: "my_lib::Client".to_string(),
+            is_opaque: true,
+            methods: vec![MethodDef {
+                name: "search_stream".to_string(),
+                receiver: Some(ReceiverKind::Ref),
+                return_type: TypeRef::String,
+                ..MethodDef::default()
+            }],
+            ..TypeDef::default()
+        }],
+        ..ApiSurface::default()
+    };
+
+    let mut config = make_config("adapter_runtime");
+    config.adapters = vec![AdapterConfig {
+        name: "search_stream".to_string(),
+        pattern: AdapterPattern::Streaming,
+        core_path: "search_stream".to_string(),
+        params: vec![AdapterParam {
+            name: "query".to_string(),
+            ty: "String".to_string(),
+            optional: false,
+        }],
+        returns: None,
+        error_type: Some("Error".to_string()),
+        owner_type: Some("Client".to_string()),
+        item_type: Some("Chunk".to_string()),
+        gil_release: false,
+        trait_name: None,
+        trait_method: None,
+        detect_async: false,
+        request_type: Some("SearchRequest".to_string()),
+        skip_languages: vec![],
+    }];
+
+    let files = RustlerBackend.generate_bindings(&api, &config).unwrap();
+    let lib_rs = files.iter().find(|f| f.path.ends_with("lib.rs")).unwrap();
+
+    assert!(
+        lib_rs
+            .content
+            .contains("fn alef_nif_runtime() -> &'static tokio::runtime::Runtime"),
+        "a streaming adapter must emit the shared runtime helper even with no async IR method:\n{}",
+        lib_rs.content
+    );
+    assert_eq!(
+        lib_rs
+            .content
+            .matches("tokio::runtime::Builder::new_multi_thread()")
+            .count(),
+        1,
+        "the streaming adapter must not build a runtime per handle:\n{}",
+        lib_rs.content
+    );
+    assert!(
+        lib_rs.content.contains("alef_nif_runtime()"),
+        "the streaming NIFs must drive the shared runtime:\n{}",
+        lib_rs.content
     );
 }
 

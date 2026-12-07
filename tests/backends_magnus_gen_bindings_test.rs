@@ -976,17 +976,85 @@ fn test_async_function() {
         "Both generated Ruby entrypoints should release the GVL"
     );
     assert!(
-        content.contains("tokio::runtime::Builder::new_current_thread()"),
-        "Should poll the future on the calling Ruby OS thread"
+        content.contains("alef_magnus_runtime().block_on(async"),
+        "Should poll the future on the shared runtime"
+    );
+    assert_eq!(
+        content.matches("tokio::runtime::Builder::new_multi_thread()").count(),
+        1,
+        "exactly one runtime may be built, inside the shared helper:\n{content}"
+    );
+    assert!(
+        content.contains("fn alef_magnus_runtime() -> &'static tokio::runtime::Runtime"),
+        "an async wrapper must use the shared runtime helper"
     );
     assert!(
         !content.contains("tokio::runtime::Runtime::new()"),
-        "Async free-function wrappers must not block a multi-thread runtime under the GVL"
+        "Async free-function wrappers must not build a default-stack runtime"
     );
 
     assert!(
         content.contains("function!("),
         "Should use function! macro for free functions"
+    );
+}
+
+/// The issue #1046 shape: an async free function and an async instance method must both drive the
+/// one process-wide runtime, and the shared helper may be emitted exactly once. ~keep
+#[test]
+fn async_free_function_and_async_method_share_one_runtime_helper() {
+    let api = ApiSurface {
+        crate_name: "test_lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![TypeDef {
+            name: "Client".to_string(),
+            rust_path: "test_lib::Client".to_string(),
+            is_opaque: true,
+            is_clone: true,
+            methods: vec![MethodDef {
+                name: "fetch".to_string(),
+                receiver: Some(ReceiverKind::Ref),
+                return_type: TypeRef::String,
+                error_type: Some("Error".to_string()),
+                is_async: true,
+                ..MethodDef::default()
+            }],
+            ..TypeDef::default()
+        }],
+        functions: vec![FunctionDef {
+            name: "extract".to_string(),
+            rust_path: "test_lib::extract".to_string(),
+            return_type: TypeRef::String,
+            is_async: true,
+            ..FunctionDef::default()
+        }],
+        ..ApiSurface::default()
+    };
+
+    let files = MagnusBackend.generate_bindings(&api, &make_config()).unwrap();
+    let content = &files
+        .iter()
+        .find(|f| f.path.to_string_lossy().contains("lib.rs"))
+        .unwrap()
+        .content;
+
+    assert_eq!(
+        content
+            .matches("fn alef_magnus_runtime() -> &'static tokio::runtime::Runtime")
+            .count(),
+        1,
+        "the shared runtime helper must be emitted exactly once:\n{content}"
+    );
+    assert_eq!(
+        content.matches("tokio::runtime::Builder::new_multi_thread()").count(),
+        1,
+        "only the shared helper may build a runtime:\n{content}"
+    );
+    assert_eq!(
+        content.matches("alef_magnus_runtime().block_on(").count(),
+        3,
+        "the free function's sync alias and async wrapper, plus the async method, must all \
+         drive the shared runtime:\n{content}"
     );
 }
 

@@ -83,7 +83,7 @@ pub(super) fn gen_iterator_struct(adapter: &StreamingAdapter<'_>) -> String {
 #[magnus::wrap(class = "{class_path}")]
 pub struct {iter_name} {{
     inner: Arc<tokio::sync::Mutex<Option<futures::stream::BoxStream<'static, std::result::Result<{item_core}, {error_core}>>>>>,
-    runtime: Arc<tokio::runtime::Runtime>,
+    runtime: &'static tokio::runtime::Runtime,
 }}
 
 unsafe impl IntoValueFromNative for {iter_name} {{}}
@@ -104,7 +104,7 @@ impl {iter_name} {{
         use magnus::IntoValue;
         use magnus::value::ReprValue;
         let inner = self.inner.clone();
-        let runtime = self.runtime.clone();
+        let runtime = self.runtime;
         let chunk_opt = alef_magnus_run_without_gvl(move || {{
             runtime.block_on(async move {{
                 let mut guard = inner.lock().await;
@@ -124,7 +124,7 @@ impl {iter_name} {{
             None => {{
                 // Drop the stream to release any resources.
                 let inner = self.inner.clone();
-                let runtime = self.runtime.clone();
+                let runtime = self.runtime;
                 alef_magnus_run_without_gvl(move || {{
                     runtime.block_on(async move {{
                         let mut guard = inner.lock().await;

@@ -60,6 +60,7 @@ fn extract_items_by_name(source: &str, wanted_fns: &[&str], wanted_type_substrin
                         | "alef_magnus_is_detached_ruby_thread"
                         | "alef_magnus_run_without_gvl"
                         | "alef_magnus_run_with_gvl"
+                        | "alef_magnus_runtime"
                 ) || wanted_fns.contains(&name.as_str())
             }
             _ => false,
@@ -527,7 +528,15 @@ mod tokio {{
                 Self
             }}
 
+            pub fn new_multi_thread() -> Self {{
+                Self
+            }}
+
             pub fn enable_all(&mut self) -> &mut Self {{
+                self
+            }}
+
+            pub fn thread_stack_size(&mut self, _size: usize) -> &mut Self {{
                 self
             }}
 

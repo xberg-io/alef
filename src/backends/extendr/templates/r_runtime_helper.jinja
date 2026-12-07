@@ -1,0 +1,17 @@
+/// The single Tokio runtime every generated R adapter drives.
+///
+/// Building a runtime (and its worker threads) per call is slow. One process-wide runtime keeps
+/// the 16 MiB worker stack so a deep extraction future cannot overflow the ~2 MB default and
+/// abort the R session. ~keep
+#[allow(dead_code)]
+fn alef_r_runtime() -> &'static tokio::runtime::Runtime {
+    static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
+    RUNTIME.get_or_init(|| {
+        const R_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
+        tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .thread_stack_size(R_RUNTIME_STACK_SIZE_BYTES)
+            .build()
+            .expect("failed to build the shared R runtime")
+    })
+}

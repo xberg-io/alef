@@ -1,26 +1,25 @@
 use super::*;
 
-/// Languages whose async-method adapter constructs its own tokio runtime. PHP is absent on
-/// purpose: its async body drives the shared `WORKER_RUNTIME` static instead of building one,
-/// so the stack size is set where that static is emitted. ~keep
-const ASYNC_METHOD_RUNTIME_LANGUAGES: &[Language] = &[Language::Ruby, Language::Elixir, Language::R];
-
-/// Streaming languages paired with the emitted artifact that actually carries their runtime.
+/// Async-method adapter bodies that must delegate to their backend's process-wide runtime.
 ///
-/// The suffix selects an entry in the adapter-body map: `""` is the streaming method body,
-/// `".__stream_struct__"` is the adapter's struct slot. Elixir is the one that differs — it
-/// exposes the stream as a pair of standalone NIFs (`*_start` / `*_next`) emitted into the
-/// struct slot, and leaves the method body a stub that says so. The runtime that drives the
-/// core future lives in `*_start`, so that is the artifact to assert on; asserting on Elixir's
-/// method body would be asserting against a stub that legitimately has no runtime at all.
-/// `elixir_streaming_method_body_is_a_standalone_nif_stub_with_no_runtime` pins that split so
-/// a future change which moves the runtime back into the method body cannot slip past this
-/// table unnoticed. ~keep
-const STREAMING_RUNTIME_ARTIFACTS: &[(Language, &str)] = &[
-    (Language::Ruby, ""),
-    (Language::R, ""),
-    (Language::Dart, ""),
-    (Language::Elixir, ".__stream_struct__"),
+/// Building the runtime in the adapter body (or in any per-call wrapper) starts threads per call;
+/// the shared helper keeps those workers alive and carries the 16 MiB stack. PHP is absent because
+/// it already drove `WORKER_RUNTIME` before this table existed. ~keep
+const SHARED_ASYNC_METHOD_RUNTIMES: &[(Language, &str)] = &[
+    (Language::Ruby, "alef_magnus_runtime()"),
+    (Language::Elixir, "alef_nif_runtime()"),
+    (Language::R, "alef_r_runtime()"),
+];
+
+/// Streaming languages paired with the emitted artifact that actually carries their runtime and
+/// the shared helper it must drive. The suffix selects an entry in the adapter-body map: `""` is
+/// the streaming method body, `".__stream_struct__"` is the adapter's struct slot. Elixir exposes
+/// the stream as a pair of standalone NIFs (`*_start` / `*_next`) emitted into the struct slot and
+/// leaves the method body a stub; the runtime lives in `*_start`. ~keep
+const SHARED_STREAMING_RUNTIMES: &[(Language, &str, &str)] = &[
+    (Language::Ruby, "", "alef_magnus_runtime()"),
+    (Language::R, "", "alef_r_runtime()"),
+    (Language::Elixir, ".__stream_struct__", "alef_nif_runtime()"),
 ];
 
 fn assert_runtime_has_explicit_worker_stack(body: &str, context: &str) {
@@ -40,6 +39,19 @@ fn assert_runtime_has_explicit_worker_stack(body: &str, context: &str) {
     assert!(
         !body.contains("tokio::runtime::Runtime::new()"),
         "{context}: `Runtime::new()` uses tokio's default (undersized) worker stack. Got: {body}"
+    );
+}
+
+/// A delegated body must name the helper and build nothing itself, or the per-call runtime the
+/// helper exists to remove has crept back in. ~keep
+fn assert_delegates_to_shared_runtime(body: &str, helper: &str, context: &str) {
+    assert!(
+        body.contains(&format!("{helper}.block_on")),
+        "{context}: body must drive `{helper}`. Got: {body}"
+    );
+    assert!(
+        !body.contains("tokio::runtime::Builder"),
+        "{context}: body must not build a runtime per call. Got: {body}"
     );
 }
 
@@ -92,8 +104,8 @@ pub(super) fn streaming_adapter() -> AdapterConfig {
 }
 
 #[test]
-fn async_method_adapters_build_runtimes_with_an_explicit_worker_stack() {
-    for &language in ASYNC_METHOD_RUNTIME_LANGUAGES {
+fn async_method_adapters_delegate_to_their_shared_runtime() {
+    for &(language, helper) in SHARED_ASYNC_METHOD_RUNTIMES {
         let mut config = make_config(vec![language]);
         config.adapters = vec![async_method_adapter()];
 
@@ -102,13 +114,13 @@ fn async_method_adapters_build_runtimes_with_an_explicit_worker_stack() {
             .get("MyClient.process_async")
             .unwrap_or_else(|| panic!("{language}: expected an async-method body. Keys: {:?}", bodies.keys()));
 
-        assert_runtime_has_explicit_worker_stack(body, &format!("{language} async-method adapter"));
+        assert_delegates_to_shared_runtime(body, helper, &format!("{language} async-method adapter"));
     }
 }
 
 #[test]
-fn streaming_adapters_build_runtimes_with_an_explicit_worker_stack() {
-    for &(language, artifact_suffix) in STREAMING_RUNTIME_ARTIFACTS {
+fn streaming_adapters_delegate_to_their_shared_runtime() {
+    for &(language, artifact_suffix, helper) in SHARED_STREAMING_RUNTIMES {
         let mut config = make_config(vec![language]);
         config.adapters = vec![streaming_adapter()];
 
@@ -118,7 +130,49 @@ fn streaming_adapters_build_runtimes_with_an_explicit_worker_stack() {
             .get(&key)
             .unwrap_or_else(|| panic!("{language}: expected `{key}`. Keys: {:?}", bodies.keys()));
 
-        assert_runtime_has_explicit_worker_stack(body, &format!("{language} streaming ({key})"));
+        assert_delegates_to_shared_runtime(body, helper, &format!("{language} streaming ({key})"));
+    }
+}
+
+/// Dart's streaming adapter still builds its own runtime per stream handle; this pins the worker
+/// stack it must keep until that path joins the shared runtime too. ~keep
+#[test]
+fn dart_streaming_adapter_builds_a_runtime_with_an_explicit_worker_stack() {
+    let mut config = make_config(vec![Language::Dart]);
+    config.adapters = vec![streaming_adapter()];
+
+    let bodies = build_adapter_bodies(&config, Language::Dart).expect("build failed");
+    let body = bodies
+        .get("DataClient.stream_data")
+        .unwrap_or_else(|| panic!("Dart: expected a streaming body. Keys: {:?}", bodies.keys()));
+
+    assert_runtime_has_explicit_worker_stack(body, "Dart streaming adapter");
+}
+
+/// The delegation tests above only prove the call sites name a helper; the 16 MiB guarantee now
+/// lives in the helper template, so assert every shared helper carries it. ~keep
+#[test]
+fn shared_runtime_helpers_widen_the_worker_stack() {
+    let helpers = [
+        (
+            "magnus",
+            include_str!("../../src/backends/magnus/templates/magnus_runtime_helper.rs.jinja"),
+        ),
+        (
+            "elixir",
+            include_str!("../../src/backends/rustler/templates/nif_runtime_helper.rs.jinja"),
+        ),
+        (
+            "r",
+            include_str!("../../src/backends/extendr/templates/r_runtime_helper.jinja"),
+        ),
+        (
+            "ffi",
+            include_str!("../../src/backends/ffi/templates/ffi_tokio_runtime.jinja"),
+        ),
+    ];
+    for (name, source) in helpers {
+        assert_runtime_has_explicit_worker_stack(source, &format!("{name} shared runtime helper"));
     }
 }
 
