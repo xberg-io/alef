@@ -23,6 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- FFI/JNI/Swift: a post-processor shaped `fn process(&self, document: &mut Document, ...)` now writes the host's returned document back into the caller's `&mut` parameter. The FFI vtable gains an `out_<param>: *mut *mut c_char` reply slot (the host may write JSON, or leave it null for "unchanged"); the JNI reply's `ok` value and the Swift extern shim's JSON return carry the same value. Previously the host received its own copy and every mutation was silently dropped. The FFI change is an additive vtable ABI change: `Go`/`C#`/`Java`/`Zig` host callbacks that do not declare the new out-parameter keep building (their existing casts tolerate the extra argument) but will not observe a write-back until they add it.
+- JNI: a suspend trait method's `__alef_dispatch` runs under `tokio::task::spawn_blocking`, so JNI thread attachment and the host callback no longer block an async runtime worker.
+- Swift: an async inbound trait method runs its synchronous `extern "Swift"` shim under `tokio::task::spawn_blocking`.
+- FFI: a batch function whose first argument is `Vec<T>` with `T::from_json_with_bytes` gets a `_owned` companion taking one `AlefHandle` per element, matching the single-input byte-aware entry point instead of serialising every element's bytes into the batch JSON.
+- FFI: a `Vec<Named>` field gains an indexed `{prefix}_{type}_{field}_get(handle, index) -> AlefHandle` accessor, so a host can reach nested `Bytes` fields through their zero-JSON accessors instead of parsing the whole array JSON. Go/C#/Java/Zig wrappers still decode the whole-result JSON until they adopt it.
 - Ruby: an integer option field rejects a fractional or integral Float (and any non-Integer) with a `TypeError` naming the field instead of truncating it.
 - Elixir: a plugin bridge passes `Bytes` as a native binary and `Path` as a string instead of `Debug`-formatted text.
 
