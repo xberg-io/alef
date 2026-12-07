@@ -290,6 +290,10 @@ mod writeback_and_dispatch_tests {
     }
 
     fn generate(trait_def: &TypeDef) -> String {
+        generate_with_error_constructor(trait_def, "my_lib::Error::from({msg})")
+    }
+
+    fn generate_with_error_constructor(trait_def: &TypeDef, error_constructor: &str) -> String {
         let mut api = ApiSurface {
             crate_name: "my-lib".to_string(),
             ..Default::default()
@@ -307,11 +311,34 @@ mod writeback_and_dispatch_tests {
             "my_lib",
             BridgeErrorBinding {
                 error_type: "my_lib::Error",
-                error_constructor: "my_lib::Error::from({msg})",
+                error_constructor,
             },
             &api,
         )
         .code
+    }
+
+    /// The `__alef_dispatch_async` helper, stopping before the sync `__alef_dispatch` helper that
+    /// follows it.
+    fn async_dispatch_helper(code: &str) -> &str {
+        let start = code
+            .find("async fn __alef_dispatch_async")
+            .unwrap_or_else(|| panic!("bridge must define the async dispatch helper:\n{code}"));
+        let rest = &code[start..];
+        let end = rest.find("fn __alef_dispatch(").unwrap_or(rest.len());
+        &rest[..end]
+    }
+
+    /// The body of the `attach_current_thread` closure inside the async dispatch helper.
+    fn attach_closure(helper: &str) -> &str {
+        let start = helper
+            .find("attach_current_thread(|env|")
+            .unwrap_or_else(|| panic!("async dispatch must attach the JVM:\n{helper}"));
+        let tail = &helper[start..];
+        let end = tail
+            .find("\n        })")
+            .unwrap_or_else(|| panic!("attach closure must close inside spawn_blocking:\n{helper}"));
+        &tail[..end]
     }
 
     /// #1049: the Kotlin host receives its own copy of a post-processor document; the reply's
@@ -354,6 +381,57 @@ mod writeback_and_dispatch_tests {
         assert!(
             code.contains("tokio::task::spawn_blocking(move ||") && code.contains("attach_current_thread(|env|"),
             "dispatch helper must attach the JVM on the blocking pool:\n{code}"
+        );
+    }
+
+    /// jni's `attach_current_thread` requires the closure's error type to implement
+    /// `From<jni::errors::Error>`, and `String` does not. Converting the dispatch error inside
+    /// the closure made every generated async dispatch fail with E0277, so the closure must hand
+    /// jni's own `Result` back and the conversion happens after the await.
+    #[test]
+    fn async_dispatch_converts_the_jni_error_after_the_attach_closure() {
+        let code = generate(&post_processor_trait(false, true));
+        let helper = async_dispatch_helper(&code);
+        let closure = attach_closure(helper);
+
+        assert!(
+            !closure.contains("map_err"),
+            "the attach closure must return jni's error unchanged, because its error type must \
+             implement `From<jni::errors::Error>`:\n{code}"
+        );
+        let after_await = &helper[helper
+            .find(".await")
+            .expect("async dispatch must await the blocking call")..];
+        assert!(
+            after_await.contains(".map_err(|e| e.to_string())"),
+            "the jni error must be converted to the helper's `String` error after the await:\n{code}"
+        );
+    }
+
+    /// The preserve-exceptions arm maps into `JniDispatchError` inside the closure, which is only
+    /// valid because that type implements `From<jni::errors::Error>`.
+    #[test]
+    fn async_dispatch_captures_host_exceptions_within_the_jni_error_bound() {
+        let code = generate_with_error_constructor(
+            &post_processor_trait(false, true),
+            "my_lib::Error::new({msg}, {source})",
+        );
+        let helper = async_dispatch_helper(&code);
+        let closure = attach_closure(helper);
+
+        assert!(
+            helper.contains("-> std::result::Result<String, JniDispatchError>"),
+            "the preserve-exceptions helper must keep its `JniDispatchError` contract:\n{code}"
+        );
+        assert!(
+            closure.contains("JniDispatchError::capture(env, error)"),
+            "a host exception must be captured while the thread is still attached:\n{code}"
+        );
+        assert!(
+            include_str!("templates/runtime_helpers.rs.jinja")
+                .contains("impl From<jni::errors::Error> for JniDispatchError"),
+            "the closure error type in the preserve-exceptions arm must satisfy \
+             `attach_current_thread`'s `From<jni::errors::Error>` bound"
         );
     }
 }

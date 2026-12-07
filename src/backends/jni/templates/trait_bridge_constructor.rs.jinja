@@ -64,11 +64,14 @@ impl {{ wrapper_name }} {
                 // await by the caller, so it stays valid for the whole blocking call.
                 let obj = unsafe { jni::objects::JObject::from_raw(env, object) };
                 jni_dispatch_json(env, &obj, &method, &args_json)
-                    {% if preserve_exceptions %}.map_err(|error| JniDispatchError::capture(env, error)){% else %}.map_err(|e| e.to_string()){% endif %}
+                    {% if preserve_exceptions %}.map_err(|error| JniDispatchError::capture(env, error)){% endif %}
             })
         })
         .await
         {% if preserve_exceptions %}.map_err(|e| JniDispatchError::spawn_failure(format!("spawn_blocking failed in {method}: {e}"))){% else %}.map_err(|e| format!("spawn_blocking failed in {method}: {e}")){% endif %}?
+{% if not preserve_exceptions %}
+        .map_err(|e| e.to_string())
+{% endif %}
     }
 
 {% if preserve_exceptions %}
