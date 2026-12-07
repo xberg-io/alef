@@ -286,6 +286,7 @@ impl Backend for NapiBackend {
         let has_plugin_bridges = crate::backends::napi::trait_bridge::has_non_visitor_trait_bridges(config, api);
         if has_plugin_bridges {
             builder.add_item(support::trait_bridge_runtime_def());
+            builder.add_item(&crate::codegen::worker_offload::helper_source());
         }
 
         for adapter in &config.adapters {

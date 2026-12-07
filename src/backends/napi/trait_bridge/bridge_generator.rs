@@ -519,7 +519,8 @@ impl TraitBridgeGenerator for NapiBridgeGenerator {
         let slow_path_body = self.gen_sync_slow_path_body(method, spec);
 
         format!(
-            "if std::thread::current().id() == self.js_thread {{\n    return self.{on_js_thread_name}({call_args});\n}}\n{slow_path_body}"
+            "if std::thread::current().id() == self.js_thread {{\n    return self.{on_js_thread_name}({call_args});\n}}\nreturn crate::alef_run_off_worker(|| {{\n{slow_path_body}\n}});",
+            slow_path_body = indent(&slow_path_body, 1),
         )
     }
 

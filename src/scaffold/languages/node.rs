@@ -186,6 +186,17 @@ pub(crate) fn scaffold_node_cargo(
     }
     // No tokio-util dependency: its only consumer was the bridge's `cancellation_token`
     // field, which is gone (the field was written, cancelled, and never read — see #1636).
+    if has_non_visitor_trait_bridges && !all_deps.contains("tokio = ") {
+        if !all_deps.is_empty() {
+            all_deps.push('\n');
+        }
+        // The sync bridge's slow path runs off an async worker via `block_in_place`, which
+        // needs `runtime_flavor` (rt-multi-thread) to decide whether that is safe.
+        all_deps.push_str(&format!(
+            "tokio = {{ version = \"{}\", features = [\"rt-multi-thread\"] }}",
+            tv::cargo::TOKIO
+        ));
+    }
     if has_streaming && !all_deps.contains("futures-util = ") && !all_deps.contains("futures-util =\"") {
         if !all_deps.is_empty() {
             all_deps.push('\n');

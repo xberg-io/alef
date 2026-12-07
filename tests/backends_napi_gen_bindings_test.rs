@@ -2023,6 +2023,60 @@ fn test_napi_visitor_bridge_has_obj_field() {
 }
 
 #[test]
+fn test_napi_sync_slow_path_waits_off_the_async_worker() {
+    use alef::backends::napi::trait_bridge::gen_trait_bridge;
+
+    let trait_def = make_trait_def_napi(
+        "OcrBackend",
+        vec![make_method_napi("process", TypeRef::String, true, false)],
+    );
+    let bridge_cfg = make_plugin_bridge_cfg("OcrBackend");
+    let api = make_api_napi();
+
+    let code = gen_trait_bridge(&trait_def, &bridge_cfg, "my_lib", "Error", "Error::from({msg})", &api)
+        .expect("trait bridge generation should succeed");
+
+    assert!(
+        code.code.contains("return crate::alef_run_off_worker(|| {"),
+        "the non-JS-thread slow path must wait for the threadsafe call off the async worker:\n{}",
+        code.code
+    );
+    assert!(
+        !code.code.contains("\nlet __payload ="),
+        "the send/recv body must sit inside the helper closure:\n{}",
+        code.code
+    );
+}
+
+#[test]
+fn test_napi_plugin_crate_emits_worker_offload_helper() {
+    let mut api = make_api_napi();
+    api.types.push(make_trait_def_napi(
+        "OcrBackend",
+        vec![make_method_napi("process", TypeRef::String, true, false)],
+    ));
+    let mut config = make_config();
+    config.replace_trait_bridges(vec![make_plugin_bridge_cfg("OcrBackend")]);
+
+    let lib = NapiBackend
+        .generate_bindings(&api, &config)
+        .expect("napi binding generation must succeed")
+        .into_iter()
+        .find(|file| file.path.ends_with("lib.rs"))
+        .expect("napi backend must emit lib.rs")
+        .content;
+
+    assert!(
+        lib.contains("fn alef_run_off_worker<F, R>"),
+        "the sync bridge calls crate::alef_run_off_worker, so lib.rs must define it:\n{lib}"
+    );
+    assert!(
+        lib.contains("return crate::alef_run_off_worker(|| {"),
+        "the generated sync bridge must route through the helper:\n{lib}"
+    );
+}
+
+#[test]
 fn test_napi_plugin_bridge_produces_wrapper_struct_with_obj_ref_and_cached_name() {
     use alef::backends::napi::trait_bridge::gen_trait_bridge;
 

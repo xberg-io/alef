@@ -85,6 +85,11 @@ fn scaffold_napi_cargo_never_includes_tokio_util() {
         "async-trait must still be present for trait bridges"
     );
     assert!(
+        content.contains("tokio = { version = \"1\", features = [\"rt-multi-thread\"] }"),
+        "the sync bridge calls block_in_place, so tokio (rt-multi-thread) must be a direct \
+         dependency regardless of async methods;\nactual:\n{content}"
+    );
+    assert!(
         content.contains("serde-json"),
         "napi 'serde-json' feature must be present for trait bridges: AlefJsReply's fallback \
          decode path needs ToNapiValue/FromNapiValue for serde_json::Value;\nactual:\n{content}"
@@ -126,5 +131,9 @@ fn scaffold_napi_cargo_excludes_tokio_util_when_no_trait_bridges() {
     assert!(
         !content.contains("tokio-util"),
         "tokio-util should not be included when there are no trait bridges"
+    );
+    assert!(
+        !content.contains("tokio = "),
+        "a crate with no trait bridge never emits the off-worker helper, so it needs no tokio dep;\nactual:\n{content}"
     );
 }
