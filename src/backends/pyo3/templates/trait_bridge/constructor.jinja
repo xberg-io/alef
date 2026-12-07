@@ -18,7 +18,9 @@ impl {{ wrapper }} {
                 .unwrap_or_else(|_| "unknown".to_string());
 
             Ok(Self {
-                inner: python_obj,
+                // The handle is shared through an `Arc` so an async method can move it into
+                // `spawn_blocking` without touching the GIL on the caller's (runtime) thread. ~keep
+                inner: std::sync::Arc::new(python_obj),
                 cached_name,
             })
         })

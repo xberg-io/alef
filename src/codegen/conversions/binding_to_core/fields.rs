@@ -607,6 +607,16 @@ pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, co
                 format!("{name}: val.{name}.into()")
             }
         }
+        TypeRef::Map(_k, v) if config.bytes_fields_are_owned_vec && matches!(v.as_ref(), TypeRef::Bytes) => {
+            // Each value is already an owned `Vec<u8>` in this binding, so it moves into the
+            // core `Bytes`; the base conversion copies the whole blob a second time, which for a
+            // per-language tessdata map (4-15 MB each) dominated every round trip. ~keep
+            if optional {
+                format!("{name}: val.{name}.map(|m| m.into_iter().map(|(k, v)| (k, v.into())).collect())")
+            } else {
+                format!("{name}: val.{name}.into_iter().map(|(k, v)| (k, v.into())).collect()")
+            }
+        }
         TypeRef::Primitive(p) if config.cast_large_ints_to_i64 && needs_i64_cast(p) => {
             let core_ty = core_prim_str(p);
             if optional {

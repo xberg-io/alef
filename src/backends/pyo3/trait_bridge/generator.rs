@@ -47,6 +47,16 @@ pub struct Pyo3BridgeGenerator {
     /// generic mapping path. Structs and data-carrying enums are NOT in this set and keep the
     /// strict JSON/mapping deserialization, since a bare string can't represent their fields.
     pub unit_enum_return_types: std::collections::HashSet<String>,
+    /// Native-marshalled structs whose binding DTO round-trips EVERY core field (nothing is
+    /// binding-excluded, serde-skipped or sanitized away) and which have a `Default`. An async
+    /// method taking one of these by `&mut` can `mem::take` the caller's value and swap the
+    /// host's answer back for it, instead of deep-cloning the value into the callback and
+    /// field-merging the answer afterwards.
+    pub swap_writeback_types: std::collections::HashSet<String>,
+    /// Read-only native-struct params whose core value carries payload a host cannot use
+    /// (`#[serde(skip)]` byte blobs): param type name → the helper that builds the host-facing
+    /// core value without copying that payload. Types absent here keep the plain conversion.
+    pub host_param_helpers: std::collections::HashMap<String, String>,
 }
 
 fn callback_error(spec: &TraitBridgeSpec, message: &str) -> String {
@@ -124,7 +134,9 @@ impl Pyo3BridgeGenerator {
 
 impl TraitBridgeGenerator for Pyo3BridgeGenerator {
     fn foreign_object_type(&self) -> &str {
-        "Py<PyAny>"
+        // Shared so an async method can move the handle into `spawn_blocking` and take the GIL
+        // there, instead of attaching on the async runtime's worker just to bump the refcount. ~keep
+        "std::sync::Arc<Py<PyAny>>"
     }
 
     fn gen_lifecycle_presence_check(&self, method: &MethodDef, _spec: &TraitBridgeSpec) -> Option<String> {
@@ -155,7 +167,14 @@ impl TraitBridgeGenerator for Pyo3BridgeGenerator {
         let name = &method.name;
 
         if let Some(writeback) = writeback::method_shape(method, spec, &self.struct_param_types) {
-            let py_args = self.async_py_args(method);
+            // A writeback type whose DTO keeps every core field can be taken out of the caller and
+            // swapped back, instead of cloned in and field-merged out (see the swap template). An
+            // options-dataclass lift is excluded: it needs the native object, which the swap path
+            // already owns.
+            let swap = self.swap_writeback_types.contains(&writeback.binding_type)
+                && !self.options_dataclass_types.contains(&writeback.binding_type);
+            let mut_arg = swap.then_some((writeback.param_name.as_str(), "__alef_native.clone_ref(py)"));
+            let py_args = self.async_py_args_with(method, mut_arg);
             let run_args = if py_args.is_empty() {
                 "bound_method,".to_string()
             } else {
@@ -166,28 +185,7 @@ impl TraitBridgeGenerator for Pyo3BridgeGenerator {
             } else {
                 format!("obj.call_method1(\"{name}\", ({py_args}))")
             };
-            let params: Vec<minijinja::Value> = method
-                .params
-                .iter()
-                .map(|p| {
-                    crate::alef_context! {
-                        name => &p.name,
-                        ty => match &p.ty {
-                            TypeRef::Bytes => "Bytes",
-                            TypeRef::Path => "Path",
-                            TypeRef::Named(n) => n.as_str(),
-                            _ => "",
-                        }.to_string(),
-                        ty_is_named => matches!(&p.ty, TypeRef::Named(_)),
-                        is_native_struct => matches!(&p.ty, TypeRef::Named(n) if self.is_native_struct_param(n)),
-                        is_ref => p.is_ref,
-                    }
-                })
-                .collect();
-            let param_cloning = crate::backends::pyo3::template_env::render(
-                "trait_bridge/async_param_cloning.jinja",
-                crate::alef_context! { params => params },
-            );
+            let param_cloning = self.param_cloning(method, swap.then_some(writeback.param_name.as_str()));
             let error_expr = callback_error(
                 spec,
                 &format!("format!(\"Plugin '{{}}' method '{name}' failed: {{}}\", cached_name, e)"),
@@ -200,8 +198,13 @@ impl TraitBridgeGenerator for Pyo3BridgeGenerator {
                 writeback.binding_type,
             ));
             let spawn_error_expr = spec.make_error("format!(\"spawn_blocking failed: {}\", e)");
+            let template = if swap {
+                "trait_bridge/async_method_mut_writeback_swap.jinja"
+            } else {
+                "trait_bridge/async_method_mut_writeback.jinja"
+            };
             return crate::backends::pyo3::template_env::render(
-                "trait_bridge/async_method_mut_writeback.jinja",
+                template,
                 crate::alef_context! {
                     method_name => name,
                     call => call,
@@ -211,6 +214,7 @@ impl TraitBridgeGenerator for Pyo3BridgeGenerator {
                     mut_native_ty => writeback.binding_type,
                     mut_core_ty => writeback.core_type,
                     merge_fn => writeback.merge_fn,
+                    error_type => spec.error_type,
                     error_expr => error_expr,
                     json_error_expr => json_error_expr,
                     deserialize_error_expr => deserialize_error_expr,
@@ -219,30 +223,7 @@ impl TraitBridgeGenerator for Pyo3BridgeGenerator {
             );
         }
 
-        let params: Vec<minijinja::Value> = method
-            .params
-            .iter()
-            .map(|p| {
-                crate::alef_context! {
-                    name => &p.name,
-                    ty => match &p.ty {
-                        TypeRef::Bytes => "Bytes",
-                        TypeRef::Path => "Path",
-                        TypeRef::Named(_) => {
-
-                            match &p.ty {
-                                TypeRef::Named(n) => n.as_str(),
-                                _ => "",
-                            }
-                        },
-                        _ => "",
-                    }.to_string(),
-                    ty_is_named => matches!(&p.ty, TypeRef::Named(_)),
-                    is_native_struct => matches!(&p.ty, TypeRef::Named(n) if self.is_native_struct_param(n)),
-                    is_ref => p.is_ref,
-                }
-            })
-            .collect();
+        let params: Vec<minijinja::Value> = method.params.iter().map(|p| self.param_cloning_value(p)).collect();
 
         let param_cloning = crate::backends::pyo3::template_env::render(
             "trait_bridge/async_param_cloning.jinja",
@@ -408,6 +389,43 @@ impl TraitBridgeGenerator for Pyo3BridgeGenerator {
 }
 
 impl Pyo3BridgeGenerator {
+    /// Render the pre-`spawn_blocking` preamble that moves every borrowed param into an owned
+    /// local the closure can capture, optionally skipping one param (the swap-writeback document,
+    /// which is taken from its `&mut` instead).
+    fn param_cloning(&self, method: &MethodDef, skip: Option<&str>) -> String {
+        let params: Vec<minijinja::Value> = method
+            .params
+            .iter()
+            .filter(|p| skip != Some(p.name.as_str()))
+            .map(|p| self.param_cloning_value(p))
+            .collect();
+        crate::backends::pyo3::template_env::render(
+            "trait_bridge/async_param_cloning.jinja",
+            crate::alef_context! { params => params },
+        )
+    }
+
+    fn param_cloning_value(&self, p: &crate::core::ir::ParamDef) -> minijinja::Value {
+        let host_helper = match &p.ty {
+            TypeRef::Named(n) if !p.is_mut => self.host_param_helpers.get(n).cloned().unwrap_or_default(),
+            _ => String::new(),
+        };
+        crate::alef_context! {
+            name => &p.name,
+            ty => match &p.ty {
+                TypeRef::Bytes => "Bytes",
+                TypeRef::Path => "Path",
+                TypeRef::Named(n) => n.as_str(),
+                _ => "",
+            }.to_string(),
+            ty_is_named => matches!(&p.ty, TypeRef::Named(_)),
+            is_native_struct => matches!(&p.ty, TypeRef::Named(n) if self.is_native_struct_param(n)),
+            is_ref => p.is_ref,
+            is_mut => p.is_mut,
+            host_helper => host_helper,
+        }
+    }
+
     /// Human-facing name of a return type for callback deserialization error messages.
     /// For a `Named` type this is the bare type name (e.g. `Doc`), not the fully-qualified
     /// Rust path, so the message reads the way a host implementer thinks about their return
@@ -490,7 +508,13 @@ impl Pyo3BridgeGenerator {
                 }
                 // (`{Binding}::from(core_value)`). PyO3 auto-converts the `#[pyclass]` to a Python
                 (TypeRef::Named(n), true) if self.is_native_struct_param(n) => {
-                    self.options_lift_expr(n, format!("{}::from((*{}).clone())", n, p.name))
+                    // A `&mut` param is the caller's own value: every field of it must survive the
+                    // call, so it never goes through the host-facing conversion.
+                    let native = match self.host_param_helpers.get(n).filter(|_| !p.is_mut) {
+                        Some(helper) => format!("{}::from({helper}({}))", n, p.name),
+                        None => format!("{}::from((*{}).clone())", n, p.name),
+                    };
+                    self.options_lift_expr(n, native)
                 }
                 (TypeRef::Named(n), false) if self.is_native_struct_param(n) => {
                     self.options_lift_expr(n, format!("{}::from({}.clone())", n, p.name))
@@ -509,27 +533,39 @@ impl Pyo3BridgeGenerator {
     }
 
     /// Build Python call argument expressions for an async method.
+    ///
+    /// `arg_override` replaces the expression for one named param — the swap-writeback path
+    /// passes the `Py` handle it already owns instead of re-converting the taken document.
     fn async_py_args(&self, method: &MethodDef) -> String {
-        let args: Vec<String> = method
-            .params
-            .iter()
-            .map(|p| match (&p.ty, p.is_ref) {
-                (TypeRef::Bytes, true) => format!("pyo3::types::PyBytes::new(py, &{})", p.name),
-                (TypeRef::Path, true) => format!("{}_str.as_str()", p.name),
-                (TypeRef::Named(n), _) if self.is_native_struct_param(n) => {
-                    self.options_lift_expr(n, format!("{}::from({}_owned)", n, p.name))
-                }
-                (TypeRef::Named(n), false) if self.is_native_struct_param(n) => {
-                    self.options_lift_expr(n, format!("{}::from({}.clone())", n, p.name))
-                }
-                (TypeRef::Named(_), true) => format!("{}_json.as_str()", p.name),
-                _ => p.name.clone(),
-            })
-            .collect();
+        self.async_py_args_with(method, None)
+    }
+
+    fn async_py_args_with(&self, method: &MethodDef, arg_override: Option<(&str, &str)>) -> String {
+        let mut args: Vec<String> = method.params.iter().map(|p| self.async_py_arg(p)).collect();
+        if let Some((param, expr)) = arg_override
+            && let Some(position) = method.params.iter().position(|p| p.name == param)
+        {
+            args[position] = expr.to_string();
+        }
         if args.len() == 1 {
             format!("{},", args[0])
         } else {
             args.join(", ")
+        }
+    }
+
+    fn async_py_arg(&self, p: &crate::core::ir::ParamDef) -> String {
+        match (&p.ty, p.is_ref) {
+            (TypeRef::Bytes, true) => format!("pyo3::types::PyBytes::new(py, &{})", p.name),
+            (TypeRef::Path, true) => format!("{}_str.as_str()", p.name),
+            (TypeRef::Named(n), _) if self.is_native_struct_param(n) => {
+                self.options_lift_expr(n, format!("{}::from({}_owned)", n, p.name))
+            }
+            (TypeRef::Named(n), false) if self.is_native_struct_param(n) => {
+                self.options_lift_expr(n, format!("{}::from({}.clone())", n, p.name))
+            }
+            (TypeRef::Named(_), true) => format!("{}_json.as_str()", p.name),
+            _ => p.name.clone(),
         }
     }
 
@@ -581,6 +617,8 @@ mod opaque_tests {
             forwardable_defaulted: Default::default(),
             options_dataclass_types: Default::default(),
             unit_enum_return_types: Default::default(),
+            swap_writeback_types: Default::default(),
+            host_param_helpers: Default::default(),
         };
         let method = MethodDef {
             params: vec![crate::core::ir::ParamDef {

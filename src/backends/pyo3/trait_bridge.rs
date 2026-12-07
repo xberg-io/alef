@@ -27,6 +27,39 @@ use crate::core::ir::{ApiSurface, TypeDef};
 use std::collections::{HashMap, HashSet};
 use visitor_bridge::{VisitorBridgeInputs, gen_visitor_bridge};
 
+/// Types whose binding DTO round-trips EVERY core field, has no hidden (private/cfg-stripped)
+/// fields, and can be defaulted.
+///
+/// An async callback taking such a type by `&mut` can `mem::take` the caller's value and put the
+/// host's answer straight back: nothing is lost by replacing the whole value, so the deep clone
+/// into the callback and the field-by-field merge afterwards are both unnecessary. Any type that
+/// drops a field at the binding boundary (binding-excluded, serde-skipped, sanitized, cfg-gated,
+/// or referencing a type with no pyclass) keeps the clone-and-merge path, because a full
+/// replacement would silently reset that field to its default.
+fn swap_writeback_types(api: &ApiSurface, pyclass_absent_types: &ahash::AHashSet<String>) -> HashSet<String> {
+    let excluded: Vec<String> = pyclass_absent_types.iter().cloned().collect();
+    api.types
+        .iter()
+        .filter(|typ| {
+            !typ.is_trait
+                && !typ.is_opaque
+                && typ.has_default
+                && !typ.has_private_fields
+                && !typ.has_stripped_cfg_fields
+        })
+        .filter(|typ| {
+            typ.fields.iter().all(|field| {
+                !field.binding_excluded
+                    && !field.serde_skip
+                    && field.cfg.is_none()
+                    && (!field.sanitized || field.core_wrapper == crate::core::ir::CoreWrapper::Cow)
+                    && !crate::codegen::conversions::field_references_excluded_type(&field.ty, &excluded)
+            })
+        })
+        .map(|typ| typ.name.clone())
+        .collect()
+}
+
 /// The `exclude_languages` spellings that name this target: the language (`"python"`) and the
 /// backend (`"pyo3"`). Both are honoured so a consumer who names either one gets the same answer
 /// from every site that asks. ~keep
@@ -182,6 +215,13 @@ pub(crate) fn gen_trait_bridge_with_host_aliases(
             .filter(|e| e.variants.iter().all(|v| v.fields.is_empty()))
             .map(|e| e.name.clone())
             .collect();
+        let swap_writeback_types = swap_writeback_types(api, pyclass_absent_types);
+        let host_param_helpers = crate::codegen::conversions::host_param::for_bridge(
+            trait_type,
+            api,
+            &crate::codegen::generators::trait_bridge::bridge_wrapper_name("Py", bridge_cfg),
+            &struct_param_types,
+        );
         let generator = Pyo3BridgeGenerator {
             core_import: core_import.to_string(),
             type_paths: type_paths.clone(),
@@ -195,6 +235,8 @@ pub(crate) fn gen_trait_bridge_with_host_aliases(
             forwardable_defaulted,
             options_dataclass_types,
             unit_enum_return_types,
+            swap_writeback_types,
+            host_param_helpers: host_param_helpers.by_type,
         };
         let lifetime_type_names: HashSet<String> = api
             .types
@@ -224,6 +266,7 @@ pub(crate) fn gen_trait_bridge_with_host_aliases(
             &generator.struct_param_types,
             pyclass_absent_types,
         ));
+        output.code.push_str(&host_param_helpers.code);
         Ok(output)
     }
 }
@@ -274,6 +317,8 @@ mod tests {
             forwardable_defaulted: HashSet::new(),
             options_dataclass_types: HashSet::new(),
             unit_enum_return_types: HashSet::new(),
+            swap_writeback_types: Default::default(),
+            host_param_helpers: Default::default(),
         };
 
         let make_method = |is_async: bool| MethodDef {
@@ -357,6 +402,8 @@ mod tests {
             forwardable_defaulted: HashSet::new(),
             options_dataclass_types: HashSet::new(),
             unit_enum_return_types: HashSet::new(),
+            swap_writeback_types: Default::default(),
+            host_param_helpers: Default::default(),
         };
 
         let make_method = |is_async: bool| MethodDef {
@@ -430,6 +477,8 @@ mod tests {
             forwardable_defaulted: HashSet::new(),
             options_dataclass_types: HashSet::new(),
             unit_enum_return_types: HashSet::new(),
+            swap_writeback_types: Default::default(),
+            host_param_helpers: Default::default(),
         };
 
         let make_method = |is_async: bool| MethodDef {
@@ -509,6 +558,8 @@ mod tests {
             forwardable_defaulted: HashSet::new(),
             options_dataclass_types: HashSet::new(),
             unit_enum_return_types: HashSet::new(),
+            swap_writeback_types: Default::default(),
+            host_param_helpers: Default::default(),
         };
 
         let make_method = |is_async: bool| MethodDef {
@@ -592,6 +643,8 @@ mod tests {
             forwardable_defaulted: HashSet::new(),
             options_dataclass_types: HashSet::new(),
             unit_enum_return_types: HashSet::from(["ProcessingStage".to_owned()]),
+            swap_writeback_types: Default::default(),
+            host_param_helpers: Default::default(),
         };
 
         let method = MethodDef {
@@ -663,6 +716,8 @@ mod tests {
             forwardable_defaulted: HashSet::new(),
             options_dataclass_types: HashSet::new(),
             unit_enum_return_types: HashSet::new(),
+            swap_writeback_types: Default::default(),
+            host_param_helpers: Default::default(),
         };
 
         let method = MethodDef {
@@ -730,6 +785,8 @@ mod tests {
             forwardable_defaulted: HashSet::new(),
             options_dataclass_types: HashSet::new(),
             unit_enum_return_types: HashSet::new(),
+            swap_writeback_types: Default::default(),
+            host_param_helpers: Default::default(),
         };
 
         let method = MethodDef {

@@ -1,17 +1,20 @@
-let python_obj = Python::attach(|py| self.inner.clone_ref(py));
-let caller_ctx = Python::attach(|py| {
-    py.import("contextvars")
-        .and_then(|m| m.call_method0("copy_context"))
-        .map(|c| c.unbind())
-});
+let __alef_inner = std::sync::Arc::clone(&self.inner);
 let cached_name = self.cached_name.clone();
 
 {{ param_cloning }}
 
+// Both GIL acquisitions happen on the blocking pool, never on the async runtime's worker: an
+// `attach` on a tokio worker parks it until the interpreter is free, and every callback here is
+// invoked from one. ~keep
 tokio::task::spawn_blocking(move || {
     Python::attach(|py| {
+        let python_obj = (*__alef_inner).clone_ref(py);
         let obj = python_obj.bind(py);
-        let ctx = caller_ctx.map_err(|e| {{ error_expr }})?.into_bound(py);
+        let ctx = py
+            .import("contextvars")
+            .and_then(|m| m.call_method0("copy_context"))
+            .map_err(|e| {{ error_expr }})?
+            .into_bound(py);
 
         let bound_method = obj.getattr("{{ method_name }}").map_err(|e| {{ error_expr }})?;
         ctx.call_method1("run", ({{ run_args }}))
