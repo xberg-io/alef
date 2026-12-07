@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- NAPI: a tagged-enum variant field of type `i64`/`u64` converts through its validating wrapper in both directions, and an optional `f32`/`usize`/`isize` variant field keeps its numeric cast, so the generated crate compiles again instead of failing with `E0609`/`E0308`.
 - Ruby: an integer option field rejects a fractional or integral Float (and any non-Integer) with a `TypeError` naming the field instead of truncating it.
 - Elixir: a plugin bridge passes `Bytes` as a native binary and `Path` as a string instead of `Debug`-formatted text.
 

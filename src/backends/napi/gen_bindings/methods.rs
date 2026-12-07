@@ -179,8 +179,12 @@ fn binding_to_core_field_expr(
             }
             TypeRef::Named(_) => format!("val.{binding_field_name}.map(|v| v.into()).unwrap_or_default()"),
             TypeRef::Path => format!("val.{binding_field_name}.map(std::path::PathBuf::from).unwrap_or_default()"),
+            // ~keep A tagged enum's binding struct declares every variant field `Option<T>`
+            // (see `tagged_enum_binding_struct_fields`), even a field required inside its own
+            // variant, so this unwraps the `Option<AlefNapiInt64>`/`Option<AlefNapiUint64>`
+            // wrapper before producing the core's bare `i64`/`u64`.
             TypeRef::Primitive(p) if crate::backends::napi::type_map::validated_integer_wrapper(p).is_some() => {
-                format!("val.{binding_field_name}.0")
+                format!("val.{binding_field_name}.map(|v| v.0).unwrap_or_default()")
             }
             TypeRef::Primitive(p) if needs_napi_cast(p) => {
                 let core_ty = core_prim_str(p);
@@ -428,6 +432,16 @@ fn core_to_binding_field_init(
                 let wrapper = crate::backends::napi::type_map::validated_integer_wrapper(p).unwrap();
                 format!("{f}: {f}.map({wrapper})")
             }
+            // ~keep The binding field is `Option<f64>`/`Option<i64>` for an optional f32 and
+            // integer-of-pointer-width core field (see `NapiMapper`), so the inner value needs
+            // the same cast the required arm applies.
+            TypeRef::Primitive(p) if needs_napi_cast(p) => match p {
+                crate::core::ir::PrimitiveType::F32 => format!("{f}: {f}.map(|v| v as f64)"),
+                crate::core::ir::PrimitiveType::U64
+                | crate::core::ir::PrimitiveType::Usize
+                | crate::core::ir::PrimitiveType::Isize => format!("{f}: {f}.map(|v| v as i64)"),
+                _ => format!("{f}: {f}"),
+            },
             TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(_)) => {
                 format!("{f}: {f}.map(|v| v.into_iter().map(Into::into).collect())")
             }
@@ -443,6 +457,13 @@ fn core_to_binding_field_init(
             TypeRef::Named(_) if is_mixed => format!("{f}: serde_json::to_string(&{f}).ok()"),
             TypeRef::Named(_) => format!("{f}: Some(({boxed_deref}{f}).into())"),
             TypeRef::Path => format!("{f}: Some({f}.to_string_lossy().to_string())"),
+            // ~keep The validating wrapper must win over `needs_napi_cast`, which also matches
+            // `u64`: the binding field is `Option<AlefNapiUint64>`, so a bare `Some(f as i64)`
+            // is E0308.
+            TypeRef::Primitive(p) if crate::backends::napi::type_map::validated_integer_wrapper(p).is_some() => {
+                let wrapper = crate::backends::napi::type_map::validated_integer_wrapper(p).unwrap();
+                format!("{f}: Some({wrapper}({f}))")
+            }
             TypeRef::Primitive(p) if needs_napi_cast(p) => match p {
                 crate::core::ir::PrimitiveType::F32 => format!("{f}: Some({f} as f64)"),
                 crate::core::ir::PrimitiveType::U64
@@ -450,10 +471,6 @@ fn core_to_binding_field_init(
                 | crate::core::ir::PrimitiveType::Isize => format!("{f}: Some({f} as i64)"),
                 _ => format!("{f}: Some({f})"),
             },
-            TypeRef::Primitive(p) if crate::backends::napi::type_map::validated_integer_wrapper(p).is_some() => {
-                let wrapper = crate::backends::napi::type_map::validated_integer_wrapper(p).unwrap();
-                format!("{f}: Some({wrapper}({f}))")
-            }
             TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(_)) => {
                 format!("{f}: Some({f}.into_iter().map(Into::into).collect())")
             }
@@ -959,13 +976,17 @@ mod validated_integer_variant_tests {
     use super::{binding_to_core_field_expr, core_to_binding_field_init};
     use crate::core::ir::{FieldDef, PrimitiveType, TypeRef};
 
-    fn integer_field(optional: bool) -> FieldDef {
+    fn primitive_field(ty: PrimitiveType, optional: bool) -> FieldDef {
         FieldDef {
             name: "amount".to_string(),
-            ty: TypeRef::Primitive(PrimitiveType::I64),
+            ty: TypeRef::Primitive(ty),
             optional,
             ..FieldDef::default()
         }
+    }
+
+    fn integer_field(optional: bool) -> FieldDef {
+        primitive_field(PrimitiveType::I64, optional)
     }
 
     #[test]
@@ -985,13 +1006,49 @@ mod validated_integer_variant_tests {
     #[test]
     fn tagged_enum_required_i64_variant_field_unwraps_the_validating_wrapper() {
         let field = integer_field(false);
+        // The binding struct declares even a variant-required field `Option<T>`, so reading
+        // `val.amount.0` would be E0609 on `Option<AlefNapiInt64>`.
         assert_eq!(
             binding_to_core_field_expr("amount", &field, false, false, "test_core", None),
-            "val.amount.0"
+            "val.amount.map(|v| v.0).unwrap_or_default()"
         );
         assert_eq!(
             core_to_binding_field_init("amount", &field, false, false, None),
             "amount: Some(AlefNapiInt64(amount))"
+        );
+    }
+
+    #[test]
+    fn tagged_enum_required_u64_variant_field_wraps_instead_of_casting_to_i64() {
+        // `needs_napi_cast(u64)` is also true; the wrapper arm must win, because the binding
+        // field is `Option<AlefNapiUint64>` and `Some(amount as i64)` is E0308.
+        let field = primitive_field(PrimitiveType::U64, false);
+        assert_eq!(
+            binding_to_core_field_expr("amount", &field, false, false, "test_core", None),
+            "val.amount.map(|v| v.0).unwrap_or_default()"
+        );
+        assert_eq!(
+            core_to_binding_field_init("amount", &field, false, false, None),
+            "amount: Some(AlefNapiUint64(amount))"
+        );
+    }
+
+    #[test]
+    fn tagged_enum_optional_casted_primitives_keep_their_cast() {
+        let f32_field = primitive_field(PrimitiveType::F32, true);
+        assert_eq!(
+            core_to_binding_field_init("amount", &f32_field, false, false, None),
+            "amount: amount.map(|v| v as f64)",
+            "the binding field is Option<f64>, the core field Option<f32>"
+        );
+        let usize_field = primitive_field(PrimitiveType::Usize, true);
+        assert_eq!(
+            core_to_binding_field_init("amount", &usize_field, false, false, None),
+            "amount: amount.map(|v| v as i64)"
+        );
+        assert_eq!(
+            binding_to_core_field_expr("amount", &usize_field, false, false, "test_core", None),
+            "val.amount.map(|v| v as usize)"
         );
     }
 }
