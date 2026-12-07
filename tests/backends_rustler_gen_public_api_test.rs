@@ -2189,3 +2189,24 @@ fn numeric_vec_u8_fields_stay_lists() {
         lib_rs.content
     );
 }
+
+/// The shared runtime removed the `thread::spawn(...).join()` layer that used to wrap the async
+/// result body, so `inner_result` is the NIF's `Result<T, AlefNifError>` itself. Applying `?` to
+/// it unwraps to `T` and forces the closure to return `Result<T, _>`, which is E0277 on every
+/// fallible async NIF. This is the shape the pin's Elixir NIF compiled against. ~keep
+#[test]
+fn shared_runtime_async_result_body_returns_the_nif_result_directly() {
+    let source = include_str!("../src/backends/rustler/templates/async_result_body.rs.jinja");
+    assert!(
+        source.contains("Ok(inner_result) => inner_result,"),
+        "the catch_unwind arm must return the inner Result, got:\n{source}"
+    );
+    assert!(
+        !source.contains("inner_result?"),
+        "`?` would unwrap the Result a second time, got:\n{source}"
+    );
+    assert!(
+        source.contains("alef_nif_runtime()"),
+        "the body must use the shared runtime, got:\n{source}"
+    );
+}

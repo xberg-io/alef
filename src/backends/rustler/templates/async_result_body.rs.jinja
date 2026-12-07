@@ -5,6 +5,9 @@
         Ok::<_, AlefNifError>({{ result_wrap }})
     }));
     match result {
-        Ok(inner_result) => inner_result?,
+        // `inner_result` is already the NIF's `Result<T, AlefNifError>`; the shared runtime
+        // removed the extra `thread::spawn(...).join()` layer that used to wrap it, so `?` here
+        // would unwrap to `T` and force the closure to return `Result<T, _>` (E0277). ~keep
+        Ok(inner_result) => inner_result,
         Err(_) => Err(AlefNifError::from("thread panic during async operation".to_string())),
     }
