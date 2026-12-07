@@ -48,10 +48,6 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/clone_impl_field.jinja"),
     ),
     (
-        "vec_f32_conversion_binding.jinja",
-        include_str!("templates/vec_f32_conversion_binding.jinja"),
-    ),
-    (
         "buffer_conversion_binding.jinja",
         include_str!("templates/buffer_conversion_binding.jinja"),
     ),

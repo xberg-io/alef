@@ -1,7 +1,7 @@
 use crate::codegen::conversions::ConversionConfig;
 use crate::codegen::conversions::config::WasmCamelRecasedEnum;
 use crate::codegen::conversions::helpers::{
-    core_prim_str, is_tuple_type_name, is_vec_of_named, needs_f64_cast, needs_i32_cast, needs_i64_cast,
+    core_prim_str, is_f32_vec, is_tuple_type_name, is_vec_of_named, needs_f64_cast, needs_i32_cast, needs_i64_cast,
 };
 use crate::codegen::json_wire_types::in_pipeline_expr;
 use crate::core::ir::{PrimitiveType, TypeRef};
@@ -596,6 +596,7 @@ pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, co
         && !config.map_flatten_to_string
         && !config.bytes_fields_are_owned_vec
         && config.from_binding_skip_types.is_empty()
+        && !config.vec_f32_as_float32_array
     {
         return field_conversion_to_core(name, ty, optional);
     }
@@ -675,6 +676,33 @@ pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, co
             } else {
                 field_conversion_to_core(name, ty, optional)
             }
+        }
+        TypeRef::Vec(_) if config.vec_f32_as_float32_array && is_f32_vec(ty) => {
+            if optional {
+                format!("{name}: val.{name}.map(|v| v.to_vec())")
+            } else {
+                format!("{name}: val.{name}.to_vec()")
+            }
+        }
+        TypeRef::Optional(inner)
+            if config.vec_f32_as_float32_array && matches!(inner.as_ref(), TypeRef::Vec(_)) && is_f32_vec(inner) =>
+        {
+            format!("{name}: val.{name}.map(|v| v.to_vec())")
+        }
+        TypeRef::Vec(outer)
+            if config.vec_f32_as_float32_array && matches!(outer.as_ref(), TypeRef::Vec(_)) && is_f32_vec(outer) =>
+        {
+            if optional {
+                format!("{name}: val.{name}.map(|v| v.into_iter().map(|v| v.to_vec()).collect())")
+            } else {
+                format!("{name}: val.{name}.into_iter().map(|v| v.to_vec()).collect()")
+            }
+        }
+        TypeRef::Optional(inner)
+            if config.vec_f32_as_float32_array
+                && matches!(inner.as_ref(), TypeRef::Vec(outer) if matches!(outer.as_ref(), TypeRef::Vec(_)) && is_f32_vec(outer)) =>
+        {
+            format!("{name}: val.{name}.map(|v| v.into_iter().map(|v| v.to_vec()).collect())")
         }
         TypeRef::Vec(inner)
             if config.cast_f32_to_f64 && matches!(inner.as_ref(), TypeRef::Primitive(PrimitiveType::F32)) =>

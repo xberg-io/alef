@@ -17,9 +17,10 @@ pub(super) fn napi_variant_wrapper_constructor(
     prefix: &str,
     inputs: Option<&super::containers::ContainerContext>,
 ) -> Option<String> {
-    use crate::codegen::type_mapper::TypeMapper as _;
     let ctor = typ.methods.iter().find(|m| m.name == "new" && m.receiver.is_none())?;
-    let map_fn = |t: &crate::core::ir::TypeRef| mapper.map_type(&super::inputs::binding_type(inputs, t));
+    let map_fn = |t: &crate::core::ir::TypeRef| {
+        crate::backends::napi::type_map::boundary_type(mapper, &super::inputs::binding_type(inputs, t))
+    };
     let fallible_inputs = super::inputs::has_inputs(inputs, &ctor.params);
     let sig_params = crate::codegen::shared::function_params(&ctor.params, &map_fn);
     let required_prefix = super::functions::promoted_required_prefix(&ctor.params);
@@ -29,6 +30,15 @@ pub(super) fn napi_variant_wrapper_constructor(
         .iter()
         .map(|p| {
             let mapped_type = map_fn(&p.ty);
+
+            if crate::backends::napi::type_map::is_f32_vec(&p.ty) {
+                return match (p.optional, p.is_ref) {
+                    (true, true) => format!("{}.as_deref()", p.name),
+                    (true, false) => format!("{}.map(|v| v.to_vec())", p.name),
+                    (false, true) => format!("&{}", p.name),
+                    (false, false) => format!("{}.to_vec()", p.name),
+                };
+            }
 
             let core_type_name = match &p.ty {
                 crate::core::ir::TypeRef::Named(name) => name.as_str(),

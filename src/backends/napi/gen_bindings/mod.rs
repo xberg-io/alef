@@ -273,6 +273,7 @@ impl Backend for NapiBackend {
             .collect();
 
         builder.add_item(support::js_bytes_def());
+        builder.add_item(support::js_float32_array_serde_def());
 
         if support::needs_integer_validation(api) {
             builder.add_item(&support::integer_validation_def());
@@ -609,6 +610,7 @@ impl Backend for NapiBackend {
             type_name_prefix: &prefix,
             cast_large_ints_to_i64: true,
             cast_f32_to_f64: true,
+            vec_f32_as_float32_array: true,
             optionalize_defaults: true,
             optionalize_bare_field_defaults: true,
             option_duration_on_defaults: true,
@@ -623,6 +625,13 @@ impl Backend for NapiBackend {
             // `ConversionConfig::declaration_drops_unreachable_foreign_variants`'s doc comment. ~keep
             declaration_drops_unreachable_foreign_variants: true,
             ..Default::default()
+        };
+        // Enum variant fields still declare `Vec<f64>` (their declarations and bespoke tagged
+        // conversions are untouched), so their shared conversions must not promote `Vec<f32>` to
+        // the struct-field `Float32Array` representation. ~keep
+        let napi_enum_conv_config = crate::codegen::conversions::ConversionConfig {
+            vec_f32_as_float32_array: false,
+            ..napi_conv_config.clone()
         };
         for typ in api
             .types
@@ -718,7 +727,7 @@ impl Backend for NapiBackend {
                     builder.add_item(&crate::codegen::conversions::gen_enum_from_binding_to_core_cfg(
                         e,
                         &core_import,
-                        &napi_conv_config,
+                        &napi_enum_conv_config,
                     ));
                     emitted_enum_binding_to_core.insert(e.name.clone());
                 }
@@ -726,7 +735,7 @@ impl Backend for NapiBackend {
                     builder.add_item(&crate::codegen::conversions::gen_enum_from_core_to_binding_cfg(
                         e,
                         &core_import,
-                        &napi_conv_config,
+                        &napi_enum_conv_config,
                     ));
                 }
             }

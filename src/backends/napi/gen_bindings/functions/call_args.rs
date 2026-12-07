@@ -92,8 +92,8 @@ pub(in crate::backends::napi::gen_bindings) fn napi_apply_primitive_casts_to_cal
             if let Some(borrowed) = borrowed_json_call_arg(p) {
                 return borrowed;
             }
-            if needs_vec_f32_conversion(&p.ty) && p.is_ref {
-                return format!("&{}_f32", p.name);
+            if let Some(converted) = f32_vec_call_arg(p) {
+                return converted;
             }
             let arg_is_bare_name = *arg == p.name;
             match &p.ty {
@@ -139,8 +139,8 @@ pub(in crate::backends::napi::gen_bindings) fn napi_gen_call_args(
             if let Some(borrowed) = borrowed_json_call_arg(p) {
                 return borrowed;
             }
-            if needs_vec_f32_conversion(&p.ty) && p.is_ref {
-                return format!("&{}_f32", p.name);
+            if let Some(converted) = f32_vec_call_arg(p) {
+                return converted;
             }
             match &p.ty {
                 TypeRef::Primitive(prim) if needs_napi_cast(prim) => {
@@ -272,8 +272,18 @@ pub(in crate::backends::napi::gen_bindings) fn napi_gen_call_args(
         .join(", ")
 }
 
-pub(super) fn needs_vec_f32_conversion(ty: &TypeRef) -> bool {
-    matches!(ty, TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Primitive(crate::core::ir::PrimitiveType::F32)))
+/// Convert a `Float32Array` parameter into the core `Vec<f32>` / `&[f32]` shape.
+/// `Float32Array` derefs to `[f32]`, so a borrowed core parameter needs no copy.
+fn f32_vec_call_arg(p: &ParamDef) -> Option<String> {
+    if !crate::backends::napi::type_map::is_f32_vec(&p.ty) {
+        return None;
+    }
+    Some(match (p.optional, p.is_ref) {
+        (true, true) => format!("{}.as_deref()", p.name),
+        (true, false) => format!("{}.map(|v| v.to_vec())", p.name),
+        (false, true) => format!("&{}", p.name),
+        (false, false) => format!("{}.to_vec()", p.name),
+    })
 }
 
 pub(in crate::backends::napi::gen_bindings) fn needs_napi_cast(p: &crate::core::ir::PrimitiveType) -> bool {

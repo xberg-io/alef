@@ -155,7 +155,7 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
             );
         }
         let binding_type = super::super::inputs::binding_type(inputs, ty);
-        let mapped = mapper.map_type(&binding_type);
+        let mapped = boundary_type(mapper, &binding_type);
         if matches!(&binding_type, TypeRef::Named(name) if opaque_types.contains(name)) {
             return format!("&{mapped}");
         }
@@ -166,7 +166,7 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
     let return_type = if stream_item.is_some() {
         format!("{}Iterator", method.name.to_pascal_case())
     } else {
-        mapper.map_type(&method.return_type)
+        boundary_type(mapper, &method.return_type)
     };
     let async_unit_result = async_unit_returns_result(method.is_async, &return_type, cfg);
     let fallible = method.error_type.is_some() || has_promoted_required || fallible_inputs || async_unit_result;

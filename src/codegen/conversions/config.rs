@@ -73,6 +73,10 @@ pub struct ConversionConfig<'a> {
     pub core_type_paths: Option<&'a AHashMap<String, String>>,
     /// When true, f32 is mapped to f64 (NAPI only — JS has no f32).
     pub cast_f32_to_f64: bool,
+    /// When true, `Vec<f32>` fields cross as a `napi::bindgen_prelude::Float32Array` instead of a
+    /// `Vec<f64>`/JS `Array<number>`. NAPI only; the declaration side and both conversions must
+    /// agree, so every backend that sets this also maps the field type accordingly.
+    pub vec_f32_as_float32_array: bool,
     /// When true, non-optional fields on defaultable types are wrapped in `Option<T>`
     /// in the binding struct and need `.unwrap_or_default()` in binding→core From.
     /// Used by NAPI to make JS-facing structs fully optional.

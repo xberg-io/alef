@@ -760,3 +760,101 @@ fn napi_instance_method_borrows_an_opaque_class_argument() {
     assert!(output.contains("value: &JsTree"), "{output}");
     assert!(output.contains("use_tree(value.inner.as_ref())"), "{output}");
 }
+
+/// `napi::bindgen_prelude::Float32Array` is neither `Clone`, `Default` nor serde, so a struct
+/// with a `Vec<f32>` field must not derive those traits: it needs hand-written `Clone`/`Default`
+/// and a serde adapter per field shape. Before this change the field was `Vec<f64>`, which derived
+/// all three, and the generated `.d.ts` declared `Array<number>`.
+#[test]
+fn float32_vec_fields_get_manual_clone_default_and_serde_adapters() {
+    let f32_vec = || TypeRef::Vec(Box::new(TypeRef::Primitive(crate::core::ir::PrimitiveType::F32)));
+    let typ = TypeDef {
+        name: "Floats".to_string(),
+        fields: vec![
+            FieldDef {
+                name: "embedding".to_string(),
+                ty: f32_vec(),
+                ..Default::default()
+            },
+            FieldDef {
+                name: "maybe_embedding".to_string(),
+                ty: f32_vec(),
+                optional: true,
+                ..Default::default()
+            },
+            FieldDef {
+                name: "batched".to_string(),
+                ty: TypeRef::Vec(Box::new(f32_vec())),
+                ..Default::default()
+            },
+            FieldDef {
+                name: "maybe_batched".to_string(),
+                ty: TypeRef::Vec(Box::new(f32_vec())),
+                optional: true,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+
+    let rendered = gen_struct(
+        &typ,
+        &NapiMapper::new("Js".to_string()),
+        "Js",
+        true,
+        &ahash::AHashSet::default(),
+        &[],
+        &[],
+        "sample_core",
+        &ahash::AHashSet::default(),
+        None,
+        &[],
+    );
+
+    assert!(
+        rendered.contains("pub embedding: napi::bindgen_prelude::Float32Array"),
+        "the required field must be a Float32Array:\n{rendered}"
+    );
+    assert!(
+        rendered.contains("pub maybe_embedding: Option<napi::bindgen_prelude::Float32Array>"),
+        "the optional field must be Option<Float32Array>:\n{rendered}"
+    );
+    assert!(
+        rendered.contains("pub batched: Vec<napi::bindgen_prelude::Float32Array>"),
+        "the nested field must be Vec<Float32Array>:\n{rendered}"
+    );
+    assert!(
+        rendered.contains("pub maybe_batched: Option<Vec<napi::bindgen_prelude::Float32Array>>"),
+        "an optional nested field must be Option<Vec<Float32Array>>:\n{rendered}"
+    );
+    assert!(
+        !rendered.contains("derive(Clone, Default"),
+        "Float32Array cannot be derived Clone/Default:\n{rendered}"
+    );
+    assert!(
+        rendered.contains("impl Clone for JsFloats")
+            && rendered.contains("embedding: napi::bindgen_prelude::Float32Array::new(self.embedding.to_vec())"),
+        "a manual Clone must copy the typed array's elements:\n{rendered}"
+    );
+    assert!(
+        rendered.contains("impl Default for JsFloats")
+            && rendered.contains("embedding: napi::bindgen_prelude::Float32Array::new(Vec::new())"),
+        "a manual Default must build an empty typed array:\n{rendered}"
+    );
+    assert!(
+        rendered.contains(r#"#[serde(with = "crate::alef_float32_array_serde")]"#),
+        "a required Float32Array field needs the direct serde adapter:\n{rendered}"
+    );
+    assert!(
+        rendered.contains(r#"#[serde(with = "crate::alef_optional_float32_array_serde")]"#),
+        "an optional Float32Array field needs the optional serde adapter:\n{rendered}"
+    );
+    assert!(
+        rendered.contains(r#"#[serde(with = "crate::alef_vec_float32_array_serde")]"#),
+        "a Vec<Float32Array> field needs the vec serde adapter:\n{rendered}"
+    );
+    assert!(
+        rendered.contains(r#"#[serde(with = "crate::alef_optional_vec_float32_array_serde")]"#),
+        "an optional Vec<Float32Array> field needs the optional-vec serde adapter:\n{rendered}"
+    );
+}

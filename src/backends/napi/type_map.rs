@@ -1,7 +1,29 @@
 use crate::codegen::type_mapper::TypeMapper;
-use crate::core::ir::PrimitiveType;
+use crate::core::ir::{PrimitiveType, TypeRef};
 use ahash::AHashSet;
 use std::borrow::Cow;
+
+/// The napi typed array a `Vec<f32>` crosses as. A `Vec<f64>`/`Array<number>` would widen every
+/// element to a JS double; `Float32Array` keeps the four-byte width and copies through one typed
+/// array rather than one `napi_set_element` per element.
+pub const FLOAT32_ARRAY: &str = "napi::bindgen_prelude::Float32Array";
+
+/// True for the `Vec<f32>` shape that crosses as a [`FLOAT32_ARRAY`].
+pub fn is_f32_vec(ty: &TypeRef) -> bool {
+    matches!(ty, TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Primitive(PrimitiveType::F32)))
+}
+
+/// Map an IR type to the NAPI boundary type, promoting a direct (or optional direct) `Vec<f32>` to
+/// a [`FLOAT32_ARRAY`]. Every other shape keeps the backend mapper's mapping.
+pub fn boundary_type(mapper: &NapiMapper, ty: &TypeRef) -> String {
+    if is_f32_vec(ty) {
+        FLOAT32_ARRAY.to_string()
+    } else if let TypeRef::Optional(inner) = ty {
+        format!("Option<{}>", boundary_type(mapper, inner))
+    } else {
+        mapper.map_type(ty)
+    }
+}
 
 /// Binding-side wrappers for 64-bit integer inputs.
 ///

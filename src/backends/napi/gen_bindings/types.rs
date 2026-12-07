@@ -1,6 +1,6 @@
 //! NAPI-RS struct, opaque type, and static method code generation.
 
-use crate::backends::napi::type_map::NapiMapper;
+use crate::backends::napi::type_map::{NapiMapper, boundary_type};
 use crate::codegen::builder::{ImplBuilder, StructBuilder};
 use crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap;
 use crate::codegen::generators::{
@@ -117,6 +117,70 @@ fn ts_type_for_string_enum_field(
     inner(ty, enums, core_import, configured_features, types)
 }
 
+/// The `Vec<f32>`/`Vec<Vec<f32>>` binding shape of a struct field, if it crosses as a
+/// `Float32Array`. Used for the manual `Clone`/`Default` impls and serde adapters, because
+/// `napi::bindgen_prelude::Float32Array` implements neither `Clone` nor `Default`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Float32Field {
+    Direct,
+    Optional,
+    Vec,
+    OptionalVec,
+}
+
+fn float32_field_shape(field: &FieldDef, owner: &TypeDef) -> Option<Float32Field> {
+    let inner = match &field.ty {
+        TypeRef::Optional(inner) => inner.as_ref(),
+        other => other,
+    };
+    let optional = napi_field_is_optional(field, owner);
+    if let TypeRef::Vec(vi) = inner
+        && crate::backends::napi::type_map::is_f32_vec(vi)
+    {
+        return Some(if optional {
+            Float32Field::OptionalVec
+        } else {
+            Float32Field::Vec
+        });
+    }
+    if crate::backends::napi::type_map::is_f32_vec(inner) {
+        return Some(if optional {
+            Float32Field::Optional
+        } else {
+            Float32Field::Direct
+        });
+    }
+    None
+}
+
+fn float32_clone_expr(name: &str, shape: Float32Field) -> String {
+    const NEW: &str = "napi::bindgen_prelude::Float32Array::new";
+    match shape {
+        Float32Field::Direct => format!("{NEW}(self.{name}.to_vec())"),
+        Float32Field::Optional => format!("self.{name}.as_ref().map(|v| {NEW}(v.to_vec()))"),
+        Float32Field::Vec => format!("self.{name}.iter().map(|v| {NEW}(v.to_vec())).collect()"),
+        Float32Field::OptionalVec => {
+            format!("self.{name}.as_ref().map(|items| items.iter().map(|v| {NEW}(v.to_vec())).collect())")
+        }
+    }
+}
+
+fn float32_default_expr(shape: Float32Field) -> String {
+    match shape {
+        Float32Field::Direct => "napi::bindgen_prelude::Float32Array::new(Vec::new())".to_string(),
+        _ => "Default::default()".to_string(),
+    }
+}
+
+fn float32_serde_module(shape: Float32Field) -> &'static str {
+    match shape {
+        Float32Field::Direct => "crate::alef_float32_array_serde",
+        Float32Field::Optional => "crate::alef_optional_float32_array_serde",
+        Float32Field::Vec => "crate::alef_vec_float32_array_serde",
+        Float32Field::OptionalVec => "crate::alef_optional_vec_float32_array_serde",
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn gen_struct(
     typ: &TypeDef,
@@ -143,13 +207,19 @@ pub(super) fn gen_struct(
             _ => false,
         });
 
+    let has_float32_field = binding_fields(&typ.fields).any(|f| float32_field_shape(f, typ).is_some());
+
     let mut struct_builder = StructBuilder::new(&format!("{prefix}{}", typ.name));
     struct_builder.add_attr(&format!("napi(object, js_name = \"{}\")", typ.name));
     if has_serde && has_serde_with_field {
         struct_builder.add_attr("serde_with::serde_as");
     }
-    struct_builder.add_derive("Clone");
-    struct_builder.add_derive("Default");
+    // `napi::bindgen_prelude::Float32Array` is neither `Clone` nor `Default`, so a struct with a
+    // `Vec<f32>` field gets hand-written impls below instead of the derives. ~keep
+    if !has_float32_field {
+        struct_builder.add_derive("Clone");
+        struct_builder.add_derive("Default");
+    }
     // napi has no per-language "serializable opaque" carve-out (unlike pyo3's
     // `serializable_opaque_type_names`), so an opaque field always disqualifies delegation here.
     let opaque_type_names: Vec<String> = opaque_types.iter().cloned().collect();
@@ -174,7 +244,13 @@ pub(super) fn gen_struct(
                     TypeRef::Map(k, v) => {
                         format!("HashMap<{}, {}>", replace_bytes(k, mapper), replace_bytes(v, mapper))
                     }
-                    TypeRef::Vec(inner) => format!("Vec<{}>", replace_bytes(inner, mapper)),
+                    TypeRef::Vec(inner) => {
+                        if crate::backends::napi::type_map::is_f32_vec(ty) {
+                            crate::backends::napi::type_map::FLOAT32_ARRAY.to_string()
+                        } else {
+                            format!("Vec<{}>", replace_bytes(inner, mapper))
+                        }
+                    }
                     other => mapper.map_type(other),
                 }
             }
@@ -233,11 +309,16 @@ pub(super) fn gen_struct(
             }
             v
         };
+        let float32_shape = float32_field_shape(field, typ);
         let mut attrs = if !napi_attr_inner.is_empty() {
             vec![format!("napi({})", napi_attr_inner.join(", "))]
         } else {
             vec![]
         };
+
+        if has_serde && let Some(shape) = float32_shape {
+            attrs.push(format!("serde(with = \"{}\")", float32_serde_module(shape)));
+        }
 
         // Wire (JSON) renaming is independent of the JS-visible `js_name` above -- a field can
         // be `maxCharacters` in JS while still serializing as `max_chars` over JSON (or vice
@@ -297,6 +378,36 @@ pub(super) fn gen_struct(
         crate::codegen::doc_emission::sanitize_rust_idioms(&typ.doc, crate::codegen::doc_emission::DocTarget::TsDoc);
     crate::codegen::doc_emission::emit_rustdoc(&mut out, &sanitized_doc, "");
     out.push_str(&body);
+    if has_float32_field {
+        let binding_name = format!("{prefix}{}", typ.name);
+        let fields: Vec<_> = binding_fields(&typ.fields).collect();
+        let clone_fields: Vec<String> = fields
+            .iter()
+            .map(|field| {
+                let expr = float32_field_shape(field, typ).map_or_else(
+                    || format!("self.{}.clone()", field.name),
+                    |shape| float32_clone_expr(&field.name, shape),
+                );
+                format!("            {}: {expr},", field.name)
+            })
+            .collect();
+        let default_fields: Vec<String> = fields
+            .iter()
+            .map(|field| {
+                let expr = float32_field_shape(field, typ)
+                    .map_or_else(|| "Default::default()".to_string(), float32_default_expr);
+                format!("            {}: {expr},", field.name)
+            })
+            .collect();
+        out.push_str(&format!(
+            "\nimpl Clone for {binding_name} {{\n    fn clone(&self) -> Self {{\n        Self {{\n{}\n        }}\n    }}\n}}\n",
+            clone_fields.join("\n")
+        ));
+        out.push_str(&format!(
+            "\nimpl Default for {binding_name} {{\n    fn default() -> Self {{\n        Self {{\n{}\n        }}\n    }}\n}}\n",
+            default_fields.join("\n")
+        ));
+    }
     if delegate_deserialize {
         out.push_str(&gen_delegating_deserialize_impl(typ, core_import, prefix, &[]));
     }
@@ -317,9 +428,9 @@ pub(super) fn gen_static_method(
     let fallible_inputs = super::inputs::has_inputs(inputs, &method.params);
     let has_promoted_required = !promoted_required(&method.params).is_empty();
     let params = function_params(&method.params, &|ty| {
-        mapper.map_type(&super::inputs::binding_type(inputs, ty))
+        boundary_type(mapper, &super::inputs::binding_type(inputs, ty))
     });
-    let return_type = mapper.map_type(&method.return_type);
+    let return_type = boundary_type(mapper, &method.return_type);
     let async_unit_result = async_unit_returns_result(method.is_async, &return_type, cfg);
     let return_annotation = mapper.wrap_return(
         &return_type,
@@ -505,7 +616,7 @@ pub(super) fn gen_dto_method_fns(
         let full_rust_name = format!("{}_{}", typ.name.to_snake_case(), method.name.to_snake_case());
 
         let binding_type = format!("{prefix}{}", typ.name);
-        let return_annotation = mapper.map_type(&method.return_type).to_string();
+        let return_annotation = boundary_type(mapper, &method.return_type);
         let has_promoted_required = !promoted_required(&method.params).is_empty();
 
         let mut param_parts: Vec<String> = vec![];
@@ -513,7 +624,7 @@ pub(super) fn gen_dto_method_fns(
             param_parts.push(format!("cfg: {binding_type}"));
         }
         let method_params = function_params(&method.params, &|ty| {
-            mapper.map_type(&super::inputs::binding_type(inputs, ty))
+            boundary_type(mapper, &super::inputs::binding_type(inputs, ty))
         });
         if !method_params.is_empty() {
             param_parts.push(method_params);

@@ -30,6 +30,8 @@ pub use paths::{
     apply_crate_remaps, build_type_path_map, core_enum_path, core_enum_path_remapped, core_type_path,
     core_type_path_remapped, resolve_named_path,
 };
-pub(crate) use primitives::{binding_prim_str, core_prim_str, needs_f64_cast, needs_i32_cast, needs_i64_cast};
+pub(crate) use primitives::{
+    binding_prim_str, core_prim_str, is_f32_vec, needs_f64_cast, needs_i32_cast, needs_i64_cast,
+};
 pub(crate) use text_value::{text_value_companion, text_value_enum_names, text_value_field_is_optional};
 pub use type_discovery::{field_references_excluded_type, input_type_names};
