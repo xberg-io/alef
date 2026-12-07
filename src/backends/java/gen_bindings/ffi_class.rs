@@ -139,6 +139,7 @@ pub(crate) fn gen_main_class(
                     opaque_types: &opaque_types,
                     bridge_param_names,
                     bridge_type_aliases,
+                    split_bytes: &split_bytes,
                 };
                 body.push_str(&gen_convert_with_visitor_internal_method(
                     func,

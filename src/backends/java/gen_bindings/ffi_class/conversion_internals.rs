@@ -19,6 +19,9 @@ pub(super) struct BridgeParamContext<'a> {
     pub(super) opaque_types: &'a AHashSet<String>,
     pub(super) bridge_param_names: &'a HashSet<String>,
     pub(super) bridge_type_aliases: &'a HashSet<String>,
+    /// Split-bytes records, so a visitor method's own input parameter uses the same byte-aware
+    /// entry point as the sync wrapper instead of serialising the payload as a JSON int array. ~keep
+    pub(super) split_bytes: &'a SplitBytesTypes,
 }
 
 fn effective_param_type(param: &crate::core::ir::ParamDef) -> TypeRef {
@@ -73,26 +76,19 @@ fn emit_visitor_resources(
     }
 }
 
-fn emit_visitor_param_marshalling(
-    out: &mut String,
-    func: &FunctionDef,
-    prefix: &str,
-    opaque_types: &AHashSet<String>,
-    bridge_param_names: &HashSet<String>,
-    bridge_type_aliases: &HashSet<String>,
-) {
+fn emit_visitor_param_marshalling(out: &mut String, func: &FunctionDef, prefix: &str, params: &BridgeParamContext<'_>) {
     for param in &func.params {
-        if is_bridge_param_java(param, bridge_param_names, bridge_type_aliases) {
+        if is_bridge_param_java(param, params.bridge_param_names, params.bridge_type_aliases) {
             continue;
         }
         marshal_param_to_ffi(
             out,
             &to_java_name(&param.name),
             &effective_param_type(param),
-            opaque_types,
+            params.opaque_types,
             prefix,
             "nativeResources",
-            &SplitBytesTypes::default(),
+            params.split_bytes,
         );
     }
 }
@@ -226,14 +222,7 @@ fn emit_visitor_method_open(
     out.push('.');
     out.push_str(&bridge.options_field_java);
     out.push_str("())) {\n");
-    emit_visitor_param_marshalling(
-        out,
-        func,
-        prefix,
-        params.opaque_types,
-        params.bridge_param_names,
-        params.bridge_type_aliases,
-    );
+    emit_visitor_param_marshalling(out, func, prefix, params);
 }
 
 fn emit_visitor_operation(
@@ -311,6 +300,7 @@ mod tests {
             opaque_types: &AHashSet::new(),
             bridge_param_names: &HashSet::new(),
             bridge_type_aliases: &HashSet::new(),
+            split_bytes: &SplitBytesTypes::default(),
         };
         let generated = gen_convert_with_visitor_internal_method(&func, "SampleRs", "sample", &params, &bridge);
 
@@ -320,6 +310,64 @@ mod tests {
         assert!(
             generated.contains("operationFailure.addSuppressed(aggregate)"),
             "{generated}"
+        );
+    }
+
+    /// Regression test for alef#1039: a visitor-backed method marshalled its input parameters with
+    /// an empty split-bytes map, so a record whose byte field travels separately in the sync
+    /// wrapper fell back to Jackson's integer array here. The two paths must agree. ~keep
+    #[test]
+    fn visitor_method_passes_a_split_bytes_record_through_the_byte_aware_entry_point() {
+        use crate::backends::java::gen_bindings::marshal::{SplitBytesType, SplitBytesTypes};
+        use crate::core::ir::ParamDef;
+
+        let func = FunctionDef {
+            name: "extract".into(),
+            params: vec![ParamDef {
+                name: "input".into(),
+                ty: TypeRef::Named("Input".into()),
+                ..Default::default()
+            }],
+            return_type: TypeRef::Named("ResultRecord".into()),
+            ..Default::default()
+        };
+        let bridge = VisitorFunctionBridge {
+            options_param_java: "options".into(),
+            options_param_c: "cOptions".into(),
+            options_type_handle: "OPTIONS".into(),
+            options_field_java: "visitor".into(),
+            options_field_native: "visitor".into(),
+            internal_method_name: "extractWithVisitorInternal".into(),
+        };
+        let mut split_bytes = SplitBytesTypes::default();
+        split_bytes.insert(
+            "Input".into(),
+            SplitBytesType {
+                bytes_accessor: "bytes".into(),
+                uri_accessor: None,
+            },
+        );
+        let params = BridgeParamContext {
+            opaque_types: &AHashSet::new(),
+            bridge_param_names: &HashSet::new(),
+            bridge_type_aliases: &HashSet::new(),
+            split_bytes: &split_bytes,
+        };
+        let generated = gen_convert_with_visitor_internal_method(&func, "SampleRs", "sample", &params, &bridge);
+
+        assert!(
+            generated.contains(
+                "NativeLib.SAMPLE_INPUT_FROM_JSON_WITH_BYTES.invoke(cinputBytesSeg, (long) cinputBytes.length, cinputMetaSeg)"
+            ),
+            "a visitor method must use the byte-aware entry point for a split-bytes record:\n{generated}"
+        );
+        assert!(
+            generated.contains("input.withoutBytes()"),
+            "the metadata JSON must omit the byte payload:\n{generated}"
+        );
+        assert!(
+            generated.contains("MAPPER.writeValueAsString(input.withoutBytes())"),
+            "only the metadata JSON should remain for the byte-aware path:\n{generated}"
         );
     }
 }
