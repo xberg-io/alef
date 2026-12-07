@@ -5,6 +5,12 @@
 let {{ param.name }} = {{ param.name }}.clone();
 {% elif param.ty == "Path" and param.is_ref %}
 let {{ param.name }}_str = {{ param.name }}.to_string_lossy().to_string();
+{% elif param.is_native_struct and param.host_helper and param.is_ref %}
+{# Build the host-facing value without copying the bulk payload a host cannot use (e.g. per-page
+   tessdata bytes), which a plain `clone()` copied on every callback. ~keep #}
+let {{ param.name }}_owned = {{ param.host_helper }}({{ param.name }});
+{% elif param.is_native_struct and param.host_helper %}
+let {{ param.name }}_owned = {{ param.host_helper }}(&{{ param.name }});
 {% elif param.is_native_struct and param.is_ref %}
 let {{ param.name }}_owned = {{ param.name }}.clone();
 {% elif param.is_native_struct %}

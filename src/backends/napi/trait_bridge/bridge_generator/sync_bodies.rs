@@ -16,6 +16,7 @@ impl NapiBridgeGenerator {
             method,
             spec.bridge_config,
             &self.struct_param_types,
+            &self.host_param_helpers,
             &self.type_prefix,
             &spec.trait_def.name,
             &self.unsupported_args,

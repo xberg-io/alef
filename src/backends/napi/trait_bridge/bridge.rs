@@ -94,6 +94,12 @@ pub(crate) fn gen_trait_bridge_with_accessor(
             crate::codegen::generators::trait_bridge::native_marshalled_struct_params(trait_type, api);
         let forwardable_defaulted =
             crate::codegen::generators::trait_bridge::forwardable_defaulted_method_names(trait_type, api);
+        let host_param_helpers = crate::codegen::conversions::host_param::for_bridge(
+            trait_type,
+            api,
+            &crate::codegen::generators::trait_bridge::bridge_wrapper_name("Js", bridge_cfg),
+            &struct_param_types,
+        );
         let generator = NapiBridgeGenerator {
             core_import: core_import.to_string(),
             type_paths: type_paths.clone(),
@@ -105,6 +111,7 @@ pub(crate) fn gen_trait_bridge_with_accessor(
             unsupported_args: Default::default(),
             extra_impl_items: Default::default(),
             writeback_conflicts: Default::default(),
+            host_param_helpers: host_param_helpers.by_type,
         };
         let lifetime_type_names: std::collections::HashSet<String> = api
             .types
@@ -131,6 +138,11 @@ pub(crate) fn gen_trait_bridge_with_accessor(
         let tsfn_aliases = generator.gen_tsfn_aliases(&spec);
         if !tsfn_aliases.is_empty() {
             code.push_str(&tsfn_aliases);
+            code.push_str("\n\n");
+        }
+
+        if !host_param_helpers.code.is_empty() {
+            code.push_str(&host_param_helpers.code);
             code.push_str("\n\n");
         }
 

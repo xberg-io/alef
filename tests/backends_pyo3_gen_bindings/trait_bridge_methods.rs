@@ -292,6 +292,7 @@ fn make_struct_aware_generator(core_import: &str, struct_params: &[&str]) -> Pyo
         forwardable_defaulted: std::collections::HashSet::new(),
         options_dataclass_types: std::collections::HashSet::new(),
         unit_enum_return_types: std::collections::HashSet::new(),
+        host_param_helpers: Default::default(),
     }
 }
 
@@ -542,5 +543,97 @@ fn test_options_dataclass_param_lifted_before_host_call() {
     assert!(
         !body.contains("__alef_options_from_native"),
         "non-options structs must keep the native object:\n{body}"
+    );
+}
+
+fn ocr_config_with_bulk_skipped_bytes() -> TypeDef {
+    let mut tessdata = make_field(
+        "tessdata_bytes",
+        TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::Bytes)),
+        true,
+    );
+    tessdata.serde_skip = true;
+    TypeDef {
+        name: "OcrConfig".to_string(),
+        rust_path: "my_lib::OcrConfig".to_string(),
+        fields: vec![
+            make_field("languages", TypeRef::Vec(Box::new(TypeRef::String)), false),
+            tessdata,
+        ],
+        has_serde: true,
+        has_default: true,
+        is_trait: false,
+        ..make_trait_def("OcrConfig", "my_lib::OcrConfig", vec![])
+    }
+}
+
+/// A host gets the config, not the interpreter's payload: `tessdata_bytes` is serde-skipped,
+/// runtime-injected and 4-15 MB per language, so cloning it into the per-call Python object (and
+/// then into every `bytes` the host reads) dominated an OCR page. The bridge rebuilds the core
+/// config with that field defaulted and hands over the native object built from it. ~keep
+#[test]
+fn pyo3_bridge_leaves_bulk_skipped_fields_out_of_the_host_config() {
+    let mut api = make_api_surface();
+    api.types.push(ocr_config_with_bulk_skipped_bytes());
+    let trait_def = make_trait_def(
+        "OcrBackend",
+        "my_lib::OcrBackend",
+        vec![
+            make_method_def(
+                "process_image",
+                vec![
+                    make_param_def("image", TypeRef::Bytes, true),
+                    make_param_def("config", TypeRef::Named("OcrConfig".to_string()), true),
+                ],
+                TypeRef::Unit,
+                true,
+                true,
+                false,
+            ),
+            make_method_def(
+                "should_process",
+                vec![make_param_def("config", TypeRef::Named("OcrConfig".to_string()), true)],
+                TypeRef::Primitive(PrimitiveType::Bool),
+                false,
+                false,
+                true,
+            ),
+        ],
+    );
+    let bridge_cfg = make_bridge_cfg("OcrBackend");
+
+    let output = alef::backends::pyo3::trait_bridge::gen_trait_bridge(
+        &trait_def,
+        &bridge_cfg,
+        "my_lib",
+        "Error",
+        "Error::from({msg})",
+        &api,
+        &[],
+    )
+    .expect("trait bridge generation should succeed");
+    let code = &output.code;
+
+    assert!(
+        code.contains(
+            "fn __alef_py_ocr_backend_bridge_ocr_config_host_param(value: &my_lib::OcrConfig) -> my_lib::OcrConfig"
+        ),
+        "the bridge must emit a host-facing constructor that omits the bulk field:\n{code}"
+    );
+    assert!(
+        code.contains("tessdata_bytes: Default::default(),"),
+        "the omitted field must be defaulted:\n{code}"
+    );
+    assert!(
+        !code.contains("value.tessdata_bytes.clone()"),
+        "the bulk field must not be cloned:\n{code}"
+    );
+    assert!(
+        code.contains("let config_owned = __alef_py_ocr_backend_bridge_ocr_config_host_param(config);"),
+        "the async preamble must build the host-facing value through the constructor:\n{code}"
+    );
+    assert!(
+        code.contains("OcrConfig::from(__alef_py_ocr_backend_bridge_ocr_config_host_param(config))"),
+        "a borrowed sync struct param must be built through the host-facing constructor:\n{code}"
     );
 }

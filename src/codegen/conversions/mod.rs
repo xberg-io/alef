@@ -4,6 +4,7 @@ pub(crate) mod construction;
 mod core_to_binding;
 mod enums;
 pub(crate) mod helpers;
+pub mod host_param;
 
 // Re-export all public items so callers continue to use `conversions::foo`.
 pub(crate) use binding_to_core::select_constructor;

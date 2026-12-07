@@ -223,6 +223,7 @@ fn gen_visitor_method_napi(
         method,
         bridge_cfg,
         &std::collections::HashSet::new(),
+        &std::collections::HashMap::new(),
         "Js",
         trait_name,
         unsupported,
@@ -415,6 +416,7 @@ pub(super) fn build_napi_args(
     method: &MethodDef,
     bridge_cfg: &TraitBridgeConfig,
     struct_param_types: &std::collections::HashSet<String>,
+    host_param_helpers: &std::collections::HashMap<String, String>,
     type_prefix: &str,
     trait_name: &str,
     unsupported: &RefCell<Vec<UnsupportedArg>>,
@@ -424,6 +426,7 @@ pub(super) fn build_napi_args(
         method,
         bridge_cfg,
         struct_param_types,
+        host_param_helpers,
         type_prefix,
         trait_name,
         unsupported,
@@ -438,6 +441,7 @@ struct NapiArgCtx<'a> {
     method: &'a MethodDef,
     bridge_cfg: &'a TraitBridgeConfig,
     struct_param_types: &'a std::collections::HashSet<String>,
+    host_param_helpers: &'a std::collections::HashMap<String, String>,
     type_prefix: &'a str,
     trait_name: &'a str,
     unsupported: &'a RefCell<Vec<UnsupportedArg>>,
@@ -466,10 +470,14 @@ fn named_napi_arg(p: &ParamDef, n: &str, ctx: &NapiArgCtx<'_>) -> String {
         .to_string();
     }
     if ctx.struct_param_types.contains(n) {
-        let owned = if p.is_ref {
-            format!("(*{}).clone()", p.name)
-        } else {
-            p.name.clone()
+        // A read-only struct param whose core value carries a bulk payload the host cannot use
+        // (serde-skipped tessdata bytes) is rebuilt without it before conversion, so the payload
+        // is neither cloned nor turned into a JS number array per callback. ~keep
+        let owned = match ctx.host_param_helpers.get(n).filter(|_| !p.is_mut) {
+            Some(helper) if p.is_ref => format!("{helper}({})", p.name),
+            Some(helper) => format!("{helper}(&{})", p.name),
+            None if p.is_ref => format!("(*{}).clone()", p.name),
+            None => p.name.clone(),
         };
         return format!(
             "unsafe {{ \
@@ -526,13 +534,6 @@ fn optional_napi_arg(p: &ParamDef, ctx: &NapiArgCtx<'_>) -> Option<String> {
 fn scalar_napi_arg(p: &ParamDef) -> Option<String> {
     use crate::core::ir::PrimitiveType;
 
-    let owned_or_cloned = |ref_suffix: &str| {
-        if p.is_ref {
-            format!("{}{ref_suffix}", p.name)
-        } else {
-            format!("{}.clone()", p.name)
-        }
-    };
     Some(match &p.ty {
         // `&str: ToNapiValue`. Routed through the same raw-pointer `ToNapiValue`/
         // `Unknown::from_raw_unchecked` pattern as every other arm below, rather than
@@ -549,10 +550,13 @@ fn scalar_napi_arg(p: &ParamDef) -> Option<String> {
         // `&Path` and `PathBuf` both expose `.to_string_lossy()`; ownership doesn't change the
         // expression, only whether `{name}` is a reference or a value.
         TypeRef::Path => to_napi_value_expr(&format!("{}.to_string_lossy().into_owned()", p.name)),
-        TypeRef::Bytes => to_napi_value_expr(&format!(
-            "napi::bindgen_prelude::Buffer::from({})",
-            owned_or_cloned(".to_vec()")
-        )),
+        // `Buffer::from` takes the `Vec<u8>` by value, so an owned payload moves into it: cloning
+        // first copied every image a second time on the way to the JS thread. A borrowed `&[u8]`
+        // still needs the one copy into the Buffer's own storage. ~keep
+        TypeRef::Bytes if p.is_ref => {
+            to_napi_value_expr(&format!("napi::bindgen_prelude::Buffer::from({}.to_vec())", p.name))
+        }
+        TypeRef::Bytes => to_napi_value_expr(&format!("napi::bindgen_prelude::Buffer::from({})", p.name)),
         TypeRef::Duration => to_napi_value_expr(&format!("{}.as_secs_f64()", p.name)),
         TypeRef::Json => to_napi_value_expr(&if p.is_ref {
             format!("{}.clone()", p.name)

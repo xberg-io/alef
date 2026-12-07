@@ -61,6 +61,11 @@ pub struct NapiBridgeGenerator {
     /// `gen_trait_bridge` after all method bodies are generated; a non-empty list is a hard
     /// `anyhow::bail!` rather than an unenforced invariant.
     pub(crate) writeback_conflicts: RefCell<Vec<String>>,
+    /// Read-only native-struct params whose core value carries payload a host cannot use
+    /// (`#[serde(skip)]` byte blobs, e.g. per-language tessdata): param type name → the helper
+    /// that builds the host-facing core value without copying that payload. Types absent here
+    /// keep the plain `From<core::T>` conversion.
+    pub host_param_helpers: HashMap<String, String>,
 }
 
 impl NapiBridgeGenerator {
@@ -205,7 +210,10 @@ impl NapiBridgeGenerator {
                 if p.is_ref {
                     format!("{name}.to_vec()")
                 } else {
-                    format!("{name}.clone()")
+                    // The payload owns this `Vec<u8>`; `Buffer::from` takes it by value, so
+                    // cloning it here copied every image a second time on the way to the JS
+                    // thread. ~keep
+                    name.to_string()
                 }
             }
             TypeRef::Path => {
@@ -221,6 +229,9 @@ impl NapiBridgeGenerator {
                 } else {
                     name.to_string()
                 }
+            }
+            TypeRef::Named(n) if !p.is_mut && self.host_param_helpers.contains_key(n) => {
+                format!("{}(&{name})", self.host_param_helpers[n])
             }
             TypeRef::Named(n) if self.is_copy_named(n) => {
                 if p.is_ref {
@@ -824,6 +835,7 @@ impl NapiBridgeGenerator {
             &owned_method,
             spec.bridge_config,
             &self.struct_param_types,
+            &self.host_param_helpers,
             &self.type_prefix,
             &spec.trait_def.name,
             &self.unsupported_args,

@@ -4098,3 +4098,118 @@ fn napi_emits_a_cfg_gated_method_with_its_gate_above_the_napi_attribute() {
         "the ungated control must still be emitted:\n{content}"
     );
 }
+
+fn make_ocr_backend_api_with_a_bulk_skipped_field() -> (TypeDef, ApiSurface) {
+    let mut skip_bytes = make_field(
+        "tessdata_bytes",
+        TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::Bytes)),
+        true,
+    );
+    skip_bytes.serde_skip = true;
+    let config = TypeDef {
+        name: "OcrConfig".to_string(),
+        rust_path: "my_lib::OcrConfig".to_string(),
+        fields: vec![
+            make_field("languages", TypeRef::Vec(Box::new(TypeRef::String)), false),
+            skip_bytes,
+        ],
+        has_serde: true,
+        has_default: true,
+        ..make_trait_def_napi("OcrConfig", vec![])
+    };
+    let config = TypeDef {
+        is_trait: false,
+        ..config
+    };
+    let mut api = make_api_napi();
+    api.types.push(config);
+
+    let params = vec![
+        ParamDef {
+            name: "image_bytes".to_string(),
+            ty: TypeRef::Bytes,
+            is_ref: true,
+            ..Default::default()
+        },
+        ParamDef {
+            name: "config".to_string(),
+            ty: TypeRef::Named("OcrConfig".to_string()),
+            is_ref: true,
+            ..Default::default()
+        },
+    ];
+    let method = MethodDef {
+        params,
+        is_async: true,
+        ..make_method_napi("process_image", TypeRef::Named("OcrConfig".to_string()), true, false)
+    };
+    (make_trait_def_napi("OcrBackend", vec![method]), api)
+}
+
+/// The OCR backend's threadsafe payload carries the page image as an owned `Vec<u8>` that
+/// `Buffer::from` takes by value; cloning it there copied every page image a second time on the
+/// way to the JS thread. ~keep
+#[test]
+fn napi_ocr_bridge_moves_the_owned_image_into_its_buffer() {
+    use alef::backends::napi::trait_bridge::gen_trait_bridge;
+
+    let (trait_def, api) = make_ocr_backend_api_with_a_bulk_skipped_field();
+    let bridge_cfg = make_plugin_bridge_cfg("OcrBackend");
+
+    let code = gen_trait_bridge(&trait_def, &bridge_cfg, "my_lib", "Error", "Error::from({msg})", &api)
+        .expect("trait bridge generation should succeed");
+
+    assert!(
+        code.code.contains("napi::bindgen_prelude::Buffer::from(image_bytes)"),
+        "the owned payload image must move into the Buffer:\n{}",
+        code.code
+    );
+    assert!(
+        !code.code.contains("Buffer::from(image_bytes.clone())"),
+        "the owned payload image must not be cloned into the Buffer:\n{}",
+        code.code
+    );
+    assert!(
+        code.code.contains("let __payload = (image_bytes.to_vec(),"),
+        "the borrowed `&[u8]` still needs its one copy into the owned payload:\n{}",
+        code.code
+    );
+}
+
+/// `OcrConfig::tessdata_bytes` is serde-skipped, runtime-injected, and 4-15 MB per language.
+/// Cloning it into the host's object once per page, and encoding it as a JS number array, was
+/// the dominant cost of an OCR page; the host gets the config without it instead. ~keep
+#[test]
+fn napi_ocr_bridge_leaves_bulk_skipped_fields_out_of_the_host_config() {
+    use alef::backends::napi::trait_bridge::gen_trait_bridge;
+
+    let (trait_def, api) = make_ocr_backend_api_with_a_bulk_skipped_field();
+    let bridge_cfg = make_plugin_bridge_cfg("OcrBackend");
+
+    let code = gen_trait_bridge(&trait_def, &bridge_cfg, "my_lib", "Error", "Error::from({msg})", &api)
+        .expect("trait bridge generation should succeed");
+
+    assert!(
+        code.code.contains(
+            "fn __alef_js_ocr_backend_bridge_ocr_config_host_param(value: &my_lib::OcrConfig) -> my_lib::OcrConfig"
+        ),
+        "the bridge must emit a host-facing constructor that omits the bulk field:\n{}",
+        code.code
+    );
+    assert!(
+        code.code.contains("tessdata_bytes: Default::default(),"),
+        "the omitted field must be defaulted:\n{}",
+        code.code
+    );
+    assert!(
+        !code.code.contains("value.tessdata_bytes.clone()"),
+        "the bulk field must not be cloned:\n{}",
+        code.code
+    );
+    assert!(
+        code.code
+            .contains("JsOcrConfig::from(__alef_js_ocr_backend_bridge_ocr_config_host_param("),
+        "the callback argument must be built through the host-facing constructor:\n{}",
+        code.code
+    );
+}

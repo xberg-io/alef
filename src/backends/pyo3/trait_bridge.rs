@@ -182,6 +182,12 @@ pub(crate) fn gen_trait_bridge_with_host_aliases(
             .filter(|e| e.variants.iter().all(|v| v.fields.is_empty()))
             .map(|e| e.name.clone())
             .collect();
+        let host_param_helpers = crate::codegen::conversions::host_param::for_bridge(
+            trait_type,
+            api,
+            &crate::codegen::generators::trait_bridge::bridge_wrapper_name("Py", bridge_cfg),
+            &struct_param_types,
+        );
         let generator = Pyo3BridgeGenerator {
             core_import: core_import.to_string(),
             type_paths: type_paths.clone(),
@@ -195,6 +201,7 @@ pub(crate) fn gen_trait_bridge_with_host_aliases(
             forwardable_defaulted,
             options_dataclass_types,
             unit_enum_return_types,
+            host_param_helpers: host_param_helpers.by_type,
         };
         let lifetime_type_names: HashSet<String> = api
             .types
@@ -224,6 +231,7 @@ pub(crate) fn gen_trait_bridge_with_host_aliases(
             &generator.struct_param_types,
             pyclass_absent_types,
         ));
+        output.code.push_str(&host_param_helpers.code);
         Ok(output)
     }
 }
@@ -274,6 +282,7 @@ mod tests {
             forwardable_defaulted: HashSet::new(),
             options_dataclass_types: HashSet::new(),
             unit_enum_return_types: HashSet::new(),
+            host_param_helpers: Default::default(),
         };
 
         let make_method = |is_async: bool| MethodDef {
@@ -357,6 +366,7 @@ mod tests {
             forwardable_defaulted: HashSet::new(),
             options_dataclass_types: HashSet::new(),
             unit_enum_return_types: HashSet::new(),
+            host_param_helpers: Default::default(),
         };
 
         let make_method = |is_async: bool| MethodDef {
@@ -430,6 +440,7 @@ mod tests {
             forwardable_defaulted: HashSet::new(),
             options_dataclass_types: HashSet::new(),
             unit_enum_return_types: HashSet::new(),
+            host_param_helpers: Default::default(),
         };
 
         let make_method = |is_async: bool| MethodDef {
@@ -509,6 +520,7 @@ mod tests {
             forwardable_defaulted: HashSet::new(),
             options_dataclass_types: HashSet::new(),
             unit_enum_return_types: HashSet::new(),
+            host_param_helpers: Default::default(),
         };
 
         let make_method = |is_async: bool| MethodDef {
@@ -592,6 +604,7 @@ mod tests {
             forwardable_defaulted: HashSet::new(),
             options_dataclass_types: HashSet::new(),
             unit_enum_return_types: HashSet::from(["ProcessingStage".to_owned()]),
+            host_param_helpers: Default::default(),
         };
 
         let method = MethodDef {
@@ -663,6 +676,7 @@ mod tests {
             forwardable_defaulted: HashSet::new(),
             options_dataclass_types: HashSet::new(),
             unit_enum_return_types: HashSet::new(),
+            host_param_helpers: Default::default(),
         };
 
         let method = MethodDef {
@@ -730,6 +744,7 @@ mod tests {
             forwardable_defaulted: HashSet::new(),
             options_dataclass_types: HashSet::new(),
             unit_enum_return_types: HashSet::new(),
+            host_param_helpers: Default::default(),
         };
 
         let method = MethodDef {
