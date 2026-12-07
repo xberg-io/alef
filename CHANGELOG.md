@@ -16,10 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Elixir: async NIFs, the sync trait bridge and service entrypoints share one process-wide Tokio runtime (16 MiB worker stack) instead of spawning a 32 MiB thread and building a runtime per call.
 - Rustler: a NIF taking `Bytes`, a `Vec` of a named type or a `Config`/`Options` struct defaults to the dirty CPU scheduler; `[crates.elixir] normal_scheduler_functions` opts a cheap function back out, and the registration/clear/unregister NIFs are no longer dirty.
 - NAPI: a returned bytes field crosses as a `Buffer` instead of a per-byte number array; a synchronous call passes a borrowed `Buffer` without copying it.
+- Node and Python: a read-only struct parameter handed to a host callback is rebuilt with its `#[serde(skip)]` bulk byte fields (OCR `traineddata`, 4-15 MB per language) defaulted instead of deep-cloned per page.
+- Python: an async trait-bridge callback takes both GIL acquisitions on the blocking pool instead of a runtime worker, and a write-back document is handed over by move rather than cloned per callback.
 - FFI: a borrowed `&[u8]` param binds the caller's slice instead of copying it into a `Vec<u8>`.
 - WASM: a `Bytes` field moves from the binding into core instead of being copied.
 - Swift: primitive and `Vec<primitive>` getters read the field directly instead of round-tripping through `serde_json::Value` (NaN/inf no longer become 0).
-- Conversions: an owned `String` field moves out of the consumed core value instead of `to_string()` copying it; a Python async bridge clones a borrowed `Bytes` by refcount instead of copying it twice.
+- Conversions: an owned `String` field moves out of the consumed core value instead of `to_string()` copying it; an owned `Bytes` value inside a map moves instead of copying each entry; a Python async bridge clones a borrowed `Bytes` by refcount instead of copying it twice.
 
 ### Fixed
 
