@@ -1231,6 +1231,62 @@ fn trait_bridge_async_method_emits_block_on() {
 }
 
 #[test]
+fn sync_inbound_methods_and_plugin_hooks_run_off_the_async_worker() {
+    let trait_def = make_trait_type(
+        "OcrBackend",
+        "demo::OcrBackend",
+        vec![
+            make_method("process", vec![], TypeRef::Unit, false, None),
+            make_method(
+                "should_process",
+                vec![],
+                TypeRef::Primitive(PrimitiveType::Bool),
+                false,
+                None,
+            ),
+        ],
+    );
+    let api = ApiSurface {
+        unresolved_modules: Vec::new(),
+        crate_name: "demo-crate".into(),
+        version: "0.1.0".into(),
+        types: vec![trait_def],
+        functions: vec![],
+        enums: vec![],
+        errors: vec![],
+        excluded_type_paths: ::std::collections::BTreeMap::new(),
+        excluded_trait_names: ::std::collections::HashSet::new(),
+        services: vec![],
+        handler_contracts: vec![],
+        unsupported_public_items: Vec::new(),
+    };
+
+    let cfg = config_with_plugin_bridge("OcrBackend", "demo::plugins::Plugin");
+    let files = gen_rust_crate::emit(&api, &cfg).unwrap();
+    let lib = files.iter().find(|f| f.path.ends_with("lib.rs")).unwrap();
+
+    assert!(
+        lib.content.contains("fn alef_run_off_worker<F, R>"),
+        "a crate with trait bridges must emit the shared off-worker helper: {}",
+        lib.content
+    );
+    for call in [
+        "self.inner.alef_process(",
+        "self.inner.alef_should_process(",
+        "self.inner.alef_name()",
+        "self.inner.alef_version()",
+        "self.inner.alef_initialize()",
+        "self.inner.alef_shutdown()",
+    ] {
+        assert!(
+            lib.content.contains(&format!("crate::alef_run_off_worker(|| {call}")),
+            "extern shim `{call}` must run off the async worker: {}",
+            lib.content
+        );
+    }
+}
+
+#[test]
 fn inbound_plugin_impl_uses_qualified_super_trait_config_path() {
     let api = ApiSurface {
         unresolved_modules: Vec::new(),
@@ -1312,7 +1368,7 @@ fn swift_trait_bridge_error_constructor_receives_callback_trait_name() {
     for (method, trait_name) in [("initialize", "TextBackend"), ("shutdown", "Tokenizer")] {
         assert!(
             lib.contains(&format!(
-                "decode_inbound_envelope::<()>(&self.inner.alef_{method}(), {trait_name:?})"
+                "decode_inbound_envelope::<()>(&crate::alef_run_off_worker(|| self.inner.alef_{method}()), {trait_name:?})"
             )),
             "{lib}"
         );

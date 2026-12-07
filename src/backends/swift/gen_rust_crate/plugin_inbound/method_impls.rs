@@ -128,7 +128,10 @@ pub(super) fn emit_inbound_method_impl(
             "{{\n            let __alef_inner_addr = &self.inner as *const ffi::{box_name} as usize;\n            tokio::task::spawn_blocking(move || {{\n                // SAFETY: `self` is borrowed by this async method for the whole await, so the\n                // wrapper outlives the blocking task.\n                let inner = unsafe {{ &*(__alef_inner_addr as *const ffi::{box_name}) }};\n                inner.alef_{method_snake}({call_args_str})\n            }}){join}\n        }}"
         )
     } else {
-        direct_call
+        // The extern "Swift" shim is a synchronous call into the Swift host. Run it off an
+        // async worker when the core calls from one; a current-thread runtime (or a caller
+        // outside any runtime) keeps the direct call.
+        format!("crate::alef_run_off_worker(|| {direct_call})")
     };
 
     let opaque_type_names: std::collections::HashSet<String> = api

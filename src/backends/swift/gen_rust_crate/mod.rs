@@ -244,6 +244,11 @@ fn emit_lib_rs(
         })
         .collect();
 
+    if !active_bridges.is_empty() {
+        out.push_str(&crate::codegen::worker_offload::helper_source());
+        out.push('\n');
+    }
+
     let result_type_enums: std::collections::HashSet<String> = active_bridges
         .iter()
         .filter_map(|(bridge_cfg, _)| bridge_cfg.result_type.as_deref().map(|s| s.to_string()))

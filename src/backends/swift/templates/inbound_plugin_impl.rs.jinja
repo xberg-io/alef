@@ -1,17 +1,19 @@
 impl {{ plugin_path }} for {{ wrapper_name }} {
     fn name(&self) -> &str {
-        self.name_cache.get_or_init(|| self.inner.alef_name()).as_str()
+        self.name_cache
+            .get_or_init(|| crate::alef_run_off_worker(|| self.inner.alef_name()))
+            .as_str()
     }
 
     fn version(&self) -> String {
-        self.inner.alef_version()
+        crate::alef_run_off_worker(|| self.inner.alef_version())
     }
 
     fn initialize(&self) -> {{ result_type }} {
-        decode_inbound_envelope::<()>(&self.inner.alef_initialize(){{ trait_argument }}).map(|_| ())
+        decode_inbound_envelope::<()>(&crate::alef_run_off_worker(|| self.inner.alef_initialize()){{ trait_argument }}).map(|_| ())
     }
 
     fn shutdown(&self) -> {{ result_type }} {
-        decode_inbound_envelope::<()>(&self.inner.alef_shutdown(){{ trait_argument }}).map(|_| ())
+        decode_inbound_envelope::<()>(&crate::alef_run_off_worker(|| self.inner.alef_shutdown()){{ trait_argument }}).map(|_| ())
     }
 }
