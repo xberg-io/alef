@@ -4,7 +4,7 @@ impl {{ core_import }}::{{ trait_name }} for {{ bridge_name }} {
         {{ wire_name }}: {{ req_path }},
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = {{ output_type }}> + Send + '_>> {
         Box::pin(async move {
-        let outcome: {{ wire_output }} = async move {
+        let outcome: {{ wire_output }} = crate::alef_run_off_worker(|| {
             let req_json = serde_json::to_string(&{{ wire_name }})
                 .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
 
@@ -47,7 +47,7 @@ impl {{ core_import }}::{{ trait_name }} for {{ bridge_name }} {
             let response: {{ resp_path }} = serde_json::from_str(&result_json)
                 .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
             Ok(response)
-        }.await;
+        });
 
         {{ tail }}
         })

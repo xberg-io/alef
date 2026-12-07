@@ -688,6 +688,23 @@ mod tests {
         );
     }
 
+    /// The handler bridge's dispatch future runs the JNI attach and host call through the
+    /// shared helper, so a Tokio worker is released instead of parked on the JVM.
+    #[test]
+    fn handler_bridge_attaches_off_the_async_worker() {
+        let surface = make_fixture_surface();
+        let config = make_test_config();
+        let output = gen_service_rs(&surface, &config);
+        assert!(
+            output.contains("let outcome:") && output.contains("= crate::alef_run_off_worker(||"),
+            "expected the handler body to run through the off-worker helper:\n{output}"
+        );
+        assert!(
+            !output.contains("async move {\n            let req_json"),
+            "the JNI attach must no longer sit in an inline async block:\n{output}"
+        );
+    }
+
     /// `gen_service_rs` emits JSON serialization of request.
     #[test]
     fn rust_output_contains_json_serialization() {

@@ -1253,6 +1253,45 @@ register_fn = "register_backend"
         );
     }
 
+    /// Every sync method (the plugin lifecycle hooks included) routes through `__alef_dispatch`,
+    /// which must attach the JVM off the async worker rather than on it.
+    #[test]
+    fn jni_sync_trait_dispatch_attaches_off_the_async_worker() {
+        let method = crate::core::ir::MethodDef {
+            name: "process".into(),
+            params: vec![],
+            return_type: TypeRef::Unit,
+            receiver: Some(crate::core::ir::ReceiverKind::Ref),
+            ..Default::default()
+        };
+        let trait_def = crate::core::ir::TypeDef {
+            name: "OcrBackend".into(),
+            rust_path: "demo::OcrBackend".into(),
+            is_trait: true,
+            methods: vec![method],
+            ..Default::default()
+        };
+        let config = config_with_trait_bridge("OcrBackend");
+        let api = api_with_types(vec![trait_def]);
+
+        let content = emit_lib_rs(&api, &config);
+
+        assert!(
+            content.contains("fn alef_run_off_worker<F, R>"),
+            "a trait-bridge crate must emit the shared off-worker helper: {content}"
+        );
+        assert!(
+            content.contains("crate::alef_run_off_worker(||"),
+            "sync dispatch must attach the JVM through the helper: {content}"
+        );
+        assert!(
+            content.contains(
+                "fn __alef_dispatch(&self, method: &str, args_json: &str) -> std::result::Result<String, String> {\n        crate::alef_run_off_worker(|| {"
+            ),
+            "the dispatch helper must wrap the attach itself: {content}"
+        );
+    }
+
     #[test]
     fn jni_trait_bridge_preserves_host_exceptions_through_core_errors() {
         let mut config = config_with_trait_bridge("OcrBackend");
