@@ -1743,3 +1743,51 @@ fn owned_string_fields_move_out_of_the_consumed_core_value() {
         "a Cow field still needs the string conversion, got:\n{from_core}"
     );
 }
+
+/// The consumed core value's owned `Vec<u8>` moves into the binding's byte payload; only a
+/// `bytes::Bytes` field keeps `to_vec()`, because its allocation may be shared. ~keep
+#[test]
+fn owned_byte_fields_move_out_of_the_consumed_core_value() {
+    let typ = TypeDef {
+        name: "Attachment".to_string(),
+        rust_path: "my_crate::Attachment".to_string(),
+        fields: vec![
+            FieldDef {
+                name: "data".to_string(),
+                ty: TypeRef::Bytes,
+                ..FieldDef::default()
+            },
+            FieldDef {
+                name: "preview".to_string(),
+                ty: TypeRef::Optional(Box::new(TypeRef::Bytes)),
+                optional: true,
+                ..FieldDef::default()
+            },
+            FieldDef {
+                name: "shared".to_string(),
+                ty: TypeRef::Bytes,
+                core_wrapper: crate::core::ir::CoreWrapper::Bytes,
+                ..FieldDef::default()
+            },
+        ],
+        ..TypeDef::default()
+    };
+    let from_core = gen_from_core_to_binding_cfg(&typ, "my_crate", &AHashSet::new(), &ConversionConfig::default());
+
+    assert!(
+        from_core.contains("data: val.data.into()"),
+        "an owned Vec<u8> field must move, got:\n{from_core}"
+    );
+    assert!(
+        !from_core.contains("data: val.data.to_vec().into()"),
+        "an owned Vec<u8> field must not copy, got:\n{from_core}"
+    );
+    assert!(
+        !from_core.contains("preview: val.preview.map(|v| v.to_vec().into())"),
+        "an optional owned Vec<u8> field must move too, got:\n{from_core}"
+    );
+    assert!(
+        from_core.contains("shared: val.shared.to_vec().into()"),
+        "a bytes::Bytes field keeps the copy, got:\n{from_core}"
+    );
+}

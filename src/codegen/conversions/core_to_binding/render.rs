@@ -248,6 +248,26 @@ pub fn gen_from_core_to_binding_cfg(
         } else {
             conversion
         };
+        // The same move applies to an owned `Vec<u8>`: the binding's byte payload can take the
+        // vector instead of `to_vec()` copying an image, attachment or file body. A
+        // `bytes::Bytes` field keeps the copy because its allocation may be shared. ~keep
+        let conversion = if field.core_wrapper == CoreWrapper::None
+            && (matches!(&field.ty, TypeRef::Bytes)
+                || matches!(&field.ty, TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Bytes)))
+            && !typ.has_lifetime_params
+        {
+            conversion
+                .replace(
+                    &format!("val.{}.to_vec().into()", field.name),
+                    &format!("val.{}.into()", field.name),
+                )
+                .replace(
+                    &format!("val.{}.map(|v| v.to_vec().into())", field.name),
+                    &format!("val.{}.map(Into::into)", field.name),
+                )
+        } else {
+            conversion
+        };
         let binding_field = config.binding_field_name_owned(&typ.name, &field.name);
         let conversion = if binding_field != field.name {
             if let Some(expr) = conversion.strip_prefix(&format!("{}: ", field.name)) {
