@@ -2062,3 +2062,130 @@ fn async_nifs_share_one_process_wide_runtime() {
         "an async NIF must not spawn an OS thread per call"
     );
 }
+
+/// A `Vec<u8>` DTO field or NIF return used to leave Rust as an Elixir list of integers: `Vec<u8>`
+/// encodes through the generic sequence Encoder. It must cross as an Erlang binary instead, with
+/// optional and `Vec<Vec<u8>>` payloads converted consistently in both directions (issue #1043).
+#[test]
+fn bytes_fields_and_returns_cross_as_erlang_binaries() {
+    let api = ApiSurface {
+        unresolved_modules: Vec::new(),
+        crate_name: "my-lib".to_string(),
+        version: "1.0.0".to_string(),
+        types: vec![TypeDef {
+            name: "ExtractedImage".to_string(),
+            rust_path: "my_lib::ExtractedImage".to_string(),
+            fields: vec![
+                make_field("data", TypeRef::Bytes, false),
+                make_field("thumbnail", TypeRef::Optional(Box::new(TypeRef::Bytes)), false),
+                make_field("pages", TypeRef::Vec(Box::new(TypeRef::Bytes)), false),
+            ],
+            has_serde: true,
+            ..TypeDef::default()
+        }],
+        functions: vec![
+            FunctionDef {
+                name: "extract".to_string(),
+                rust_path: "my_lib::extract".to_string(),
+                params: vec![],
+                return_type: TypeRef::Bytes,
+                ..FunctionDef::default()
+            },
+            FunctionDef {
+                name: "describe".to_string(),
+                rust_path: "my_lib::describe".to_string(),
+                params: vec![],
+                return_type: TypeRef::Named("ExtractedImage".to_string()),
+                ..FunctionDef::default()
+            },
+        ],
+        enums: vec![],
+        errors: vec![],
+        excluded_type_paths: ::std::collections::BTreeMap::new(),
+        excluded_trait_names: ::std::collections::HashSet::new(),
+        services: vec![],
+        handler_contracts: vec![],
+        unsupported_public_items: Vec::new(),
+    };
+
+    let files = RustlerBackend
+        .generate_bindings(&api, &make_config("binary_bytes"))
+        .unwrap();
+    let lib_rs = files.iter().find(|f| f.path.ends_with("lib.rs")).unwrap();
+    let content = &lib_rs.content;
+
+    assert!(
+        content.contains("pub struct AlefBytes(pub Vec<u8>);"),
+        "the generated crate must define the binary-wrapper type:\n{content}"
+    );
+    assert!(
+        content.contains("rustler::Binary::from_owned(rustler::OwnedBinary::from_slice(&self.0), env)"),
+        "AlefBytes must encode as an Erlang binary through OwnedBinary:\n{content}"
+    );
+    assert!(
+        content.contains("pub data: AlefBytes,"),
+        "a Bytes DTO field must be typed AlefBytes, not a Vec that encodes as a list:\n{content}"
+    );
+    assert!(
+        content.contains("pub thumbnail: Option<AlefBytes>,"),
+        "an optional Bytes field must stay optional around AlefBytes:\n{content}"
+    );
+    assert!(
+        content.contains("pub pages: Vec<AlefBytes>,"),
+        "a Vec<Bytes> field must be a list of binaries:\n{content}"
+    );
+    assert!(
+        content.contains("data: val.data.to_vec().into()"),
+        "core-to-binding conversion must wrap the byte payload:\n{content}"
+    );
+    assert!(
+        content.contains("-> AlefBytes {") || content.contains("-> Result<AlefBytes"),
+        "a Bytes NIF return must be declared as AlefBytes:\n{content}"
+    );
+}
+
+/// Non-byte numeric vectors keep the generic `Vec<u8>` mapping; only `TypeRef::Bytes` is a
+/// payload that must cross as a binary.
+#[test]
+fn numeric_vec_u8_fields_stay_lists() {
+    let api = ApiSurface {
+        unresolved_modules: Vec::new(),
+        crate_name: "my-lib".to_string(),
+        version: "1.0.0".to_string(),
+        types: vec![TypeDef {
+            name: "Numbers".to_string(),
+            rust_path: "my_lib::Numbers".to_string(),
+            fields: vec![make_field(
+                "values",
+                TypeRef::Vec(Box::new(TypeRef::Primitive(PrimitiveType::U8))),
+                false,
+            )],
+            has_serde: true,
+            ..TypeDef::default()
+        }],
+        functions: vec![FunctionDef {
+            name: "numbers".to_string(),
+            rust_path: "my_lib::numbers".to_string(),
+            params: vec![],
+            return_type: TypeRef::Named("Numbers".to_string()),
+            ..FunctionDef::default()
+        }],
+        enums: vec![],
+        errors: vec![],
+        excluded_type_paths: ::std::collections::BTreeMap::new(),
+        excluded_trait_names: ::std::collections::HashSet::new(),
+        services: vec![],
+        handler_contracts: vec![],
+        unsupported_public_items: Vec::new(),
+    };
+
+    let files = RustlerBackend
+        .generate_bindings(&api, &make_config("numeric_bytes"))
+        .unwrap();
+    let lib_rs = files.iter().find(|f| f.path.ends_with("lib.rs")).unwrap();
+    assert!(
+        lib_rs.content.contains("pub values: Vec<u8>,"),
+        "a genuine Vec<u8> of numbers must not become a binary list:\n{}",
+        lib_rs.content
+    );
+}

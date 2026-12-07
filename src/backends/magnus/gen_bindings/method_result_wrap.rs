@@ -1,4 +1,16 @@
-use crate::core::ir::{MethodDef, TypeRef};
+use crate::core::ir::{FunctionDef, MethodDef, TypeRef};
+
+/// A byte return crosses as a Ruby `String`, not a `Vec<u8>` (`Array` of integers). Returns the
+/// complete conversion expression when `method` is a byte-shaped return, so callers skip the
+/// generic wrap rather than appending to an expression that already changed type.
+pub(super) fn method_bytes_result(method: &MethodDef, expr: &str) -> Option<String> {
+    crate::backends::magnus::type_map::bytes_to_ruby(expr, &method.return_type, false, method.returns_ref)
+}
+
+/// Same as [`method_bytes_result`] for a free function.
+pub(super) fn function_bytes_result(func: &FunctionDef, expr: &str) -> Option<String> {
+    crate::backends::magnus::type_map::bytes_to_ruby(expr, &func.return_type, false, func.returns_ref)
+}
 
 pub(super) fn non_opaque_method_result_wrap(method: &MethodDef) -> String {
     match &method.return_type {

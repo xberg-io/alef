@@ -60,7 +60,13 @@ pub(super) fn gen_rustler_method_call_args(
                 }
             }
             TypeRef::Bytes => {
-                if p.is_ref {
+                if p.optional {
+                    if p.is_ref {
+                        format!("{}.as_ref().map(|v| v.as_slice())", p.name)
+                    } else {
+                        format!("{}.map(|v| v.as_slice().to_vec())", p.name)
+                    }
+                } else if p.is_ref {
                     format!("{}.as_slice()", p.name)
                 } else {
                     format!("{}.as_slice().to_vec()", p.name)

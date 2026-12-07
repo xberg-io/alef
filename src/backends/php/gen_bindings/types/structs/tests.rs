@@ -927,3 +927,117 @@ mod e2e_named_argument_parity_tests {
         );
     }
 }
+
+/// Regression tests for alef#1043: a `Bytes` field is a byte payload, so its getter must return
+/// ext-php-rs's binary/zend-string wrapper, not a `Vec<u8>` that ext-php-rs turns into a PHP
+/// array with one integer per byte. A genuine `Vec<u8>` field keeps the numeric array.
+#[cfg(test)]
+mod bytes_getter_tests {
+    use super::*;
+    use crate::backends::php::type_map::PhpMapper;
+    use crate::core::ir::PrimitiveType;
+
+    fn mapper() -> PhpMapper {
+        PhpMapper {
+            enum_names: AHashSet::new(),
+            data_enum_names: AHashSet::new(),
+            untagged_data_enum_names: AHashSet::new(),
+            json_string_enum_names: AHashSet::new(),
+        }
+    }
+
+    fn field(name: &str, ty: TypeRef, optional: bool) -> FieldDef {
+        FieldDef {
+            name: name.to_string(),
+            ty,
+            optional,
+            ..Default::default()
+        }
+    }
+
+    fn bytes_methods(typ: &TypeDef) -> String {
+        gen_struct_methods_with_exclude(
+            typ,
+            &mapper(),
+            true,
+            "test_lib",
+            &AHashSet::new(),
+            &AHashSet::new(),
+            &[],
+            &[],
+            &AHashSet::new(),
+            &[],
+            &AHashSet::new(),
+            &[],
+        )
+        .expect("struct methods generate")
+    }
+
+    #[test]
+    fn bytes_field_getter_returns_a_zend_string() {
+        let typ = TypeDef {
+            name: "EmbeddedFile".to_string(),
+            rust_path: "test_lib::EmbeddedFile".to_string(),
+            fields: vec![field("data", TypeRef::Bytes, false)],
+            ..Default::default()
+        };
+        let out = bytes_methods(&typ);
+
+        assert!(
+            out.contains("pub fn get_data(&self) -> ext_php_rs::binary::Binary<u8>"),
+            "a Bytes field must return Binary<u8>, not Vec<u8>:\n{out}"
+        );
+        assert!(
+            out.contains("ext_php_rs::binary::Binary::new(self.data.clone())"),
+            "the getter body must wrap the owned bytes in Binary:\n{out}"
+        );
+        assert!(
+            !out.contains("pub fn get_data(&self) -> Vec<u8>"),
+            "a Bytes field must not return a per-byte PHP array:\n{out}"
+        );
+    }
+
+    #[test]
+    fn optional_bytes_field_getter_preserves_optionality() {
+        let typ = TypeDef {
+            name: "ExtractedImage".to_string(),
+            rust_path: "test_lib::ExtractedImage".to_string(),
+            fields: vec![field("data", TypeRef::Bytes, true)],
+            ..Default::default()
+        };
+        let out = bytes_methods(&typ);
+
+        assert!(
+            out.contains("pub fn get_data(&self) -> Option<ext_php_rs::binary::Binary<u8>>"),
+            "an optional Bytes field must return Option<Binary<u8>>:\n{out}"
+        );
+        assert!(
+            out.contains("self.data.clone().map(ext_php_rs::binary::Binary::new)"),
+            "the optional getter body must map the payload into Binary:\n{out}"
+        );
+    }
+
+    #[test]
+    fn plain_vec_u8_field_stays_a_numeric_array() {
+        let typ = TypeDef {
+            name: "Histogram".to_string(),
+            rust_path: "test_lib::Histogram".to_string(),
+            fields: vec![field(
+                "buckets",
+                TypeRef::Vec(Box::new(TypeRef::Primitive(PrimitiveType::U8))),
+                false,
+            )],
+            ..Default::default()
+        };
+        let out = bytes_methods(&typ);
+
+        assert!(
+            out.contains("pub fn get_buckets(&self) -> Vec<u8>"),
+            "a genuine Vec<u8> is a numeric vector, not a payload:\n{out}"
+        );
+        assert!(
+            !out.contains("get_buckets(&self) -> ext_php_rs::binary::Binary<u8>"),
+            "a genuine Vec<u8> must keep the numeric array type:\n{out}"
+        );
+    }
+}

@@ -180,7 +180,7 @@ fn field_type_for_rustler_inner(ty: &TypeRef) -> String {
     use crate::core::ir::PrimitiveType;
     match ty {
         TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Json => "String".to_string(),
-        TypeRef::Bytes => "Vec<u8>".to_string(),
+        TypeRef::Bytes => "AlefBytes".to_string(),
         TypeRef::Primitive(PrimitiveType::Bool) => "bool".to_string(),
         TypeRef::Primitive(PrimitiveType::U8) => "u8".to_string(),
         TypeRef::Primitive(PrimitiveType::U16) => "u16".to_string(),
@@ -759,10 +759,17 @@ pub(super) fn gen_rustler_wrap_return(
                 expr.to_string()
             }
         }
-        TypeRef::Bytes => format!("{expr}.to_vec()"),
+        TypeRef::Bytes => format!("{expr}.to_vec().into()"),
         TypeRef::Path => format!("{expr}.to_string_lossy().to_string()"),
         TypeRef::Duration => format!("{expr}.as_millis() as u64"),
         TypeRef::Json => format!("{expr}.to_string()"),
+        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Bytes) => {
+            if returns_ref {
+                format!("{expr}.iter().map(|v| v.to_vec().into()).collect()")
+            } else {
+                format!("{expr}.into_iter().map(|v| v.into()).collect()")
+            }
+        }
         TypeRef::Vec(inner) => match inner.as_ref() {
             TypeRef::Named(n) if opaque_types.contains(n.as_str()) => {
                 if returns_ref {
@@ -786,6 +793,13 @@ pub(super) fn gen_rustler_wrap_return(
             }
             _ => expr.to_string(),
         },
+        TypeRef::Map(_, value) if matches!(value.as_ref(), TypeRef::Bytes) => {
+            if returns_ref {
+                format!("{expr}.iter().map(|(k, v)| (k.clone(), v.to_vec().into())).collect()")
+            } else {
+                format!("{expr}.into_iter().map(|(k, v)| (k, v.into())).collect()")
+            }
+        }
         TypeRef::Map(_, _) => {
             if returns_ref {
                 format!("{expr}.iter().map(|(k, v)| (k.clone(), v.clone())).collect()")
@@ -794,8 +808,14 @@ pub(super) fn gen_rustler_wrap_return(
             }
         }
         TypeRef::Optional(inner) => match inner.as_ref() {
-            TypeRef::String | TypeRef::Char | TypeRef::Bytes if returns_ref => {
-                format!("{expr}.map(|v| v.into())")
+            TypeRef::Bytes => format!("{expr}.map(|v| v.to_vec().into())"),
+            TypeRef::String | TypeRef::Char if returns_ref => format!("{expr}.map(|v| v.into())"),
+            TypeRef::Vec(vector_inner) if matches!(vector_inner.as_ref(), TypeRef::Bytes) => {
+                if returns_ref {
+                    format!("{expr}.map(|v| v.iter().map(|item| item.to_vec().into()).collect())")
+                } else {
+                    format!("{expr}.map(|v| v.into_iter().map(|item| item.into()).collect())")
+                }
             }
             TypeRef::Path => format!("{expr}.map(|v| v.to_string_lossy().to_string())"),
             TypeRef::Named(n) if opaque_types.contains(n.as_str()) => {

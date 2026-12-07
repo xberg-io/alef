@@ -300,6 +300,7 @@ pub(super) fn gen_sync_function_method_with_visitor(out: &mut String, params: Sy
                 bridge_param_names,
                 bridge_type_aliases,
                 config: capsule_config,
+                split_bytes,
             },
         );
     }
@@ -416,6 +417,7 @@ pub(super) struct CapsuleFunctionMethodParams<'a> {
     pub(super) bridge_param_names: &'a HashSet<String>,
     pub(super) bridge_type_aliases: &'a HashSet<String>,
     pub(super) config: &'a HostCapsuleTypeConfig,
+    pub(super) split_bytes: &'a SplitBytesTypes,
 }
 
 /// Generate a Java wrapper for a function returning a host-native capsule (Language) type.
@@ -432,6 +434,7 @@ pub(super) fn gen_capsule_function_method(out: &mut String, params: CapsuleFunct
         bridge_param_names,
         bridge_type_aliases,
         config,
+        split_bytes,
     } = params;
     let Some(return_type) = required_capsule_return_type(out, config) else {
         return;
@@ -450,7 +453,7 @@ pub(super) fn gen_capsule_function_method(out: &mut String, params: CapsuleFunct
         opaque_types,
         bridge_param_names,
         bridge_type_aliases,
-        &SplitBytesTypes::default(),
+        split_bytes,
     );
     let call_args = ffi_call_args(func, opaque_types, bridge_param_names, bridge_type_aliases);
     emit_capsule_result_call(out, func, prefix, &call_args);
@@ -582,6 +585,7 @@ mod capsule_tests {
                 bridge_param_names: &HashSet::new(),
                 bridge_type_aliases: &HashSet::new(),
                 config: &cfg,
+                split_bytes: &SplitBytesTypes::default(),
             },
         );
         assert!(
@@ -609,6 +613,7 @@ mod capsule_tests {
                 bridge_param_names: &HashSet::new(),
                 bridge_type_aliases: &HashSet::new(),
                 config: &cfg,
+                split_bytes: &SplitBytesTypes::default(),
             },
         );
         assert!(
@@ -636,6 +641,7 @@ mod capsule_tests {
                 bridge_param_names: &HashSet::new(),
                 bridge_type_aliases: &HashSet::new(),
                 config: &cfg,
+                split_bytes: &SplitBytesTypes::default(),
             },
         );
         assert!(

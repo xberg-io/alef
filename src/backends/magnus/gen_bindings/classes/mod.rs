@@ -113,11 +113,8 @@ pub(super) fn gen_opaque_struct_methods(
 /// Ruby `String` to honor the `.rbs` contract (`rbs_type` maps `Bytes` -> `String`), so the wrapper
 /// takes a `magnus::RString`; `build_method_preamble` then copies it into a `Vec<u8>` before the core
 /// call. Every other type uses the default Rust mapping.
-fn magnus_param_signature_type(ty: &TypeRef, mapper: &MagnusMapper) -> String {
-    match ty {
-        TypeRef::Bytes => "magnus::RString".to_string(),
-        _ => mapper.map_type(ty),
-    }
+fn magnus_param_signature_type(ty: &TypeRef, _mapper: &MagnusMapper) -> String {
+    crate::backends::magnus::type_map::param_type(ty)
 }
 
 /// Build let-binding preamble for non-opaque Named ref params and Vec<String> ref params.
@@ -209,6 +206,13 @@ fn build_method_preamble(
                 ));
                 out.push_str("        ");
             }
+            other if crate::backends::magnus::type_map::bytes_param_binding(&p.name, other, p.optional).is_some() => {
+                out.push_str(
+                    &crate::backends::magnus::type_map::bytes_param_binding(&p.name, other, p.optional)
+                        .expect("guard checked"),
+                );
+                out.push_str("        ");
+            }
             _ => {}
         }
     }
@@ -229,7 +233,7 @@ fn gen_opaque_instance_method(
 ) -> String {
     use crate::codegen::shared;
     let params = function_params(&method.params, &|ty| magnus_param_signature_type(ty, mapper));
-    let return_type = mapper.map_type(&method.return_type);
+    let return_type = crate::backends::magnus::type_map::exposed_type(&method.return_type);
     let return_annotation = mapper.wrap_return(&return_type, method.error_type.is_some());
 
     let is_ref_mut_receiver = matches!(method.receiver, Some(crate::core::ir::ReceiverKind::RefMut));
@@ -278,6 +282,8 @@ fn gen_opaque_instance_method(
         if method.error_type.is_some() {
             if matches!(method.return_type, TypeRef::Unit) {
                 format!("{preamble}{core_call}.map_err(alef_magnus_err)?;\n        Ok(())")
+            } else if let Some(bytes) = super::method_result_wrap::method_bytes_result(method, "result") {
+                format!("{preamble}let result = {core_call}.map_err(alef_magnus_err)?;\n        Ok({bytes})")
             } else {
                 let wrap = generators::wrap_return_with_mutex(
                     "result",
@@ -291,6 +297,8 @@ fn gen_opaque_instance_method(
                 );
                 format!("{preamble}let result = {core_call}.map_err(alef_magnus_err)?;\n        Ok({wrap})")
             }
+        } else if let Some(bytes) = super::method_result_wrap::method_bytes_result(method, &format!("({core_call})")) {
+            format!("{preamble}{bytes}")
         } else {
             let wrapped = generators::wrap_return_with_mutex(
                 &core_call,
@@ -339,7 +347,7 @@ fn gen_opaque_async_instance_method(
 ) -> String {
     use crate::codegen::shared;
     let params = function_params(&method.params, &|ty| magnus_param_signature_type(ty, mapper));
-    let return_type = mapper.map_type(&method.return_type);
+    let return_type = crate::backends::magnus::type_map::exposed_type(&method.return_type);
     let return_annotation = mapper.wrap_return(&return_type, ASYNC_RETURN_IS_FALLIBLE);
 
     let is_ref_mut_receiver = matches!(method.receiver, Some(crate::core::ir::ReceiverKind::RefMut));
@@ -370,16 +378,18 @@ fn gen_opaque_async_instance_method(
             "let inner = self.inner.clone();\n        ".to_string()
         };
         let core_call = format!("inner.{}({})", method.name, call_args);
-        let result_wrap = generators::wrap_return_with_mutex(
-            "result",
-            &method.return_type,
-            type_name,
-            opaque_types,
-            mutex_types,
-            true,
-            method.returns_ref,
-            method.returns_cow,
-        );
+        let result_wrap = super::method_result_wrap::method_bytes_result(method, "result").unwrap_or_else(|| {
+            generators::wrap_return_with_mutex(
+                "result",
+                &method.return_type,
+                type_name,
+                opaque_types,
+                mutex_types,
+                true,
+                method.returns_ref,
+                method.returns_cow,
+            )
+        });
         if method.error_type.is_some() {
             format!(
                 "{refs_preamble}{inner_setup}// 16 MiB: tokio's ~2 MB default worker stack can overflow on a deep\n        \
@@ -616,12 +626,19 @@ fn gen_field_accessor(field: &FieldDef, mapper: &MagnusMapper) -> String {
             TypeRef::Optional(inner) => inner.as_ref(),
             ty => ty,
         };
-        mapper.optional(&mapper.map_type(inner_ty))
+        mapper.optional(&crate::backends::magnus::type_map::exposed_type(inner_ty))
     } else {
-        mapper.map_type(&field.ty)
+        crate::backends::magnus::type_map::exposed_type(&field.ty)
     };
 
-    let body = if is_primitive_copy(&field.ty) {
+    let body = if let Some(converted) = crate::backends::magnus::type_map::bytes_to_ruby(
+        &format!("self.{}", field.name),
+        &field.ty,
+        field.optional,
+        true,
+    ) {
+        converted
+    } else if is_primitive_copy(&field.ty) {
         format!("self.{}", field.name)
     } else {
         format!("self.{}.clone()", field.name)
@@ -657,7 +674,7 @@ fn gen_instance_method(
 ) -> String {
     use crate::codegen::shared;
     let params = function_params(&method.params, &|ty| magnus_param_signature_type(ty, mapper));
-    let return_type = mapper.map_type(&method.return_type);
+    let return_type = crate::backends::magnus::type_map::exposed_type(&method.return_type);
     let return_annotation = mapper.wrap_return(&return_type, method.error_type.is_some());
 
     let can_delegate = !method.sanitized
@@ -671,6 +688,7 @@ fn gen_instance_method(
 
     let body = if can_delegate {
         let call_args = generators::gen_call_args(&method.params, opaque_types);
+        let parameter_conversions = crate::backends::magnus::type_map::bytes_params_preamble(&method.params);
         let field_conversions = if needs_mut_receiver {
             generators::gen_lossy_binding_to_core_fields_mut(typ, core_import, false, opaque_types, false, false, &[])
         } else {
@@ -686,11 +704,15 @@ fn gen_instance_method(
         };
         let result_wrap = non_opaque_method_result_wrap(method);
         if method.error_type.is_some() {
+            let ok = super::method_result_wrap::method_bytes_result(method, "result")
+                .unwrap_or_else(|| format!("result{result_wrap}"));
             format!(
-                "{field_conversions}let result = {core_call}.map_err(alef_magnus_err)?;\n        Ok(result{result_wrap})"
+                "{parameter_conversions}{field_conversions}let result = {core_call}.map_err(alef_magnus_err)?;\n        Ok({ok})"
             )
+        } else if let Some(bytes) = super::method_result_wrap::method_bytes_result(method, &format!("({core_call})")) {
+            format!("{parameter_conversions}{field_conversions}{bytes}")
         } else {
-            format!("{field_conversions}{core_call}{result_wrap}")
+            format!("{parameter_conversions}{field_conversions}{core_call}{result_wrap}")
         }
     } else {
         gen_magnus_unimplemented_body(&method.return_type, &method.name, method.error_type.is_some())
@@ -727,7 +749,7 @@ fn gen_async_instance_method(
 ) -> String {
     use crate::codegen::shared;
     let params = function_params(&method.params, &|ty| magnus_param_signature_type(ty, mapper));
-    let return_type = mapper.map_type(&method.return_type);
+    let return_type = crate::backends::magnus::type_map::exposed_type(&method.return_type);
     let return_annotation = mapper.wrap_return(&return_type, ASYNC_RETURN_IS_FALLIBLE);
 
     let can_delegate = !method.sanitized
@@ -739,12 +761,15 @@ fn gen_async_instance_method(
 
     let body = if can_delegate {
         let call_args = generators::gen_call_args(&method.params, opaque_types);
+        let parameter_conversions = crate::backends::magnus::type_map::bytes_params_preamble(&method.params);
         let field_conversions =
             generators::gen_lossy_binding_to_core_fields(typ, core_import, false, opaque_types, false, false, &[]);
         let result_wrap = non_opaque_method_result_wrap(method);
+        let ok = super::method_result_wrap::method_bytes_result(method, "result")
+            .unwrap_or_else(|| format!("result{result_wrap}"));
         if method.error_type.is_some() {
             format!(
-                "{field_conversions}// 16 MiB: tokio's ~2 MB default worker stack can overflow on a deep\n        \
+                "{parameter_conversions}{field_conversions}// 16 MiB: tokio's ~2 MB default worker stack can overflow on a deep\n        \
                  // extraction future (a nested archive member, a multi-stage OCR pipeline), and a\n        \
                  // stack overflow aborts the process with SIGBUS instead of raising a catchable panic.\n        \
                  const ASYNC_METHOD_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;\n        \
@@ -755,12 +780,12 @@ fn gen_async_instance_method(
                      .map_err(alef_magnus_err)?;\n        \
                  let result = alef_magnus_run_without_gvl(move || {{ let _async_guard = alef_magnus_enter_async_runtime(); rt.block_on(async {{ core_self.{name}({call_args}).await }}) }});\n        \
                  let result = result.map_err(alef_magnus_err)?;\n        \
-                 Ok(result{result_wrap})",
+                 Ok({ok})",
                 name = method.name
             )
         } else {
             format!(
-                "{field_conversions}// 16 MiB: tokio's ~2 MB default worker stack can overflow on a deep\n        \
+                "{parameter_conversions}{field_conversions}// 16 MiB: tokio's ~2 MB default worker stack can overflow on a deep\n        \
                  // extraction future (a nested archive member, a multi-stage OCR pipeline), and a\n        \
                  // stack overflow aborts the process with SIGBUS instead of raising a catchable panic.\n        \
                  const ASYNC_METHOD_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;\n        \
@@ -770,7 +795,7 @@ fn gen_async_instance_method(
                      .build()\n            \
                      .map_err(alef_magnus_err)?;\n        \
                  let result = alef_magnus_run_without_gvl(move || {{ let _async_guard = alef_magnus_enter_async_runtime(); rt.block_on(async {{ core_self.{name}({call_args}).await }}) }});\n        \
-                 result{result_wrap}",
+                 {ok}",
                 name = method.name
             )
         }

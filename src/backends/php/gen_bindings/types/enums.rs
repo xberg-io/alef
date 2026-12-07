@@ -678,8 +678,17 @@ pub(crate) fn gen_flat_data_enum_methods(
             let flat_name = flat_field_name(variant, idx);
             if seen.insert(flat_name.clone()) {
                 let mapped = mapper.map_type(&field.ty).to_string();
-                let field_ty = format!("Option<{mapped}>");
-                let body_expr = if is_php_copy_type(&field.ty) {
+                // A byte payload is surfaced as a zend string: `Vec<u8>` would become a PHP
+                // array of integers through ext-php-rs's generic sequence conversion. ~keep
+                let is_bytes = matches!(field.ty, TypeRef::Bytes);
+                let field_ty = if is_bytes {
+                    "Option<ext_php_rs::binary::Binary<u8>>".to_string()
+                } else {
+                    format!("Option<{mapped}>")
+                };
+                let body_expr = if is_bytes {
+                    format!("self.{flat_name}.clone().map(ext_php_rs::binary::Binary::new)")
+                } else if is_php_copy_type(&field.ty) {
                     format!("self.{flat_name}")
                 } else {
                     format!("self.{flat_name}.clone()")
