@@ -321,6 +321,14 @@ pub(super) fn convert_expression(
             optional_expression(expression, converted, fallible)
         }
         TypeRef::Vec(inner) => {
+            // `Vec<f32>` crosses as a `Float32Array` typed array (see `type_map::FLOAT32_ARRAY`),
+            // so neither direction goes through the per-element numeric cast `convert_leaf` uses.
+            if crate::backends::napi::type_map::is_f32_vec(ty) {
+                return Value(match direction {
+                    Direction::ToCore => format!("({expression}).to_vec()"),
+                    Direction::FromCore => format!("({expression}).into()"),
+                });
+            }
             let nested = advance(paths, NewtypeContainer::Vec);
             let converted = convert_expression("value", inner, &nested, direction, policy);
             collect_expression(expression, "value", converted, fallible)

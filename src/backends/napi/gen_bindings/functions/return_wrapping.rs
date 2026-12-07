@@ -34,6 +34,20 @@ pub(in crate::backends::napi::gen_bindings) fn napi_wrap_return(
     mutex_types: &AHashSet<String>,
 ) -> String {
     match return_type {
+        TypeRef::Vec(_) if crate::backends::napi::type_map::is_f32_vec(return_type) => {
+            if returns_ref {
+                format!("{expr}.to_vec().into()")
+            } else {
+                format!("{expr}.into()")
+            }
+        }
+        TypeRef::Optional(inner) if crate::backends::napi::type_map::is_f32_vec(inner) => {
+            if returns_ref {
+                format!("{expr}.map(|v| v.to_vec().into())")
+            } else {
+                format!("{expr}.map(Into::into)")
+            }
+        }
         TypeRef::Primitive(p) if needs_napi_cast(p) => {
             format!("{expr} as i64")
         }
@@ -174,6 +188,20 @@ pub(in crate::backends::napi::gen_bindings) fn napi_wrap_return_fn(
     mutex_types: &AHashSet<String>,
 ) -> String {
     match return_type {
+        TypeRef::Vec(_) if crate::backends::napi::type_map::is_f32_vec(return_type) => {
+            if returns_ref {
+                format!("{expr}.to_vec().into()")
+            } else {
+                format!("{expr}.into()")
+            }
+        }
+        TypeRef::Optional(inner) if crate::backends::napi::type_map::is_f32_vec(inner) => {
+            if returns_ref {
+                format!("{expr}.map(|v| v.to_vec().into())")
+            } else {
+                format!("{expr}.map(Into::into)")
+            }
+        }
         TypeRef::Primitive(p) if needs_napi_cast(p) => {
             format!("{expr} as i64")
         }

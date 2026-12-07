@@ -207,6 +207,74 @@ impl napi::bindgen_prelude::ToNapiValue for AlefNapiUint64 {
 "#
 }
 
+/// Serde adapters for `napi::bindgen_prelude::Float32Array` fields.
+///
+/// napi's typed arrays are not `Serialize`/`Deserialize`, but a generated `#[napi(object)]`
+/// struct derives serde when its crate has serde. These modules serialize the underlying
+/// `f32` slice as a sequence so a struct carrying a `Vec<f32>` field keeps its serde derives
+/// without a wrapper type (and without changing the JS boundary type). ~keep
+pub(super) fn js_float32_array_serde_def() -> &'static str {
+    r#"
+pub mod alef_float32_array_serde {
+    use napi::bindgen_prelude::Float32Array;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(value: &Float32Array, serializer: S) -> Result<S::Ok, S::Error> {
+        value.as_ref().serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Float32Array, D::Error> {
+        Vec::<f32>::deserialize(deserializer).map(Float32Array::new)
+    }
+}
+
+pub mod alef_optional_float32_array_serde {
+    use napi::bindgen_prelude::Float32Array;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(value: &Option<Float32Array>, serializer: S) -> Result<S::Ok, S::Error> {
+        value.as_ref().map(|v| v.as_ref()).serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Float32Array>, D::Error> {
+        Option::<Vec<f32>>::deserialize(deserializer).map(|v| v.map(Float32Array::new))
+    }
+}
+
+pub mod alef_vec_float32_array_serde {
+    use napi::bindgen_prelude::Float32Array;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(value: &[Float32Array], serializer: S) -> Result<S::Ok, S::Error> {
+        value.iter().map(|v| v.as_ref()).collect::<Vec<_>>().serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Float32Array>, D::Error> {
+        Vec::<Vec<f32>>::deserialize(deserializer)
+            .map(|items| items.into_iter().map(Float32Array::new).collect())
+    }
+}
+
+pub mod alef_optional_vec_float32_array_serde {
+    use napi::bindgen_prelude::Float32Array;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(value: &Option<Vec<Float32Array>>, serializer: S) -> Result<S::Ok, S::Error> {
+        value
+            .as_ref()
+            .map(|items| items.iter().map(|v| v.as_ref()).collect::<Vec<_>>())
+            .serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Vec<Float32Array>>, D::Error> {
+        Option::<Vec<Vec<f32>>>::deserialize(deserializer).map(|items| {
+            items.map(|items| items.into_iter().map(Float32Array::new).collect())
+        })
+    }
+}
+"#
+}
+
 pub(super) fn js_bytes_def() -> &'static str {
     r#"
 /// Wrapper for byte arrays that implements custom FromNapiValue to accept Buffer.from(...).

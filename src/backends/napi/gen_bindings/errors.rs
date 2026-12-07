@@ -236,12 +236,12 @@ pub(super) fn gen_dts(
                 });
                 for method in declared_methods {
                     let js_name = to_node_name(&method.name);
-                    let params = dts_params(&method.params, default_types);
+                    let params = dts_params_boundary(&method.params, default_types);
                     let streaming_key = format!("{}.{}", typ.name, method.name);
                     let ret = if let Some(item_type) = streaming_item_types.get(&streaming_key) {
                         format!("Promise<AsyncGenerator<{item_type}, void, undefined>>")
                     } else {
-                        dts_return_type_capsule(
+                        dts_return_type_boundary(
                             &method.return_type,
                             method.error_type.is_some(),
                             method.is_async,
@@ -269,7 +269,7 @@ pub(super) fn gen_dts(
                             &env_bound_types,
                         )
                     {
-                        let async_ret = dts_return_type_capsule(
+                        let async_ret = dts_return_type_boundary(
                             &method.return_type,
                             method.error_type.is_some(),
                             true,
@@ -288,7 +288,7 @@ pub(super) fn gen_dts(
                 for field in binding_fields(&typ.fields) {
                     let js_name = to_node_name(&field.name);
                     // ~keep Native property absence unwraps one option; options inside containers stay nullable.
-                    let ts_ty = dts_type(match &field.ty {
+                    let ts_ty = dts_struct_field_type(match &field.ty {
                         TypeRef::Optional(inner) => inner,
                         other => other,
                     });
@@ -540,8 +540,8 @@ pub(super) fn gen_dts(
             }
             Decl::Function(func) => {
                 let js_name = to_node_name(&func.name);
-                let params = dts_params(&func.params, default_types);
-                let ret = dts_return_type_capsule(
+                let params = dts_params_boundary(&func.params, default_types);
+                let ret = dts_return_type_boundary(
                     &func.return_type,
                     func.error_type.is_some(),
                     func.is_async,
@@ -573,7 +573,7 @@ pub(super) fn gen_dts(
                     )
                 {
                     let async_ret =
-                        dts_return_type_capsule(&func.return_type, func.error_type.is_some(), true, capsule_types);
+                        dts_return_type_boundary(&func.return_type, func.error_type.is_some(), true, capsule_types);
                     lines.push(format!("export declare function {async_name}({params}): {async_ret};"));
                 }
             }
@@ -777,6 +777,29 @@ pub(super) fn dts_type(ty: &TypeRef) -> String {
     }
 }
 
+/// `.d.ts` type for a direct `Vec<f32>` boundary value (function parameter/return): a
+/// `Float32Array`. Nested vectors keep the mapper's `Vec<f64>` shape, so only the outer direct
+/// case differs from [`dts_type`].
+fn dts_boundary_type(ty: &TypeRef) -> String {
+    match ty {
+        TypeRef::Vec(_) if crate::backends::napi::type_map::is_f32_vec(ty) => "Float32Array".to_string(),
+        TypeRef::Optional(inner) => format!("{} | null", dts_boundary_type(inner)),
+        _ => dts_type(ty),
+    }
+}
+
+/// `.d.ts` type for a `#[napi(object)]` struct field. Unlike [`dts_boundary_type`], nesting
+/// recurses: a `Vec<Vec<f32>>` field is declared `Vec<Float32Array>` in Rust, so it must read
+/// `Array<Float32Array>` here.
+fn dts_struct_field_type(ty: &TypeRef) -> String {
+    match ty {
+        TypeRef::Vec(_) if crate::backends::napi::type_map::is_f32_vec(ty) => "Float32Array".to_string(),
+        TypeRef::Vec(inner) => format!("Array<{}>", dts_struct_field_type(inner)),
+        TypeRef::Optional(inner) => format!("{} | null", dts_struct_field_type(inner)),
+        _ => dts_type(ty),
+    }
+}
+
 /// True when this `.d.ts` writer declares `enum_def` as a union/object discriminated by serde's
 /// wire tag value, so a consumer compares against `wire_variant_value` rather than a nominal enum
 /// member.
@@ -842,20 +865,35 @@ pub(crate) fn internal_tagged_union_dts_lines(e: &EnumDef, ts_name: &str, types:
 
 /// Render a list of parameters as a TypeScript parameter string for `.d.ts`.
 pub(super) fn dts_params(params: &[ParamDef], default_types: &ahash::AHashSet<String>) -> String {
-    dts_params_with_order(params, false, default_types)
+    dts_params_with_order(params, false, default_types, false)
+}
+
+/// Like [`dts_params`], but maps the NAPI boundary types (a `Vec<f32>` parameter is a
+/// `Float32Array`, not an `Array<number>`). Used by free functions and methods; visitor/trait
+/// bridge declarations keep [`dts_params`] because their signatures follow the bridge mapper.
+pub(super) fn dts_params_boundary(params: &[ParamDef], default_types: &ahash::AHashSet<String>) -> String {
+    dts_params_with_order(params, false, default_types, true)
 }
 
 fn dts_params_with_order(
     params: &[ParamDef],
     reorder_for_typescript: bool,
     default_types: &ahash::AHashSet<String>,
+    boundary_types: bool,
 ) -> String {
     if !reorder_for_typescript {
         let can_use_question_mark = can_use_question_mark(params, default_types);
         return params
             .iter()
             .enumerate()
-            .map(|(idx, p)| dts_param(p, param_is_optional(p, default_types), can_use_question_mark[idx]))
+            .map(|(idx, p)| {
+                dts_param(
+                    p,
+                    param_is_optional(p, default_types),
+                    can_use_question_mark[idx],
+                    boundary_types,
+                )
+            })
             .collect::<Vec<_>>()
             .join(", ");
     }
@@ -880,14 +918,18 @@ fn dts_params_with_order(
     };
     ordered
         .iter()
-        .map(|p| dts_param(p, param_is_optional(p, default_types), true))
+        .map(|p| dts_param(p, param_is_optional(p, default_types), true, boundary_types))
         .collect::<Vec<_>>()
         .join(", ")
 }
 
-fn dts_param(p: &ParamDef, is_optional: bool, allow_question_optional: bool) -> String {
+fn dts_param(p: &ParamDef, is_optional: bool, allow_question_optional: bool, boundary_types: bool) -> String {
     let js_name = to_node_name(&p.name);
-    let ts_ty = dts_type(&p.ty);
+    let ts_ty = if boundary_types {
+        dts_boundary_type(&p.ty)
+    } else {
+        dts_type(&p.ty)
+    };
     if is_optional && allow_question_optional {
         format!("{js_name}?: {ts_ty} | undefined | null")
     } else if is_optional {
@@ -931,14 +973,10 @@ fn can_use_question_mark(params: &[ParamDef], default_types: &ahash::AHashSet<St
     result
 }
 
-/// Render the TypeScript return type for a function/method in `.d.ts`, substituting
-/// the ecosystem type name for capsule-configured types.
-///
-/// When the return type is a capsule type (e.g. `Language` → `tree-sitter`), emits
-/// the type_name from the capsule config (e.g. `Language`) instead of the Js-prefixed
-/// wrapper name (e.g. `JsLanguage`). The `import type` line at the top of the file
-/// makes that name resolvable.
-pub(super) fn dts_return_type_capsule(
+/// Render the TypeScript return type for a free function or method in `.d.ts`, substituting the
+/// ecosystem type name for capsule-configured types. A direct `Vec<f32>` return crosses as a
+/// `Float32Array`.
+pub(super) fn dts_return_type_boundary(
     ret: &TypeRef,
     _has_error: bool,
     is_async: bool,
@@ -950,10 +988,10 @@ pub(super) fn dts_return_type_capsule(
             if let Some(cfg) = capsule_types.get(name.as_str()) {
                 cfg.type_name.clone()
             } else {
-                dts_type(ret)
+                dts_boundary_type(ret)
             }
         }
-        other => dts_type(other),
+        other => dts_boundary_type(other),
     };
     if is_async { format!("Promise<{base}>") } else { base }
 }

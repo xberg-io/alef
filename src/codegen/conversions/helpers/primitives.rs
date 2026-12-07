@@ -1,4 +1,9 @@
-use crate::core::ir::PrimitiveType;
+use crate::core::ir::{PrimitiveType, TypeRef};
+
+/// True for a direct `Vec<f32>` (not `Option<Vec<f32>>` or a nested vector).
+pub(crate) fn is_f32_vec(ty: &TypeRef) -> bool {
+    matches!(ty, TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Primitive(PrimitiveType::F32)))
+}
 
 /// Returns true if a primitive type needs i64 casting (NAPI/PHP — JS/PHP lack native u64).
 pub(crate) fn needs_i64_cast(p: &PrimitiveType) -> bool {

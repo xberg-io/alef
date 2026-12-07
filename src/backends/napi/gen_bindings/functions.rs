@@ -6,12 +6,12 @@ mod conversion_bindings;
 mod return_wrapping;
 
 pub(super) use adapter_wrappers::{gen_adapter_wrapper, gen_tokio_runtime};
+use call_args::is_bytes_param;
 pub(super) use call_args::{
     core_prim_str, napi_apply_primitive_casts_to_call_args, napi_gen_call_args, napi_newtype_param_bindings,
     needs_napi_cast,
 };
-use call_args::{is_bytes_param, needs_vec_f32_conversion};
-use conversion_bindings::{gen_napi_buffer_conversion_bindings, gen_vec_f32_conversion_bindings};
+use conversion_bindings::gen_napi_buffer_conversion_bindings;
 pub(super) use return_wrapping::{napi_wrap_return, napi_wrap_return_fn};
 
 use crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap;
@@ -22,7 +22,7 @@ use crate::codegen::type_mapper::TypeMapper;
 use crate::core::ir::{FunctionDef, TypeRef};
 use ahash::AHashSet;
 
-use crate::backends::napi::type_map::NapiMapper;
+use crate::backends::napi::type_map::{NapiMapper, boundary_type};
 
 pub(super) fn async_unit_returns_result(is_async: bool, return_type: &str, cfg: &RustBindingConfig) -> bool {
     is_async && return_type == "()" && cfg.async_pattern == AsyncPattern::NapiNativeAsync
@@ -110,7 +110,7 @@ pub(super) fn gen_function(
                 return format!("&{prefix}{n}");
             }
         }
-        mapper.map_type(&super::inputs::binding_type(inputs, ty))
+        boundary_type(mapper, &super::inputs::binding_type(inputs, ty))
     });
     let default_coerce_prefix: String = augmented_params
         .iter()
@@ -146,8 +146,8 @@ pub(super) fn gen_function(
     let writeback_var = writeback_param.map(|p| format!("{}_core", p.name));
 
     let return_type = match writeback_param {
-        Some(p) => mapper.map_type(&p.ty),
-        None => mapper.map_type(&func.return_type),
+        Some(p) => boundary_type(mapper, &p.ty),
+        None => boundary_type(mapper, &func.return_type),
     };
     let async_unit_result = async_unit_returns_result(func.is_async, &return_type, cfg);
     let fallible = func.error_type.is_some() || !promoted_required.is_empty() || fallible_inputs || async_unit_result;
@@ -170,9 +170,8 @@ pub(super) fn gen_function(
         }
     };
 
-    let use_let_bindings = generators::has_named_params(&func.params, opaque_types)
-        || func.params.iter().any(|p| needs_vec_f32_conversion(&p.ty))
-        || func.params.iter().any(|p| is_bytes_param(&p.ty));
+    let use_let_bindings =
+        generators::has_named_params(&func.params, opaque_types) || func.params.iter().any(|p| is_bytes_param(&p.ty));
     let call_args = if use_let_bindings {
         let base_args = if promoted_required.is_empty() {
             generators::gen_call_args_with_let_bindings_mutex(&func.params, opaque_types, mutex_types)
@@ -261,7 +260,6 @@ pub(super) fn gen_function(
         } else {
             String::new()
         };
-        let_bindings.push_str(&gen_vec_f32_conversion_bindings(&func.params));
         let_bindings.push_str(&gen_napi_buffer_conversion_bindings(&func.params, true));
         let_bindings.push_str(&napi_newtype_param_bindings(&func.params));
         let core_call = format!("Box::pin({core_fn_path}({call_args}))");
@@ -285,7 +283,7 @@ pub(super) fn gen_function(
                 Some(capsule_types),
                 mutex_types,
             );
-            let return_type = mapper.map_type(&func.return_type);
+            let return_type = boundary_type(mapper, &func.return_type);
             generators::gen_async_body(
                 &core_call,
                 cfg,
@@ -321,7 +319,6 @@ pub(super) fn gen_function(
         } else {
             String::new()
         };
-        let_bindings.push_str(&gen_vec_f32_conversion_bindings(&func.params));
         let_bindings.push_str(&gen_napi_buffer_conversion_bindings(&func.params, false));
         let_bindings.push_str(&napi_newtype_param_bindings(&func.params));
 
