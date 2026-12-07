@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- FFI: stream handles drive the shared process-wide Tokio runtime instead of each building a fresh multi-thread runtime with its own 16 MiB worker stack, and a streaming-only crate now emits that shared runtime helper.
 - Python: every async trait-bridge body uses the `Bound` that `Python::import("contextvars")` already returns instead of rebinding it with `.into_bound(py)`, which pyo3 0.30 rejects (`E0599`, the method lives on the unimported `BoundObject` trait), so a regenerated crate compiles again.
 - PHP: a `Bytes` / `Option<Bytes>` return on an opaque instance method, an async instance method or a static method declares `ext_php_rs::binary::Binary<u8>` instead of `Vec<u8>`, matching the body's `Binary::new` wrapper, so the generated bindings compile again (`E0308`).
 - Ruby: a variadic `Bytes` parameter is scanned as a Ruby String again, so the generated preamble no longer wraps an unnecessary `unsafe { value.as_slice() }` around a `Vec<u8>` decode.

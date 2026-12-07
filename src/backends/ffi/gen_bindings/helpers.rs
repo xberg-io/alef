@@ -671,7 +671,8 @@ pub(super) fn gen_ffi_cancel_token(prefix: &str) -> String {
 /// - `{prefix}_{type_snake}_{name}_next`  — advance stream, return boxed chunk or null
 /// - `{prefix}_{type_snake}_{name}_free`  — drop handle
 ///
-/// Also emits the opaque handle struct that owns the tokio runtime + BoxStream.
+/// Also emits the opaque handle struct that owns the BoxStream and drives the shared
+/// `get_ffi_runtime()`.
 ///
 /// The handle name is derived as `{PascalPrefix}{PascalOwnerType}{PascalName}StreamHandle`.
 /// The function prefix is `{prefix}_{owner_type_snake}_{adapter_name}`.

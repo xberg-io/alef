@@ -594,7 +594,9 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
 
     let has_async_functions =
         api.functions.iter().any(|f| f.is_async) || api.types.iter().any(|t| t.methods.iter().any(|m| m.is_async));
-    if has_async_functions {
+    // A stream handle drives the shared runtime too, so a crate with streaming adapters but no
+    // async unary call still needs the helper.
+    if has_async_functions || has_streaming_adapters {
         builder.add_item(&gen_ffi_tokio_runtime());
     }
     if has_async_functions || has_streaming_adapters {

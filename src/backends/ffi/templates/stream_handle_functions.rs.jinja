@@ -1,10 +1,10 @@
 {{ error_carrier }}
-/// Opaque handle owning a tokio runtime and a boxed chat-stream for iterator-style consumption.
+/// Opaque handle owning a boxed chat-stream for iterator-style consumption.
 ///
 /// Created by `{{ fn_start }}`, advanced by `{{ fn_next }}`, destroyed by `{{ fn_free }}`.
+/// Work runs on the process-wide `get_ffi_runtime()`, so the handle itself owns no runtime.
 /// The handle is NOT thread-safe — callers must ensure only one thread calls `_next` at a time.
 pub struct {{ handle_name }} {
-    rt: tokio::runtime::Runtime,
     stream: std::sync::Mutex<Option<{{ stream_ty }}>>,
     cancel: Option<std::sync::Arc<AlefCancelState>>,
 }
@@ -91,23 +91,7 @@ unsafe fn {{ fn_start }}_open(
     // SAFETY: both registry entry guards remain held for the duration of this call.
     let req_owned = unsafe { &*request_ptr }.clone();
 
-    // 16 MiB: tokio's ~2 MB default worker stack can overflow on a deep extraction
-    // future (a nested archive member, a multi-stage OCR pipeline), and a stack overflow
-    // aborts the process with SIGBUS instead of raising a catchable panic.
-    const STREAM_HANDLE_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
-    let rt = match tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .thread_stack_size(STREAM_HANDLE_RUNTIME_STACK_SIZE_BYTES)
-        .build()
-    {
-        Ok(r) => r,
-        Err(e) => {
-            set_last_error(99, &format!("{{ fn_start }}: failed to create tokio runtime: {e}"));
-            return 0;
-        }
-    };
-
-    let stream_result = match alef_block_on_in(&rt, cancel.as_ref(), async { {{ core_call }}.await }) {
+    let stream_result = match alef_block_on_in(get_ffi_runtime(), cancel.as_ref(), async { {{ core_call }}.await }) {
         Some(result) => result,
         None => return 0,
     };
@@ -126,7 +110,6 @@ unsafe fn {{ fn_start }}_open(
     };
 
     let handle = {{ handle_name }} {
-        rt,
         stream: std::sync::Mutex::new(Some(mapped)),
         cancel,
     };
@@ -192,7 +175,7 @@ pub unsafe extern "C" fn {{ fn_next }}(
     };
 
     use futures_util::StreamExt;
-    let next = match alef_block_on_in(&h.rt, h.cancel.as_ref(), stream.next()) {
+    let next = match alef_block_on_in(get_ffi_runtime(), h.cancel.as_ref(), stream.next()) {
         Some(next) => next,
         None => return 0,
     };

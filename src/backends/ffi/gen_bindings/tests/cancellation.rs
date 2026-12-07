@@ -196,8 +196,32 @@ fn streaming_adapter_gains_a_cancellable_start_that_the_handle_remembers() {
         "the primary start keeps its signature"
     );
     assert!(
-        source.contains("alef_block_on_in(&h.rt, h.cancel.as_ref(), stream.next())"),
+        source.contains("alef_block_on_in(get_ffi_runtime(), h.cancel.as_ref(), stream.next())"),
         "the blocking read must observe the token stored on the handle:\n{source}"
+    );
+}
+
+/// A streaming adapter needs the shared runtime even when the crate exports no async unary call,
+/// and every stream handle must reuse that one runtime rather than build another.
+#[test]
+fn a_streaming_only_surface_still_emits_and_shares_the_one_ffi_runtime() {
+    let source = generated_lib(&async_api(false), true);
+
+    assert!(
+        source.contains("fn get_ffi_runtime() -> &'static tokio::runtime::Runtime"),
+        "a streaming adapter drives the shared runtime, so its helper must be emitted without any \
+         async unary call:\n{source}"
+    );
+    let multi_thread_builder = concat!("tokio::runtime::Builder::", "new_multi_thread()");
+    assert_eq!(
+        source.matches(multi_thread_builder).count(),
+        1,
+        "the generated crate must build exactly one tokio runtime (the shared one) no matter how \
+         many stream handles it exports:\n{source}"
+    );
+    assert!(
+        !source.contains("STREAM_HANDLE_RUNTIME_STACK_SIZE_BYTES"),
+        "a stream handle must not carry its own runtime stack-size tuning:\n{source}"
     );
 }
 
