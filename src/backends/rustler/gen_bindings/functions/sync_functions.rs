@@ -12,32 +12,68 @@ use crate::codegen::type_mapper::TypeMapper;
 use crate::core::ir::{CoreWrapper, FunctionDef, TypeDef, TypeRef};
 use ahash::{AHashMap, AHashSet};
 
-/// The two explicit scheduler lists from `[crates.elixir]`, passed as one value so the NIF
+/// The explicit scheduler lists from `[crates.elixir]`, passed as one value so the NIF
 /// generator stays under the argument-count budget.
-pub(in crate::backends::rustler::gen_bindings) struct SchedulerConfig<'a> {
+pub struct SchedulerConfig<'a> {
     pub cpu_bound: &'a AHashSet<String>,
+    pub io_bound: &'a AHashSet<String>,
     pub normal: &'a AHashSet<String>,
 }
 
-/// Whether a sync NIF should run on the dirty CPU scheduler.
+/// Which BEAM scheduler a synchronous NIF runs on.
+#[derive(Clone, Copy)]
+pub(in crate::backends::rustler) enum NifScheduler {
+    /// A normal scheduler thread, shared with every process scheduled there.
+    Normal,
+    /// A dirty CPU thread, for work that can outlive a scheduler slice.
+    DirtyCpu,
+    /// A dirty IO thread, for work that waits on the network or the disk instead of computing.
+    DirtyIo,
+}
+
+impl NifScheduler {
+    /// The `#[rustler::nif]` template that pins the NIF to this scheduler.
+    pub(in crate::backends::rustler) fn template(self) -> &'static str {
+        match self {
+            Self::Normal => "nif_function.rs.jinja",
+            Self::DirtyCpu => "dirty_cpu_nif_function.rs.jinja",
+            Self::DirtyIo => "dirty_io_nif_function.rs.jinja",
+        }
+    }
+}
+
+/// Pick the BEAM scheduler for a synchronous free function NIF.
 ///
-/// The explicit lists win: an opt-out keeps a cheap function off the dirty schedulers even when
-/// its shape matches, and an opt-in forces a shape the heuristic does not recognize. Otherwise a
-/// function that decodes bytes, a vector of DTOs or a config struct is assumed to do real work:
-/// those are the shapes that can occupy a normal BEAM scheduler thread for more than a
-/// millisecond. ~keep
-fn is_cpu_bound(func: &FunctionDef, scheduler: &SchedulerConfig<'_>) -> bool {
+/// A plain `#[rustler::nif]` shares a normal scheduler thread with every process scheduled onto
+/// it. They all wait until the NIF returns. A free function is a direct entry point into the core
+/// crate. The generator cannot see its body, so a call it delegates to is assumed to be able to
+/// outlive a scheduler slice (parsing, converting, extracting, blocking on a download). The
+/// signature is no evidence either way: `process(source: String)` and the zero-argument
+/// `manifest_languages()` both do real work, and a `Bytes` parameter does not prove it.
+///
+/// The explicit `[crates.elixir]` lists win: `normal_scheduler_functions` keeps a trivial accessor
+/// on a normal scheduler, `io_bound_functions` moves a download to the IO pool. The one shape left
+/// on a normal scheduler by default is a body with no call into the core at all (a stub the
+/// generator could not delegate), because it cannot hold the thread past the NIF boundary itself.
+/// ~keep
+pub(in crate::backends::rustler) fn classify_free_nif(
+    func: &FunctionDef,
+    scheduler: &SchedulerConfig<'_>,
+    calls_core: bool,
+) -> NifScheduler {
     if scheduler.normal.contains(func.name.as_str()) {
-        return false;
+        return NifScheduler::Normal;
+    }
+    if scheduler.io_bound.contains(func.name.as_str()) {
+        return NifScheduler::DirtyIo;
     }
     if scheduler.cpu_bound.contains(func.name.as_str()) {
-        return true;
+        return NifScheduler::DirtyCpu;
     }
-    func.params.iter().any(|p| {
-        matches!(&p.ty, TypeRef::Bytes)
-            || matches!(&p.ty, TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(_)))
-            || matches!(&p.ty, TypeRef::Named(name) if name.ends_with("Config") || name.ends_with("Options"))
-    })
+    if calls_core {
+        return NifScheduler::DirtyCpu;
+    }
+    NifScheduler::Normal
 }
 
 /// Generate a Rustler NIF free function using the shared TypeMapper.
@@ -493,11 +529,9 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
     };
     let mut out = String::new();
     doc_emission::emit_rustdoc(&mut out, &func.doc, "");
-    let template_name = if is_cpu_bound(func, scheduler) {
-        "dirty_cpu_nif_function.rs.jinja"
-    } else {
-        "nif_function.rs.jinja"
-    };
+    // Branch 3 above is the only body with no call into the core crate.
+    let calls_core = can_delegate || (!func.sanitized && func.error_type.is_some());
+    let template_name = classify_free_nif(func, scheduler, calls_core).template();
     out.push_str(&template_env::render(
         template_name,
         crate::alef_context! {
@@ -526,6 +560,35 @@ mod tests {
         }
     }
 
+    fn set(names: &[&str]) -> AHashSet<String> {
+        names.iter().map(|name| name.to_string()).collect()
+    }
+
+    fn render(
+        func: &FunctionDef,
+        cpu_bound: &AHashSet<String>,
+        io_bound: &AHashSet<String>,
+        normal: &AHashSet<String>,
+    ) -> String {
+        gen_nif_function(
+            func,
+            &RustlerMapper,
+            &AHashSet::default(),
+            &AHashSet::default(),
+            "sample_crate",
+            &SchedulerConfig {
+                cpu_bound,
+                io_bound,
+                normal,
+            },
+            &AHashMap::default(),
+        )
+    }
+
+    fn plain_nif(func: &FunctionDef) -> String {
+        render(func, &set(&[]), &set(&[]), &set(&[]))
+    }
+
     /// Regression test for a shipped defect: a free function whose only non-delegatable params are
     /// required (non-`Option`) `&Named` non-opaque references, returning a bare non-fallible `f64`,
     /// used to fall through to `gen_rustler_unimplemented_body` and emit `compile_error!` into the
@@ -546,18 +609,7 @@ mod tests {
             ..FunctionDef::default()
         };
 
-        let body = gen_nif_function(
-            &func,
-            &RustlerMapper,
-            &AHashSet::default(),
-            &AHashSet::default(),
-            "sample_crate",
-            &SchedulerConfig {
-                cpu_bound: &AHashSet::default(),
-                normal: &AHashSet::default(),
-            },
-            &AHashMap::default(),
-        );
+        let body = plain_nif(&func);
 
         assert!(
             !body.contains("compile_error!"),
@@ -609,21 +661,10 @@ mod tests {
             return_type: TypeRef::String,
             ..FunctionDef::default()
         };
-        let normal: AHashSet<String> = ["cheap_lookup".to_string()].into_iter().collect();
+        let normal = set(&["cheap_lookup"]);
 
         for func in [&bytes, &cfg] {
-            let body = gen_nif_function(
-                func,
-                &RustlerMapper,
-                &AHashSet::default(),
-                &AHashSet::default(),
-                "sample_crate",
-                &SchedulerConfig {
-                    cpu_bound: &AHashSet::default(),
-                    normal: &AHashSet::default(),
-                },
-                &AHashMap::default(),
-            );
+            let body = render(func, &set(&[]), &set(&[]), &set(&[]));
             assert!(
                 parses_config(&body),
                 "{} must default to the dirty scheduler, got: {body}",
@@ -631,21 +672,120 @@ mod tests {
             );
         }
 
-        let body = gen_nif_function(
-            &opt_out,
-            &RustlerMapper,
-            &AHashSet::default(),
-            &AHashSet::default(),
-            "sample_crate",
-            &SchedulerConfig {
-                cpu_bound: &AHashSet::default(),
-                normal: &normal,
-            },
-            &AHashMap::default(),
-        );
+        let body = render(&opt_out, &set(&[]), &set(&[]), &normal);
         assert!(
             !parses_config(&body),
             "an explicit normal-scheduler opt-out must win, got: {body}"
+        );
+    }
+
+    fn string_param(param_name: &str) -> ParamDef {
+        ParamDef {
+            name: param_name.to_string(),
+            ty: TypeRef::String,
+            ..ParamDef::default()
+        }
+    }
+
+    /// Regression test for a shipped defect: `process(source, config)` in
+    /// tree-sitter-language-pack takes only `String` parameters and parses a whole source file,
+    /// yet it was emitted as a plain `#[rustler::nif]`. The parse then ran on a normal BEAM
+    /// scheduler thread, and every process scheduled there waited for it. Parameter shape is not
+    /// evidence that a free function is cheap. ~keep
+    #[test]
+    fn string_parameter_free_function_runs_on_the_dirty_cpu_scheduler() {
+        let func = FunctionDef {
+            name: "process".to_string(),
+            rust_path: "sample_crate::process".to_string(),
+            params: vec![string_param("source"), string_param("config")],
+            return_type: TypeRef::String,
+            error_type: Some("ProcessError".to_string()),
+            ..FunctionDef::default()
+        };
+
+        let body = render(&func, &set(&[]), &set(&[]), &set(&[]));
+        assert!(
+            parses_config(&body),
+            "a free function that parses a document must not run on a normal scheduler: {body}"
+        );
+    }
+
+    /// `manifest_languages()` in the same crate takes no parameters and still reads and parses a
+    /// manifest, so an empty signature must not be read as "nothing can go wrong here". ~keep
+    #[test]
+    fn zero_parameter_free_function_runs_on_the_dirty_cpu_scheduler() {
+        let func = FunctionDef {
+            name: "manifest_languages".to_string(),
+            rust_path: "sample_crate::manifest_languages".to_string(),
+            return_type: TypeRef::Vec(Box::new(TypeRef::String)),
+            ..FunctionDef::default()
+        };
+
+        let body = render(&func, &set(&[]), &set(&[]), &set(&[]));
+        assert!(
+            parses_config(&body),
+            "a zero-argument free function still calls into the core crate: {body}"
+        );
+    }
+
+    /// A download blocks on the network without burning a CPU core, so it belongs on the IO pool:
+    /// scheduling it on a dirty CPU thread would tie up a thread that other CPU-heavy NIFs need.
+    #[test]
+    fn io_bound_free_function_runs_on_the_dirty_io_scheduler() {
+        let func = FunctionDef {
+            name: "download_language".to_string(),
+            rust_path: "sample_crate::download_language".to_string(),
+            params: vec![string_param("name")],
+            return_type: TypeRef::Bytes,
+            ..FunctionDef::default()
+        };
+
+        let body = render(&func, &set(&[]), &set(&["download_language"]), &set(&[]));
+        assert!(
+            body.contains("#[rustler::nif(schedule = \"DirtyIo\")]"),
+            "a download must run on the dirty IO scheduler, got: {body}"
+        );
+        assert!(
+            !parses_config(&body),
+            "the IO list must win over the default CPU-bound choice, got: {body}"
+        );
+    }
+
+    /// A cheap accessor the user has identified as trivial stays on a normal scheduler; the
+    /// explicit opt-out outranks every default.
+    #[test]
+    fn trivial_accessor_in_the_normal_list_stays_on_the_normal_scheduler() {
+        let func = FunctionDef {
+            name: "version".to_string(),
+            rust_path: "sample_crate::version".to_string(),
+            return_type: TypeRef::String,
+            ..FunctionDef::default()
+        };
+
+        let body = render(&func, &set(&[]), &set(&[]), &set(&["version"]));
+        assert!(
+            !body.contains("schedule"),
+            "an explicitly trivial accessor must stay on the normal scheduler, got: {body}"
+        );
+    }
+
+    /// A function the generator reduces to a constant or a compile error never calls into the core
+    /// crate, so it holds a scheduler thread for no longer than the NIF boundary itself costs.
+    #[test]
+    fn free_function_without_a_core_call_stays_on_the_normal_scheduler() {
+        let func = FunctionDef {
+            name: "unsupported".to_string(),
+            rust_path: "sample_crate::unsupported".to_string(),
+            params: vec![required_named_ref_param("input", "UnsupportedOptions")],
+            return_type: TypeRef::String,
+            sanitized: true,
+            ..FunctionDef::default()
+        };
+
+        let body = render(&func, &set(&[]), &set(&[]), &set(&[]));
+        assert!(
+            !body.contains("schedule"),
+            "a body with no core call cannot occupy a scheduler thread: {body}"
         );
     }
 }

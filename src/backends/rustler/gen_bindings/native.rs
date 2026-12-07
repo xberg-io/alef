@@ -86,6 +86,14 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
     let normal_scheduler_functions: AHashSet<String> = elixir_config
         .map(|c| c.normal_scheduler_functions.iter().cloned().collect())
         .unwrap_or_default();
+    let io_bound_functions: AHashSet<String> = elixir_config
+        .map(|c| c.io_bound_functions.iter().cloned().collect())
+        .unwrap_or_default();
+    let scheduler = SchedulerConfig {
+        cpu_bound: &cpu_bound_functions,
+        io_bound: &io_bound_functions,
+        normal: &normal_scheduler_functions,
+    };
 
     let mut bridge_excluded_fields: std::collections::HashMap<String, AHashSet<String>> =
         std::collections::HashMap::new();
@@ -347,6 +355,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
                 &opaque_types,
                 &default_types,
                 &core_import,
+                &scheduler,
             );
             let item = prepend_cfg(func.cfg.as_deref(), item);
             builder.add_item(&item);
@@ -381,10 +390,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
                 &opaque_types,
                 &default_types,
                 &core_import,
-                &SchedulerConfig {
-                    cpu_bound: &cpu_bound_functions,
-                    normal: &normal_scheduler_functions,
-                },
+                &scheduler,
                 &types_by_name,
             );
             let item = prepend_cfg(func.cfg.as_deref(), item);

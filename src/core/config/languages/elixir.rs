@@ -77,13 +77,21 @@ pub struct ElixirConfig {
     /// HTML parsing and other CPU-intensive NIFs should be listed here to avoid
     /// blocking BEAM scheduler threads.
     ///
-    /// A function taking `Bytes`/`&[u8]`, a `Vec` of a named type, or a `Config`/`Options`
-    /// struct is scheduled on the dirty CPU scheduler automatically; list it here only to
-    /// force the choice for a shape the heuristic does not recognize.
+    /// Every synchronous free function that calls into the core crate is scheduled on the dirty
+    /// CPU scheduler automatically, because the generator cannot see how much work that call does;
+    /// list it here only to force the choice for a NIF the generator leaves plain.
     #[serde(default)]
     pub cpu_bound_functions: Vec<String>,
-    /// Functions the automatic dirty-CPU heuristic must leave on a normal BEAM scheduler.
-    /// Use this to undo the `Bytes`/`Vec<Named>`/`Config` default for a cheap function.
+    /// Functions that block on the network or the filesystem rather than on the CPU.
+    ///
+    /// Downloads and other IO-bound NIFs belong on the dirty IO scheduler: they can wait much
+    /// longer than a scheduler slice, but they do not need a CPU thread while they wait. Wins over
+    /// [`Self::cpu_bound_functions`] and the automatic dirty-CPU default;
+    /// [`Self::normal_scheduler_functions`] still wins over this list.
+    #[serde(default)]
+    pub io_bound_functions: Vec<String>,
+    /// Functions the automatic dirty-CPU default must leave on a normal BEAM scheduler.
+    /// Use this to undo the default for a cheap free function that only reads a field.
     #[serde(default)]
     pub normal_scheduler_functions: Vec<String>,
     /// Rust target triples for which precompiled NIFs are uploaded to the

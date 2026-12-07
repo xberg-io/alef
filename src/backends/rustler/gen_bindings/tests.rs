@@ -9,6 +9,7 @@ mod async_lock_tests;
 mod config_marshalling_fixtures;
 mod config_marshalling_tests;
 mod determinism;
+mod scheduler;
 
 fn test_config() -> ResolvedCrateConfig {
     let toml = r#"

@@ -1,3 +1,4 @@
+use crate::backends::rustler::gen_bindings::functions::sync_functions::{SchedulerConfig, classify_free_nif};
 use crate::core::config::TraitBridgeConfig;
 use crate::core::ir::ApiSurface;
 
@@ -14,6 +15,7 @@ pub fn gen_bridge_function(
     opaque_types: &ahash::AHashSet<String>,
     default_types: &ahash::AHashSet<String>,
     core_import: &str,
+    scheduler: &SchedulerConfig<'_>,
 ) -> String {
     use crate::core::ir::TypeRef;
 
@@ -209,7 +211,7 @@ pub fn gen_bridge_function(
         body => body
     };
     out.push_str(&crate::backends::rustler::template_env::render(
-        "nif_function.rs.jinja",
+        classify_free_nif(func, scheduler, true).template(),
         ctx,
     ));
 

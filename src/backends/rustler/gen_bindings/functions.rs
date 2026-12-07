@@ -4,7 +4,7 @@ mod async_methods;
 mod cfg_dedup;
 mod default_deserialization;
 mod shared;
-mod sync_functions;
+pub(in crate::backends::rustler) mod sync_functions;
 mod sync_methods;
 
 pub(super) use async_functions::gen_nif_async_function;

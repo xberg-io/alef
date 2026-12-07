@@ -2826,7 +2826,7 @@
         },
         "cpu_bound_functions": {
           "default": [],
-          "description": "Functions that should be scheduled on the dirty CPU scheduler.\nHTML parsing and other CPU-intensive NIFs should be listed here to avoid\nblocking BEAM scheduler threads.",
+          "description": "Functions that should be scheduled on the dirty CPU scheduler.\nHTML parsing and other CPU-intensive NIFs should be listed here to avoid\nblocking BEAM scheduler threads.\n\nEvery synchronous free function that calls into the core crate is scheduled on the dirty\nCPU scheduler automatically, because the generator cannot see how much work that call does;\nlist it here only to force the choice for a NIF the generator leaves plain.",
           "items": {
             "type": "string"
           },
@@ -2888,6 +2888,14 @@
             "null"
           ]
         },
+        "io_bound_functions": {
+          "default": [],
+          "description": "Functions that block on the network or the filesystem rather than on the CPU.\n\nDownloads and other IO-bound NIFs belong on the dirty IO scheduler: they can wait much\nlonger than a scheduler slice, but they do not need a CPU thread while they wait. Wins over\n[`Self::cpu_bound_functions`] and the automatic dirty-CPU default;\n[`Self::normal_scheduler_functions`] still wins over this list.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "nif_features": {
           "default": null,
           "description": "NIF crate `[features]` to forward to the core crate. If not set, defaults to\nthe core crate's own declared `[features] default = [...]` list (read from its\n`Cargo.toml`), so a consumer whose core crate declares no defaults gets no\nimplicit forwarding. Set to an empty list to disable default feature forwarding\noutright regardless of what the core crate declares.",
@@ -2902,6 +2910,14 @@
         "nif_targets": {
           "default": [],
           "description": "Rust target triples for which precompiled NIFs are uploaded to the\nGitHub release. `RustlerPrecompiled` reads this list to know which\narchives to download at install time. Must agree with the consumer's\nCI build matrix and the `generate-elixir-checksums` action's targets\ninput. When empty, falls back to [`DEFAULT_NIF_TARGETS`]:\n`aarch64-apple-darwin, aarch64-unknown-linux-gnu, x86_64-unknown-linux-gnu, x86_64-pc-windows-msvc`.\nWindows is msvc, not gnu -- `RustlerPrecompiled` resolves the msvc triple at install time\nand rejects any triple this list omits.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "normal_scheduler_functions": {
+          "default": [],
+          "description": "Functions the automatic dirty-CPU default must leave on a normal BEAM scheduler.\nUse this to undo the default for a cheap free function that only reads a field.",
           "items": {
             "type": "string"
           },

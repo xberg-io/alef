@@ -16,6 +16,9 @@ pub(super) fn rustler_default_for_type(ty: &crate::core::ir::TypeRef) -> &'stati
 }
 
 /// Generate a from_json NIF shim for one serde-capable struct type.
+///
+/// `serde_json::from_str` walks and validates the whole document, so the shim runs on the dirty
+/// CPU scheduler instead of sharing a normal scheduler thread with unrelated processes. ~keep
 pub(super) fn gen_from_json_nif(typ: &crate::core::ir::TypeDef, core_import: &str) -> String {
     let type_name = &typ.name;
     let snake = type_name.to_snake_case();
@@ -26,7 +29,7 @@ pub(super) fn gen_from_json_nif(typ: &crate::core::ir::TypeDef, core_import: &st
         typ.rust_path.replace('-', "_")
     };
     format!(
-        "#[rustler::nif]\npub fn {fn_name}(json: String) -> Result<{type_name}, String> {{\n    \
+        "#[rustler::nif(schedule = \"DirtyCpu\")]\npub fn {fn_name}(json: String) -> Result<{type_name}, String> {{\n    \
         serde_json::from_str::<{core_ty}>(&json)\n        \
         .map({type_name}::from)\n        \
         .map_err(|e| e.to_string())\n}}\n"
@@ -242,4 +245,28 @@ pub(super) fn patch_streaming_default_param(
     patched = patched.replace(&old_binding, &new_binding);
 
     patched
+}
+
+#[cfg(test)]
+mod tests {
+    use super::gen_from_json_nif;
+    use crate::core::ir::TypeDef;
+
+    /// The shim decodes a whole JSON document; on a normal scheduler that decode blocks every
+    /// process scheduled on the same thread.
+    #[test]
+    fn from_json_shim_runs_on_the_dirty_cpu_scheduler() {
+        let typ = TypeDef {
+            name: "Document".to_string(),
+            rust_path: "sample_crate::Document".to_string(),
+            ..TypeDef::default()
+        };
+
+        let code = gen_from_json_nif(&typ, "sample_crate");
+
+        assert!(
+            code.contains("#[rustler::nif(schedule = \"DirtyCpu\")]\npub fn document_from_json("),
+            "a JSON decode must not run on a normal scheduler:\n{code}"
+        );
+    }
 }
