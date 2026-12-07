@@ -792,3 +792,68 @@ fn absent_pyclasses_do_not_receive_conversions_or_stub_classes() {
         assert_type_absent_from_runtime_conversions_and_stub(&api, &config, type_name);
     }
 }
+
+/// The pyo3 binding stores a bytes field as an owned `Vec<u8>`, so the generated
+/// `From<Binding>` must move it into the core `Bytes`. The same holds for a map of byte blobs —
+/// e.g. per-language tessdata — where a per-value `to_vec()` copied every blob a second time on
+/// the way back into core. ~keep
+#[test]
+fn pyo3_binding_to_core_moves_owned_bytes_and_byte_maps() {
+    let api = ApiSurface {
+        types: vec![TypeDef {
+            name: "OcrInput".to_string(),
+            rust_path: "test_lib::OcrInput".to_string(),
+            fields: vec![
+                make_field("image", TypeRef::Bytes, false),
+                make_field(
+                    "tessdata",
+                    TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::Bytes)),
+                    true,
+                ),
+            ],
+            has_serde: true,
+            has_default: true,
+            ..Default::default()
+        }],
+        functions: vec![FunctionDef {
+            name: "run".to_string(),
+            rust_path: "test_lib::run".to_string(),
+            params: vec![make_param_def("input", TypeRef::Named("OcrInput".to_string()), false)],
+            return_type: TypeRef::Unit,
+            ..Default::default()
+        }],
+        ..make_api_surface()
+    };
+
+    let content = Pyo3Backend
+        .generate_bindings(&api, &make_config())
+        .expect("generate pyo3 bindings")
+        .into_iter()
+        .find(|file| file.path.ends_with("lib.rs"))
+        .expect("generated pyo3 lib.rs")
+        .content;
+
+    // Only the binding-to-core direction moves; the reverse impl still has to copy a core
+    // `Bytes` into the binding's `Vec<u8>`, so anchor on the impl header.
+    let binding_to_core = content
+        .split("impl From<OcrInput> for test_lib::OcrInput")
+        .nth(1)
+        .expect("the binding-to-core conversion impl");
+    let binding_to_core = &binding_to_core[..binding_to_core
+        .find("impl From<test_lib::OcrInput> for OcrInput")
+        .unwrap_or(binding_to_core.len())];
+
+    assert!(
+        binding_to_core.contains("image: val.image.into(),"),
+        "an owned `Vec<u8>` field must move into core:\n{binding_to_core}"
+    );
+    assert!(
+        binding_to_core
+            .contains("tessdata: val.tessdata.map(|m| m.into_iter().map(|(k, v)| (k, v.into())).collect()),"),
+        "an owned map of byte blobs must move every value:\n{binding_to_core}"
+    );
+    assert!(
+        !binding_to_core.contains("to_vec()"),
+        "the binding-to-core conversion must not copy an owned byte payload:\n{binding_to_core}"
+    );
+}
