@@ -57,6 +57,7 @@ fn record_type() -> TypeDef {
             core_wrapper: CoreWrapper::None,
             vec_inner_core_wrapper: CoreWrapper::None,
             newtype_wrapper: None,
+            is_set: false,
             serde_rename: None,
             serde_flatten: false,
             serde_with: None,

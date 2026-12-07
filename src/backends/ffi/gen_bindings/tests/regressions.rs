@@ -1325,6 +1325,7 @@ fn test_optional_bytes_field_accessor_emits_out_len_and_length_writes() {
         core_wrapper: crate::core::ir::CoreWrapper::None,
         vec_inner_core_wrapper: crate::core::ir::CoreWrapper::None,
         newtype_wrapper: None,
+        is_set: false,
         serde_rename: None,
         serde_flatten: false,
         serde_with: None,

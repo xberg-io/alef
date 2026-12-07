@@ -81,6 +81,7 @@ fn test_generate_docs_typescript_optional_field_emits_consistent_table_cells() {
                 core_wrapper: CoreWrapper::None,
                 vec_inner_core_wrapper: CoreWrapper::None,
                 newtype_wrapper: None,
+                is_set: false,
                 serde_rename: None,
                 serde_flatten: false,
                 serde_with: None,

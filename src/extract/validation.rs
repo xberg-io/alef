@@ -304,6 +304,7 @@ mod tests {
             core_wrapper: Default::default(),
             vec_inner_core_wrapper: Default::default(),
             newtype_wrapper: None,
+            is_set: false,
             serde_rename: None,
             serde_flatten: false,
             serde_with: None,

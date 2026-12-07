@@ -38,6 +38,15 @@ pub struct FieldDef {
     /// Core wrapper on Vec inner elements (e.g., `Vec<Arc<T>>`).
     #[serde(default)]
     pub vec_inner_core_wrapper: CoreWrapper,
+    /// True when the field's core container is a set (`HashSet`, `BTreeSet`, `AHashSet`,
+    /// `IndexSet`, `FxHashSet`).
+    ///
+    /// Type resolution lowers every set to [`TypeRef::Vec`] because the element type and JSON
+    /// shape match a list, but a set has no positional `get(index)` and no stable index. Backends
+    /// that emit a per-element accessor must consult this to suppress it; the whole-collection
+    /// JSON getter is unaffected. ~keep
+    #[serde(default)]
+    pub is_set: bool,
     /// Conversion metadata for a newtype resolved away at this field boundary. Legacy tuple
     /// wrappers use their constructor and `.0`; explicit wrappers retain named operations and
     /// the container path to the resolved value. ~keep
@@ -785,6 +794,7 @@ mod tests {
             typed_default: _,             // language-native default emission
             core_wrapper: _,              // Cow/Arc/Bytes/Box From/Into codegen
             vec_inner_core_wrapper: _,    // Vec<Wrapper<T>> element codegen
+            is_set: _,                    // suppresses index accessors on set containers
             newtype_wrapper: _,           // wrap/unwrap newtype at the binding boundary
             serde_rename: _,              // wire-name parity with core serde
             serde_flatten: _,             // language-native flatten support (e.g. Jackson)

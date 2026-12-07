@@ -268,7 +268,7 @@ pub(super) fn gen_vec_named_element_accessor(
     path_map: &AHashMap<String, String>,
     clone_names: &AHashSet<String>,
 ) -> Option<String> {
-    if typ.has_lifetime_params || field.optional || field.sanitized || field.binding_excluded {
+    if typ.has_lifetime_params || field.optional || field.sanitized || field.binding_excluded || field.is_set {
         return None;
     }
     let TypeRef::Vec(inner) = &field.ty else {

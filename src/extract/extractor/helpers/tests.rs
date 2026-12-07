@@ -478,6 +478,54 @@ fn sensitive_metadata_survives_field_and_variant_extraction() {
     assert!(!extract_enum_variant(&variant).fields[0].sensitive);
 }
 
+// --- is_set ---
+
+fn field_of_declared_type(declared: &str) -> syn::Field {
+    let item: syn::ItemStruct =
+        syn::parse_str(&format!("pub struct Wrapper {{ pub categories: {declared} }}")).unwrap();
+    item.fields.into_iter().next().expect("wrapper has one field")
+}
+
+#[test]
+fn extract_field_marks_set_containers_as_is_set() {
+    for declared in [
+        "HashSet<PiiCategory>",
+        "BTreeSet<String>",
+        "AHashSet<u32>",
+        "IndexSet<MyType>",
+    ] {
+        let extracted = extract_field(&field_of_declared_type(declared), None).0;
+        assert!(
+            extracted.is_set,
+            "`{declared}` must be recorded as a set-typed field;\nactual: {extracted:?}"
+        );
+        assert!(
+            matches!(extracted.ty, crate::core::ir::TypeRef::Vec(_)),
+            "`{declared}` must still resolve to a list-shaped TypeRef for JSON getters"
+        );
+    }
+}
+
+#[test]
+fn extract_field_leaves_vec_and_option_vec_unset() {
+    let vec_field = field_of_declared_type("Vec<PiiCategory>");
+    let optional_vec = field_of_declared_type("Option<Vec<PiiCategory>>");
+
+    assert!(!extract_field(&vec_field, None).0.is_set);
+    assert!(!extract_field(&optional_vec, None).0.is_set);
+}
+
+#[test]
+fn extract_field_marks_option_of_set_as_is_set() {
+    let extracted = extract_field(&field_of_declared_type("Option<HashSet<PiiCategory>>"), None).0;
+
+    assert!(
+        extracted.is_set,
+        "`Option<HashSet<_>>` must still be recorded as set-typed"
+    );
+    assert!(extracted.optional, "`Option<HashSet<_>>` must remain optional");
+}
+
 // --- extract_serde_with ---
 
 #[test]

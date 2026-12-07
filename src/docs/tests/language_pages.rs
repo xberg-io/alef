@@ -353,6 +353,7 @@ fn test_generate_docs_with_type_renders_fields_and_doc() {
                 core_wrapper: CoreWrapper::None,
                 vec_inner_core_wrapper: CoreWrapper::None,
                 newtype_wrapper: None,
+                is_set: false,
                 serde_rename: None,
                 serde_flatten: false,
                 serde_with: None,

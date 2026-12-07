@@ -412,6 +412,7 @@ mod tests {
             core_wrapper: CoreWrapper::None,
             vec_inner_core_wrapper: CoreWrapper::None,
             newtype_wrapper: None,
+            is_set: false,
             serde_rename: serde_rename.map(str::to_string),
             serde_flatten: false,
             serde_with: None,

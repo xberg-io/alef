@@ -246,6 +246,7 @@ fn test_field_and_same_named_method_do_not_emit_duplicate_symbol() {
                 core_wrapper: crate::core::ir::CoreWrapper::None,
                 vec_inner_core_wrapper: crate::core::ir::CoreWrapper::None,
                 newtype_wrapper: None,
+                is_set: false,
                 serde_rename: None,
                 serde_flatten: false,
                 serde_with: None,

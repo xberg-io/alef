@@ -294,6 +294,18 @@ pub(crate) fn detect_vec_inner_core_wrapper(ty: &syn::Type) -> crate::core::ir::
     CoreWrapper::None
 }
 
+/// Detect if the field's resolved container is a set (`HashSet`, `BTreeSet`, `AHashSet`,
+/// `IndexSet`, `FxHashSet`), peeking through `Option<...>`.
+///
+/// The resolver lowers a set to `TypeRef::Vec`, so only this pre-resolution probe can record
+/// that the container is unordered and has no index accessor.
+pub(crate) fn detect_is_set(ty: &syn::Type) -> bool {
+    matches!(
+        outermost_ident(ty).as_deref(),
+        Some("HashSet" | "BTreeSet" | "AHashSet" | "IndexSet" | "FxHashSet")
+    )
+}
+
 /// If the resolved type is `TypeRef::Optional(inner)`, unwrap it and mark as optional.
 pub(crate) fn unwrap_optional(ty: TypeRef) -> (TypeRef, bool) {
     match ty {

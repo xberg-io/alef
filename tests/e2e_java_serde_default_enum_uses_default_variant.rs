@@ -102,6 +102,7 @@ fn java_builder_uses_correct_default_variant_for_serde_default_enum_field() {
             core_wrapper: Default::default(),
             vec_inner_core_wrapper: Default::default(),
             newtype_wrapper: None,
+            is_set: false,
             serde_rename: None,
             serde_flatten: false,
             serde_with: None,

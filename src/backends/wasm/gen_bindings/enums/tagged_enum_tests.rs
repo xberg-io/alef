@@ -50,6 +50,7 @@ fn gen_tagged_enum_struct_variant_preserves_optional_fields() {
         core_wrapper: crate::core::ir::CoreWrapper::None,
         vec_inner_core_wrapper: crate::core::ir::CoreWrapper::None,
         newtype_wrapper: None,
+        is_set: false,
         serde_rename: None,
         serde_flatten: false,
         serde_with: None,

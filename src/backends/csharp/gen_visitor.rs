@@ -530,6 +530,7 @@ mod tests {
             core_wrapper: crate::core::ir::CoreWrapper::None,
             vec_inner_core_wrapper: crate::core::ir::CoreWrapper::None,
             newtype_wrapper: None,
+            is_set: false,
             serde_rename: serde_rename.map(str::to_string),
             serde_flatten: false,
             serde_with: None,

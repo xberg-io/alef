@@ -8,7 +8,7 @@ use super::attributes::{
     extract_version_annotation, has_alef_sensitive, has_serde_default,
 };
 use super::field_types::{
-    detect_core_wrapper, detect_vec_inner_core_wrapper, extract_field_type_rust_path, syn_type_is_boxed,
+    detect_core_wrapper, detect_is_set, detect_vec_inner_core_wrapper, extract_field_type_rust_path, syn_type_is_boxed,
     unwrap_optional,
 };
 use super::rustdoc::extract_doc_comments;
@@ -39,6 +39,7 @@ pub(crate) fn extract_field(field: &syn::Field, crate_name: Option<&str>) -> (Fi
     let type_rust_path = extract_field_type_rust_path(&field.ty, crate_name);
     let core_wrapper = detect_core_wrapper(&field.ty);
     let vec_inner_core_wrapper = detect_vec_inner_core_wrapper(&field.ty);
+    let is_set = detect_is_set(&field.ty);
 
     let resolved = type_resolver::resolve_type(&field.ty);
     let (ty, optional) = unwrap_optional(resolved);
@@ -82,6 +83,7 @@ pub(crate) fn extract_field(field: &syn::Field, crate_name: Option<&str>) -> (Fi
             typed_default,
             core_wrapper,
             vec_inner_core_wrapper,
+            is_set,
             newtype_wrapper: None,
             serde_rename,
             serde_flatten,
