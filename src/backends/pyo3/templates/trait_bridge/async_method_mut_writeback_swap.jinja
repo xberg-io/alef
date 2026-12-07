@@ -13,15 +13,14 @@ let __alef_doc = std::mem::take({{ mut_param_name }});
 // Both GIL acquisitions happen on the blocking pool, never on the async runtime's worker: an
 // `attach` on a tokio worker parks it until the interpreter is free, and every callback here is
 // invoked from one. ~keep
-let __alef_out: std::result::Result<{{ mut_core_ty }}, ({{ mut_core_ty }}, {{ error_type }})> =
-    tokio::task::spawn_blocking(move || {
+let __alef_out: std::result::Result<{{ mut_core_ty }}, ({{ mut_core_ty }}, {{ error_type }})> = match tokio::task::spawn_blocking(move || {
         Python::attach(|py| {
             // The document is moved into a Python object we keep a handle to, so it can be read
             // back out on the `None` and error paths. `Py::new` only fails on allocation failure,
             // where the document is unrecoverable anyway.
             let __alef_native = match Py::new(py, {{ mut_native_ty }}::from(__alef_doc)) {
                 Ok(native) => native,
-                Err(e) => return Err(({{ mut_core_ty }}::default(), {{ spawn_error_expr }})),
+                Err(e) => return Err(({{ mut_core_ty }}::default(), {{ error_expr }})),
             };
             let __alef_back = (|| -> pyo3::PyResult<{{ mut_native_ty }}> {
                 let obj = __alef_native.bind(py);
@@ -58,7 +57,12 @@ let __alef_out: std::result::Result<{{ mut_core_ty }}, ({{ mut_core_ty }}, {{ er
         })
     })
     .await
-    .map_err(|e| ({{ mut_core_ty }}::default(), {{ spawn_error_expr }}))?;
+    {
+        Ok(__alef_outcome) => __alef_outcome,
+        // A panicking host joins here; restore the caller's value from the default so both arms
+        // stay the same shape rather than propagating a tuple through `?`. ~keep
+        Err(e) => Err(({{ mut_core_ty }}::default(), {{ spawn_error_expr }})),
+    };
 
 match __alef_out {
     Ok(__alef_document) => {

@@ -654,6 +654,13 @@ fn test_async_mut_writeback_swaps_a_lossless_document_instead_of_cloning_it() {
         body.contains("Err((<Doc>::from(__alef_native.bind(py).borrow().clone()), error))"),
         "a host error must restore the caller's document before propagating:\n{body}"
     );
+    assert!(
+        body.contains("Ok(__alef_outcome) => __alef_outcome,")
+            && !body.contains(".map_err(|e| (Doc::default(),")
+            && !body.contains(".map_err(|e| (<Doc>::default(),"),
+        "the blocking task's join error must be matched into the same `(document, error)` shape, \
+         not propagated through `?`:\n{body}"
+    );
 }
 
 /// A writeback type that drops a field at the binding boundary (here `#[serde(skip)]`) must keep
