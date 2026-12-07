@@ -597,6 +597,83 @@ fn test_gen_async_method_bodies_take_the_gil_inside_spawn_blocking() {
     }
 }
 
+/// A pyo3 0.30 `Python::import`/`call_method0` already returns a `Bound`, so rebinding the
+/// captured context with `.into_bound(py)` does not compile: `Bound` only has that method
+/// through the `BoundObject` trait, which the generated module does not import. Every async
+/// bridge shape must call `ctx.run` on the `Bound` the import produced. ~keep
+#[test]
+fn test_gen_async_method_bodies_use_the_bound_context_directly() {
+    let mut generator = make_struct_aware_generator("my_lib", &["Doc"]);
+    generator.struct_return_types.insert("Doc".to_string());
+    let trait_def = make_trait_def("MyTrait", "my_lib::MyTrait", vec![]);
+    let bridge_cfg = make_bridge_cfg("MyTrait");
+    let spec = struct_param_spec(&trait_def, &bridge_cfg);
+    let writeback_method = MethodDef {
+        params: vec![ParamDef {
+            is_mut: true,
+            ..make_param_def("doc", TypeRef::Named("Doc".to_string()), true)
+        }],
+        ..make_method_def("update", vec![], TypeRef::Unit, true, true, false)
+    };
+
+    // Each marker is emitted by exactly one template, so a shape that falls through to another
+    // template fails here instead of passing a no-op assertion.
+    let mut bodies = vec![
+        (
+            "named return",
+            generator.gen_async_method_body(
+                &make_method_def("lookup", vec![], TypeRef::Named("Doc".to_string()), true, true, false),
+                &spec,
+            ),
+            "serde_json::from_str::<Doc>",
+        ),
+        (
+            "unit return",
+            generator.gen_async_method_body(
+                &make_method_def("tick", vec![], TypeRef::Unit, true, true, false),
+                &spec,
+            ),
+            "map(|_| ())",
+        ),
+        (
+            "non-unit return",
+            generator.gen_async_method_body(
+                &make_method_def("name", vec![], TypeRef::String, true, true, false),
+                &spec,
+            ),
+            "extract::<String>()",
+        ),
+        (
+            "mut writeback",
+            generator.gen_async_method_body(&writeback_method, &spec),
+            "let __alef_updated",
+        ),
+    ];
+
+    generator.swap_writeback_types.insert("Doc".to_string());
+    bodies.push((
+        "mut writeback swap",
+        generator.gen_async_method_body(&writeback_method, &spec),
+        "std::mem::take",
+    ));
+
+    for (shape, body, marker) in bodies {
+        assert!(
+            body.contains(marker),
+            "{shape} body must use its own template (missing `{marker}`):\n{body}"
+        );
+        assert!(
+            body.contains("ctx.call_method1(\"run\""),
+            "{shape} body must invoke the host method through the captured context:\n{body}"
+        );
+        assert!(
+            !body.contains(".into_bound(py)"),
+            "{shape} body must use the `Bound` that `Python::import` already returned; pyo3 0.30 \
+             rejects rebinding it with `.into_bound(py)`:\n{body}"
+        );
+    }
+}
+
 fn make_doc_writeback_generator(swap: bool) -> Pyo3BridgeGenerator {
     let mut generator = make_struct_aware_generator("my_lib", &["Doc", "DocConfig"]);
     if swap {

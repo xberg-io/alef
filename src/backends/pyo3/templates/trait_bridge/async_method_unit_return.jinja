@@ -13,8 +13,7 @@ tokio::task::spawn_blocking(move || {
         let ctx = py
             .import("contextvars")
             .and_then(|m| m.call_method0("copy_context"))
-            .map_err(|e| {{ error_expr }})?
-            .into_bound(py);
+            .map_err(|e| {{ error_expr }})?;
 
         let bound_method = obj.getattr("{{ method_name }}").map_err(|e| {{ error_expr }})?;
         ctx.call_method1("run", ({{ run_args }}))
