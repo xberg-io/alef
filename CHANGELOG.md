@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Ruby: a variadic `Bytes` parameter is scanned as a Ruby String again, so the generated preamble no longer wraps an unnecessary `unsafe { value.as_slice() }` around a `Vec<u8>` decode.
 - Elixir: a fallible async NIF returns its `Result` from the shared-runtime body instead of applying `?` a second time, so the generated NIF compiles again (`E0277` on every fallible async function).
 - `alef diff`: a managed TOML's preview no longer carries the on-disk `# alef:hash:` line into one side of the comparison, so a clean tree reports no pending change and `alef diff --exit-code` can pass again.
 - Docs: `alef docs` and the `alef verify` render apply the workspace's `[[workspace.sync.text_replacements]]` rules to the pages they produce, so a committed correction to a generated reference page is no longer reported as drift or overwritten on the next run (#1060).

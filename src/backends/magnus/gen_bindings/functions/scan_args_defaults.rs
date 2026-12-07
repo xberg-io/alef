@@ -55,7 +55,11 @@ fn param_scan_args_type(
             mapper.map_type(&p.ty)
         }
     } else {
-        mapper.map_type(&p.ty)
+        // `param_type` maps a `Bytes` payload to `magnus::RString` (and a `Vec<Bytes>` to a
+        // `Vec` of them). Falling back to the raw mapper here decoded it as `Vec<u8>` (a Ruby
+        // Array of integers) while the emitted preamble then treated it as an `RString`,
+        // producing an unnecessary `unsafe` block and an extra copy. ~keep
+        crate::backends::magnus::type_map::param_type(&p.ty)
     };
     if p.optional || promoted {
         format!("Option<{inner}>")
@@ -83,7 +87,8 @@ fn param_scan_args_type_extended(
     } else if matches!(p.ty, TypeRef::String | TypeRef::Primitive(_)) && (p.optional || promoted || treat_as_optional) {
         "magnus::Value".to_string()
     } else {
-        mapper.map_type(&p.ty)
+        // See `param_scan_args_type`: a byte payload must be scanned as a Ruby String.
+        crate::backends::magnus::type_map::param_type(&p.ty)
     };
     if p.optional || promoted || treat_as_optional {
         format!("Option<{inner}>")
@@ -206,4 +211,32 @@ pub(in crate::backends::magnus::gen_bindings::functions) fn gen_scan_args_prolog
     }
 
     lines.join("\n    ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backends::magnus::type_map::MagnusMapper;
+    use crate::core::ir::TypeRef;
+
+    /// A variadic `Bytes` parameter must be scanned as a Ruby String, matching what
+    /// `bytes_params_preamble` assumes. Scanning it as `Vec<u8>` decoded a Ruby Array of
+    /// integers and then wrapped `as_slice()` in a pointless `unsafe` block. ~keep
+    #[test]
+    fn a_variadic_bytes_param_is_scanned_as_a_ruby_string() {
+        let params = vec![crate::core::ir::ParamDef {
+            name: "bytes".to_string(),
+            ty: TypeRef::Bytes,
+            ..Default::default()
+        }];
+        let code = gen_scan_args_prologue_with_defaults(&params, &MagnusMapper, &AHashSet::new(), false);
+        assert!(
+            code.contains("<(magnus::RString,), (), (), (), (), ()>"),
+            "the scan_args tuple must decode a Ruby String, got:\n{code}"
+        );
+        assert!(
+            !code.contains("Vec<u8>"),
+            "a byte payload must not decode as a Ruby Array:\n{code}"
+        );
+    }
 }
