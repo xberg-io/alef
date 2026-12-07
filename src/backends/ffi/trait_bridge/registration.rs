@@ -410,13 +410,32 @@ let {0} = (*__alef_wb_{0}).clone();
             ));
             out.push_str(&format!(
                 "let (__alef_result, __alef_out_{name}_addr) = tokio::task::spawn_blocking(move || _task.call())
+.await
 ",
                 name = wb.name
             ));
-            out.push_str(
-                ".await
+            // The `JoinError` handling must chain onto the awaited call, before the tuple is
+            // destructured into `let` bindings: the `let _out_...` statement below cannot sit
+            // between `.await` and its `.map_err`. ~keep
+            if has_error {
+                let spawn_error_constructor =
+                    spec.make_error(&format!("format!(\"spawn_blocking failed in {method_name}: {{}}\", e)"));
+                out.push_str(
+                    crate::backends::ffi::template_env::render(
+                        "ffi_async_map_err_method.jinja",
+                        crate::alef_context! {
+                            spawn_error_constructor => &spawn_error_constructor,
+                        },
+                    )
+                    .trim_end(),
+                );
+                out.push_str(";\n");
+            } else {
+                out.push_str(
+                    ".unwrap_or_else(|_| ((), 0usize));
 ",
-            );
+                );
+            }
             out.push_str(&format!(
                 "let _out_{name} = __alef_out_{name}_addr as *mut std::ffi::c_char;
 ",
@@ -424,14 +443,6 @@ let {0} = (*__alef_wb_{0}).clone();
             ));
             if has_error {
                 let inner_error_constructor = spec.make_error("e.to_string()");
-                let spawn_error_constructor =
-                    spec.make_error(&format!("format!(\"spawn_blocking failed in {method_name}: {{}}\", e)"));
-                out.push_str(&crate::backends::ffi::template_env::render(
-                    "ffi_async_map_err_method.jinja",
-                    crate::alef_context! {
-                        spawn_error_constructor => &spawn_error_constructor,
-                    },
-                ));
                 out.push_str(
                     "let __alef_result = __alef_result.map_err(|e: Box<dyn std::error::Error + Send + Sync>| ",
                 );
@@ -453,10 +464,6 @@ __alef_result?;
 ",
                 );
             } else {
-                out.push_str(
-                    ".unwrap_or_else(|_| ((), 0usize));
-",
-                );
                 out.push_str(&self.gen_writeback_apply(
                     wb,
                     method,
@@ -538,7 +545,7 @@ mod tests {
     use super::*;
     use crate::codegen::generators::trait_bridge::TraitBridgeGenerator;
     use crate::core::config::TraitBridgeConfig;
-    use crate::core::ir::{MethodDef, ReceiverKind, TypeDef, TypeRef};
+    use crate::core::ir::{MethodDef, ParamDef, ReceiverKind, TypeDef, TypeRef};
     use std::collections::HashMap;
 
     fn make_bridge_cfg_with_register(trait_name: &str) -> TraitBridgeConfig {
@@ -702,5 +709,55 @@ mod tests {
     fn trait_bridge_generator_foreign_object_type() {
         let generator = make_generator();
         assert_eq!(generator.foreign_object_type(), "*const std::ffi::c_void");
+    }
+
+    /// A fallible async method with a `&mut` writeback parameter allocates its reply slot inside
+    /// the `spawn_blocking` closure, so the awaited result is a `(Result<_, _>, usize)` tuple. The
+    /// `JoinError` mapping must chain directly onto the `.await`; emitting it after the
+    /// `let _out_<name>` binding produced `let ... = spawn_blocking(...).await` followed by a bare
+    /// `let _out_... = ...;` and then a `.map_err(...)` statement, which is not valid Rust.
+    #[test]
+    fn async_writeback_method_chains_join_error_mapping_before_out_slot() {
+        let generator = make_generator();
+        let bridge_cfg = make_bridge_cfg_with_register("PostProcessor");
+        let mut method = make_method_required("process");
+        method.is_async = true;
+        method.params = vec![ParamDef {
+            name: "document".to_string(),
+            ty: TypeRef::Named("Document".to_string()),
+            is_ref: true,
+            is_mut: true,
+            ..ParamDef::default()
+        }];
+        let trait_def = make_trait_def("PostProcessor", vec![method.clone()]);
+        let spec = make_spec(&trait_def, &bridge_cfg);
+
+        let body = generator.gen_async_method_body(&method, &spec);
+
+        let chained = ".await
+    .map_err(|e| MyError::from(format!(\"spawn_blocking failed in process: {}\", e)))?;
+let _out_document";
+        assert!(
+            body.contains(chained),
+            "the JoinError map_err must chain onto .await and terminate before the out slot binding;\nactual body:\n{body}"
+        );
+
+        let await_at = body
+            .find(".await\n")
+            .expect("awaited spawn_blocking call must be present");
+        let map_err_at = body
+            .find(".map_err(|e| MyError::from(format!(\"spawn_blocking failed in process: {}\", e)))?")
+            .expect("JoinError map_err must be chained onto .await");
+        let out_at = body
+            .find("let _out_document")
+            .expect("out slot binding must be present");
+        let inner_at = body
+            .find("let __alef_result = __alef_result.map_err(|e: Box<dyn std::error::Error + Send + Sync>|")
+            .expect("inner error mapping must run after destructuring");
+
+        assert!(
+            await_at < map_err_at && map_err_at < out_at && out_at < inner_at,
+            "the chained map_err must precede the out slot binding, which must precede the inner error map;\nactual body:\n{body}"
+        );
     }
 }
