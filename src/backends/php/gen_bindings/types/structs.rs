@@ -17,7 +17,7 @@ use super::enums::ty_references_untagged_data_enum;
 mod constructor_init;
 mod getters;
 mod wire_aliases;
-use getters::{JSON_TEXT_EXPR, add_php_getter};
+use getters::{JSON_TEXT_EXPR, add_php_getter, php_bytes_getter};
 
 mod scalar;
 pub use scalar::is_php_prop_scalar;
@@ -834,6 +834,10 @@ fn gen_struct_methods_impl(
                 &body,
                 has_property,
             );
+            continue;
+        }
+        if let Some((ret, body)) = php_bytes_getter(field) {
+            add_php_getter(&mut impl_builder, &getter_ident, &field.name, &ret, &body, has_property);
             continue;
         }
         let map_fn = |ty: &crate::core::ir::TypeRef| mapper.map_type(ty);

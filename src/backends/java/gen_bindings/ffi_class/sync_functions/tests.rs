@@ -1,4 +1,5 @@
 use super::*;
+use crate::backends::java::gen_bindings::marshal::SplitBytesTypes;
 use crate::core::ir::ParamDef;
 
 fn get_language_fn() -> FunctionDef {
@@ -67,6 +68,7 @@ fn capsule_method_emits_configured_host_type_and_construct_expr() {
             bridge_param_names: &HashSet::new(),
             bridge_type_aliases: &HashSet::new(),
             config: &cfg,
+            split_bytes: &SplitBytesTypes::default(),
         },
     );
     assert!(
@@ -100,6 +102,7 @@ fn capsule_method_registers_named_temporary_before_invocation() {
             bridge_param_names: &HashSet::new(),
             bridge_type_aliases: &HashSet::new(),
             config: &cfg,
+            split_bytes: &SplitBytesTypes::default(),
         },
     );
 
@@ -128,6 +131,7 @@ fn capsule_method_errors_when_host_type_empty() {
             bridge_param_names: &HashSet::new(),
             bridge_type_aliases: &HashSet::new(),
             config: &cfg,
+            split_bytes: &SplitBytesTypes::default(),
         },
     );
     assert!(
@@ -155,6 +159,7 @@ fn capsule_method_errors_when_construct_expr_empty() {
             bridge_param_names: &HashSet::new(),
             bridge_type_aliases: &HashSet::new(),
             config: &cfg,
+            split_bytes: &SplitBytesTypes::default(),
         },
     );
     assert!(

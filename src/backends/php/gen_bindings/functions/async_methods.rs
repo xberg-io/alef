@@ -15,8 +15,8 @@ use super::super::helpers::{
 use super::params::{
     PhpEnumReturnSets, PhpFunctionTarget, PhpParamTypeSets, apply_bridge_none_substitutions,
     apply_default_param_substitutions, bridge_param_names, gen_php_serde_let_bindings, has_ref_named_params,
-    has_sanitized_recoverable, override_bytes_return_type, promote_default_params, promoted_default_param_names,
-    return_type_sig,
+    has_sanitized_recoverable, is_php_bytes_return, override_bytes_return_type, promote_default_params,
+    promoted_default_param_names, return_type_sig,
 };
 use super::stubs::gen_stub_return;
 
@@ -55,7 +55,7 @@ pub(crate) fn gen_async_function_as_static_method(
     let return_type = mapper.map_type(&func.return_type);
     let json_wrap = func.error_type.is_none() && has_json_param(&func.params);
     let mut return_annotation = mapper.wrap_return(&return_type, func.error_type.is_some() || json_wrap);
-    if matches!(&func.return_type, TypeRef::Bytes) {
+    if is_php_bytes_return(&func.return_type) {
         return_annotation = override_bytes_return_type(&return_annotation);
     }
 

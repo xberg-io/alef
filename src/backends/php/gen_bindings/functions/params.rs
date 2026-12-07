@@ -35,13 +35,22 @@ pub(super) fn return_type_sig(annotation: &str) -> String {
     }
 }
 
-/// For Bytes return types, ext-php-rs marshals Vec<u8> as a PHP array, not a string.
-/// We need to override the return type to String for PHP binary-safe string handling.
-/// Replaces "PhpResult<Vec<u8>>" with "PhpResult<String>" or "Vec<u8>" with "String".
+/// For Bytes return types, ext-php-rs marshals `Vec<u8>` through the generic sequence impl,
+/// producing a PHP array with one integer per byte. A `Bytes` return is a byte payload, so
+/// declare the zend string wrapper (`Binary<u8>`) as the return type; the body wraps the value
+/// (see `php_wrap_return`). `Option<Vec<u8>>` becomes `Option<Binary<u8>>` by the same
+/// replacement, preserving optionality.
 pub(super) fn override_bytes_return_type(annotation: &str) -> String {
-    annotation
-        .replace("PhpResult<Vec<u8>>", "PhpResult<String>")
-        .replace("Vec<u8>", "String")
+    annotation.replace("Vec<u8>", "ext_php_rs::binary::Binary<u8>")
+}
+
+/// Whether a return is a byte payload (`Bytes`, optionally wrapped in `Option`).
+pub(super) fn is_php_bytes_return(ty: &crate::core::ir::TypeRef) -> bool {
+    match ty {
+        crate::core::ir::TypeRef::Bytes => true,
+        crate::core::ir::TypeRef::Optional(inner) => matches!(inner.as_ref(), crate::core::ir::TypeRef::Bytes),
+        _ => false,
+    }
 }
 
 /// Build the set of parameter names that are trait bridge params.

@@ -31,12 +31,14 @@ pub(crate) fn php_wrap_return(
 ) -> String {
     match return_type {
         TypeRef::Bytes => {
-            // ~keep Indexing with `[..]` derefs every byte-ish shape -- an owned `Vec<u8>` or
-            // `bytes::Bytes`, and equally a borrowed `&Bytes`/`&[u8]` from an accessor -- straight
-            // to the `&[u8]` `from_utf8_lossy` wants. The old `returns_ref` split allocated an
-            // intermediate `Vec` on both paths, and `clippy::unnecessary_to_owned` rejected the
-            // borrowed one: `from_utf8_lossy(&x.to_vec())` is a copy the borrow never needed.
-            format!("String::from_utf8_lossy(&{expr}[..]).into_owned()")
+            // A `Bytes` return is a byte payload, not text: `Binary<u8>` writes one zend string
+            // and preserves every byte. The previous `from_utf8_lossy` path silently replaced
+            // invalid sequences, corrupting binary output. ~keep
+            if returns_ref {
+                format!("ext_php_rs::binary::Binary::new({expr}.to_vec())")
+            } else {
+                format!("ext_php_rs::binary::Binary::new({expr})")
+            }
         }
         TypeRef::Primitive(p) if needs_i64_cast(p) => {
             format!("{expr} as i64")
@@ -110,6 +112,13 @@ pub(crate) fn php_wrap_return(
             }
         }
         TypeRef::Optional(inner) => match inner.as_ref() {
+            TypeRef::Bytes => {
+                if returns_ref {
+                    format!("{expr}.map(|v| ext_php_rs::binary::Binary::new(v.to_vec()))")
+                } else {
+                    format!("{expr}.map(ext_php_rs::binary::Binary::new)")
+                }
+            }
             TypeRef::Primitive(p) if needs_i64_cast(p) => {
                 format!("{expr}.map(|v| v as i64)")
             }
