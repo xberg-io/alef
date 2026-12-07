@@ -77,7 +77,7 @@ heck = "0.5"
 # a bump must keep that behavior green instead of freezing the dependency. ~keep
 icu_casemap = "2.4"
 jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
-jsonschema = { version = "0.64", default-features = false, features = ["resolve-file"] }
+jsonschema = { version = "0.65", default-features = false, features = ["resolve-file"] }
 libloading = { version = "0.9", optional = true }
 minijinja = { version = "3.1", features = ["serde"] }
 proc-macro2 = "1"
@@ -87,7 +87,7 @@ regex = "1"
 schemars = "1"
 semver = "1"
 serde = { version = "1", features = ["derive"] }
-serde-saphyr = { version = "2.2", default-features = false, features = ["deserialize"] }
+serde-saphyr = { version = "3.0", default-features = false, features = ["deserialize"] }
 serde_json = "1"
 sha2 = "0.11"
 similar = "3"
