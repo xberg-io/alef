@@ -11,7 +11,10 @@ use heck::ToLowerCamelCase;
 use std::collections::HashSet;
 
 mod capsule;
+mod enum_params;
 mod writeback;
+
+use enum_params::{EnumParamTypes, ForwarderParamTypes, enum_param_conversion};
 
 pub(super) struct ForwarderArg {
     setup_line: Option<String>,
@@ -30,6 +33,7 @@ fn forwarder_param_signature(
     swift_param_name: &str,
     optional: bool,
     known_dto_names: &std::collections::HashSet<String>,
+    enums: EnumParamTypes<'_>,
 ) -> (String, ForwarderArg) {
     let inner_ty = if optional {
         if let TypeRef::Optional(inner) = ty {
@@ -47,7 +51,24 @@ fn forwarder_param_signature(
             inner.to_string()
         }
     };
+    let is_optional = optional || matches!(ty, TypeRef::Optional(_));
     match &inner_ty {
+        TypeRef::Named(name) if enums.all.contains(name) => {
+            let local = format!("_rb_{swift_param_name}");
+            (
+                make_optional(name),
+                ForwarderArg {
+                    setup_line: Some(enum_param_conversion(
+                        swift_param_name,
+                        &local,
+                        false,
+                        is_optional,
+                        enums.unit.contains(name),
+                    )),
+                    arg_expr: local,
+                },
+            )
+        }
         TypeRef::Bytes => {
             let swift_ty = make_optional("[UInt8]");
             let local = format!("_rb_{swift_param_name}");
@@ -69,6 +90,22 @@ fn forwarder_param_signature(
             )
         }
         TypeRef::Vec(elem) => match elem.as_ref() {
+            TypeRef::Named(name) if enums.all.contains(name) => {
+                let local = format!("_rb_{swift_param_name}");
+                (
+                    make_optional(&format!("[{name}]")),
+                    ForwarderArg {
+                        setup_line: Some(enum_param_conversion(
+                            swift_param_name,
+                            &local,
+                            true,
+                            is_optional,
+                            enums.unit.contains(name),
+                        )),
+                        arg_expr: local,
+                    },
+                )
+            }
             TypeRef::String => {
                 let swift_ty = make_optional("[String]");
                 let local = format!("_rb_{swift_param_name}");
@@ -214,11 +251,18 @@ fn forwarder_param_signature(
 fn prepared_param_signature(
     param: &crate::core::ir::ParamDef,
     swift_name: &str,
-    known_dto_names: &HashSet<String>,
-    owned_types: &HashSet<String>,
+    types: ForwarderParamTypes<'_>,
 ) -> (String, ForwarderArg) {
-    let (signature, mut argument) = forwarder_param_signature(&param.ty, swift_name, param.optional, known_dto_names);
-    if crate::backends::swift::owned_vector_inputs::element(param).is_some_and(|name| owned_types.contains(name)) {
+    let (signature, mut argument) = forwarder_param_signature(
+        &param.ty,
+        swift_name,
+        param.optional,
+        types.known_dto_names,
+        types.enums,
+    );
+    if crate::backends::swift::owned_vector_inputs::element(param)
+        .is_some_and(|name| types.owned_vector_types.contains(name))
+    {
         argument.setup_line = Some(crate::backends::swift::owned_vector_inputs::conversion(
             param,
             &argument.arg_expr,
@@ -302,6 +346,10 @@ pub(super) fn emit_free_function_forwarders(
         .into_iter()
         .map(|input| input.name)
         .collect();
+    let enum_params = EnumParamTypes {
+        all: enum_names,
+        unit: unit_enum_names,
+    };
 
     for func in &api.functions {
         if func.binding_excluded || !bridgeability.is_bridgeable(func) {
@@ -330,8 +378,11 @@ pub(super) fn emit_free_function_forwarders(
                     func,
                     &swift_name,
                     capsule_cfg,
-                    known_dto_names,
-                    &owned_vector_types,
+                    ForwarderParamTypes {
+                        known_dto_names,
+                        owned_vector_types: &owned_vector_types,
+                        enums: enum_params,
+                    },
                     out,
                 );
             } else {
@@ -339,8 +390,11 @@ pub(super) fn emit_free_function_forwarders(
                     func,
                     &swift_name,
                     capsule_cfg,
-                    known_dto_names,
-                    &owned_vector_types,
+                    ForwarderParamTypes {
+                        known_dto_names,
+                        owned_vector_types: &owned_vector_types,
+                        enums: enum_params,
+                    },
                     out,
                 );
             }
@@ -350,7 +404,7 @@ pub(super) fn emit_free_function_forwarders(
             crate::codegen::mut_writeback::writeback_param(&func.params, &func.return_type, &opaque_types)
                 .and_then(crate::codegen::mut_writeback::writeback_type_name)
         {
-            writeback::emit_free_function_forwarder(func, &swift_name, wb_type_name, known_dto_names, out);
+            writeback::emit_free_function_forwarder(func, &swift_name, wb_type_name, known_dto_names, enum_params, out);
             continue;
         }
         if func.is_async {
@@ -358,8 +412,7 @@ pub(super) fn emit_free_function_forwarders(
                 func,
                 &swift_name,
                 known_dto_names,
-                enum_names,
-                unit_enum_names,
+                enum_params,
                 FreeFunctionForwarderContext {
                     handle_returned_types: &handle_returned_types,
                     error_type_name,
@@ -373,7 +426,7 @@ pub(super) fn emit_free_function_forwarders(
                 func,
                 &swift_name,
                 known_dto_names,
-                unit_enum_names,
+                enum_params,
                 FreeFunctionForwarderContext {
                     handle_returned_types: &handle_returned_types,
                     error_type_name,
@@ -390,7 +443,7 @@ pub(super) fn emit_single_free_function_forwarder(
     func: &FunctionDef,
     swift_name: &str,
     known_dto_names: &HashSet<String>,
-    unit_enum_names: &HashSet<String>,
+    enums: EnumParamTypes<'_>,
     context: FreeFunctionForwarderContext<'_>,
     out: &mut String,
 ) {
@@ -414,14 +467,18 @@ pub(super) fn emit_single_free_function_forwarder(
         format!(" -> {return_ty}")
     };
 
+    let param_types = ForwarderParamTypes {
+        known_dto_names,
+        owned_vector_types,
+        enums,
+    };
     let mut sig_params: Vec<String> = Vec::with_capacity(func.params.len());
     let mut conversion_lines: Vec<String> = Vec::new();
     let mut call_args: Vec<String> = Vec::with_capacity(func.params.len());
 
     for param in &func.params {
         let swift_param_name = swift_ident(&param.name.to_lower_camel_case());
-        let (swift_ty, local_expr) =
-            prepared_param_signature(param, &swift_param_name, known_dto_names, owned_vector_types);
+        let (swift_ty, local_expr) = prepared_param_signature(param, &swift_param_name, param_types);
         let param_default = if param.optional { " = nil" } else { "" };
         sig_params.push(format!("{swift_param_name}: {swift_ty}{param_default}"));
         if let Some(line) = local_expr.setup_line.clone() {
@@ -492,7 +549,7 @@ pub(super) fn emit_single_free_function_forwarder(
                 class_name => &class_name,
             },
         )
-    } else if matches!(&func.return_type, TypeRef::Named(name) if unit_enum_names.contains(name)) {
+    } else if matches!(&func.return_type, TypeRef::Named(name) if enums.unit.contains(name)) {
         // `known_dto_names` (used by `bare_named_dto_return` below) intentionally also ~keep
         // contains String-backed unit enums, since they are Codable first-class types. ~keep
         // Those enums have no positional `init(_ rb:)` — only the synthesized ~keep
@@ -543,8 +600,7 @@ pub(super) fn emit_async_free_function_forwarder(
     func: &FunctionDef,
     swift_name: &str,
     known_dto_names: &HashSet<String>,
-    enum_names: &HashSet<String>,
-    unit_enum_names: &HashSet<String>,
+    enums: EnumParamTypes<'_>,
     context: FreeFunctionForwarderContext<'_>,
     out: &mut String,
 ) {
@@ -561,24 +617,21 @@ pub(super) fn emit_async_free_function_forwarder(
 
     for param in &func.params {
         let swift_param_name = swift_ident(&param.name.to_lower_camel_case());
-        let (swift_ty, local_expr) =
-            prepared_param_signature(param, &swift_param_name, known_dto_names, context.owned_vector_types);
+        let (swift_ty, local_expr) = prepared_param_signature(
+            param,
+            &swift_param_name,
+            ForwarderParamTypes {
+                known_dto_names,
+                owned_vector_types: context.owned_vector_types,
+                enums,
+            },
+        );
         let param_default = if param.optional { " = nil" } else { "" };
         sig_params.push(format!("{swift_param_name}: {swift_ty}{param_default}"));
-        let is_enum_param = matches!(&param.ty, TypeRef::Named(name) if enum_names.contains(name));
-        if !is_enum_param && let Some(line) = local_expr.setup_line.clone() {
+        if let Some(line) = local_expr.setup_line.clone() {
             conversion_lines.push(line);
         }
-        let arg_expr = if is_enum_param {
-            let local = format!("_rb_{swift_param_name}");
-            conversion_lines.push(format!(
-                "let {local} = RustString(try String(data: JSONEncoder().encode({swift_param_name}), encoding: .utf8) ?? \"null\")"
-            ));
-            local
-        } else {
-            local_expr.arg_expr
-        };
-        call_args.push(arg_expr);
+        call_args.push(local_expr.arg_expr);
     }
     let sig = sig_params.join(", ");
     let args = call_args.join(", ");
@@ -591,7 +644,7 @@ pub(super) fn emit_async_free_function_forwarder(
         result_ok_needs_json_bridge_with_handles(&func.return_type, context.handle_returned_types);
 
     let (bridge_call, return_stmt) = match &func.return_type {
-        TypeRef::Named(name) if unit_enum_names.contains(name) => {
+        TypeRef::Named(name) if enums.unit.contains(name) => {
             // `known_dto_names` (checked below) intentionally also contains String-backed ~keep
             // unit enums, since they are Codable first-class types. Those enums have no ~keep
             // positional `init(_ rb:)` — only the synthesized `init(from: Decoder)` — so ~keep
@@ -912,5 +965,7 @@ fn swift_type_name(ty: &TypeRef) -> String {
     }
 }
 
+#[cfg(test)]
+mod enum_param_tests;
 #[cfg(test)]
 mod tests;
