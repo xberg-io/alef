@@ -2826,7 +2826,7 @@
         },
         "cpu_bound_functions": {
           "default": [],
-          "description": "Functions that should be scheduled on the dirty CPU scheduler.\nHTML parsing and other CPU-intensive NIFs should be listed here to avoid\nblocking BEAM scheduler threads.\n\nEvery synchronous free function that calls into the core crate is scheduled on the dirty\nCPU scheduler automatically, because the generator cannot see how much work that call does;\nlist it here only to force the choice for a NIF the generator leaves plain.",
+          "description": "Functions that should be scheduled on the dirty CPU scheduler.\nHTML parsing and other CPU-intensive NIFs should be listed here to avoid\nblocking BEAM scheduler threads.\n\nEvery synchronous NIF that calls into the core crate -- a free function or a method on a\nvalue type -- is scheduled on the dirty CPU scheduler automatically, because the generator\ncannot see how much work that call does; list it here only to force the choice for a NIF\nthe generator leaves plain.",
           "items": {
             "type": "string"
           },
@@ -2917,7 +2917,7 @@
         },
         "normal_scheduler_functions": {
           "default": [],
-          "description": "Functions the automatic dirty-CPU default must leave on a normal BEAM scheduler.\nUse this to undo the default for a cheap free function that only reads a field.",
+          "description": "Functions the automatic dirty-CPU default must leave on a normal BEAM scheduler.\nUse this to undo the default for a cheap NIF -- a free function or a method on a value\ntype -- that only reads a field. Named with the generated NIF name (`pack_process`).",
           "items": {
             "type": "string"
           },

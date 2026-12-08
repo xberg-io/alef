@@ -10,7 +10,7 @@ use super::{RustlerBackend, test_api};
 use crate::core::backend::Backend;
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::config::new_config::NewAlefConfig;
-use crate::core::ir::{ApiSurface, FunctionDef, ParamDef, TypeRef};
+use crate::core::ir::{ApiSurface, FunctionDef, MethodDef, ParamDef, ReceiverKind, TypeDef, TypeRef};
 
 fn config_with_elixir(extra: &str) -> ResolvedCrateConfig {
     let toml = format!(
@@ -130,6 +130,68 @@ fn io_bound_function_listed_in_config_is_pinned_to_the_dirty_io_scheduler() {
     assert!(
         content.contains("#[rustler::nif(schedule = \"DirtyCpu\")]\npub fn process("),
         "listing one function as IO-bound must not move the others:\n{content}"
+    );
+}
+
+/// `crawlconfig_validate` is a free NIF generated from `CrawlConfig::validate`, and its body calls
+/// `obj.validate()` on a value deserialized at the NIF edge. The generator cannot see that body
+/// either: validation compiles user-supplied path regexes and stats the browser executable, so a
+/// value method is core work of the same order as a delegated free function. The end-to-end path
+/// (not just the unit classifier) must pin it to the dirty CPU scheduler.
+#[test]
+fn non_opaque_value_method_that_delegates_runs_on_the_dirty_cpu_scheduler() {
+    let mut api = test_api();
+    api.types = vec![TypeDef {
+        name: "Config".to_string(),
+        rust_path: "my_lib::Config".to_string(),
+        has_default: true,
+        has_serde: true,
+        methods: vec![MethodDef {
+            name: "validate".to_string(),
+            receiver: Some(ReceiverKind::Ref),
+            return_type: TypeRef::Unit,
+            error_type: Some("ValidationError".to_string()),
+            ..MethodDef::default()
+        }],
+        ..TypeDef::default()
+    }];
+
+    let content = generated_native(&api, &config_with_elixir(""));
+
+    assert!(
+        content.contains("#[rustler::nif(schedule = \"DirtyCpu\")]\npub fn config_validate("),
+        "a value method that calls into the core must not block a normal scheduler:\n{content}"
+    );
+}
+
+/// The explicit normal-scheduler list applies to a value-method NIF by its generated name, so a
+/// consumer can keep a genuinely cheap accessor off the dirty scheduler.
+#[test]
+fn value_method_listed_as_normal_stays_on_the_normal_scheduler() {
+    let mut api = test_api();
+    api.types = vec![TypeDef {
+        name: "Config".to_string(),
+        rust_path: "my_lib::Config".to_string(),
+        has_default: true,
+        has_serde: true,
+        methods: vec![MethodDef {
+            name: "validate".to_string(),
+            receiver: Some(ReceiverKind::Ref),
+            return_type: TypeRef::Unit,
+            error_type: Some("ValidationError".to_string()),
+            ..MethodDef::default()
+        }],
+        ..TypeDef::default()
+    }];
+
+    let content = generated_native(
+        &api,
+        &config_with_elixir("normal_scheduler_functions = [\"config_validate\"]"),
+    );
+
+    assert!(
+        content.contains("#[rustler::nif]\npub fn config_validate("),
+        "an explicitly trivial value method must stay on the normal scheduler:\n{content}"
     );
 }
 
