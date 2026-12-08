@@ -305,9 +305,16 @@ fn foreign_owned_cfg_gated_variant_not_proven_unreachable_keeps_catch_all_in_bot
          binding->core:\n{binding_to_core}\ncore->binding:\n{core_to_binding}"
     );
     assert!(
-        binding_to_core.contains("_ => Self::default(),") && core_to_binding.contains("_ => Self::default(),"),
-        "a foreign cfg-gated variant that is NOT proven unreachable must keep the catch-all in \
-         both directions, got:\nbinding->core:\n{binding_to_core}\ncore->binding:\n{core_to_binding}"
+        binding_to_core.contains("_ => Self::Foo,") && binding_to_core.contains("implements no `Default`"),
+        "a foreign cfg-gated variant that is NOT proven unreachable must keep the binding->core \
+         catch-all, and it must not call a `Default` the core enum does not implement -- it maps \
+         to the documented `Foo` unit variant instead, got:\n{binding_to_core}"
+    );
+    assert!(
+        core_to_binding.contains("_ => Self::default(),"),
+        "the core->binding match is over the core type, which this build cannot prove lacks the \
+         foreign variant; its documented catch-all maps to the binding enum's `Default`, got:\n\
+         {core_to_binding}"
     );
 }
 

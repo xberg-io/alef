@@ -1,4 +1,5 @@
-            _ => Self::default(),
+{% for line in note %}            // {{ line }}
+{% endfor %}            _ => {{ expression }},
         }
     }
 }

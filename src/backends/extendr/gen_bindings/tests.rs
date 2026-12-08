@@ -126,6 +126,7 @@ mod clippy_regressions;
 mod declaration_cfg;
 mod determinism;
 mod enum_conversions_cfg;
+mod enum_conversions_non_exhaustive;
 mod trait_bridge;
 mod wide_int_returns;
 mod wrappers;

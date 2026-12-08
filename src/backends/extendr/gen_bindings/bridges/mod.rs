@@ -655,9 +655,14 @@ pub(super) fn gen_extendr_flat_data_enum_to_core(enum_def: &EnumDef, core_import
         }
     }
 
+    let fallback =
+        super::enum_conversions::binding_to_core_fallback(enum_def, &core_path, "An unrecognized discriminator value");
     out.push_str(&template_env::render(
         "flat_enum_from_binding_impl_footer.jinja",
-        crate::alef_context! {},
+        crate::alef_context! {
+            note => fallback.note,
+            expression => fallback.expression,
+        },
     ));
     out
 }

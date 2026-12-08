@@ -72,18 +72,7 @@ pub(super) fn gen_from_binding_to_core(
         })
         .collect();
 
-    // This match is over the BINDING enum extendr itself declares (`generators::gen_enum`, used
-    // whenever this bespoke module is reached). That declaration now drops a FOREIGN cfg-gated
-    // variant this binding's own `configured_features` proves unreachable -- the same verdict
-    // `enum_variant_declaration` computes -- so `declaration_may_drop_variant` is `true` here,
-    // matching the core->binding direction below. See
-    // `ConversionConfig::declaration_drops_unreachable_foreign_variants`'s doc comment. ~keep
-    let catch_all = catch_all(enum_def, is_host_enum, configured_features, true).then(|| {
-        crate::backends::extendr::template_env::render(
-            "enum_from_binding_to_core_catch_all.jinja",
-            crate::alef_context! {},
-        )
-    });
+    let catch_all = binding_to_core_catch_all(enum_def, &core_path, is_host_enum, configured_features);
 
     crate::backends::extendr::template_env::render(
         "enum_from_binding_to_core_impl.jinja",
@@ -122,16 +111,7 @@ pub(super) fn gen_from_core_to_binding(
         })
         .collect();
 
-    // This match is over the real CORE type -- a shape extendr does not declare and cannot
-    // influence, so `configured_features`' proof is already the complete answer and
-    // `declaration_may_drop_variant` is `true` here too, matching the binding->core direction
-    // above now that `generators::gen_enum` also drops a proven-unreachable foreign variant. ~keep
-    let catch_all = catch_all(enum_def, is_host_enum, configured_features, true).then(|| {
-        crate::backends::extendr::template_env::render(
-            "enum_from_core_to_binding_catch_all.jinja",
-            crate::alef_context! {},
-        )
-    });
+    let catch_all = core_to_binding_catch_all(enum_def, &core_path, is_host_enum, configured_features);
 
     crate::backends::extendr::template_env::render(
         "enum_from_core_to_binding_impl.jinja",
@@ -144,38 +124,135 @@ pub(super) fn gen_from_core_to_binding(
     )
 }
 
-fn catch_all(
+/// The wildcard the binding->core `From` impl needs, if any.
+///
+/// This match is over the BINDING enum extendr itself declares (`generators::gen_enum`, the
+/// declaration used whenever this bespoke module is reached). Its variants are exactly the ones
+/// this function emits arms for, minus a FOREIGN cfg-gated variant whose arm is dropped while the
+/// declaration keeps it (see [`emit_cfg_gated_arm`]). `#[non_exhaustive]` says something about the
+/// CORE type, not about the binding enum: the binding enum mirrors every variant alef extracted,
+/// so the match stays exhaustive and no wildcard is needed. Counting the core attribute here (via
+/// `EnumDef::admits_variants_beyond_generated_arms`) emitted `_ => Self::default()` in this
+/// direction, where `Self` is the CORE type -- `E0599: no function or associated item named
+/// 'default'` for a `#[non_exhaustive]` core enum with no `Default` (html-to-markdown's
+/// `WarningKind`). That is the same rule `codegen::conversions::gen_enum_from_binding_to_core_cfg`
+/// already applies by passing `has_excluded_variants = false` for this direction.
+///
+/// `declaration_may_drop_variant` stays `true`: `generators::gen_enum` drops a foreign cfg-gated
+/// variant this binding's own configured feature set proves unreachable, the same verdict
+/// `enum_variant_declaration` computes, so the declaration and this arm list agree about it. ~keep
+fn binding_to_core_catch_all(
     enum_def: &EnumDef,
+    core_path: &str,
     is_host_enum: bool,
     configured_features: Option<&[String]>,
-    declaration_may_drop_variant: bool,
-) -> bool {
-    let has_excluded_variants = enum_def.admits_variants_beyond_generated_arms();
-    let core_has_struct_variants = enum_def
-        .variants
-        .iter()
-        .any(|variant| !variant.fields.is_empty() && !variant.is_tuple);
-    let has_any_data_variants = enum_def.variants.iter().any(|v| !v.fields.is_empty());
-    // A cfg-gated variant's arm is dropped entirely only when foreign-owned (see
-    // `emit_cfg_gated_arm`) -- that really does leave the match non-exhaustive, UNLESS this
-    // binding's own configured feature set proves the foreign variant unreachable, in which case
-    // the gap closes and no catch-all is needed for it. A host-owned gated variant keeps its arm
-    // under the identical `#[cfg(...)]` guard as the variant itself, so the two always compile in
-    // or out together and the match stays exhaustive either way; triggering the catch-all on that
-    // case alone made it unreachable under `-D warnings` the moment the gating feature was active
-    // (the default once cfg features are forwarded, alef #464). That host/foreign distinction,
-    // now refined by the configured feature set, is delegated to
-    // `codegen::conversions::enum_conversion_needs_catch_all_for_features` rather than restated
-    // here, so the rule cannot drift out of step with the other Rust-emitting backends (alef
-    // #547). The two extra conditions below are extendr-specific and stay local. ~keep
-    crate::codegen::conversions::enum_conversion_needs_catch_all_for_features(
+) -> Option<String> {
+    let needs_catch_all = crate::codegen::conversions::enum_conversion_needs_catch_all_for_features(
         enum_def,
         is_host_enum,
-        has_excluded_variants,
+        // Excluded variants never reach the binding declaration (`gen_enum` iterates `variants`
+        // only), so they cannot leave this match non-exhaustive. ~keep
+        false,
         configured_features,
-        declaration_may_drop_variant,
-    ) || core_has_struct_variants
-        || has_any_data_variants
+        true,
+    ) || has_data_variants(enum_def);
+    needs_catch_all.then(|| {
+        let fallback = binding_to_core_fallback(enum_def, core_path, "A binding variant with no core counterpart");
+        crate::backends::extendr::template_env::render(
+            "enum_from_binding_to_core_catch_all.jinja",
+            crate::alef_context! {
+                note => fallback.note,
+                expression => fallback.expression,
+            },
+        )
+    })
+}
+
+/// The wildcard the core->binding `From` impl needs, if any.
+///
+/// This match is over the real CORE type, which alef does not declare and cannot influence, so
+/// `enum_conversion_needs_catch_all_for_features` gets `declaration_may_drop_variant = true`: the
+/// configured feature proof about the dependency is already the complete answer.
+/// `#[non_exhaustive]` and excluded variants genuinely admit variants with no generated arm here,
+/// so the wildcard stays -- and it must stay documented, because it maps an unknown core variant
+/// onto one the binding does know. ~keep
+fn core_to_binding_catch_all(
+    enum_def: &EnumDef,
+    core_path: &str,
+    is_host_enum: bool,
+    configured_features: Option<&[String]>,
+) -> Option<String> {
+    let needs_catch_all = crate::codegen::conversions::enum_conversion_needs_catch_all_for_features(
+        enum_def,
+        is_host_enum,
+        enum_def.admits_variants_beyond_generated_arms(),
+        configured_features,
+        true,
+    ) || has_data_variants(enum_def);
+    needs_catch_all.then(|| {
+        crate::backends::extendr::template_env::render(
+            "enum_from_core_to_binding_catch_all.jinja",
+            crate::alef_context! {
+                note => vec![
+                    format!("`{core_path}` can carry a variant this binding has no arm for: it is"),
+                    "`#[non_exhaustive]`, excludes a variant, or a cfg-gated variant's arm was dropped.".to_string(),
+                    "Map such a variant to the binding enum's documented `Default` variant; this fallback is".to_string(),
+                    "lossy by nature, but it keeps the infallible `From` conversion total.".to_string(),
+                ],
+            },
+        )
+    })
+}
+
+fn has_data_variants(enum_def: &EnumDef) -> bool {
+    enum_def.variants.iter().any(|variant| !variant.fields.is_empty())
+}
+
+/// The value a binding->core `From` impl returns for a binding value the core type cannot
+/// represent, plus the note that documents it in the generated code.
+///
+/// `Self::default()` is only a legal fallback when the CORE enum really implements `Default`
+/// (`EnumDef::has_default`, recorded by the extractor for both `#[derive(Default)]` and a manual
+/// `impl Default`). When it does not, an infallible `From` still has to return a core value, so
+/// the fallback is the first unit variant -- a variant that exists in every build -- and the
+/// generated comment says exactly which one and why. Silently mapping onto an unrelated variant
+/// without that comment is the semantic lie this helper exists to prevent. A core enum with no
+/// unit variant at all leaves no real value to return, so the arm documents and panics instead. ~keep
+pub(super) struct CoreFallback {
+    pub expression: String,
+    pub note: Vec<String>,
+}
+
+pub(super) fn binding_to_core_fallback(enum_def: &EnumDef, core_path: &str, subject: &str) -> CoreFallback {
+    if enum_def.has_default {
+        return CoreFallback {
+            expression: "Self::default()".to_string(),
+            note: vec![format!("{subject} maps to `{core_path}`'s `Default` implementation.")],
+        };
+    }
+    match enum_def.variants.iter().find(|variant| variant.fields.is_empty()) {
+        Some(variant) => CoreFallback {
+            expression: core_expression(variant),
+            note: vec![
+                format!("{subject} cannot be represented in `{core_path}`, which implements no `Default`."),
+                format!(
+                    "Map it to `{core_path}::{}`, the documented fallback that exists in every build,",
+                    variant.name
+                ),
+                "rather than calling a missing `Default` (E0599).".to_string(),
+            ],
+        },
+        None => CoreFallback {
+            expression: format!(
+                "unreachable!(\"`{}` has no unit variant to fall back to\")",
+                enum_def.name
+            ),
+            note: vec![
+                format!("{subject} has no representable core value: `{core_path}` implements no `Default`"),
+                "and carries no unit variant, so this conversion cannot return a real core value.".to_string(),
+            ],
+        },
+    }
 }
 
 fn binding_pattern(binding_name: &str, variant: &EnumVariant) -> String {
