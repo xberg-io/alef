@@ -249,6 +249,18 @@ fn gen_ruby_body(adapter: &AdapterConfig, _config: &ResolvedCrateConfig) -> anyh
     }
 }
 
+/// The PHP backend declares a `Bytes` return as `ext_php_rs::binary::Binary<u8>` (see
+/// `override_bytes_return_type`), which writes one zend string. Converting the delegated result
+/// to `Vec<u8>` leaves the declared and returned types mismatched (`E0308`), so wrap the byte
+/// payload in the same `Binary`, keeping any optionality.
+fn php_bytes_map_expr(raw_returns: &str) -> Option<&'static str> {
+    match raw_returns {
+        "bytes::Bytes" => Some(".map(ext_php_rs::binary::Binary::new)"),
+        "Option<bytes::Bytes>" => Some(".map(|v| v.map(ext_php_rs::binary::Binary::new))"),
+        _ => None,
+    }
+}
+
 fn gen_php_body(adapter: &AdapterConfig, _config: &ResolvedCrateConfig) -> anyhow::Result<String> {
     let raw_returns = adapter.returns.as_deref().unwrap_or("()");
 
@@ -257,10 +269,9 @@ fn gen_php_body(adapter: &AdapterConfig, _config: &ResolvedCrateConfig) -> anyho
     let inner_call =
         super::rust_callable::receiver_call(&adapter.core_path, "self.inner", "&self.inner", &args.join(", "))?;
 
-    let map_expr = if raw_returns == "bytes::Bytes" {
-        ".map(|b| b.to_vec())".to_string()
-    } else {
-        format!(".map({raw_returns}::from)")
+    let map_expr = match php_bytes_map_expr(raw_returns) {
+        Some(map_expr) => map_expr.to_string(),
+        None => format!(".map({raw_returns}::from)"),
     };
 
     Ok(crate::codegen::template_env::render(
@@ -501,3 +512,61 @@ fn to_snake_case(s: &str) -> String {
 pub(crate) mod callable_test_support;
 #[cfg(test)]
 pub(crate) mod callable_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::generate_body;
+    use crate::core::config::{AdapterConfig, AdapterPattern, Language, ResolvedCrateConfig};
+
+    fn php_bytes_adapter(returns: &str) -> AdapterConfig {
+        AdapterConfig {
+            name: "sample_bytes".into(),
+            pattern: AdapterPattern::AsyncMethod,
+            core_path: "sample_bytes".into(),
+            params: Vec::new(),
+            returns: Some(returns.into()),
+            error_type: Some("SampleError".into()),
+            owner_type: Some("Sampler".into()),
+            item_type: None,
+            gil_release: false,
+            trait_name: None,
+            trait_method: None,
+            detect_async: false,
+            request_type: None,
+            skip_languages: Vec::new(),
+        }
+    }
+
+    fn php_body(returns: &str) -> String {
+        let config = ResolvedCrateConfig {
+            name: "sample".into(),
+            ..ResolvedCrateConfig::default()
+        };
+        generate_body(&php_bytes_adapter(returns), Language::Php, &config).expect("PHP body is generated")
+    }
+
+    /// The PHP backend declares this method's return as `ext_php_rs::binary::Binary<u8>`, so the
+    /// delegated body must produce that type instead of converting the payload to `Vec<u8>`.
+    #[test]
+    fn php_bytes_return_wraps_the_delegated_result_in_binary() {
+        let body = php_body("bytes::Bytes");
+
+        assert!(body.contains("WORKER_RUNTIME.block_on"), "{body}");
+        assert!(
+            body.contains(".map(ext_php_rs::binary::Binary::new)"),
+            "the delegated byte payload must be wrapped in Binary:\n{body}"
+        );
+        assert!(!body.contains("to_vec"), "no Vec<u8> conversion may remain:\n{body}");
+    }
+
+    #[test]
+    fn php_optional_bytes_return_wraps_inside_the_option() {
+        let body = php_body("Option<bytes::Bytes>");
+
+        assert!(
+            body.contains(".map(|v| v.map(ext_php_rs::binary::Binary::new))"),
+            "an optional byte payload must be wrapped inside the Option:\n{body}"
+        );
+        assert!(!body.contains("to_vec"), "no Vec<u8> conversion may remain:\n{body}");
+    }
+}
