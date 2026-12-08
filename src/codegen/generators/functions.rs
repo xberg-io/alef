@@ -7,8 +7,8 @@ use crate::codegen::generators::binding_helpers::{
 use crate::codegen::generators::{AdapterBodies, AsyncPattern, RustBindingConfig};
 use crate::codegen::mut_writeback;
 use crate::codegen::shared::function_sig_defaults;
-use crate::codegen::type_mapper::TypeMapper;
-use crate::core::ir::{ApiSurface, FunctionDef, TypeRef};
+use crate::codegen::type_mapper::{TypeMapper, map_binding_type};
+use crate::core::ir::{ApiSurface, FunctionDef, ParamDef, TypeRef};
 use ahash::{AHashMap, AHashSet};
 
 /// Detect whether the core-call expression already evaluates to `Arc<T>` for the
@@ -106,6 +106,36 @@ fn cast_return_expr(
     }
 }
 
+/// Whether the parameter at `idx` should be accepted as `PyRef<'_, T>` rather than extracted by
+/// value. Only a non-opaque `Named` parameter that the core borrows (`is_ref`), is not itself
+/// optional, is not promoted behind an earlier optional parameter, and is not `&mut` qualifies;
+/// the backend must also have emitted a borrowed `From<&T>` conversion for the name.
+fn is_pyref_param(params: &[ParamDef], idx: usize, opaque_types: &AHashSet<String>, cfg: &RustBindingConfig) -> bool {
+    if !cfg.pyref_named_params {
+        return false;
+    }
+    let p = &params[idx];
+    if !p.is_ref || p.optional || p.is_mut || params[..idx].iter().any(|earlier| earlier.optional) {
+        return false;
+    }
+    let TypeRef::Named(name) = &p.ty else {
+        return false;
+    };
+    if opaque_types.contains(name.as_str()) {
+        return false;
+    }
+    cfg.pyref_param_type_names
+        .is_none_or(|names| names.contains(name.as_str()))
+}
+
+/// Core type path for a `Named` parameter, preferring the real module path when known.
+fn named_core_path_for(name: &str, core_import: &str, cfg: &RustBindingConfig) -> String {
+    cfg.type_paths
+        .and_then(|paths| paths.get(name))
+        .cloned()
+        .unwrap_or_else(|| format!("{core_import}::{name}"))
+}
+
 /// Generate a free function. Equivalent to `gen_function_with_mutex` with no mutex types.
 pub fn gen_function(
     func: &FunctionDef,
@@ -128,8 +158,19 @@ pub fn gen_function_with_mutex(
     opaque_types: &AHashSet<String>,
     mutex_types: &AHashSet<String>,
 ) -> String {
-    let map_fn = |ty: &crate::core::ir::TypeRef| mapper.map_type(ty);
-    let param_strings: Vec<String> = if cfg.named_non_opaque_params_by_ref {
+    let map_fn = |ty: &crate::core::ir::TypeRef| map_binding_type(ty, mapper, cfg.bytes_type_override);
+    // A custom (serde) adapter body takes its own path and never consumes the named let bindings,
+    // so a `PyRef` there would have nothing to convert it; keep those parameters by value.
+    let can_delegate =
+        crate::codegen::generators::can_auto_delegate_function_with_named_let_bindings(func, opaque_types);
+    let pyref_idxs: Vec<usize> = if can_delegate {
+        (0..func.params.len())
+            .filter(|idx| is_pyref_param(&func.params, *idx, opaque_types, cfg))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let mut param_strings: Vec<String> = if cfg.named_non_opaque_params_by_ref {
         let mut seen_optional = false;
         func.params
             .iter()
@@ -181,6 +222,10 @@ pub fn gen_function_with_mutex(
     } else {
         crate::codegen::shared::function_params_vec(&func.params, &map_fn)
     };
+    for &idx in &pyref_idxs {
+        let p = &func.params[idx];
+        param_strings[idx] = format!("{}: pyo3::PyRef<'_, {}>", p.name, map_fn(&p.ty));
+    }
     let params = param_strings.join(", ");
 
     // A `&mut T` DTO parameter on a unit-returning function cannot write back through the
@@ -227,7 +272,7 @@ pub fn gen_function_with_mutex(
         gen_call_args(&effective_params, opaque_types)
     };
     let core_import = cfg.core_import;
-    let let_bindings = if use_let_bindings {
+    let mut let_bindings = if use_let_bindings {
         if cfg.named_non_opaque_params_by_ref {
             gen_named_let_bindings_by_ref(
                 &func.params,
@@ -248,6 +293,40 @@ pub fn gen_function_with_mutex(
     } else {
         String::new()
     };
+    // `PyRef` cannot cross into the `pyo3_async_runtimes` future (it is not `Send`), and the
+    // borrowed core conversion must run while the GIL is held, so build the owned core value in
+    // the function body and move only that into the future/detached closure.
+    let mut pyref_bindings = String::new();
+    for &idx in &pyref_idxs {
+        let p = &func.params[idx];
+        let TypeRef::Named(name) = &p.ty else { continue };
+        let core_path = named_core_path_for(name, core_import, cfg);
+        let owned_line = format!("let {}_core: {core_path} = {}.into();", p.name, p.name);
+        let borrowed_line = format!("let {}_core: {core_path} = (&*{}).into();", p.name, p.name);
+        let_bindings = let_bindings.replace(&owned_line, "");
+        pyref_bindings.push_str(&borrowed_line);
+        pyref_bindings.push_str("\n    ");
+    }
+    // A `bytes` parameter whose core signature takes ownership still needs a `Vec<u8>`; shadow
+    // the borrowed wrapper with the owned value once, so the shared call-argument builder keeps
+    // passing the parameter name unchanged. Borrowed core signatures need nothing: `AlefPyBytes`
+    // derefs to `[u8]`.
+    let mut bytes_bindings = String::new();
+    if cfg.bytes_type_override.is_some() {
+        for (idx, p) in func.params.iter().enumerate() {
+            if !matches!(p.ty, TypeRef::Bytes) || p.is_ref {
+                continue;
+            }
+            let promoted = crate::codegen::shared::is_promoted_optional(&func.params, idx);
+            let line = if p.optional || promoted {
+                format!("let {}: Option<Vec<u8>> = {}.map(Into::into);", p.name, p.name)
+            } else {
+                format!("let {}: Vec<u8> = {}.into();", p.name, p.name)
+            };
+            bytes_bindings.push_str(&line);
+            bytes_bindings.push_str("\n    ");
+        }
+    }
 
     let core_fn_path = {
         let path = func.rust_path.replace('-', "_");
@@ -257,9 +336,6 @@ pub fn gen_function_with_mutex(
             format!("{core_import}::{}", func.name)
         }
     };
-
-    let can_delegate =
-        crate::codegen::generators::can_auto_delegate_function_with_named_let_bindings(func, opaque_types);
 
     let pyo3_sync = !func.is_async && cfg.async_pattern == AsyncPattern::Pyo3FutureIntoPy;
     let detach_core_call = |core_call: &str| -> String {
@@ -340,14 +416,14 @@ pub fn gen_function_with_mutex(
                 let wrapped = wrap_return("result");
                 let core_await = format!("{core_call}.await\n            {serde_err_conv}?");
                 let inner_body = if is_unit {
-                    format!("{serde_bindings}{core_await};\n            Ok(())")
+                    format!("{bytes_bindings}{serde_bindings}{core_await};\n            Ok(())")
                 } else {
                     if wrapped.contains(".into()") || wrapped.contains("::from(") || wrapped.contains("Into::into") {
                         format!(
-                            "{serde_bindings}let result = {core_await};\n            let wrapped_result: {return_type} = {wrapped};\n            Ok(wrapped_result)"
+                            "{bytes_bindings}{serde_bindings}let result = {core_await};\n            let wrapped_result: {return_type} = {wrapped};\n            Ok(wrapped_result)"
                         )
                     } else {
-                        format!("{serde_bindings}let result = {core_await};\n            Ok({wrapped})")
+                        format!("{bytes_bindings}{serde_bindings}let result = {core_await};\n            Ok({wrapped})")
                     }
                 };
                 format!("pyo3_async_runtimes::tokio::future_into_py(py, async move {{\n{inner_body}\n        }})")
@@ -450,7 +526,9 @@ pub fn gen_function_with_mutex(
             }
         };
 
-        if cfg.async_pattern == AsyncPattern::Pyo3FutureIntoPy && !let_bindings.is_empty() {
+        if cfg.async_pattern == AsyncPattern::Pyo3FutureIntoPy
+            && (!let_bindings.is_empty() || !bytes_bindings.is_empty())
+        {
             if let Some(var) = &writeback_var {
                 // Async `&mut` DTO write-back: the awaited core call resolves to `()` (or
                 // `Result<(), E>` on success), which the ordinary unit-return handling below
@@ -460,14 +538,16 @@ pub fn gen_function_with_mutex(
                 // the discard. ~keep
                 let inner_body = if func.error_type.is_some() {
                     format!(
-                        "{let_bindings}{core_call}.await\n            \
+                        "{bytes_bindings}{let_bindings}{core_call}.await\n            \
                          {serde_err_conv}?;\n            \
                          Ok({var}.into())"
                     )
                 } else {
-                    format!("{let_bindings}{core_call}.await;\n            Ok({var}.into())")
+                    format!("{bytes_bindings}{let_bindings}{core_call}.await;\n            Ok({var}.into())")
                 };
-                format!("pyo3_async_runtimes::tokio::future_into_py(py, async move {{\n{inner_body}\n        }})")
+                format!(
+                    "{pyref_bindings}pyo3_async_runtimes::tokio::future_into_py(py, async move {{\n{inner_body}\n        }})"
+                )
             } else {
                 let is_unit = matches!(func.return_type, TypeRef::Unit);
                 let result_handling = if func.error_type.is_some() {
@@ -493,22 +573,27 @@ pub fn gen_function_with_mutex(
                 } else {
                     (return_wrap.to_string(), String::new())
                 };
-                let inner_body = format!("{let_bindings}{result_handling}\n            {extra_binding}Ok({ok_expr})");
-                format!("pyo3_async_runtimes::tokio::future_into_py(py, async move {{\n{inner_body}\n        }})")
+                let inner_body = format!(
+                    "{bytes_bindings}{let_bindings}{result_handling}\n            {extra_binding}Ok({ok_expr})"
+                );
+                format!(
+                    "{pyref_bindings}pyo3_async_runtimes::tokio::future_into_py(py, async move {{\n{inner_body}\n        }})"
+                )
             }
         } else {
+            let inner_bindings = format!("{bytes_bindings}{let_bindings}");
             let async_body = gen_async_body(
                 &core_call,
                 cfg,
                 func.error_type.is_some(),
                 &return_wrap,
                 false,
-                "",
+                &inner_bindings,
                 matches!(func.return_type, TypeRef::Unit),
                 Some(&return_type),
                 func.error_type.as_deref(),
             );
-            format!("{let_bindings}{async_body}")
+            format!("{pyref_bindings}{async_body}")
         }
     } else {
         let core_call = detach_core_call(&format!("{core_fn_path}({call_args})"));
@@ -696,6 +781,13 @@ pub fn gen_function_with_mutex(
         }
     } else {
         body
+    };
+    // Sync wrappers run the borrowed `PyRef` conversion, then any owned-bytes shadow, before the
+    // core call. Async wrappers put these inside/around the future where they belong.
+    let body = if func.is_async {
+        body
+    } else {
+        format!("{pyref_bindings}{bytes_bindings}{body}")
     };
 
     // must NOT be `async fn` because extendr's `#[extendr]` cannot return a Future.

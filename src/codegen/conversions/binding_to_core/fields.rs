@@ -174,6 +174,13 @@ pub fn field_conversion_to_core(name: &str, ty: &TypeRef, optional: bool) -> Str
         TypeRef::Optional(inner) => match inner.as_ref() {
             TypeRef::Json => format!("{name}: val.{name}.as_ref().and_then(|s| serde_json::from_str(s).ok())"),
             TypeRef::Named(_) | TypeRef::Path => format!("{name}: val.{name}.map(Into::into)"),
+            // The bare `val.{name}` fallback below only type-checks when the binding already
+            // stores `Option<Vec<u8>>`; a borrowed byte wrapper needs the per-value conversion
+            // the non-optional `TypeRef::Bytes` arm above already performs. ~keep
+            TypeRef::Bytes => format!("{name}: val.{name}.map(|v| v.to_vec().into())"),
+            TypeRef::Map(_, v) if matches!(v.as_ref(), TypeRef::Bytes) => {
+                format!("{name}: val.{name}.map(|m| m.into_iter().map(|(k, v)| (k, v.to_vec().into())).collect())")
+            }
             TypeRef::Vec(vi) if matches!(vi.as_ref(), TypeRef::Named(_)) => {
                 format!("{name}: val.{name}.map(|v| v.into_iter().map(Into::into).collect())")
             }
@@ -237,6 +244,13 @@ pub fn field_conversion_to_core(name: &str, ty: &TypeRef, optional: bool) -> Str
                     format!(
                         "{name}: val.{name}.into_iter().map(|inner| inner.into_iter().map(Into::into).collect()).collect()"
                     )
+                }
+            }
+            TypeRef::Bytes => {
+                if optional {
+                    format!("{name}: val.{name}.map(|v| v.into_iter().map(|v| v.to_vec().into()).collect())")
+                } else {
+                    format!("{name}: val.{name}.into_iter().map(|v| v.to_vec().into()).collect()")
                 }
             }
             _ => {
@@ -616,6 +630,30 @@ pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, co
                 format!("{name}: val.{name}.map(|m| m.into_iter().map(|(k, v)| (k, v.into())).collect())")
             } else {
                 format!("{name}: val.{name}.into_iter().map(|(k, v)| (k, v.into())).collect()")
+            }
+        }
+        // Optional and nested byte payloads follow the same rule as the arms above: an owned
+        // binding payload moves through `Into`, while the default (non-owned) path copies. ~keep
+        TypeRef::Optional(inner) if config.bytes_fields_are_owned_vec && matches!(inner.as_ref(), TypeRef::Bytes) => {
+            format!("{name}: val.{name}.map(Into::into)")
+        }
+        TypeRef::Optional(inner)
+            if config.bytes_fields_are_owned_vec
+                && matches!(inner.as_ref(), TypeRef::Map(_, v) if matches!(v.as_ref(), TypeRef::Bytes)) =>
+        {
+            format!("{name}: val.{name}.map(|m| m.into_iter().map(|(k, v)| (k, v.into())).collect())")
+        }
+        TypeRef::Optional(inner)
+            if config.bytes_fields_are_owned_vec
+                && matches!(inner.as_ref(), TypeRef::Vec(v) if matches!(v.as_ref(), TypeRef::Bytes)) =>
+        {
+            format!("{name}: val.{name}.map(|v| v.into_iter().map(Into::into).collect())")
+        }
+        TypeRef::Vec(inner) if config.bytes_fields_are_owned_vec && matches!(inner.as_ref(), TypeRef::Bytes) => {
+            if optional {
+                format!("{name}: val.{name}.map(|v| v.into_iter().map(Into::into).collect())")
+            } else {
+                format!("{name}: val.{name}.into_iter().map(Into::into).collect()")
             }
         }
         TypeRef::Primitive(p) if config.cast_large_ints_to_i64 && needs_i64_cast(p) => {

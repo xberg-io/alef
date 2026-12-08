@@ -309,6 +309,9 @@ fn base_cfg<'a>() -> RustBindingConfig<'a> {
         delegate_deserialize_to_core_for_types: None,
         error_converters: None,
         type_paths: None,
+        bytes_type_override: None,
+        pyref_named_params: false,
+        pyref_param_type_names: None,
     }
 }
 

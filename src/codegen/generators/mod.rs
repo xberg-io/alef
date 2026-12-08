@@ -294,6 +294,7 @@ pub enum AsyncPattern {
 }
 
 /// Configuration for Rust binding code generation.
+#[derive(Clone, Copy)]
 pub struct RustBindingConfig<'a> {
     /// Attrs applied to generated structs, e.g. `["pyclass(frozen)"]`.
     pub struct_attrs: &'a [&'a str],
@@ -430,6 +431,18 @@ pub struct RustBindingConfig<'a> {
     /// let-bindings that name a Named param's core type. `None` falls back to
     /// `{core_import}::{Name}`, which only resolves for types re-exported at the crate root.
     pub type_paths: Option<&'a std::collections::HashMap<String, String>>,
+    /// Renders `TypeRef::Bytes` as this type instead of the mapper's default. PyO3 sets
+    /// `AlefPyBytes`, a `PyBackedBytes`-backed wrapper, so a Python `bytes` value crosses the
+    /// boundary borrowed and is copied only where the core genuinely needs an owned `Vec<u8>`.
+    pub bytes_type_override: Option<&'a str>,
+    /// Accept a non-opaque `Named` parameter whose core signature borrows it (`is_ref`) as
+    /// `PyRef<'_, T>` instead of extracting the `#[pyclass]` by value (which clones it). Requires
+    /// a matching `From<&T> for Core` conversion.
+    pub pyref_named_params: bool,
+    /// Restrict `pyref_named_params` to these type names. `None` means every eligible type; PyO3
+    /// sets this to the set whose borrowed conversion it emitted, so a parameter can never reach
+    /// a `PyRef` it cannot convert.
+    pub pyref_param_type_names: Option<&'a ahash::AHashSet<String>>,
 }
 
 /// Method names that conflict with standard trait methods.

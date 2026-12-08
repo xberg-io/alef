@@ -409,6 +409,9 @@ fn has_default_struct_emits_delegating_impl_not_derived_default() {
         delegate_deserialize_to_core_for_types: None,
         error_converters: None,
         type_paths: None,
+        bytes_type_override: None,
+        pyref_named_params: false,
+        pyref_param_type_names: None,
     };
 
     let content = gen_struct_with_per_field_attrs(&typ, &mapper, &cfg, |_: &FieldDef| vec![]);
@@ -526,6 +529,9 @@ fn has_default_struct_keeps_derived_default_when_delegation_disabled() {
         delegate_deserialize_to_core_for_types: None,
         error_converters: None,
         type_paths: None,
+        bytes_type_override: None,
+        pyref_named_params: false,
+        pyref_param_type_names: None,
     };
 
     let content = gen_struct_with_per_field_attrs(&typ, &mapper, &cfg, |_: &FieldDef| vec![]);

@@ -103,6 +103,29 @@ pub trait TypeMapper {
     }
 }
 
+/// Map a type to its binding representation, substituting `TypeRef::Bytes` at every depth with
+/// `bytes_override` when one is configured.
+///
+/// A backend that represents bytes with a non-`Vec<u8>` wrapper (PyO3's `AlefPyBytes`) still
+/// needs `Option<…>`, `Vec<…>` and map keys/values to use the same wrapper, so the override has
+/// to recurse through the container shapes the mapper normally builds. Every other leaf keeps
+/// the mapper's own mapping.
+pub fn map_binding_type(ty: &TypeRef, mapper: &dyn TypeMapper, bytes_override: Option<&str>) -> String {
+    let Some(bytes) = bytes_override else {
+        return mapper.map_type(ty);
+    };
+    match ty {
+        TypeRef::Bytes => bytes.to_string(),
+        TypeRef::Optional(inner) => mapper.optional(&map_binding_type(inner, mapper, bytes_override)),
+        TypeRef::Vec(inner) => mapper.vec(&map_binding_type(inner, mapper, bytes_override)),
+        TypeRef::Map(key, value) => mapper.map(
+            &map_binding_type(key, mapper, bytes_override),
+            &map_binding_type(value, mapper, bytes_override),
+        ),
+        other => mapper.map_type(other),
+    }
+}
+
 /// Identity mapper — all type names pass through unchanged.
 /// Used as the default mapper when no backend-specific renaming is required.
 pub struct IdentityMapper;

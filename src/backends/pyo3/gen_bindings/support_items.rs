@@ -78,6 +78,145 @@ impl<'py> pyo3::conversion::IntoPyObject<'py> for PyVisitorRef {
     );
 }
 
+/// Emit the byte payload wrapper the generated DTOs and free functions use for `TypeRef::Bytes`.
+///
+/// A Python `bytes` argument extracts into `PyBackedBytes` without copying; only a core parameter
+/// that owns its bytes turns that borrow into a `Vec<u8>`. The wrapper also carries an owned
+/// (`Arc<[u8]>`) variant so core→binding conversion, `Default` and serde deserialization can
+/// produce one without a live Python token.
+pub(super) fn add_py_backed_bytes(builder: &mut RustFileBuilder) {
+    builder.add_item(
+        r#"
+/// Byte payload crossing the Python boundary.
+///
+/// `PyBackedBytes` borrows a Python `bytes` object (or its read-only snapshot) instead of copying
+/// it. The owned variant covers values the core hands back and serde input, where no Python object
+/// exists. `Deref<Target = [u8]>` lets a borrowed core signature (`&[u8]`) take it without a copy;
+/// `Vec<u8>` is produced only where the core actually needs owned bytes.
+#[derive(Clone, Debug)]
+pub enum AlefPyBytes {
+    Python(pyo3::pybacked::PyBackedBytes),
+    Owned(std::sync::Arc<[u8]>),
+}
+
+impl AlefPyBytes {
+    pub fn as_slice(&self) -> &[u8] {
+        self
+    }
+
+    pub fn to_vec(&self) -> Vec<u8> {
+        self.as_slice().to_vec()
+    }
+}
+
+impl Default for AlefPyBytes {
+    fn default() -> Self {
+        AlefPyBytes::Owned(std::sync::Arc::from(&[][..]))
+    }
+}
+
+impl std::ops::Deref for AlefPyBytes {
+    type Target = [u8];
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            AlefPyBytes::Python(bytes) => bytes,
+            AlefPyBytes::Owned(bytes) => bytes,
+        }
+    }
+}
+
+impl AsRef<[u8]> for AlefPyBytes {
+    fn as_ref(&self) -> &[u8] {
+        self
+    }
+}
+
+impl From<Vec<u8>> for AlefPyBytes {
+    fn from(bytes: Vec<u8>) -> Self {
+        AlefPyBytes::Owned(std::sync::Arc::from(bytes))
+    }
+}
+
+impl From<&[u8]> for AlefPyBytes {
+    fn from(bytes: &[u8]) -> Self {
+        AlefPyBytes::Owned(std::sync::Arc::from(bytes))
+    }
+}
+
+impl From<&Vec<u8>> for AlefPyBytes {
+    fn from(bytes: &Vec<u8>) -> Self {
+        AlefPyBytes::from(bytes.as_slice())
+    }
+}
+
+impl From<pyo3::pybacked::PyBackedBytes> for AlefPyBytes {
+    fn from(bytes: pyo3::pybacked::PyBackedBytes) -> Self {
+        AlefPyBytes::Python(bytes)
+    }
+}
+
+impl From<AlefPyBytes> for Vec<u8> {
+    fn from(bytes: AlefPyBytes) -> Self {
+        bytes.as_slice().to_vec()
+    }
+}
+
+impl<'a, 'py> pyo3::FromPyObject<'a, 'py> for AlefPyBytes {
+    type Error = <pyo3::pybacked::PyBackedBytes as pyo3::FromPyObject<'a, 'py>>::Error;
+
+    fn extract(obj: pyo3::Borrowed<'a, 'py, pyo3::PyAny>) -> Result<Self, Self::Error> {
+        <pyo3::pybacked::PyBackedBytes as pyo3::FromPyObject<'a, 'py>>::extract(obj).map(AlefPyBytes::Python)
+    }
+}
+
+impl<'py> pyo3::IntoPyObject<'py> for AlefPyBytes {
+    type Target = pyo3::types::PyBytes;
+    type Output = pyo3::Bound<'py, pyo3::types::PyBytes>;
+    type Error = std::convert::Infallible;
+
+    fn into_pyobject(self, py: pyo3::Python<'py>) -> Result<Self::Output, Self::Error> {
+        match self {
+            AlefPyBytes::Python(bytes) => bytes.into_pyobject(py),
+            AlefPyBytes::Owned(bytes) => Ok(pyo3::types::PyBytes::new(py, &bytes)),
+        }
+    }
+}
+
+impl<'py> pyo3::IntoPyObject<'py> for &AlefPyBytes {
+    type Target = pyo3::types::PyBytes;
+    type Output = pyo3::Bound<'py, pyo3::types::PyBytes>;
+    type Error = std::convert::Infallible;
+
+    fn into_pyobject(self, py: pyo3::Python<'py>) -> Result<Self::Output, Self::Error> {
+        match self {
+            AlefPyBytes::Python(bytes) => bytes.into_pyobject(py),
+            AlefPyBytes::Owned(bytes) => Ok(pyo3::types::PyBytes::new(py, bytes)),
+        }
+    }
+}
+
+impl serde::Serialize for AlefPyBytes {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_bytes(self.as_slice())
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for AlefPyBytes {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        <Vec<u8> as serde::Deserialize<'de>>::deserialize(deserializer).map(AlefPyBytes::from)
+    }
+}
+"#,
+    );
+}
+
 pub(super) fn add_worker_offload(builder: &mut RustFileBuilder) {
     builder.add_item(&crate::codegen::worker_offload::helper_source());
 }

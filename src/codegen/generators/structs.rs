@@ -4,7 +4,7 @@ use crate::codegen::builder::StructBuilder;
 use crate::codegen::doc_emission::{DocTarget, sanitize_rust_idioms};
 use crate::codegen::generators::RustBindingConfig;
 use crate::codegen::shared::binding_fields;
-use crate::codegen::type_mapper::TypeMapper;
+use crate::codegen::type_mapper::{TypeMapper, map_binding_type};
 use crate::core::ir::{CoreWrapper, TypeDef, TypeRef};
 use field_serde_attrs::mirror_wire_rename;
 
@@ -352,9 +352,9 @@ pub fn gen_struct_with_per_field_attrs(
             && !field.optional
             && matches!(field.ty, TypeRef::Duration);
         let ty = if (field.optional || force_optional) && !matches!(field.ty, TypeRef::Optional(_)) {
-            mapper.optional(&mapper.map_type(&field.ty))
+            mapper.optional(&map_binding_type(&field.ty, mapper, cfg.bytes_type_override))
         } else {
-            mapper.map_type(&field.ty)
+            map_binding_type(&field.ty, mapper, cfg.bytes_type_override)
         };
         let mut attrs: Vec<String> = cfg.field_attrs.iter().map(|a| a.to_string()).collect();
         attrs.extend(extra_field_attrs(field));
@@ -474,9 +474,9 @@ pub fn gen_struct_with_rename(
             && !field.optional
             && matches!(field.ty, TypeRef::Duration);
         let ty = if (field.optional || force_optional) && !matches!(field.ty, TypeRef::Optional(_)) {
-            mapper.optional(&mapper.map_type(&field.ty))
+            mapper.optional(&map_binding_type(&field.ty, mapper, cfg.bytes_type_override))
         } else {
-            mapper.map_type(&field.ty)
+            map_binding_type(&field.ty, mapper, cfg.bytes_type_override)
         };
         let name_override = field_name_override(field);
         let extra_attrs = extra_field_attrs(field);
@@ -590,9 +590,9 @@ pub fn gen_struct(typ: &TypeDef, mapper: &dyn TypeMapper, cfg: &RustBindingConfi
             && !field.optional
             && matches!(field.ty, TypeRef::Duration);
         let ty = if (field.optional || force_optional) && !matches!(field.ty, TypeRef::Optional(_)) {
-            mapper.optional(&mapper.map_type(&field.ty))
+            mapper.optional(&map_binding_type(&field.ty, mapper, cfg.bytes_type_override))
         } else {
-            mapper.map_type(&field.ty)
+            map_binding_type(&field.ty, mapper, cfg.bytes_type_override)
         };
         let mut attrs: Vec<String> = cfg.field_attrs.iter().map(|a| a.to_string()).collect();
         mirror_wire_rename(field, &mut attrs);

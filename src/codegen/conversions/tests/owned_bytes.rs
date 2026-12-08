@@ -25,6 +25,52 @@ fn bytes_keep_the_copying_conversion_by_default() {
     );
 }
 
+/// A DTO field typed `Option<bytes>` reaches the conversion as `TypeRef::Optional(Bytes)`, not as
+/// a bare `Bytes` with the optional flag. The base conversion used to pass `val.bytes` straight
+/// through, which only type-checks while the binding stores `Option<Vec<u8>>`; a borrowed byte
+/// wrapper needs the same per-value conversion as the non-optional field. ~keep
+#[test]
+fn optional_bytes_fields_convert_through_the_byte_type() {
+    let owned = ConversionConfig {
+        bytes_fields_are_owned_vec: true,
+        ..Default::default()
+    };
+    let ty = TypeRef::Optional(Box::new(TypeRef::Bytes));
+    assert_eq!(
+        field_conversion_to_core_cfg("bytes", &ty, false, &owned),
+        "bytes: val.bytes.map(Into::into)",
+        "an owned binding payload moves instead of copying"
+    );
+    assert_eq!(
+        field_conversion_to_core_cfg("bytes", &ty, false, &ConversionConfig::default()),
+        "bytes: val.bytes.map(|v| v.to_vec().into())"
+    );
+}
+
+/// `Vec<bytes>` is the same shape one container deeper: each element crosses the boundary, so each
+/// element needs the byte conversion rather than a plain `collect()`. ~keep
+#[test]
+fn vec_of_bytes_fields_convert_each_element() {
+    let owned = ConversionConfig {
+        bytes_fields_are_owned_vec: true,
+        ..Default::default()
+    };
+    let ty = TypeRef::Vec(Box::new(TypeRef::Bytes));
+    assert_eq!(
+        field_conversion_to_core_cfg("blobs", &ty, false, &owned),
+        "blobs: val.blobs.into_iter().map(Into::into).collect()"
+    );
+    assert_eq!(
+        field_conversion_to_core_cfg("blobs", &ty, false, &ConversionConfig::default()),
+        "blobs: val.blobs.into_iter().map(|v| v.to_vec().into()).collect()"
+    );
+    let optional = TypeRef::Optional(Box::new(ty));
+    assert_eq!(
+        field_conversion_to_core_cfg("blobs", &optional, false, &owned),
+        "blobs: val.blobs.map(|v| v.into_iter().map(Into::into).collect())"
+    );
+}
+
 /// A map of byte blobs (Tesseract `traineddata` per language, attachments per name) is the shape
 /// that carries the bulk payload, and the binding already owns each `Vec<u8>`, so each value must
 /// move into its core `Bytes` instead of being copied again. ~keep

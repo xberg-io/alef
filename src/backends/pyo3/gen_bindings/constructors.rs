@@ -1,5 +1,5 @@
 use crate::codegen::shared::binding_fields;
-use crate::codegen::type_mapper::TypeMapper;
+use crate::codegen::type_mapper::{TypeMapper, map_binding_type};
 use crate::core::config::TraitBridgeConfig;
 use crate::core::ir::{ApiSurface, FieldDef, TypeDef, TypeRef};
 use std::collections::HashMap;
@@ -146,11 +146,12 @@ pub(super) fn replace_constructor_with_serde_rename(
 
             let nested_default_optional = should_option_for_nested_default(typ, f, api);
 
+            let binding_ty = map_binding_type(&f.ty, mapper, config.bytes_type_override);
             let ty =
                 if (f.optional || force_optional || nested_default_optional) && !matches!(f.ty, TypeRef::Optional(_)) {
-                    format!("Option<{}>", mapper.map_type(&f.ty))
+                    format!("Option<{binding_ty}>")
                 } else {
-                    mapper.map_type(&f.ty)
+                    binding_ty
                 };
             format!("{}: {}", param_ident, ty)
         })
@@ -235,7 +236,7 @@ pub(super) fn replace_constructor_with_serde_rename(
     if let Some((param_name, type_alias)) = bridge_param {
         let field_type = bridge_field_name
             .and_then(|fname| typ.fields.iter().find(|f| f.name == fname))
-            .map(|f| mapper.map_type(&f.ty))
+            .map(|f| map_binding_type(&f.ty, mapper, config.bytes_type_override))
             .unwrap_or_else(|| type_alias.to_string());
         let param_type = if field_type.starts_with("Option<") {
             field_type

@@ -2,6 +2,8 @@
 
 mod async_thread_bound;
 pub(crate) mod binding_exclusions;
+#[cfg(test)]
+mod bytes_tests;
 pub mod capsule;
 mod capsule_methods;
 mod cfg_fields;
@@ -134,11 +136,6 @@ impl Backend for ConfiguredPyo3Backend {
 
         let output_dir = resolve_output_dir(config.output_paths.get("python"), &config.name, "crates/{name}-py/src/");
         let has_serde = crate_has_serde(config);
-        let mut cfg = config::binding_config(&core_import, has_serde);
-        let mut cfg_unsendable = config::unsendable_binding_config(&core_import, has_serde);
-        let type_paths = crate::codegen::generators::type_paths::build_type_path_lookup(api);
-        cfg.type_paths = Some(&type_paths);
-        cfg_unsendable.type_paths = Some(&type_paths);
 
         let mut adapter_bodies = crate::adapters::build_adapter_bodies(config, Language::Python)?;
 
@@ -150,6 +147,9 @@ impl Backend for ConfiguredPyo3Backend {
         );
         builder.add_import("pyo3::prelude::*");
         // import is needed — that would trigger clippy::single_component_path_imports.
+        if api_uses_bytes(api) {
+            support_items::add_py_backed_bytes(&mut builder);
+        }
 
         if has_serde {
             builder.add_import("serde_json");
@@ -178,6 +178,30 @@ impl Backend for ConfiguredPyo3Backend {
 
         // binding-side #[pyclass] wrapper structs and must be treated as opaque in return wrapping
         let opaque_types = config_opaque::opaque_type_names(api, config);
+        // Types that both take a borrowed core argument and have a borrowed `From<&T>` conversion
+        // generated below. Storing the names in the config prevents a `PyRef` on a type the
+        // conversion loop declined to emit.
+        let pyref_types = pyo3_pyref_param_type_names(api, &opaque_types);
+        let mut cfg = config::binding_config(&core_import, has_serde);
+        let mut cfg_unsendable = config::unsendable_binding_config(&core_import, has_serde);
+        let type_paths = crate::codegen::generators::type_paths::build_type_path_lookup(api);
+        cfg.type_paths = Some(&type_paths);
+        cfg_unsendable.type_paths = Some(&type_paths);
+        cfg.pyref_param_type_names = Some(&pyref_types);
+        cfg_unsendable.pyref_param_type_names = Some(&pyref_types);
+        // Methods and opaque implementations keep the plain `Vec<u8>` boundary (their call sites
+        // have their own conversion paths); only DTO fields, constructors and free functions use
+        // the borrowed byte wrapper.
+        let methods_cfg = {
+            let mut cfg = cfg;
+            cfg.bytes_type_override = None;
+            cfg
+        };
+        let unsendable_methods_cfg = {
+            let mut cfg = cfg_unsendable;
+            cfg.bytes_type_override = None;
+            cfg
+        };
         let data_enum_names: Vec<String> = api
             .enums
             .iter()
@@ -406,12 +430,17 @@ impl Backend for ConfiguredPyo3Backend {
             } else {
                 &cfg
             };
+            let methods_type_cfg = if opaque_types.contains(typ.name.as_str()) && !send_sync_types.contains(&typ.name) {
+                &unsendable_methods_cfg
+            } else {
+                &methods_cfg
+            };
             if typ.is_opaque {
                 let mut struct_code = generators::gen_opaque_struct(typ, type_cfg);
                 let mut impl_block = generators::gen_opaque_impl_block(
                     typ,
                     &mapper,
-                    type_cfg,
+                    methods_type_cfg,
                     &opaque_types,
                     &mutex_types,
                     &adapter_bodies,
@@ -568,7 +597,7 @@ impl Backend for ConfiguredPyo3Backend {
                 let mut impl_block = generators::gen_impl_block_with_renames(
                     impl_typ,
                     &mapper,
-                    type_cfg,
+                    methods_type_cfg,
                     &adapter_bodies,
                     &opaque_types,
                     renames_ref,
@@ -683,7 +712,7 @@ impl Backend for ConfiguredPyo3Backend {
                     param_idx,
                     bridge_cfg,
                     &mapper,
-                    &cfg,
+                    &methods_cfg,
                     &adapter_bodies,
                     &opaque_types,
                     &core_import,
@@ -696,7 +725,7 @@ impl Backend for ConfiguredPyo3Backend {
                     bm,
                     bm.bridge,
                     &mapper,
-                    &cfg,
+                    &methods_cfg,
                     &opaque_types,
                     &core_import,
                     &error_converters,
@@ -863,6 +892,20 @@ impl Backend for ConfiguredPyo3Backend {
                     &pyo3_conversion_cfg,
                 ));
             }
+            if pyref_types.contains(&typ.name)
+                && crate::codegen::conversions::can_generate_conversion(typ, &binding_to_core)
+                && let Some(conversion) = crate::codegen::conversions::gen_from_binding_ref_to_core_cfg(
+                    typ,
+                    &core_import,
+                    &pyo3_conversion_cfg,
+                )
+            {
+                builder.add_item(&transparent_strings::rewrite_binding_to_core_fields(
+                    conversion,
+                    typ,
+                    &pyo3_conversion_cfg,
+                ));
+            }
             if crate::codegen::conversions::core_to_binding_from_impl_emitted(typ, &core_to_binding) {
                 let conversion = crate::codegen::conversions::gen_from_core_to_binding_cfg(
                     typ,
@@ -999,4 +1042,52 @@ impl Backend for ConfiguredPyo3Backend {
             })
             .collect()
     }
+}
+
+/// Whether any field, free-function parameter or return value carries a `Bytes` payload, so the
+/// generated module needs the `AlefPyBytes` wrapper.
+fn api_uses_bytes(api: &ApiSurface) -> bool {
+    fn ty_has_bytes(ty: &crate::core::ir::TypeRef) -> bool {
+        use crate::core::ir::TypeRef;
+        match ty {
+            TypeRef::Bytes => true,
+            TypeRef::Optional(inner) | TypeRef::Vec(inner) => ty_has_bytes(inner),
+            TypeRef::Map(key, value) => ty_has_bytes(key) || ty_has_bytes(value),
+            _ => false,
+        }
+    }
+    api.types
+        .iter()
+        .any(|typ| typ.fields.iter().any(|field| ty_has_bytes(&field.ty)))
+        || api
+            .functions
+            .iter()
+            .any(|func| func.params.iter().any(|param| ty_has_bytes(&param.ty)) || ty_has_bytes(&func.return_type))
+}
+
+/// Type names of non-opaque `Named` parameters the core takes by reference and for which a
+/// borrowed `From<&T>` conversion can be emitted. These are accepted as `PyRef` by free functions.
+fn pyo3_pyref_param_type_names(api: &ApiSurface, opaque_types: &AHashSet<String>) -> AHashSet<String> {
+    let convertible = crate::codegen::conversions::convertible_types(api);
+    let mut names = AHashSet::new();
+    for param in api.functions.iter().flat_map(|func| func.params.iter()) {
+        if !param.is_ref || param.optional || param.is_mut {
+            continue;
+        }
+        let crate::core::ir::TypeRef::Named(name) = &param.ty else {
+            continue;
+        };
+        if opaque_types.contains(name.as_str()) || names.contains(name.as_str()) {
+            continue;
+        }
+        let Some(typ) = api.types.iter().find(|typ| &typ.name == name) else {
+            continue;
+        };
+        if crate::codegen::conversions::can_generate_conversion(typ, &convertible)
+            && crate::codegen::conversions::can_generate_ref_conversion(typ)
+        {
+            names.insert(name.clone());
+        }
+    }
+    names
 }
