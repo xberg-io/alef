@@ -87,8 +87,14 @@ pub fn gen_method(
     // call stalls every other Python thread. Detach it like the sync free functions already do.
     // A method that consumes the receiver or returns a borrow of it cannot move its data into the
     // closure, so it keeps the GIL. ~keep
+    //
+    // A `#[pyclass(unsendable)]` wrapper exists because its core type is not `Send + Sync`, and
+    // `py.detach` requires its closure to be `Ungil` (`Send`), so detaching such a type would not
+    // compile. Its methods run on the caller's thread under the GIL instead. ~keep
+    let pyo3_thread_affine = cfg.struct_attrs.iter().any(|attr| attr.contains("unsendable"));
     let pyo3_sync_detach = cfg.async_pattern == AsyncPattern::Pyo3FutureIntoPy
         && !method.is_async
+        && !pyo3_thread_affine
         // `default` is called from generated signature defaults as `Self::default()` with no `py`
         // handle, and it only builds a config value, so it must stay a zero-argument call.
         && method.name != "default"

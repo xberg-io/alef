@@ -215,3 +215,23 @@ fn send_sync_generated_handles_cross_threads_without_weakening_rust_bounds() {
         "{errors}"
     );
 }
+
+/// `py.detach` requires an `Ungil` (`Send`) closure, so a `#[pyclass(unsendable)]` method keeps
+/// the GIL instead; a send+sync opt-in detaches.
+#[test]
+fn thread_affine_handles_keep_the_gil_and_send_sync_handles_detach() {
+    let temporary_directory = tempfile::tempdir().unwrap();
+    let binding = write_fixture(temporary_directory.path());
+
+    let default_source = generate_fixture(&binding, &[]);
+    assert!(
+        !default_source.contains("py.detach"),
+        "an unsendable handle must not detach its core call:\n{default_source}"
+    );
+
+    let shared_source = generate_fixture(&binding, &["SharedHandle", "MutableHandle"]);
+    assert!(
+        shared_source.contains("py.detach"),
+        "a send+sync handle must detach its core call:\n{shared_source}"
+    );
+}
