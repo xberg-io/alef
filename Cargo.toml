@@ -101,7 +101,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
 unicode-general-category = "1.1"
 ureq = { version = "3", features = ["json"] }
-walkdir = "2"
+walkdir = "3"
 which = "8"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 

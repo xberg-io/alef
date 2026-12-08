@@ -845,7 +845,9 @@ const EXECUTE_BITS: u32 = 0o111;
 /// there if `poly fmt` drops it.
 #[cfg(unix)]
 fn snapshot_executable_modes(paths: &[PathBuf]) -> Vec<(PathBuf, u32)> {
-    use std::os::unix::fs::PermissionsExt as _;
+    // walkdir 3 returns its own `Permissions` from `DirEntry::metadata`, so its extension trait
+    // provides `mode`, not std's. ~keep
+    use walkdir::os::unix::PermissionsExt as _;
     let mut snapshot = Vec::new();
     for root in paths {
         let walker = walkdir::WalkDir::new(root).into_iter().filter_entry(|entry| {
