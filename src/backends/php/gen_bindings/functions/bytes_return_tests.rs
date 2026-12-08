@@ -1,7 +1,9 @@
+use crate::adapters::AdapterBodies;
 use crate::backends::php::gen_bindings::functions::{
     gen_async_instance_method, gen_instance_method, gen_static_method,
 };
 use crate::backends::php::type_map::PhpMapper;
+use crate::core::config::{AdapterConfig, AdapterPattern, Language, ResolvedCrateConfig};
 use crate::core::ir::{MethodDef, ReceiverKind, TypeDef, TypeRef};
 use ahash::{AHashMap, AHashSet};
 
@@ -170,5 +172,73 @@ fn optional_bytes_static_method_declares_optional_binary_return() {
         &code,
         "pub fn sample_bytes() -> Option<ext_php_rs::binary::Binary<u8>>",
         "pub fn sample_bytes() -> Option<Vec<u8>>",
+    );
+}
+
+fn async_bytes_adapter() -> AdapterConfig {
+    AdapterConfig {
+        name: "sample_bytes".to_string(),
+        pattern: AdapterPattern::AsyncMethod,
+        core_path: "sample_bytes".to_string(),
+        params: Vec::new(),
+        returns: Some("bytes::Bytes".to_string()),
+        error_type: Some("SampleError".to_string()),
+        owner_type: Some(TYPE_NAME.to_string()),
+        item_type: None,
+        gil_release: false,
+        trait_name: None,
+        trait_method: None,
+        detect_async: false,
+        request_type: None,
+        skip_languages: Vec::new(),
+    }
+}
+
+/// An async adapter body delegates through `WORKER_RUNTIME.block_on`, which the earlier
+/// `Binary<u8>` fix did not cover: the method declared `Binary<u8>` while the body still
+/// returned `Vec<u8>`. Both sides of the emitted method are checked here so the shape cannot
+/// drift back apart.
+#[test]
+fn delegated_async_bytes_method_declares_binary_and_wraps_body() {
+    let mapper = mapper();
+    let opaque = AHashSet::from([TYPE_NAME.to_string()]);
+    let mutex = AHashSet::new();
+    let config = ResolvedCrateConfig {
+        name: "sample".to_string(),
+        ..ResolvedCrateConfig::default()
+    };
+    let body = crate::adapters::async_method::generate_body(&async_bytes_adapter(), Language::Php, &config)
+        .expect("PHP async adapter body is generated");
+    let adapter_bodies: AdapterBodies = AHashMap::from([(format!("{TYPE_NAME}.sample_bytes"), body)]);
+
+    let mut method = instance_method(TypeRef::Bytes, true);
+    method.error_type = Some("SampleError".to_string());
+    let code = gen_async_instance_method(
+        &method,
+        &mapper,
+        true,
+        TYPE_NAME,
+        &opaque,
+        &mapper.enum_names,
+        "test_lib",
+        &adapter_bodies,
+        &mutex,
+    );
+
+    assert!(
+        code.contains("pub fn sample_bytes(&self) -> PhpResult<ext_php_rs::binary::Binary<u8>>"),
+        "the delegated method must declare the Binary return:\n{code}"
+    );
+    assert!(
+        code.contains("WORKER_RUNTIME.block_on"),
+        "the delegated body must block on the worker runtime:\n{code}"
+    );
+    assert!(
+        code.contains(".map(ext_php_rs::binary::Binary::new)"),
+        "the delegated body must wrap the byte payload in Binary:\n{code}"
+    );
+    assert!(
+        !code.contains("to_vec"),
+        "the delegated body must not convert the payload to Vec<u8>:\n{code}"
     );
 }
