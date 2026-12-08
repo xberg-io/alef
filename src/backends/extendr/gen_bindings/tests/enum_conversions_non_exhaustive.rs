@@ -24,6 +24,27 @@ fn unit_variant(name: &str) -> EnumVariant {
     }
 }
 
+fn gated_unit_variant(name: &str, cfg: &str) -> EnumVariant {
+    EnumVariant {
+        name: name.to_string(),
+        cfg: Some(cfg.to_string()),
+        ..Default::default()
+    }
+}
+
+fn payload_variant(name: &str) -> EnumVariant {
+    EnumVariant {
+        name: name.to_string(),
+        is_tuple: true,
+        fields: vec![FieldDef {
+            name: "_0".to_string(),
+            ty: TypeRef::String,
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+}
+
 fn warning_kind(is_non_exhaustive: bool, has_default: bool) -> EnumDef {
     EnumDef {
         name: "WarningKind".to_string(),
@@ -130,21 +151,12 @@ fn exhaustive_enum_emits_no_wildcard_in_either_direction() {
 
 /// A wildcard that IS required (here extendr's data-variant condition, which also fires for a
 /// `#[non_exhaustive]` enum with payloads) must still not call a missing `Default`. The fallback
-/// is the first unit variant -- one that exists in every build -- and the generated comment names
-/// it.
+/// is the first ungated unit variant -- one that exists in every build -- and the generated
+/// comment names it.
 #[test]
 fn binding_to_core_required_fallback_without_core_default_uses_a_real_variant() {
     let mut enum_def = warning_kind(true, false);
-    enum_def.variants.push(EnumVariant {
-        name: "Payload".to_string(),
-        is_tuple: true,
-        fields: vec![FieldDef {
-            name: "_0".to_string(),
-            ty: TypeRef::String,
-            ..Default::default()
-        }],
-        ..Default::default()
-    });
+    enum_def.variants.push(payload_variant("Payload"));
 
     let out = generate_binding_to_core(&enum_def);
 
@@ -167,22 +179,93 @@ fn binding_to_core_required_fallback_without_core_default_uses_a_real_variant() 
 #[test]
 fn binding_to_core_required_fallback_with_core_default_uses_default() {
     let mut enum_def = warning_kind(true, true);
-    enum_def.variants.push(EnumVariant {
-        name: "Payload".to_string(),
-        is_tuple: true,
-        fields: vec![FieldDef {
-            name: "_0".to_string(),
-            ty: TypeRef::String,
-            ..Default::default()
-        }],
-        ..Default::default()
-    });
+    enum_def.variants.push(payload_variant("Payload"));
 
     let out = generate_binding_to_core(&enum_def);
 
     assert!(
         out.contains("_ => Self::default(),"),
         "a core enum that implements `Default` keeps it as the documented fallback:\n{out}"
+    );
+}
+
+/// The fallback must skip a cfg-gated unit variant: it does not exist in every feature subset, so
+/// `_ => Self::Gated` fails to compile when the gate is off. The first UNGATED unit variant is the
+/// only value safe to name in a wildcard.
+#[test]
+fn binding_to_core_fallback_skips_cfg_gated_unit_variants() {
+    let enum_def = EnumDef {
+        name: "Status".to_string(),
+        rust_path: "test_lib::Status".to_string(),
+        variants: vec![
+            gated_unit_variant("Experimental", r#"feature = "experimental""#),
+            unit_variant("Stable"),
+            payload_variant("Payload"),
+        ],
+        ..Default::default()
+    };
+
+    let out = generate_binding_to_core(&enum_def);
+
+    assert!(
+        out.contains("_ => Self::Stable,"),
+        "the fallback must be the ungated unit variant:\n{out}"
+    );
+    assert!(
+        !out.contains("_ => Self::Experimental,"),
+        "a cfg-gated unit variant must never be the wildcard fallback:\n{out}"
+    );
+    assert!(
+        out.contains("#[cfg(feature = \"experimental\")]\n            Status::Experimental => Self::Experimental,"),
+        "the gated variant keeps its own arm under its gate:\n{out}"
+    );
+    assert!(
+        out.contains("an ungated unit variant"),
+        "the note must explain why the chosen fallback exists in every build:\n{out}"
+    );
+}
+
+/// When every unit variant is cfg-gated there is no value that exists in every build, so naming
+/// one would trade E0599 for a match arm that disappears with its feature. The documented panic is
+/// the honest arm; a core enum that implements `Default` still uses it instead.
+#[test]
+fn binding_to_core_fallback_panics_when_every_unit_variant_is_gated() {
+    let mut enum_def = EnumDef {
+        name: "Status".to_string(),
+        rust_path: "test_lib::Status".to_string(),
+        variants: vec![
+            gated_unit_variant("Experimental", r#"feature = "experimental""#),
+            gated_unit_variant("Beta", r#"feature = "beta""#),
+            payload_variant("Payload"),
+        ],
+        ..Default::default()
+    };
+
+    let out = generate_binding_to_core(&enum_def);
+
+    assert!(
+        out.contains("unreachable!(\"`Status` has no ungated unit variant to fall back to\")"),
+        "every-gated unit variants must fall through to the documented panic:\n{out}"
+    );
+    assert!(
+        out.contains("has no ungated unit variant") && out.contains("no feature subset"),
+        "the panic arm must be documented:\n{out}"
+    );
+    assert!(
+        !out.contains("_ => Self::Experimental,") && !out.contains("_ => Self::Beta,"),
+        "no cfg-gated unit variant may be named in the wildcard:\n{out}"
+    );
+
+    enum_def.has_default = true;
+    let out = generate_binding_to_core(&enum_def);
+
+    assert!(
+        out.contains("_ => Self::default(),"),
+        "a core enum with `Default` keeps it instead of panicking:\n{out}"
+    );
+    assert!(
+        !out.contains("unreachable!("),
+        "the `Default` fallback replaces the panic when one exists:\n{out}"
     );
 }
 

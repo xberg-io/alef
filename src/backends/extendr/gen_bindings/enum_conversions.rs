@@ -214,10 +214,11 @@ fn has_data_variants(enum_def: &EnumDef) -> bool {
 /// `Self::default()` is only a legal fallback when the CORE enum really implements `Default`
 /// (`EnumDef::has_default`, recorded by the extractor for both `#[derive(Default)]` and a manual
 /// `impl Default`). When it does not, an infallible `From` still has to return a core value, so
-/// the fallback is the first unit variant -- a variant that exists in every build -- and the
-/// generated comment says exactly which one and why. Silently mapping onto an unrelated variant
-/// without that comment is the semantic lie this helper exists to prevent. A core enum with no
-/// unit variant at all leaves no real value to return, so the arm documents and panics instead. ~keep
+/// the fallback is the first unit variant with no `#[cfg(...)]` gate -- a variant that exists in
+/// every build -- and the generated comment says exactly which one and why. Silently mapping onto
+/// an unrelated variant without that comment is the semantic lie this helper exists to prevent. A
+/// core enum whose unit variants are all cfg-gated, or which has no unit variant at all, leaves no
+/// value that exists in every build, so the arm documents and panics instead. ~keep
 pub(super) struct CoreFallback {
     pub expression: String,
     pub note: Vec<String>,
@@ -230,26 +231,30 @@ pub(super) fn binding_to_core_fallback(enum_def: &EnumDef, core_path: &str, subj
             note: vec![format!("{subject} maps to `{core_path}`'s `Default` implementation.")],
         };
     }
-    match enum_def.variants.iter().find(|variant| variant.fields.is_empty()) {
+    match enum_def
+        .variants
+        .iter()
+        .find(|variant| variant.fields.is_empty() && variant.cfg.is_none())
+    {
         Some(variant) => CoreFallback {
             expression: core_expression(variant),
             note: vec![
                 format!("{subject} cannot be represented in `{core_path}`, which implements no `Default`."),
                 format!(
-                    "Map it to `{core_path}::{}`, the documented fallback that exists in every build,",
+                    "Map it to `{core_path}::{}`, the documented fallback that exists in every build:",
                     variant.name
                 ),
-                "rather than calling a missing `Default` (E0599).".to_string(),
+                "an ungated unit variant, so no `#[cfg(...)]` can remove it (E0599 avoided).".to_string(),
             ],
         },
         None => CoreFallback {
             expression: format!(
-                "unreachable!(\"`{}` has no unit variant to fall back to\")",
+                "unreachable!(\"`{}` has no ungated unit variant to fall back to\")",
                 enum_def.name
             ),
             note: vec![
                 format!("{subject} has no representable core value: `{core_path}` implements no `Default`"),
-                "and carries no unit variant, so this conversion cannot return a real core value.".to_string(),
+                "and has no ungated unit variant, so no feature subset can rely on this conversion.".to_string(),
             ],
         },
     }
