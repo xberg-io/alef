@@ -265,7 +265,7 @@ result_var = "result"
     let resolved = config.resolve().expect("config resolves").remove(0);
     let _cwd = crate::test_support::CwdGuard::enter(dir.path());
     let api = crate::cli::pipeline::extract(&resolved, &config_path, false).expect("extract source API");
-    let (surface, stage_failures) = collect_managed_surface(
+    let (surface, stage_failures, _sync_applied) = collect_managed_surface(
         &[crate::core::config::Language::Java],
         &api,
         &resolved,
@@ -338,8 +338,9 @@ sources = ["src/lib.rs"]
     let _cwd = crate::test_support::CwdGuard::enter(dir.path());
     let languages = [crate::core::config::Language::KotlinAndroid];
     let api = crate::cli::pipeline::extract(&resolved, &config_path, false).expect("extract source API");
-    let (surface, stage_failures) = collect_managed_surface(&languages, &api, &resolved, &config_path, dir.path())
-        .expect("collect real managed surface");
+    let (surface, stage_failures, _sync_applied) =
+        collect_managed_surface(&languages, &api, &resolved, &config_path, dir.path())
+            .expect("collect real managed surface");
     assert!(
         stage_failures.is_empty(),
         "Kotlin Android render must succeed without stage failures"
@@ -797,4 +798,118 @@ fn drifted_managed_paths_structurally_verifies_a_reformatted_zig_source() {
         "the formatted Zig file must be recorded as structurally verified"
     );
     assert_eq!(stats.skipped_no_faithful_prediction, 0);
+}
+
+/// A resolved config carrying one `[[workspace.sync.text_replacements]]` rule, so the drift
+/// tests below exercise the same configuration surface the writer's post-write `sync_versions`
+/// pass reads. ~keep
+fn sync_replacement_config(path: &str) -> crate::core::config::ResolvedCrateConfig {
+    let cfg: crate::core::config::NewAlefConfig = toml::from_str(&format!(
+        r#"
+[workspace]
+languages = ["rust"]
+
+[[workspace.sync.text_replacements]]
+path = "{path}"
+search = "old"
+replace = "new"
+
+[[crates]]
+name = "sample"
+sources = ["src/lib.rs"]
+"#
+    ))
+    .expect("valid config");
+    cfg.resolve().expect("resolvable").remove(0)
+}
+
+fn write_rendered_output(dir: &std::path::Path, file: &crate::core::backend::GeneratedFile) -> String {
+    let rendered = crate::cli::commands::adopt::managed_outputs(std::slice::from_ref(file), dir)
+        .pop()
+        .expect("one managed output")
+        .content;
+    let full = dir.join(&file.path);
+    std::fs::create_dir_all(full.parent().expect("output parent")).expect("create output parent");
+    std::fs::write(&full, &rendered).expect("seed rendered output");
+    rendered
+}
+
+/// alef verify's drift check compares disk against the fresh render. The writer does not stop at
+/// the render: `alef generate` runs `sync_versions` afterwards, which applies every configured
+/// `sync.text_replacements` rule to the files its glob matches. A file whose only disk difference
+/// is that applied rule is therefore current, not drifted -- reporting it made `alef verify
+/// --exit-code` permanently red for such a file even though `alef generate` had nothing to write.
+#[test]
+fn a_configured_sync_text_replacement_the_writer_applies_is_not_drift() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let file = gen_file("lib.rs", "pub fn greet() -> &'static str { \"old\" }\n");
+    let rendered = write_rendered_output(dir.path(), &file);
+    let on_disk = rendered.replace("\"old\"", "\"new\"");
+    std::fs::write(dir.path().join("lib.rs"), on_disk).expect("write post-sync bytes");
+
+    let (drifted, _stats) = drifted_managed_paths(
+        std::slice::from_ref(&file),
+        dir.path(),
+        &sync_replacement_config("lib.rs"),
+    );
+
+    assert!(
+        drifted.is_empty(),
+        "a file whose only difference is the writer's own sync.text_replacements pass must not \
+         be reported drifted: {drifted:?}"
+    );
+}
+
+/// The negative control for the test above: the same rule must not mask a genuine change
+/// elsewhere in the file. The fix models one narrow post-generation step, not "accept disk". ~keep
+#[test]
+fn a_configured_sync_text_replacement_does_not_mask_a_real_change_elsewhere() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let file = gen_file(
+        "lib.rs",
+        "pub fn greet() -> &'static str { \"old\" }\npub const LIMIT: u8 = 1;\n",
+    );
+    let rendered = write_rendered_output(dir.path(), &file);
+    let on_disk = rendered
+        .replace("\"old\"", "\"new\"")
+        .replace("LIMIT: u8 = 1", "LIMIT: u8 = 2");
+    std::fs::write(dir.path().join("lib.rs"), on_disk).expect("write drifted bytes");
+
+    let (drifted, _stats) = drifted_managed_paths(
+        std::slice::from_ref(&file),
+        dir.path(),
+        &sync_replacement_config("lib.rs"),
+    );
+
+    assert_eq!(
+        drifted,
+        vec![dir.path().join("lib.rs").display().to_string()],
+        "a real change outside the replaced span must still be reported"
+    );
+}
+
+/// A rule is scoped by its own `path` glob. A replacement configured for a different file must
+/// neither rewrite this path's render (which would hide genuine drift) nor disturb a clean file. ~keep
+#[test]
+fn a_sync_text_replacement_configured_for_another_path_does_not_affect_this_path() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let file = gen_file("lib.rs", "pub fn greet() -> &'static str { \"old\" }\n");
+    let rendered = write_rendered_output(dir.path(), &file);
+    let config = sync_replacement_config("other.rs");
+
+    let (clean, _stats) = drifted_managed_paths(std::slice::from_ref(&file), dir.path(), &config);
+    assert!(
+        clean.is_empty(),
+        "an unrelated rule must leave a clean file clean: {clean:?}"
+    );
+
+    std::fs::write(dir.path().join("lib.rs"), rendered.replace("\"old\"", "\"new\""))
+        .expect("write bytes the unrelated rule would not produce");
+
+    let (drifted, _stats) = drifted_managed_paths(std::slice::from_ref(&file), dir.path(), &config);
+    assert_eq!(
+        drifted,
+        vec![dir.path().join("lib.rs").display().to_string()],
+        "an unrelated rule must not accept bytes this path would never hold"
+    );
 }

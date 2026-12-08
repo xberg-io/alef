@@ -189,6 +189,16 @@ struct TextDriftContext<'a> {
     config: &'a ResolvedCrateConfig,
     coverage: &'a PolyCoverage,
     poly_available: bool,
+    /// `[[workspace.sync.text_replacements]]` rules a full alef run applies to the file after
+    /// writing and formatting it. The drift comparison must apply the same rules or every file
+    /// one of them rewrites is permanent drift.
+    sync_replacements: &'a [crate::core::config::TextReplacement],
+    /// The version the rules' `{version}` placeholders expand to, resolved once for the run. ~keep
+    version: &'a str,
+    /// Render-stage outputs that already carry the sync pass (`docs::generate_docs_stage` applies
+    /// it in memory before returning). Applying it again would double-apply a non-idempotent
+    /// `search`/`replace` pair. Keyed by the render's own relative path. ~keep
+    already_sync_applied: &'a HashSet<PathBuf>,
 }
 
 impl FormatDriftStats {
@@ -467,6 +477,28 @@ pub(super) fn drifted_managed_paths(
     drifted_managed_paths_with(files, base_dir, config, &crate::cli::pipeline::is_tool_available)
 }
 
+/// [`drifted_managed_paths`] with the render-stage outputs whose content already carries the
+/// `sync.text_replacements` pass (`docs::generate_docs_stage` applies it before returning).
+///
+/// The render pipeline is the only place that the sync pass is not the writer's post-write
+/// step, so the comparison needs to know which files already went through it. Passing the set
+/// explicitly keeps the common [`drifted_managed_paths`] call -- hand-built test fixtures and
+/// every non-docs surface -- on the "apply the configured rules" path by default.
+pub(super) fn drifted_managed_paths_with_sync_applied(
+    files: &[crate::core::backend::GeneratedFile],
+    base_dir: &Path,
+    config: &ResolvedCrateConfig,
+    already_sync_applied: &HashSet<PathBuf>,
+) -> (Vec<String>, FormatDriftStats) {
+    drifted_managed_paths_with_sync(
+        files,
+        base_dir,
+        config,
+        already_sync_applied,
+        &crate::cli::pipeline::is_tool_available,
+    )
+}
+
 fn record_direct_comparison(full_path: &Path, existing: &str, rendered: &str, result: &mut DriftAccumulator) {
     result.content_verified_paths.insert(full_path.to_path_buf());
     if crate::cli::pipeline::matches_alef_output(full_path, existing, rendered) {
@@ -520,15 +552,33 @@ fn is_authoritative_drift_candidate(
 fn prepared_text_drift_input(
     file: &crate::core::backend::GeneratedFile,
     full_path: PathBuf,
-    base_dir: &Path,
+    context: &TextDriftContext<'_>,
 ) -> anyhow::Result<(PathBuf, String, String)> {
     let existing = std::fs::read_to_string(&full_path)
         .map_err(|error| anyhow::anyhow!("failed to read owned text output {}: {error}", full_path.display()))?;
-    let rendered = managed_output_for_drift(file, &existing, base_dir)
+    let rendered = managed_output_for_drift(file, &existing, context.base_dir)
         .into_iter()
         .next()
         .ok_or_else(|| anyhow::anyhow!("fresh render omitted owned text output {}", full_path.display()))?;
-    Ok((full_path, existing, rendered.content))
+    // The writer runs `sync_versions` after writing and formatting, and that pass applies
+    // `[[workspace.sync.text_replacements]]` to the files its globs match. A comparison against
+    // the raw render therefore reports every such file as drifted even though `alef generate` has
+    // nothing to write. Apply the identical rules to the render -- for this path only, and only
+    // the rules `alef.toml` configures -- so both sides describe the same post-generation bytes.
+    // The docs stage already applies them in memory, so re-applying there would double-apply a
+    // non-idempotent rule; `already_sync_applied` names those outputs. ~keep
+    let rendered = if context.already_sync_applied.contains(&file.path) {
+        rendered.content
+    } else {
+        crate::cli::pipeline::apply_sync_text_replacements_to_rendered(
+            &rendered.content,
+            &file.path,
+            context.base_dir,
+            context.sync_replacements,
+            context.version,
+        )
+    };
+    Ok((full_path, existing, rendered))
 }
 
 /// Compare a base64-carried generated artifact with its raw on-disk bytes. Decode failures are
@@ -628,7 +678,7 @@ fn compare_text_drift(
     context: &TextDriftContext<'_>,
     result: &mut DriftAccumulator,
 ) {
-    let (full_path, existing, rendered) = match prepared_text_drift_input(file, full_path, context.base_dir) {
+    let (full_path, existing, rendered) = match prepared_text_drift_input(file, full_path, context) {
         Ok(prepared) => prepared,
         Err(error) => {
             tracing::warn!("owned text output could not be compared during drift verification: {error:#}");
@@ -687,15 +737,33 @@ fn drifted_managed_paths_with(
     config: &ResolvedCrateConfig,
     is_available: &dyn Fn(&str) -> bool,
 ) -> (Vec<String>, FormatDriftStats) {
+    drifted_managed_paths_with_sync(files, base_dir, config, &HashSet::new(), is_available)
+}
+
+fn drifted_managed_paths_with_sync(
+    files: &[crate::core::backend::GeneratedFile],
+    base_dir: &Path,
+    config: &ResolvedCrateConfig,
+    already_sync_applied: &HashSet<PathBuf>,
+    is_available: &dyn Fn(&str) -> bool,
+) -> (Vec<String>, FormatDriftStats) {
     let poly_available = is_available("poly");
     let coverage = PolyCoverage::probe(&poly_probe_roots(config, base_dir), base_dir);
     let declared = crate::cli::pipeline::declared_user_owned(base_dir)
         .unwrap_or_else(|_| crate::core::config::UserOwnedPaths::none());
+    let sync_replacements = config
+        .sync
+        .as_ref()
+        .map_or(&[][..], |sync| sync.text_replacements.as_slice());
+    let version = config.resolved_version().unwrap_or_default();
     let text_context = TextDriftContext {
         base_dir,
         config,
         coverage: &coverage,
         poly_available,
+        sync_replacements,
+        version: &version,
+        already_sync_applied,
     };
     let mut result = DriftAccumulator::default();
     for file in files {

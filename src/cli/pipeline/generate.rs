@@ -31,7 +31,7 @@ use std::path::Path;
 
 pub(crate) use binary::{decode_base64_binary, is_base64_binary_output};
 pub use components_only::reclaim_components_only_leftovers;
-pub use diff::diff_files;
+pub use diff::{diff_files, diff_files_with_sync};
 pub use format_config::write_format_config_prepass;
 pub use generation::{generate, generate_public_api, generate_service_api, generate_stubs};
 pub(crate) use generation::{generate_service_api_for_manifest, generate_stubs_for_manifest};

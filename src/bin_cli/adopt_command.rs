@@ -28,7 +28,11 @@ pub(crate) mod report;
 
 /// Everything one crate's configuration would cause alef to emit, plus the stage failures
 /// that render tolerated.
-type CrateSurface = (Vec<crate::core::backend::GeneratedFile>, Vec<StageFailure>);
+type CrateSurface = (
+    Vec<crate::core::backend::GeneratedFile>,
+    Vec<StageFailure>,
+    std::collections::HashSet<std::path::PathBuf>,
+);
 
 /// Render the managed surface for every selected crate, exactly once per crate.
 ///
@@ -56,7 +60,7 @@ where
 {
     let mut managed = Vec::new();
     for crate_config in crates {
-        let (surface, stage_failures) = render_crate(crate_config)?;
+        let (surface, stage_failures, _sync_applied) = render_crate(crate_config)?;
         for failure in &stage_failures {
             if failure.affects_any(targets) {
                 anyhow::bail!(
