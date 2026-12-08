@@ -18,8 +18,8 @@ pub struct ExtractInput {
 }
 
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
-pub struct ExtractionConfig {
-    pub force_ocr: bool,
+pub struct BoundaryConfig {
+    pub enabled: bool,
 }
 
 pub fn count_borrowed(pdf_bytes: &[u8]) -> usize {
@@ -30,8 +30,8 @@ pub fn count_owned(bytes: Vec<u8>) -> usize {
     bytes.len()
 }
 
-pub fn extract(input: ExtractInput, config: &ExtractionConfig) -> usize {
-    if config.force_ocr {
+pub fn extract(input: ExtractInput, config: &BoundaryConfig) -> usize {
+    if config.enabled {
         input.bytes.map_or(0, |bytes| bytes.len())
     } else {
         0
@@ -85,8 +85,8 @@ fn generated_boundary_accepts_python_bytes_and_a_borrowed_config() {
         .unwrap();
         let config = Py::new(
             py,
-            ExtractionConfig {
-                force_ocr: true,
+            BoundaryConfig {
+                enabled: true,
                 ..Default::default()
             },
         )
@@ -134,11 +134,11 @@ fn api_surface() -> ApiSurface {
                 ..Default::default()
             },
             TypeDef {
-                name: "ExtractionConfig".into(),
-                rust_path: "test_lib::ExtractionConfig".into(),
+                name: "BoundaryConfig".into(),
+                rust_path: "test_lib::BoundaryConfig".into(),
                 has_serde: true,
                 has_default: true,
-                fields: vec![field("force_ocr", TypeRef::Primitive(PrimitiveType::Bool))],
+                fields: vec![field("enabled", TypeRef::Primitive(PrimitiveType::Bool))],
                 ..Default::default()
             },
         ],
@@ -162,7 +162,7 @@ fn api_surface() -> ApiSurface {
                 rust_path: "test_lib::extract".into(),
                 params: vec![
                     param("input", TypeRef::Named("ExtractInput".into()), false),
-                    param("config", TypeRef::Named("ExtractionConfig".into()), true),
+                    param("config", TypeRef::Named("BoundaryConfig".into()), true),
                 ],
                 return_type: TypeRef::Primitive(PrimitiveType::Usize),
                 ..Default::default()
@@ -245,8 +245,8 @@ fn generated_bytes_and_pyref_boundary_compiles_and_runs() {
         .clone();
     assert!(source.contains("pub enum AlefPyBytes"), "{source}");
     assert!(source.contains("pdf_bytes: AlefPyBytes"), "{source}");
-    assert!(source.contains("config: pyo3::PyRef<'_, ExtractionConfig>"), "{source}");
-    assert!(source.contains("impl From<&ExtractionConfig>"), "{source}");
+    assert!(source.contains("config: pyo3::PyRef<'_, BoundaryConfig>"), "{source}");
+    assert!(source.contains("impl From<&BoundaryConfig>"), "{source}");
     source.push_str(RUNTIME_TEST);
     std::fs::write(binding.join("src/lib.rs"), &source).unwrap();
 

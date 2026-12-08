@@ -134,8 +134,8 @@ pub(super) fn gen_from_core_to_binding(
 /// so the match stays exhaustive and no wildcard is needed. Counting the core attribute here (via
 /// `EnumDef::admits_variants_beyond_generated_arms`) emitted `_ => Self::default()` in this
 /// direction, where `Self` is the CORE type -- `E0599: no function or associated item named
-/// 'default'` for a `#[non_exhaustive]` core enum with no `Default` (html-to-markdown's
-/// `WarningKind`). That is the same rule `codegen::conversions::gen_enum_from_binding_to_core_cfg`
+/// 'default'` for a `#[non_exhaustive]` core enum with no `Default` (a downstream
+/// crate's `WarningKind`). That is the same rule `codegen::conversions::gen_enum_from_binding_to_core_cfg`
 /// already applies by passing `has_excluded_variants = false` for this direction.
 ///
 /// `declaration_may_drop_variant` stays `true`: `generators::gen_enum` drops a foreign cfg-gated

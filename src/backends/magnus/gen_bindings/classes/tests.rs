@@ -201,7 +201,7 @@ fn explicit_default_impl_preserves_serde_default_fn_instead_of_type_zero_value()
     // Regression: this generator exists *because* a struct has field-level defaults that differ
     // from the derived Default, yet it called the context-free `default_value_for_field` and so
     // emitted `Default::default()` for `#[serde(default = "path")]` fields — the exact value it
-    // was written to avoid. Against html-to-markdown's real `GridCell` that shipped
+    // was written to avoid. Against a downstream crate's real `GridCell` that shipped
     // `GridCell.default().row_span == 0` while `default_span()` returns 1, and the kwargs
     // constructor in the same generated file returned the correct 1: two different defaults for
     // one field. ~keep

@@ -2,7 +2,7 @@
 //!
 //! `enum_conversions::catch_all` used
 //! `EnumDef::admits_variants_beyond_generated_arms()` for BOTH directions, so a
-//! `#[non_exhaustive]` core enum (html-to-markdown's `WarningKind`) emitted
+//! `#[non_exhaustive]` core enum (a downstream crate's `WarningKind`) emitted
 //! `_ => Self::default()` in the binding->core `From` impl. There `Self` is the CORE type, which
 //! is `E0599: no function or associated item named 'default'` whenever the core enum implements
 //! no `Default` -- the failure reproduced by the compile probes below. The reported core->binding
@@ -320,7 +320,7 @@ pub enum WarningKind {
 /// Compile the generated conversions across a real crate boundary, the only place `rustc` enforces
 /// `#[non_exhaustive]`. A single-file probe cannot reproduce `E0004`: the attribute only affects
 /// downstream crates, so the core enum lives in its own rlib and the generated impls live in the
-/// dependent crate, exactly like the `html-to-markdown` failure.
+/// dependent crate, exactly like the failure a downstream crate reported.
 fn compile_generated_conversions(core_source: &str, generated: &str) -> Result<(), String> {
     let dir = tempfile::tempdir().expect("temporary rustc probe");
     let core_rs = dir.path().join("test_lib.rs");

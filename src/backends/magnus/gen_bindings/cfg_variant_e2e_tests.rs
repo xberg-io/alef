@@ -427,8 +427,8 @@ fn generate_bindings_default_variant_selection_skips_a_variant_dropped_from_the_
     );
 }
 
-/// A tagged enum whose only data payload is `Arc<CrawlPageResult>`, mirroring crawlberg's
-/// `CrawlEvent::Page { result: Arc<CrawlPageResult> }`. Both a return-typed and a parameter-typed
+/// A tagged enum whose only data payload is `Arc<CrawlPageResult>`, mirroring a downstream
+/// event whose `Page` variant carries `Arc<CrawlPageResult>`. Both a return-typed and a parameter-typed
 /// function are declared so the shared generator emits both `From` directions.
 fn arc_payload_enum_api() -> ApiSurface {
     ApiSurface {
@@ -500,7 +500,7 @@ fn conversion_block<'a>(lib_rs: &'a str, marker: &str) -> &'a str {
     &lib_rs[start..end]
 }
 
-/// End-to-end regression for crawlberg 2.0.0: an `Arc<T>` enum payload was emitted as
+/// End-to-end regression: an `Arc<T>` enum payload was emitted as
 /// `result: result.into()` in the generated magnus crate, which requires
 /// `impl From<Arc<T>> for BindingT` and fails to compile (E0277).
 #[test]
