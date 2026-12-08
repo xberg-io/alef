@@ -330,3 +330,80 @@ fn main() {{
         .expect("run compiled harness");
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
 }
+
+/// A core method or free function returning `Option<Cow<'_, str>>` reaches the FFI boundary as
+/// `Option<String>`, so the ownership conversion must map inside the `Option`. A bare
+/// `result.into_owned()` on an `Option` is `E0599`, and liter-llm's `AssistantMessage::text`
+/// produced exactly that in the generated FFI crate.
+#[test]
+fn optional_cow_returns_own_inside_the_option() {
+    let typ = TypeDef {
+        name: "Message".to_string(),
+        rust_path: "sample_core::Message".to_string(),
+        ..TypeDef::default()
+    };
+    let empty_map = ahash::AHashMap::new();
+    let empty_set = ahash::AHashSet::new();
+    let method = MethodDef {
+        name: "text".to_string(),
+        return_type: TypeRef::Optional(Box::new(TypeRef::String)),
+        receiver: Some(ReceiverKind::Ref),
+        returns_cow: true,
+        ..MethodDef::default()
+    };
+    let method_out = gen_method_wrapper(&typ, &method, "smp", "sample_core", &empty_map, &empty_set, &empty_set);
+    assert!(
+        method_out.contains("let result = result.map(|v| v.into_owned());"),
+        "optional Cow method must own inside the Option:\n{method_out}"
+    );
+    assert!(
+        !method_out.contains("let result = result.into_owned();"),
+        "optional Cow method must not call into_owned on the Option:\n{method_out}"
+    );
+
+    let func = FunctionDef {
+        name: "text".to_string(),
+        return_type: TypeRef::Optional(Box::new(TypeRef::String)),
+        returns_cow: true,
+        ..FunctionDef::default()
+    };
+    let func_out = gen_free_function(
+        &func,
+        "smp",
+        "sample_core",
+        &empty_map,
+        &empty_set,
+        &empty_set,
+        None,
+        false,
+    );
+    assert!(
+        func_out.contains("let result = result.map(|v| v.into_owned());"),
+        "optional Cow free function must own inside the Option:\n{func_out}"
+    );
+    assert!(
+        !func_out.contains("let result = result.into_owned();"),
+        "optional Cow free function must not call into_owned on the Option:\n{func_out}"
+    );
+
+    let required = MethodDef {
+        name: "text".to_string(),
+        return_type: TypeRef::String,
+        receiver: Some(ReceiverKind::Ref),
+        returns_cow: true,
+        ..MethodDef::default()
+    };
+    let required_out = gen_method_wrapper(
+        &typ,
+        &required,
+        "smp",
+        "sample_core",
+        &empty_map,
+        &empty_set,
+        &empty_set,
+    );
+    assert!(
+        required_out.contains("let result = result.into_owned();"),
+        "a required Cow still uses the bare conversion:\n{required_out}"
+    );
+}

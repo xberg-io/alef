@@ -673,7 +673,10 @@ fn gen_method_wrapper_impl(
             }
         }
         if method.returns_cow && !has_error {
-            out.push_str("    let result = result.into_owned();\n");
+            match &method.return_type {
+                TypeRef::Optional(_) => out.push_str("    let result = result.map(|v| v.into_owned());\n"),
+                _ => out.push_str("    let result = result.into_owned();\n"),
+            }
         }
         let returns_serialized_self =
             typ.has_lifetime_params && matches!(&method.return_type, TypeRef::Named(name) if name == type_name);
@@ -1398,7 +1401,10 @@ fn gen_free_function_impl(
             out.push_str("    let result = result.cloned();\n");
         }
         if func.returns_cow && !has_error {
-            out.push_str("    let result = result.into_owned();\n");
+            match &func.return_type {
+                TypeRef::Optional(_) => out.push_str("    let result = result.map(|v| v.into_owned());\n"),
+                _ => out.push_str("    let result = result.into_owned();\n"),
+            }
         }
         if has_error {
             if is_void_return(&func.return_type) {
