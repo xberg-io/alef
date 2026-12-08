@@ -506,6 +506,7 @@ impl Pyo3BridgeGenerator {
                     format!("{}.as_deref().map(|v| pyo3::types::PyBytes::new(py, v))", p.name)
                 }
                 (TypeRef::Bytes, true) => format!("pyo3::types::PyBytes::new(py, {})", p.name),
+                (TypeRef::Path, true) if p.optional => format!("{}.map(|p| p.to_str().unwrap_or_default())", p.name),
                 (TypeRef::Path, true) => format!("{}.to_str().unwrap_or_default()", p.name),
                 (TypeRef::Named(n), false) if !p.is_mut && self.opaque_param_types.contains(n) => {
                     format!("{n} {{ inner: std::sync::Arc::new({}.clone()) }}", p.name)
@@ -514,14 +515,30 @@ impl Pyo3BridgeGenerator {
                 (TypeRef::Named(n), true) if self.is_native_struct_param(n) => {
                     // A `&mut` param is the caller's own value: every field of it must survive the
                     // call, so it never goes through the host-facing conversion.
-                    let native = match self.host_param_helpers.get(n).filter(|_| !p.is_mut) {
-                        Some(helper) => format!("{}::from({helper}({}))", n, p.name),
-                        None => format!("{}::from((*{}).clone())", n, p.name),
+                    let helper = self.host_param_helpers.get(n).filter(|_| !p.is_mut);
+                    let native = if p.optional {
+                        match helper {
+                            Some(helper) => format!("{}.map(|v| {}::from({helper}(v)))", p.name, n),
+                            None => format!("{}.cloned().map({}::from)", p.name, n),
+                        }
+                    } else {
+                        match helper {
+                            Some(helper) => format!("{}::from({helper}({}))", n, p.name),
+                            None => format!("{}::from((*{}).clone())", n, p.name),
+                        }
                     };
                     self.options_lift_expr(n, native)
                 }
                 (TypeRef::Named(n), false) if self.is_native_struct_param(n) => {
-                    self.options_lift_expr(n, format!("{}::from({}.clone())", n, p.name))
+                    let native = if p.optional {
+                        format!("{}.map({}::from)", p.name, n)
+                    } else {
+                        format!("{}::from({}.clone())", n, p.name)
+                    };
+                    self.options_lift_expr(n, native)
+                }
+                (TypeRef::Named(_), true) if p.optional => {
+                    format!("{}.map(|v| serde_json::to_string(v).unwrap_or_default())", p.name)
                 }
                 (TypeRef::Named(_), true) => {
                     format!("serde_json::to_string({}).unwrap_or_default()", p.name)
@@ -564,13 +581,20 @@ impl Pyo3BridgeGenerator {
                 format!("{}.as_deref().map(|v| pyo3::types::PyBytes::new(py, v))", p.name)
             }
             (TypeRef::Bytes, true) => format!("pyo3::types::PyBytes::new(py, &{})", p.name),
+            (TypeRef::Path, true) if p.optional => format!("{}_str.as_deref()", p.name),
             (TypeRef::Path, true) => format!("{}_str.as_str()", p.name),
             (TypeRef::Named(n), _) if self.is_native_struct_param(n) => {
-                self.options_lift_expr(n, format!("{}::from({}_owned)", n, p.name))
+                let native = if p.optional {
+                    format!("{}_owned.map({}::from)", p.name, n)
+                } else {
+                    format!("{}::from({}_owned)", n, p.name)
+                };
+                self.options_lift_expr(n, native)
             }
             (TypeRef::Named(n), false) if self.is_native_struct_param(n) => {
                 self.options_lift_expr(n, format!("{}::from({}.clone())", n, p.name))
             }
+            (TypeRef::Named(_), true) if p.optional => format!("{}_json.as_deref()", p.name),
             (TypeRef::Named(_), true) => format!("{}_json.as_str()", p.name),
             _ => p.name.clone(),
         }
