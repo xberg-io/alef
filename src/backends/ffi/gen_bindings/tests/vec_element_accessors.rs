@@ -164,3 +164,65 @@ fn enum_element_field_does_not_get_index_element_accessor_but_struct_element_doe
         "a `Vec<Struct>` field must keep its indexed element accessor:\n{source}"
     );
 }
+
+/// A `Vec<Bytes>` field and an `Option<Vec<Named>>` field get `_len`/`_get` companions so a host
+/// can walk them without parsing the whole-array JSON. Issue #1045.
+#[test]
+fn bytes_and_optional_named_vecs_get_index_accessors() {
+    let mut api = sample_api();
+    api.types.push(TypeDef {
+        name: "Image".into(),
+        rust_path: "my_lib::Image".into(),
+        is_clone: true,
+        has_serde: true,
+        fields: vec![FieldDef {
+            name: "data".into(),
+            ty: TypeRef::Bytes,
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    api.types.push(TypeDef {
+        name: "Page".into(),
+        rust_path: "my_lib::Page".into(),
+        is_clone: true,
+        has_serde: true,
+        fields: vec![
+            FieldDef {
+                name: "thumbs".into(),
+                ty: TypeRef::Vec(Box::new(TypeRef::Bytes)),
+                ..Default::default()
+            },
+            FieldDef {
+                name: "images".into(),
+                ty: TypeRef::Vec(Box::new(TypeRef::Named("Image".into()))),
+                optional: true,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    });
+
+    let source = FfiBackend
+        .generate_bindings(&api, &sample_config())
+        .unwrap()
+        .into_iter()
+        .find(|file| file.path.ends_with("lib.rs"))
+        .unwrap()
+        .content;
+
+    assert!(
+        source.contains("fn my_lib_page_thumbs_len(handle: AlefHandle) -> usize")
+            && source.contains("fn my_lib_page_thumbs_get("),
+        "a Vec<Bytes> field needs _len/_get companions:\n{source}"
+    );
+    assert!(
+        source.contains("fn my_lib_page_images_len(handle: AlefHandle) -> usize")
+            && source.contains("fn my_lib_page_images_get(handle: AlefHandle, index: usize) -> AlefHandle"),
+        "an Option<Vec<Named>> field needs _len/_get companions:\n{source}"
+    );
+    assert!(
+        source.contains("obj.images.as_ref().and_then(|items| items.get(index)).cloned()"),
+        "an optional Vec<Named> accessor must tolerate None:\n{source}"
+    );
+}

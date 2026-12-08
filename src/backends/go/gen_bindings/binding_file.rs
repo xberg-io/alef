@@ -289,6 +289,7 @@ pub(super) fn gen_go_file(
         exclude_types.clone(),
         visitor_types,
     );
+    let native_plan = super::native_decode::plan(api);
 
     // Go type identifiers the loop below emits; disambiguates collisions via `go_free_function_name`. ~keep
     let reserved_type_names: HashSet<String> = emission
@@ -379,6 +380,14 @@ pub(super) fn gen_go_file(
         }
     }
 
+    body.push_str(&super::native_decode::gen_decoders(
+        api,
+        &native_plan,
+        ffi_prefix,
+        struct_names,
+    ));
+    body.push_str("\n\n");
+
     let go_capsule_types: std::collections::HashMap<String, crate::core::config::HostCapsuleTypeConfig> =
         config.go.as_ref().map(|c| c.capsule_types.clone()).unwrap_or_default();
 
@@ -433,6 +442,7 @@ pub(super) fn gen_go_file(
                 &ffi_enum_names,
                 &ffi_param_enum_names,
                 &reserved_type_names,
+                &native_plan.types,
             ));
             body.push_str("\n\n");
         }

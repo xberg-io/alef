@@ -110,14 +110,25 @@ fn emit_serializable_return(out: &mut String, invocation: &SyncInvocation<'_>, r
         invocation.prefix.to_uppercase(),
         type_snake.to_uppercase()
     );
+    out.push_str("            // CPD-OFF\n            nativeResources.register(resultPtr, handle -> ");
+    out.push_str(&free_handle);
+    out.push_str(".invoke(handle));\n");
+    if invocation.large_types.contains(return_type_name) {
+        // The type carries a large byte field: build it through the field accessors instead of
+        // `_to_json` + Jackson, so the payload never crosses as a decimal JSON array.
+        let decode = format!(
+            "{}(resultPtr, arena)",
+            crate::backends::java::gen_bindings::native_decode::decoder_name(return_type_name)
+        );
+        emit_optional_expression_return(out, &decode, invocation.is_optional_return);
+        out.push_str("            // CPD-ON\n");
+        return;
+    }
     let to_json_handle = format!(
         "NativeLib.{}_{}_TO_JSON",
         invocation.prefix.to_uppercase(),
         type_snake.to_uppercase()
     );
-    out.push_str("            // CPD-OFF\n            nativeResources.register(resultPtr, handle -> ");
-    out.push_str(&free_handle);
-    out.push_str(".invoke(handle));\n");
     out.push_str(&crate::backends::java::template_env::render(
         "ffi_invoke_json_ptr.jinja",
         crate::alef_context! { to_json_handle },

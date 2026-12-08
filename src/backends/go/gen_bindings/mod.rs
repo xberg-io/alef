@@ -4,6 +4,7 @@ mod components;
 mod constructors;
 mod functions;
 mod methods;
+mod native_decode;
 mod result_presence;
 mod service_api;
 pub(super) mod types;

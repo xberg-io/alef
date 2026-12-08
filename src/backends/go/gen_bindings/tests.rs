@@ -977,3 +977,99 @@ fn the_last_error_wrapper_is_emitted_once_and_only_where_a_conversion_uses_it() 
         "a package with no request conversion must not gain an unused helper:\n{without_conversion}"
     );
 }
+
+/// A `Named` result with `Bytes`/`Vec<Bytes>` fields and a `Vec<Named>` field is built through
+/// the FFI accessors, not `_to_json` + `json.Unmarshal`. This is the Go half of issue #1045: a
+/// page image must not cross as a decimal JSON array.
+#[test]
+fn large_bytes_result_uses_field_accessors_instead_of_result_json() {
+    use crate::core::ir::{ApiSurface, FieldDef, FunctionDef, TypeDef, TypeRef};
+
+    let mut api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        ..ApiSurface::default()
+    };
+    api.types.push(TypeDef {
+        name: "Image".to_string(),
+        rust_path: "test_lib::Image".to_string(),
+        is_clone: true,
+        has_serde: true,
+        fields: vec![FieldDef {
+            name: "data".to_string(),
+            ty: TypeRef::Bytes,
+            ..FieldDef::default()
+        }],
+        ..TypeDef::default()
+    });
+    api.types.push(TypeDef {
+        name: "Page".to_string(),
+        rust_path: "test_lib::Page".to_string(),
+        is_clone: true,
+        has_serde: true,
+        fields: vec![
+            FieldDef {
+                name: "data".to_string(),
+                ty: TypeRef::Bytes,
+                ..FieldDef::default()
+            },
+            FieldDef {
+                name: "thumbs".to_string(),
+                ty: TypeRef::Vec(Box::new(TypeRef::Bytes)),
+                ..FieldDef::default()
+            },
+            FieldDef {
+                name: "images".to_string(),
+                ty: TypeRef::Vec(Box::new(TypeRef::Named("Image".to_string()))),
+                ..FieldDef::default()
+            },
+        ],
+        ..TypeDef::default()
+    });
+    api.functions.push(FunctionDef {
+        name: "extract".to_string(),
+        rust_path: "test_lib::extract".to_string(),
+        return_type: TypeRef::Named("Page".to_string()),
+        error_type: Some("Error".to_string()),
+        ..FunctionDef::default()
+    });
+
+    let files = GoBackend.generate_bindings(&api, &make_config()).unwrap();
+    let binding = files
+        .iter()
+        .find(|file| file.path.to_string_lossy().ends_with("binding.go"))
+        .expect("binding.go")
+        .content
+        .clone();
+
+    assert!(
+        binding.contains("func pageFromHandle(handle C.TESTAlefHandle) (*Page, error)"),
+        "a large-bytes result must get a handle decoder:\n{binding}"
+    );
+    assert!(
+        binding.contains("C.test_page_data(handle, &len0)") && binding.contains("C.GoBytes"),
+        "the Bytes field must be copied from the accessor:\n{binding}"
+    );
+    assert!(
+        binding.contains("C.test_page_thumbs_len(handle)")
+            && binding.contains("C.test_page_thumbs_get(handle, i1, &len1)"),
+        "a Vec<Bytes> field must iterate its index accessors:\n{binding}"
+    );
+    assert!(
+        binding.contains("C.test_page_images_len(handle)") && binding.contains("C.test_page_images_get(handle, i2)"),
+        "a Vec<Named> field must iterate its element accessors:\n{binding}"
+    );
+    assert!(
+        binding.contains("return pageFromHandle(ptr)"),
+        "the result wrapper must call the decoder:\n{binding}"
+    );
+
+    let extract = binding
+        .split("func Extract() (*Page, error) {")
+        .nth(1)
+        .and_then(|rest| rest.split("\nfunc ").next())
+        .expect("Extract wrapper");
+    assert!(
+        !extract.contains("test_page_to_json") && !extract.contains("json.Unmarshal"),
+        "the large result must not cross as whole-result JSON:\n{extract}"
+    );
+}

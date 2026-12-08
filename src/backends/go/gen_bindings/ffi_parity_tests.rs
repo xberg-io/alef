@@ -71,7 +71,18 @@ fn generate_method(typ: &TypeDef, method: &MethodDef) -> String {
 fn generate_function(func: &FunctionDef) -> String {
     let opaque: HashSet<&str> = HashSet::new();
     let names: HashSet<String> = HashSet::new();
-    gen_function_wrapper(func, PREFIX, &opaque, &names, &names, &names, &names, &names, &names)
+    gen_function_wrapper(
+        func,
+        PREFIX,
+        &opaque,
+        &names,
+        &names,
+        &names,
+        &names,
+        &names,
+        &names,
+        &std::collections::HashSet::new(),
+    )
 }
 
 /// Every `C.<symbol>(` call site in the generated Go source.

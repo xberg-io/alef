@@ -27,6 +27,8 @@ struct SyncInvocation<'a> {
     is_optional_return: bool,
     dispatch_return_type: TypeRef,
     is_clear_fn: bool,
+    /// Types decoded through field accessors instead of whole-result JSON.
+    large_types: &'a AHashSet<String>,
     /// The `Vec<T>` parameter routed through the batch `_OWNED` entry point, if any.
     owned_batch_param: Option<&'a ParamDef>,
 }
@@ -39,6 +41,7 @@ struct SyncInvocationParams<'a> {
     bridge_param_names: &'a HashSet<String>,
     bridge_type_aliases: &'a HashSet<String>,
     clear_fn_handles: &'a AHashMap<String, String>,
+    large_types: &'a AHashSet<String>,
     owned_batch_param: Option<&'a ParamDef>,
 }
 
@@ -52,6 +55,7 @@ impl<'a> SyncInvocation<'a> {
             bridge_param_names,
             bridge_type_aliases,
             clear_fn_handles,
+            large_types,
             owned_batch_param,
         } = params;
         let (is_optional_return, dispatch_return_type) = match &func.return_type {
@@ -74,6 +78,7 @@ impl<'a> SyncInvocation<'a> {
             is_optional_return,
             dispatch_return_type,
             is_clear_fn: clear_fn_handles.contains_key(&func.name),
+            large_types,
             owned_batch_param,
         }
     }
@@ -334,6 +339,7 @@ pub(super) fn gen_sync_function_method(out: &mut String, params: SyncFunctionMet
             bridge_type_aliases,
             has_visitor_bridge,
             clear_fn_handles,
+            large_types: &AHashSet::new(),
             visitor_bridge: None,
             capsule_types,
             split_bytes: &SplitBytesTypes::default(),
@@ -351,6 +357,7 @@ pub(super) struct SyncFunctionMethodWithVisitorParams<'a> {
     pub(super) bridge_type_aliases: &'a HashSet<String>,
     pub(super) has_visitor_bridge: bool,
     pub(super) clear_fn_handles: &'a AHashMap<String, String>,
+    pub(super) large_types: &'a AHashSet<String>,
     pub(super) visitor_bridge: Option<&'a VisitorFunctionBridge>,
     pub(super) capsule_types: &'a HashMap<String, HostCapsuleTypeConfig>,
     pub(super) split_bytes: &'a SplitBytesTypes,
@@ -367,6 +374,7 @@ pub(super) fn gen_sync_function_method_with_visitor(out: &mut String, params: Sy
         bridge_type_aliases,
         has_visitor_bridge,
         clear_fn_handles,
+        large_types,
         visitor_bridge,
         capsule_types,
         split_bytes,
@@ -400,6 +408,7 @@ pub(super) fn gen_sync_function_method_with_visitor(out: &mut String, params: Sy
             bridge_type_aliases,
             has_visitor_bridge,
             clear_fn_handles,
+            large_types,
             visitor_bridge,
             split_bytes,
             owned_batch_param,
@@ -416,6 +425,7 @@ struct RegularSyncMethodParams<'a> {
     bridge_type_aliases: &'a HashSet<String>,
     has_visitor_bridge: bool,
     clear_fn_handles: &'a AHashMap<String, String>,
+    large_types: &'a AHashSet<String>,
     visitor_bridge: Option<&'a VisitorFunctionBridge>,
     split_bytes: &'a SplitBytesTypes,
     owned_batch_param: Option<&'a ParamDef>,
@@ -431,6 +441,7 @@ fn emit_regular_sync_method(out: &mut String, params: RegularSyncMethodParams<'_
         bridge_type_aliases,
         has_visitor_bridge,
         clear_fn_handles,
+        large_types,
         visitor_bridge,
         split_bytes,
         owned_batch_param,
@@ -473,6 +484,7 @@ fn emit_regular_sync_method(out: &mut String, params: RegularSyncMethodParams<'_
         bridge_param_names,
         bridge_type_aliases,
         clear_fn_handles,
+        large_types,
         owned_batch_param,
     });
     if let Some(wb) = writeback {

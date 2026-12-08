@@ -76,6 +76,7 @@ fn render_free_function(func: &FunctionDef) -> String {
         &HashSet::new(),
         &HashSet::new(),
         &HashSet::new(),
+        &std::collections::HashSet::new(),
     )
 }
 

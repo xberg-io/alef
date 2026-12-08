@@ -164,6 +164,7 @@ fn test_gen_function_wrapper_named_handle_error_path_uses_zero_sentinel() {
         &empty_strings,
         &empty_strings,
         &empty_strings,
+        &std::collections::HashSet::new(),
     );
 
     assert!(out.contains("if ptr != 0"));
@@ -220,6 +221,7 @@ fn test_gen_function_wrapper_bytes_result_emits_out_params() {
         &enum_names,
         &ffi_param_enum_names,
         &reserved_type_names,
+        &std::collections::HashSet::new(),
     );
     assert!(out.contains("([]byte, error)"), "missing bytes return type in:\n{out}");
     assert!(out.contains("var outPtr"), "missing outPtr in:\n{out}");
@@ -257,6 +259,7 @@ fn test_gen_function_wrapper_bytes_result_defers_free_before_conversion() {
         &enum_names,
         &ffi_param_enum_names,
         &reserved_type_names,
+        &std::collections::HashSet::new(),
     );
 
     let defer_pos = match out.find("defer C.krz_free_bytes") {
@@ -287,6 +290,7 @@ fn test_gen_function_wrapper_infallible_bytes_uses_owned_buffer_abi() {
         &empty_strings,
         &empty_strings,
         &empty_strings,
+        &std::collections::HashSet::new(),
     );
 
     assert!(out.contains("&outPtr, &outLen, &outCap"));

@@ -835,6 +835,26 @@ pub(crate) fn gen_native_lib(
         }
     }
 
+    let native_plan = crate::backends::java::gen_bindings::native_decode::plan(api);
+    let mut declared_handles: AHashSet<String> = function_handles
+        .iter()
+        .chain(accessor_handles.iter())
+        .filter_map(|block| {
+            block
+                .split("static final MethodHandle ")
+                .nth(1)
+                .and_then(|rest| rest.split_whitespace().next())
+                .map(str::to_string)
+        })
+        .collect();
+    for (name, code) in
+        crate::backends::java::gen_bindings::native_decode::gen_accessor_handles(api, &native_plan, prefix)
+    {
+        if declared_handles.insert(name) {
+            accessor_handles.push(code);
+        }
+    }
+
     let visitor_handles = if has_visitor_pattern {
         let options_fields: Vec<String> = config
             .trait_bridges_for(crate::core::config::Language::Java)

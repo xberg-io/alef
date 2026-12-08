@@ -16,6 +16,7 @@ pub mod helpers;
 mod last_error;
 mod line_wrap;
 mod marshal;
+mod native_decode;
 mod native_lib;
 mod result_presence;
 mod service_api;
@@ -764,7 +765,8 @@ impl Backend for JavaBackend {
 mod tests {
     use super::*;
     use crate::core::config::TraitBridgeConfig;
-    use crate::core::ir::{FunctionDef, MethodDef, TypeDef, TypeRef};
+    use crate::core::ir::{FieldDef, FunctionDef, MethodDef, TypeDef, TypeRef};
+    use std::collections::HashMap;
 
     #[test]
     fn removes_trait_bridge_managed_functions_from_java_api_functions() {
@@ -995,6 +997,111 @@ mod tests {
                 .iter()
                 .all(|file| !file.path.ends_with("DurationMillisDeserializer.java")),
             "no Duration field anywhere must not emit dead converter code"
+        );
+    }
+
+    /// A `Named` result with `Bytes`/`Vec<Bytes>` fields and a `Vec<Named>` field is built
+    /// through the FFI accessors, not `_to_json` + Jackson. This is the Java half of issue #1045.
+    #[test]
+    fn large_bytes_result_uses_field_accessors_instead_of_result_json() {
+        let api = ApiSurface {
+            crate_name: "sample".into(),
+            types: vec![
+                TypeDef {
+                    name: "Image".into(),
+                    rust_path: "sample::Image".into(),
+                    is_clone: true,
+                    has_serde: true,
+                    fields: vec![FieldDef {
+                        name: "data".into(),
+                        ty: TypeRef::Bytes,
+                        ..FieldDef::default()
+                    }],
+                    ..TypeDef::default()
+                },
+                TypeDef {
+                    name: "Page".into(),
+                    rust_path: "sample::Page".into(),
+                    is_clone: true,
+                    has_serde: true,
+                    fields: vec![
+                        FieldDef {
+                            name: "data".into(),
+                            ty: TypeRef::Bytes,
+                            ..FieldDef::default()
+                        },
+                        FieldDef {
+                            name: "thumbs".into(),
+                            ty: TypeRef::Vec(Box::new(TypeRef::Bytes)),
+                            ..FieldDef::default()
+                        },
+                        FieldDef {
+                            name: "images".into(),
+                            ty: TypeRef::Vec(Box::new(TypeRef::Named("Image".into()))),
+                            ..FieldDef::default()
+                        },
+                    ],
+                    ..TypeDef::default()
+                },
+            ],
+            functions: vec![FunctionDef {
+                name: "extract".into(),
+                rust_path: "sample::extract".into(),
+                return_type: TypeRef::Named("Page".into()),
+                error_type: Some("Error".into()),
+                ..FunctionDef::default()
+            }],
+            ..ApiSurface::default()
+        };
+        let main = gen_main_class(
+            &api,
+            &ResolvedCrateConfig::default(),
+            "dev.sample",
+            "Sample",
+            "sample",
+            &HashSet::new(),
+            &HashSet::new(),
+            false,
+            &HashMap::new(),
+        );
+
+        assert!(
+            main.contains("private static Page decodePage(final MemorySegment handle, final Arena arena)"),
+            "a large-bytes result must get a handle decoder:\n{main}"
+        );
+        assert!(
+            main.contains("NativeLib.SAMPLE_PAGE_DATA.invoke(handle, len)")
+                && main.contains(".toArray(ValueLayout.JAVA_BYTE)"),
+            "the Bytes field must be copied from the accessor:\n{main}"
+        );
+        assert!(
+            main.contains("NativeLib.SAMPLE_PAGE_THUMBS_LEN.invoke(handle)")
+                && main.contains("NativeLib.SAMPLE_PAGE_THUMBS_GET.invoke(handle, i, len)"),
+            "a Vec<Bytes> field must iterate its index accessors:\n{main}"
+        );
+        assert!(
+            main.contains("NativeLib.SAMPLE_PAGE_IMAGES_LEN.invoke(handle)")
+                && main.contains("NativeLib.SAMPLE_PAGE_IMAGES_GET.invoke(handle, i)"),
+            "a Vec<Named> field must iterate its element accessors:\n{main}"
+        );
+        assert!(
+            main.contains("return decodePage(resultPtr, arena);"),
+            "the result wrapper must call the decoder:\n{main}"
+        );
+        let extract = main
+            .split("public static Page extract()")
+            .nth(1)
+            .and_then(|rest| rest.split("\n    public static ").next())
+            .expect("extract method");
+        assert!(
+            !extract.contains("SAMPLE_PAGE_TO_JSON") && !extract.contains("MAPPER.readValue"),
+            "the large result must not cross as whole-result JSON:\n{extract}"
+        );
+
+        let native = gen_native_lib(&api, &ResolvedCrateConfig::default(), "dev.sample", "sample", false);
+        assert!(
+            native.contains("SAMPLE_PAGE_DATA") && native.contains("SAMPLE_PAGE_IMAGES_GET"),
+            "NativeLib must declare the accessor handles:\n{native}"
         );
     }
 }

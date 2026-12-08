@@ -109,8 +109,9 @@ pub(in crate::backends::go::gen_bindings) fn go_return_values_with_error(
     ffi_prefix: &str,
     opaque_names: &std::collections::HashSet<&str>,
     value_only_types: &std::collections::HashSet<String>,
+    large_types: &std::collections::HashSet<String>,
 ) -> String {
-    match fallible_json_return(ty, var_name, ffi_prefix, opaque_names) {
+    match fallible_json_return(ty, var_name, ffi_prefix, opaque_names, large_types) {
         Some(expr) => expr,
         None => format!(
             "{}, nil",
@@ -124,6 +125,7 @@ fn fallible_json_return(
     var_name: &str,
     ffi_prefix: &str,
     opaque_names: &std::collections::HashSet<&str>,
+    large_types: &std::collections::HashSet<String>,
 ) -> Option<String> {
     let (inner, null_is_error) = match ty {
         TypeRef::Optional(inner) => (inner.as_ref(), false),
@@ -134,6 +136,23 @@ fn fallible_json_return(
         TypeRef::Named(name) if !opaque_names.contains(name.as_str()) => {
             let type_snake = c_symbols::type_component(name);
             let go_ty = go_type_name(name);
+            if large_types.contains(name.as_str()) {
+                // The type carries a large byte field: build it through the field accessors so
+                // the payload never crosses as a decimal JSON array. The caller already
+                // registered the matching `_free` for `var_name`.
+                let decode = format!("{type_snake}FromHandle({var_name})");
+                let expr = if null_is_error {
+                    decode
+                } else {
+                    format!(
+                        "func() (*{go_ty}, error) {{\n\
+                         \tif {var_name} == 0 {{ return nil, nil }}\n\
+                         \treturn {decode}\n\
+                         }}()"
+                    )
+                };
+                return Some(expr);
+            }
             (
                 format!("*{go_ty}"),
                 go_ty,

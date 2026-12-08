@@ -106,6 +106,7 @@ fn gen_function(return_type: TypeRef) -> String {
         &HashSet::new(),
         &HashSet::new(),
         &HashSet::new(),
+        &std::collections::HashSet::new(),
     )
 }
 
