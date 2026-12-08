@@ -259,6 +259,31 @@ where
     }
 }
 
+/// A JNI object id that may cross a thread boundary.
+///
+/// The id names a global JNI reference owned by the bridge. `Global` is `Send + Sync`, but its
+/// raw pointee type (`*mut _jobject`) is not, so `spawn_blocking` cannot capture the id directly.
+struct JniSendObjectId(jni::sys::jobject);
+
+// SAFETY: the wrapped id names a global reference owned by the bridge (`self.inner`). The async
+// dispatch helper borrows the bridge across the await, so the reference outlives the blocking
+// task, and that task only reads the id after attaching its own thread.
+unsafe impl Send for JniSendObjectId {}
+
+impl JniSendObjectId {
+    fn new(obj: &JObject<'_>) -> Self {
+        Self(obj.as_raw())
+    }
+
+    /// # Safety
+    ///
+    /// `env` must belong to the JVM that owns the wrapped global reference, and the owning
+    /// reference must still be alive.
+    unsafe fn to_object<'local>(&self, env: &Env<'local>) -> JObject<'local> {
+        unsafe { JObject::from_raw(env, self.0) }
+    }
+}
+
 /// Call a trait-bridge dispatcher's `dispatch(String, String) -> String` entry
 /// point. Used by the generated plugin bridges to route trait method calls to
 /// the JVM host object as JSON.
