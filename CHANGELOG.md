@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.135.2] - 2026-12-08
+
+### Fixed
+
+- R (extendr): a `#[non_exhaustive]` core enum no longer emits `_ => Self::default()` in the binding-to-core `From` impl, which failed with `E0599` when the core enum implements no `Default` (html-to-markdown's `WarningKind`). The match over the binding enum is exhaustive; when a wildcard is genuinely required (a foreign cfg-gated variant whose arm is dropped, or a data variant) the fallback is the core's `Default` only when it exists, otherwise the first unit variant with no `#[cfg(...)]` gate, otherwise a documented panic. The core-to-binding and flat string-discriminator conversions document their lossy fallback.
+- PyO3, PHP, WASM, magnus and Rustler: a core method returning `Option<Cow<'_, str>>` or `Option<Cow<'_, [u8]>>` (also nested in `Result`) is sanitized to `Option<String>` / `Option<Bytes>` and now converts with `into_owned()` at the boundary instead of returning the borrowed `Cow` (`E0308`). The extractor records `returns_cow` through `Option` and `Result`, so every return-conversion helper agrees on the owned form.
+
 ## [0.135.1] - 2026-12-08
 
 ### Fixed
