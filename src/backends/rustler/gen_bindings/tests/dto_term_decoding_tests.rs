@@ -1,0 +1,207 @@
+//! alef#1048: a `has_default` DTO parameter (xberg's `ExtractInput`) used to cross the Elixir
+//! NIF boundary as a JSON string: the facade ran `Jason.encode!` (turning every `bytes` field into
+//! a decimal integer array) and the NIF decoded with `serde_json::from_str`. The binding's mirror
+//! struct already has the byte-aware `AlefBytes` field type, so the parameter must arrive as a
+//! native term and be decoded from that struct instead, with only a `nil` argument falling back to
+//! `Default::default()`. Plain `Vec<u8>` fields stay numeric lists: only `TypeRef::Bytes` is a
+//! byte payload.
+
+use super::{RustlerBackend, test_api, test_config};
+use crate::core::backend::Backend;
+use crate::core::ir::{ApiSurface, FieldDef, FunctionDef, ParamDef, PrimitiveType, TypeDef, TypeRef};
+
+fn field(name: &str, ty: TypeRef) -> FieldDef {
+    FieldDef {
+        name: name.to_string(),
+        ty,
+        ..Default::default()
+    }
+}
+
+fn extract_input_api_surface() -> ApiSurface {
+    let mut api = test_api();
+    api.types.push(TypeDef {
+        name: "ExtractInput".to_string(),
+        rust_path: "my_lib::ExtractInput".to_string(),
+        original_rust_path: "my_lib::ExtractInput".to_string(),
+        has_default: true,
+        has_serde: true,
+        fields: vec![
+            field("bytes", TypeRef::Bytes),
+            field("optional_bytes", TypeRef::Optional(Box::new(TypeRef::Bytes))),
+            field(
+                "plain_data",
+                TypeRef::Vec(Box::new(TypeRef::Primitive(PrimitiveType::U8))),
+            ),
+            field("mime_type", TypeRef::Optional(Box::new(TypeRef::String))),
+            field("label", TypeRef::String),
+        ],
+        ..Default::default()
+    });
+    api.functions.push(FunctionDef {
+        name: "extract".to_string(),
+        rust_path: "my_lib::extract".to_string(),
+        original_rust_path: "my_lib::extract".to_string(),
+        params: vec![ParamDef {
+            name: "input".to_string(),
+            ty: TypeRef::Named("ExtractInput".to_string()),
+            ..Default::default()
+        }],
+        return_type: TypeRef::Unit,
+        is_async: false,
+        error_type: Some("MyError".to_string()),
+        ..Default::default()
+    });
+    api
+}
+
+fn nested_config_api_surface() -> ApiSurface {
+    let mut api = test_api();
+    api.types.push(TypeDef {
+        name: "InnerConfig".to_string(),
+        rust_path: "my_lib::InnerConfig".to_string(),
+        original_rust_path: "my_lib::InnerConfig".to_string(),
+        has_default: true,
+        has_serde: true,
+        fields: vec![field("mode", TypeRef::String), field("bytes", TypeRef::Bytes)],
+        ..Default::default()
+    });
+    api.types.push(TypeDef {
+        name: "OuterConfig".to_string(),
+        rust_path: "my_lib::OuterConfig".to_string(),
+        original_rust_path: "my_lib::OuterConfig".to_string(),
+        has_default: true,
+        has_serde: true,
+        fields: vec![
+            field("primary", TypeRef::Named("InnerConfig".to_string())),
+            field(
+                "maybe",
+                TypeRef::Optional(Box::new(TypeRef::Named("InnerConfig".to_string()))),
+            ),
+            field(
+                "many",
+                TypeRef::Vec(Box::new(TypeRef::Named("InnerConfig".to_string()))),
+            ),
+        ],
+        ..Default::default()
+    });
+    api.functions.push(FunctionDef {
+        name: "configure".to_string(),
+        rust_path: "my_lib::configure".to_string(),
+        original_rust_path: "my_lib::configure".to_string(),
+        params: vec![ParamDef {
+            name: "config".to_string(),
+            ty: TypeRef::Named("OuterConfig".to_string()),
+            ..Default::default()
+        }],
+        return_type: TypeRef::Unit,
+        is_async: false,
+        error_type: Some("MyError".to_string()),
+        ..Default::default()
+    });
+    api
+}
+
+fn generated_native(api: &ApiSurface) -> String {
+    RustlerBackend
+        .generate_bindings(api, &test_config())
+        .expect("native binding generation must succeed")
+        .into_iter()
+        .find(|file| file.path.ends_with("lib.rs"))
+        .expect("expected native lib.rs")
+        .content
+}
+
+fn generated_public(api: &ApiSurface) -> String {
+    RustlerBackend
+        .generate_public_api(api, &test_config())
+        .expect("public API generation must succeed")
+        .into_iter()
+        .find(|file| file.path.ends_with("my_lib.ex"))
+        .expect("expected my_lib.ex wrapper")
+        .content
+}
+
+#[test]
+fn default_typed_dto_nif_param_is_a_term_not_a_json_string() {
+    let content = generated_native(&extract_input_api_surface());
+
+    assert!(
+        content.contains("pub fn extract(input: rustler::Term) -> Result<(), AlefNifError>"),
+        "the has_default DTO parameter must arrive as an Erlang term, not `Option<String>`:\n{content}"
+    );
+    assert!(
+        content.contains("ExtractInput::from_term(input)"),
+        "the NIF body must decode the native struct via the generated `from_term`:\n{content}"
+    );
+    // The `extract_input_from_json` escape hatch legitimately parses JSON; the *parameter* path
+    // must not.
+    assert!(
+        !content.contains("serde_json::from_str::<my_lib::ExtractInput>(&input)"),
+        "the has_default DTO parameter must not be JSON-decoded:\n{content}"
+    );
+    assert!(
+        !content.contains("serde_json::from_str::<Vec<my_lib::ExtractInput>>(&input)"),
+        "the has_default DTO parameter must not be JSON-decoded:\n{content}"
+    );
+}
+
+#[test]
+fn term_decoder_uses_alef_bytes_for_bytes_and_keeps_plain_vec_numeric() {
+    let content = generated_native(&extract_input_api_surface());
+
+    assert!(
+        content.contains("pub fn from_term(term: rustler::Term<'_>) -> Result<Self, String>"),
+        "a per-type native term decoder must be generated:\n{content}"
+    );
+    assert!(
+        content.contains("value.decode::<AlefBytes>()"),
+        "a required `bytes` field must decode through the binary-aware `AlefBytes` decoder:\n{content}"
+    );
+    assert!(
+        content.contains("value.decode::<Option<AlefBytes>>()"),
+        "an optional `bytes` field must decode through the binary-aware `AlefBytes` decoder:\n{content}"
+    );
+    assert!(
+        content.contains("value.decode::<Vec<u8>>()"),
+        "a plain `Vec<u8>` field must stay a numeric sequence, not `AlefBytes`:\n{content}"
+    );
+    assert!(
+        !content.contains("value.decode::<Vec<AlefBytes>>()"),
+        "a plain `Vec<u8>` field must not become a byte payload:\n{content}"
+    );
+}
+
+#[test]
+fn nested_default_dtos_decode_through_their_own_from_term() {
+    let content = generated_native(&nested_config_api_surface());
+
+    assert!(
+        content.contains("primary: match alef_term_map_field(term, \"primary\")? {\n                Some(value) => InnerConfig::from_term(value)?,"),
+        "a required nested DTO must decode through its own `from_term`:\n{content}"
+    );
+    assert!(
+        content.contains("Some(value) => Some(InnerConfig::from_term(value)?),"),
+        "an optional nested DTO must decode through its own `from_term`:\n{content}"
+    );
+    assert!(
+        content.contains(
+            "value.decode::<rustler::ListIterator>().map_err(|_| \"many: expected a list of InnerConfig\".to_string())?.map(InnerConfig::from_term).collect::<Result<Vec<InnerConfig>, String>>()?"
+        ),
+        "a `Vec<Named>` DTO field must decode element-wise through `from_term`:\n{content}"
+    );
+}
+
+#[test]
+fn public_wrapper_passes_the_dto_through_without_jason_encoding() {
+    let body = generated_public(&extract_input_api_surface());
+
+    assert!(
+        body.contains("MyLib.Native.extract(input)"),
+        "the facade must hand the struct/map straight to the NIF:\n{body}"
+    );
+    assert!(
+        !body.contains("Jason.encode!(input)"),
+        "the facade must not JSON-encode the DTO parameter:\n{body}"
+    );
+}

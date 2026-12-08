@@ -1,5 +1,8 @@
 use std::collections::HashSet;
 
+use ahash::AHashSet;
+use heck::ToSnakeCase;
+
 use crate::core::ir::{DefaultValue, FieldDef, TypeDef, TypeRef};
 
 use super::shared::{constructor_fields, default_value_for_field_in_type, use_unwrap_or_default};
@@ -34,6 +37,16 @@ fn defers_to_field_type_default(field: &FieldDef) -> bool {
 /// where an integer belongs, a float, an out-of-range number) into the default, so a resource
 /// limit silently widened instead of failing. Only an absent key may fall back; a present term
 /// that does not decode is an error naming the field and the expected type (alef #1030).
+fn field_fallback(field: &FieldDef, typ: &TypeDef) -> String {
+    if field.optional {
+        "None".to_string()
+    } else if use_unwrap_or_default(field) || defers_to_field_type_default(field) {
+        "Default::default()".to_string()
+    } else {
+        default_value_for_field_in_type(field, "rust", typ)
+    }
+}
+
 fn field_assignment(field: &FieldDef, typ: &TypeDef, type_mapper: &dyn Fn(&TypeRef) -> String) -> String {
     let name = &field.name;
     let expected = type_mapper(&field.ty);
@@ -41,13 +54,7 @@ fn field_assignment(field: &FieldDef, typ: &TypeDef, type_mapper: &dyn Fn(&TypeR
         "t.decode().map_err(|_| rustler::Error::Term(Box::new(format!(\"{}: expected {{}}\", stringify!({expected})))))?",
         name.replace('"', "\\\"")
     );
-    let fallback = if field.optional {
-        "None".to_string()
-    } else if use_unwrap_or_default(field) || defers_to_field_type_default(field) {
-        "Default::default()".to_string()
-    } else {
-        default_value_for_field_in_type(field, "rust", typ)
-    };
+    let fallback = field_fallback(field, typ);
     format!("match opts.get(\"{name}\") {{ None => {fallback}, Some(t) => {decode} }}")
 }
 
@@ -72,6 +79,102 @@ pub fn gen_rustler_kwargs_constructor_with_exclude(
             fields => fields,
         },
     )
+}
+
+/// Generate the `from_term` decoder used by a `has_default` DTO NIF parameter.
+///
+/// The parameter used to arrive as a JSON string and be decoded with `serde_json::from_str`, which
+/// turned every `bytes` field into a JSON array of decimal numbers before the NIF ever saw it.
+/// A native term keeps a byte payload an Erlang binary and decodes through the mirror struct's
+/// `AlefBytes` field type instead. Three shapes must match the previous serde behaviour:
+///
+/// - An absent key and a `nil` value both mean "not supplied": the field default applies.
+/// - A present value that does not decode is an error naming the field, never a silent default.
+/// - A nested `has_default` mirror struct is decoded through its own `from_term`, so a partial
+///   `%Config{}` with `nil` fields keeps working at any depth.
+///
+/// `term_decoded_types` is the set of mirror types that have a `from_term`; only those recurse.
+pub fn gen_rustler_term_decoder(
+    typ: &TypeDef,
+    type_mapper: &dyn Fn(&TypeRef) -> String,
+    exclude_fields: &HashSet<String>,
+    term_decoded_types: &AHashSet<String>,
+) -> String {
+    let fields: Vec<_> = constructor_fields(typ)
+        .filter(|f| !exclude_fields.contains(&f.name))
+        .map(|field| {
+            let expected = field_type_for_term(field, type_mapper);
+            crate::alef_context! {
+                name => crate::codegen::naming::internal_rust_identifier(&field.name),
+                key => field.name.to_snake_case(),
+                decode => term_field_decode(field, &expected, term_decoded_types),
+                fallback => field_fallback(field, typ),
+            }
+        })
+        .collect();
+
+    crate::codegen::template_env::render(
+        "config_gen/rustler_term_decoder.jinja",
+        crate::alef_context! {
+            fields => fields,
+        },
+    )
+}
+
+fn field_type_for_term(field: &FieldDef, type_mapper: &dyn Fn(&TypeRef) -> String) -> String {
+    let base = type_mapper(&field.ty);
+    if field.optional && !matches!(field.ty, TypeRef::Optional(_)) {
+        format!("Option<{base}>")
+    } else {
+        base
+    }
+}
+
+fn term_field_decode(field: &FieldDef, expected: &str, term_decoded_types: &AHashSet<String>) -> String {
+    let key = field.name.to_snake_case();
+    if let Some(nested) = nested_default_type(&field.ty, term_decoded_types) {
+        let decoded = format!("{nested}::from_term(value)?");
+        return if field_is_optional(field) {
+            format!("Some({decoded})")
+        } else {
+            decoded
+        };
+    }
+    // Only a `Vec<Named>` decodes element-wise through `from_term`. A `Vec<Option<Named>>` is left
+    // to the ordinary `Decoder` impl: the element-wise path would build `Vec<Nested>` where the
+    // field expects `Vec<Option<Nested>>`.
+    if let TypeRef::Vec(inner) = &field.ty
+        && let TypeRef::Named(nested) = inner.as_ref()
+        && term_decoded_types.contains(nested)
+    {
+        let nested = nested.as_str();
+        let decoded = format!(
+            "value.decode::<rustler::ListIterator>().map_err(|_| \"{key}: expected a list of {nested}\".to_string())?\
+             .map({nested}::from_term).collect::<Result<Vec<{nested}>, String>>()?"
+        );
+        return if field.optional {
+            format!("Some({decoded})")
+        } else {
+            decoded
+        };
+    }
+    format!("value.decode::<{expected}>().map_err(|_| \"{key}: expected {expected}\".to_string())?")
+}
+
+/// The mirror type name when a field's value is itself a `has_default` DTO we can decode natively.
+fn nested_default_type<'a>(ty: &'a TypeRef, term_decoded_types: &'a AHashSet<String>) -> Option<&'a str> {
+    match ty {
+        TypeRef::Named(name) if term_decoded_types.contains(name) => Some(name.as_str()),
+        TypeRef::Optional(inner) => match inner.as_ref() {
+            TypeRef::Named(name) if term_decoded_types.contains(name) => Some(name.as_str()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn field_is_optional(field: &FieldDef) -> bool {
+    field.optional || matches!(field.ty, TypeRef::Optional(_))
 }
 
 /// Generate a Rustler (Elixir) kwargs constructor for a type with `has_default`.

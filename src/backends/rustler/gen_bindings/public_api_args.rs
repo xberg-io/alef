@@ -1,16 +1,27 @@
 use crate::core::ir::{EnumDef, ParamDef, TypeRef};
 use ahash::{AHashMap, AHashSet};
 
+/// Indices of params the Elixir facade must JSON-encode before the NIF call.
+///
+/// A `has_default` DTO parameter normally crosses as a native term, decoded by the mirror struct's
+/// `from_term`; `Jason.encode!` would turn every `bytes` field into a decimal array and reintroduce
+/// the JSON hop this path exists to remove (alef#1048). `include_default_types` restores the JSON
+/// shape for the one caller whose NIF is still a JSON `Option<String>`: a streaming adapter's
+/// `_start` function, which `patch_streaming_default_param` rewrites instead of decoding a term.
+/// `Vec<T>` of a mirrored type still takes the JSON fallback everywhere.
 pub(in crate::backends::rustler::gen_bindings) fn json_encode_param_indices(
     params: &[ParamDef],
     opaque_types: &AHashSet<String>,
     default_types: &AHashSet<String>,
+    include_default_types: bool,
 ) -> AHashSet<usize> {
     params
         .iter()
         .enumerate()
         .filter_map(|(idx, param)| match &param.ty {
-            TypeRef::Named(name) if default_types.contains(name.as_str()) && !opaque_types.contains(name.as_str()) => {
+            TypeRef::Named(name)
+                if include_default_types && default_types.contains(name) && !opaque_types.contains(name) =>
+            {
                 Some(idx)
             }
             TypeRef::Vec(inner) => match inner.as_ref() {

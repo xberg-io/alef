@@ -138,7 +138,7 @@ fn method_arguments(
         definitions.push("obj".to_string());
         calls.push("obj".to_string());
     }
-    let json_params = json_encode_param_indices(&method.params, opaque_types, default_types);
+    let json_params = json_encode_param_indices(&method.params, opaque_types, default_types, false);
     let tagged_params = AHashMap::new();
     for (index, parameter) in method.params.iter().enumerate() {
         let safe_name = elixir_safe_param_name(&parameter.name);

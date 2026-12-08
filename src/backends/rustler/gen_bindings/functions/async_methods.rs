@@ -20,6 +20,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_method(
     is_opaque: bool,
     opaque_types: &AHashSet<String>,
     default_types: &AHashSet<String>,
+    term_decoded_types: &AHashSet<String>,
     core_import: &str,
     adapter_bodies: &crate::adapters::AdapterBodies,
     types_by_name: &AHashMap<&str, &TypeDef>,
@@ -48,7 +49,11 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_method(
                 continue;
             }
             if default_types.contains(n) {
-                params.push(format!("{}: Option<String>", p.name));
+                params.push(if term_decoded_types.contains(n) {
+                    format!("{}: rustler::Term", p.name)
+                } else {
+                    format!("{}: Option<String>", p.name)
+                });
                 continue;
             }
             if p.optional {
@@ -89,6 +94,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_method(
         &method.params,
         opaque_types,
         default_types,
+        term_decoded_types,
         core_import,
         &method_fn_name,
         types_by_name,

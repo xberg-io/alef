@@ -1,0 +1,6 @@
+let {{ name }}_core: Option<{{ core_type }}> = if rustler::types::atom::nil().eq(&{{ name }}) {
+    None
+} else {
+    Some({{ core_type }}::from({{ binding_type }}::from_term({{ name }})
+        .map_err(|error| format!("failed to deserialize parameter `{{ name }}` for `{{ operation }}`: {error}"))?))
+};
