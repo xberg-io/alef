@@ -2537,12 +2537,8 @@ fn complex_dto_with_vec_named_field_emits_first_class_struct() {
     );
 
     assert!(
-        content.contains(
-            "try rb.messages().map { (s: RustStringRef) -> Message in \
-             let d = s.as_str().toString().data(using: .utf8) ?? Data(); \
-             return try JSONDecoder().decode(Message.self, from: d) }"
-        ),
-        "init must JSON-decode each RustVec<Message> element; got:\n{content}"
+        content.contains("self.messages = try rb.messages().map { try Message($0) }"),
+        "init must map each RustVec<Message> element through its first-class initializer; got:\n{content}"
     );
 
     assert!(

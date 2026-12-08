@@ -191,6 +191,31 @@ where
     }
 }
 
+/// A JNI object id that may cross a thread boundary.
+///
+/// The id names a global JNI reference owned by the bridge. `Global` is `Send + Sync`, but its
+/// raw pointee type (`*mut _jobject`) is not, so `spawn_blocking` cannot capture the id directly.
+struct JniSendObjectId(jni::sys::jobject);
+
+// SAFETY: the wrapped id names a global reference owned by the bridge (`self.inner`). The async
+// dispatch helper borrows the bridge across the await, so the reference outlives the blocking
+// task, and that task only reads the id after attaching its own thread.
+unsafe impl Send for JniSendObjectId {}
+
+impl JniSendObjectId {
+    fn new(obj: &JObject<'_>) -> Self {
+        Self(obj.as_raw())
+    }
+
+    /// # Safety
+    ///
+    /// `env` must belong to the JVM that owns the wrapped global reference, and the owning
+    /// reference must still be alive.
+    unsafe fn to_object<'local>(&self, env: &Env<'local>) -> JObject<'local> {
+        unsafe { JObject::from_raw(env, self.0) }
+    }
+}
+
 /// Call a trait-bridge dispatcher's `dispatch(String, String) -> String` entry
 /// point. Used by the generated plugin bridges to route trait method calls to
 /// the JVM host object as JSON.
@@ -440,12 +465,23 @@ pub unsafe extern "system" fn Java_dev_sample_1crate_demo_DemoBridge_nativeDemoC
     if stream_handle == 0 { return std::ptr::null_mut(); }
     // SAFETY: stream_handle was produced by the matching Start shim.
     let h = unsafe { &*(stream_handle as *const DemoClientStreamDataStreamHandle) };
-    let mut guard = match h.stream.lock() {
-        Ok(g) => g,
+    // Take the stream out of the slot before polling: a slow chunk must not hold the mutex
+    // against another consumer for the whole network wait. Only one call may be in flight per
+    // handle; a concurrent `next` sees the empty slot and reports the end of the stream.
+    let stream = match h.stream.lock() {
+        Ok(mut guard) => guard.take(),
         Err(_) => return std::ptr::null_mut(),
     };
-    let Some(stream) = guard.as_mut() else { return std::ptr::null_mut(); };
+    let Some(mut stream) = stream else { return std::ptr::null_mut(); };
     let next = h.rt.block_on(stream.next());
+    let open = matches!(&next, Some(Ok(_)));
+    // Restore the stream only while it is still open; end-of-stream and stream errors drop it
+    // here. A JNI stream handle has no separate `close` shim (`free` destroys the whole
+    // handle), so nothing else can clear the empty slot while the poll is in flight.
+    match h.stream.lock() {
+        Ok(mut guard) => *guard = if open { Some(stream) } else { None },
+        Err(_) => return std::ptr::null_mut(),
+    }
     match next {
         None => std::ptr::null_mut(),
         Some(Err(e)) => {

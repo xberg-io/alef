@@ -243,10 +243,24 @@ fn extendr_enum_with_excluded_variants_emits_conversion_fallback() {
         .expect("generation succeeds");
     let content = &files[0].content;
 
-    let fallback_count = content.matches("_ => Self::default(),").count();
-    assert_eq!(
-        fallback_count, 2,
-        "excluded variants must add fallbacks to both enum conversion impls:\n{content}"
+    // The binding enum has no excluded variant, so binding→core is exhaustive; only the
+    // core→binding impl needs a wildcard for the variant the binding does not have.
+    let binding_to_core = content
+        .split("impl From<Mode> for test_lib::Mode {")
+        .nth(1)
+        .and_then(|rest| rest.split("impl From<test_lib::Mode> for Mode {").next())
+        .expect("binding-to-core enum conversion");
+    assert!(
+        !binding_to_core.contains("_ =>"),
+        "binding-to-core conversion is exhaustive over the binding variants:\n{content}"
+    );
+    let core_to_binding = content
+        .split("impl From<test_lib::Mode> for Mode {")
+        .nth(1)
+        .expect("core-to-binding enum conversion");
+    assert!(
+        core_to_binding.contains("_ => Self::default(),"),
+        "an excluded core variant needs a fallback when converting back:\n{content}"
     );
 }
 
