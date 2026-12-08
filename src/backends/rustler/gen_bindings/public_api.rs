@@ -162,7 +162,7 @@ pub(super) fn generate_public_api(
             .take_while(|(p, type_str)| p.optional || type_str.contains("| nil"))
             .count();
 
-        let json_encode_params = json_encode_param_indices(&func.params, &opaque_types, &default_types);
+        let json_encode_params = json_encode_param_indices(&func.params, &opaque_types, &default_types, false);
         let unwrap_deserialization_result =
             function_deserialization_introduces_result(func, &opaque_types, &default_types);
         let tagged_enum_params = tagged_enum_param_map(&func.params, &enum_lookup);

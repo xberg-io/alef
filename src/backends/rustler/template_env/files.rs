@@ -72,6 +72,10 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
         include_str!("../templates/default_deser_without_error.rs.jinja"),
     ),
     (
+        "default_deser_from_term.rs.jinja",
+        include_str!("../templates/default_deser_from_term.rs.jinja"),
+    ),
+    (
         "rust_json_string_param.rs.jinja",
         include_str!("../templates/rust_json_string_param.rs.jinja"),
     ),

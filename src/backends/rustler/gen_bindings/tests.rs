@@ -9,6 +9,7 @@ mod async_lock_tests;
 mod config_marshalling_fixtures;
 mod config_marshalling_tests;
 mod determinism;
+mod dto_term_decoding_tests;
 mod scheduler;
 
 fn test_config() -> ResolvedCrateConfig {
@@ -315,7 +316,7 @@ fn test_tagged_enum_param_invokes_encoder_in_nif_call() {
 }
 
 #[test]
-fn test_default_typed_named_param_is_json_encoded_in_public_wrapper() {
+fn test_default_typed_named_param_is_passed_through_in_public_wrapper() {
     use crate::core::ir::{FunctionDef, ParamDef, TypeDef, TypeRef};
 
     let config = test_config();
@@ -361,11 +362,13 @@ fn test_default_typed_named_param_is_json_encoded_in_public_wrapper() {
     let body = &wrapper.content;
 
     assert!(
-        body.contains(
-            "MyLib.Native.extract((cond do is_nil(input) -> nil; is_binary(input) -> input; true -> Jason.encode!(input) end))"
-        ),
-        "default-typed Named params must forward nil and pre-encoded strings as-is and JSON-encode \
-         native terms before the NIF call; body:\n{body}"
+        body.contains("MyLib.Native.extract(input)"),
+        "a default-typed Named param must be handed to the NIF as a native term so `bytes` \
+         fields stay binaries; body:\n{body}"
+    );
+    assert!(
+        !body.contains("Jason.encode!(input)"),
+        "a default-typed Named param must not be JSON-encoded; body:\n{body}"
     );
 }
 

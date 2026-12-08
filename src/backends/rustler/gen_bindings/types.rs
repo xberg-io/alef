@@ -143,6 +143,7 @@ pub(super) fn gen_rustler_config_impl(
     typ: &TypeDef,
     mapper: &crate::backends::rustler::type_map::RustlerMapper,
     exclude_fields: &AHashSet<String>,
+    term_decoded_types: &AHashSet<String>,
 ) -> String {
     let mut out = String::with_capacity(512);
 
@@ -158,6 +159,12 @@ pub(super) fn gen_rustler_config_impl(
     let config_method =
         crate::codegen::config_gen::gen_rustler_kwargs_constructor_with_exclude(typ, &map_fn, &excl_std);
     out.push_str(config_method.trim_start());
+
+    if term_decoded_types.contains(&typ.name) {
+        let term_decoder =
+            crate::codegen::config_gen::gen_rustler_term_decoder(typ, &map_fn, &excl_std, term_decoded_types);
+        out.push_str(term_decoder.trim_start());
+    }
 
     out.push_str("}\n");
     out

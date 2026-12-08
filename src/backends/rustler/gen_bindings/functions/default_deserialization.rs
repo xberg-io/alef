@@ -11,6 +11,7 @@ pub(super) fn build_default_deser_preamble(
     params: &[ParamDef],
     opaque_types: &AHashSet<String>,
     default_types: &AHashSet<String>,
+    term_decoded_types: &AHashSet<String>,
     core_import: &str,
     operation: &str,
     types_by_name: &AHashMap<&str, &TypeDef>,
@@ -21,6 +22,7 @@ pub(super) fn build_default_deser_preamble(
             parameter,
             opaque_types,
             default_types,
+            term_decoded_types,
             core_import,
             operation,
             types_by_name,
@@ -33,11 +35,24 @@ fn deserialization_lines(
     parameter: &ParamDef,
     opaque_types: &AHashSet<String>,
     default_types: &AHashSet<String>,
+    term_decoded_types: &AHashSet<String>,
     core_import: &str,
     operation: &str,
     types_by_name: &AHashMap<&str, &TypeDef>,
 ) -> Vec<String> {
     match &parameter.ty {
+        TypeRef::Named(name) if term_decoded_types.contains(name) => {
+            let core_type = resolve_core_type_path(name, types_by_name, core_import);
+            let mut lines = vec![render_term_deser_line(&parameter.name, name, &core_type, operation)];
+            if parameter.is_ref && parameter.is_mut {
+                lines.push(render_let_binding(
+                    &format!("mut {}_mut", parameter.name),
+                    &core_type,
+                    &format!("{}_core.unwrap_or_default()", parameter.name),
+                ));
+            }
+            lines
+        }
         TypeRef::Named(name) if default_types.contains(name) => {
             named_deserialization_lines(parameter, name, core_import, operation, types_by_name)
         }
@@ -151,6 +166,26 @@ pub(super) fn render_ok_expression(expression: &str) -> String {
     template_env::render(
         "rust_ok_expression.rs.jinja",
         crate::alef_context! { expression => expression },
+    )
+    .trim_end()
+    .to_string()
+}
+
+/// Deserialization line for a `has_default` DTO parameter that arrives as a native term.
+///
+/// The mirror struct's `from_term` walks the Elixir map/`%Struct{}` and decodes `bytes` fields
+/// through `AlefBytes`, so a byte payload stays an Erlang binary instead of the JSON path's
+/// decimal array. `nil` still means "not supplied" and yields `None`, preserving the default
+/// argument behaviour. Error text matches the JSON path so callers see the same context.
+pub(super) fn render_term_deser_line(name: &str, binding_type: &str, core_type: &str, operation: &str) -> String {
+    template_env::render(
+        "default_deser_from_term.rs.jinja",
+        crate::alef_context! {
+            name => name,
+            binding_type => binding_type,
+            core_type => core_type,
+            operation => operation,
+        },
     )
     .trim_end()
     .to_string()

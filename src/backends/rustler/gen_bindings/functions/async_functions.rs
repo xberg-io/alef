@@ -1,4 +1,4 @@
-use super::default_deserialization::render_fallible_deser_line;
+use super::default_deserialization::{render_fallible_deser_line, render_term_deser_line};
 use super::shared::{render_async_body, render_named_deser_line, render_preamble, resolve_core_type_path};
 use crate::backends::rustler::gen_bindings::types::gen_rustler_wrap_return;
 use crate::backends::rustler::template_env;
@@ -15,6 +15,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_function(
     mapper: &RustlerMapper,
     opaque_types: &AHashSet<String>,
     default_types: &AHashSet<String>,
+    term_decoded_types: &AHashSet<String>,
     core_import: &str,
     types_by_name: &AHashMap<&str, &TypeDef>,
 ) -> String {
@@ -33,7 +34,11 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_function(
                     return format!("{}: rustler::ResourceArc<{}>", p.name, n);
                 }
                 if default_types.contains(n) {
-                    return format!("{}: Option<String>", p.name);
+                    return if term_decoded_types.contains(n) {
+                        format!("{}: rustler::Term", p.name)
+                    } else {
+                        format!("{}: Option<String>", p.name)
+                    };
                 }
                 if p.optional {
                     return format!("{}: Option<{}>", p.name, n);
@@ -97,13 +102,17 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_function(
                 if let TypeRef::Named(n) = &p.ty
                     && default_types.contains(n) {
                         let core_ty = resolve_core_type_path(n, types_by_name, core_import);
-                        deser_lines.push(render_fallible_deser_line(
-                            &p.name,
-                            &format!("{}_core", p.name),
-                            &core_ty,
-                            true,
-                            &nif_fn_name,
-                        ));
+                        if term_decoded_types.contains(n) {
+                            deser_lines.push(render_term_deser_line(&p.name, n, &core_ty, &nif_fn_name));
+                        } else {
+                            deser_lines.push(render_fallible_deser_line(
+                                &p.name,
+                                &format!("{}_core", p.name),
+                                &core_ty,
+                                true,
+                                &nif_fn_name,
+                            ));
+                        }
                         if p.optional {
                             return format!("{}_core", p.name);
                         } else if p.is_ref && p.is_mut {

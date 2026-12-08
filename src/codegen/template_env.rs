@@ -474,6 +474,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/config_gen/rustler_kwargs_constructor.jinja"),
     ),
     (
+        "config_gen/rustler_term_decoder.jinja",
+        include_str!("templates/config_gen/rustler_term_decoder.jinja"),
+    ),
+    (
         "config_gen/extendr_kwargs_constructor.jinja",
         include_str!("templates/config_gen/extendr_kwargs_constructor.jinja"),
     ),

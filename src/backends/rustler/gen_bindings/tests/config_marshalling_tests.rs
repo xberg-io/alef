@@ -153,14 +153,20 @@ fn free_functions_should_pass_mutable_named_vectors_by_mutable_reference() {
 
 pub(super) fn assert_opaque_methods_json_encode_named_params() {
     let (_, builder) = generated_public(&config_marshalling_api_surface());
+    // A `has_default` DTO parameter crosses as a native term (alef#1048); only the
+    // `Vec<Config>` batch parameter still takes the JSON fallback.
     for expected in [
-        "Native.builder_configure((if is_reference(obj), do: obj, else: obj.ref), (cond do is_nil(config) -> nil; is_binary(config) -> config; true -> Jason.encode!(config) end))",
-        "Native.builder_configure_later_async((if is_reference(obj), do: obj, else: obj.ref), (cond do is_nil(config) -> nil; is_binary(config) -> config; true -> Jason.encode!(config) end))",
+        "Native.builder_configure((if is_reference(obj), do: obj, else: obj.ref), config)",
+        "Native.builder_configure_later_async((if is_reference(obj), do: obj, else: obj.ref), config)",
         "Native.builder_configure_many((if is_reference(obj), do: obj, else: obj.ref), (cond do is_nil(configs) -> nil; is_binary(configs) -> configs; true -> Jason.encode!(configs) end))",
         "Native.builder_configure_many_later_async((if is_reference(obj), do: obj, else: obj.ref), (cond do is_nil(configs) -> nil; is_binary(configs) -> configs; true -> Jason.encode!(configs) end))",
     ] {
         assert!(builder.contains(expected), "generated Builder wrapper:\n{builder}");
     }
+    assert!(
+        !builder.contains("Jason.encode!(config)"),
+        "a has_default DTO parameter must not be JSON-encoded:\n{builder}"
+    );
 }
 
 pub(super) fn assert_public_sync_wrapper_contracts() {
@@ -175,8 +181,8 @@ fn assert_sync_root_contract(root: &str) {
         "{:ok, value} -> value",
         "{:error, error} -> raise ArgumentError, error",
         "def merge(opts \\\\ []) do",
-        "case MyLib.Native.merge(\n      case Keyword.get(opts, :first)",
-        "case MyLib.Native.builder_with_config(obj, (cond do is_nil(config)",
+        "case MyLib.Native.merge(\n      Keyword.get(opts, :first),",
+        "case MyLib.Native.builder_with_config(obj, config)",
         "%MyLib.Builder{ref: ref}",
         "case MyLib.Native.builder_configure_many(obj, (cond do is_nil(configs)",
     ] {
@@ -331,7 +337,7 @@ fn static_opaque_methods_should_not_normalize_a_nonexistent_receiver() {
     let (root, _) = generated_public(&api);
     let start = root.find("def builder_configure(config) do").unwrap();
     let method = &root[start..];
-    assert!(method.contains("MyLib.Native.builder_configure((cond do"));
+    assert!(method.contains("MyLib.Native.builder_configure(config)"));
     assert!(!method.contains("case obj do"));
 }
 

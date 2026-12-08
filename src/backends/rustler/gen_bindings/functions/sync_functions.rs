@@ -1,4 +1,4 @@
-use super::default_deserialization::{render_fallible_deser_line, render_ok_expression};
+use super::default_deserialization::{render_fallible_deser_line, render_ok_expression, render_term_deser_line};
 use super::shared::{
     render_deser_line, render_named_deser_line, render_preamble, render_result_body, render_wrapped_body,
     resolve_core_type_path,
@@ -98,6 +98,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
     mapper: &RustlerMapper,
     opaque_types: &AHashSet<String>,
     default_types: &AHashSet<String>,
+    term_decoded_types: &AHashSet<String>,
     core_import: &str,
     scheduler: &SchedulerConfig<'_>,
     types_by_name: &AHashMap<&str, &TypeDef>,
@@ -110,9 +111,15 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
                 if opaque_types.contains(n) {
                     return format!("{}: rustler::ResourceArc<{}>", p.name, n);
                 }
-                // partial maps work — serde_json::from_str respects #[serde(default)].
+                // A mirrored struct can decode a native map/`%Struct{}` (including a partial one,
+                // with `nil` fields standing in for absent keys), so its `bytes` fields stay
+                // binaries. A type with no mirror-side `from_term` keeps the JSON fallback.
                 if default_types.contains(n) {
-                    return format!("{}: Option<String>", p.name);
+                    return if term_decoded_types.contains(n) {
+                        format!("{}: rustler::Term", p.name)
+                    } else {
+                        format!("{}: Option<String>", p.name)
+                    };
                 }
                 if p.optional {
                     return format!("{}: Option<{}>", p.name, n);
@@ -201,13 +208,17 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
                 if let TypeRef::Named(n) = &p.ty
                     && default_types.contains(n) {
                         let core_ty = resolve_core_type_path(n, types_by_name, core_import);
-                        deser_lines.push(render_fallible_deser_line(
-                            &p.name,
-                            &format!("{}_core", p.name),
-                            &core_ty,
-                            true,
-                            &func.name,
-                        ));
+                        if term_decoded_types.contains(n) {
+                            deser_lines.push(render_term_deser_line(&p.name, n, &core_ty, &func.name));
+                        } else {
+                            deser_lines.push(render_fallible_deser_line(
+                                &p.name,
+                                &format!("{}_core", p.name),
+                                &core_ty,
+                                true,
+                                &func.name,
+                            ));
+                        }
                         if p.optional {
                             return format!("{}_core", p.name);
                         } else if p.is_ref && p.is_mut {
@@ -610,6 +621,7 @@ mod tests {
         gen_nif_function(
             func,
             &RustlerMapper,
+            &AHashSet::default(),
             &AHashSet::default(),
             &AHashSet::default(),
             "sample_crate",

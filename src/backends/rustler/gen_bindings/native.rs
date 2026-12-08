@@ -49,6 +49,36 @@ fn api_mentions_bytes(api: &ApiSurface) -> bool {
     })
 }
 
+/// Look up one DTO field on an Elixir map or `%Struct{}` term for the generated `from_term`.
+///
+/// Absent and `nil` both mean "not supplied" so an Elixir struct's `nil` padding falls back to the
+/// field default exactly as the JSON path's `Enum.reject(v == nil)` did. An atom key is tried
+/// first (the shape `defstruct` produces), then a binary key (a decoded string-keyed map), matching
+/// the two map shapes the previous JSON encoding accepted. A present value is returned untouched;
+/// only a decode failure in the caller is an error, never a silent default. ~keep
+const ALEF_TERM_MAP_FIELD_HELPER: &str = r#"fn alef_term_map_field<'a>(
+    term: rustler::Term<'a>,
+    field: &str,
+) -> Result<Option<rustler::Term<'a>>, String> {
+    if term.get_type() != rustler::TermType::Map {
+        return Err(format!("expected a map or struct, got {:?}", term.get_type()));
+    }
+    let atom = rustler::Atom::from_str(term.get_env(), field)
+        .map_err(|error| format!("could not intern field atom `{field}`: {error:?}"))?;
+    let value = match term.map_get(atom) {
+        Ok(value) => value,
+        Err(_) => match term.map_get(field) {
+            Ok(value) => value,
+            Err(_) => return Ok(None),
+        },
+    };
+    if rustler::types::atom::nil().eq(&value) {
+        Ok(None)
+    } else {
+        Ok(Some(value))
+    }
+}"#;
+
 /// Prepend `#[cfg(<pred>)]` to a code item when the source symbol carries a cfg predicate.
 fn prepend_cfg(cfg: Option<&str>, item: String) -> String {
     match cfg {
@@ -211,6 +241,39 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
         }
     }
 
+    let default_types: AHashSet<String> = api
+        .types
+        .iter()
+        .filter(|t| t.has_default && !t.is_opaque)
+        .map(|t| t.name.clone())
+        .collect();
+    let binding_to_core = crate::codegen::conversions::convertible_types(api);
+
+    // A `has_default` DTO parameter crosses as a native term and is decoded by the mirror struct's
+    // `from_term`. That path needs three things the JSON string path did not: the struct is emitted,
+    // the type can be converted into its core counterpart, and the struct has fields (an empty
+    // `has_default` type has nothing to decode). Types that fail any of those keep the JSON
+    // parameter: there is no struct or no `From<Binding> for Core` to hand the decoded value to.
+    // See alef#1048. ~keep
+    let term_decoded_types: AHashSet<String> = api
+        .types
+        .iter()
+        .filter(|t| {
+            t.has_default
+                && !t.is_opaque
+                && !t.is_trait
+                && !t.fields.is_empty()
+                && types_to_emit.contains(&t.name)
+                && !exclude_types.contains(t.name.as_str())
+        })
+        .filter(|t| crate::codegen::conversions::can_generate_conversion(t, &binding_to_core))
+        .map(|t| t.name.clone())
+        .collect();
+
+    if !term_decoded_types.is_empty() {
+        builder.add_item(ALEF_TERM_MAP_FIELD_HELPER);
+    }
+
     let empty_set: AHashSet<String> = AHashSet::new();
     // Sorted by name before emission: `api.types` reflects source-extraction order, which is not
     // guaranteed stable across separate `alef` invocations (e.g. under parallel crate/file
@@ -243,7 +306,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
                 &core_to_binding_for_deserialize,
             ));
             if typ.has_default && !typ.fields.is_empty() {
-                let config_impl = gen_rustler_config_impl(typ, &mapper, excl);
+                let config_impl = gen_rustler_config_impl(typ, &mapper, excl, &term_decoded_types);
                 builder.add_item(&config_impl);
             }
         }
@@ -262,13 +325,6 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
             Some(enabled_features.as_slice()),
         ));
     }
-
-    let default_types: AHashSet<String> = api
-        .types
-        .iter()
-        .filter(|t| t.has_default && !t.is_opaque)
-        .map(|t| t.name.clone())
-        .collect();
 
     let adapter_bodies = crate::adapters::build_adapter_bodies(config, Language::Elixir)?;
 
@@ -378,6 +434,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
                 &mapper,
                 &opaque_types,
                 &default_types,
+                &term_decoded_types,
                 &core_import,
                 &types_by_name,
             );
@@ -389,6 +446,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
                 &mapper,
                 &opaque_types,
                 &default_types,
+                &term_decoded_types,
                 &core_import,
                 &scheduler,
                 &types_by_name,
@@ -491,6 +549,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
                     typ.is_opaque,
                     &opaque_types,
                     &default_types,
+                    &term_decoded_types,
                     &core_import,
                     &adapter_bodies,
                     &types_by_name,
@@ -504,6 +563,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
                     typ.is_opaque,
                     &opaque_types,
                     &default_types,
+                    &term_decoded_types,
                     &core_import,
                     &adapter_bodies,
                     &types_by_name,
@@ -514,7 +574,6 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
         }
     }
 
-    let binding_to_core = crate::codegen::conversions::convertible_types(api);
     let input_types = crate::codegen::conversions::input_type_names(api);
     let flat_data_enum_names_vec: Vec<String> = api
         .enums

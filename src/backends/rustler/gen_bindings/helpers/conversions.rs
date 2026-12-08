@@ -261,6 +261,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_opaque_module_with_
                 &method.params,
                 opaque_types,
                 default_types,
+                true,
             );
             let tagged_enum_params = AHashMap::new();
             for (index, p) in method.params.iter().enumerate() {
@@ -311,6 +312,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_opaque_module_with_
             &method.params,
             opaque_types,
             default_types,
+            false,
         );
         let tagged_enum_params = AHashMap::new();
         for (index, p) in method.params.iter().enumerate() {
