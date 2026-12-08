@@ -409,6 +409,9 @@ pub(crate) fn gen_php_struct(
             delegate_deserialize_to_core_for_types: cfg.delegate_deserialize_to_core_for_types,
             error_converters: cfg.error_converters,
             type_paths: cfg.type_paths,
+            bytes_type_override: None,
+            pyref_named_params: false,
+            pyref_param_type_names: None,
         };
         generators::gen_struct_with_per_field_attrs(binding_type.as_ref(), mapper, &modified_cfg, field_attrs_fn)
     } else {

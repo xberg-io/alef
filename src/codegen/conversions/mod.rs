@@ -9,8 +9,9 @@ pub mod host_param;
 // Re-export all public items so callers continue to use `conversions::foo`.
 pub(crate) use binding_to_core::select_constructor;
 pub use binding_to_core::{
-    apply_core_wrapper_to_core, field_conversion_to_core, field_conversion_to_core_cfg, gen_from_binding_to_core,
-    gen_from_binding_to_core_cfg, gen_from_lifetime_type_constructor,
+    apply_core_wrapper_to_core, can_generate_ref_conversion, field_conversion_to_core, field_conversion_to_core_cfg,
+    gen_from_binding_ref_to_core_cfg, gen_from_binding_to_core, gen_from_binding_to_core_cfg,
+    gen_from_lifetime_type_constructor,
 };
 pub use config::{ConversionConfig, WasmCamelRecasedEnum};
 pub use core_to_binding::{

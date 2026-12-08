@@ -11,8 +11,8 @@
 {%- elif needs_useless_conversion_allow %}
 #[allow(clippy::useless_conversion)]
 {%- endif %}
-impl From<{{ binding_name }}> for {{ core_path }}{% if has_lifetime_params %}<'_>{% endif %} {
-    fn from(val: {{ binding_name }}) -> Self {
+impl From<{% if by_ref %}&{% endif %}{{ binding_name }}> for {{ core_path }}{% if has_lifetime_params %}<'_>{% endif %} {
+    fn from(val: {% if by_ref %}&{% endif %}{{ binding_name }}) -> Self {
         {%- if is_newtype %}
         Self({{ newtype_inner_expr }})
         {%- elif has_explicit_static_new %}

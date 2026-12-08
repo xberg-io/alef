@@ -234,7 +234,13 @@ pub(crate) fn scaffold_python_cargo(
         format!("\n{core_target_blocks}")
     };
     let mut dep_entries: Vec<String> = vec![
-        format!("pyo3 = {{ version = \"{}\" }}", versions.get("cargo:pyo3")),
+        // `py-clone` is what lets `PyBackedBytes` (inside the generated `AlefPyBytes` wrapper)
+        // be cloned by a `#[pyclass(frozen, from_py_object)]` without the GIL; it only enables an
+        // impl, so it changes no runtime behaviour. ~keep
+        format!(
+            "pyo3 = {{ version = \"{}\", features = [\"py-clone\"] }}",
+            versions.get("cargo:pyo3")
+        ),
         format!(
             "serde = {{ version = \"{}\", features = [\"derive\"] }}",
             versions.get("cargo:serde")

@@ -319,3 +319,75 @@ mod trait_bridge_methods;
 mod trait_bridge_optional_params;
 #[path = "backends_pyo3_gen_bindings/trait_bridge_registry.rs"]
 mod trait_bridge_registry;
+
+/// #1040 / #1052: the backend must wire the zero-copy byte wrapper and the borrowed config
+/// parameter through the real generation entry point, not only through the field/function
+/// helpers.
+#[test]
+fn bytes_and_config_params_are_borrowed_at_the_python_boundary() {
+    let mut api = make_api_surface();
+    api.types.push(TypeDef {
+        name: "ExtractInput".to_string(),
+        rust_path: "my_lib::ExtractInput".to_string(),
+        fields: vec![make_field("bytes", TypeRef::Optional(Box::new(TypeRef::Bytes)), false)],
+        has_default: true,
+        ..TypeDef::default()
+    });
+    api.types.push(TypeDef {
+        name: "ExtractionConfig".to_string(),
+        rust_path: "my_lib::ExtractionConfig".to_string(),
+        fields: vec![make_field("force_ocr", TypeRef::Primitive(PrimitiveType::Bool), false)],
+        has_default: true,
+        ..TypeDef::default()
+    });
+    api.functions.push(FunctionDef {
+        name: "pdf_page_count".to_string(),
+        rust_path: "my_lib::pdf_page_count".to_string(),
+        params: vec![make_param_def("pdf_bytes", TypeRef::Bytes, true)],
+        return_type: TypeRef::Primitive(PrimitiveType::Usize),
+        ..FunctionDef::default()
+    });
+    api.functions.push(FunctionDef {
+        name: "extract".to_string(),
+        rust_path: "my_lib::extract".to_string(),
+        params: vec![
+            make_param_def("input", TypeRef::Named("ExtractInput".to_string()), false),
+            make_param_def("config", TypeRef::Named("ExtractionConfig".to_string()), true),
+        ],
+        return_type: TypeRef::Unit,
+        error_type: Some("my_lib::Error".to_string()),
+        ..FunctionDef::default()
+    });
+
+    let lib = Pyo3Backend
+        .generate_bindings(&api, &make_config())
+        .expect("generate pyo3 bindings")
+        .into_iter()
+        .find(|file| file.path.ends_with("lib.rs"))
+        .expect("generated pyo3 lib.rs")
+        .content;
+
+    assert!(lib.contains("pub enum AlefPyBytes"), "{lib}");
+    assert!(lib.contains("bytes: Option<AlefPyBytes>"), "{lib}");
+    assert!(
+        lib.contains("pdf_bytes: AlefPyBytes"),
+        "the borrowed bytes parameter must not be a Vec:\n{lib}"
+    );
+    assert!(
+        lib.contains("test_lib::pdf_page_count(&pdf_bytes)"),
+        "a borrowed core signature must receive the wrapper by reference:\n{lib}"
+    );
+    assert!(!lib.contains("pdf_bytes.to_vec()"), "{lib}");
+    assert!(
+        lib.contains("config: pyo3::PyRef<'_, ExtractionConfig>"),
+        "a borrowed config parameter must be accepted as PyRef:\n{lib}"
+    );
+    assert!(
+        lib.contains("impl From<&ExtractionConfig> for my_lib::ExtractionConfig"),
+        "the PyRef config needs the borrowed conversion:\n{lib}"
+    );
+    assert!(
+        !lib.contains("impl From<&ExtractInput> for my_lib::ExtractInput"),
+        "an owned input parameter keeps the by-value path:\n{lib}"
+    );
+}

@@ -18,6 +18,38 @@ pub fn gen_from_binding_to_core(typ: &TypeDef, core_import: &str) -> String {
 
 /// Generate `impl From<BindingType> for core::Type` with backend-specific config.
 pub fn gen_from_binding_to_core_cfg(typ: &TypeDef, core_import: &str, config: &ConversionConfig) -> String {
+    gen_from_binding_to_core_cfg_inner(typ, core_import, config, false)
+}
+
+/// Generate `impl From<&BindingType> for core::Type`, cloning each source field exactly once.
+///
+/// This is what lets a backend take a `#[pyclass]` DTO parameter as a borrow (`PyRef`) instead of
+/// extracting it by value, which clones the whole class at the boundary. The conversion still has
+/// to build an owned core value, but it does so field by field from the borrow rather than from a
+/// pre-cloned binding struct.
+///
+/// Returns `None` for shapes whose owned conversion cannot be expressed from a reference (a
+/// transparent newtype, a lifetime-carrying type, a private-field construction, or one whose
+/// construction goes through an explicit `new`): their caller must keep the by-value path.
+pub fn gen_from_binding_ref_to_core_cfg(typ: &TypeDef, core_import: &str, config: &ConversionConfig) -> Option<String> {
+    if !can_generate_ref_conversion(typ) {
+        return None;
+    }
+    Some(gen_from_binding_to_core_cfg_inner(typ, core_import, config, true))
+}
+
+/// Whether [`gen_from_binding_ref_to_core_cfg`] can express this type.
+pub fn can_generate_ref_conversion(typ: &TypeDef) -> bool {
+    let has_explicit_static_new = typ.methods.iter().any(|m| m.is_static && m.name == "new");
+    !is_newtype(typ) && !typ.has_lifetime_params && !typ.has_private_fields && !has_explicit_static_new
+}
+
+fn gen_from_binding_to_core_cfg_inner(
+    typ: &TypeDef,
+    core_import: &str,
+    config: &ConversionConfig,
+    by_ref: bool,
+) -> String {
     let core_path = core_type_path_remapped(typ, core_import, config.source_crate_remaps);
     let binding_name = format!("{}{}", config.type_name_prefix, typ.name);
 
@@ -39,6 +71,7 @@ pub fn gen_from_binding_to_core_cfg(typ: &TypeDef, core_import: &str, config: &C
         return crate::codegen::template_env::render(
             "conversions/binding_to_core_impl",
             crate::alef_context! {
+                by_ref => false,
                 core_path => core_path,
                 binding_name => binding_name,
                 has_lifetime_params => typ.has_lifetime_params,
@@ -65,6 +98,7 @@ pub fn gen_from_binding_to_core_cfg(typ: &TypeDef, core_import: &str, config: &C
         return crate::codegen::template_env::render(
             "conversions/binding_to_core_impl",
             crate::alef_context! {
+                by_ref => false,
                 core_path => &core_path,
                 binding_name => &binding_name,
                 has_lifetime_params => true,
@@ -89,6 +123,7 @@ pub fn gen_from_binding_to_core_cfg(typ: &TypeDef, core_import: &str, config: &C
         return crate::codegen::template_env::render(
             "conversions/binding_to_core_impl",
             crate::alef_context! {
+                by_ref => false,
                 core_path => &core_path,
                 binding_name => &binding_name,
                 has_lifetime_params => false,
@@ -160,9 +195,10 @@ pub fn gen_from_binding_to_core_cfg(typ: &TypeDef, core_import: &str, config: &C
 
         let (needs_redundant_closure_allow, needs_useless_conversion_allow) =
             needs_clippy_allow(statements.iter().map(String::as_str));
-        return crate::codegen::template_env::render(
+        let rendered = crate::codegen::template_env::render(
             "conversions/binding_to_core_impl",
             crate::alef_context! {
+                by_ref => by_ref,
                 core_path => core_path,
                 binding_name => binding_name,
                 has_lifetime_params => typ.has_lifetime_params,
@@ -178,6 +214,11 @@ pub fn gen_from_binding_to_core_cfg(typ: &TypeDef, core_import: &str, config: &C
                 needs_useless_conversion_allow => needs_useless_conversion_allow,
             },
         );
+        return if by_ref {
+            clone_binding_source_accesses(&rendered, typ, config)
+        } else {
+            rendered
+        };
     }
 
     let optionalized = config.optionalize_defaults && typ.has_default;
@@ -278,9 +319,10 @@ pub fn gen_from_binding_to_core_cfg(typ: &TypeDef, core_import: &str, config: &C
             .chain(statements.iter().map(String::as_str)),
     );
 
-    crate::codegen::template_env::render(
+    let rendered = crate::codegen::template_env::render(
         "conversions/binding_to_core_impl",
         crate::alef_context! {
+            by_ref => by_ref,
             core_path => core_path,
             binding_name => binding_name,
             has_lifetime_params => typ.has_lifetime_params,
@@ -295,7 +337,56 @@ pub fn gen_from_binding_to_core_cfg(typ: &TypeDef, core_import: &str, config: &C
             needs_redundant_closure_allow => needs_redundant_closure_allow,
             needs_useless_conversion_allow => needs_useless_conversion_allow,
         },
-    )
+    );
+    if by_ref {
+        clone_binding_source_accesses(&rendered, typ, config)
+    } else {
+        rendered
+    }
+}
+
+/// Rewrite every `val.<field>` access in a rendered borrowed conversion to `val.<field>.clone()`.
+///
+/// The owned conversion moves each source field into the core value; the borrowed one must clone
+/// it instead. Doing this on the rendered body (rather than per branch in
+/// `field_conversion_to_core_cfg`) keeps the two directions byte-for-byte identical everywhere a
+/// branch already borrows the field, and leaves the fresh local bindings introduced for
+/// optionalized fields untouched.
+fn clone_binding_source_accesses(rendered: &str, typ: &TypeDef, config: &ConversionConfig) -> String {
+    let mut out = rendered.to_string();
+    for field in &typ.fields {
+        if field.binding_excluded {
+            continue;
+        }
+        let binding_name = config.binding_field_name_owned(&typ.name, &field.name);
+        out = clone_binding_access(&out, &format!("val.{binding_name}"));
+    }
+    out
+}
+
+fn clone_binding_access(source: &str, needle: &str) -> String {
+    if !source.contains(needle) {
+        return source.to_string();
+    }
+    let is_ident = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+    let bytes = source.as_bytes();
+    let mut out = String::with_capacity(source.len() + 16);
+    let mut cursor = 0;
+    while let Some(relative) = source[cursor..].find(needle) {
+        let start = cursor + relative;
+        let end = start + needle.len();
+        out.push_str(&source[cursor..start]);
+        let boundary_before = start == 0 || !is_ident(bytes[start - 1]);
+        let boundary_after = end == source.len() || !is_ident(bytes[end]);
+        let already_cloned = source[end..].starts_with(".clone()");
+        out.push_str(needle);
+        if boundary_before && boundary_after && !already_cloned {
+            out.push_str(".clone()");
+        }
+        cursor = end;
+    }
+    out.push_str(&source[cursor..]);
+    out
 }
 
 /// Build a `From<Binding> for Core` impl for a type whose core struct has private

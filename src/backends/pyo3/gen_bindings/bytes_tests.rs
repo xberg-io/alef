@@ -1,0 +1,267 @@
+//! End-to-end coverage for the borrowed byte wrapper (#1040) and the `PyRef` config parameter
+//! (#1052): the generated crate must compile and accept real Python `bytes` values.
+//!
+//! The in-process generator tests assert on emitted source; only compiling and calling the module
+//! proves the wrapper's `FromPyObject`/`IntoPyObject` impls, the `py-clone` requirement and the
+//! `From<&T>` borrowed conversion actually line up.
+
+use super::Pyo3Backend;
+use crate::core::backend::Backend;
+use crate::core::config::{ResolvedCrateConfig, new_config::NewAlefConfig};
+use crate::core::ir::{ApiSurface, FieldDef, FunctionDef, ParamDef, PrimitiveType, TypeDef, TypeRef};
+use std::path::Path;
+
+const CORE_SOURCE: &str = r#"
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct ExtractInput {
+    pub bytes: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct ExtractionConfig {
+    pub force_ocr: bool,
+}
+
+pub fn count_borrowed(pdf_bytes: &[u8]) -> usize {
+    pdf_bytes.len()
+}
+
+pub fn count_owned(bytes: Vec<u8>) -> usize {
+    bytes.len()
+}
+
+pub fn extract(input: ExtractInput, config: &ExtractionConfig) -> usize {
+    if config.force_ocr {
+        input.bytes.map_or(0, |bytes| bytes.len())
+    } else {
+        0
+    }
+}
+"#;
+
+const RUNTIME_TEST: &str = r#"
+#[test]
+fn generated_boundary_accepts_python_bytes_and_a_borrowed_config() {
+    use pyo3::types::PyBytes;
+
+    Python::initialize();
+    Python::attach(|py| {
+        let module = PyModule::new(py, "bytes_binding").expect("module");
+        module
+            .add_function(pyo3::wrap_pyfunction!(count_borrowed, &module).unwrap())
+            .unwrap();
+        module
+            .add_function(pyo3::wrap_pyfunction!(count_owned, &module).unwrap())
+            .unwrap();
+        module
+            .add_function(pyo3::wrap_pyfunction!(extract, &module).unwrap())
+            .unwrap();
+
+        let borrowed: usize = module
+            .getattr("count_borrowed")
+            .unwrap()
+            .call1((PyBytes::new(py, b"hello"),))
+            .unwrap()
+            .extract()
+            .unwrap();
+        assert_eq!(borrowed, 5);
+
+        let owned: usize = module
+            .getattr("count_owned")
+            .unwrap()
+            .call1((PyBytes::new(py, b"four"),))
+            .unwrap()
+            .extract()
+            .unwrap();
+        assert_eq!(owned, 4);
+
+        let input = Py::new(
+            py,
+            ExtractInput {
+                bytes: Some(AlefPyBytes::Owned(std::sync::Arc::from(&b"abc"[..]))),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let config = Py::new(
+            py,
+            ExtractionConfig {
+                force_ocr: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let extracted: usize = module
+            .getattr("extract")
+            .unwrap()
+            .call1((input, config))
+            .unwrap()
+            .extract()
+            .unwrap();
+        assert_eq!(extracted, 3);
+    });
+}
+"#;
+
+fn field(name: &str, ty: TypeRef) -> FieldDef {
+    FieldDef {
+        name: name.into(),
+        ty,
+        ..Default::default()
+    }
+}
+
+fn param(name: &str, ty: TypeRef, is_ref: bool) -> ParamDef {
+    ParamDef {
+        name: name.into(),
+        ty,
+        is_ref,
+        ..Default::default()
+    }
+}
+
+fn api_surface() -> ApiSurface {
+    ApiSurface {
+        crate_name: "test-lib".into(),
+        version: "0.1.0".into(),
+        types: vec![
+            TypeDef {
+                name: "ExtractInput".into(),
+                rust_path: "test_lib::ExtractInput".into(),
+                has_serde: true,
+                has_default: true,
+                fields: vec![field("bytes", TypeRef::Optional(Box::new(TypeRef::Bytes)))],
+                ..Default::default()
+            },
+            TypeDef {
+                name: "ExtractionConfig".into(),
+                rust_path: "test_lib::ExtractionConfig".into(),
+                has_serde: true,
+                has_default: true,
+                fields: vec![field("force_ocr", TypeRef::Primitive(PrimitiveType::Bool))],
+                ..Default::default()
+            },
+        ],
+        functions: vec![
+            FunctionDef {
+                name: "count_borrowed".into(),
+                rust_path: "test_lib::count_borrowed".into(),
+                params: vec![param("pdf_bytes", TypeRef::Bytes, true)],
+                return_type: TypeRef::Primitive(PrimitiveType::Usize),
+                ..Default::default()
+            },
+            FunctionDef {
+                name: "count_owned".into(),
+                rust_path: "test_lib::count_owned".into(),
+                params: vec![param("bytes", TypeRef::Bytes, false)],
+                return_type: TypeRef::Primitive(PrimitiveType::Usize),
+                ..Default::default()
+            },
+            FunctionDef {
+                name: "extract".into(),
+                rust_path: "test_lib::extract".into(),
+                params: vec![
+                    param("input", TypeRef::Named("ExtractInput".into()), false),
+                    param("config", TypeRef::Named("ExtractionConfig".into()), true),
+                ],
+                return_type: TypeRef::Primitive(PrimitiveType::Usize),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    }
+}
+
+fn fixture_config(binding_directory: &Path) -> ResolvedCrateConfig {
+    let config: NewAlefConfig = toml::from_str(
+        r#"
+[workspace]
+languages = ["python"]
+[[crates]]
+name = "test-lib"
+sources = ["src/lib.rs"]
+[crates.python]
+module_name = "_test_lib"
+"#,
+    )
+    .unwrap();
+    let mut config = config.resolve().unwrap().remove(0);
+    config
+        .output_paths
+        .insert("python".into(), binding_directory.join("src"));
+    config
+}
+
+fn write_fixture(root: &Path) -> std::path::PathBuf {
+    let core = root.join("test-lib");
+    let binding = root.join("test-lib-py");
+    std::fs::create_dir_all(core.join("src")).unwrap();
+    std::fs::create_dir_all(binding.join("src")).unwrap();
+    std::fs::write(core.join("src/lib.rs"), CORE_SOURCE).unwrap();
+    std::fs::write(
+        core.join("Cargo.toml"),
+        r#"
+[package]
+name = "test-lib"
+version = "0.1.0"
+edition = "2024"
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+"#,
+    )
+    .unwrap();
+    // `py-clone` is what the scaffolded crate enables so the generated wrapper can be cloned by
+    // a `#[pyclass(frozen, from_py_object)]` without the GIL.
+    std::fs::write(
+        binding.join("Cargo.toml"),
+        r#"
+[package]
+name = "test-lib-py"
+version = "0.1.0"
+edition = "2024"
+[dependencies]
+pyo3 = { version = "=0.29.2", features = ["py-clone"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+test-lib = { path = "../test-lib" }
+"#,
+    )
+    .unwrap();
+    binding
+}
+
+#[test]
+fn generated_bytes_and_pyref_boundary_compiles_and_runs() {
+    let temporary_directory = tempfile::tempdir().unwrap();
+    let binding = write_fixture(temporary_directory.path());
+    let generated = Pyo3Backend
+        .generate_bindings(&api_surface(), &fixture_config(&binding))
+        .unwrap();
+    let mut source = generated
+        .iter()
+        .find(|file| file.path.ends_with("lib.rs"))
+        .expect("generated pyo3 lib.rs")
+        .content
+        .clone();
+    assert!(source.contains("pub enum AlefPyBytes"), "{source}");
+    assert!(source.contains("pdf_bytes: AlefPyBytes"), "{source}");
+    assert!(source.contains("config: pyo3::PyRef<'_, ExtractionConfig>"), "{source}");
+    assert!(source.contains("impl From<&ExtractionConfig>"), "{source}");
+    source.push_str(RUNTIME_TEST);
+    std::fs::write(binding.join("src/lib.rs"), &source).unwrap();
+
+    let mut command = std::process::Command::new("cargo");
+    crate::test_support::python_native::configure_python(&mut command);
+    let output = command
+        .args(["test", "--quiet", "--manifest-path"])
+        .arg(binding.join("Cargo.toml"))
+        .env("CARGO_TARGET_DIR", temporary_directory.path().join("target"))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "generated byte/PyRef bindings must compile and accept Python bytes:\n{}\n{}\n{source}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+}

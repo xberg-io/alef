@@ -220,6 +220,27 @@ pub fn field_conversion_from_core(
         TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Json) => {
             format!("{name}: val.{name}.as_ref().map(ToString::to_string)")
         }
+        // The bare `val.{name}` fallback only type-checks when the binding stores the same
+        // container as the core; a borrowed byte wrapper (`AlefPyBytes`) needs the converting
+        // form the non-optional `TypeRef::Bytes` arm above already emits. ~keep
+        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Bytes) => {
+            format!("{name}: val.{name}.map(|v| v.to_vec().into())")
+        }
+        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Map(_, v) if matches!(v.as_ref(), TypeRef::Bytes)) =>
+        {
+            format!("{name}: val.{name}.map(|m| m.into_iter().map(|(k, v)| (k, v.to_vec().into())).collect())")
+        }
+        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Vec(v) if matches!(v.as_ref(), TypeRef::Bytes)) =>
+        {
+            format!("{name}: val.{name}.map(|v| v.into_iter().map(|v| v.to_vec().into()).collect())")
+        }
+        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Bytes) => {
+            if optional {
+                format!("{name}: val.{name}.map(|v| v.into_iter().map(|v| v.to_vec().into()).collect())")
+            } else {
+                format!("{name}: val.{name}.into_iter().map(|v| v.to_vec().into()).collect()")
+            }
+        }
         TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Json) => {
             if optional {
                 format!("{name}: val.{name}.as_ref().map(|v| v.iter().map(|i| i.to_string()).collect())")

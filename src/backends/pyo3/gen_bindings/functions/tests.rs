@@ -591,3 +591,165 @@ fn free_fn_let_binding_names_param_type_by_its_module_path() {
     );
     assert!(!output.contains("sample_core::AnnotationInput"), "{output}");
 }
+
+/// #1040: a `bytes` parameter whose core signature borrows it (`&[u8]`) must cross the boundary
+/// as the zero-copy `AlefPyBytes` wrapper, and the core call must pass it straight through
+/// instead of copying it into a fresh `Vec<u8>`.
+#[test]
+fn bytes_param_crosses_as_zero_copy_wrapper() {
+    use crate::codegen::generators::gen_function;
+    use crate::core::ir::{FunctionDef, ParamDef, PrimitiveType};
+
+    let func = FunctionDef {
+        name: "pdf_page_count".to_owned(),
+        rust_path: "sample_core::pdf_page_count".to_owned(),
+        params: vec![ParamDef {
+            name: "pdf_bytes".to_owned(),
+            ty: TypeRef::Bytes,
+            is_ref: true,
+            ..ParamDef::default()
+        }],
+        return_type: TypeRef::Primitive(PrimitiveType::Usize),
+        ..FunctionDef::default()
+    };
+    let mapper = crate::backends::pyo3::type_map::Pyo3Mapper::new();
+    let cfg = crate::backends::pyo3::gen_bindings::config::binding_config("sample_core", true);
+    let output = gen_function(&func, &mapper, &cfg, &ahash::AHashMap::new(), &ahash::AHashSet::new());
+
+    assert!(
+        output.contains("pdf_bytes: AlefPyBytes"),
+        "expected the zero-copy wrapper:\n{output}"
+    );
+    assert!(
+        output.contains("sample_core::pdf_page_count(&pdf_bytes)"),
+        "a borrowed core signature must receive the wrapper by reference:\n{output}"
+    );
+    assert!(
+        !output.contains("pdf_bytes.to_vec()"),
+        "a borrowed core signature must not copy the bytes:\n{output}"
+    );
+}
+
+/// #1040: `ExtractInput.bytes` is an `Option<bytes>` field on a `#[pyclass]`, so extraction clones
+/// the whole struct at the boundary. Storing the payload as `AlefPyBytes` makes that clone a
+/// refcount bump and leaves exactly one copy where the core `Vec<u8>` field needs ownership.
+#[test]
+fn bytes_struct_field_crosses_as_zero_copy_wrapper() {
+    use crate::codegen::generators::gen_struct;
+    use crate::core::ir::{FieldDef, TypeDef};
+
+    let typ = TypeDef {
+        name: "ExtractInput".to_owned(),
+        rust_path: "sample_core::ExtractInput".to_owned(),
+        fields: vec![FieldDef {
+            name: "bytes".to_owned(),
+            ty: TypeRef::Optional(Box::new(TypeRef::Bytes)),
+            ..FieldDef::default()
+        }],
+        ..TypeDef::default()
+    };
+    let mapper = crate::backends::pyo3::type_map::Pyo3Mapper::new();
+    let cfg = crate::backends::pyo3::gen_bindings::config::binding_config("sample_core", true);
+    let output = gen_struct(&typ, &mapper, &cfg);
+
+    assert!(
+        output.contains("bytes: Option<AlefPyBytes>"),
+        "expected the zero-copy wrapper:\n{output}"
+    );
+    assert!(
+        !output.contains("Option<Vec<u8>>"),
+        "the field must not own a copied Vec:\n{output}"
+    );
+}
+
+/// #1052 item 4: a config/options DTO parameter whose core signature borrows it must be accepted
+/// as `PyRef`, so PyO3 does not clone the whole `#[pyclass]` while extracting the argument. The
+/// borrowed value is converted by reference; the future must own the converted core value rather
+/// than capture the non-`Send` `PyRef`.
+#[test]
+fn by_ref_config_param_is_accepted_as_pyref() {
+    use crate::codegen::generators::gen_function;
+    use crate::core::ir::{FunctionDef, ParamDef};
+
+    let func = FunctionDef {
+        name: "extract".to_owned(),
+        rust_path: "sample_core::extract".to_owned(),
+        params: vec![
+            ParamDef {
+                name: "input".to_owned(),
+                ty: TypeRef::Named("ExtractInput".to_owned()),
+                ..ParamDef::default()
+            },
+            ParamDef {
+                name: "config".to_owned(),
+                ty: TypeRef::Named("ExtractionConfig".to_owned()),
+                is_ref: true,
+                ..ParamDef::default()
+            },
+        ],
+        return_type: TypeRef::Unit,
+        is_async: true,
+        error_type: Some("Error".to_owned()),
+        ..FunctionDef::default()
+    };
+    let mapper = crate::backends::pyo3::type_map::Pyo3Mapper::new();
+    let cfg = crate::backends::pyo3::gen_bindings::config::binding_config("sample_core", true);
+    let output = gen_function(&func, &mapper, &cfg, &ahash::AHashMap::new(), &ahash::AHashSet::new());
+
+    assert!(
+        output.contains("config: pyo3::PyRef<'_, ExtractionConfig>"),
+        "expected a borrowed `PyRef` parameter:\n{output}"
+    );
+    assert!(
+        output.contains("let config_core: sample_core::ExtractionConfig = (&*config).into();"),
+        "the borrowed pyclass must be converted by reference:\n{output}"
+    );
+    assert!(
+        !output.contains("config: ExtractionConfig"),
+        "the pyclass must not be taken by value:\n{output}"
+    );
+    assert!(
+        !output.contains("config.clone()"),
+        "the whole pyclass must not be cloned:\n{output}"
+    );
+}
+
+/// The borrowed config conversion is what makes the `PyRef` above useful: without it, converting
+/// would require cloning the binding struct first, which is the cost this change removes.
+#[test]
+fn by_ref_config_conversion_is_emitted_from_a_reference() {
+    use crate::codegen::conversions::gen_from_binding_ref_to_core_cfg;
+    use crate::core::ir::{FieldDef, PrimitiveType, TypeDef};
+
+    let typ = TypeDef {
+        name: "ExtractionConfig".to_owned(),
+        rust_path: "sample_core::ExtractionConfig".to_owned(),
+        fields: vec![
+            FieldDef {
+                name: "force_ocr".to_owned(),
+                ty: TypeRef::Primitive(PrimitiveType::Bool),
+                ..FieldDef::default()
+            },
+            FieldDef {
+                name: "cache_namespace".to_owned(),
+                ty: TypeRef::Optional(Box::new(TypeRef::String)),
+                ..FieldDef::default()
+            },
+        ],
+        ..TypeDef::default()
+    };
+    let cfg = crate::codegen::conversions::ConversionConfig::default();
+    let output = gen_from_binding_ref_to_core_cfg(&typ, "sample_core", &cfg)
+        .expect("a plain config struct supports a borrowed conversion");
+
+    assert!(
+        output.contains("impl From<&ExtractionConfig> for sample_core::ExtractionConfig"),
+        "{output}"
+    );
+    assert!(output.contains("fn from(val: &ExtractionConfig)"), "{output}");
+    assert!(output.contains("force_ocr: val.force_ocr.clone()"), "{output}");
+    assert!(
+        output.contains("cache_namespace: val.cache_namespace.clone()"),
+        "{output}"
+    );
+}

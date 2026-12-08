@@ -34,6 +34,9 @@ pub(super) fn binding_config(core_import: &str, has_serde: bool) -> RustBindingC
         delegate_deserialize_to_core_for_types: None,
         error_converters: None,
         type_paths: None,
+        bytes_type_override: Some("AlefPyBytes"),
+        pyref_named_params: true,
+        pyref_param_type_names: None,
     }
 }
 
