@@ -185,10 +185,10 @@ impl Point {
         })
     }
     pub fn row(&self) -> u32 {
-        ::serde_json::to_value(&self.0.row).ok().and_then(|j| ::serde_json::from_value(j).ok()).unwrap_or_default()
+        self.0.row
     }
     pub fn column(&self) -> u32 {
-        ::serde_json::to_value(&self.0.column).ok().and_then(|j| ::serde_json::from_value(j).ok()).unwrap_or_default()
+        self.0.column
     }
 }
 

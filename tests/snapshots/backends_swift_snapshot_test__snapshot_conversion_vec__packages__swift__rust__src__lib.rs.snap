@@ -184,7 +184,7 @@ impl Item {
         })
     }
     pub fn id(&self) -> u32 {
-        self.0.id.clone()
+        self.0.id
     }
 }
 

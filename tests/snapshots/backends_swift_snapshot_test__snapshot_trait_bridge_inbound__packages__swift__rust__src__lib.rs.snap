@@ -61,6 +61,31 @@ fn __alef_tokio_runtime() -> &'static ::tokio::runtime::Runtime {
 #[used]
 static __ALEF_KEEP_FFI_LINKED: unsafe extern "C" fn() -> *const ::std::ffi::c_char = demo_ffi::demo_version;
 
+/// Run a synchronous callback that blocks on foreign-thread work off the async worker.
+///
+/// A generated sync trait method or plugin lifecycle hook can attach a foreign runtime (Python
+/// GIL, JVM), call a Swift extern shim or wait for another thread (a napi threadsafe call).
+/// Doing that inline parks whichever thread the core calls from, normally a Tokio worker. On a
+/// multi-thread runtime the call moves into `block_in_place`, which hands the worker's core back
+/// to the executor. A current-thread runtime has no spare worker and panics there, and off a
+/// runtime entirely (host thread, test) there is nothing to move off, so both call directly.
+fn alef_run_off_worker<F, R>(f: F) -> R
+where
+    F: FnOnce() -> R,
+{
+    if alef_should_block_in_place() {
+        tokio::task::block_in_place(f)
+    } else {
+        f()
+    }
+}
+
+/// Whether `block_in_place` is safe and useful on the calling thread.
+fn alef_should_block_in_place() -> bool {
+    tokio::runtime::Handle::try_current()
+        .is_ok_and(|handle| handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread)
+}
+
 #[swift_bridge::bridge]
 mod ffi {
     extern "Rust" {
@@ -299,19 +324,21 @@ impl SwiftImageProcessorWrapper {
 }
 impl demo::plugins::Plugin for SwiftImageProcessorWrapper {
     fn name(&self) -> &str {
-        self.name_cache.get_or_init(|| self.inner.alef_name()).as_str()
+        self.name_cache
+            .get_or_init(|| crate::alef_run_off_worker(|| self.inner.alef_name()))
+            .as_str()
     }
 
     fn version(&self) -> String {
-        self.inner.alef_version()
+        crate::alef_run_off_worker(|| self.inner.alef_version())
     }
 
     fn initialize(&self) -> std::result::Result<(), demo::Error> {
-        decode_inbound_envelope::<()>(&self.inner.alef_initialize()).map(|_| ())
+        decode_inbound_envelope::<()>(&crate::alef_run_off_worker(|| self.inner.alef_initialize())).map(|_| ())
     }
 
     fn shutdown(&self) -> std::result::Result<(), demo::Error> {
-        decode_inbound_envelope::<()>(&self.inner.alef_shutdown()).map(|_| ())
+        decode_inbound_envelope::<()>(&crate::alef_run_off_worker(|| self.inner.alef_shutdown())).map(|_| ())
     }
 }
 #[async_trait::async_trait]
@@ -333,7 +360,7 @@ impl demo::plugins::ImageProcessor for SwiftImageProcessorWrapper {
 
     fn supports_language(&self, lang: &str) -> bool {
         let lang = lang.to_string();
-        self.inner.alef_supports_language(lang)
+        crate::alef_run_off_worker(|| self.inner.alef_supports_language(lang))
     }
 
 }

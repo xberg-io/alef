@@ -192,7 +192,7 @@ impl Output {
         })
     }
     pub fn result(&self) -> i32 {
-        self.0.result.clone()
+        self.0.result
     }
 }
 

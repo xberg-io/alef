@@ -21,6 +21,6 @@ extension RustVec {
         return owned
     }
 }
-extension ProcessResultRef {    public func diagnostics() -> [RustString] {        self.__alef_owned_vec_diagnostics().alefIntoOwnedArray()    }
+extension ProcessResultRef {    public func diagnostics() -> [Diagnostic] {        self.__alef_owned_vec_diagnostics().alefIntoOwnedArray()    }
     public func tags() -> [RustString] {        self.__alef_owned_vec_tags().alefIntoOwnedArray()    }
 }

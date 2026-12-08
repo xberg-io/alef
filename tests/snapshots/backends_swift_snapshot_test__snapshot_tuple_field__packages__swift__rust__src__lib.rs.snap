@@ -221,10 +221,10 @@ impl KeywordConfig {
         KeywordConfig(__target)
     }
     pub fn max_keywords(&self) -> usize {
-        ::serde_json::to_value(&self.0.max_keywords).ok().and_then(|j| ::serde_json::from_value(j).ok()).unwrap_or_default()
+        self.0.max_keywords
     }
     pub fn ngram_range(&self) -> Vec<usize> {
-        ::serde_json::to_value(&self.0.ngram_range).ok().and_then(|j| ::serde_json::from_value(j).ok()).unwrap_or_default()
+        self.0.ngram_range.clone()
     }
 }
 

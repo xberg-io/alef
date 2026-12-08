@@ -90,7 +90,7 @@ mod ffi {
         fn new(language: String, diagnostics: Vec<Diagnostic>, tags: Vec<String>) -> ProcessResult;
         fn language(&self) -> String;
         #[swift_bridge(swift_name = "__alef_owned_vec_diagnostics")]
-        fn diagnostics(&self) -> Vec<String>;
+        fn diagnostics(&self) -> Vec<Diagnostic>;
         #[swift_bridge(swift_name = "__alef_owned_vec_tags")]
         fn tags(&self) -> Vec<String>;
     }
@@ -239,8 +239,8 @@ impl ProcessResult {
     pub fn language(&self) -> String {
         self.0.language.clone()
     }
-    pub fn diagnostics(&self) -> Vec<String> {
-        self.0.diagnostics.iter().map(|elem| serde_json::to_string(elem).unwrap_or_else(|_| "null".to_string())).collect()
+    pub fn diagnostics(&self) -> Vec<Diagnostic> {
+        self.0.diagnostics.iter().map(|elem| Diagnostic(elem.clone())).collect()
     }
     pub fn tags(&self) -> Vec<String> {
         ::serde_json::to_value(&self.0.tags).ok().and_then(|j| ::serde_json::from_value(j).ok()).unwrap_or_default()
@@ -258,10 +258,10 @@ impl Span {
         })
     }
     pub fn start_byte(&self) -> usize {
-        ::serde_json::to_value(&self.0.start_byte).ok().and_then(|j| ::serde_json::from_value(j).ok()).unwrap_or_default()
+        self.0.start_byte
     }
     pub fn end_byte(&self) -> usize {
-        ::serde_json::to_value(&self.0.end_byte).ok().and_then(|j| ::serde_json::from_value(j).ok()).unwrap_or_default()
+        self.0.end_byte
     }
 }
 
