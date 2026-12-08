@@ -444,7 +444,7 @@ pub fn gen_function_with_mutex(
                         opaque_types,
                         false,
                         func.returns_ref,
-                        false,
+                        func.returns_cow,
                     )
                 })
             }

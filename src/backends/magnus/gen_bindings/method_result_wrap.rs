@@ -14,6 +14,7 @@ pub(super) fn function_bytes_result(func: &FunctionDef, expr: &str) -> Option<St
 
 pub(super) fn non_opaque_method_result_wrap(method: &MethodDef) -> String {
     match &method.return_type {
+        TypeRef::Named(_) if method.returns_cow => ".into_owned().into()".to_string(),
         TypeRef::Named(_) | TypeRef::String | TypeRef::Char | TypeRef::Path => ".into()".to_string(),
         TypeRef::Bytes => wrap_bytes(method),
         TypeRef::Optional(inner) => wrap_optional_method_result(method, inner),
@@ -24,7 +25,9 @@ pub(super) fn non_opaque_method_result_wrap(method: &MethodDef) -> String {
 }
 
 fn wrap_bytes(method: &MethodDef) -> String {
-    if method.returns_ref {
+    if method.returns_cow {
+        ".into_owned().into()".to_string()
+    } else if method.returns_ref {
         ".to_vec()".to_string()
     } else {
         ".into()".to_string()
@@ -33,10 +36,10 @@ fn wrap_bytes(method: &MethodDef) -> String {
 
 fn wrap_optional_method_result(method: &MethodDef, inner: &TypeRef) -> String {
     match inner {
-        TypeRef::String | TypeRef::Char if method.returns_ref || method.returns_cow => {
-            ".map(|v| v.to_owned())".to_string()
-        }
+        TypeRef::String | TypeRef::Char if method.returns_cow => ".map(|v| v.into_owned())".to_string(),
+        TypeRef::String | TypeRef::Char if method.returns_ref => ".map(|v| v.to_owned())".to_string(),
         TypeRef::Path => ".map(|v| v.to_string_lossy().to_string())".to_string(),
+        TypeRef::Bytes if method.returns_cow => ".map(|v| v.into_owned().into())".to_string(),
         TypeRef::Bytes if method.returns_ref => ".map(|v| v.to_vec())".to_string(),
         TypeRef::Named(_) => wrap_optional_named(method),
         TypeRef::Vec(vec_inner) if matches!(vec_inner.as_ref(), TypeRef::Named(_)) => wrap_optional_vec_named(method),
@@ -53,7 +56,9 @@ fn wrap_map(method: &MethodDef) -> String {
 }
 
 fn wrap_optional_named(method: &MethodDef) -> String {
-    if method.returns_ref {
+    if method.returns_cow {
+        ".map(|v| v.into_owned().into())".to_string()
+    } else if method.returns_ref {
         ".map(|v| v.clone().into())".to_string()
     } else {
         ".map(Into::into)".to_string()
@@ -73,5 +78,55 @@ fn wrap_optional_vec_named(method: &MethodDef) -> String {
         ".as_ref().map(|v| v.iter().map(|x| x.clone().into()).collect())".to_string()
     } else {
         ".map(|v| v.into_iter().map(Into::into).collect())".to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::non_opaque_method_result_wrap;
+    use crate::core::ir::{MethodDef, TypeRef};
+
+    fn optional_cow_string_method() -> MethodDef {
+        MethodDef {
+            name: "text".to_string(),
+            return_type: TypeRef::Optional(Box::new(TypeRef::String)),
+            returns_cow: true,
+            ..MethodDef::default()
+        }
+    }
+
+    #[test]
+    fn optional_cow_string_uses_into_owned_not_to_owned() {
+        // `Cow::to_owned()` returns another `Cow`, so the old `.map(|v| v.to_owned())` left the
+        // Ruby binding with `Option<Cow>` where it declares `Option<String>`.
+        assert_eq!(
+            non_opaque_method_result_wrap(&optional_cow_string_method()),
+            ".map(|v| v.into_owned())"
+        );
+    }
+
+    #[test]
+    fn optional_cow_named_is_owned_before_conversion() {
+        let method = MethodDef {
+            return_type: TypeRef::Optional(Box::new(TypeRef::Named("Widget".into()))),
+            returns_cow: true,
+            ..MethodDef::default()
+        };
+        assert_eq!(
+            non_opaque_method_result_wrap(&method),
+            ".map(|v| v.into_owned().into())"
+        );
+    }
+
+    /// Negative control: a borrowed optional string keeps `.to_owned()`, which is correct for
+    /// `&str` and must not be rewritten to `into_owned`.
+    #[test]
+    fn borrowed_optional_string_keeps_to_owned() {
+        let method = MethodDef {
+            return_type: TypeRef::Optional(Box::new(TypeRef::String)),
+            returns_ref: true,
+            ..MethodDef::default()
+        };
+        assert_eq!(non_opaque_method_result_wrap(&method), ".map(|v| v.to_owned())");
     }
 }

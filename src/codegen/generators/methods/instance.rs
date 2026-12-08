@@ -153,7 +153,17 @@ pub fn gen_method(
         )
     } else {
         match &method.return_type {
+            TypeRef::Named(_) | TypeRef::Json if method.returns_cow => format!("{result_expr}.into_owned().into()"),
             TypeRef::Named(_) | TypeRef::Json => format!("{result_expr}.into()"),
+            TypeRef::String if method.returns_cow => format!("{result_expr}.into_owned()"),
+            TypeRef::Optional(inner)
+                if method.returns_cow && matches!(inner.as_ref(), TypeRef::String | TypeRef::Bytes) =>
+            {
+                format!("{result_expr}.map(|v| v.into_owned())")
+            }
+            TypeRef::Optional(inner) if method.returns_cow && matches!(inner.as_ref(), TypeRef::Named(_)) => {
+                format!("{result_expr}.map(|v| v.into_owned().into())")
+            }
             _ => result_expr.clone(),
         }
     };
@@ -279,7 +289,9 @@ pub fn gen_method(
                 TypeRef::Named(n) if n == type_name => ".into()".to_string(),
                 TypeRef::Named(_) => ".into()".to_string(),
                 TypeRef::String => {
-                    if method.returns_ref {
+                    if method.returns_cow {
+                        ".into_owned()".to_string()
+                    } else if method.returns_ref {
                         ".to_owned()".to_string()
                     } else {
                         String::new()
@@ -301,7 +313,9 @@ pub fn gen_method(
                     }
                 }
                 TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::String | TypeRef::Bytes) => {
-                    if method.returns_ref {
+                    if method.returns_cow {
+                        ".map(|v| v.into_owned())".to_string()
+                    } else if method.returns_ref {
                         ".map(|v| v.to_owned())".to_string()
                     } else {
                         String::new()

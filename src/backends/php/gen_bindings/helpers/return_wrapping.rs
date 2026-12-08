@@ -113,25 +113,35 @@ pub(crate) fn php_wrap_return(
         }
         TypeRef::Optional(inner) => match inner.as_ref() {
             TypeRef::Bytes => {
-                if returns_ref {
+                if returns_cow {
+                    format!("{expr}.map(|v| ext_php_rs::binary::Binary::new(v.into_owned()))")
+                } else if returns_ref {
                     format!("{expr}.map(|v| ext_php_rs::binary::Binary::new(v.to_vec()))")
                 } else {
                     format!("{expr}.map(ext_php_rs::binary::Binary::new)")
                 }
             }
             TypeRef::Primitive(p) if needs_i64_cast(p) => {
-                format!("{expr}.map(|v| v as i64)")
+                if returns_cow {
+                    format!("{expr}.map(|v| v.into_owned() as i64)")
+                } else {
+                    format!("{expr}.map(|v| v as i64)")
+                }
             }
             TypeRef::Duration => format!("{expr}.map(|d| d.as_millis() as i64)"),
             TypeRef::Named(n) if opaque_types.contains(n.as_str()) => {
                 if mutex_types.contains(n) {
-                    if returns_ref {
+                    if returns_cow {
+                        format!("{expr}.map(|v| {n} {{ inner: Arc::new(std::sync::Mutex::new(v.into_owned())) }})")
+                    } else if returns_ref {
                         format!("{expr}.map(|v| {n} {{ inner: Arc::new(std::sync::Mutex::new(v.clone())) }})")
                     } else {
                         format!("{expr}.map(|v| {n} {{ inner: Arc::new(std::sync::Mutex::new(v)) }})")
                     }
                 } else {
-                    if returns_ref {
+                    if returns_cow {
+                        format!("{expr}.map(|v| {n} {{ inner: Arc::new(v.into_owned()) }})")
+                    } else if returns_ref {
                         format!("{expr}.map(|v| {n} {{ inner: Arc::new(v.clone()) }})")
                     } else {
                         format!("{expr}.map(|v| {n} {{ inner: Arc::new(v) }})")
@@ -140,13 +150,19 @@ pub(crate) fn php_wrap_return(
             }
             TypeRef::Named(n) => {
                 if json_string_enum_names.contains(n.as_str()) {
-                    if returns_ref {
+                    if returns_cow {
+                        format!("{expr}.map(|v| serde_json::to_string(&v.into_owned()).unwrap_or_default())")
+                    } else if returns_ref {
                         format!("{expr}.map(|v| serde_json::to_string(&v.clone()).unwrap_or_default())")
                     } else {
                         format!("{expr}.map(|v| serde_json::to_string(&v).unwrap_or_default())")
                     }
                 } else if string_enum_names.contains(n.as_str()) {
-                    if returns_ref {
+                    if returns_cow {
+                        format!(
+                            "{expr}.map(|v| serde_json::to_value(v.into_owned()).ok().and_then(|j| j.as_str().map(std::string::ToString::to_string)).unwrap_or_default())"
+                        )
+                    } else if returns_ref {
                         format!(
                             "{expr}.map(|v| serde_json::to_value(&v.clone()).ok().and_then(|j| j.as_str().map(std::string::ToString::to_string)).unwrap_or_default())"
                         )
@@ -156,7 +172,9 @@ pub(crate) fn php_wrap_return(
                         )
                     }
                 } else {
-                    if returns_ref {
+                    if returns_cow {
+                        format!("{expr}.map(|v| v.into_owned().into())")
+                    } else if returns_ref {
                         format!("{expr}.map(|v| v.clone().into())")
                     } else {
                         format!("{expr}.map(Into::into)")

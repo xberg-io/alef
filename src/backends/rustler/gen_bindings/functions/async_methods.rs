@@ -165,6 +165,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_method(
                 struct_name,
                 opaque_types,
                 method.returns_ref,
+                method.returns_cow,
             )
         };
         if method.error_type.is_some() {

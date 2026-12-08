@@ -461,3 +461,42 @@ fn nonopaque_static_async_fallible_method_has_no_self_and_awaits_core_call() {
         "static async dispatch must not use self: {out}"
     );
 }
+
+/// A non-opaque struct method whose core return is `Option<Cow<'_, str>>` must own the value
+/// before handing it to wasm-bindgen's `Option<String>` return type.
+#[test]
+fn optional_cow_method_return_is_owned() {
+    use crate::core::ir::ReceiverKind;
+
+    let method = MethodDef {
+        name: "text".to_string(),
+        return_type: TypeRef::Optional(Box::new(TypeRef::String)),
+        receiver: Some(ReceiverKind::Ref),
+        returns_cow: true,
+        ..Default::default()
+    };
+    let typ = TypeDef {
+        name: "Message".to_string(),
+        rust_path: "sample_core::Message".to_string(),
+        methods: vec![method.clone()],
+        ..Default::default()
+    };
+
+    let out = gen_method(
+        &method,
+        &mapper(),
+        "Message",
+        "sample_core",
+        &AHashSet::default(),
+        "Wasm",
+        &typ,
+        &AHashSet::default(),
+        &ahash::AHashMap::default(),
+        &[],
+    );
+
+    assert!(
+        out.contains("sample_core::Message::from(self.clone()).text().map(|v| v.into_owned())"),
+        "expected the optional Cow to be owned at the boundary:\n{out}"
+    );
+}

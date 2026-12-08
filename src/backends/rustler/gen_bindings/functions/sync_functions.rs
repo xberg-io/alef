@@ -396,10 +396,24 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
         };
         let core_call = format!("{core_fn_path}({})", call_args.join(", "));
         if func.error_type.is_some() {
-            let wrap = gen_rustler_wrap_return("result", &func.return_type, "", opaque_types, func.returns_ref);
+            let wrap = gen_rustler_wrap_return(
+                "result",
+                &func.return_type,
+                "",
+                opaque_types,
+                func.returns_ref,
+                func.returns_cow,
+            );
             render_result_body(&preamble, &core_call, &wrap)
         } else {
-            let wrap = gen_rustler_wrap_return(&core_call, &func.return_type, "", opaque_types, func.returns_ref);
+            let wrap = gen_rustler_wrap_return(
+                &core_call,
+                &func.return_type,
+                "",
+                opaque_types,
+                func.returns_ref,
+                func.returns_cow,
+            );
             if deserialization_introduces_result {
                 render_wrapped_body(&preamble, &render_ok_expression(&wrap))
             } else {
@@ -528,7 +542,14 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
             }
         };
         let core_call = format!("{core_fn_path}({})", call_args.join(", "));
-        let wrap = gen_rustler_wrap_return("result", &func.return_type, "", opaque_types, func.returns_ref);
+        let wrap = gen_rustler_wrap_return(
+            "result",
+            &func.return_type,
+            "",
+            opaque_types,
+            func.returns_ref,
+            func.returns_cow,
+        );
         render_result_body(&preamble, &core_call, &wrap)
     } else {
         // Locks the body's fallibility to the same expression as `return_annotation` above.

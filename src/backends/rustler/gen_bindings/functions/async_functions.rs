@@ -270,7 +270,14 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_function(
             }
         };
         let core_call = format!("{core_fn_path}({})", call_args.join(", "));
-        let result_wrap = gen_rustler_wrap_return("result", &func.return_type, "", opaque_types, func.returns_ref);
+        let result_wrap = gen_rustler_wrap_return(
+            "result",
+            &func.return_type,
+            "",
+            opaque_types,
+            func.returns_ref,
+            func.returns_cow,
+        );
         if func.error_type.is_some() {
             render_async_body("async_result_body.rs.jinja", &preamble, &core_call, &result_wrap)
         } else {

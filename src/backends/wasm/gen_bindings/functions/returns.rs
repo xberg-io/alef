@@ -160,6 +160,8 @@ pub(in crate::backends::wasm::gen_bindings) fn wasm_wrap_return(
                         returns_cow,
                     );
                     format!("{expr}.map(|v| {prefix}{name} {{ {wrap_inner} }})")
+                } else if returns_cow {
+                    format!("{expr}.map(|v| {prefix}{name} {{ inner: Arc::new(v.into_owned()) }})")
                 } else if returns_ref {
                     format!("{expr}.map(|v| {prefix}{name} {{ inner: Arc::new(v.clone()) }})")
                 } else {

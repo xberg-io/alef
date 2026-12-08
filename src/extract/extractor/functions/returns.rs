@@ -191,13 +191,46 @@ fn syn_type_contains_ref(ty: &syn::Type) -> bool {
 }
 
 /// Check if a method's return type is `Cow<'_, T>`.
+///
+/// `Result` and `Option` wrappers are peeled first, so `Option<Cow<'_, str>>` and
+/// `Result<Option<Cow<'_, str>>, E>` are detected exactly like a bare `Cow`.
 pub(super) fn detect_cow_return(output: &syn::ReturnType) -> bool {
     if let syn::ReturnType::Type(_, ty) = output {
-        let ty = type_resolver::unwrap_result_type(ty).unwrap_or(ty);
-        is_cow_return(ty)
+        is_cow_return(unwrap_result_and_option(ty))
     } else {
         false
     }
+}
+
+/// Peel any `Result<T, E>` and `Option<T>` layers until the payload type is reached.
+fn unwrap_result_and_option(mut ty: &syn::Type) -> &syn::Type {
+    loop {
+        if let Some(inner) = type_resolver::unwrap_result_type(ty) {
+            ty = inner;
+        } else if let Some(inner) = unwrap_option_type(ty) {
+            ty = inner;
+        } else {
+            return ty;
+        }
+    }
+}
+
+/// Return the payload type of `Option<T>`, or `None` for any other type.
+fn unwrap_option_type(ty: &syn::Type) -> Option<&syn::Type> {
+    let syn::Type::Path(type_path) = ty else {
+        return None;
+    };
+    let segment = type_path.path.segments.last()?;
+    if segment.ident != "Option" {
+        return None;
+    }
+    let syn::PathArguments::AngleBracketed(args) = &segment.arguments else {
+        return None;
+    };
+    args.args.iter().find_map(|arg| match arg {
+        syn::GenericArgument::Type(inner) => Some(inner),
+        _ => None,
+    })
 }
 
 fn is_cow_return(ty: &syn::Type) -> bool {
@@ -232,5 +265,48 @@ fn cow_named_inner_verdict(inner: &syn::Type) -> Option<bool> {
         syn::Type::Path(p) => p.path.segments.last().map(|seg| seg.ident != "str"),
         syn::Type::Slice(_) => Some(false),
         _ => Some(true),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::detect_cow_return;
+
+    fn output(ty: &str) -> syn::ReturnType {
+        syn::ReturnType::Type(Default::default(), Box::new(syn::parse_str(ty).unwrap()))
+    }
+
+    #[test]
+    fn detects_bare_and_nested_cow_returns() {
+        for ty in [
+            "Cow<'_, str>",
+            "Option<Cow<'_, str>>",
+            "Result<Cow<'_, str>, Error>",
+            "Result<Option<Cow<'_, str>>, Error>",
+            "Option<Result<Cow<'_, str>, Error>>",
+            "Option<Cow<'_, [u8]>>",
+            "Option<Cow<'_, Widget>>",
+        ] {
+            assert!(detect_cow_return(&output(ty)), "`{ty}` returns a Cow");
+        }
+    }
+
+    #[test]
+    fn ignores_owned_and_borrowed_non_cow_returns() {
+        for ty in [
+            "String",
+            "Option<String>",
+            "Result<Option<String>, Error>",
+            "Option<&str>",
+            "&str",
+            "Option<Widget>",
+        ] {
+            assert!(!detect_cow_return(&output(ty)), "`{ty}` does not return a Cow");
+        }
+    }
+
+    #[test]
+    fn default_return_type_is_not_a_cow() {
+        assert!(!detect_cow_return(&syn::ReturnType::Default));
     }
 }

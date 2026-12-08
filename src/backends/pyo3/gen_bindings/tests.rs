@@ -869,3 +869,91 @@ fn warnings_parameter_does_not_shadow_the_aliased_module() {
         api_py.content
     );
 }
+
+/// A non-opaque pyclass method whose core return is `Option<Cow<'_, str>>` must hand Python an
+/// `Option<String>`: the binding emits `.map(|v| v.into_owned())`, and the `Cow` cannot cross a
+/// `py.detach` closure, so the call keeps the GIL.
+#[test]
+fn optional_cow_method_return_is_owned_and_keeps_the_gil() {
+    use crate::codegen::generators::gen_method;
+    use crate::core::ir::{MethodDef, ReceiverKind, TypeDef, TypeRef};
+
+    let method = MethodDef {
+        name: "text".to_owned(),
+        return_type: TypeRef::Optional(Box::new(TypeRef::String)),
+        receiver: Some(ReceiverKind::Ref),
+        returns_cow: true,
+        ..MethodDef::default()
+    };
+    let typ = TypeDef {
+        name: "Message".to_owned(),
+        rust_path: "sample_core::Message".to_owned(),
+        ..TypeDef::default()
+    };
+    let mapper = crate::backends::pyo3::type_map::Pyo3Mapper::new();
+    let cfg = super::config::binding_config("sample_core", true);
+
+    let output = gen_method(
+        &method,
+        &mapper,
+        &cfg,
+        &typ,
+        false,
+        &ahash::AHashSet::new(),
+        &ahash::AHashSet::new(),
+        &ahash::AHashMap::new(),
+    );
+
+    assert!(
+        output.contains("core_self.text().map(|v| v.into_owned())"),
+        "expected the optional Cow to be owned at the boundary:\n{output}"
+    );
+    assert!(
+        !output.contains("py.detach"),
+        "a Cow return must not be detached:\n{output}"
+    );
+}
+
+/// `Result<Option<Cow<'_, str>>>` composes the error mapping with the ownership conversion:
+/// the `?` runs first, then `.map(|v| v.into_owned())` on the unwrapped value.
+#[test]
+fn fallible_optional_cow_method_return_maps_error_then_owns() {
+    use crate::codegen::generators::gen_method;
+    use crate::core::ir::{MethodDef, ReceiverKind, TypeDef, TypeRef};
+
+    let method = MethodDef {
+        name: "text".to_owned(),
+        return_type: TypeRef::Optional(Box::new(TypeRef::String)),
+        error_type: Some("TextError".to_owned()),
+        receiver: Some(ReceiverKind::Ref),
+        returns_cow: true,
+        ..MethodDef::default()
+    };
+    let typ = TypeDef {
+        name: "Message".to_owned(),
+        rust_path: "sample_core::Message".to_owned(),
+        ..TypeDef::default()
+    };
+    let mapper = crate::backends::pyo3::type_map::Pyo3Mapper::new();
+    let cfg = super::config::binding_config("sample_core", true);
+
+    let output = gen_method(
+        &method,
+        &mapper,
+        &cfg,
+        &typ,
+        false,
+        &ahash::AHashSet::new(),
+        &ahash::AHashSet::new(),
+        &ahash::AHashMap::new(),
+    );
+
+    assert!(
+        output.contains("let result = core_self.text().map_err("),
+        "the `?` must run before the conversion:\n{output}"
+    );
+    assert!(
+        output.contains("Ok(result.map(|v| v.into_owned()))"),
+        "expected the owned conversion once the error is handled:\n{output}"
+    );
+}

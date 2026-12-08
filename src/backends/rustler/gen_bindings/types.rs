@@ -736,29 +736,37 @@ pub(super) fn gen_rustler_wrap_return(
     _type_name: &str,
     opaque_types: &AHashSet<String>,
     returns_ref: bool,
+    returns_cow: bool,
 ) -> String {
     match return_type {
         TypeRef::Named(n) if opaque_types.contains(n.as_str()) => {
             if returns_ref {
                 format!("ResourceArc::new({n} {{ inner: Arc::new(std::sync::RwLock::new({expr}.clone())) }})")
+            } else if returns_cow {
+                format!("ResourceArc::new({n} {{ inner: Arc::new(std::sync::RwLock::new({expr}.into_owned())) }})")
             } else {
                 format!("ResourceArc::new({n} {{ inner: Arc::new(std::sync::RwLock::new({expr})) }})")
             }
         }
         TypeRef::Named(_) => {
-            if returns_ref {
+            if returns_cow {
+                format!("{expr}.into_owned().into()")
+            } else if returns_ref {
                 format!("{expr}.clone().into()")
             } else {
                 format!("{expr}.into()")
             }
         }
         TypeRef::String | TypeRef::Char => {
-            if returns_ref {
+            if returns_cow {
+                format!("{expr}.into_owned()")
+            } else if returns_ref {
                 format!("{expr}.into()")
             } else {
                 expr.to_string()
             }
         }
+        TypeRef::Bytes if returns_cow => format!("{expr}.into_owned().into()"),
         TypeRef::Bytes => format!("{expr}.to_vec().into()"),
         TypeRef::Path => format!("{expr}.to_string_lossy().to_string()"),
         TypeRef::Duration => format!("{expr}.as_millis() as u64"),
@@ -808,7 +816,9 @@ pub(super) fn gen_rustler_wrap_return(
             }
         }
         TypeRef::Optional(inner) => match inner.as_ref() {
+            TypeRef::Bytes if returns_cow => format!("{expr}.map(|v| v.into_owned().into())"),
             TypeRef::Bytes => format!("{expr}.map(|v| v.to_vec().into())"),
+            TypeRef::String | TypeRef::Char if returns_cow => format!("{expr}.map(|v| v.into_owned())"),
             TypeRef::String | TypeRef::Char if returns_ref => format!("{expr}.map(|v| v.into())"),
             TypeRef::Vec(vector_inner) if matches!(vector_inner.as_ref(), TypeRef::Bytes) => {
                 if returns_ref {
@@ -823,12 +833,18 @@ pub(super) fn gen_rustler_wrap_return(
                     format!(
                         "{expr}.map(|v| ResourceArc::new({n} {{ inner: Arc::new(std::sync::RwLock::new(v.clone())) }}))"
                     )
+                } else if returns_cow {
+                    format!(
+                        "{expr}.map(|v| ResourceArc::new({n} {{ inner: Arc::new(std::sync::RwLock::new(v.into_owned())) }}))"
+                    )
                 } else {
                     format!("{expr}.map(|v| ResourceArc::new({n} {{ inner: Arc::new(std::sync::RwLock::new(v)) }}))")
                 }
             }
             TypeRef::Named(_) => {
-                if returns_ref {
+                if returns_cow {
+                    format!("{expr}.map(|v| v.into_owned().into())")
+                } else if returns_ref {
                     format!("{expr}.map(|v| v.clone().into())")
                 } else {
                     format!("{expr}.map(|v| v.into())")

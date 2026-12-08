@@ -1012,3 +1012,47 @@ fn test_php_property_phpdoc_neutralises_nested_block_comment_close() {
         "multi-line docblock closes once: {multi}"
     );
 }
+
+/// A non-opaque PHP class method whose core return is `Option<Cow<'_, str>>` must own the value
+/// before it reaches ext-php-rs, which has no binding conversion for `Cow`.
+#[test]
+fn optional_cow_method_return_is_owned() {
+    use crate::backends::php::type_map::PhpMapper;
+    use crate::core::ir::{MethodDef, ReceiverKind, TypeDef, TypeRef};
+
+    let mapper = PhpMapper {
+        enum_names: ahash::AHashSet::new(),
+        data_enum_names: ahash::AHashSet::new(),
+        untagged_data_enum_names: ahash::AHashSet::new(),
+        json_string_enum_names: ahash::AHashSet::new(),
+    };
+    let method = MethodDef {
+        name: "text".to_string(),
+        return_type: TypeRef::Optional(Box::new(TypeRef::String)),
+        receiver: Some(ReceiverKind::Ref),
+        returns_cow: true,
+        ..MethodDef::default()
+    };
+    let typ = TypeDef {
+        name: "Message".to_string(),
+        rust_path: "sample_core::Message".to_string(),
+        methods: vec![method.clone()],
+        ..TypeDef::default()
+    };
+
+    let out = super::functions::gen_instance_method_non_opaque(
+        &method,
+        &mapper,
+        &typ,
+        "sample_core",
+        &ahash::AHashSet::new(),
+        &[],
+        &ahash::AHashSet::new(),
+        &ahash::AHashSet::new(),
+    );
+
+    assert!(
+        out.contains("core_self.text().map(|v| v.into_owned())"),
+        "expected the optional Cow to be owned at the boundary:\n{out}"
+    );
+}

@@ -212,6 +212,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_method(
                     struct_name,
                     opaque_types,
                     method.returns_ref,
+                    method.returns_cow,
                 )
             };
             render_result_body(&deser_preamble, &core_call, &wrap)
@@ -225,6 +226,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_method(
                     struct_name,
                     opaque_types,
                     method.returns_ref,
+                    method.returns_cow,
                 )
             };
             if deser_preamble.is_empty() {

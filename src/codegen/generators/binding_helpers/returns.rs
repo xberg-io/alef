@@ -158,18 +158,21 @@ pub fn wrap_return_with_mutex_mapped(
         TypeRef::Optional(inner) => match inner.as_ref() {
             TypeRef::Named(n) if opaque_types.contains(n.as_str()) => {
                 let mapped_n = mapper.named(n);
-                let wrap = arc_wrap("v", n, mutex_types);
-                if returns_ref {
-                    format!(
-                        "{expr}.map(|v| {mapped_n} {{ inner: {} }})",
-                        arc_wrap("v.clone()", n, mutex_types)
-                    )
+                if returns_cow {
+                    let wrap = arc_wrap("v.into_owned()", n, mutex_types);
+                    format!("{expr}.map(|v| {mapped_n} {{ inner: {wrap} }})")
+                } else if returns_ref {
+                    let wrap = arc_wrap("v.clone()", n, mutex_types);
+                    format!("{expr}.map(|v| {mapped_n} {{ inner: {wrap} }})")
                 } else {
+                    let wrap = arc_wrap("v", n, mutex_types);
                     format!("{expr}.map(|v| {mapped_n} {{ inner: {wrap} }})")
                 }
             }
             TypeRef::Named(_) => {
-                if returns_ref {
+                if returns_cow {
+                    format!("{expr}.map(|v| v.into_owned().into())")
+                } else if returns_ref {
                     format!("{expr}.map(|v| v.clone().into())")
                 } else {
                     format!("{expr}.map(Into::into)")
@@ -179,7 +182,9 @@ pub fn wrap_return_with_mutex_mapped(
                 format!("{expr}.map(Into::into)")
             }
             TypeRef::String | TypeRef::Bytes => {
-                if returns_ref {
+                if returns_cow {
+                    format!("{expr}.map(|v| v.into_owned())")
+                } else if returns_ref {
                     format!("{expr}.map(Into::into)")
                 } else {
                     expr.to_string()
@@ -281,5 +286,82 @@ pub fn apply_return_newtype_unwrap(expr: &str, return_newtype_wrapper: &Option<S
     match return_newtype_wrapper {
         Some(wrapper) => crate::codegen::conversions::helpers::apply_newtype_from_core(expr, wrapper),
         None => expr.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::wrap_return;
+    use crate::core::ir::TypeRef;
+    use ahash::AHashSet;
+
+    fn wrap(return_type: &TypeRef, opaque: &[&str], returns_ref: bool, returns_cow: bool) -> String {
+        let opaque_types: AHashSet<String> = opaque.iter().map(|name| (*name).to_string()).collect();
+        wrap_return(
+            "expr",
+            return_type,
+            "Owner",
+            &opaque_types,
+            false,
+            returns_ref,
+            returns_cow,
+        )
+    }
+
+    #[test]
+    fn optional_cow_string_is_owned_after_the_option() {
+        assert_eq!(
+            wrap(&TypeRef::Optional(Box::new(TypeRef::String)), &[], false, true),
+            "expr.map(|v| v.into_owned())"
+        );
+        assert_eq!(
+            wrap(&TypeRef::Optional(Box::new(TypeRef::Bytes)), &[], false, true),
+            "expr.map(|v| v.into_owned())"
+        );
+    }
+
+    #[test]
+    fn optional_cow_named_is_owned_before_conversion() {
+        assert_eq!(
+            wrap(
+                &TypeRef::Optional(Box::new(TypeRef::Named("Widget".into()))),
+                &[],
+                false,
+                true
+            ),
+            "expr.map(|v| v.into_owned().into())"
+        );
+    }
+
+    #[test]
+    fn optional_cow_opaque_is_owned_inside_the_arc() {
+        assert_eq!(
+            wrap(
+                &TypeRef::Optional(Box::new(TypeRef::Named("Widget".into()))),
+                &["Widget"],
+                false,
+                true
+            ),
+            "expr.map(|v| Widget { inner: Arc::new(v.into_owned()) })"
+        );
+    }
+
+    /// Negative control: without `returns_cow`, an optional owned value passes through unchanged,
+    /// and an optional borrowed value keeps its `Into` conversion.
+    #[test]
+    fn optional_non_cow_returns_keep_the_existing_conversions() {
+        let optional_string = TypeRef::Optional(Box::new(TypeRef::String));
+        assert_eq!(wrap(&optional_string, &[], false, false), "expr");
+        assert_eq!(wrap(&optional_string, &[], true, false), "expr.map(Into::into)");
+    }
+
+    /// The optional arm must agree with the required `Cow` arm already emitted for `String`.
+    #[test]
+    fn required_and_optional_cow_string_agree_on_into_owned() {
+        assert_eq!(wrap(&TypeRef::String, &[], false, true), "expr.into_owned()");
+        assert_eq!(
+            wrap(&TypeRef::Optional(Box::new(TypeRef::String)), &[], false, true),
+            "expr.map(|v| v.into_owned())"
+        );
     }
 }

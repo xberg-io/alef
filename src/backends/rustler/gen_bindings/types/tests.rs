@@ -944,3 +944,44 @@ fn gen_struct_never_delegates_without_container_conversion() {
     assert!(derive_line(rendered.as_str()).contains("serde::Deserialize"));
     assert!(!rendered.contains("impl<'de> serde::Deserialize<'de> for Point"));
 }
+
+#[test]
+fn optional_cow_string_return_is_owned() {
+    let rendered = gen_rustler_wrap_return(
+        "expr",
+        &TypeRef::Optional(Box::new(TypeRef::String)),
+        "",
+        &AHashSet::new(),
+        false,
+        true,
+    );
+    assert_eq!(rendered, "expr.map(|v| v.into_owned())");
+}
+
+#[test]
+fn optional_cow_named_return_is_owned_before_conversion() {
+    let rendered = gen_rustler_wrap_return(
+        "expr",
+        &TypeRef::Optional(Box::new(TypeRef::Named("Widget".into()))),
+        "",
+        &AHashSet::new(),
+        false,
+        true,
+    );
+    assert_eq!(rendered, "expr.map(|v| v.into_owned().into())");
+}
+
+/// Negative control: a borrowed optional string still routes through `Into` and a plain
+/// optional string is left untouched.
+#[test]
+fn optional_non_cow_string_return_is_unchanged() {
+    let ty = TypeRef::Optional(Box::new(TypeRef::String));
+    assert_eq!(
+        gen_rustler_wrap_return("expr", &ty, "", &AHashSet::new(), true, false),
+        "expr.map(|v| v.into())"
+    );
+    assert_eq!(
+        gen_rustler_wrap_return("expr", &ty, "", &AHashSet::new(), false, false),
+        "expr"
+    );
+}
