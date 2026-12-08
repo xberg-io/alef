@@ -985,3 +985,61 @@ fn optional_non_cow_string_return_is_unchanged() {
         "expr"
     );
 }
+
+/// Flat data enum (NifStruct) payloads behind `Arc<T>` / `Vec<Arc<T>>` must be deref-cloned on
+/// core→binding and re-wrapped on binding→core, exactly like the tagged-enum path. Before this,
+/// the bespoke flat generator ignored `core_wrapper` and emitted `_0.into()` / `_0.into_iter()
+/// .map(Into::into)`, requiring `From<Arc<T>>` which does not exist.
+#[test]
+fn flat_data_enum_arc_payloads_are_unwrapped_and_wrapped() {
+    let enum_def = EnumDef {
+        name: "CrawlEvent".to_string(),
+        rust_path: "test_lib::CrawlEvent".to_string(),
+        serde_tag: Some("type".to_string()),
+        variants: vec![
+            EnumVariant {
+                name: "Page".to_string(),
+                is_tuple: true,
+                fields: vec![FieldDef {
+                    name: "_0".to_string(),
+                    ty: TypeRef::Named("CrawlPageResult".to_string()),
+                    core_wrapper: crate::core::ir::CoreWrapper::Arc,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+            EnumVariant {
+                name: "Batch".to_string(),
+                is_tuple: true,
+                fields: vec![FieldDef {
+                    name: "_0".to_string(),
+                    ty: TypeRef::Vec(Box::new(TypeRef::Named("CrawlPageResult".to_string()))),
+                    vec_inner_core_wrapper: crate::core::ir::CoreWrapper::Arc,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+
+    let from_core = gen_rustler_flat_data_enum_from_core(&enum_def, "test_lib", None);
+    assert!(
+        from_core.contains("page: Some((*_0).clone().into())"),
+        "core→binding must deref-clone an Arc payload, got:\n{from_core}"
+    );
+    assert!(
+        from_core.contains("batch: Some(_0.into_iter().map(|v| (*v).clone().into()).collect())"),
+        "core→binding must deref-clone each Vec<Arc<T>> element, got:\n{from_core}"
+    );
+
+    let to_core = gen_rustler_flat_data_enum_to_core(&enum_def, "test_lib");
+    assert!(
+        to_core.contains("std::sync::Arc::new(val.page.unwrap_or_default().into())"),
+        "binding→core must re-wrap an Arc payload, got:\n{to_core}"
+    );
+    assert!(
+        to_core.contains("val.batch.unwrap_or_default().into_iter().map(|v| std::sync::Arc::new(v.into())).collect()"),
+        "binding→core must re-wrap each Vec<Arc<T>> element, got:\n{to_core}"
+    );
+}

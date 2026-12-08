@@ -321,6 +321,56 @@ fn gen_rustler_flat_data_enum(enum_def: &EnumDef, module_prefix: &str, declared_
     out
 }
 
+/// Core→binding payload expression for a flat data enum's tuple variant.
+///
+/// A payload declared `Arc<T>` / `Arc<Mutex<T>>` must be deref-cloned before converting, since
+/// the binding type only implements `From<T>`. Returns `None` for every other shape so the
+/// caller's existing `is_boxed`/string/vec handling stays in charge.
+fn flat_enum_from_core_payload_expr(field: &crate::core::ir::FieldDef) -> Option<String> {
+    use crate::codegen::conversions::helpers::unwrap_smart_pointer;
+
+    match &field.ty {
+        TypeRef::Named(_) => {
+            let unwrapped = unwrap_smart_pointer("v", &field.core_wrapper)?;
+            Some(if field.optional {
+                format!("_0.map(|v| {unwrapped}.into())")
+            } else {
+                format!("{}.into()", unwrap_smart_pointer("_0", &field.core_wrapper)?)
+            })
+        }
+        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(_)) => {
+            let unwrapped = unwrap_smart_pointer("v", &field.vec_inner_core_wrapper)?;
+            let element = format!("|v| {unwrapped}.into()");
+            Some(if field.optional {
+                format!("_0.map(|v| v.into_iter().map({element}).collect())")
+            } else {
+                format!("_0.into_iter().map({element}).collect()")
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Binding→core payload expression for a flat data enum's tuple variant, mirroring
+/// [`flat_enum_from_core_payload_expr`]: re-wrap an `Arc` payload in a fresh `Arc` (and each
+/// `Vec<Arc<T>>` element) so the core field type is satisfied.
+fn flat_enum_to_core_payload_expr(field: &crate::core::ir::FieldDef, field_name: &str) -> Option<String> {
+    use crate::codegen::conversions::helpers::wrap_smart_pointer;
+
+    let base = format!("val.{field_name}.unwrap_or_default().into()");
+    match &field.ty {
+        TypeRef::Named(_) => wrap_smart_pointer(&base, &field.core_wrapper),
+        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(_)) => {
+            let wrapped = wrap_smart_pointer("v.into()", &field.vec_inner_core_wrapper)?;
+            let element = format!("|v| {wrapped}");
+            Some(format!(
+                "val.{field_name}.unwrap_or_default().into_iter().map({element}).collect()"
+            ))
+        }
+        _ => None,
+    }
+}
+
 /// Generate a `From<core::EnumName> for FlatStruct` impl for flat data enums.
 ///
 /// The generic `gen_enum_from_core_to_binding_cfg` generates enum→enum arm matching, which
@@ -389,6 +439,8 @@ pub(super) fn gen_rustler_flat_data_enum_from_core(
                 } else {
                     "format!(\"{:?}\", _0)".to_string()
                 }
+            } else if let Some(arc_expr) = flat_enum_from_core_payload_expr(first_field) {
+                arc_expr
             } else if is_vec_of_named {
                 if is_boxed {
                     "(*_0).into_iter().map(Into::into).collect()".to_string()
@@ -506,6 +558,8 @@ pub(super) fn gen_rustler_flat_data_enum_to_core(enum_def: &EnumDef, core_import
             let is_string_field = matches!(first_field.ty, TypeRef::String) && !is_sanitized_to_string;
             let payload_expr = if is_sanitized_to_string {
                 "Default::default()".to_string()
+            } else if let Some(arc_expr) = flat_enum_to_core_payload_expr(first_field, &field_name) {
+                arc_expr
             } else if is_vec_of_named {
                 format!("val.{field_name}.unwrap_or_default().into_iter().map(Into::into).collect()")
             } else if is_string_field {

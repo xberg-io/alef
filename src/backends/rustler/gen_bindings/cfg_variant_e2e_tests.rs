@@ -17,7 +17,9 @@
 use super::RustlerBackend;
 use crate::core::backend::Backend;
 use crate::core::config::{NewAlefConfig, ResolvedCrateConfig};
-use crate::core::ir::{ApiSurface, EnumDef, EnumVariant, FieldDef, FunctionDef, ParamDef, TypeRef};
+use crate::core::ir::{
+    ApiSurface, CoreWrapper, EnumDef, EnumVariant, FieldDef, FunctionDef, ParamDef, TypeDef, TypeRef,
+};
 
 fn rustler_config_with_feature(configured_feature: Option<&str>) -> ResolvedCrateConfig {
     let features_line = configured_feature
@@ -260,5 +262,94 @@ fn generate_bindings_keeps_catch_all_for_flat_data_enum_foreign_variant_not_prov
         conversion.contains("_ => Self::default(),"),
         "a foreign cfg-gated variant that is NOT proven unreachable must keep the catch-all so the \
          match stays exhaustive, got:\n{conversion}"
+    );
+}
+
+/// A tagged enum whose only data payload is `Arc<CrawlPageResult>`, mirroring crawlberg's
+/// `CrawlEvent::Page { result: Arc<CrawlPageResult> }`. Both a return-typed and a parameter-typed
+/// function are declared so the shared generator emits both `From` directions.
+fn arc_payload_enum_api() -> ApiSurface {
+    ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![TypeDef {
+            name: "CrawlPageResult".to_string(),
+            rust_path: "test_lib::CrawlPageResult".to_string(),
+            fields: vec![FieldDef {
+                name: "url".to_string(),
+                ty: TypeRef::String,
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+        enums: vec![EnumDef {
+            name: "CrawlEvent".to_string(),
+            rust_path: "test_lib::CrawlEvent".to_string(),
+            serde_tag: Some("type".to_string()),
+            variants: vec![
+                EnumVariant {
+                    name: "Page".to_string(),
+                    fields: vec![FieldDef {
+                        name: "result".to_string(),
+                        ty: TypeRef::Named("CrawlPageResult".to_string()),
+                        core_wrapper: CoreWrapper::Arc,
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                },
+                EnumVariant {
+                    name: "Done".to_string(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        }],
+        functions: vec![
+            FunctionDef {
+                name: "next_event".to_string(),
+                rust_path: "test_lib::next_event".to_string(),
+                return_type: TypeRef::Named("CrawlEvent".to_string()),
+                ..Default::default()
+            },
+            FunctionDef {
+                name: "handle_event".to_string(),
+                rust_path: "test_lib::handle_event".to_string(),
+                params: vec![ParamDef {
+                    name: "event".to_string(),
+                    ty: TypeRef::Named("CrawlEvent".to_string()),
+                    ..Default::default()
+                }],
+                return_type: TypeRef::Unit,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    }
+}
+
+/// End-to-end regression for crawlberg 2.0.0: an `Arc<T>` enum payload was emitted as
+/// `result: result.into()` in the generated rustler crate, which requires
+/// `impl From<Arc<T>> for BindingT` and fails to compile (E0277).
+#[test]
+fn generate_bindings_deref_clones_arc_enum_payload_end_to_end() {
+    let api = arc_payload_enum_api();
+    let config = rustler_config_with_feature(None);
+    let files = RustlerBackend.generate_bindings(&api, &config).unwrap();
+    let lib_rs = lib_rs_content(&files);
+
+    let from_core = core_to_binding_conversion(lib_rs, "impl From<test_lib::CrawlEvent> for CrawlEvent {");
+    assert!(
+        from_core.contains("result: (*result).clone().into()"),
+        "core→binding must deref-clone the Arc payload before converting, got:\n{from_core}"
+    );
+    assert!(
+        !from_core.contains("result: result.into()"),
+        "the bare `result.into()` conversion is the E0277 defect, got:\n{from_core}"
+    );
+
+    let to_core = core_to_binding_conversion(lib_rs, "impl From<CrawlEvent> for test_lib::CrawlEvent {");
+    assert!(
+        to_core.contains("result: std::sync::Arc::new(result.into())"),
+        "binding→core must re-wrap the payload in a fresh Arc, got:\n{to_core}"
     );
 }
