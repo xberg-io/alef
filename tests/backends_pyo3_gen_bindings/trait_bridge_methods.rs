@@ -209,11 +209,12 @@ fn test_gen_async_method_body_clones_ref_params() {
     );
 }
 
-/// A borrowed `Bytes` param is already owned by the caller; cloning the refcounted value is a
-/// pointer bump, while the old `to_vec()` copied the whole payload only for `PyBytes::new` to
-/// copy it again (two raster copies per OCR page). ~keep
+/// `Bytes + is_ref` is a borrowed `&[u8]` in the generated trait impl (see
+/// `trait_bridge::formatting::format_param_type`), not a refcounted `bytes::Bytes`. Cloning it
+/// keeps the borrow, so the `'static` `spawn_blocking` closure cannot capture it (E0521: borrowed
+/// data escapes outside of method). The closure needs the owned `Vec<u8>` that `to_vec()` yields.
 #[test]
-fn test_gen_async_method_body_clones_a_borrowed_bytes_param_without_copying_it() {
+fn test_gen_async_method_body_owns_a_borrowed_bytes_param() {
     let generator = make_bridge_generator("my_lib");
     let trait_def = make_trait_def("MyTrait", "my_lib::MyTrait", vec![]);
     let bridge_cfg = make_bridge_cfg("MyTrait");
@@ -239,16 +240,97 @@ fn test_gen_async_method_body_clones_a_borrowed_bytes_param_without_copying_it()
     let body = generator.gen_async_method_body(&method, &spec);
 
     assert!(
-        body.contains("let image = image.clone()"),
-        "a borrowed Bytes param must clone the refcounted value, got:\n{body}"
+        body.contains("let image = image.to_vec();"),
+        "a borrowed byte slice must be copied into the owned Vec<u8> the 'static closure needs, got:\n{body}"
     );
     assert!(
-        !body.contains("image.to_vec()"),
-        "a borrowed Bytes param must not copy the payload, got:\n{body}"
+        !body.contains("let image = image.clone();"),
+        "cloning a &[u8] keeps the borrow and cannot reach spawn_blocking (E0521), got:\n{body}"
     );
     assert!(
         body.contains("PyBytes::new(py, &image)"),
-        "PyBytes must be built directly from the owned Bytes, got:\n{body}"
+        "PyBytes must be built from the owned Vec<u8>, got:\n{body}"
+    );
+}
+
+/// `Option<&[u8]>` reaches the generator as `TypeRef::Bytes` + `is_ref` + `optional`, and its
+/// generated signature is `Option<&[u8]>`. An ownership step must map the inner slice to a
+/// `Vec<u8>` so the `'static` closure holds no borrow.
+#[test]
+fn test_gen_async_method_body_owns_an_optional_borrowed_bytes_param() {
+    let generator = make_bridge_generator("my_lib");
+    let trait_def = make_trait_def("MyTrait", "my_lib::MyTrait", vec![]);
+    let bridge_cfg = make_bridge_cfg("MyTrait");
+    let spec = TraitBridgeSpec {
+        trait_def: &trait_def,
+        bridge_config: &bridge_cfg,
+        core_import: "my_lib",
+        wrapper_prefix: "Py",
+        type_paths: HashMap::new(),
+        lifetime_type_names: std::collections::HashSet::new(),
+        error_type: "Error".to_string(),
+        error_constructor: "Error::from({msg})".to_string(),
+    };
+
+    let param = ParamDef {
+        optional: true,
+        ..make_param_def("image", TypeRef::Bytes, true)
+    };
+    let method = make_method_def("process_image", vec![param], TypeRef::Unit, true, false, false);
+    let body = generator.gen_async_method_body(&method, &spec);
+
+    assert!(
+        body.contains("let image = image.map(<[u8]>::to_vec);"),
+        "an optional borrowed slice must be mapped to an owned Option<Vec<u8>>, got:\n{body}"
+    );
+    assert!(
+        !body.contains("let image = image.clone();"),
+        "cloning an Option<&[u8]> keeps the borrow and cannot reach spawn_blocking (E0521), got:\n{body}"
+    );
+    assert!(
+        body.contains(".as_deref().map(|v| pyo3::types::PyBytes::new(py, v))"),
+        "the optional slice must be converted per branch, got:\n{body}"
+    );
+}
+
+/// Owned parameters (`Vec<u8>`, `String`) cross into the closure by value, so the existing
+/// `clone()` is correct and must stay.
+#[test]
+fn test_gen_async_method_body_clones_owned_bytes_and_string_params() {
+    let generator = make_bridge_generator("my_lib");
+    let trait_def = make_trait_def("MyTrait", "my_lib::MyTrait", vec![]);
+    let bridge_cfg = make_bridge_cfg("MyTrait");
+    let spec = TraitBridgeSpec {
+        trait_def: &trait_def,
+        bridge_config: &bridge_cfg,
+        core_import: "my_lib",
+        wrapper_prefix: "Py",
+        type_paths: HashMap::new(),
+        lifetime_type_names: std::collections::HashSet::new(),
+        error_type: "Error".to_string(),
+        error_constructor: "Error::from({msg})".to_string(),
+    };
+
+    let method = make_method_def(
+        "transform",
+        vec![
+            make_param_def("payload", TypeRef::Bytes, false),
+            make_param_def("text", TypeRef::String, false),
+        ],
+        TypeRef::Unit,
+        true,
+        false,
+        false,
+    );
+    let body = generator.gen_async_method_body(&method, &spec);
+
+    assert!(
+        body.contains("let payload = payload.clone();"),
+        "an owned Vec<u8> must still be cloned before the closure captures it, got:\n{body}"
+    );
+    assert!(
+        body.contains("let text = text.clone();"),
+        "an owned String must still be cloned before the closure captures it, got:\n{body}"
     );
 }
 

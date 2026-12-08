@@ -1,22 +1,52 @@
 {% for param in params %}
+{# Every `is_ref` arm must produce an OWNED value: the `'static` `spawn_blocking` closure cannot
+   capture a borrow (E0521), and cloning a reference (`&T`, `Option<&T>`) keeps the borrow rather
+   than copying the value. An optional param is `Option<&T>` in the signature (`unwrap_optional`
+   leaves the inner type in `param.ty`), so each arm maps over its inner value. ~keep #}
 {% if param.ty == "Bytes" and param.is_ref %}
-{# `Bytes::clone` is a refcount bump; PyBytes::new copies once into Python. A `to_vec()` here
-   copied the whole image, and PyBytes copied it again. ~keep #}
-let {{ param.name }} = {{ param.name }}.clone();
+{# `Bytes + is_ref` is a borrowed `&[u8]`, not a refcounted `bytes::Bytes`: copy into the owned
+   `Vec<u8>` the closure needs. ~keep #}
+{% if param.optional %}
+let {{ param.name }} = {{ param.name }}.map(<[u8]>::to_vec);
+{% else %}
+let {{ param.name }} = {{ param.name }}.to_vec();
+{% endif %}
 {% elif param.ty == "Path" and param.is_ref %}
+{% if param.optional %}
+let {{ param.name }}_str = {{ param.name }}.map(|v| v.to_string_lossy().to_string());
+{% else %}
 let {{ param.name }}_str = {{ param.name }}.to_string_lossy().to_string();
+{% endif %}
 {% elif param.is_native_struct and param.host_helper and param.is_ref %}
 {# Build the host-facing value without copying the bulk payload a host cannot use (e.g. per-page
    tessdata bytes), which a plain `clone()` copied on every callback. ~keep #}
+{% if param.optional %}
+let {{ param.name }}_owned = {{ param.name }}.map({{ param.host_helper }});
+{% else %}
 let {{ param.name }}_owned = {{ param.host_helper }}({{ param.name }});
+{% endif %}
 {% elif param.is_native_struct and param.host_helper %}
+{% if param.optional %}
+let {{ param.name }}_owned = {{ param.name }}.as_ref().map({{ param.host_helper }});
+{% else %}
 let {{ param.name }}_owned = {{ param.host_helper }}(&{{ param.name }});
+{% endif %}
 {% elif param.is_native_struct and param.is_ref %}
+{% if param.optional %}
+let {{ param.name }}_owned = {{ param.name }}.cloned();
+{% else %}
 let {{ param.name }}_owned = {{ param.name }}.clone();
+{% endif %}
 {% elif param.is_native_struct %}
 let {{ param.name }}_owned = {{ param.name }};
 {% elif param.ty_is_named and param.is_ref %}
+{% if param.optional %}
+let {{ param.name }}_json = {{ param.name }}.map(|v| serde_json::to_string(v).unwrap_or_default());
+{% else %}
 let {{ param.name }}_json = serde_json::to_string({{ param.name }}).unwrap_or_default();
+{% endif %}
+{% elif param.is_ref and param.optional %}
+let {{ param.name }} = {{ param.name }}.map(|v| v.to_owned());
 {% elif param.is_ref %}
 let {{ param.name }} = {{ param.name }}.to_owned();
 {% else %}

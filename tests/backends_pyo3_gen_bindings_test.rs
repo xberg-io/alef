@@ -315,5 +315,7 @@ mod static_return_wrappers;
 mod trait_bridge_generation;
 #[path = "backends_pyo3_gen_bindings/trait_bridge_methods.rs"]
 mod trait_bridge_methods;
+#[path = "backends_pyo3_gen_bindings/trait_bridge_optional_params.rs"]
+mod trait_bridge_optional_params;
 #[path = "backends_pyo3_gen_bindings/trait_bridge_registry.rs"]
 mod trait_bridge_registry;
