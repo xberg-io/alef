@@ -13,6 +13,7 @@
 
 use super::PackageArtifact;
 use crate::core::config::ResolvedCrateConfig;
+use crate::core::config::extras::Language;
 use crate::publish::platform::{Arch, Env, Os, RustTarget};
 use anyhow::{Context, Result};
 use std::fs;
@@ -79,11 +80,15 @@ fn jni_classifier(config: &ResolvedCrateConfig, target: &RustTarget) -> String {
 /// Derive the JNI classifier from a Rust target triple.
 ///
 /// Maps to the standard JNA/JNI naming convention:
-/// `{os}-{arch}` where arch uses Java's convention (`aarch_64` not `aarch64`).
+/// `{os}-{arch}` where arch uses Java's convention (`aarch_64` not `aarch64`). A musl Linux target
+/// uses `platform_for(Java)` instead (`linux-musl-aarch64`), the name the generated loader reads.
 pub fn derive_jni_classifier(target: &RustTarget) -> String {
+    // A musl build gets its own directory: the glibc name would hold a library that a glibc JVM cannot
+    // load. Its name comes from `platform_for`, the one spelling the loader and the FFI staging read.
+    if target.os == Os::Linux && target.env == Env::Musl {
+        return target.platform_for(Language::Java);
+    }
     let os = match target.os {
-        // A musl build gets its own directory: the glibc name would hold a library that a glibc JVM cannot load.
-        Os::Linux if target.env == Env::Musl => "linux-musl",
         Os::Linux => "linux",
         Os::MacOs => "osx",
         Os::Windows => "windows",
@@ -168,7 +173,35 @@ mod tests {
         let t = RustTarget::parse("x86_64-unknown-linux-musl").unwrap();
         assert_eq!(derive_jni_classifier(&t), "linux-musl-x86_64");
         let t = RustTarget::parse("aarch64-unknown-linux-musl").unwrap();
-        assert_eq!(derive_jni_classifier(&t), "linux-musl-aarch_64");
+        assert_eq!(derive_jni_classifier(&t), "linux-musl-aarch64");
+    }
+
+    /// `package_java` and `alef publish` (the FFI staging) must put a musl library in the one directory
+    /// the generated loader reads. Glibc `aarch64` is left out: its two names differ already and this
+    /// test covers the musl change only.
+    #[test]
+    fn package_java_and_ffi_stage_name_a_musl_target_with_one_directory() {
+        let cfg: crate::core::config::NewAlefConfig = toml::from_str(
+            r#"
+[workspace]
+languages = ["java"]
+[[crates]]
+name = "mylib"
+sources = ["src/lib.rs"]
+"#,
+        )
+        .unwrap();
+        let config = cfg.resolve().unwrap().remove(0);
+        for triple in [
+            "x86_64-unknown-linux-musl",
+            "aarch64-unknown-linux-musl",
+            "armv7-unknown-linux-musleabihf",
+        ] {
+            let t = RustTarget::parse(triple).unwrap();
+            let staged = crate::publish::ffi_stage::staging_dir(&config, Language::Java, &t, Path::new("/ws")).unwrap();
+            let staged_name = staged.file_name().unwrap().to_str().unwrap();
+            assert_eq!(derive_jni_classifier(&t), staged_name, "{triple}");
+        }
     }
 
     #[test]
