@@ -78,19 +78,10 @@ const CALLING_THREAD_LOOKBEHIND_LINES: usize = 12;
 /// that no longer matches anything is a stale widening of what this scan permits, and fails.
 const HOST_OWNED_CALLING_THREADS: &[(&str, &str)] = &[
     (
-        "src/backends/magnus/templates/function_async_body.rs.jinja",
-        "runs inside `alef_magnus_run_without_gvl`, i.e. inside an `rb_thread_call_without_gvl` \
-         callback. Ruby invokes that callback on the *same* OS thread that released the GVL, and \
-         the trait-bridge contract requires exactly that: a task on any other thread calling \
-         `rb_thread_call_with_gvl` aborts the process. Moving `block_on` onto a widened thread \
-         would trade a possible stack overflow for a certain abort. The stack here is Ruby's \
-         thread machine stack, which only the host can size (`RUBY_THREAD_MACHINE_STACK_SIZE`).",
-    ),
-    (
         "src/backends/magnus/templates/service_rs_async_entrypoint_call.rs.jinja",
-        "same GVL contract as `function_async_body`: the runtime is built inside this file's own \
-         `rb_thread_call_without_gvl` callback so that GVL re-acquisition from the runtime's \
-         tasks stays valid. Host-owned thread, host-sized stack.",
+        "same GVL contract as the magnus free-function path: the runtime is built inside this \
+         file's own `rb_thread_call_without_gvl` callback so that GVL re-acquisition from the \
+         runtime's tasks stays valid. Host-owned thread, host-sized stack.",
     ),
     (
         "src/backends/dart/templates/rust_trait_method_await_plain_spawn_blocking.jinja",
@@ -128,10 +119,10 @@ const TEMPLATE_REGISTRY: &str = "src/backends/dart/template_env.rs";
 
 /// Floors that prove the scan actually examined something. A walker that silently matched no
 /// files would otherwise report a vacuous pass, which is the same failure mode this test exists
-/// to catch. These are well under the real counts at the time of writing (4900+ source files,
-/// 30+ multi-thread sites, 130+ snapshots, 20+ multi-thread sites in snapshots).
+/// to catch. These sit well under the real counts: 4900+ source files, 19 multi-thread sites
+/// after the shared-runtime consolidation, 130+ snapshots, 20+ multi-thread sites in snapshots. ~keep
 const MIN_SOURCE_FILES_SCANNED: usize = 1_000;
-const MIN_SOURCE_MULTI_THREAD_SITES: usize = 20;
+const MIN_SOURCE_MULTI_THREAD_SITES: usize = 12;
 const MIN_SNAPSHOT_FILES_SCANNED: usize = 50;
 const MIN_SNAPSHOT_MULTI_THREAD_SITES: usize = 10;
 

@@ -295,6 +295,21 @@ impl Backend for ExtendrBackend {
             builder.add_import("std::sync::Arc");
         }
 
+        // Only crates that emit an adapter body need the runtime, and a sync-only crate must not
+        // gain a `tokio` dependency it was never scaffolded with. `skip_languages` is honored for
+        // streaming adapters only, matching `build_adapter_bodies`. ~keep
+        let needs_adapter_runtime = config.adapters.iter().any(|a| match a.pattern {
+            crate::core::config::AdapterPattern::AsyncMethod => true,
+            crate::core::config::AdapterPattern::Streaming => !a.skip_languages.iter().any(|l| l == "r"),
+            _ => false,
+        });
+        if needs_adapter_runtime {
+            builder.add_item(&crate::backends::extendr::template_env::render(
+                "r_runtime_helper.jinja",
+                crate::alef_context! {},
+            ));
+        }
+
         // Sorted by name: `api.types`' incoming order reflects source-extraction order, which is
         // not guaranteed stable across separate `alef` invocations (e.g. under parallel
         // crate/file extraction). Every struct/impl block below is concatenated into the single

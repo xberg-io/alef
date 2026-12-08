@@ -847,13 +847,12 @@ fn test_async_method_elixir() {
         body
     );
     assert!(
-        body.contains("tokio::runtime::Builder::new_multi_thread()"),
-        "Elixir should create tokio runtime. Got: {body}"
+        body.contains("alef_nif_runtime().block_on"),
+        "Elixir async body must drive the shared NIF runtime. Got: {body}"
     );
     assert!(
-        body.contains(".thread_stack_size(ASYNC_METHOD_RUNTIME_STACK_SIZE_BYTES)"),
-        "Elixir's runtime must widen the worker stack past tokio's ~2 MB default, or a deep \
-         consumer future overflows it and aborts the process with SIGBUS. Got: {body}"
+        !body.contains("tokio::runtime::Builder::new_multi_thread()"),
+        "Elixir must not build a runtime per call. Got: {body}"
     );
     assert!(
         !body.contains("tokio::runtime::Runtime::new()"),

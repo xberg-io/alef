@@ -271,6 +271,22 @@ impl Backend for MagnusBackend {
             crate::alef_context! {},
         ));
 
+        // Only crates that emit an async wrapper or a stream iterator need the runtime, and a
+        // sync-only crate must not gain a `tokio` dependency it was never scaffolded with. ~keep
+        let has_shared_runtime = !streaming_adapters.is_empty()
+            || api.functions.iter().any(|f| f.is_async)
+            || api
+                .types
+                .iter()
+                .filter(|t| !t.is_trait)
+                .any(|t| t.methods.iter().any(|m| m.is_async && !m.is_static));
+        if has_shared_runtime {
+            builder.add_item(&crate::backends::magnus::template_env::render(
+                "magnus_runtime_helper.rs.jinja",
+                crate::alef_context! {},
+            ));
+        }
+
         if !config.components.is_empty() {
             builder.add_item(&components::generate(config));
         }

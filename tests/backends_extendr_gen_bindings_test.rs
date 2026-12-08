@@ -1,7 +1,7 @@
 use alef::backends::extendr::ExtendrBackend;
 use alef::core::backend::Backend;
-use alef::core::config::ResolvedCrateConfig;
 use alef::core::config::new_config::NewAlefConfig;
+use alef::core::config::{AdapterConfig, AdapterPattern, ResolvedCrateConfig};
 use alef::core::ir::*;
 
 fn resolved_one(toml: &str) -> ResolvedCrateConfig {
@@ -2188,5 +2188,69 @@ fn methods_with_vec_struct_params_are_excluded_from_extendr_impl() {
     assert!(
         content.contains("fn set_count"),
         "method with extendr-compatible primitive param must be retained: {content}"
+    );
+}
+
+/// An R adapter body must drive one process-wide runtime instead of building one per call. The
+/// helper is emitted only when an adapter exists, so a sync-only package does not gain a `tokio`
+/// dependency it was never scaffolded with. ~keep
+#[test]
+fn r_adapter_emits_one_shared_runtime_helper() {
+    let api = ApiSurface {
+        crate_name: "test_lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![TypeDef {
+            name: "Client".to_string(),
+            rust_path: "test_lib::Client".to_string(),
+            is_opaque: true,
+            is_clone: true,
+            methods: vec![MethodDef {
+                name: "chat".to_string(),
+                receiver: Some(ReceiverKind::Ref),
+                return_type: TypeRef::String,
+                ..MethodDef::default()
+            }],
+            ..TypeDef::default()
+        }],
+        ..ApiSurface::default()
+    };
+
+    let mut config = make_config();
+    config.adapters = vec![AdapterConfig {
+        name: "chat".to_string(),
+        pattern: AdapterPattern::AsyncMethod,
+        core_path: "chat".to_string(),
+        params: vec![],
+        returns: Some("String".to_string()),
+        error_type: None,
+        owner_type: Some("Client".to_string()),
+        item_type: None,
+        gil_release: false,
+        trait_name: None,
+        trait_method: None,
+        detect_async: false,
+        request_type: None,
+        skip_languages: vec![],
+    }];
+
+    let files = ExtendrBackend.generate_bindings(&api, &config).expect("generation");
+    let content = &files
+        .iter()
+        .find(|f| f.path.ends_with("lib.rs"))
+        .expect("extendr backend must emit lib.rs")
+        .content;
+
+    assert!(
+        content.contains("fn alef_r_runtime() -> &'static tokio::runtime::Runtime"),
+        "an R adapter must emit the shared runtime helper:\n{content}"
+    );
+    assert_eq!(
+        content.matches("tokio::runtime::Builder::new_multi_thread()").count(),
+        1,
+        "only the shared helper may build a runtime:\n{content}"
+    );
+    assert!(
+        content.contains("alef_r_runtime().block_on(async"),
+        "the adapter body must drive the shared runtime:\n{content}"
     );
 }

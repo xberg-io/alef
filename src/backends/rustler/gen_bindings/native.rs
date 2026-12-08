@@ -435,6 +435,18 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
             t.methods
                 .iter()
                 .any(|m| m.is_async && !exclude_functions.contains(m.name.as_str()))
+        })
+        // An adapter body drives the same runtime: an async-method adapter blocks on it, and a
+        // streaming adapter's standalone start/next NIFs drive it. Neither is visible in `api`
+        // (the streaming method is sync there), so they must be counted here or the helper is
+        // missing from a crate that emits `alef_nif_runtime()` calls. `skip_languages` is honored
+        // for streaming adapters only, matching `build_adapter_bodies`. ~keep
+        || config.adapters.iter().any(|a| match a.pattern {
+            crate::core::config::AdapterPattern::AsyncMethod => true,
+            crate::core::config::AdapterPattern::Streaming => {
+                !a.skip_languages.iter().any(|l| l == "elixir")
+            }
+            _ => false,
         });
     if has_async_work {
         let ctx = crate::alef_context! {};

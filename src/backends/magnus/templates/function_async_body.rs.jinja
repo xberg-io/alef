@@ -1,12 +1,7 @@
-let async_result = alef_magnus_run_without_gvl(move || -> Result<_, String> {
+let result = alef_magnus_run_without_gvl(move || {
     let _async_guard = alef_magnus_enter_async_runtime();
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| e.to_string())?;
-    Ok(rt.block_on(async { {{ core_call }}.await }))
+    alef_magnus_runtime().block_on(async { {{ core_call }}.await })
 });
-let result = async_result.map_err(|message| magnus::Error::new(unsafe { Ruby::get_unchecked() }.exception_runtime_error(), message))?;
 {% if has_error -%}
 let result = result.map_err(alef_magnus_err)?;
 {% endif -%}
