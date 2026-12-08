@@ -19,6 +19,141 @@ fn field_init(field_name: &str, expr: &str) -> String {
     }
 }
 
+/// Binding→core override for a variant field whose core type is shared behind an
+/// `Arc<T>` / `Arc<Mutex<T>>`.
+///
+/// The generic expression only knows the payload's `TypeRef` and emits a bare conversion, so a
+/// core field declared `Arc<Named>` would need `From<BindingNamed>` for `Arc<Named>` (there is
+/// none). Re-wrap the converted value in a fresh `Arc`, mirroring the shared struct-field
+/// wrapper and the per-backend enum fixes for Dart/PHP/NAPI.
+///
+/// Only the plain named conversions are rewritten; a field with a special conversion (text
+/// enum, opaque wrapper, sanitized JSON) keeps its existing expression rather than being
+/// clobbered by a generic `.into()`.
+fn smart_pointer_to_core_expr(conv: String, field: &FieldDef) -> String {
+    use crate::codegen::conversions::helpers::{wrap_smart_pointer, wrap_smart_pointer_in_option};
+
+    if field.sanitized {
+        return conv;
+    }
+    let name = &field.name;
+    let Some(expr) = conv.strip_prefix(&format!("{name}: ")) else {
+        return conv;
+    };
+    let source = format!("val.{name}");
+    let plain = match &field.ty {
+        TypeRef::Named(_) if field.optional => format!("{source}.map(Into::into)"),
+        TypeRef::Named(_) => format!("{source}.into()"),
+        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(_)) && field.optional => {
+            format!("{source}.map(|v| v.into_iter().map(Into::into).collect())")
+        }
+        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(_)) => {
+            format!("{source}.into_iter().map(Into::into).collect()")
+        }
+        _ => return conv,
+    };
+    if expr != plain {
+        return conv;
+    }
+
+    let wrapped = match &field.ty {
+        TypeRef::Named(_) => {
+            let converted = if field.optional {
+                format!("{source}.map(Into::into)")
+            } else {
+                format!("{source}.into()")
+            };
+            if field.optional {
+                wrap_smart_pointer_in_option(&converted, &field.core_wrapper)
+            } else {
+                wrap_smart_pointer(&converted, &field.core_wrapper)
+            }
+        }
+        TypeRef::Vec(_) => {
+            let element = match wrap_smart_pointer("v.into()", &field.vec_inner_core_wrapper) {
+                Some(wrapped) => format!("|v| {wrapped}"),
+                None => return conv,
+            };
+            Some(if field.optional {
+                format!("{source}.map(|v| v.into_iter().map({element}).collect())")
+            } else {
+                format!("{source}.into_iter().map({element}).collect()")
+            })
+        }
+        _ => None,
+    };
+    match wrapped {
+        Some(wrapped) => format!("{name}: {wrapped}"),
+        None => conv,
+    }
+}
+
+/// Core→binding override for a variant field whose core type is shared behind an
+/// `Arc<T>` / `Arc<Mutex<T>>`.
+///
+/// The binding type implements `From<core::Named>`, not `From<Arc<core::Named>>`, so the shared
+/// value is deref-cloned before converting. Without this the generic expression
+/// (`result: result.into()`) fails with `From<Arc<T>>` not satisfied.
+fn smart_pointer_from_core_expr(conv: String, field: &FieldDef) -> String {
+    use crate::codegen::conversions::helpers::unwrap_smart_pointer;
+
+    if field.sanitized {
+        return conv;
+    }
+    let name = &field.name;
+    let Some(expr) = conv.strip_prefix(&format!("{name}: ")) else {
+        return conv;
+    };
+    let source = format!("val.{name}");
+    let plain = match &field.ty {
+        TypeRef::Named(_) if field.optional => format!("{source}.map(Into::into)"),
+        TypeRef::Named(_) => format!("{source}.into()"),
+        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(_)) && field.optional => {
+            format!("{source}.map(|v| v.into_iter().map(Into::into).collect())")
+        }
+        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(_)) => {
+            format!("{source}.into_iter().map(Into::into).collect()")
+        }
+        _ => return conv,
+    };
+    if expr != plain {
+        return conv;
+    }
+
+    let unwrapped = match &field.ty {
+        TypeRef::Named(_) => {
+            if field.optional {
+                let unwrapped = match unwrap_smart_pointer("v", &field.core_wrapper) {
+                    Some(unwrapped) => unwrapped,
+                    None => return conv,
+                };
+                Some(format!("{source}.map(|v| {unwrapped}.into())"))
+            } else {
+                match unwrap_smart_pointer(&source, &field.core_wrapper) {
+                    Some(unwrapped) => Some(format!("{unwrapped}.into()")),
+                    None => return conv,
+                }
+            }
+        }
+        TypeRef::Vec(_) => {
+            let element = match unwrap_smart_pointer("v", &field.vec_inner_core_wrapper) {
+                Some(unwrapped) => format!("|v| {unwrapped}.into()"),
+                None => return conv,
+            };
+            Some(if field.optional {
+                format!("{source}.map(|v| v.into_iter().map({element}).collect())")
+            } else {
+                format!("{source}.into_iter().map({element}).collect()")
+            })
+        }
+        _ => None,
+    };
+    match unwrapped {
+        Some(unwrapped) => format!("{name}: {unwrapped}"),
+        None => conv,
+    }
+}
+
 fn explicit_newtype_to_core_expr(field: &FieldDef, binding: &str, config: &ConversionConfig) -> String {
     use crate::codegen::conversions::field_conversion_to_core_cfg;
 
@@ -168,7 +303,7 @@ pub fn binding_to_core_match_arm_ext_cfg(
                     let expr = explicit_newtype_to_core_expr(f, name, config);
                     return if f.is_boxed { format!("Box::new({expr})") } else { expr };
                 }
-                let conv = field_conversion_to_core_cfg(name, &f.ty, f.optional, config);
+                let conv = smart_pointer_to_core_expr(field_conversion_to_core_cfg(name, &f.ty, f.optional, config), f);
                 let expr = if let Some(expr) = conv.strip_prefix(&format!("{name}: ")) {
                     let expr = expr.replace(&format!("val.{name}"), name);
                     expr.to_string()
@@ -219,7 +354,8 @@ pub fn binding_to_core_match_arm_ext_cfg(
                     let expr = explicit_newtype_to_core_expr(f, &f.name, config);
                     return field_init(&f.name, &expr);
                 }
-                let conv = field_conversion_to_core_cfg(&f.name, &f.ty, f.optional, config);
+                let conv =
+                    smart_pointer_to_core_expr(field_conversion_to_core_cfg(&f.name, &f.ty, f.optional, config), f);
                 let expr = if let Some(expr) = conv.strip_prefix(&format!("{}: ", f.name)) {
                     expr.replace(&format!("val.{}", f.name), &f.name)
                 } else {
@@ -299,8 +435,10 @@ pub fn core_to_binding_match_arm_ext_cfg(
                         field_init(&f.name, &expr)
                     };
                 }
-                let conv =
-                    field_conversion_from_core_cfg(&f.name, &f.ty, f.optional, f.sanitized, &AHashSet::new(), config);
+                let conv = smart_pointer_from_core_expr(
+                    field_conversion_from_core_cfg(&f.name, &f.ty, f.optional, f.sanitized, &AHashSet::new(), config),
+                    f,
+                );
                 if let Some(expr) = conv.strip_prefix(&format!("{}: ", f.name)) {
                     let source = f
                         .newtype_wrapper
@@ -360,8 +498,10 @@ pub fn core_to_binding_match_arm_ext_cfg(
                     let expr = explicit_newtype_from_core_expr(f, &f.name, config);
                     return field_init(&f.name, &expr);
                 }
-                let conv =
-                    field_conversion_from_core_cfg(&f.name, &f.ty, f.optional, f.sanitized, &AHashSet::new(), config);
+                let conv = smart_pointer_from_core_expr(
+                    field_conversion_from_core_cfg(&f.name, &f.ty, f.optional, f.sanitized, &AHashSet::new(), config),
+                    f,
+                );
                 if let Some(expr) = conv.strip_prefix(&format!("{}: ", f.name)) {
                     let source = f
                         .newtype_wrapper
@@ -402,7 +542,7 @@ pub fn core_to_binding_match_arm_ext_cfg(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::ir::PrimitiveType;
+    use crate::core::ir::{CoreWrapper, PrimitiveType};
 
     /// Regression coverage for task #511: struct-form named field initializers used to emit
     /// `field: field` unconditionally, tripping `clippy::redundant_field_names` on every
@@ -495,6 +635,149 @@ mod tests {
         assert_eq!(
             arm, "Binding::Link { url, title } => Self::Link { url, title },",
             "both no-op fields must collapse to shorthand, got:\n{arm}"
+        );
+    }
+
+    fn arc_field(name: &str, ty: TypeRef, core_wrapper: CoreWrapper) -> FieldDef {
+        FieldDef {
+            name: name.to_string(),
+            ty,
+            core_wrapper,
+            ..Default::default()
+        }
+    }
+
+    /// Core→binding: a variant payload behind `Arc<T>` / `Arc<Mutex<T>>` must be deref-cloned
+    /// before converting, because the binding type only implements `From<T>`. Without this the
+    /// emitted `result: result.into()` requires `From<Arc<T>>` and the generated crate does not
+    /// compile (crawlberg 2.0.0 Elixir/Ruby bindings).
+    #[test]
+    fn core_to_binding_match_arm_deref_clones_arc_payloads() {
+        let fields = vec![
+            arc_field(
+                "result",
+                TypeRef::Named("CrawlPageResult".to_string()),
+                CoreWrapper::Arc,
+            ),
+            FieldDef {
+                name: "fallback".to_string(),
+                ty: TypeRef::Named("CrawlPageResult".to_string()),
+                optional: true,
+                core_wrapper: CoreWrapper::Arc,
+                ..Default::default()
+            },
+            FieldDef {
+                name: "locked".to_string(),
+                ty: TypeRef::Named("CrawlPageResult".to_string()),
+                optional: true,
+                core_wrapper: CoreWrapper::ArcMutex,
+                ..Default::default()
+            },
+            FieldDef {
+                name: "pages".to_string(),
+                ty: TypeRef::Vec(Box::new(TypeRef::Named("CrawlPageResult".to_string()))),
+                vec_inner_core_wrapper: CoreWrapper::Arc,
+                ..Default::default()
+            },
+            FieldDef {
+                name: "optional_pages".to_string(),
+                ty: TypeRef::Vec(Box::new(TypeRef::Named("CrawlPageResult".to_string()))),
+                optional: true,
+                vec_inner_core_wrapper: CoreWrapper::Arc,
+                ..Default::default()
+            },
+        ];
+        let config = ConversionConfig::default();
+
+        let arm = core_to_binding_match_arm_ext_cfg("Core", "Page", &fields, true, &config, false);
+
+        assert_eq!(
+            arm,
+            "Core::Page { result, fallback, locked, pages, optional_pages } => Self::Page { \
+             result: (*result).clone().into(), \
+             fallback: fallback.map(|v| (*v).clone().into()), \
+             locked: locked.map(|v| (v).lock().unwrap().clone().into()), \
+             pages: pages.into_iter().map(|v| (*v).clone().into()).collect(), \
+             optional_pages: optional_pages.map(|v| v.into_iter().map(|v| (*v).clone().into()).collect()) },",
+            "core→binding must deref-clone every shared payload, got:\n{arm}"
+        );
+    }
+
+    /// Binding→core: the reverse direction re-wraps the converted payload in a fresh
+    /// `Arc`/`Arc<Mutex>`, so a generated `From<Binding>` still satisfies the core field type.
+    #[test]
+    fn binding_to_core_match_arm_wraps_arc_payloads() {
+        let fields = vec![
+            arc_field(
+                "result",
+                TypeRef::Named("CrawlPageResult".to_string()),
+                CoreWrapper::Arc,
+            ),
+            FieldDef {
+                name: "fallback".to_string(),
+                ty: TypeRef::Named("CrawlPageResult".to_string()),
+                optional: true,
+                core_wrapper: CoreWrapper::Arc,
+                ..Default::default()
+            },
+            FieldDef {
+                name: "locked".to_string(),
+                ty: TypeRef::Named("CrawlPageResult".to_string()),
+                optional: true,
+                core_wrapper: CoreWrapper::ArcMutex,
+                ..Default::default()
+            },
+            FieldDef {
+                name: "pages".to_string(),
+                ty: TypeRef::Vec(Box::new(TypeRef::Named("CrawlPageResult".to_string()))),
+                vec_inner_core_wrapper: CoreWrapper::Arc,
+                ..Default::default()
+            },
+            FieldDef {
+                name: "optional_pages".to_string(),
+                ty: TypeRef::Vec(Box::new(TypeRef::Named("CrawlPageResult".to_string()))),
+                optional: true,
+                vec_inner_core_wrapper: CoreWrapper::Arc,
+                ..Default::default()
+            },
+        ];
+        let config = ConversionConfig::default();
+
+        let arm = binding_to_core_match_arm_ext_cfg("Binding", "Page", &fields, true, &config, false);
+
+        assert_eq!(
+            arm,
+            "Binding::Page { result, fallback, locked, pages, optional_pages } => Self::Page { \
+             result: std::sync::Arc::new(result.into()), \
+             fallback: (fallback.map(Into::into)).map(std::sync::Arc::new), \
+             locked: (locked.map(Into::into)).map(|value| std::sync::Arc::new(std::sync::Mutex::new(value))), \
+             pages: pages.into_iter().map(|v| std::sync::Arc::new(v.into())).collect(), \
+             optional_pages: optional_pages.map(|v| v.into_iter().map(|v| std::sync::Arc::new(v.into())).collect()) },",
+            "binding→core must re-wrap every shared payload, got:\n{arm}"
+        );
+    }
+
+    /// Negative control: a payload with no smart-pointer wrapper must keep the plain `.into()`
+    /// conversion, so the fix cannot silently change ordinary enum fields.
+    #[test]
+    fn non_arc_payloads_keep_plain_into() {
+        let fields = vec![arc_field(
+            "result",
+            TypeRef::Named("CrawlPageResult".to_string()),
+            CoreWrapper::None,
+        )];
+        let config = ConversionConfig::default();
+
+        let from_core = core_to_binding_match_arm_ext_cfg("Core", "Page", &fields, true, &config, false);
+        let to_core = binding_to_core_match_arm_ext_cfg("Binding", "Page", &fields, true, &config, false);
+
+        assert_eq!(
+            from_core, "Core::Page { result } => Self::Page { result: result.into() },",
+            "a non-Arc payload must stay a plain conversion, got:\n{from_core}"
+        );
+        assert_eq!(
+            to_core, "Binding::Page { result } => Self::Page { result: result.into() },",
+            "a non-Arc payload must stay a plain conversion, got:\n{to_core}"
         );
     }
 }
