@@ -116,7 +116,16 @@ fn converts_a_vec_of_known_dtos_through_into_rust() {
         ty: TypeRef::Vec(Box::new(TypeRef::Named("ChatCompletionTool".to_string()))),
         ..crate::core::ir::ParamDef::default()
     };
-    let (_signature, argument) = prepared_param_signature(&param, "tools", &known, &HashSet::new());
+    let owned: HashSet<String> = HashSet::new();
+    let (_signature, argument) = prepared_param_signature(
+        &param,
+        "tools",
+        ForwarderParamTypes {
+            known_dto_names: &known,
+            owned_vector_types: &owned,
+            enums: EnumParamTypes::empty(),
+        },
+    );
     let setup = argument.setup_line.expect("a Vec<Dto> parameter needs a conversion");
     assert!(
         setup.contains("RustVec<RustBridge.ChatCompletionTool>"),
@@ -196,8 +205,11 @@ fn capsule_forwarder_emits_opaque_pointer_reconstruction() {
         &func,
         "GetLanguage",
         &cfg,
-        &HashSet::new(),
-        &HashSet::new(),
+        ForwarderParamTypes {
+            known_dto_names: &HashSet::new(),
+            owned_vector_types: &HashSet::new(),
+            enums: EnumParamTypes::empty(),
+        },
         &mut out,
     );
     assert!(
@@ -235,8 +247,11 @@ fn capsule_forwarder_uses_each_parameters_declared_swift_type() {
         &func,
         "getLanguageWithDeadline",
         &cfg,
-        &HashSet::new(),
-        &HashSet::new(),
+        ForwarderParamTypes {
+            known_dto_names: &HashSet::new(),
+            owned_vector_types: &HashSet::new(),
+            enums: EnumParamTypes::empty(),
+        },
         &mut out,
     );
     assert!(
@@ -272,8 +287,11 @@ fn capsule_forwarder_errors_when_construct_expr_empty() {
         &func,
         "GetLanguage",
         &cfg,
-        &HashSet::new(),
-        &HashSet::new(),
+        ForwarderParamTypes {
+            known_dto_names: &HashSet::new(),
+            owned_vector_types: &HashSet::new(),
+            enums: EnumParamTypes::empty(),
+        },
         &mut out,
     );
     assert!(
@@ -317,8 +335,10 @@ fn async_forwarder_decodes_unit_enum_return_via_raw_value_not_positional_init() 
         &func,
         "refreshCatalog",
         &known_dto_names,
-        &enum_names,
-        &unit_enum_names,
+        EnumParamTypes {
+            all: &enum_names,
+            unit: &unit_enum_names,
+        },
         FreeFunctionForwarderContext {
             owned_vector_types: &HashSet::new(),
             client_class_names: &HashSet::new(),
@@ -364,7 +384,10 @@ fn sync_forwarder_decodes_unit_enum_return_via_raw_value_not_positional_init() {
         &func,
         "currentOutcome",
         &known_dto_names,
-        &unit_enum_names,
+        EnumParamTypes {
+            all: &unit_enum_names,
+            unit: &unit_enum_names,
+        },
         FreeFunctionForwarderContext {
             handle_returned_types: &HashSet::new(),
             error_type_name: "MyLibError",
@@ -397,8 +420,15 @@ fn sync_forwarder_decodes_unit_enum_return_via_raw_value_not_positional_init() {
 #[test]
 fn string_and_path_params_produce_identical_forwarder_arg_shape() {
     let known_dto_names: HashSet<String> = HashSet::new();
-    let (string_ty, string_arg) = forwarder_param_signature(&TypeRef::String, "path", false, &known_dto_names);
-    let (path_ty, path_arg) = forwarder_param_signature(&TypeRef::Path, "path", false, &known_dto_names);
+    let (string_ty, string_arg) = forwarder_param_signature(
+        &TypeRef::String,
+        "path",
+        false,
+        &known_dto_names,
+        EnumParamTypes::empty(),
+    );
+    let (path_ty, path_arg) =
+        forwarder_param_signature(&TypeRef::Path, "path", false, &known_dto_names, EnumParamTypes::empty());
 
     assert_eq!(
         string_ty, path_ty,
@@ -418,7 +448,7 @@ fn string_and_path_params_produce_identical_forwarder_arg_shape() {
 fn optional_path_param_wraps_like_optional_string() {
     let known_dto_names: HashSet<String> = HashSet::new();
     let ty = TypeRef::Optional(Box::new(TypeRef::Path));
-    let (swift_ty, arg) = forwarder_param_signature(&ty, "path", true, &known_dto_names);
+    let (swift_ty, arg) = forwarder_param_signature(&ty, "path", true, &known_dto_names, EnumParamTypes::empty());
     assert_eq!(swift_ty, "String?");
     assert_eq!(
         arg.setup_line,
@@ -515,8 +545,11 @@ fn capsule_forwarder_errors_when_host_type_empty() {
         &func,
         "GetLanguage",
         &cfg,
-        &HashSet::new(),
-        &HashSet::new(),
+        ForwarderParamTypes {
+            known_dto_names: &HashSet::new(),
+            owned_vector_types: &HashSet::new(),
+            enums: EnumParamTypes::empty(),
+        },
         &mut out,
     );
     assert!(
@@ -562,8 +595,10 @@ fn async_forwarder_json_encodes_enum_param_and_wraps_in_rust_string() {
         &func,
         "setRegion",
         &known_dto_names,
-        &enum_names,
-        &unit_enum_names,
+        EnumParamTypes {
+            all: &enum_names,
+            unit: &unit_enum_names,
+        },
         FreeFunctionForwarderContext {
             owned_vector_types: &HashSet::new(),
             client_class_names: &HashSet::new(),
@@ -609,8 +644,10 @@ fn async_forwarder_void_return_emits_no_result_binding_or_return() {
         &func,
         "deleteCatalog",
         &known_dto_names,
-        &enum_names,
-        &unit_enum_names,
+        EnumParamTypes {
+            all: &enum_names,
+            unit: &unit_enum_names,
+        },
         FreeFunctionForwarderContext {
             owned_vector_types: &HashSet::new(),
             client_class_names: &HashSet::new(),
@@ -656,8 +693,10 @@ fn async_forwarder_string_return_converts_via_to_string() {
         &func,
         "fetchStatus",
         &known_dto_names,
-        &enum_names,
-        &unit_enum_names,
+        EnumParamTypes {
+            all: &enum_names,
+            unit: &unit_enum_names,
+        },
         FreeFunctionForwarderContext {
             owned_vector_types: &HashSet::new(),
             client_class_names: &HashSet::new(),
@@ -705,8 +744,10 @@ fn infallible_async_forwarders_always_try_the_result_bridge() {
             &func,
             swift_name,
             &known_dto_names,
-            &HashSet::new(),
-            &unit_enum_names,
+            EnumParamTypes {
+                all: &HashSet::new(),
+                unit: &unit_enum_names,
+            },
             FreeFunctionForwarderContext {
                 owned_vector_types: &HashSet::new(),
                 client_class_names: &HashSet::new(),
@@ -751,8 +792,11 @@ fn async_capsule_forwarders_are_throwing_for_infallible_and_fallible_core_functi
             &func,
             "getLanguage",
             &cfg,
-            &HashSet::new(),
-            &HashSet::new(),
+            ForwarderParamTypes {
+                known_dto_names: &HashSet::new(),
+                owned_vector_types: &HashSet::new(),
+                enums: EnumParamTypes::empty(),
+            },
             &mut out,
         );
 
@@ -834,8 +878,10 @@ fn infallible_async_json_result_payloads_agree_across_all_generated_surfaces() {
             &func,
             swift_name,
             &enum_names,
-            &enum_names,
-            &enum_names,
+            EnumParamTypes {
+                all: &enum_names,
+                unit: &enum_names,
+            },
             FreeFunctionForwarderContext {
                 owned_vector_types: &HashSet::new(),
                 client_class_names: &HashSet::new(),
@@ -909,8 +955,10 @@ fn async_optional_handle_result_remains_native_in_all_generated_surfaces() {
         &func,
         "optionalHandle",
         &enum_names,
-        &enum_names,
-        &enum_names,
+        EnumParamTypes {
+            all: &enum_names,
+            unit: &enum_names,
+        },
         FreeFunctionForwarderContext {
             owned_vector_types: &HashSet::new(),
             client_class_names: &HashSet::new(),

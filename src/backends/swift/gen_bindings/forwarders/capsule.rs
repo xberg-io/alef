@@ -28,8 +28,7 @@ pub(super) fn emit_capsule_free_function_forwarder(
     func: &FunctionDef,
     swift_name: &str,
     capsule_cfg: &crate::core::config::HostCapsuleTypeConfig,
-    known_dto_names: &HashSet<String>,
-    owned_vector_types: &HashSet<String>,
+    types: ForwarderParamTypes<'_>,
     out: &mut String,
 ) {
     let host_type = match capsule_cfg.required_host_type("Language", "swift") {
@@ -47,13 +46,13 @@ pub(super) fn emit_capsule_free_function_forwarder(
     let any_param_throws = func
         .params
         .iter()
-        .any(|param| param_conversion_throws(&param.ty, known_dto_names));
+        .any(|param| param_conversion_throws(&param.ty, types.known_dto_names));
     let mut sig_params: Vec<String> = Vec::new();
     let mut conversion_lines = String::new();
     let mut c_args: Vec<String> = Vec::new();
     for param in &func.params {
         let swift_param_name = swift_ident(&param.name.to_lower_camel_case());
-        let (swift_ty, arg) = prepared_param_signature(param, &swift_param_name, known_dto_names, owned_vector_types);
+        let (swift_ty, arg) = prepared_param_signature(param, &swift_param_name, types);
         let param_default = if param.optional { " = nil" } else { "" };
         sig_params.push(format!("{swift_param_name}: {swift_ty}{param_default}"));
         if let Some(line) = arg.setup_line {
@@ -126,8 +125,7 @@ pub(super) fn emit_async_capsule_free_function_forwarder(
     func: &FunctionDef,
     swift_name: &str,
     capsule_cfg: &crate::core::config::HostCapsuleTypeConfig,
-    known_dto_names: &HashSet<String>,
-    owned_vector_types: &HashSet<String>,
+    types: ForwarderParamTypes<'_>,
     out: &mut String,
 ) {
     let host_type = match capsule_cfg.required_host_type("Language", "swift") {
@@ -147,7 +145,7 @@ pub(super) fn emit_async_capsule_free_function_forwarder(
     let mut c_args: Vec<String> = Vec::new();
     for param in &func.params {
         let swift_param_name = swift_ident(&param.name.to_lower_camel_case());
-        let (swift_ty, arg) = prepared_param_signature(param, &swift_param_name, known_dto_names, owned_vector_types);
+        let (swift_ty, arg) = prepared_param_signature(param, &swift_param_name, types);
         let param_default = if param.optional { " = nil" } else { "" };
         sig_params.push(format!("{swift_param_name}: {swift_ty}{param_default}"));
         if let Some(line) = arg.setup_line {

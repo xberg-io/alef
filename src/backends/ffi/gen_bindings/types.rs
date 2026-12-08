@@ -260,6 +260,12 @@ pub(super) fn gen_field_accessor(
 /// every element as a decimal array. This accessor hands out one element handle instead; the host
 /// can then read that element's own zero-JSON `Bytes` accessor (`{prefix}_{elem}_{bytes}_len`)
 /// and never touch the array JSON.
+///
+/// An enum element is excluded: enums cross the C ABI as an `int32_t` discriminant
+/// (`{prefix}_{elem}_from_i32` / `_from_str`), so no `{prefix}_{elem}_free` exists for the
+/// returned handle to name. An element handle would leak a registry entry per read and its doc
+/// comment would point at a symbol this backend never emits. The whole-collection JSON getter
+/// stays, as it does for set-shaped fields.
 pub(super) fn gen_vec_named_element_accessor(
     typ: &TypeDef,
     field: &FieldDef,
@@ -267,6 +273,7 @@ pub(super) fn gen_vec_named_element_accessor(
     core_import: &str,
     path_map: &AHashMap<String, String>,
     clone_names: &AHashSet<String>,
+    enum_type_names: &AHashSet<String>,
 ) -> Option<String> {
     if typ.has_lifetime_params || field.optional || field.sanitized || field.binding_excluded || field.is_set {
         return None;
@@ -277,7 +284,7 @@ pub(super) fn gen_vec_named_element_accessor(
     let TypeRef::Named(element) = inner.as_ref() else {
         return None;
     };
-    if !clone_names.contains(element.as_str()) {
+    if enum_type_names.contains(element.as_str()) || !clone_names.contains(element.as_str()) {
         return None;
     }
 
