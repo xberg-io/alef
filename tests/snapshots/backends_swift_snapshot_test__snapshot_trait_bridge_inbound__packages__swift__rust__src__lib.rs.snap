@@ -318,8 +318,16 @@ impl demo::plugins::Plugin for SwiftImageProcessorWrapper {
 impl demo::plugins::ImageProcessor for SwiftImageProcessorWrapper {
     async fn process_image(&self, image_bytes: &[u8], config: &demo::ImageConfig) -> std::result::Result<demo::ProcessingResult, demo::Error> {
         let image_bytes = image_bytes.to_vec();
-        let config = ::serde_json::to_string(&config).expect("serializable param config");
-        let envelope = self.inner.alef_process_image(image_bytes, config);
+        let __alef_config_json = ::serde_json::to_string(&config).expect("serializable param config");
+        let envelope = {
+            let __alef_inner_addr = &self.inner as *const ffi::SwiftImageProcessorBox as usize;
+            tokio::task::spawn_blocking(move || {
+                // SAFETY: `self` is borrowed by this async method for the whole await, so the
+                // wrapper outlives the blocking task.
+                let inner = unsafe { &*(__alef_inner_addr as *const ffi::SwiftImageProcessorBox) };
+                inner.alef_process_image(image_bytes, __alef_config_json)
+            }).await.map_err(|e| plugin_error_from_string(format!("swift image_processor.process_image blocking task failed: {e}")))?
+        };
         decode_inbound_envelope::<demo::ProcessingResult>(&envelope)
     }
 

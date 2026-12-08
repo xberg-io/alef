@@ -11,7 +11,9 @@ use crate::backends::swift::gen_rust_crate::type_bridge::{
     bridge_type_enum_aware_ref, field_needs_json_bridge, is_enum_named, is_vec_of_enum, needs_json_bridge,
     text_projected_getter_type,
 };
-use crate::codegen::conversions::helpers::{apply_explicit_field_newtype_from_core, is_explicit_newtype};
+use crate::codegen::conversions::helpers::{
+    apply_explicit_field_newtype_from_core, is_explicit_newtype, is_legacy_scalar_newtype,
+};
 use crate::core::ir::{CoreWrapper, FieldDef, TypeDef, TypeRef};
 use crate::core::keywords::swift_ident;
 use heck::ToSnakeCase;
@@ -150,22 +152,8 @@ pub(super) fn emit_getters(
                 ty.has_serde && !field.serde_skip && text_projected_getter_type(field, serde_text_types).is_some(),
                 out,
             );
-        } else if field.newtype_wrapper.as_deref().is_some_and(is_explicit_newtype) {
-            let core_expr = format!("self.0.{}.clone()", ctx.name);
-            let converted = apply_explicit_field_newtype_from_core(&core_expr, field)
-                .expect("explicit newtype metadata checked above");
-            let return_expr = if field_needs_json_bridge(&field.ty, field.optional) {
-                format!(
-                    "serde_json::to_string(&({converted})).expect(\"serializable {}\")",
-                    ctx.name
-                )
-            } else {
-                converted
-            };
-            out.push_str(&format!(
-                "    pub fn {}(&self) -> {} {{\n        {}\n    }}\n",
-                ctx.getter_name, ctx.bridge_ty_owned, return_expr
-            ));
+        } else if let Some(rendered) = newtype_field_getter(field, &ctx) {
+            out.push_str(&rendered);
         } else if field_needs_json_bridge(&field.ty, field.optional) {
             out.push_str(&crate::backends::swift::template_env::render(
                 "getter_json_bridge.jinja",
@@ -211,6 +199,65 @@ pub(super) fn emit_getters(
             ));
         }
     }
+}
+
+/// Render the getter for a field whose bridge type is not the wrapper.
+///
+/// Returns `None` for a field with no newtype metadata and for a legacy scalar wrapper that still
+/// crosses as JSON, so the caller falls through to its ordinary getter. Keeping both newtype
+/// shapes in one branch leaves the getter dispatch's decision count unchanged. ~keep
+fn newtype_field_getter(field: &FieldDef, ctx: &GetterCtx) -> Option<String> {
+    let wrapper = field.newtype_wrapper.as_deref()?;
+    if is_explicit_newtype(wrapper) {
+        let core_expr = format!("self.0.{}.clone()", ctx.name);
+        let converted =
+            apply_explicit_field_newtype_from_core(&core_expr, field).expect("explicit newtype metadata checked above");
+        let return_expr = if field_needs_json_bridge(&field.ty, field.optional) {
+            format!(
+                "serde_json::to_string(&({converted})).expect(\"serializable {}\")",
+                ctx.name
+            )
+        } else {
+            converted
+        };
+        return Some(format!(
+            "    pub fn {}(&self) -> {} {{\n        {}\n    }}\n",
+            ctx.getter_name, ctx.bridge_ty_owned, return_expr
+        ));
+    }
+    if !field_needs_json_bridge(&field.ty, field.optional) && is_legacy_scalar_newtype(wrapper, &field.ty) {
+        return Some(legacy_scalar_newtype_getter(field, ctx));
+    }
+    None
+}
+
+/// Render the getter for a legacy tuple newtype over a scalar.
+///
+/// `resolve_newtypes` maps `NodeIndex(u32)` to `u32` in the bridge signature but leaves the core
+/// field typed `NodeIndex`, and the legacy metadata carries no container path. The resolved
+/// `field.ty`/`optional` say whether the wrapper sits at the leaf, inside `Option`, or inside
+/// `Vec`, so the unwrap is emitted at exactly that position. `char` is the one scalar whose bridge
+/// type is `String`, so it also converts to string. ~keep
+fn legacy_scalar_newtype_getter(field: &FieldDef, ctx: &GetterCtx) -> String {
+    let name = &ctx.name;
+    let field_access = format!("self.0.{name}");
+    let leaf = |ty: &TypeRef| {
+        if matches!(ty, TypeRef::Char) {
+            ".to_string()"
+        } else {
+            ""
+        }
+    };
+    let expr = match &field.ty {
+        TypeRef::Optional(inner) => format!("{field_access}.map(|v| v.0{})", leaf(inner)),
+        TypeRef::Vec(inner) => format!("{field_access}.iter().map(|v| v.0{}).collect()", leaf(inner)),
+        ty if field.optional => format!("{field_access}.map(|v| v.0{})", leaf(ty)),
+        ty => format!("{field_access}.0{}", leaf(ty)),
+    };
+    format!(
+        "    pub fn {}(&self) -> {} {{\n        {}\n    }}\n",
+        ctx.getter_name, ctx.bridge_ty_owned, expr
+    )
 }
 
 /// Emit the getter for the field shapes with no dedicated emitter: bytes, durations, serde-backed

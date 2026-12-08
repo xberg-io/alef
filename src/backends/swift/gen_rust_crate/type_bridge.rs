@@ -138,6 +138,21 @@ pub(crate) fn bridge_result_ok_type_with_handles(ty: &TypeRef, handle_types: &Ha
     bridge_type_with_handles(ty, handle_types)
 }
 
+/// Apply the recorded newtype conversion to a resolved return value.
+///
+/// The shared [`apply_return_newtype_unwrap`](crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap)
+/// assumes a bare leaf, which is only true when the newtype itself is the return type. A legacy
+/// tuple newtype inside `Option`/`Vec` keeps the container shape on the resolved `ty`, so the
+/// conversion has to traverse it; otherwise the wrapper is handed to a slot declared as the inner
+/// scalar (`self.0.parent` into `Option<u32>`). Explicit wrappers record their own container path
+/// and stay correct either way. ~keep
+pub(crate) fn apply_return_newtype(expr: &str, wrapper: &Option<String>, ty: &TypeRef) -> String {
+    match wrapper {
+        Some(wrapper) => crate::codegen::conversions::helpers::apply_field_newtype_from_core(expr, ty, false, wrapper),
+        None => expr.to_string(),
+    }
+}
+
 /// Returns true when `ty` produces a token-stream representation with no angle brackets,
 /// i.e. it is safe as the inner type of a `Vec<T>` in a swift-bridge extern block.
 pub(crate) fn is_bridge_leaf(ty: &TypeRef) -> bool {

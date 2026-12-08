@@ -10,7 +10,7 @@ use crate::backends::swift::gen_rust_crate::type_bridge::{
     enum_from_string_fn_name, needs_json_bridge, swift_bridge_rust_type,
 };
 use crate::codegen::conversions::helpers::{
-    apply_explicit_field_newtype_to_core, apply_field_newtype_to_core, is_explicit_newtype,
+    apply_explicit_field_newtype_to_core, apply_field_newtype_to_core, is_explicit_newtype, is_legacy_scalar_newtype,
 };
 use crate::core::ir::{CoreWrapper, FieldDef, TypeDef, TypeRef};
 use heck::ToSnakeCase;
@@ -155,6 +155,20 @@ pub(crate) fn emit_default_construction_body(
                 param.clone()
             };
             let converted = apply_field_newtype_to_core(&binding_expr, &f.ty, f.optional, wrapper);
+            out.push_str(&format!("        __target.{name} = {converted};\n"));
+            continue;
+        }
+        if let Some(wrapper) = f
+            .newtype_wrapper
+            .as_deref()
+            .filter(|wrapper| is_legacy_scalar_newtype(wrapper, &f.ty))
+        {
+            let converted = if f.optional && matches!(&f.ty, TypeRef::Vec(_)) {
+                let inner = apply_field_newtype_to_core("value", &f.ty, false, wrapper);
+                format!("({param}).map(|value| {inner})")
+            } else {
+                apply_field_newtype_to_core(&param, &f.ty, f.optional, wrapper)
+            };
             out.push_str(&format!("        __target.{name} = {converted};\n"));
             continue;
         }
@@ -467,6 +481,18 @@ pub(crate) fn emit_direct_field_inits(
                 },
                 f,
             ) {
+                format!("            {name}: {converted}")
+            } else if let Some(wrapper) = f
+                .newtype_wrapper
+                .as_deref()
+                .filter(|wrapper| is_legacy_scalar_newtype(wrapper, &f.ty))
+            {
+                let converted = if f.optional && matches!(&f.ty, TypeRef::Vec(_)) {
+                    let inner = apply_field_newtype_to_core("value", &f.ty, false, wrapper);
+                    format!("({name}).map(|value| {inner})")
+                } else {
+                    apply_field_newtype_to_core(&name, &f.ty, f.optional, wrapper)
+                };
                 format!("            {name}: {converted}")
             } else if needs_json_bridge(&f.ty) {
                 let native_ty = swift_bridge_rust_type(&f.ty);

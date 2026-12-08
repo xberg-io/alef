@@ -13,9 +13,10 @@
 
 use crate::backends::swift::gen_rust_crate::extern_block::BridgeFn;
 use crate::backends::swift::gen_rust_crate::owned_vec;
-use crate::backends::swift::gen_rust_crate::type_bridge::bridge_type;
-use crate::codegen::conversions::helpers::{apply_param_newtype_to_core, is_explicit_newtype};
-use crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap;
+use crate::backends::swift::gen_rust_crate::type_bridge::{apply_return_newtype, bridge_type};
+use crate::codegen::conversions::helpers::{
+    apply_param_newtype_to_core, is_explicit_newtype, is_legacy_scalar_newtype,
+};
 use crate::codegen::generators::trait_bridge::{TraitBridgeGenerator, TraitBridgeSpec};
 use crate::core::ir::{MethodDef, TypeDef, TypeRef};
 use heck::ToSnakeCase;
@@ -465,7 +466,11 @@ fn newtype_call_arg(
     type_paths: &std::collections::HashMap<String, String>,
     pre_call_bindings: &mut Vec<String>,
 ) -> Option<String> {
-    if !p.newtype_wrapper.as_deref().is_some_and(is_explicit_newtype) {
+    if !p
+        .newtype_wrapper
+        .as_deref()
+        .is_some_and(|wrapper| is_explicit_newtype(wrapper) || is_legacy_scalar_newtype(wrapper, &p.ty))
+    {
         return None;
     }
     let binding_expr = if p.optional {
@@ -638,7 +643,7 @@ pub(crate) fn emit_trait_method_body(
 
     let wrap_return = |expr: String| -> String {
         if method.return_newtype_wrapper.is_some() {
-            let converted = apply_return_newtype_unwrap(&expr, &method.return_newtype_wrapper);
+            let converted = apply_return_newtype(&expr, &method.return_newtype_wrapper, &method.return_type);
             return trait_core_to_json_expr(&converted, &method.return_type, visible_type_names).unwrap_or(converted);
         }
         if let Some(converted) = trait_core_to_json_expr(&expr, &method.return_type, visible_type_names) {
@@ -665,7 +670,7 @@ pub(crate) fn emit_trait_method_body(
         let ok_fragment = if matches!(method.return_type, TypeRef::Unit) {
             "\"null\"".to_string()
         } else {
-            let converted = apply_return_newtype_unwrap("v", &method.return_newtype_wrapper);
+            let converted = apply_return_newtype("v", &method.return_newtype_wrapper, &method.return_type);
             format!("serde_json::to_string(&({converted})).expect(\"serializable return\")")
         };
 

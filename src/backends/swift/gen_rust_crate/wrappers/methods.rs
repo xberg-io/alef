@@ -9,15 +9,25 @@
 
 use crate::backends::swift::gen_rust_crate::bridge_error::result_type;
 use crate::backends::swift::gen_rust_crate::type_bridge::{
-    bridge_result_ok_type_with_handles, enum_from_string_fn_name, forces_fallible_enum_bridge,
+    apply_return_newtype, bridge_result_ok_type_with_handles, enum_from_string_fn_name, forces_fallible_enum_bridge,
     method_bridge_param_type, needs_json_bridge, needs_json_bridge_with_handles, swift_bridge_rust_type,
 };
-use crate::codegen::conversions::helpers::{apply_param_newtype_to_core, is_explicit_newtype};
-use crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap;
-use crate::core::ir::{PrimitiveType, ReceiverKind, TypeDef, TypeRef};
+use crate::codegen::conversions::helpers::{
+    apply_param_newtype_to_core, is_explicit_newtype, is_legacy_scalar_newtype,
+};
+use crate::core::ir::{ParamDef, PrimitiveType, ReceiverKind, TypeDef, TypeRef};
 use crate::core::keywords::swift_ident;
 use heck::ToSnakeCase;
 use std::collections::{HashMap, HashSet};
+
+/// A parameter crosses as the inner scalar precisely when its wrapper is explicit (recorded
+/// container paths) or a legacy tuple over a scalar leaf. The latter still needs the `newtype(x)`
+/// reconstruction the explicit path already performs, or the wrapper receives an unwrapped scalar.
+fn param_has_newtype_conversion(p: &ParamDef) -> bool {
+    p.newtype_wrapper
+        .as_deref()
+        .is_some_and(|wrapper| is_explicit_newtype(wrapper) || is_legacy_scalar_newtype(wrapper, &p.ty))
+}
 
 /// Emit free function shims for each method on `ty`.
 ///
@@ -124,11 +134,7 @@ pub(crate) fn emit_type_method_shims(
             .iter()
             .map(|p| {
                 let name = p.name.to_snake_case();
-                if p
-                    .newtype_wrapper
-                    .as_deref()
-                    .is_some_and(is_explicit_newtype)
-                {
+                if param_has_newtype_conversion(p) {
                     let binding_expr = if needs_json_bridge(&p.ty) {
                         let binding_ty = swift_bridge_rust_type(&p.ty);
                         let binding_ty = if p.optional {
@@ -311,7 +317,7 @@ pub(crate) fn emit_type_method_shims(
                 ));
         let wrap_return = |source: String| -> String {
             if method.return_newtype_wrapper.is_some() {
-                let converted = apply_return_newtype_unwrap(&source, &method.return_newtype_wrapper);
+                let converted = apply_return_newtype(&source, &method.return_newtype_wrapper, &method.return_type);
                 return if json_wrap_ok {
                     format!("serde_json::to_string(&({converted})).expect(\"serializable return\")")
                 } else {
@@ -357,7 +363,7 @@ pub(crate) fn emit_type_method_shims(
         let body = if method.is_async {
             let chain = if method.error_type.is_some() {
                 let ok_wrap = if method.return_newtype_wrapper.is_some() {
-                    let converted = apply_return_newtype_unwrap("v", &method.return_newtype_wrapper);
+                    let converted = apply_return_newtype("v", &method.return_newtype_wrapper, &method.return_type);
                     if json_wrap_ok {
                         format!(".map(|v| serde_json::to_string(&({converted})).expect(\"serializable return\"))")
                     } else {
@@ -402,7 +408,7 @@ pub(crate) fn emit_type_method_shims(
             .to_string()
         } else if method.error_type.is_some() {
             let ok_wrap = if method.return_newtype_wrapper.is_some() {
-                let converted = apply_return_newtype_unwrap("v", &method.return_newtype_wrapper);
+                let converted = apply_return_newtype("v", &method.return_newtype_wrapper, &method.return_type);
                 if json_wrap_ok {
                     format!(".map(|v| serde_json::to_string(&({converted})).expect(\"serializable return\"))")
                 } else {
@@ -548,7 +554,7 @@ pub(crate) fn emit_first_class_dto_method_wrappers(
             .iter()
             .map(|p| {
                 let name = p.name.to_snake_case();
-                if p.newtype_wrapper.as_deref().is_some_and(is_explicit_newtype) {
+                if param_has_newtype_conversion(p) {
                     let binding_expr = if needs_json_bridge(&p.ty) {
                         let binding_ty = swift_bridge_rust_type(&p.ty);
                         let binding_ty = if p.optional {
@@ -614,7 +620,7 @@ pub(crate) fn emit_first_class_dto_method_wrappers(
                 out.push_str("    Ok(\"{}\".to_string())\n");
             } else {
                 out.push_str("    let __value = __result.map_err(alef_bridge_error)?;\n");
-                let value = apply_return_newtype_unwrap("__value", &method.return_newtype_wrapper);
+                let value = apply_return_newtype("__value", &method.return_newtype_wrapper, &method.return_type);
                 out.push_str(&format!("    serde_json::to_string(&({value}))\n"));
                 out.push_str(
                     "        .map_err(|e| AlefBridgeError::from(format!(\"Failed to serialize result: {}\", e)))\n",
@@ -626,7 +632,7 @@ pub(crate) fn emit_first_class_dto_method_wrappers(
             out.push_str("    Ok(\"{}\".to_string())\n");
         } else {
             out.push_str(&format!("    let __result = {__call};\n"));
-            let result = apply_return_newtype_unwrap("__result", &method.return_newtype_wrapper);
+            let result = apply_return_newtype("__result", &method.return_newtype_wrapper, &method.return_type);
             out.push_str(&format!("    serde_json::to_string(&({result}))\n"));
             out.push_str(
                 "        .map_err(|e| AlefBridgeError::from(format!(\"Failed to serialize result: {}\", e)))\n",
