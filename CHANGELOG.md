@@ -113,6 +113,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - FFI: a `Vec<Named>` field gains an indexed `{prefix}_{type}_{field}_get(handle, index) -> AlefHandle` accessor, so a host can reach nested `Bytes` fields through their zero-JSON accessors instead of parsing the whole array JSON. Go/C#/Java/Zig wrappers still decode the whole-result JSON until they adopt it.
 - Ruby: an integer option field rejects a fractional or integral Float (and any non-Integer) with a `TypeError` naming the field instead of truncating it.
 - Elixir: a plugin bridge passes `Bytes` as a native binary and `Path` as a string instead of `Debug`-formatted text.
+- Java: the generated `NativeLib` loader reads the `linux-musl-<arch>` native resource on a musl JVM (Alpine) instead of the glibc `linux-<arch>` one, which cannot load there. It reads the C library from the files mapped into its own process, falls back to `linux-<arch>` when the jar holds no musl resource, and keeps `linux-<arch>` when it cannot read the map.
+- Publish: `alef publish` stages the Java natives of a musl Linux target under `natives/linux-musl-<arch>/`, the classifier the loader reads, instead of `natives/linux-<arch>-musl/`. Go and PHP keep `linux-<arch>-musl`.
 
 ## [0.134.17] - 2026-12-06
 
