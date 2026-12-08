@@ -217,6 +217,7 @@ pub(super) fn gen_function_wrapper(
     enum_names: &std::collections::HashSet<String>,
     ffi_param_enum_names: &std::collections::HashSet<String>,
     reserved_type_names: &HashSet<String>,
+    large_types: &std::collections::HashSet<String>,
 ) -> String {
     let signature = FunctionSignature::new(
         func,
@@ -236,6 +237,7 @@ pub(super) fn gen_function_wrapper(
             enum_names,
             ffi_param_enum_names,
             reserved_type_names,
+            large_types,
             with_context,
         )
     };
@@ -266,6 +268,7 @@ fn gen_function_wrapper_impl(
     _enum_names: &std::collections::HashSet<String>,
     ffi_param_enum_names: &std::collections::HashSet<String>,
     reserved_type_names: &HashSet<String>,
+    large_types: &std::collections::HashSet<String>,
     with_context: bool,
 ) -> String {
     let mut out = String::with_capacity(2048);
@@ -509,35 +512,39 @@ fn gen_function_wrapper_impl(
                 if let TypeRef::Named(name) = &func.return_type {
                     if !opaque_names.contains(name.as_str()) {
                         let type_snake = c_symbols::type_component(name);
-                        out.push_str(&crate::backends::go::template_env::render(
-                            "c_json_to_json.jinja",
-                            crate::alef_context! {
-                                ffi_prefix => ffi_prefix,
-                                type_snake => &type_snake,
-                            },
-                        ));
-                        out.push_str("\tif jsonPtr == nil {\n");
-                        out.push_str("\t\treturn nil, fmt.Errorf(\"failed to convert to JSON\")\n");
-                        out.push_str("\t}\n");
-                        out.push_str(&crate::backends::go::template_env::render(
-                            "free_string.jinja",
-                            crate::alef_context! {
-                                free_string_fn => c_symbols::free_string_symbol(ffi_prefix),
-                                ptr => "jsonPtr",
-                            },
-                        ));
-                        out.push_str(&crate::backends::go::template_env::render(
-                            "var_decl_type.jinja",
-                            crate::alef_context! {
-                                type_name => name.as_str(),
-                            },
-                        ));
-                        out.push_str(
-                            "\tif err := json.Unmarshal([]byte(C.GoString(jsonPtr)), &result); err != nil {\n",
-                        );
-                        out.push_str("\t\treturn nil, fmt.Errorf(\"failed to unmarshal: %w\", err)\n");
-                        out.push_str("\t}\n");
-                        out.push_str("\treturn &result, nil\n");
+                        if large_types.contains(name.as_str()) {
+                            out.push_str(&format!("\treturn {type_snake}FromHandle(ptr)\n"));
+                        } else {
+                            out.push_str(&crate::backends::go::template_env::render(
+                                "c_json_to_json.jinja",
+                                crate::alef_context! {
+                                    ffi_prefix => ffi_prefix,
+                                    type_snake => &type_snake,
+                                },
+                            ));
+                            out.push_str("\tif jsonPtr == nil {\n");
+                            out.push_str("\t\treturn nil, fmt.Errorf(\"failed to convert to JSON\")\n");
+                            out.push_str("\t}\n");
+                            out.push_str(&crate::backends::go::template_env::render(
+                                "free_string.jinja",
+                                crate::alef_context! {
+                                    free_string_fn => c_symbols::free_string_symbol(ffi_prefix),
+                                    ptr => "jsonPtr",
+                                },
+                            ));
+                            out.push_str(&crate::backends::go::template_env::render(
+                                "var_decl_type.jinja",
+                                crate::alef_context! {
+                                    type_name => name.as_str(),
+                                },
+                            ));
+                            out.push_str(
+                                "\tif err := json.Unmarshal([]byte(C.GoString(jsonPtr)), &result); err != nil {\n",
+                            );
+                            out.push_str("\t\treturn nil, fmt.Errorf(\"failed to unmarshal: %w\", err)\n");
+                            out.push_str("\t}\n");
+                            out.push_str("\treturn &result, nil\n");
+                        }
                     } else {
                         let return_values = go_return_values_with_error(
                             &func.return_type,
@@ -545,6 +552,7 @@ fn gen_function_wrapper_impl(
                             ffi_prefix,
                             opaque_names,
                             value_only_types,
+                            large_types,
                         );
                         out.push_str(&crate::backends::go::template_env::render(
                             "method_return_simple.jinja",
@@ -589,6 +597,7 @@ fn gen_function_wrapper_impl(
                         ffi_prefix,
                         opaque_names,
                         value_only_types,
+                        large_types,
                     );
                     out.push_str(&crate::backends::go::template_env::render(
                         "method_return_simple.jinja",

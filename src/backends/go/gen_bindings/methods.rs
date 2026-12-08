@@ -458,6 +458,7 @@ fn gen_method_wrapper_impl(
                         ffi_prefix,
                         opaque_names,
                         value_only_types,
+                        &std::collections::HashSet::new(),
                     );
                     out.push_str(&crate::backends::go::template_env::render(
                         "method_return_simple.jinja",

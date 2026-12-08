@@ -104,6 +104,7 @@ fn optional_bytes_return_reads_the_three_out_params_and_maps_null_to_nil() {
         &empty_strings,
         &empty_strings,
         &empty_strings,
+        &std::collections::HashSet::new(),
     );
 
     // Positive control: the fixture must actually render a wrapper body for this function,
@@ -158,6 +159,7 @@ fn optional_string_return_keeps_the_direct_pointer_shape() {
         &empty_strings,
         &empty_strings,
         &empty_strings,
+        &std::collections::HashSet::new(),
     );
 
     assert!(
@@ -210,6 +212,7 @@ fn async_free_function_returning_vec_of_named_over_config_struct_emits_wrapper()
         &empty_strings,
         &empty_strings,
         &empty_strings,
+        &std::collections::HashSet::new(),
     );
 
     assert!(
@@ -275,6 +278,7 @@ fn test_gen_function_wrapper_mut_dto_param_writes_back_the_mutated_value() {
         &empty_strings,
         &empty_strings,
         &empty_strings,
+        &std::collections::HashSet::new(),
     );
 
     assert!(
@@ -356,6 +360,7 @@ fn test_gen_function_wrapper_immutable_dto_param_gets_no_writeback() {
         &empty_strings,
         &empty_strings,
         &empty_strings,
+        &std::collections::HashSet::new(),
     );
 
     assert!(
@@ -397,6 +402,7 @@ fn test_gen_function_wrapper_owned_dto_param_is_unchanged() {
         &empty_strings,
         &empty_strings,
         &empty_strings,
+        &std::collections::HashSet::new(),
     );
 
     assert!(
@@ -500,6 +506,7 @@ fn test_gen_function_wrapper_locks_os_thread_across_call_read_and_convert() {
         &empty_strings,
         &empty_strings,
         &empty_strings,
+        &std::collections::HashSet::new(),
     );
 
     let signature_pos = out.find("func GetWidget(").expect("signature must be emitted");

@@ -86,6 +86,7 @@ pub(crate) fn gen_main_class(
         .collect();
 
     let split_bytes = split_bytes_types(api);
+    let native_plan = crate::backends::java::gen_bindings::native_decode::plan(api);
 
     let clear_fn_handles: AHashMap<String, String> = config
         .trait_bridges_for(crate::core::config::Language::Java)
@@ -119,6 +120,7 @@ pub(crate) fn gen_main_class(
                 bridge_type_aliases,
                 has_visitor_bridge,
                 clear_fn_handles: &clear_fn_handles,
+                large_types: &native_plan.types,
                 visitor_bridge: visitor_bridge_for_function(func, config).as_ref(),
                 capsule_types,
                 split_bytes: &split_bytes,
@@ -155,6 +157,11 @@ pub(crate) fn gen_main_class(
         }
     }
 
+    body.push_str(&crate::backends::java::gen_bindings::native_decode::gen_decoders(
+        api,
+        &native_plan,
+        prefix,
+    ));
     gen_helper_methods(&mut body, prefix, class_name);
 
     let footer_out =

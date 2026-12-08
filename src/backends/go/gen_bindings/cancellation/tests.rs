@@ -52,6 +52,7 @@ fn render_function(func: &FunctionDef) -> String {
         &empty,
         &empty,
         &empty,
+        &std::collections::HashSet::new(),
     )
 }
 

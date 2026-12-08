@@ -18,7 +18,7 @@ use crate::backends::ffi::gen_bindings::types::{
     gen_enum_free, gen_enum_from_i32, gen_enum_from_i32_rs_helper, gen_enum_from_json, gen_enum_to_i32,
     gen_enum_to_json, gen_enum_to_string, gen_field_accessor, gen_field_presence_accessor,
     gen_opaque_static_constructor, gen_type_free, gen_type_from_json, gen_type_new, gen_type_to_json,
-    gen_vec_named_element_accessor, is_static_constructor,
+    gen_vec_element_accessors, is_static_constructor,
 };
 use crate::backends::ffi::type_map::optional_leaf_needs_presence_signal;
 use crate::codegen::builder::RustFileBuilder;
@@ -370,7 +370,7 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
                 if field.optional && optional_leaf_needs_presence_signal(&field.ty) {
                     builder.add_item(&gen_field_presence_accessor(typ, field, prefix, &core_import));
                 }
-                if let Some(accessor) = gen_vec_named_element_accessor(
+                if let Some(accessor) = gen_vec_element_accessors(
                     typ,
                     field,
                     prefix,

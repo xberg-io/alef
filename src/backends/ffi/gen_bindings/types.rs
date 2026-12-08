@@ -253,20 +253,24 @@ pub(super) fn gen_field_accessor(
     ))
 }
 
-/// Emit `{prefix}_{type}_{field}_get(handle, index) -> AlefHandle` for a `Vec<Named>` field.
+/// Emit index accessors for a collection field whose elements can cross the ABI without JSON.
 ///
-/// The plain getter for a `Vec<Named>` field crosses the whole array as one JSON string, so a
-/// host that only needs one element's `Bytes` field (an image, a file) has to parse every byte of
-/// every element as a decimal array. This accessor hands out one element handle instead; the host
-/// can then read that element's own zero-JSON `Bytes` accessor (`{prefix}_{elem}_{bytes}_len`)
-/// and never touch the array JSON.
+/// The plain getter for a `Vec<Named>` or `Vec<Bytes>` field serialises the whole array as one
+/// JSON string, so a host that only needs one element's `Bytes` field (an image, a file) has to
+/// parse every byte of every element as a decimal array. These companions let the host walk the
+/// collection by index instead: `_len(handle)` reports the element count and `_get` returns one
+/// element, either as an owned `Named` handle or as a borrowed byte buffer.
+///
+/// An `Option<Vec<T>>` field stores the same vector in `Some`, so its `_len` reports 0 for `None`
+/// and its `_get` returns the absent sentinel. That is what lets a host traverse
+/// `ExtractedDocument.images` (an `Option<Vec<ExtractedImage>>`) without the array JSON.
 ///
 /// An enum element is excluded: enums cross the C ABI as an `int32_t` discriminant
 /// (`{prefix}_{elem}_from_i32` / `_from_str`), so no `{prefix}_{elem}_free` exists for the
 /// returned handle to name. An element handle would leak a registry entry per read and its doc
 /// comment would point at a symbol this backend never emits. The whole-collection JSON getter
 /// stays, as it does for set-shaped fields.
-pub(super) fn gen_vec_named_element_accessor(
+pub(super) fn gen_vec_element_accessors(
     typ: &TypeDef,
     field: &FieldDef,
     prefix: &str,
@@ -275,24 +279,37 @@ pub(super) fn gen_vec_named_element_accessor(
     clone_names: &AHashSet<String>,
     enum_type_names: &AHashSet<String>,
 ) -> Option<String> {
-    if typ.has_lifetime_params || field.optional || field.sanitized || field.binding_excluded || field.is_set {
+    if typ.has_lifetime_params || field.sanitized || field.binding_excluded || field.is_set {
         return None;
     }
     let TypeRef::Vec(inner) = &field.ty else {
         return None;
     };
-    let TypeRef::Named(element) = inner.as_ref() else {
-        return None;
-    };
-    if enum_type_names.contains(element.as_str()) || !clone_names.contains(element.as_str()) {
-        return None;
+    match inner.as_ref() {
+        TypeRef::Named(element) => {
+            if enum_type_names.contains(element.as_str()) || !clone_names.contains(element.as_str()) {
+                return None;
+            }
+            gen_vec_named_element_accessors(typ, field, element, prefix, core_import, path_map)
+        }
+        TypeRef::Bytes => gen_vec_bytes_element_accessors(typ, field, prefix, core_import),
+        _ => None,
     }
+}
 
+fn gen_vec_named_element_accessors(
+    typ: &TypeDef,
+    field: &FieldDef,
+    element: &str,
+    prefix: &str,
+    core_import: &str,
+    path_map: &AHashMap<String, String>,
+) -> Option<String> {
     let type_snake = c_symbol_component(&typ.name);
     let field_name = &field.name;
     let qualified = core_type_path(typ, core_import);
     let element_path = path_map
-        .get(element.as_str())
+        .get(element)
         .filter(|path| !path.is_empty())
         .cloned()
         .unwrap_or_else(|| format!("{core_import}::{element}"));
@@ -303,12 +320,40 @@ pub(super) fn gen_vec_named_element_accessor(
     } else {
         "value"
     };
+    let element_expr = if field.optional {
+        format!("obj.{field_name}.as_ref().and_then(|items| items.get(index)).cloned()")
+    } else {
+        format!("obj.{field_name}.get(index).cloned()")
+    };
+    let len_expr = if field.optional {
+        format!("obj.{field_name}.as_ref().map_or(0, |items| items.len())")
+    } else {
+        format!("obj.{field_name}.len()")
+    };
 
     Some(format!(
-        r#"/// Get one element of the `{field_name}` list as an owned `{element}` handle.
+        r#"/// Number of elements in the `{field_name}` list. Returns 0 for `None` or an invalid handle.
+/// # Safety
+/// `handle` must be a valid handle returned by this library.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn {prefix}_{type_snake}_{field_name}_len(handle: AlefHandle) -> usize {{
+    catch_ffi_panic(0, || {{
+    clear_last_error();
+    if handle == 0 {{
+        set_last_error(ALEF_INVALID_HANDLE_ERROR, "zero is not a valid handle");
+        return 0;
+    }}
+    match with_handle::<{qualified}, _>(handle, |obj| {len_expr}) {{
+        Ok(length) => length,
+        Err(error) => {{ set_handle_error(&error); 0 }}
+    }}
+    }})
+}}
+
+/// Get one element of the `{field_name}` list as an owned `{element}` handle.
 ///
-/// Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
-/// freed with `{prefix}_{element_snake}_free`.
+/// Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+/// returned handle must be freed with `{prefix}_{element_snake}_free`.
 /// # Safety
 /// `handle` must be a valid handle returned by this library.
 #[unsafe(no_mangle)]
@@ -319,7 +364,7 @@ pub unsafe extern "C" fn {prefix}_{type_snake}_{field_name}_get(handle: AlefHand
         set_last_error(ALEF_INVALID_HANDLE_ERROR, "zero is not a valid handle");
         return 0;
     }}
-    let element = with_handle::<{qualified}, _>(handle, |obj| obj.{field_name}.get(index).cloned());
+    let element = with_handle::<{qualified}, _>(handle, |obj| {element_expr});
     match element {{
         Err(error) => {{ set_handle_error(&error); 0 }}
         Ok(None) => {{ set_last_error(1, "index out of range"); 0 }}
@@ -334,6 +379,90 @@ pub unsafe extern "C" fn {prefix}_{type_snake}_{field_name}_get(handle: AlefHand
         element_snake = c_symbol_component(element),
     ))
 }
+
+/// Emit `_len(handle)` and `_get(handle, index, out_len)` for a `Vec<Bytes>` field.
+///
+/// The element pointer borrows from the parent handle, exactly like the scalar `Bytes` field
+/// accessor, so the host copies it before freeing the parent. `out_len` carries the element
+/// length because a byte buffer has no terminator.
+fn gen_vec_bytes_element_accessors(typ: &TypeDef, field: &FieldDef, prefix: &str, core_import: &str) -> Option<String> {
+    let type_snake = c_symbol_component(&typ.name);
+    let field_name = &field.name;
+    let qualified = core_type_path(typ, core_import);
+    let element_expr = if field.optional {
+        format!("obj.{field_name}.as_ref().and_then(|items| items.get(index))")
+    } else {
+        format!("obj.{field_name}.get(index)")
+    };
+    let len_expr = if field.optional {
+        format!("obj.{field_name}.as_ref().map_or(0, |items| items.len())")
+    } else {
+        format!("obj.{field_name}.len()")
+    };
+
+    Some(format!(
+        r#"/// Number of elements in the `{field_name}` list. Returns 0 for `None` or an invalid handle.
+/// # Safety
+/// `handle` must be a valid handle returned by this library.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn {prefix}_{type_snake}_{field_name}_len(handle: AlefHandle) -> usize {{
+    catch_ffi_panic(0, || {{
+    clear_last_error();
+    if handle == 0 {{
+        set_last_error(ALEF_INVALID_HANDLE_ERROR, "zero is not a valid handle");
+        return 0;
+    }}
+    match with_handle::<{qualified}, _>(handle, |obj| {len_expr}) {{
+        Ok(length) => length,
+        Err(error) => {{ set_handle_error(&error); 0 }}
+    }}
+    }})
+}}
+
+/// Get the byte buffer at `index` in the `{field_name}` list.
+///
+/// The returned pointer is borrowed from `handle` and must not be freed; copy it before the
+/// handle is destroyed. `out_len` receives the element length. Returns a null pointer when
+/// `index` is out of range, the list is `None`, or `handle` is invalid.
+/// # Safety
+/// `handle` must be a valid handle returned by this library and `out_len` must be null or valid
+/// for one `usize` write.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn {prefix}_{type_snake}_{field_name}_get(
+    handle: AlefHandle,
+    index: usize,
+    out_len: *mut usize,
+) -> *mut u8 {{
+    catch_ffi_panic(std::ptr::null_mut(), || {{
+    clear_last_error();
+    if handle == 0 {{
+        set_last_error(ALEF_INVALID_HANDLE_ERROR, "zero is not a valid handle");
+        return std::ptr::null_mut();
+    }}
+    let element = with_handle::<{qualified}, _>(handle, |obj| {element_expr});
+    match element {{
+        Err(error) => {{ set_handle_error(&error); std::ptr::null_mut() }}
+        Ok(None) => {{
+            if !out_len.is_null() {{
+                // SAFETY: null check above guarantees out_len is a valid pointer.
+                unsafe {{ *out_len = 0; }}
+            }}
+            std::ptr::null_mut()
+        }}
+        Ok(Some(value)) => {{
+            if !out_len.is_null() {{
+                // SAFETY: null check above guarantees out_len is a valid pointer.
+                unsafe {{ *out_len = value.len(); }}
+            }}
+            value.as_ptr() as *mut u8
+        }}
+    }}
+    }})
+}}
+"#,
+    ))
+}
+
 /// Generate a companion `{prefix}_{type_snake}_has_{field_name}` presence accessor for an
 /// optional scalar field, so callers can distinguish `None` from a zero-valued `Some` before
 /// trusting the sibling getter's return value. Only call when
