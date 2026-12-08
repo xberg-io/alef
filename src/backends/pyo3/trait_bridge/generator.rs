@@ -422,6 +422,7 @@ impl Pyo3BridgeGenerator {
             is_native_struct => matches!(&p.ty, TypeRef::Named(n) if self.is_native_struct_param(n)),
             is_ref => p.is_ref,
             is_mut => p.is_mut,
+            optional => p.optional,
             host_helper => host_helper,
         }
     }
@@ -501,6 +502,9 @@ impl Pyo3BridgeGenerator {
             .params
             .iter()
             .map(|p| match (&p.ty, p.is_ref) {
+                (TypeRef::Bytes, true) if p.optional => {
+                    format!("{}.as_deref().map(|v| pyo3::types::PyBytes::new(py, v))", p.name)
+                }
                 (TypeRef::Bytes, true) => format!("pyo3::types::PyBytes::new(py, {})", p.name),
                 (TypeRef::Path, true) => format!("{}.to_str().unwrap_or_default()", p.name),
                 (TypeRef::Named(n), false) if !p.is_mut && self.opaque_param_types.contains(n) => {
@@ -556,6 +560,9 @@ impl Pyo3BridgeGenerator {
 
     fn async_py_arg(&self, p: &crate::core::ir::ParamDef) -> String {
         match (&p.ty, p.is_ref) {
+            (TypeRef::Bytes, true) if p.optional => {
+                format!("{}.as_deref().map(|v| pyo3::types::PyBytes::new(py, v))", p.name)
+            }
             (TypeRef::Bytes, true) => format!("pyo3::types::PyBytes::new(py, &{})", p.name),
             (TypeRef::Path, true) => format!("{}_str.as_str()", p.name),
             (TypeRef::Named(n), _) if self.is_native_struct_param(n) => {

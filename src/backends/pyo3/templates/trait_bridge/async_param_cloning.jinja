@@ -1,8 +1,14 @@
 {% for param in params %}
 {% if param.ty == "Bytes" and param.is_ref %}
-{# `Bytes::clone` is a refcount bump; PyBytes::new copies once into Python. A `to_vec()` here
-   copied the whole image, and PyBytes copied it again. ~keep #}
-let {{ param.name }} = {{ param.name }}.clone();
+{# `Bytes + is_ref` is a borrowed `&[u8]` in the trait impl signature (see
+   `trait_bridge::formatting::format_param_type`), not a refcounted `bytes::Bytes`: `clone()` keeps
+   the borrow, which the `'static` `spawn_blocking` closure cannot capture (E0521). Copy into the
+   owned `Vec<u8>` the closure needs; an optional slice maps over its inner bytes. ~keep #}
+{% if param.optional %}
+let {{ param.name }} = {{ param.name }}.map(<[u8]>::to_vec);
+{% else %}
+let {{ param.name }} = {{ param.name }}.to_vec();
+{% endif %}
 {% elif param.ty == "Path" and param.is_ref %}
 let {{ param.name }}_str = {{ param.name }}.to_string_lossy().to_string();
 {% elif param.is_native_struct and param.host_helper and param.is_ref %}
