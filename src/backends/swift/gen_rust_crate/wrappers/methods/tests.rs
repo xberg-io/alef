@@ -539,3 +539,54 @@ fn swift_sync_method_borrows_an_opaque_tree_argument() {
     assert!(shims.contains("old_tree: &Tree"), "{shims}");
     assert!(externs.contains("old_tree: &Tree"), "{externs}");
 }
+
+/// The bridge signature of a legacy tuple newtype is the inner scalar, so a method shim must
+/// unwrap the core return at the position the newtype occupies. A bare return was handled; a
+/// legacy wrapper inside `Option`/`Vec` was not, and `apply_return_newtype_unwrap`'s leaf-only
+/// `.0` would index into the `Option`/`Vec` itself. The conversion must traverse the resolved
+/// return type instead. ~keep
+#[test]
+fn legacy_scalar_newtype_method_returns_unwrap_inside_option_and_vec() {
+    let wrapper = Some("sample::NodeIndex".to_string());
+    let method = |name: &str, return_type: TypeRef| crate::core::ir::MethodDef {
+        name: name.to_string(),
+        return_type,
+        return_newtype_wrapper: wrapper.clone(),
+        receiver: Some(ReceiverKind::Ref),
+        ..Default::default()
+    };
+    let owner = opaque_type(
+        "DocumentNode",
+        vec![
+            method("source", TypeRef::Primitive(crate::core::ir::PrimitiveType::U32)),
+            method(
+                "parent",
+                TypeRef::Optional(Box::new(TypeRef::Primitive(crate::core::ir::PrimitiveType::U32))),
+            ),
+            method(
+                "children",
+                TypeRef::Vec(Box::new(TypeRef::Primitive(crate::core::ir::PrimitiveType::U32))),
+            ),
+        ],
+    );
+
+    let out = emit_type_method_shims(
+        &owner,
+        "sample",
+        &HashMap::new(),
+        &HashSet::new(),
+        &HashSet::new(),
+        &HashSet::new(),
+    );
+
+    assert!(out.contains("(client.0.source()).0"), "bare return must unwrap:\n{out}");
+    assert!(
+        out.contains(".map(|value| value.0)")
+            && out.contains("serde_json::to_string(&((client.0.parent()).map(|value| value.0)))"),
+        "an Option return must unwrap through the Option:\n{out}"
+    );
+    assert!(
+        out.contains("(client.0.children()).into_iter().map(|value| value.0).collect()"),
+        "a Vec return must unwrap per element:\n{out}"
+    );
+}

@@ -291,7 +291,7 @@ pub(crate) fn emit_type_constructor_shim(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::ir::{FieldDef, NewtypeContainer, NewtypeWrapper, NewtypeWrapperMetadata, TypeRef};
+    use crate::core::ir::{FieldDef, NewtypeContainer, NewtypeWrapper, NewtypeWrapperMetadata, PrimitiveType, TypeRef};
 
     fn transparent_string_wrapper(containers: Vec<NewtypeContainer>) -> String {
         NewtypeWrapper::encode_explicit(&[NewtypeWrapperMetadata::transparent_string(
@@ -483,6 +483,70 @@ mod tests {
         assert!(output.contains("pub struct TestType"));
         assert!(!output.contains("field_b: String"));
         assert!(output.contains("field_a: u32"));
+    }
+
+    fn scalar_newtype_field(name: &str, ty: TypeRef, optional: bool) -> FieldDef {
+        FieldDef {
+            name: name.to_string(),
+            ty,
+            optional,
+            newtype_wrapper: Some("sample::NodeIndex".to_string()),
+            ..Default::default()
+        }
+    }
+
+    /// A legacy tuple newtype over a scalar is mapped to its inner scalar in the bridge signature,
+    /// so every getter must unwrap the core field at the same position: bare, inside `Option`, and
+    /// per element inside `Vec`. Without the unwrap the wrapper is handed to a scalar slot
+    /// (`self.0.parent` into `Option<u32>`), which is the xberg `NodeIndex` failure. The inbound
+    /// constructor has to re-wrap the same way so it can build the core field. ~keep
+    #[test]
+    fn legacy_scalar_newtype_fields_are_unwrapped_and_rewrapped_at_the_wrapper_boundary() {
+        let ty = TypeDef {
+            name: "DocumentNode".to_string(),
+            rust_path: "sample::DocumentNode".to_string(),
+            has_serde: false,
+            fields: vec![
+                scalar_newtype_field("source", TypeRef::Primitive(PrimitiveType::U32), false),
+                scalar_newtype_field("parent", TypeRef::Primitive(PrimitiveType::U32), true),
+                scalar_newtype_field(
+                    "children",
+                    TypeRef::Vec(Box::new(TypeRef::Primitive(PrimitiveType::U32))),
+                    false,
+                ),
+            ],
+            ..Default::default()
+        };
+
+        let output = emit_wrapper(&ty);
+
+        assert!(
+            output.contains("pub fn source(&self) -> u32 {\n        self.0.source.0\n    }"),
+            "a bare scalar newtype getter must unwrap the core field:\n{output}"
+        );
+        assert!(
+            output.contains("pub fn parent(&self) -> Option<u32> {\n        self.0.parent.map(|v| v.0)\n    }"),
+            "an optional scalar newtype getter must unwrap inside the Option:\n{output}"
+        );
+        assert!(
+            output.contains(
+                "pub fn children(&self) -> Vec<u32> {\n        \
+                 self.0.children.iter().map(|v| v.0).collect()\n    }"
+            ),
+            "a Vec<scalar newtype> getter must unwrap per element:\n{output}"
+        );
+        assert!(
+            output.contains("source: sample::NodeIndex(source)"),
+            "the constructor must re-wrap a bare scalar:\n{output}"
+        );
+        assert!(
+            output.contains("parent: (parent).map(sample::NodeIndex)"),
+            "the constructor must re-wrap inside the Option:\n{output}"
+        );
+        assert!(
+            output.contains("children: (children).into_iter().map(sample::NodeIndex).collect()"),
+            "the constructor must re-wrap per Vec element:\n{output}"
+        );
     }
 
     fn primitive_field(name: &str) -> FieldDef {

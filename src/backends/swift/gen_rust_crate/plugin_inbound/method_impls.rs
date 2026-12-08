@@ -346,7 +346,25 @@ fn inbound_vec_named_param_bridge(p: &ParamDef) -> String {
 }
 
 fn inbound_local_name(p: &ParamDef) -> String {
-    p.name.to_snake_case()
+    if inbound_param_needs_json(p) {
+        inbound_binding_name(p)
+    } else {
+        p.name.to_snake_case()
+    }
+}
+
+/// The bridge-local name a serialized parameter binds to.
+///
+/// It must differ from the parameter name: a `&mut` DTO parameter is written back after the call
+/// (`*result = __updated`), and a `let result = serde_json::to_string(&result)` shadow would make
+/// `result` a `String` there. One rule for every serialized parameter, so a read-only one does not
+/// teach the next author the shadowing form. ~keep
+fn inbound_binding_name(p: &ParamDef) -> String {
+    format!("__alef_{}_json", p.name.to_snake_case())
+}
+
+fn inbound_param_needs_json(p: &ParamDef) -> bool {
+    is_vec_of_named(&p.ty) || needs_inbound_json_bridge(&p.ty)
 }
 
 /// FFI shim return type for `extern "Swift"` declarations.
@@ -530,7 +548,7 @@ mod tests {
 
         assert_eq!(
             line,
-            "let entries = entries.into_iter().map(|e| ::serde_json::to_string(&e)\
+            "let __alef_entries_json = entries.into_iter().map(|e| ::serde_json::to_string(&e)\
              .expect(\"serializable param entries element\")).collect::<Vec<String>>();"
         );
     }
@@ -556,7 +574,7 @@ mod tests {
         let line = inbound_param_to_bridge(&p).expect("Vec<Named> param needs a bridge line");
 
         assert!(
-            line.starts_with("let entries = entries.map(|v| v.into_iter().map(|e|"),
+            line.starts_with("let __alef_entries_json = entries.map(|v| v.into_iter().map(|e|"),
             "got: {line}"
         );
         assert!(line.ends_with("collect::<Vec<String>>());"), "got: {line}");
@@ -749,6 +767,56 @@ mod writeback_and_blocking_tests {
         assert!(
             out.contains("if let Some(__updated) = __updated") && out.contains("*document = __updated"),
             "write-back must assign to the caller's `&mut` parameter:\n{out}"
+        );
+    }
+
+    /// The serialized JSON for a parameter is bound under a distinct name. A `let document =
+    /// serde_json::to_string(&document)` shadow made the write-back `*document = __updated`
+    /// assign through a `String`, so the caller's DTO was never updated and the code did not
+    /// compile. Every serialized parameter (read-only ones too) uses the one rule, so the
+    /// shadowing form cannot reappear beside a write-back. ~keep
+    #[test]
+    fn serialized_inbound_params_do_not_shadow_a_writeback_parameter() {
+        let api = document_api();
+        let mut method = post_processor(true, true);
+        method.params.push(ParamDef {
+            name: "config".to_string(),
+            ty: TypeRef::Named("ExtractionConfig".to_string()),
+            is_ref: true,
+            ..Default::default()
+        });
+        let mut out = String::new();
+        emit_inbound_method_impl(
+            &mut out,
+            &method,
+            "post_processor",
+            "",
+            "PostProcessor",
+            "fixture_core",
+            &std::collections::HashMap::new(),
+            "SinkError",
+            false,
+            &std::collections::HashSet::new(),
+            &api,
+        );
+
+        assert!(
+            out.contains("let __alef_document_json = ::serde_json::to_string(&document)")
+                && out.contains("let __alef_config_json = ::serde_json::to_string(&config)"),
+            "every serialized parameter must use a distinct binding name:\n{out}"
+        );
+        assert!(
+            !out.contains("let document = ::serde_json::to_string")
+                && !out.contains("let config = ::serde_json::to_string"),
+            "a serialized parameter must not shadow its own name:\n{out}"
+        );
+        assert!(
+            out.contains("*document = __updated"),
+            "the write-back must still target the original `&mut` binding:\n{out}"
+        );
+        assert!(
+            out.contains("inner.alef_process(__alef_document_json, __alef_config_json)"),
+            "the Swift shim call must receive the serialized bindings:\n{out}"
         );
     }
 

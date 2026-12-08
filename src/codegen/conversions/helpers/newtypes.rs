@@ -10,6 +10,29 @@ pub(crate) fn is_explicit_newtype(wrapper: &str) -> bool {
         .is_empty()
 }
 
+/// True when `wrapper` is the legacy tuple form whose resolved `ty` has a numeric or `char`
+/// scalar at its leaf.
+///
+/// `resolve_newtypes` only registers a single-field tuple struct as transparent when the wrapped
+/// field is a simple type, and it records the wrapper path without any container metadata. The
+/// resolved `ty` therefore says both where the wrapper sits (`Option`, `Vec`) and what it wraps
+/// (the leaf). A scalar leaf is exactly the case whose bridge type is the inner scalar, so the
+/// backend must emit the `.0` unwrap instead of handing the wrapper to a scalar slot. ~keep
+pub(crate) fn is_legacy_scalar_newtype(wrapper: &str, ty: &TypeRef) -> bool {
+    let Ok(decoded) = NewtypeWrapper::decode(wrapper) else {
+        return false;
+    };
+    decoded.tuple_path().is_some() && scalar_newtype_leaf(ty)
+}
+
+fn scalar_newtype_leaf(ty: &TypeRef) -> bool {
+    match ty {
+        TypeRef::Primitive(_) | TypeRef::Char => true,
+        TypeRef::Optional(inner) | TypeRef::Vec(inner) => scalar_newtype_leaf(inner),
+        _ => false,
+    }
+}
+
 pub(crate) fn explicit_newtype_uses_wasm_jsvalue(wrapper: &str) -> bool {
     NewtypeWrapper::decode(wrapper).is_ok_and(|decoded| {
         decoded.explicit_paths().iter().any(|metadata| {

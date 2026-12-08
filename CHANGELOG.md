@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Swift: a single-field tuple newtype over a scalar (`NodeIndex(u32)`) is unwrapped at the wrapper boundary again, so a getter declared `Option<u32>` / `Vec<u32>` no longer returns the core `NodeIndex`, and the constructor re-wraps the incoming scalar. The direct primitive read added for NaN/inf support had dropped the conversion.
+- Swift: an inbound plugin parameter serializes into `__alef_<name>_json` instead of shadowing itself, so a `&mut` DTO write-back (`*result = __updated`) assigns through the `&mut` parameter rather than the `String` the serialization bound.
 - FFI: stream handles drive the shared process-wide Tokio runtime instead of each building a fresh multi-thread runtime with its own 16 MiB worker stack, and a streaming-only crate now emits that shared runtime helper.
 - Rustler: a synchronous free function that calls into the core crate (`process(source: String)`, zero-argument `manifest_languages()`) now runs on the dirty CPU scheduler instead of a normal one, so a parse or conversion can no longer stall every process on a BEAM scheduler thread; `*_from_json` is dirty-CPU, `[crates.elixir] io_bound_functions` pins a download to the dirty IO scheduler, and `normal_scheduler_functions` still keeps a trivial accessor plain.
 - JNI and PHP: a generated stream `next()` shim takes the stream out of its mutex before the blocking poll and puts it back afterwards, so `close()` and any other consumer no longer wait behind a stalled chunk; the PHP handle publishes a `closed` flag so a poll that finishes after `close()` drops its stream instead of resurrecting it.

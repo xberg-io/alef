@@ -221,7 +221,7 @@ impl RenderOptions {
         })
     }
     pub fn timeout_ms(&self) -> u32 {
-        ::serde_json::to_value(&self.0.timeout_ms).ok().and_then(|j| ::serde_json::from_value(j).ok()).unwrap_or_default()
+        self.0.timeout_ms
     }
 }
 

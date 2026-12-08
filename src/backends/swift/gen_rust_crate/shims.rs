@@ -9,13 +9,14 @@
 
 use crate::backends::swift::gen_rust_crate::bridge_error::result_type;
 use crate::backends::swift::gen_rust_crate::type_bridge::{
-    bridge_result_ok_type_with_handles, bridge_type_enum_aware_ref, bridge_type_with_handles, enum_from_string_fn_name,
-    forces_fallible_enum_bridge, needs_json_bridge, needs_json_bridge_with_handles,
+    apply_return_newtype, bridge_result_ok_type_with_handles, bridge_type_enum_aware_ref, bridge_type_with_handles,
+    enum_from_string_fn_name, forces_fallible_enum_bridge, needs_json_bridge, needs_json_bridge_with_handles,
     result_ok_needs_json_bridge_with_handles, swift_bridge_rust_type,
 };
 use crate::backends::swift::naming::swift_rust_shim_ident as swift_ident;
-use crate::codegen::conversions::helpers::{apply_param_newtype_to_core, is_explicit_newtype};
-use crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap;
+use crate::codegen::conversions::helpers::{
+    apply_param_newtype_to_core, is_explicit_newtype, is_legacy_scalar_newtype,
+};
 use crate::core::ir::{FunctionDef, TypeRef};
 use heck::ToSnakeCase;
 use std::collections::{HashMap, HashSet};
@@ -287,7 +288,10 @@ pub(crate) fn swift_call_arg(
             .replace('-', "_")
     };
 
-    if p.newtype_wrapper.as_deref().is_some_and(is_explicit_newtype) {
+    if p.newtype_wrapper
+        .as_deref()
+        .is_some_and(|wrapper| is_explicit_newtype(wrapper) || is_legacy_scalar_newtype(wrapper, &p.ty))
+    {
         let binding_expr = if needs_json_bridge(&p.ty) {
             let binding_ty = swift_bridge_rust_type(&p.ty);
             if p.optional {
@@ -707,7 +711,7 @@ pub(crate) fn emit_function_shim(f: &FunctionDef, context: &FunctionShimContext<
         },
         _ => None,
     };
-    let unwrap_return = |source: &str| apply_return_newtype_unwrap(source, &f.return_newtype_wrapper);
+    let unwrap_return = |source: &str| apply_return_newtype(source, &f.return_newtype_wrapper, &f.return_type);
     let value_map_string: String = if f.return_newtype_wrapper.is_some() {
         let converted = unwrap_return("v");
         if json_wrap_ok {
