@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.135.3] - 2026-12-08
+
+### Fixed
+
+- FFI: a generated method or free function returning `Option<Cow<'_, str>>` maps the ownership conversion inside the `Option` (`result.map(|v| v.into_owned())`) instead of calling `into_owned()` on the `Option` (`E0599`). The return-presence tests cover the optional method and free-function shapes and the required-`Cow` negative control.
+
 ## [0.135.2] - 2026-12-08
 
 ### Fixed
