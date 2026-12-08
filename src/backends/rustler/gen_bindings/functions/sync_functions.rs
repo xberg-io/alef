@@ -93,6 +93,7 @@ pub(in crate::backends::rustler) fn classify_nif(
 }
 
 /// Generate a Rustler NIF free function using the shared TypeMapper.
+#[allow(clippy::too_many_arguments)]
 pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
     func: &FunctionDef,
     mapper: &RustlerMapper,

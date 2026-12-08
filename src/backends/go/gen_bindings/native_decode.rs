@@ -30,6 +30,14 @@ pub(super) struct NativeDecodePlan {
     pub(super) types: std::collections::HashSet<String>,
 }
 
+/// The inputs every decoder emitter shares.
+#[derive(Clone, Copy)]
+struct DecodeCtx<'a> {
+    plan: &'a NativeDecodePlan,
+    ffi_prefix: &'a str,
+    types: &'a HashMap<&'a str, &'a TypeDef>,
+}
+
 /// A field's effective type, folding `field.optional` into `Optional(..)` exactly the way the
 /// FFI accessor generator does.
 fn effective_ty(field: &FieldDef) -> TypeRef {
@@ -277,7 +285,12 @@ fn gen_type_decoder(
 
     for (index, field) in binding_type_fields(typ).enumerate() {
         let pointer_wrap = !field.optional && needs_omitempty_pointer(typ, field, struct_names);
-        emit_field_decode(&mut out, typ, field, index, pointer_wrap, plan, ffi_prefix, types);
+        let ctx = DecodeCtx {
+            plan,
+            ffi_prefix,
+            types,
+        };
+        emit_field_decode(&mut out, typ, field, index, pointer_wrap, ctx);
     }
     out.push_str("\treturn &result, nil\n}\n");
     out
@@ -293,21 +306,17 @@ fn emit_field_decode(
     field: &FieldDef,
     index: usize,
     pointer_wrap: bool,
-    plan: &NativeDecodePlan,
-    ffi_prefix: &str,
-    types: &HashMap<&str, &TypeDef>,
+    ctx: DecodeCtx<'_>,
 ) {
     let target = format!("result.{}", to_go_name(&field.name));
     let ty = effective_ty(field);
     match ty {
-        TypeRef::Optional(inner) => {
-            emit_optional_decode(out, typ, field, index, &target, &inner, plan, ffi_prefix, types)
-        }
+        TypeRef::Optional(inner) => emit_optional_decode(out, typ, field, index, &target, &inner, ctx),
         other => {
             let decl_ty = go_field_type(field);
             let var = format!("v{index}");
             out.push_str(&format!("\tvar {var} {decl_ty}\n"));
-            emit_required_decode(out, typ, field, index, &var, &other, plan, ffi_prefix, types);
+            emit_required_decode(out, typ, field, index, &var, &other, ctx);
             if pointer_wrap {
                 out.push_str(&format!("\t{target} = &{var}\n"));
             } else {
@@ -324,10 +333,9 @@ fn emit_required_decode(
     index: usize,
     var: &str,
     ty: &TypeRef,
-    plan: &NativeDecodePlan,
-    ffi_prefix: &str,
-    types: &HashMap<&str, &TypeDef>,
+    ctx: DecodeCtx<'_>,
 ) {
+    let DecodeCtx { ffi_prefix, .. } = ctx;
     let type_snake = c_symbols::type_component(&typ.name);
     let sym = accessor(ffi_prefix, &type_snake, &field.name);
     match ty {
@@ -366,9 +374,9 @@ fn emit_required_decode(
             ));
         }
         TypeRef::Named(name) => {
-            emit_named_decode(out, typ, field, var, name, plan, ffi_prefix, types);
+            emit_named_decode(out, typ, field, var, name, ctx);
         }
-        TypeRef::Vec(inner) => emit_vec_decode(out, typ, field, index, var, inner, plan, ffi_prefix, types),
+        TypeRef::Vec(inner) => emit_vec_decode(out, typ, field, index, var, inner, ctx),
         TypeRef::Map(_, _) => {
             let go_ty = go_type(ty);
             out.push_str(&format!(
@@ -387,16 +395,12 @@ fn emit_required_decode(
     }
 }
 
-fn emit_named_decode(
-    out: &mut String,
-    typ: &TypeDef,
-    field: &FieldDef,
-    var: &str,
-    name: &str,
-    plan: &NativeDecodePlan,
-    ffi_prefix: &str,
-    types: &HashMap<&str, &TypeDef>,
-) {
+fn emit_named_decode(out: &mut String, typ: &TypeDef, field: &FieldDef, var: &str, name: &str, ctx: DecodeCtx<'_>) {
+    let DecodeCtx {
+        plan,
+        ffi_prefix,
+        types,
+    } = ctx;
     let type_snake = c_symbols::type_component(&typ.name);
     let sym = accessor(ffi_prefix, &type_snake, &field.name);
     let name_snake = c_symbols::type_component(name);
@@ -439,10 +443,9 @@ fn emit_optional_decode(
     index: usize,
     target: &str,
     inner: &TypeRef,
-    plan: &NativeDecodePlan,
-    ffi_prefix: &str,
-    types: &HashMap<&str, &TypeDef>,
+    ctx: DecodeCtx<'_>,
 ) {
+    let DecodeCtx { ffi_prefix, .. } = ctx;
     let type_snake = c_symbols::type_component(&typ.name);
     let sym = accessor(ffi_prefix, &type_snake, &field.name);
     let var = format!("v{index}");
@@ -496,8 +499,8 @@ fn emit_optional_decode(
                 field_name = field.name,
             ));
         }
-        TypeRef::Named(name) => emit_optional_named(out, field, &var, name, &sym, plan, ffi_prefix, types),
-        TypeRef::Vec(inner) => emit_optional_vec(out, field, index, &var, inner, &sym, plan, ffi_prefix, types),
+        TypeRef::Named(name) => emit_optional_named(out, field, &var, name, &sym, ctx),
+        TypeRef::Vec(inner) => emit_optional_vec(out, field, index, &var, inner, &sym, ctx),
         TypeRef::Map(_, _) => {
             let base = decl_ty.trim_start_matches('*').to_string();
             out.push_str(&format!(
@@ -517,16 +520,12 @@ fn emit_optional_decode(
     out.push_str(&format!("\t{target} = {var}\n"));
 }
 
-fn emit_optional_named(
-    out: &mut String,
-    field: &FieldDef,
-    var: &str,
-    name: &str,
-    sym: &str,
-    plan: &NativeDecodePlan,
-    ffi_prefix: &str,
-    types: &HashMap<&str, &TypeDef>,
-) {
+fn emit_optional_named(out: &mut String, field: &FieldDef, var: &str, name: &str, sym: &str, ctx: DecodeCtx<'_>) {
+    let DecodeCtx {
+        plan,
+        ffi_prefix,
+        types,
+    } = ctx;
     let name_snake = c_symbols::type_component(name);
     if plan.types.contains(name) {
         out.push_str(&format!(
@@ -565,10 +564,13 @@ fn emit_vec_decode(
     index: usize,
     var: &str,
     inner: &TypeRef,
-    plan: &NativeDecodePlan,
-    ffi_prefix: &str,
-    types: &HashMap<&str, &TypeDef>,
+    ctx: DecodeCtx<'_>,
 ) {
+    let DecodeCtx {
+        plan,
+        ffi_prefix,
+        types,
+    } = ctx;
     let type_snake = c_symbols::type_component(&typ.name);
     let sym = accessor(ffi_prefix, &type_snake, &field.name);
     match inner {
@@ -634,10 +636,13 @@ fn emit_optional_vec(
     var: &str,
     inner: &TypeRef,
     sym: &str,
-    plan: &NativeDecodePlan,
-    ffi_prefix: &str,
-    types: &HashMap<&str, &TypeDef>,
+    ctx: DecodeCtx<'_>,
 ) {
+    let DecodeCtx {
+        plan,
+        ffi_prefix,
+        types,
+    } = ctx;
     match inner {
         TypeRef::Named(name) if plan.types.contains(name) && types.get(name.as_str()).is_some_and(|t| t.is_clone) => {
             let element_ty = go_type(&TypeRef::Named(name.clone()));

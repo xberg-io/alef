@@ -193,6 +193,22 @@ fn accessor_symbol(prefix: &str, type_name: &str, field_name: &str) -> String {
     format!("{prefix}_{}_{}", type_name.to_snake_case(), field_name.to_snake_case())
 }
 
+fn free_symbol(prefix: &str, type_name: &str) -> String {
+    format!(
+        "{}_{}_FREE",
+        prefix.to_uppercase(),
+        type_name.to_snake_case().to_uppercase()
+    )
+}
+
+fn to_json_symbol(prefix: &str, type_name: &str) -> String {
+    format!(
+        "{}_{}_TO_JSON",
+        prefix.to_uppercase(),
+        type_name.to_snake_case().to_uppercase()
+    )
+}
+
 /// Emit the `MethodHandle` declarations the decoders invoke.
 pub(super) fn gen_accessor_handles(api: &ApiSurface, plan: &Plan, prefix: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
@@ -244,22 +260,20 @@ pub(super) fn gen_accessor_handles(api: &ApiSurface, plan: &Plan, prefix: &str) 
                     "FunctionDescriptor.of(ValueLayout.JAVA_LONG, ValueLayout.ADDRESS)",
                 );
             }
-            if let Some(name) = direct_named(&ty) {
-                if !plan.types.contains(name) {
-                    let snake = name.to_snake_case();
-                    emit(
-                        &mut out,
-                        format!("{}_{}_FREE", prefix.to_uppercase(), snake.to_uppercase()),
-                        format!("{prefix}_{snake}_free"),
-                        "FunctionDescriptor.ofVoid(ValueLayout.ADDRESS)",
-                    );
-                    emit(
-                        &mut out,
-                        format!("{}_{}_TO_JSON", prefix.to_uppercase(), snake.to_uppercase()),
-                        format!("{prefix}_{snake}_to_json"),
-                        "FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS)",
-                    );
-                }
+            if let Some(name) = direct_named(&ty).filter(|name| !plan.types.contains(*name)) {
+                let snake = name.to_snake_case();
+                emit(
+                    &mut out,
+                    format!("{}_{}_FREE", prefix.to_uppercase(), snake.to_uppercase()),
+                    format!("{prefix}_{snake}_free"),
+                    "FunctionDescriptor.ofVoid(ValueLayout.ADDRESS)",
+                );
+                emit(
+                    &mut out,
+                    format!("{}_{}_TO_JSON", prefix.to_uppercase(), snake.to_uppercase()),
+                    format!("{prefix}_{snake}_to_json"),
+                    "FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS)",
+                );
             }
             if let Some(name) = vec_named_element(&ty) {
                 let snake = name.to_snake_case();
@@ -612,7 +626,7 @@ fn emit_named(
              {indent}\t}}\n\
              {indent}}}\n",
             decoder = decoder_name(name),
-            free = format!("{}_{}_FREE", prefix.to_uppercase(), name.to_snake_case().to_uppercase()),
+            free = free_symbol(prefix, name),
         ));
     } else if types.get(name).is_some_and(|t| t.has_serde) || !types.contains_key(name) {
         out.push_str(&format!(
@@ -632,12 +646,8 @@ fn emit_named(
              {indent}\t\tNativeLib.{free}.invoke(elem);\n\
              {indent}\t}}\n\
              {indent}}}\n",
-            to_json = format!(
-                "{}_{}_TO_JSON",
-                prefix.to_uppercase(),
-                name.to_snake_case().to_uppercase()
-            ),
-            free = format!("{}_{}_FREE", prefix.to_uppercase(), name.to_snake_case().to_uppercase()),
+            to_json = to_json_symbol(prefix, name),
+            free = free_symbol(prefix, name),
         ));
     }
 }
@@ -667,7 +677,7 @@ fn emit_optional_named(
              {indent}\t}}\n\
              {indent}}}\n",
             decoder = decoder_name(name),
-            free = format!("{}_{}_FREE", prefix.to_uppercase(), name.to_snake_case().to_uppercase()),
+            free = free_symbol(prefix, name),
         ));
     } else if types.get(name).is_some_and(|t| t.has_serde) || !types.contains_key(name) {
         out.push_str(&format!(
@@ -686,12 +696,8 @@ fn emit_optional_named(
              {indent}\t\t}}\n\
              {indent}\t}}\n\
              {indent}}}\n",
-            to_json = format!(
-                "{}_{}_TO_JSON",
-                prefix.to_uppercase(),
-                name.to_snake_case().to_uppercase()
-            ),
-            free = format!("{}_{}_FREE", prefix.to_uppercase(), name.to_snake_case().to_uppercase()),
+            to_json = to_json_symbol(prefix, name),
+            free = free_symbol(prefix, name),
         ));
     }
 }
@@ -730,7 +736,7 @@ fn emit_vec(
                  {indent}}}\n",
                 element = java_type(&TypeRef::Named(name.clone())),
                 decoder = decoder_name(name),
-                free = format!("{}_{}_FREE", prefix.to_uppercase(), name.to_snake_case().to_uppercase()),
+                free = free_symbol(prefix, name),
             ));
         }
         TypeRef::Bytes => {
@@ -802,7 +808,7 @@ fn emit_optional_vec(
                  {indent}}}\n",
                 element = java_type(&TypeRef::Named(name.clone())),
                 decoder = decoder_name(name),
-                free = format!("{}_{}_FREE", prefix.to_uppercase(), name.to_snake_case().to_uppercase()),
+                free = free_symbol(prefix, name),
             ));
         }
         TypeRef::Bytes => {
