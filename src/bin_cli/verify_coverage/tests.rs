@@ -30,6 +30,7 @@ fn managed_paths_split_into_verified_present_and_absent() {
     let marked = paths(directory.path(), &["stamped.toml"]);
 
     let coverage = VerifyCoverage::measure(
+        directory.path(),
         &managed,
         &marked,
         &HashSet::new(),
@@ -41,14 +42,51 @@ fn managed_paths_split_into_verified_present_and_absent() {
     assert_eq!(coverage.managed_content_verified, 1);
     assert_eq!(coverage.managed_structurally_verified, 0);
     assert_eq!(coverage.managed_present_only, 1);
-    assert_eq!(coverage.managed_absent, 1);
+    assert_eq!(coverage.managed_absent(), 1);
     assert_eq!(
         coverage.managed_content_verified
             + coverage.managed_structurally_verified
             + coverage.managed_present_only
-            + coverage.managed_absent,
+            + coverage.managed_absent(),
         coverage.managed_total,
         "the four buckets must partition the managed surface, or the report understates its own gap"
+    );
+}
+
+/// The report stated "N absent (reported under the missing-file headings)" while no heading
+/// existed for a run whose only finding was an absent managed path (all of it ephemeral-excluded,
+/// an incomplete crate, or no other failure). A coverage report that counts a gap it does not
+/// name leaves the operator unable to identify the path, so every absent path must be printed.
+#[test]
+fn report_names_every_absent_managed_path() {
+    let directory = tempfile::tempdir().expect("temporary project");
+    std::fs::write(directory.path().join("present.rs"), "x\n").expect("seed");
+    let managed = paths(directory.path(), &["present.rs", "missing/generated.rs", "other.rs"]);
+
+    let coverage = VerifyCoverage::measure(
+        directory.path(),
+        &managed,
+        &HashSet::new(),
+        &HashSet::new(),
+        &HashSet::new(),
+        ScanCoverage::default(),
+        ZERO_COVERAGE_COUNTS,
+    );
+    let report = coverage.report_lines().join("\n");
+
+    assert_eq!(coverage.managed_absent(), 2);
+    assert!(
+        report.contains("2 absent"),
+        "the summary count must match the named paths: {report}"
+    );
+    assert!(
+        report.contains("missing/generated.rs"),
+        "every absent path must be named: {report}"
+    );
+    assert!(report.contains("other.rs"), "every absent path must be named: {report}");
+    assert!(
+        !report.contains("      present.rs"),
+        "a present path is not absent and must not be listed: {report}"
     );
 }
 
@@ -62,6 +100,7 @@ fn marked_files_outside_the_surface_are_counted_separately() {
     let marked = paths(directory.path(), &["a.rs", "legacy_visitor.py"]);
 
     let coverage = VerifyCoverage::measure(
+        directory.path(),
         &managed,
         &marked,
         &HashSet::new(),
@@ -85,6 +124,7 @@ fn fresh_render_comparison_promotes_only_examined_markerless_paths() {
     let compared = paths(directory.path(), &["checked.jar"]);
 
     let coverage = VerifyCoverage::measure(
+        directory.path(),
         &managed,
         &HashSet::new(),
         &compared,
@@ -109,7 +149,7 @@ fn report_states_that_presence_only_paths_are_not_content_checked() {
         managed_content_verified: 4,
         managed_structurally_verified: 0,
         managed_present_only: 5,
-        managed_absent: 1,
+        absent_paths: vec!["never_written.rs".to_string()],
         marked_outside_surface: 2,
         files_opened: 40,
         files_unexamined: 900,
@@ -245,6 +285,7 @@ fn structurally_verified_paths_are_counted_apart_from_byte_verified_ones() {
     let structural = paths(directory.path(), &["bridge.swift"]);
 
     let coverage = VerifyCoverage::measure(
+        directory.path(),
         &managed,
         &HashSet::new(),
         &HashSet::new(),
