@@ -100,6 +100,26 @@ fn free_marks_the_stream_closed_before_detaching_so_a_late_poll_drops_its_chunk(
     );
 }
 
+/// `with_handle_mut` takes the handle type and a return type, so every turbofish must name both.
+/// The free shim shipped with only the handle type in 0.135.0, which every generated FFI crate
+/// with a streaming method rejected with E0107; a parse-only test cannot see that. ~keep
+#[test]
+fn every_stream_handle_mut_call_names_both_generic_arguments() {
+    let body = gen_stream_handle_functions("sample", "Engine", "public_events", "events", "Item", "u32", "sample")
+        .expect("stream handle generation");
+    let mut calls = 0;
+    for (index, _) in body.match_indices("with_handle_mut::<") {
+        let rest = &body[index + "with_handle_mut::<".len()..];
+        let turbofish = &rest[..rest.find('>').expect("the turbofish closes")];
+        assert!(
+            turbofish.contains(','),
+            "`with_handle_mut::<{turbofish}>` must name the return generic as well:\n{body}"
+        );
+        calls += 1;
+    }
+    assert!(calls > 0, "the stream shims must use with_handle_mut:\n{body}");
+}
+
 #[test]
 fn stream_handles_compile_the_configured_core_dispatch_with_one_borrow() {
     let paths = [

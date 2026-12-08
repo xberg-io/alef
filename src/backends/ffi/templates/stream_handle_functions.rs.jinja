@@ -251,7 +251,7 @@ pub unsafe extern "C" fn {{ fn_free }}(handle: AlefHandle) {
         // Publish the closed flag before detaching the handle, so a `_next` poll that is in
         // flight drops its stream instead of putting it back into a freed handle. The poll holds
         // no handle lock, so this never waits for a stalled chunk.
-        if let Err(error) = with_handle_mut::<{{ handle_name }}>(handle, |h| {
+        if let Err(error) = with_handle_mut::<{{ handle_name }}, _>(handle, |h| {
             h.closed.store(true, std::sync::atomic::Ordering::Release);
         }) {
             set_handle_error(&error);
