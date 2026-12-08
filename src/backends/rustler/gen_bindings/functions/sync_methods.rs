@@ -28,8 +28,10 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_method(
     core_import: &str,
     adapter_bodies: &crate::adapters::AdapterBodies,
     types_by_name: &AHashMap<&str, &TypeDef>,
+    scheduler: &super::sync_functions::SchedulerConfig<'_>,
 ) -> String {
     let method_fn_name = format!("{}_{}", struct_name.to_lowercase(), method.name);
+    let adapter_key = format!("{struct_name}.{}", method.name);
 
     // A non-opaque receiver whose type carries un-representable `Default` values (see
     // `default_types`) cannot be decoded directly from the Elixir term: fields such as
@@ -232,7 +234,6 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_method(
             }
         }
     } else {
-        let adapter_key = format!("{struct_name}.{}", method.name);
         if let Some(body) = adapter_bodies.get(&adapter_key) {
             body.clone()
         } else {
@@ -251,15 +252,14 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_method(
     };
     let mut out = String::new();
     doc_emission::emit_rustdoc(&mut out, &method.doc, "");
-    // An opaque method is a call on a live resource (a parser, a client, a crawler), not a field
-    // accessor, so it can block for longer than a scheduler slice. Run it on the dirty CPU
-    // scheduler so it cannot stall the BEAM scheduler threads. Non-opaque methods stay plain
-    // because they are cheap value operations. ~keep
-    let template_name = if is_opaque {
-        "dirty_cpu_nif_function.rs.jinja"
-    } else {
-        "nif_function.rs.jinja"
-    };
+    // An opaque method is a call on a live resource (a parser, a client, a crawler). A non-opaque
+    // method still runs a method on a deserialized core value, and the generator cannot see the
+    // body: `CrawlConfig::validate` walks ~20 checks and compiles user-supplied path regexes. Both
+    // delegate into the core crate, so both default to the dirty CPU scheduler; only a body with
+    // no core call stays plain. `[crates.elixir] normal_scheduler_functions` is the explicit
+    // opt-out for a genuinely cheap accessor. ~keep
+    let calls_core = is_opaque || can_delegate || adapter_bodies.contains_key(&adapter_key);
+    let template_name = super::sync_functions::classify_nif(&method_fn_name, scheduler, calls_core).template();
     out.push_str(&template_env::render(
         template_name,
         crate::alef_context! {
@@ -285,13 +285,32 @@ mod tests {
         }
     }
 
-    fn render(is_opaque: bool) -> String {
-        let method = sample_method();
+    fn scheduler<'a>(
+        cpu: &'a AHashSet<String>,
+        io: &'a AHashSet<String>,
+        normal: &'a AHashSet<String>,
+    ) -> super::super::sync_functions::SchedulerConfig<'a> {
+        super::super::sync_functions::SchedulerConfig {
+            cpu_bound: cpu,
+            io_bound: io,
+            normal,
+        }
+    }
+
+    fn names(values: &[&str]) -> AHashSet<String> {
+        values.iter().map(|value| value.to_string()).collect()
+    }
+
+    fn render(
+        method: &MethodDef,
+        is_opaque: bool,
+        scheduler: &super::super::sync_functions::SchedulerConfig<'_>,
+    ) -> String {
         let types: AHashMap<&str, &TypeDef> = AHashMap::new();
         gen_nif_method(
             "Pack",
             "sample_core::Pack",
-            &method,
+            method,
             &RustlerMapper,
             is_opaque,
             &AHashSet::new(),
@@ -299,24 +318,62 @@ mod tests {
             "sample_core",
             &Default::default(),
             &types,
+            scheduler,
         )
+    }
+
+    fn render_default(method: &MethodDef, is_opaque: bool) -> String {
+        let empty = AHashSet::new();
+        let scheduler = scheduler(&empty, &empty, &empty);
+        render(method, is_opaque, &scheduler)
     }
 
     #[test]
     fn opaque_sync_method_runs_on_the_dirty_cpu_scheduler() {
-        let output = render(true);
+        let output = render_default(&sample_method(), true);
         assert!(
             output.contains("schedule = \"DirtyCpu\""),
             "an opaque method can outlive a scheduler slice and must not block one:\n{output}"
         );
     }
 
+    /// `CrawlConfig::validate` is a non-opaque method on a deserialized value, but it walks ~20
+    /// checks and compiles user-supplied path regexes. A method that delegates into the core crate
+    /// is core work of the same order as a delegated free function, so it must not share a normal
+    /// scheduler thread with every process scheduled there.
     #[test]
-    fn non_opaque_sync_method_stays_on_the_normal_scheduler() {
-        let output = render(false);
+    fn non_opaque_delegating_method_runs_on_the_dirty_cpu_scheduler() {
+        let output = render_default(&sample_method(), false);
+        assert!(
+            output.contains("schedule = \"DirtyCpu\""),
+            "a value method that calls into the core must not block a normal scheduler:\n{output}"
+        );
+    }
+
+    /// The default above only covers a body that actually delegates. A method the generator could
+    /// not delegate has no core call and cannot hold the thread past the NIF boundary itself.
+    #[test]
+    fn non_opaque_method_with_no_core_call_stays_on_the_normal_scheduler() {
+        let mut method = sample_method();
+        method.sanitized = true;
+        let output = render_default(&method, false);
         assert!(
             !output.contains("schedule = \"DirtyCpu\""),
-            "a cheap value method must not pay for a dirty scheduler:\n{output}"
+            "a body with no core call must not pay for a dirty scheduler:\n{output}"
+        );
+    }
+
+    /// The explicit list is the opt-out for a genuinely cheap accessor, and it must apply to the
+    /// NIF name a consumer lists (`pack_process`), the same key the free-function default uses.
+    #[test]
+    fn normal_scheduler_functions_keeps_a_named_delegating_method_plain() {
+        let empty = AHashSet::new();
+        let normal = names(&["pack_process"]);
+        let scheduler = scheduler(&empty, &empty, &normal);
+        let output = render(&sample_method(), false, &scheduler);
+        assert!(
+            !output.contains("schedule = \"DirtyCpu\""),
+            "an explicit normal-scheduler entry must beat the delegating default:\n{output}"
         );
     }
 }

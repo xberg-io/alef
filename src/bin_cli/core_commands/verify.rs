@@ -420,6 +420,7 @@ pub(super) fn run(context: &DispatchContext, report_only: bool) -> Result<Option
         );
     }
     super::verify_informational::report_coverage(super::verify_informational::CoverageParams {
+        base_dir: &base_dir,
         all_managed_paths: &all_managed_paths,
         marked_paths: &marked_paths,
         fresh_render_verified_paths: &fresh_render_verified_paths,

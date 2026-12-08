@@ -19,7 +19,7 @@
 /// Built by [`Self::measure`] from facts the run already has in hand, never from a second
 /// walk of its own: a coverage report derived independently of the checks it describes can
 /// disagree with them, which would make it worse than no report at all. ~keep
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct VerifyCoverage {
     /// Paths this run's configuration would produce, across every selected crate.
     pub(crate) managed_total: usize,
@@ -36,10 +36,16 @@ pub(crate) struct VerifyCoverage {
     /// anything whose fresh-render comparison could not run. Their presence was checked;
     /// nothing else about them was. ~keep
     pub(crate) managed_present_only: usize,
-    /// Managed paths absent from disk. Already reported under the missing-file headings; kept
-    /// here so the three managed numbers add up to [`Self::managed_total`] and a reader can
-    /// see that they do.
-    pub(crate) managed_absent: usize,
+    /// Managed paths absent from disk, repository-relative, sorted.
+    ///
+    /// The paths are named rather than only counted because the missing-file headings are not
+    /// guaranteed to show them: `[crates.verify].ignore_ephemeral` drops a path from those
+    /// headings, a crate whose last run did not complete skips their collection entirely, and a
+    /// run with no other finding prints no heading at all. A count that says "reported under the
+    /// missing-file headings" while no heading exists leaves a missing path unidentifiable. The
+    /// summary count is [`Self::managed_absent`], derived from this list, so the two cannot
+    /// disagree.
+    pub(crate) absent_paths: Vec<String>,
     /// Alef-marked files found on disk that this run's managed surface does not claim. The
     /// orphan check reports these; counted here so a reader can tell "verify found nothing"
     /// from "verify's surface and the disk disagree about this many files".
@@ -112,6 +118,7 @@ impl VerifyCoverage {
     /// a different walk would make `managed_content_verified` describe files this run never
     /// looked at. ~keep
     pub(crate) fn measure(
+        base_dir: &std::path::Path,
         managed_paths: &std::collections::HashSet<std::path::PathBuf>,
         marked_paths: &std::collections::HashSet<std::path::PathBuf>,
         fresh_render_verified_paths: &std::collections::HashSet<std::path::PathBuf>,
@@ -138,10 +145,20 @@ impl VerifyCoverage {
             } else if path.exists() {
                 coverage.managed_present_only += 1;
             } else {
-                coverage.managed_absent += 1;
+                let relative = path.strip_prefix(base_dir).unwrap_or(path);
+                coverage
+                    .absent_paths
+                    .push(relative.to_string_lossy().replace('\\', "/"));
             }
         }
+        coverage.absent_paths.sort();
         coverage
+    }
+
+    /// Managed paths absent from disk. Derived from [`Self::absent_paths`] so the summary line
+    /// and the named list can never state different counts.
+    pub(crate) fn managed_absent(&self) -> usize {
+        self.absent_paths.len()
     }
 
     /// The report, one line per element, ready for [`super::output::line`].
@@ -192,15 +209,22 @@ impl VerifyCoverage {
                 ));
             }
         }
+        // Named, not only counted: the missing-file headings are conditional and can omit a
+        // path (ephemeral exclusion, an incomplete crate), so a count alone cannot identify it.
         lines.push(format!(
-            "    {} absent (reported under the missing-file headings)",
-            self.managed_absent
+            "    {} absent (this configuration would produce these paths, but they are not on disk):",
+            self.managed_absent()
         ));
+        for path in &self.absent_paths {
+            lines.push(format!("      {path}"));
+        }
         if self.ephemeral_excluded > 0 {
             lines.push(format!(
-                "      of which {} are excluded from those headings by `[crates.verify].ignore_ephemeral` \
-                 (declared ephemeral and never committed; still counted in the {} above)",
-                self.ephemeral_excluded, self.managed_absent
+                "      of which {} are excluded from the missing-file headings by \
+                 `[crates.verify].ignore_ephemeral` (declared ephemeral and never committed; still \
+                 counted in the {} absent listed above)",
+                self.ephemeral_excluded,
+                self.managed_absent()
             ));
         }
         if self.declared_user_owned > 0 {

@@ -47,6 +47,17 @@ pub(super) fn emit_capsule_free_function_forwarder(
         .params
         .iter()
         .any(|param| param_conversion_throws(&param.ty, types.known_dto_names));
+    // A capsule return crosses as a raw pointer with a 0 error sentinel, so the synchronous
+    // bridge shim is `usize` and non-throwing even when the core function returns a `Result`:
+    // the error arrives through the sentinel, not as a Swift throw. Only a unit-enum parameter
+    // forces the shim into a `Result` shape. Wrapping the call in `try` when the shim cannot
+    // throw is a Swift compile error ("no calls to throwing functions occur within 'try'"). ~keep
+    let unit_enums: HashSet<&str> = types.enums.unit.iter().map(String::as_str).collect();
+    let bridge_throws = crate::backends::swift::gen_rust_crate::type_bridge::forces_fallible_enum_bridge(
+        &func.params,
+        func.error_type.as_ref(),
+        &unit_enums,
+    );
     let mut sig_params: Vec<String> = Vec::new();
     let mut conversion_lines = String::new();
     let mut c_args: Vec<String> = Vec::new();
@@ -66,21 +77,23 @@ pub(super) fn emit_capsule_free_function_forwarder(
     let sig = sig_params.join(", ");
 
     let is_fallible = func.error_type.is_some();
-    let throws_clause = if is_fallible || any_param_throws { " throws" } else { "" };
+    let throws_clause = if is_fallible || any_param_throws || bridge_throws {
+        " throws"
+    } else {
+        ""
+    };
     let return_clause = if is_fallible {
         format!(" -> {host_type}")
     } else {
         format!(" -> {host_type}?")
     };
 
-    let c_call = if is_fallible {
-        super::super::bridged_call::bridged_call(
-            &format!("RustBridge.{swift_name}({})", c_args.join(", ")),
-            true,
-            false,
-        )
+    // Only `try` a capsule bridge call the shim actually declares as throwing; see `bridge_throws`.
+    let raw_call = format!("RustBridge.{swift_name}({})", c_args.join(", "));
+    let c_call = if bridge_throws {
+        super::super::bridged_call::bridged_call(&raw_call, true, false)
     } else {
-        format!("RustBridge.{swift_name}({})", c_args.join(", "))
+        raw_call
     };
     let construct = match capsule_cfg.construct_required("cLang", "Language", "swift") {
         Ok(c) => c,

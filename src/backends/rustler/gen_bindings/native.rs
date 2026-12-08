@@ -507,6 +507,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
                     &core_import,
                     &adapter_bodies,
                     &types_by_name,
+                    &scheduler,
                 )
             };
             builder.add_item(&prepend_cfg(method.cfg.as_deref(), item));

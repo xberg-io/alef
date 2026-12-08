@@ -77,9 +77,10 @@ pub struct ElixirConfig {
     /// HTML parsing and other CPU-intensive NIFs should be listed here to avoid
     /// blocking BEAM scheduler threads.
     ///
-    /// Every synchronous free function that calls into the core crate is scheduled on the dirty
-    /// CPU scheduler automatically, because the generator cannot see how much work that call does;
-    /// list it here only to force the choice for a NIF the generator leaves plain.
+    /// Every synchronous NIF that calls into the core crate -- a free function or a method on a
+    /// value type -- is scheduled on the dirty CPU scheduler automatically, because the generator
+    /// cannot see how much work that call does; list it here only to force the choice for a NIF
+    /// the generator leaves plain.
     #[serde(default)]
     pub cpu_bound_functions: Vec<String>,
     /// Functions that block on the network or the filesystem rather than on the CPU.
@@ -91,7 +92,8 @@ pub struct ElixirConfig {
     #[serde(default)]
     pub io_bound_functions: Vec<String>,
     /// Functions the automatic dirty-CPU default must leave on a normal BEAM scheduler.
-    /// Use this to undo the default for a cheap free function that only reads a field.
+    /// Use this to undo the default for a cheap NIF -- a free function or a method on a value
+    /// type -- that only reads a field. Named with the generated NIF name (`pack_process`).
     #[serde(default)]
     pub normal_scheduler_functions: Vec<String>,
     /// Rust target triples for which precompiled NIFs are uploaded to the

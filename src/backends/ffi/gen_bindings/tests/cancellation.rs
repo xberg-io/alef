@@ -196,7 +196,7 @@ fn streaming_adapter_gains_a_cancellable_start_that_the_handle_remembers() {
         "the primary start keeps its signature"
     );
     assert!(
-        source.contains("alef_block_on_in(get_ffi_runtime(), h.cancel.as_ref(), stream.next())"),
+        source.contains("alef_block_on_in(get_ffi_runtime(), cancel.as_ref(), stream.next())"),
         "the blocking read must observe the token stored on the handle:\n{source}"
     );
 }

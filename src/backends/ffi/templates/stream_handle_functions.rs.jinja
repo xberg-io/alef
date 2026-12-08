@@ -4,9 +4,14 @@
 /// Created by `{{ fn_start }}`, advanced by `{{ fn_next }}`, destroyed by `{{ fn_free }}`.
 /// Work runs on the process-wide `get_ffi_runtime()`, so the handle itself owns no runtime.
 /// The handle is NOT thread-safe — callers must ensure only one thread calls `_next` at a time.
+/// `_free` may run while a `_next` poll is in flight; the poll then drops its stream instead of
+/// restoring it into the freed handle.
 pub struct {{ handle_name }} {
     stream: std::sync::Mutex<Option<{{ stream_ty }}>>,
     cancel: Option<std::sync::Arc<AlefCancelState>>,
+    /// Set by `{{ fn_free }}`. `_next` checks it after its blocking poll so a stream freed while
+    /// a chunk was in flight is dropped instead of being put back into the slot.
+    closed: std::sync::atomic::AtomicBool,
 }
 
 /// Start a streaming chat completion and return an opaque iterator handle.
@@ -112,6 +117,7 @@ unsafe fn {{ fn_start }}_open(
     let handle = {{ handle_name }} {
         stream: std::sync::Mutex::new(Some(mapped)),
         cancel,
+        closed: std::sync::atomic::AtomicBool::new(false),
     };
     match insert_handle(handle) {
         Ok(handle) => handle,
@@ -127,6 +133,10 @@ unsafe fn {{ fn_start }}_open(
 ///
 /// The returned pointer is heap-allocated and the caller MUST free it by calling
 /// `{{ prefix }}_{{ owner_snake }}_{{ item_type }}_free` (or the appropriate type-free function).
+///
+/// Only one call may be in flight per handle: the stream lives outside the mutex while it is
+/// polled, so a concurrent `_next` sees the empty slot and reports the end of the stream. A
+/// cancelled or freed stream is dropped rather than restored, so later calls also report the end.
 ///
 /// # Safety
 /// `handle` must be a non-null valid pointer previously returned by `{{ fn_start }}` and not yet
@@ -149,36 +159,63 @@ pub unsafe extern "C" fn {{ fn_next }}(
         },
         Err(error) => { set_handle_error(&error); return 0; }
     };
-    let h_guard = match value.1.lock() {
-        Ok(guard) => guard,
-        Err(_) => { set_handle_error(&HandleError::RegistryPoisoned); return 0; }
-    };
-    let h = match h_guard.downcast_ref::<{{ handle_name }}>() {
-        Some(value) => value,
-        None => { set_handle_error(&HandleError::WrongType); return 0; }
-    };
 
-    let mut guard = match h.stream.lock() {
-        Ok(g) => g,
-        Err(_) => {
-            set_last_error(99, "{{ fn_next }}: stream mutex is poisoned");
+    // Take the stream out of the slot before the blocking poll: holding the mutex across the
+    // network wait would make `_free` (and any other consumer) wait for the next chunk, which
+    // never resolves when the producer stalls. The empty slot is what lets `_free` run.
+    let (stream, cancel) = {
+        let mut h_guard = match value.1.lock() {
+            Ok(guard) => guard,
+            Err(_) => { set_handle_error(&HandleError::RegistryPoisoned); return 0; }
+        };
+        let h = match h_guard.downcast_mut::<{{ handle_name }}>() {
+            Some(value) => value,
+            None => { set_handle_error(&HandleError::WrongType); return 0; }
+        };
+        if h.closed.load(std::sync::atomic::Ordering::Acquire) {
             return 0;
         }
+        let stream = match h.stream.lock() {
+            Ok(mut slot) => slot.take(),
+            Err(_) => {
+                set_last_error(99, "{{ fn_next }}: stream mutex is poisoned");
+                return 0;
+            }
+        };
+        (stream, h.cancel.clone())
     };
-
-    let stream = match guard.as_mut() {
-        Some(s) => s,
-        None => {
-            // Stream already exhausted or taken.
-            return 0;
-        }
+    let Some(mut stream) = stream else {
+        // Stream already exhausted or taken.
+        return 0;
     };
 
     use futures_util::StreamExt;
-    let next = match alef_block_on_in(get_ffi_runtime(), h.cancel.as_ref(), stream.next()) {
+    let next = match alef_block_on_in(get_ffi_runtime(), cancel.as_ref(), stream.next()) {
         Some(next) => next,
         None => return 0,
     };
+    let open = matches!(&next, Some(Ok(_)));
+    // Put the stream back after the poll. `_free` may have run while it was in flight: the closed
+    // flag makes this poll drop its stream instead of restoring it into a freed handle. End of
+    // stream and stream errors drop it too, exactly as the old in-slot code cleared the slot.
+    {
+        let mut h_guard = match value.1.lock() {
+            Ok(guard) => guard,
+            Err(_) => { set_handle_error(&HandleError::RegistryPoisoned); return 0; }
+        };
+        if let Some(h) = h_guard.downcast_mut::<{{ handle_name }}>()
+            && open
+            && !h.closed.load(std::sync::atomic::Ordering::Acquire)
+        {
+            match h.stream.lock() {
+                Ok(mut slot) => *slot = Some(stream),
+                Err(_) => {
+                    set_last_error(99, "{{ fn_next }}: stream mutex is poisoned");
+                    return 0;
+                }
+            }
+        }
+    }
     match next {
         Some(Ok(chunk)) => {
             // SAFETY: We box the chunk and transfer ownership to the caller via raw pointer.
@@ -194,7 +231,6 @@ pub unsafe extern "C" fn {{ fn_next }}(
         }
         None => {
             // Clean end-of-stream — error code remains 0 (cleared at top of function).
-            *guard = None;
             0
         }
     }
@@ -211,10 +247,19 @@ pub unsafe extern "C" fn {{ fn_next }}(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn {{ fn_free }}(handle: AlefHandle) {
     catch_ffi_panic((), || {
-    if handle != 0
-        && let Err(error) = remove_handle::<{{ handle_name }}>(handle)
-    {
-        set_handle_error(&error);
+    if handle != 0 {
+        // Publish the closed flag before detaching the handle, so a `_next` poll that is in
+        // flight drops its stream instead of putting it back into a freed handle. The poll holds
+        // no handle lock, so this never waits for a stalled chunk.
+        if let Err(error) = with_handle_mut::<{{ handle_name }}>(handle, |h| {
+            h.closed.store(true, std::sync::atomic::Ordering::Release);
+        }) {
+            set_handle_error(&error);
+            return;
+        }
+        if let Err(error) = remove_handle::<{{ handle_name }}>(handle) {
+            set_handle_error(&error);
+        }
     }
     })
 }

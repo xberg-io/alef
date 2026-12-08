@@ -61,13 +61,29 @@ pub(in crate::backends::rustler) fn classify_free_nif(
     scheduler: &SchedulerConfig<'_>,
     calls_core: bool,
 ) -> NifScheduler {
-    if scheduler.normal.contains(func.name.as_str()) {
+    classify_nif(&func.name, scheduler, calls_core)
+}
+
+/// Pick the BEAM scheduler for any generated NIF, keyed by the NIF name a consumer would list.
+///
+/// Shared by free functions and by the free NIFs generated from a value type's methods: both are
+/// direct entry points into the core crate, so both use the same explicit lists and the same
+/// default. An opaque method is always a live-resource call and a non-opaque one still runs a
+/// method on a deserialized core value, which can compile a user-supplied regex or touch the
+/// filesystem -- not a cheap field read. `normal_scheduler_functions` is the opt-out for a
+/// genuinely trivial accessor, so keep it first: an explicit choice beats every default. ~keep
+pub(in crate::backends::rustler) fn classify_nif(
+    name: &str,
+    scheduler: &SchedulerConfig<'_>,
+    calls_core: bool,
+) -> NifScheduler {
+    if scheduler.normal.contains(name) {
         return NifScheduler::Normal;
     }
-    if scheduler.io_bound.contains(func.name.as_str()) {
+    if scheduler.io_bound.contains(name) {
         return NifScheduler::DirtyIo;
     }
-    if scheduler.cpu_bound.contains(func.name.as_str()) {
+    if scheduler.cpu_bound.contains(name) {
         return NifScheduler::DirtyCpu;
     }
     if calls_core {

@@ -167,6 +167,7 @@ pub(super) fn report_drifted_seeds(frozen_generated_files: &[FrozenFile]) -> (Ve
 /// The independently-measured inputs [`report_coverage`] states, each produced at a different
 /// point in [`super::verify`]'s run.
 pub(super) struct CoverageParams<'a> {
+    pub(super) base_dir: &'a std::path::Path,
     pub(super) all_managed_paths: &'a std::collections::HashSet<std::path::PathBuf>,
     pub(super) marked_paths: &'a std::collections::HashSet<std::path::PathBuf>,
     pub(super) fresh_render_verified_paths: &'a std::collections::HashSet<std::path::PathBuf>,
@@ -181,6 +182,7 @@ pub(super) struct CoverageParams<'a> {
 /// Print the coverage block that states how much of the tree this run's verdict is about.
 pub(super) fn report_coverage(params: CoverageParams<'_>) {
     let CoverageParams {
+        base_dir,
         all_managed_paths,
         marked_paths,
         fresh_render_verified_paths,
@@ -198,6 +200,7 @@ pub(super) fn report_coverage(params: CoverageParams<'_>) {
         tracing::debug!("unmarked create-once seed (contents not verified): {path}");
     }
     for line in super::super::verify_coverage::VerifyCoverage::measure(
+        base_dir,
         all_managed_paths,
         marked_paths,
         fresh_render_verified_paths,
