@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.135.4] - 2026-12-08
+
+### Fixed
+
+- NAPI, PHP and Dart: a tagged-enum variant field whose core type is `Arc<T>` or `Arc<Mutex<T>>` is wrapped in `Arc::new` when converting to core and deref-cloned (or lock-cloned) when converting back, instead of requiring `Arc<T>: From<T>` (`E0277`). The flat enum-field initializers, the PHP per-variant constructors and the `Option` / `Vec` shapes share one helper module, and `Vec<Arc<T>>` wraps per element in both directions. crawlberg's `CrawlEvent::Page { result: Arc<CrawlPageResult> }` blocked every one of its bindings.
+- Swift: an owned-vector getter whose element is a first-class named type keeps `Vec<Name>` (accessor `[Name]`, initializer mapping each element through its own initializer) instead of degrading the parent to a JSON `String` that decodes the whole vector. `Option<Vec<Name>>` keeps the JSON bridge because swift-bridge cannot express it.
+- PyO3: a `#[pyclass(unsendable)]` method no longer wraps its core call in `py.detach`. The closure must be `Ungil` (`Send`), which an `Rc`- or `Cell`-backed core type is not, so the generated binding did not compile (`E0277`); thread-affine handles now run on the caller's thread under the GIL, and only the `python.send_sync_types` opt-in detaches.
+
 ## [0.135.3] - 2026-12-08
 
 ### Fixed
