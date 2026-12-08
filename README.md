@@ -436,6 +436,15 @@ prek run --all-files
 - [Sponsor Xberg.io](https://github.com/sponsors/xberg-io) — fund maintenance, benchmarks, and releases across the ecosystem.
 - [Discord](https://discord.gg/xt9WY3GnKR) — community, roadmap, and release discussion.
 
+## Sponsors
+
+alef is MIT licensed and maintained in the open. Sponsorship funds its maintenance, benchmarks and releases.
+
+- **alef sponsor** ($50/month): your logo and link here.
+- **Org sponsor** ($500/month): your logo and link in every xberg-io library and docs site, plus a release-notes mention.
+
+[Become a sponsor](https://github.com/sponsors/xberg-io).
+
 ## License
 
 MIT - see [LICENSE](LICENSE) for details.
