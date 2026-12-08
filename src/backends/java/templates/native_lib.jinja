@@ -7,6 +7,8 @@ final class {{ class_name }} {
     private static final String LIBRARY_PATH_PROPERTY = "{{ lib_name }}.library.path";
     private static final String LIBRARY_DIRECTORY_PROPERTY = "{{ lib_name }}.library.dir";
     private static final String SKIP_BUNDLED_PROPERTY = "{{ lib_name }}.skipBundled";
+    // Names the file that lists the libraries mapped into this JVM. Tests point it at a recorded musl or glibc map.
+    private static final String PROCESS_MAPS_PROPERTY = "{{ lib_name }}.processMaps";
     private static final String LIBRARY_PATH_ENV = "{{ library_environment_prefix }}_LIB_PATH";
     private static final String LIBRARY_DIRECTORY_ENV = "{{ library_environment_prefix }}_LIB_DIR";
     private static final String SKIP_BUNDLED_ENV = "{{ library_environment_prefix }}_SKIP_BUNDLED";
@@ -64,7 +66,8 @@ final class {{ class_name }} {
         String nativesRid = NativePlatform.chooseNativesRid(
                 osName,
                 osArch,
-                NativePlatform.isMuslProcess(Paths.get("/proc/self/maps")),
+                NativePlatform.isMuslProcess(
+                        Paths.get(firstNonBlank(System.getProperty(PROCESS_MAPS_PROPERTY), "/proc/self/maps"))),
                 rid -> NativeLib.class.getResource(NATIVES_RESOURCE_ROOT + "/" + rid + "/" + libName + libExt) != null);
         String nativesDir = NATIVES_RESOURCE_ROOT + "/" + nativesRid;
 

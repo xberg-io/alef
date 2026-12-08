@@ -548,6 +548,16 @@ mod tests {
     }
 
     #[test]
+    fn arm_targets_label_the_architecture_arm_for_go_and_java() {
+        let t = RustTarget::parse("arm-unknown-linux-gnueabihf").unwrap();
+        assert_eq!(t.platform_for(Language::Go), "linux-arm");
+        assert_eq!(t.platform_for(Language::Java), "linux-arm");
+        let t = RustTarget::parse("arm-unknown-linux-musleabihf").unwrap();
+        assert_eq!(t.platform_for(Language::Go), "linux-arm-musl");
+        assert_eq!(t.platform_for(Language::Java), "linux-musl-arm");
+    }
+
+    #[test]
     fn go_java_platform_macos_arm64() {
         let t = RustTarget::parse("aarch64-apple-darwin").unwrap();
         assert_eq!(t.platform_for(Language::Go), "macos-arm64");

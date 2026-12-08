@@ -13,7 +13,7 @@
 
 use super::PackageArtifact;
 use crate::core::config::ResolvedCrateConfig;
-use crate::publish::platform::{Arch, Os, RustTarget};
+use crate::publish::platform::{Arch, Env, Os, RustTarget};
 use anyhow::{Context, Result};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -82,6 +82,8 @@ fn jni_classifier(config: &ResolvedCrateConfig, target: &RustTarget) -> String {
 /// `{os}-{arch}` where arch uses Java's convention (`aarch_64` not `aarch64`).
 pub fn derive_jni_classifier(target: &RustTarget) -> String {
     let os = match target.os {
+        // A musl build gets its own directory: the glibc name would hold a library that a glibc JVM cannot load.
+        Os::Linux if target.env == Env::Musl => "linux-musl",
         Os::Linux => "linux",
         Os::MacOs => "osx",
         Os::Windows => "windows",
@@ -159,6 +161,14 @@ mod tests {
     fn jni_classifier_linux_aarch64() {
         let t = RustTarget::parse("aarch64-unknown-linux-gnu").unwrap();
         assert_eq!(derive_jni_classifier(&t), "linux-aarch_64");
+    }
+
+    #[test]
+    fn jni_classifier_linux_musl_keeps_the_library_out_of_the_glibc_directory() {
+        let t = RustTarget::parse("x86_64-unknown-linux-musl").unwrap();
+        assert_eq!(derive_jni_classifier(&t), "linux-musl-x86_64");
+        let t = RustTarget::parse("aarch64-unknown-linux-musl").unwrap();
+        assert_eq!(derive_jni_classifier(&t), "linux-musl-aarch_64");
     }
 
     #[test]
