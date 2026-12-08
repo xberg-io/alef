@@ -247,7 +247,17 @@ pub(in crate::backends::magnus::gen_bindings::functions) fn magnus_serde_let_bin
                     }
                 }
             }
-            _ => {}
+            other => {
+                // A byte payload crosses as `magnus::RString`; the shared call-arg builder then
+                // borrows the bare parameter name (`&pdf`), so shadow it with the `Vec<u8>` the
+                // core call expects. Without this the wrapper passed `&RString` where the core
+                // signature declares `&[u8]` (E0308). ~keep
+                if let Some(binding) =
+                    crate::backends::magnus::type_map::bytes_param_binding(&p.name, other, p.optional)
+                {
+                    out.push(binding);
+                }
+            }
         }
     }
     out

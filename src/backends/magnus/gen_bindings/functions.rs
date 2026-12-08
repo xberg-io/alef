@@ -340,6 +340,181 @@ gem_name = "test_lib"
         );
     }
 
+    fn bytes_param(name: &str) -> ParamDef {
+        ParamDef {
+            name: name.to_string(),
+            ty: TypeRef::Bytes,
+            is_ref: true,
+            ..ParamDef::default()
+        }
+    }
+
+    fn named_ref_param(name: &str, ty: &str) -> ParamDef {
+        ParamDef {
+            name: name.to_string(),
+            ty: TypeRef::Named(ty.to_string()),
+            is_ref: true,
+            ..ParamDef::default()
+        }
+    }
+
+    /// A `&[u8]` parameter crosses as `magnus::RString`, so the wrapper must copy it into a
+    /// `Vec<u8>` before the core call. A `&Named` parameter forces the serde let-binding path,
+    /// which used to skip the byte conversion and pass `&pdf: &RString` straight to a function
+    /// expecting `&[u8]` (E0308).
+    #[test]
+    fn bytes_param_in_a_free_function_is_converted_before_the_core_call() {
+        let func = FunctionDef {
+            name: "append_polygon_annotation".to_string(),
+            rust_path: "test_lib::write::append_polygon_annotation".to_string(),
+            params: vec![
+                bytes_param("pdf"),
+                ParamDef {
+                    name: "page_index".to_string(),
+                    ty: TypeRef::Primitive(PrimitiveType::Usize),
+                    ..ParamDef::default()
+                },
+                named_ref_param("annotation", "PolygonAnnotationInput"),
+            ],
+            return_type: TypeRef::Bytes,
+            error_type: Some("Error".to_string()),
+            ..FunctionDef::default()
+        };
+        let api = crate::core::ir::ApiSurface {
+            crate_name: "test_lib".to_string(),
+            version: "0.1.0".to_string(),
+            types: vec![crate::core::ir::TypeDef {
+                name: "PolygonAnnotationInput".to_string(),
+                rust_path: "test_lib::write::PolygonAnnotationInput".to_string(),
+                ..crate::core::ir::TypeDef::default()
+            }],
+            ..crate::core::ir::ApiSurface::default()
+        };
+        let code = gen_function(
+            &func,
+            &crate::backends::magnus::type_map::MagnusMapper,
+            &Default::default(),
+            &Default::default(),
+            "test_lib",
+            &api,
+        );
+        let conversion = "let pdf = unsafe { pdf.as_slice() }.to_vec();";
+        let conversion_at = code.find(conversion).unwrap_or_else(|| {
+            panic!("the RString parameter must be copied into a byte buffer before the core call:\n{code}")
+        });
+        let call_at = code
+            .find("append_polygon_annotation(&pdf, page_index, &annotation_core)")
+            .unwrap_or_else(|| panic!("expected the core call to borrow the converted buffer:\n{code}"));
+        assert!(
+            conversion_at < call_at,
+            "the conversion must precede the call that borrows it:\n{code}"
+        );
+        assert!(
+            code.contains("pdf: magnus::RString"),
+            "the Ruby-facing parameter still decodes as a String:\n{code}"
+        );
+    }
+
+    /// `Option<&[u8]>` reaches the same serde path; it converts to `Option<Vec<u8>>` and the
+    /// shared call-arg builder borrows it with `.as_deref()`.
+    #[test]
+    fn optional_bytes_param_in_a_free_function_is_converted_before_the_core_call() {
+        let func = FunctionDef {
+            name: "append".to_string(),
+            rust_path: "test_lib::write::append".to_string(),
+            params: vec![
+                ParamDef {
+                    name: "pdf".to_string(),
+                    ty: TypeRef::Bytes,
+                    is_ref: true,
+                    optional: true,
+                    ..ParamDef::default()
+                },
+                named_ref_param("annotation", "PolygonAnnotationInput"),
+            ],
+            return_type: TypeRef::Unit,
+            error_type: Some("Error".to_string()),
+            ..FunctionDef::default()
+        };
+        let api = crate::core::ir::ApiSurface {
+            crate_name: "test_lib".to_string(),
+            version: "0.1.0".to_string(),
+            types: vec![crate::core::ir::TypeDef {
+                name: "PolygonAnnotationInput".to_string(),
+                rust_path: "test_lib::write::PolygonAnnotationInput".to_string(),
+                ..crate::core::ir::TypeDef::default()
+            }],
+            ..crate::core::ir::ApiSurface::default()
+        };
+        let code = gen_function(
+            &func,
+            &crate::backends::magnus::type_map::MagnusMapper,
+            &Default::default(),
+            &Default::default(),
+            "test_lib",
+            &api,
+        );
+        assert!(
+            code.contains("let pdf = pdf.map(|value| unsafe { value.as_slice() }.to_vec());"),
+            "an optional byte parameter must map its RString into an owned buffer:\n{code}"
+        );
+        assert!(
+            code.contains("append(pdf.as_deref(), &annotation_core)"),
+            "the core call must borrow the converted buffer:\n{code}"
+        );
+    }
+
+    /// The async wrapper shares the serde let-binding preamble, so it needs the same byte
+    /// conversion before the detached core call.
+    #[test]
+    fn bytes_param_in_an_async_free_function_is_converted_before_the_core_call() {
+        let func = FunctionDef {
+            name: "append_polygon_annotation".to_string(),
+            rust_path: "test_lib::write::append_polygon_annotation".to_string(),
+            params: vec![
+                bytes_param("pdf"),
+                ParamDef {
+                    name: "page_index".to_string(),
+                    ty: TypeRef::Primitive(PrimitiveType::Usize),
+                    ..ParamDef::default()
+                },
+                named_ref_param("annotation", "PolygonAnnotationInput"),
+            ],
+            return_type: TypeRef::Bytes,
+            is_async: true,
+            error_type: Some("Error".to_string()),
+            ..FunctionDef::default()
+        };
+        let api = crate::core::ir::ApiSurface {
+            crate_name: "test_lib".to_string(),
+            version: "0.1.0".to_string(),
+            types: vec![crate::core::ir::TypeDef {
+                name: "PolygonAnnotationInput".to_string(),
+                rust_path: "test_lib::write::PolygonAnnotationInput".to_string(),
+                ..crate::core::ir::TypeDef::default()
+            }],
+            ..crate::core::ir::ApiSurface::default()
+        };
+        let code = gen_async_function(
+            &func,
+            &crate::backends::magnus::type_map::MagnusMapper,
+            &Default::default(),
+            &Default::default(),
+            "test_lib",
+            &api,
+        );
+        let conversion_at = code
+            .find("let pdf = unsafe { pdf.as_slice() }.to_vec();")
+            .unwrap_or_else(|| panic!("the RString parameter must be copied into a byte buffer:\n{code}"));
+        let call_at = code
+            .find("append_polygon_annotation(&pdf, page_index, &annotation_core)")
+            .unwrap_or_else(|| panic!("expected the core call to borrow the converted buffer:\n{code}"));
+        assert!(
+            conversion_at < call_at,
+            "the conversion must precede the call that borrows it:\n{code}"
+        );
+    }
+
     #[test]
     fn needs_variadic_arity_detects_optional_params() {
         let required = ParamDef {

@@ -1,5 +1,5 @@
 use super::*;
-use crate::core::ir::{EnumDef, EnumVariant, FieldDef, TypeDef, TypeRef};
+use crate::core::ir::{EnumDef, EnumVariant, FieldDef, ParamDef, TypeDef, TypeRef};
 
 #[test]
 fn untagged_record_enum_retains_native_identity_and_typed_factories() {
@@ -505,5 +505,43 @@ fn gen_enum_keeps_bare_string_for_externally_tagged_enum() {
     assert!(
         code.contains("serde_json::from_str(&json_str)"),
         "data enum must keep the from_str path: {code}"
+    );
+}
+
+/// An instance method taking `&[u8]` decodes the argument as `magnus::RString` and must copy it
+/// into a `Vec<u8>` before the core call borrows it, mirroring the free-function path. Without
+/// the conversion the generated method passes `&data: &RString` where the core expects `&[u8]`.
+#[test]
+fn bytes_param_in_an_instance_method_is_converted_before_the_core_call() {
+    let method = MethodDef {
+        name: "consume".to_string(),
+        params: vec![ParamDef {
+            name: "data".to_string(),
+            ty: TypeRef::Bytes,
+            is_ref: true,
+            ..ParamDef::default()
+        }],
+        return_type: TypeRef::Bytes,
+        receiver: Some(ReceiverKind::Ref),
+        ..MethodDef::default()
+    };
+    let typ = make_typedef("Parser", vec![]);
+
+    let code = gen_instance_method(&method, &MagnusMapper, &typ, &Default::default(), "test_lib");
+
+    let conversion = "let data = unsafe { data.as_slice() }.to_vec();";
+    let conversion_at = code
+        .find(conversion)
+        .unwrap_or_else(|| panic!("the RString parameter must be copied into a byte buffer:\n{code}"));
+    let call_at = code
+        .find("core_self.consume(&data)")
+        .unwrap_or_else(|| panic!("expected the core call to borrow the converted buffer:\n{code}"));
+    assert!(
+        conversion_at < call_at,
+        "the conversion must precede the call that borrows it:\n{code}"
+    );
+    assert!(
+        code.contains("data: magnus::RString"),
+        "the Ruby-facing parameter still decodes as a String:\n{code}"
     );
 }
