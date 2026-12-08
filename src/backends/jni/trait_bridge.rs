@@ -329,6 +329,14 @@ mod writeback_and_dispatch_tests {
         &rest[..end]
     }
 
+    /// The sync `__alef_dispatch` helper and everything after it in the bridge.
+    fn sync_dispatch_helper(code: &str) -> &str {
+        let start = code
+            .find("fn __alef_dispatch(")
+            .unwrap_or_else(|| panic!("bridge must define the sync dispatch helper:\n{code}"));
+        &code[start..]
+    }
+
     /// The body of the `attach_current_thread` closure inside the async dispatch helper.
     fn attach_closure(helper: &str) -> &str {
         let start = helper
@@ -381,6 +389,51 @@ mod writeback_and_dispatch_tests {
         assert!(
             code.contains("tokio::task::spawn_blocking(move ||") && code.contains("attach_current_thread(|env|"),
             "dispatch helper must attach the JVM on the blocking pool:\n{code}"
+        );
+    }
+
+    /// `spawn_blocking` requires a `Send` closure, and a raw `jobject` (`*mut _jobject`) is not
+    /// `Send`. The helper must capture the runtime's `Send` id wrapper instead, so the generated
+    /// crate does not fail with E0277, and rewrap the id inside the blocking thread's own guard.
+    #[test]
+    fn async_dispatch_captures_a_send_object_id() {
+        let code = generate(&post_processor_trait(false, true));
+        let helper = async_dispatch_helper(&code);
+        assert!(
+            helper.contains("let object = JniSendObjectId::new(self.inner.as_obj());"),
+            "async dispatch must capture the Send object id, not a bare raw pointer:\n{helper}"
+        );
+        assert!(
+            !helper.contains("as_raw()"),
+            "the raw JNI pointer must not cross into the blocking closure itself:\n{helper}"
+        );
+        assert!(
+            helper.contains("let obj = unsafe { object.to_object(env) };"),
+            "the blocking thread must re-wrap the id under its own attach guard:\n{helper}"
+        );
+        assert!(
+            helper.contains("let method_name = method.to_string();"),
+            "the owned method name must not shadow the borrowed one the error message uses:\n{helper}"
+        );
+        assert!(
+            include_str!("templates/runtime_helpers.rs.jinja").contains("unsafe impl Send for JniSendObjectId {}"),
+            "the runtime helpers must define the `Send` object id wrapper"
+        );
+    }
+
+    /// The sync dispatch runs on the calling thread, so it needs no `Send` wrapper; it must keep
+    /// handing the borrowed global reference to `jni_dispatch_json` directly.
+    #[test]
+    fn sync_dispatch_uses_the_borrowed_reference_directly() {
+        let code = generate(&post_processor_trait(false, false));
+        let helper = sync_dispatch_helper(&code);
+        assert!(
+            helper.contains("jni_dispatch_json(env, self.inner.as_obj(), method, args_json)"),
+            "sync dispatch must pass the borrowed reference directly:\n{helper}"
+        );
+        assert!(
+            !helper.contains("spawn_blocking") && !helper.contains("JniSendObjectId"),
+            "sync dispatch must not gain a Send wrapper:\n{helper}"
         );
     }
 
