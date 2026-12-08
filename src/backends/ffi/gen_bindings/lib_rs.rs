@@ -144,6 +144,9 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
     let ffi_param_enums = &lib_setup.ffi_param_enums;
     let clone_names = &lib_setup.clone_names;
     let serde_names = &lib_setup.serde_names;
+    // Every declared enum, not just the `Copy` ones: the element accessor's `insert_handle`
+    // needs a matching free function, and the backend never emits one for any enum.
+    let enum_type_names: ahash::AHashSet<String> = api.enums.iter().map(|e| e.name.clone()).collect();
 
     let empty_fields_c_types = std::collections::HashMap::new();
     let fields_c_types = lib_setup.fields_c_types.unwrap_or(&empty_fields_c_types);
@@ -367,9 +370,15 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
                 if field.optional && optional_leaf_needs_presence_signal(&field.ty) {
                     builder.add_item(&gen_field_presence_accessor(typ, field, prefix, &core_import));
                 }
-                if let Some(accessor) =
-                    gen_vec_named_element_accessor(typ, field, prefix, &core_import, path_map, clone_names)
-                {
+                if let Some(accessor) = gen_vec_named_element_accessor(
+                    typ,
+                    field,
+                    prefix,
+                    &core_import,
+                    path_map,
+                    clone_names,
+                    &enum_type_names,
+                ) {
                     builder.add_item(&accessor);
                 }
             }

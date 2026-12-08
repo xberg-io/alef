@@ -3,7 +3,7 @@
 use super::super::FfiBackend;
 use super::common::{sample_api, sample_config};
 use crate::core::backend::Backend;
-use crate::core::ir::{CoreWrapper, FieldDef, TypeDef, TypeRef};
+use crate::core::ir::{CoreWrapper, EnumDef, FieldDef, TypeDef, TypeRef};
 
 /// A `Vec<Arc<Named>>` field yields `Arc<Named>` from the slice's `.cloned()`, but the element
 /// handle stores an owned `Named`. The generated accessor must unwrap the `Arc` before
@@ -93,5 +93,74 @@ fn set_named_field_does_not_get_index_element_accessor() {
     assert!(
         source.contains("fn my_lib_redaction_config_categories(handle: AlefHandle)"),
         "the whole-collection JSON getter must remain for a set field:\n{source}"
+    );
+}
+
+/// An enum element crosses the C ABI as an `int32_t` discriminant and has no `_free` function, so
+/// an element-handle accessor would leak a registry entry per read and its doc comment would name
+/// a symbol the backend never emits. `Vec<Struct>` must keep its accessor: the struct does have a
+/// `_free` and its elements are genuinely opaque handles.
+#[test]
+fn enum_element_field_does_not_get_index_element_accessor_but_struct_element_does() {
+    let mut api = sample_api();
+    api.enums.push(EnumDef {
+        name: "HostMatcher".into(),
+        rust_path: "my_lib::HostMatcher".into(),
+        has_serde: true,
+        is_copy: false,
+        ..Default::default()
+    });
+    api.types.push(TypeDef {
+        name: "Table".into(),
+        rust_path: "my_lib::Table".into(),
+        is_clone: true,
+        has_serde: true,
+        fields: vec![FieldDef {
+            name: "id".into(),
+            ty: TypeRef::String,
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    api.types.push(TypeDef {
+        name: "SsrfPolicy".into(),
+        rust_path: "my_lib::SsrfPolicy".into(),
+        is_clone: true,
+        has_serde: true,
+        fields: vec![
+            FieldDef {
+                name: "allowlist".into(),
+                ty: TypeRef::Vec(Box::new(TypeRef::Named("HostMatcher".into()))),
+                ..Default::default()
+            },
+            FieldDef {
+                name: "tables".into(),
+                ty: TypeRef::Vec(Box::new(TypeRef::Named("Table".into()))),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    });
+
+    let source = FfiBackend
+        .generate_bindings(&api, &sample_config())
+        .unwrap()
+        .into_iter()
+        .find(|file| file.path.ends_with("lib.rs"))
+        .unwrap()
+        .content;
+
+    assert!(
+        !source.contains("my_lib_ssrf_policy_allowlist_get(handle: AlefHandle, index: usize)"),
+        "a `Vec<Enum>` field must not get an element-handle accessor: its element is an int32_t \
+         and no host matcher free function exists:\n{source}"
+    );
+    assert!(
+        source.contains("fn my_lib_ssrf_policy_allowlist(handle: AlefHandle)"),
+        "the whole-collection JSON getter must remain for a `Vec<Enum>` field:\n{source}"
+    );
+    assert!(
+        source.contains("fn my_lib_ssrf_policy_tables_get(handle: AlefHandle, index: usize) -> AlefHandle"),
+        "a `Vec<Struct>` field must keep its indexed element accessor:\n{source}"
     );
 }
