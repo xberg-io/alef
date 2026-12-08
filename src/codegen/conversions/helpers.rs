@@ -1,4 +1,5 @@
 mod clippy_allow;
+mod core_wrappers;
 mod eligibility;
 mod enum_arms;
 mod field_fragments;
@@ -9,6 +10,9 @@ mod text_value;
 mod type_discovery;
 
 pub(crate) use clippy_allow::{clippy_allow_attr_line, needs_clippy_allow};
+pub(crate) use core_wrappers::{
+    unwrap_smart_pointer, unwrap_smart_pointer_in_option, wrap_smart_pointer, wrap_smart_pointer_in_option,
+};
 pub use eligibility::{
     can_generate_conversion, can_generate_enum_conversion, can_generate_enum_conversion_from_core, convertible_types,
     core_to_binding_convertible_types, core_to_binding_from_impl_emitted, has_sanitized_fields, is_newtype,

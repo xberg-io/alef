@@ -280,29 +280,25 @@ pub(crate) fn is_enum_named(ty: &TypeRef, enum_names: &HashSet<&str>) -> bool {
     }
 }
 
-/// Like `bridge_type_enum_aware_ref` but degrades `Vec<Named>` getters to `Vec<String>` for a
-/// first-class parent.
+/// Like `bridge_type_enum_aware_ref` but degrades `Vec<Named>` getters to `Vec<String>` when the
+/// element has no first-class Swift form.
 ///
-/// The degradation is keyed on the *containing* type, not the element:
-/// - When the parent is first-class-emittable (`parent_first_class = true`), its Codable Swift
-///   wrapper decodes each `Vec<Named(struct)>` element from JSON, so the getter returns
-///   `Vec<String>`. (A first-class parent's Vec elements are always first-class or serde enums.)
-/// - When the parent is rendered as an opaque handle (`parent_first_class = false`, e.g.
-///   `ExtractionResult`), there is no Codable wrapper; consumers access elements through the
-///   opaque `RustBridge.{Elem}` accessors (`results()[0].mimeType()`). The getter must therefore
-///   return a real `Vec<Opaque>`, matching the constructor param. swift-bridge supports this for
-///   declared opaque `type T;`. The extern getter keeps its `RustVec` return but takes the Swift
-///   reserved internal name; the `owned_vec` module declares `<field>()` on top of it, returning
-///   an array of owned elements, because an element read from a `RustVec` by index does not
-///   keep the vector alive.
+/// - A first-class element (`Vec<Named(first-class DTO)>`) keeps the real `Vec<T>`: the element
+///   has a `RustBridge` handle and a first-class Swift struct, so the wrapper maps each handle
+///   (`try T($0)`), exactly as a constructor parameter already crosses. The extern getter takes
+///   the reserved internal Swift name and `owned_vec` declares the public accessor on top.
+/// - A serde struct with no first-class form (or an enum element, whose `Vectorizable` is broken)
+///   is JSON-marshaled to `Vec<String>`, so the parent's Codable wrapper decodes each element.
+/// - An opaque parent (`parent_first_class = false`) keeps the real `Vec<Opaque>` form; there is
+///   no Codable wrapper, and consumers read elements through the `RustBridge.{Elem}` accessors.
 ///
-/// `Vec<Named(enum)>` is always `Vec<String>` (swift-bridge's `Vectorizable` is broken for enums),
-/// regardless of the parent.
+/// `Vec<Named(enum)>` is always `Vec<String>`, regardless of the parent.
 pub(crate) fn bridge_type_enum_and_serde_struct_aware(
     ty: &TypeRef,
     enum_names: &HashSet<&str>,
     no_serde_names: &HashSet<&str>,
     parent_first_class: bool,
+    first_class_names: &HashSet<&str>,
 ) -> String {
     match ty {
         TypeRef::Named(n) if enum_names.contains(n.as_str()) => "String".to_string(),
@@ -310,7 +306,10 @@ pub(crate) fn bridge_type_enum_and_serde_struct_aware(
             if let TypeRef::Named(n) = inner.as_ref() {
                 let is_enum = enum_names.contains(n.as_str());
                 let has_serde = !no_serde_names.contains(n.as_str());
-                if is_enum || (parent_first_class && has_serde) {
+                let element_is_first_class = first_class_names.contains(n.as_str());
+                // ~keep A first-class element keeps the real Vec<T> (see the doc comment above);
+                // only an element with no first-class form still needs the JSON degradation.
+                if is_enum || (parent_first_class && has_serde && !element_is_first_class) {
                     return "Vec<String>".to_string();
                 }
             }

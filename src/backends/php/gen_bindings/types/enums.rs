@@ -808,6 +808,12 @@ pub(crate) fn gen_flat_data_enum_variant_constructors(
                 .enumerate()
                 .map(|(idx, (p, expr))| {
                     let value = inline(p).unwrap_or(expr);
+                    let value = if p.optional {
+                        crate::codegen::conversions::helpers::wrap_smart_pointer_in_option(&value, &p.core_wrapper)
+                    } else {
+                        crate::codegen::conversions::helpers::wrap_smart_pointer(&value, &p.core_wrapper)
+                    }
+                    .unwrap_or(value);
                     let value = if ctor.boxed[idx] {
                         if p.optional {
                             format!("{value}.map(Box::new)")

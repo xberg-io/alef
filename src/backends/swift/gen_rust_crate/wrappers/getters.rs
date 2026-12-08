@@ -178,6 +178,7 @@ pub(super) fn emit_getters(
                 enum_names,
                 no_serde_names,
                 parent_first_class,
+                first_class_names,
                 out,
             );
         } else if matches!(
@@ -533,6 +534,7 @@ fn emit_vec_getter(
     enum_names: &HashSet<&str>,
     no_serde_names: &HashSet<&str>,
     parent_first_class: bool,
+    first_class_names: &HashSet<&str>,
     out: &mut String,
 ) {
     let _name = &ctx.name;
@@ -541,7 +543,11 @@ fn emit_vec_getter(
     if let TypeRef::Named(wrapper) = inner {
         let is_enum = enum_names.contains(wrapper.as_str());
         let has_serde = !no_serde_names.contains(wrapper.as_str());
-        if !is_enum && has_serde && parent_first_class {
+        // ~keep A first-class element bridges as the real `Vec<Wrapper>`, so the wrapper maps each
+        // handle. Only an element with no first-class Swift form needs the JSON degradation.
+        let json_degraded =
+            !is_enum && has_serde && parent_first_class && !first_class_names.contains(wrapper.as_str());
+        if json_degraded {
             emit_vec_struct_serde_getter(field, ctx, out);
         } else {
             let elem_expr = match field.vec_inner_core_wrapper {

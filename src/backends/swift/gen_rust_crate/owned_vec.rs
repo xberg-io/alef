@@ -241,6 +241,7 @@ pub(crate) fn owned_vec_getters(ty: &TypeDef, facts: &OwnedVecGetterFacts<'_, '_
                 facts.enum_kinds,
                 facts.no_serde_names,
                 parent_first_class,
+                facts.first_class_names,
                 facts.text_types,
             );
             let element = owned_vec_element(&bridge_ty)?;

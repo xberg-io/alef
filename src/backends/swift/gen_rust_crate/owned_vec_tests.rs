@@ -290,3 +290,72 @@ fn distinct_global_overload_parameters_do_not_collide_with_raw_owned_alias() {
     ];
     assert!(emit(&api, &config()).is_ok());
 }
+
+#[test]
+fn first_class_parent_vec_of_first_class_named_bridges_the_real_element_type() {
+    let mut results = handle(
+        "BatchResults",
+        vec![field("results", vec_of(TypeRef::Named("Choice".into())))],
+    );
+    results.is_opaque = false;
+    let mut choice = handle("Choice", vec![field("index", TypeRef::Primitive(PrimitiveType::U32))]);
+    choice.is_opaque = false;
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![results, choice],
+        ..Default::default()
+    };
+    let files = emit(&api, &config()).unwrap();
+
+    let lib_rs = &file_named(&files, "lib.rs").unwrap().content;
+    assert!(
+        lib_rs.contains("fn results(&self) -> Vec<Choice>;"),
+        "the extern getter must return the element handle, not JSON strings: {lib_rs}"
+    );
+    assert!(!lib_rs.contains("fn results(&self) -> Vec<String>;"), "{lib_rs}");
+    assert!(
+        !lib_rs.contains("serde_json::to_string(elem)"),
+        "the getter body must move handles, not JSON-encode each element: {lib_rs}"
+    );
+
+    let swift = &file_named(&files, "ZSwiftOwnedVecAccessors.swift")
+        .expect("a getter returning a vector of handles needs an owned-array accessor")
+        .content;
+    assert!(
+        swift.contains("public func results() -> [Choice] {"),
+        "the owned-array accessor must expose the element handle: {swift}"
+    );
+    assert!(!swift.contains("public func results() -> [RustString] {"), "{swift}");
+}
+
+/// Negative control for the shape swift-bridge cannot express: an optional `Vec` collapses to a
+/// single JSON `String` (see `field_needs_json_bridge`), so it must not gain a `RustVec`
+/// accessor at all.
+#[test]
+fn optional_vec_of_named_keeps_the_json_bridge() {
+    let optional_results = FieldDef {
+        name: "results".to_string(),
+        ty: vec_of(TypeRef::Named("Choice".into())),
+        optional: true,
+        ..Default::default()
+    };
+    let mut results = handle("BatchResults", vec![optional_results]);
+    results.is_opaque = false;
+    let mut choice = handle("Choice", vec![field("index", TypeRef::Primitive(PrimitiveType::U32))]);
+    choice.is_opaque = false;
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![results, choice],
+        ..Default::default()
+    };
+    let files = emit(&api, &config()).unwrap();
+
+    let lib_rs = &file_named(&files, "lib.rs").unwrap().content;
+    assert!(
+        lib_rs.contains("fn results(&self) -> String;"),
+        "an optional Vec has no swift-bridge form and stays a JSON string: {lib_rs}"
+    );
+    assert!(file_named(&files, "ZSwiftOwnedVecAccessors.swift").is_none());
+}

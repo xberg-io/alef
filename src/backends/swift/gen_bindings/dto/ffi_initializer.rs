@@ -108,7 +108,9 @@ impl Initializer<'_> {
         if field.optional && matches!(field.ty, TypeRef::Vec(_)) {
             return json_read(&accessor, &format!("{}?", self.mapper.map_type(&field.ty)), false);
         }
-        if is_vec_of_serde_struct(&field.ty, self.serde_struct_names) {
+        if is_vec_of_serde_struct(&field.ty, self.serde_struct_names)
+            && !self.vec_elements_are_first_class(field, optional)
+        {
             return self.serde_vector(field, &accessor, optional);
         }
         if let Some(expression) = self.projected_text(field, &accessor) {
@@ -162,6 +164,20 @@ impl Initializer<'_> {
             ));
         }
         Some(fallback)
+    }
+
+    /// True when every element of a non-optional `Vec<Named>` is a first-class DTO. Such a vector
+    /// bridges as the real `Vec<Wrapper>`, so the initializer maps each handle; the JSON-decoding
+    /// `serde_vector` path applies only to elements with no first-class Swift form. An optional
+    /// vector still collapses to a single JSON `String` (`field_needs_json_bridge`), so it keeps
+    /// the serde path.
+    fn vec_elements_are_first_class(&self, field: &FieldDef, optional: bool) -> bool {
+        !optional
+            && matches!(
+                &field.ty,
+                TypeRef::Vec(inner)
+                    if matches!(inner.as_ref(), TypeRef::Named(n) if self.known_dto_names.contains(n.as_str()))
+            )
     }
 
     fn serde_vector(&self, field: &FieldDef, accessor: &str, optional: bool) -> String {

@@ -14,7 +14,11 @@ pub(super) fn enum_variant_field_conv_to_core(binding: &str, field: &FieldDef) -
     }
     match &field.ty {
         TypeRef::Named(_) => match field.core_wrapper {
-            CoreWrapper::Arc | CoreWrapper::ArcMutex => format!("std::sync::Arc::new({binding}.into())"),
+            CoreWrapper::Arc | CoreWrapper::ArcMutex => crate::codegen::conversions::helpers::wrap_smart_pointer(
+                &format!("{binding}.into()"),
+                &field.core_wrapper,
+            )
+            .expect("Arc/ArcMutex always wraps"),
             _ if field.is_boxed => format!("Box::new({binding}.into())"),
             _ => format!("{binding}.into()"),
         },
@@ -23,7 +27,16 @@ pub(super) fn enum_variant_field_conv_to_core(binding: &str, field: &FieldDef) -
         TypeRef::Char => format!("{binding}.chars().next().unwrap_or_default()"),
         TypeRef::Path => format!("std::path::PathBuf::from({binding})"),
         TypeRef::Vec(inner) => match inner.as_ref() {
-            TypeRef::Named(_) => format!("{binding}.into_iter().map(Into::into).collect()"),
+            TypeRef::Named(_) => {
+                let element = match crate::codegen::conversions::helpers::wrap_smart_pointer(
+                    "v.into()",
+                    &field.vec_inner_core_wrapper,
+                ) {
+                    Some(wrapped) => format!("|v| {wrapped}"),
+                    None => "Into::into".to_string(),
+                };
+                format!("{binding}.into_iter().map({element}).collect()")
+            }
             TypeRef::String => binding.to_string(),
             _ => format!("{binding}.into_iter().map(|x| x as _).collect::<Vec<_>>()"),
         },
@@ -50,9 +63,17 @@ pub(super) fn enum_variant_field_conv(binding: &str, field: &FieldDef, source_cr
         return sanitized_field_expression(binding, &field.ty);
     }
     match &field.ty {
-        TypeRef::Named(name) if field.is_boxed => format!("{name}::from(*{binding})"),
-        TypeRef::Named(name) => format!("{name}::from({binding})"),
-        TypeRef::Vec(inner) => vector_field_expression(binding, inner),
+        TypeRef::Named(name) => match field.core_wrapper {
+            CoreWrapper::Arc | CoreWrapper::ArcMutex => {
+                let unwrapped =
+                    crate::codegen::conversions::helpers::unwrap_smart_pointer(binding, &field.core_wrapper)
+                        .expect("Arc/ArcMutex always unwraps");
+                format!("{name}::from({unwrapped})")
+            }
+            _ if field.is_boxed => format!("{name}::from(*{binding})"),
+            _ => format!("{name}::from({binding})"),
+        },
+        TypeRef::Vec(inner) => vector_field_expression(binding, inner, &field.vec_inner_core_wrapper),
         TypeRef::String if matches!(field.core_wrapper, CoreWrapper::Cow) => format!("{binding}.into()"),
         TypeRef::String => binding.to_string(),
         TypeRef::Char => format!("{binding}.to_string()"),
@@ -68,9 +89,14 @@ pub(super) fn enum_variant_field_conv(binding: &str, field: &FieldDef, source_cr
     }
 }
 
-fn vector_field_expression(binding: &str, inner: &TypeRef) -> String {
+fn vector_field_expression(binding: &str, inner: &TypeRef, vec_inner_core_wrapper: &CoreWrapper) -> String {
     match inner {
-        TypeRef::Named(name) => format!("{binding}.into_iter().map({name}::from).collect()"),
+        TypeRef::Named(name) => {
+            match crate::codegen::conversions::helpers::unwrap_smart_pointer("v", vec_inner_core_wrapper) {
+                Some(unwrapped) => format!("{binding}.into_iter().map(|v| {name}::from({unwrapped})).collect()"),
+                None => format!("{binding}.into_iter().map({name}::from).collect()"),
+            }
+        }
         TypeRef::Primitive(_) => format!("{binding}.into_iter().map(|x| x as _).collect()"),
         TypeRef::String => binding.to_string(),
         _ => format!("{binding}.into_iter().map(|s| s.into()).collect()"),
@@ -105,4 +131,88 @@ fn optional_inner(field: &FieldDef) -> Option<(FieldDef, bool)> {
         },
         nested,
     ))
+}
+
+#[cfg(test)]
+mod arc_variant_tests {
+    use super::{enum_variant_field_conv, enum_variant_field_conv_to_core};
+    use crate::core::ir::{CoreWrapper, FieldDef, TypeRef};
+
+    fn field(name: &str, ty: TypeRef, optional: bool, core_wrapper: CoreWrapper, vec_inner: CoreWrapper) -> FieldDef {
+        FieldDef {
+            name: name.to_string(),
+            ty,
+            optional,
+            core_wrapper,
+            vec_inner_core_wrapper: vec_inner,
+            ..FieldDef::default()
+        }
+    }
+
+    fn named(optional: bool) -> FieldDef {
+        field(
+            "result",
+            TypeRef::Named("CrawlPageResult".to_string()),
+            optional,
+            CoreWrapper::Arc,
+            CoreWrapper::None,
+        )
+    }
+
+    fn vec(optional: bool) -> FieldDef {
+        field(
+            "pages",
+            TypeRef::Vec(Box::new(TypeRef::Named("CrawlPageResult".to_string()))),
+            optional,
+            CoreWrapper::None,
+            CoreWrapper::Arc,
+        )
+    }
+
+    /// binding→core: a `Named` Arc field moves the converted value into a new `Arc`.
+    #[test]
+    fn arc_variant_field_wraps_the_converted_value() {
+        assert_eq!(
+            enum_variant_field_conv_to_core("result", &named(false)),
+            "std::sync::Arc::new(result.into())"
+        );
+        assert_eq!(
+            enum_variant_field_conv_to_core("result", &named(true)),
+            "result.map(|value| std::sync::Arc::new(value.into()))"
+        );
+    }
+
+    /// core→binding: a `Named` Arc field deref-clones the shared value before converting it.
+    #[test]
+    fn arc_variant_field_unwraps_the_shared_value() {
+        assert_eq!(
+            enum_variant_field_conv("result", &named(false), "test_lib"),
+            "CrawlPageResult::from((*result).clone())"
+        );
+        assert_eq!(
+            enum_variant_field_conv("result", &named(true), "test_lib"),
+            "result.map(|value| CrawlPageResult::from((*value).clone()))"
+        );
+    }
+
+    /// `Vec<Arc<T>>`: the element wrapper applies per element, in both directions.
+    #[test]
+    fn vec_of_arc_variant_field_wraps_and_unwraps_each_element() {
+        assert_eq!(
+            enum_variant_field_conv_to_core("pages", &vec(false)),
+            "pages.into_iter().map(|v| std::sync::Arc::new(v.into())).collect()"
+        );
+        assert_eq!(
+            enum_variant_field_conv_to_core("pages", &vec(true)),
+            "pages.map(|value| value.into_iter().map(|v| std::sync::Arc::new(v.into())).collect())"
+        );
+        assert_eq!(
+            enum_variant_field_conv("pages", &vec(false), "test_lib"),
+            "pages.into_iter().map(|v| CrawlPageResult::from((*v).clone())).collect()"
+        );
+        assert_eq!(
+            enum_variant_field_conv("pages", &vec(true), "test_lib"),
+            "pages.map(|value| value.into_iter().map(|v| CrawlPageResult::from((*v).clone())).collect())"
+        );
+    }
 }

@@ -288,10 +288,13 @@ pub(crate) fn gen_flat_data_enum_from_impls(
 ///
 /// - Sanitized fields cannot be converted (the core type is unknown/complex); emit `None`.
 /// - `is_boxed` fields: unbox with `*` before converting.
+/// - `Arc<T>` fields: deref-clone the shared value before converting (see
+///   [`crate::codegen::conversions::helpers::unwrap_smart_pointer`]).
 /// - `TypeRef::Path`: convert via `to_string_lossy().into_owned()`.
 /// - `TypeRef::Primitive(Usize | U64 | Isize)`: cast to `i64` (PHP's integer representation).
 /// - Everything else: use `.into()` / `.map(Into::into)`.
 fn flat_enum_core_to_binding_field_expr(f: &crate::core::ir::FieldDef, bound_var: &str) -> String {
+    use crate::codegen::conversions::helpers::unwrap_smart_pointer;
     use crate::core::ir::{PrimitiveType, TypeRef};
 
     if f.sanitized {
@@ -315,11 +318,19 @@ fn flat_enum_core_to_binding_field_expr(f: &crate::core::ir::FieldDef, bound_var
                 wrap_some(format!("{bound_var} as i64"))
             }
         }
-        TypeRef::Named(_) if f.is_boxed => {
+        TypeRef::Named(_) => {
             if f.optional {
-                format!("{bound_var}.map(|v| (*v).into())")
-            } else {
+                match unwrap_smart_pointer("v", &f.core_wrapper) {
+                    Some(unwrapped) => format!("{bound_var}.map(|v| {unwrapped}.into())"),
+                    None if f.is_boxed => format!("{bound_var}.map(|v| (*v).into())"),
+                    None => format!("{bound_var}.map(Into::into)"),
+                }
+            } else if let Some(unwrapped) = unwrap_smart_pointer(bound_var, &f.core_wrapper) {
+                wrap_some(format!("{unwrapped}.into()"))
+            } else if f.is_boxed {
                 wrap_some(format!("(*{bound_var}).into()"))
+            } else {
+                wrap_some(format!("{bound_var}.into()"))
             }
         }
         TypeRef::Primitive(_) | TypeRef::String => {
@@ -330,10 +341,15 @@ fn flat_enum_core_to_binding_field_expr(f: &crate::core::ir::FieldDef, bound_var
             }
         }
         TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(_)) => {
+            let element =
+                match crate::codegen::conversions::helpers::unwrap_smart_pointer("v", &f.vec_inner_core_wrapper) {
+                    Some(unwrapped) => format!("|v| {unwrapped}.into()"),
+                    None => "Into::into".to_string(),
+                };
             if f.optional {
-                format!("{bound_var}.map(|v| v.into_iter().map(Into::into).collect())")
+                format!("{bound_var}.map(|v| v.into_iter().map({element}).collect())")
             } else {
-                wrap_some(format!("{bound_var}.into_iter().map(Into::into).collect()"))
+                wrap_some(format!("{bound_var}.into_iter().map({element}).collect()"))
             }
         }
         _ => {
@@ -351,10 +367,13 @@ fn flat_enum_core_to_binding_field_expr(f: &crate::core::ir::FieldDef, bound_var
 ///
 /// - Sanitized fields: emit `Default::default()` (cannot round-trip through PHP).
 /// - `is_boxed` fields: wrap the result in `Box::new(...)`.
+/// - `Arc<T>` fields: wrap the converted value in a new `Arc` (see
+///   [`crate::codegen::conversions::helpers::wrap_smart_pointer`]).
 /// - `TypeRef::Path`: convert `String → PathBuf` via `PathBuf::from`.
 /// - `TypeRef::Primitive(Usize | U64 | Isize)`: cast `i64 → usize/u64/isize`.
 /// - Everything else: `.into()` / `.map(Into::into)`.
 fn flat_enum_binding_to_core_field_expr(f: &crate::core::ir::FieldDef, flat_name: &str) -> String {
+    use crate::codegen::conversions::helpers::{wrap_smart_pointer, wrap_smart_pointer_in_option};
     use crate::core::ir::{PrimitiveType, TypeRef};
 
     if f.sanitized {
@@ -394,10 +413,14 @@ fn flat_enum_binding_to_core_field_expr(f: &crate::core::ir::FieldDef, flat_name
             }
         }
         TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(_)) => {
+            let element = match wrap_smart_pointer("v.into()", &f.vec_inner_core_wrapper) {
+                Some(wrapped) => format!("|v| {wrapped}"),
+                None => "Into::into".to_string(),
+            };
             if f.optional {
-                format!("val.{flat_name}.map(|v| v.into_iter().map(Into::into).collect())")
+                format!("val.{flat_name}.map(|v| v.into_iter().map({element}).collect())")
             } else {
-                format!("val.{flat_name}.map(|v| v.into_iter().map(Into::into).collect()).unwrap_or_default()")
+                format!("val.{flat_name}.map(|v| v.into_iter().map({element}).collect()).unwrap_or_default()")
             }
         }
         _ => {
@@ -408,6 +431,13 @@ fn flat_enum_binding_to_core_field_expr(f: &crate::core::ir::FieldDef, flat_name
             }
         }
     };
+
+    let expr = if f.optional {
+        wrap_smart_pointer_in_option(&expr, &f.core_wrapper)
+    } else {
+        wrap_smart_pointer(&expr, &f.core_wrapper)
+    }
+    .unwrap_or(expr);
 
     if f.is_boxed { format!("Box::new({expr})") } else { expr }
 }

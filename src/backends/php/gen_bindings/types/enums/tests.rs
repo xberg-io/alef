@@ -656,3 +656,108 @@ mod flat_data_enum_from_impls_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod arc_variant_tests {
+    use super::super::{gen_flat_data_enum_from_impls, gen_flat_data_enum_variant_constructors};
+    use crate::backends::php::type_map::PhpMapper;
+    use crate::core::ir::{CoreWrapper, EnumDef, EnumVariant, FieldDef, TypeRef};
+    use ahash::AHashSet;
+
+    fn arc_field(name: &str, ty: TypeRef, core_wrapper: CoreWrapper, vec_inner: CoreWrapper) -> FieldDef {
+        FieldDef {
+            name: name.to_string(),
+            ty,
+            core_wrapper,
+            vec_inner_core_wrapper: vec_inner,
+            ..FieldDef::default()
+        }
+    }
+
+    fn crawl_event() -> EnumDef {
+        EnumDef {
+            name: "CrawlEvent".to_string(),
+            rust_path: "test_lib::CrawlEvent".to_string(),
+            serde_tag: Some("type".to_string()),
+            variants: vec![EnumVariant {
+                name: "Page".to_string(),
+                fields: vec![
+                    arc_field(
+                        "result",
+                        TypeRef::Named("CrawlPageResult".to_string()),
+                        CoreWrapper::Arc,
+                        CoreWrapper::None,
+                    ),
+                    arc_field(
+                        "pages",
+                        TypeRef::Vec(Box::new(TypeRef::Named("CrawlPageResult".to_string()))),
+                        CoreWrapper::None,
+                        CoreWrapper::Arc,
+                    ),
+                ],
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+    }
+
+    fn mapper() -> PhpMapper {
+        PhpMapper {
+            enum_names: AHashSet::new(),
+            data_enum_names: AHashSet::new(),
+            untagged_data_enum_names: AHashSet::new(),
+            json_string_enum_names: AHashSet::new(),
+        }
+    }
+
+    /// Both flat-enum `From` directions must apply the field's `Arc` wrapper: core→binding
+    /// deref-clones, binding→core re-wraps in a new `Arc`.
+    #[test]
+    fn flat_enum_arc_fields_are_unwrapped_and_wrapped() {
+        let generated = gen_flat_data_enum_from_impls(&crawl_event(), "test_lib", None);
+
+        assert!(
+            generated.contains("result: Some((*result).clone().into())"),
+            "core→binding must deref-clone the Arc payload; got:\n{generated}"
+        );
+        assert!(
+            generated.contains("pages: Some(pages.into_iter().map(|v| (*v).clone().into()).collect())"),
+            "core→binding must deref-clone each Vec<Arc<T>> element; got:\n{generated}"
+        );
+        assert!(
+            generated.contains("result: std::sync::Arc::new(val.result.map(Into::into).unwrap_or_default())"),
+            "binding→core must re-wrap the value in an Arc; got:\n{generated}"
+        );
+        assert!(
+            generated.contains(
+                "pages: val.pages.map(|v| v.into_iter().map(|v| std::sync::Arc::new(v.into())).collect()).unwrap_or_default()"
+            ),
+            "binding→core must re-wrap each Vec<Arc<T>> element; got:\n{generated}"
+        );
+    }
+
+    /// The per-variant constructor builds the core variant directly, so it must apply the same
+    /// `Arc` wrapping as the `From` impl.
+    ///
+    /// A `Vec<Arc<T>>` constructor parameter stays out of this fix: the shared PHP call-argument
+    /// machinery carries `ParamDef`, which has no `vec_inner_core_wrapper` field, so the element
+    /// wrapper cannot be threaded there yet (the `From` impls above are covered).
+    #[test]
+    fn flat_enum_variant_constructor_wraps_arc_fields() {
+        let empty = AHashSet::new();
+        let generated = gen_flat_data_enum_variant_constructors(
+            &crawl_event(),
+            &mapper(),
+            &empty,
+            &empty,
+            &mapper().enum_names,
+            "test_lib",
+        )
+        .join("\n");
+
+        assert!(
+            generated.contains("result: std::sync::Arc::new(result.clone().into())"),
+            "the constructor must wrap the converted Arc field; got:\n{generated}"
+        );
+    }
+}
