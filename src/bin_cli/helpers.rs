@@ -473,9 +473,9 @@ pub(crate) struct MissingAndFrozenFiles {
     pub(crate) missing_gitignored: Vec<String>,
     pub(crate) frozen: Vec<FrozenFile>,
     /// Absolute paths of alef-owned files that already exist on disk but whose bytes no longer
-    /// match what this run's fresh render (`surface`) would produce — see [`drifted_managed_paths`]. ~keep
+    /// match what this run's fresh render (`surface`) would produce — see [`format_drift::drifted_managed_paths`]. ~keep
     pub(crate) drifted: Vec<String>,
-    /// Everything [`drifted_managed_paths`] was able to say about this crate's candidates, and
+    /// Everything [`format_drift::drifted_managed_paths`] was able to say about this crate's candidates, and
     /// everything it could not -- see [`format_drift::FormatDriftStats`], whose fields carry the
     /// per-counter rationale. Held as the one struct rather than unpacked into parallel `usize`
     /// fields so a new counter cannot be added to the comparison and silently dropped on the way
@@ -541,7 +541,8 @@ pub(crate) fn find_missing_and_frozen_generated_files(
     config_path: &std::path::Path,
     base_dir: &std::path::Path,
 ) -> anyhow::Result<MissingAndFrozenFiles> {
-    let (surface, stage_failures) = collect_managed_surface(languages, api, config, config_path, base_dir)?;
+    let (surface, stage_failures, sync_applied_paths) =
+        collect_managed_surface(languages, api, config, config_path, base_dir)?;
     // `surface` alone omits post-build-owned paths; see `verify_orphans::post_build_owned_paths`. ~keep
     let mut managed_paths: std::collections::HashSet<std::path::PathBuf> =
         surface.iter().map(|file| base_dir.join(&file.path)).collect();
@@ -550,7 +551,13 @@ pub(crate) fn find_missing_and_frozen_generated_files(
     ));
     let (missing, missing_gitignored) =
         super::verify_gitignore::split_missing_by_gitignore(base_dir, &missing_managed_paths(&surface, base_dir));
-    let (drifted, format_drift_stats) = drifted_managed_paths(&surface, base_dir, config);
+    // A crate whose docs stage emitted nothing needs no exclusion set, so take the ordinary
+    // entry point instead of allocating to say so.
+    let (drifted, format_drift_stats) = if sync_applied_paths.is_empty() {
+        drifted_managed_paths(&surface, base_dir, config)
+    } else {
+        drifted_managed_paths_with_sync_applied(&surface, base_dir, config, &sync_applied_paths)
+    };
     let mut result = MissingAndFrozenFiles {
         missing,
         missing_gitignored,
@@ -581,7 +588,7 @@ pub(crate) fn find_missing_and_frozen_generated_files(
 // file to stay under the file-modularization cap: their combined doc + body was the single
 // largest addition this check made to `helpers.rs`, and the concern is self-contained (it shares
 // nothing with the rest of this file beyond the `MissingAndFrozenFiles` fields it populates). ~keep
-use format_drift::drifted_managed_paths;
+use format_drift::{drifted_managed_paths, drifted_managed_paths_with_sync_applied};
 
 /// The absolute output roots this configuration writes with `overwrite = true`.
 ///
@@ -694,7 +701,11 @@ pub(crate) fn collect_managed_surface(
     config: &crate::core::config::ResolvedCrateConfig,
     config_path: &std::path::Path,
     base_dir: &std::path::Path,
-) -> anyhow::Result<(Vec<crate::core::backend::GeneratedFile>, Vec<StageFailure>)> {
+) -> anyhow::Result<(
+    Vec<crate::core::backend::GeneratedFile>,
+    Vec<StageFailure>,
+    std::collections::HashSet<std::path::PathBuf>,
+)> {
     // Every stage below reads the same `&api`/`&config` and returns owned files, so rendering
     // them is embarrassingly parallel -- and rendering is where the time goes: the two e2e
     // stages alone emit several thousand files each on a full consumer tree, which is most of
@@ -837,6 +848,12 @@ pub(crate) fn collect_managed_surface(
         readme_stage,
         docs_stage,
     ];
+    // The docs stage applies `sync.text_replacements` to its pages while rendering (alef#1060).
+    // Every other stage renders the raw backend bytes and the writer applies the same rules
+    // afterwards through `sync_versions`, so the drift comparison has to apply them itself --
+    // except here, where doing so would double-apply a non-idempotent rule. Indexed collect
+    // preserves the stage order above, so the last outcome is always the docs stage. ~keep
+    let docs_stage_index = stages.len() - 1;
     let outcomes: Vec<StageOutcome> = {
         use rayon::prelude::*;
         stages.par_iter().map(|stage| stage()).collect()
@@ -844,13 +861,17 @@ pub(crate) fn collect_managed_surface(
 
     let mut surface = std::collections::BTreeMap::new();
     let mut stage_failures = Vec::new();
-    for outcome in outcomes {
+    let mut sync_applied_paths = std::collections::HashSet::new();
+    for (index, outcome) in outcomes.into_iter().enumerate() {
         let (files, failures) = outcome?;
         stage_failures.extend(failures);
+        if index == docs_stage_index {
+            sync_applied_paths.extend(files.iter().map(|file| file.path.clone()));
+        }
         absorb_stage(&mut surface, files);
     }
 
-    Ok((surface.into_values().collect(), stage_failures))
+    Ok((surface.into_values().collect(), stage_failures, sync_applied_paths))
 }
 
 /// Pair a stage's rendered files with the [`StageFailure`] its generator reported alongside them,

@@ -11,6 +11,35 @@ use std::path::Path;
 /// For all files, whitespace is normalized (trailing whitespace stripped,
 /// trailing newline ensured) so that formatter-only diffs are ignored.
 pub fn diff_files(files: &[(Language, Vec<GeneratedFile>)], base_dir: &Path) -> anyhow::Result<Vec<String>> {
+    diff_files_inner(files, base_dir, &[], "")
+}
+
+/// [`diff_files`] with the workspace's `[[workspace.sync.text_replacements]]` rules applied to
+/// the rendered side, matching what `alef generate` does after writing.
+///
+/// The writer's post-write `sync_versions` pass applies these rules to every glob-matched file,
+/// so a preview that compares disk against the raw backend render reports permanent diffs for
+/// exactly the files a real generate would rewrite and then consider current. The rules live in
+/// `alef.toml`, not in the backend output, so the caller has to supply the resolved config. ~keep
+pub fn diff_files_with_sync(
+    files: &[(Language, Vec<GeneratedFile>)],
+    base_dir: &Path,
+    config: &crate::core::config::ResolvedCrateConfig,
+) -> anyhow::Result<Vec<String>> {
+    let replacements = config
+        .sync
+        .as_ref()
+        .map_or(&[][..], |sync| sync.text_replacements.as_slice());
+    let version = config.resolved_version().unwrap_or_default();
+    diff_files_inner(files, base_dir, replacements, &version)
+}
+
+fn diff_files_inner(
+    files: &[(Language, Vec<GeneratedFile>)],
+    base_dir: &Path,
+    sync_replacements: &[crate::core::config::TextReplacement],
+    version: &str,
+) -> anyhow::Result<Vec<String>> {
     let all_items: Vec<_> = files
         .iter()
         .flat_map(|(lang, lang_files)| lang_files.iter().map(move |f| (*lang, f)))
@@ -56,6 +85,16 @@ pub fn diff_files(files: &[(Language, Vec<GeneratedFile>)], base_dir: &Path) -> 
             } else {
                 generated
             };
+            // Apply the same post-generation sync pass `alef generate` runs after writing, so a
+            // file whose only difference is a configured `text_replacements` entry is not a
+            // pending change. Rules are already path-scoped by their own globs. ~keep
+            let generated = crate::cli::pipeline::apply_sync_text_replacements_to_rendered(
+                &generated,
+                &file.path,
+                base_dir,
+                sync_replacements,
+                version,
+            );
             let on_disk = if is_rust {
                 format_rust_content(base_dir, &full_path, &existing)
             } else {
@@ -142,6 +181,61 @@ mod tests {
             diffs,
             Vec::<String>::new(),
             "a managed TOML identical to its generated content must not be reported as pending"
+        );
+    }
+
+    /// A config carrying one `[[workspace.sync.text_replacements]]` rule, matching the surface
+    /// `alef generate` applies after writing. ~keep
+    fn sync_replacement_config(path: &str) -> crate::core::config::ResolvedCrateConfig {
+        let cfg: crate::core::config::NewAlefConfig = toml::from_str(&format!(
+            r#"
+[workspace]
+languages = ["rust"]
+
+[[workspace.sync.text_replacements]]
+path = "{path}"
+search = "old"
+replace = "new"
+
+[[crates]]
+name = "sample"
+sources = ["src/lib.rs"]
+"#
+        ))
+        .expect("valid config");
+        cfg.resolve().expect("resolvable").remove(0)
+    }
+
+    /// `alef diff` previews what `alef generate` would change. The writer applies
+    /// `sync.text_replacements` after writing, so a file whose only disk difference is that
+    /// applied rule is not a pending change. The plain `diff_files` call beside it is the
+    /// negative control: before the fix it reported this exact file, which is the bug. ~keep
+    #[test]
+    fn a_file_changed_only_by_a_configured_sync_replacement_reports_no_diff() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = "lib.rs";
+        let file = GeneratedFile {
+            path: std::path::PathBuf::from(path),
+            content: "pub fn greet() -> &'static str { \"old\" }\n".to_owned(),
+            generated_header: true,
+        };
+        let rendered = crate::cli::commands::adopt::managed_outputs(std::slice::from_ref(&file), dir.path())
+            .pop()
+            .expect("one managed output")
+            .content;
+        std::fs::write(dir.path().join(path), rendered.replace("\"old\"", "\"new\"")).expect("seed post-sync bytes");
+        let files = vec![(Language::Rust, vec![file])];
+
+        let diffs = diff_files_with_sync(&files, dir.path(), &sync_replacement_config(path)).expect("diff");
+
+        assert_eq!(
+            diffs,
+            Vec::<String>::new(),
+            "a file whose only change is the writer's configured sync.text_replacements pass is not pending"
+        );
+        assert!(
+            !diff_files(&files, dir.path()).expect("diff").is_empty(),
+            "the negative control must prove the raw render comparison reported this file before the fix"
         );
     }
 

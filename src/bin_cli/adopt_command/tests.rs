@@ -30,7 +30,11 @@ fn should_render_the_surface_once_per_crate_however_many_targets_are_requested()
 
     let managed = managed_surface(&crates[..], &targets(48), &base, |_| {
         renders.set(renders.get() + 1);
-        Ok((vec![generated("packages/p0/manifest.toml")], Vec::new()))
+        Ok((
+            vec![generated("packages/p0/manifest.toml")],
+            Vec::new(),
+            std::collections::HashSet::new(),
+        ))
     })
     .expect("surface");
 
@@ -50,7 +54,7 @@ fn should_render_no_surface_when_no_crate_is_selected() {
 
     let managed = managed_surface(&crates[..], &targets(4), &base, |_: &()| {
         renders.set(renders.get() + 1);
-        Ok((Vec::new(), Vec::new()))
+        Ok((Vec::new(), Vec::new(), std::collections::HashSet::new()))
     })
     .expect("surface");
 
@@ -71,6 +75,7 @@ fn should_bail_when_a_tolerated_stage_failure_covers_a_requested_target() {
                 message: "generator refused".to_owned(),
                 paths: vec![PathBuf::from("packages/p0/manifest.toml")],
             }],
+            std::collections::HashSet::new(),
         ))
     })
     .expect_err("a stage failure covering the target must abort");
@@ -94,6 +99,7 @@ fn should_tolerate_a_stage_failure_that_covers_no_requested_target() {
                 message: "generator refused".to_owned(),
                 paths: vec![PathBuf::from("packages/elsewhere/other.toml")],
             }],
+            std::collections::HashSet::new(),
         ))
     })
     .expect("a stage failure unrelated to every target must be tolerated");
