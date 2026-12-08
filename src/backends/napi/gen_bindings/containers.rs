@@ -484,23 +484,14 @@ fn contains_json(ty: &TypeRef) -> bool {
 }
 
 fn unwrap_core_field(mut source: String, field: &FieldDef) -> String {
-    source = match field.core_wrapper {
-        crate::core::ir::CoreWrapper::Arc => {
-            if field.optional {
-                format!("({source}).map(|value| (*value).clone())")
-            } else {
-                format!("(*{source}).clone()")
-            }
-        }
-        crate::core::ir::CoreWrapper::ArcMutex => {
-            if field.optional {
-                format!("({source}).map(|value| value.lock().unwrap().clone())")
-            } else {
-                format!("({source}).lock().unwrap().clone()")
-            }
-        }
-        _ => source,
+    let unwrapped = if field.optional {
+        crate::codegen::conversions::helpers::unwrap_smart_pointer_in_option(&source, &field.core_wrapper)
+    } else {
+        crate::codegen::conversions::helpers::unwrap_smart_pointer(&source, &field.core_wrapper)
     };
+    if let Some(unwrapped) = unwrapped {
+        source = unwrapped;
+    }
     if field.is_boxed {
         source = if field.optional {
             format!("({source}).map(|value| *value)")
@@ -539,17 +530,13 @@ fn wrap_core_field(mut converted: String, field: &FieldDef) -> String {
             wrapper,
         );
     }
-    let constructor = match field.core_wrapper {
-        crate::core::ir::CoreWrapper::Arc => Some("std::sync::Arc::new"),
-        crate::core::ir::CoreWrapper::ArcMutex => Some("|value| std::sync::Arc::new(std::sync::Mutex::new(value))"),
-        _ => None,
+    let wrapped = if field.optional {
+        crate::codegen::conversions::helpers::wrap_smart_pointer_in_option(&converted, &field.core_wrapper)
+    } else {
+        crate::codegen::conversions::helpers::wrap_smart_pointer(&converted, &field.core_wrapper)
     };
-    if let Some(constructor) = constructor {
-        converted = if field.optional {
-            format!("({converted}).map({constructor})")
-        } else {
-            format!("({constructor})({converted})")
-        };
+    if let Some(wrapped) = wrapped {
+        converted = wrapped;
     }
     if field.is_boxed {
         converted = if field.optional {

@@ -22,6 +22,49 @@ use super::enums::{
 };
 use super::functions::{core_prim_str, needs_napi_cast};
 
+/// Wrap a converted core value in the field's `Arc`/`Arc<Mutex>` wrapper, if it has one.
+///
+/// Mirrors `containers::wrap_core_field` (which cannot be reused directly here because this
+/// generator already applies `is_boxed`/`newtype_wrapper` itself). `expr` is already the core
+/// value (`T`, or `Option<T>` when `field.optional`).
+fn wrap_core_wrapper_expr(expr: String, field: &FieldDef) -> String {
+    let wrapped = if field.optional {
+        crate::codegen::conversions::helpers::wrap_smart_pointer_in_option(&expr, &field.core_wrapper)
+    } else {
+        crate::codegen::conversions::helpers::wrap_smart_pointer(&expr, &field.core_wrapper)
+    };
+    wrapped.unwrap_or(expr)
+}
+
+/// Unwrap a core `Arc`/`Arc<Mutex>` value into an owned clone before converting it to the
+/// binding type. Used by the core→binding direction.
+fn unwrap_core_wrapper_expr(source: &str, field: &FieldDef) -> String {
+    let unwrapped = if field.optional {
+        crate::codegen::conversions::helpers::unwrap_smart_pointer_in_option(source, &field.core_wrapper)
+    } else {
+        crate::codegen::conversions::helpers::unwrap_smart_pointer(source, &field.core_wrapper)
+    };
+    unwrapped.unwrap_or_else(|| source.to_string())
+}
+
+/// The per-element conversion for a `Vec<Named>` field, wrapping each element in the vector's
+/// own core wrapper when it has one (`Vec<Arc<T>>`).
+fn vec_element_to_core(field: &FieldDef) -> String {
+    match crate::codegen::conversions::helpers::wrap_smart_pointer("v.into()", &field.vec_inner_core_wrapper) {
+        Some(wrapped) => format!("|v| {wrapped}"),
+        None => "Into::into".to_string(),
+    }
+}
+
+/// The per-element core→binding conversion for a `Vec<Named>` field, unwrapping each element's
+/// core wrapper when the vector holds `Arc<T>`.
+fn vec_element_from_core(field: &FieldDef) -> String {
+    match crate::codegen::conversions::helpers::unwrap_smart_pointer("v", &field.vec_inner_core_wrapper) {
+        Some(unwrapped) => format!("|v| {unwrapped}.into()"),
+        None => "Into::into".to_string(),
+    }
+}
+
 /// Build the binding→core conversion expression for a sanitized tagged-enum field, gated to
 /// the specific shapes this backend can invert (`Vec<Vec<String>>` and `Map<String, String>`,
 /// matching what `sanitized_vec_field_to_core_expr`/`sanitized_map_field_to_core_expr`
@@ -147,7 +190,7 @@ fn binding_to_core_field_expr(
         };
     }
     if field.optional {
-        match &field.ty {
+        let expr = match &field.ty {
             TypeRef::Path => format!("val.{binding_field_name}.map(std::path::PathBuf::from)"),
             TypeRef::Named(n) if is_mixed => {
                 let core_type = format!("{core_import}::{n}");
@@ -162,10 +205,14 @@ fn binding_to_core_field_expr(
                 format!("val.{binding_field_name}.map(|v| v as {core_ty})")
             }
             TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(_)) => {
-                format!("val.{binding_field_name}.map(|v| v.into_iter().map(Into::into).collect())")
+                format!(
+                    "val.{binding_field_name}.map(|v| v.into_iter().map({}).collect())",
+                    vec_element_to_core(field)
+                )
             }
             _ => format!("val.{binding_field_name}"),
-        }
+        };
+        wrap_core_wrapper_expr(expr, field)
     } else {
         let expr = match &field.ty {
             TypeRef::Named(n) if is_mixed => {
@@ -191,7 +238,10 @@ fn binding_to_core_field_expr(
                 format!("val.{binding_field_name}.map(|v| v as {core_ty}).unwrap_or_default()")
             }
             TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(_)) => {
-                format!("val.{binding_field_name}.map(|v| v.into_iter().map(Into::into).collect()).unwrap_or_default()")
+                format!(
+                    "val.{binding_field_name}.map(|v| v.into_iter().map({}).collect()).unwrap_or_default()",
+                    vec_element_to_core(field)
+                )
             }
             // ~keep A byte payload is `napi::bindgen_prelude::Buffer` on the binding side (see
             // `NapiMapper::bytes`), never `Vec<u8>`, so it needs an explicit copy back out. The
@@ -201,11 +251,12 @@ fn binding_to_core_field_expr(
             TypeRef::Bytes => format!("val.{binding_field_name}.map(|b| b.to_vec()).unwrap_or_default()"),
             _ => format!("val.{binding_field_name}.unwrap_or_default()"),
         };
-        if field.is_boxed {
+        let expr = if field.is_boxed {
             format!("Box::new({expr})")
         } else {
             expr
-        }
+        };
+        wrap_core_wrapper_expr(expr, field)
     }
 }
 
@@ -425,7 +476,11 @@ fn core_to_binding_field_init(
             // (`has_binding`): a plain `Option<T>` field whose type has a binding struct was
             // getting `(*v).into()` and hitting E0614, since `v` was never a `Box<T>`.
             TypeRef::Named(_) => {
-                let v = if field.is_boxed { "(*v)" } else { "v" };
+                // The optional branch already maps over the `Option`, so `v` here is the bare
+                // core value; only a smart pointer needs unwrapping inside the closure.
+                let v = crate::codegen::conversions::helpers::unwrap_smart_pointer("v", &field.core_wrapper)
+                    .unwrap_or_else(|| "v".to_string());
+                let v = if field.is_boxed { format!("(*{v})") } else { v };
                 format!("{f}: {f}.map(|v| {v}.into())")
             }
             TypeRef::Primitive(p) if crate::backends::napi::type_map::validated_integer_wrapper(p).is_some() => {
@@ -443,7 +498,10 @@ fn core_to_binding_field_init(
                 _ => format!("{f}: {f}"),
             },
             TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(_)) => {
-                format!("{f}: {f}.map(|v| v.into_iter().map(Into::into).collect())")
+                format!(
+                    "{f}: {f}.map(|v| v.into_iter().map({}).collect())",
+                    vec_element_from_core(field)
+                )
             }
             // ~keep See the required-field arm: the binding side is a `Buffer`, so a byte
             // payload needs a conversion here too.
@@ -455,7 +513,14 @@ fn core_to_binding_field_init(
     } else {
         match &field.ty {
             TypeRef::Named(_) if is_mixed => format!("{f}: serde_json::to_string(&{f}).ok()"),
-            TypeRef::Named(_) => format!("{f}: Some(({boxed_deref}{f}).into())"),
+            TypeRef::Named(_) => {
+                let source = unwrap_core_wrapper_expr(f, field);
+                if source == f {
+                    format!("{f}: Some(({boxed_deref}{f}).into())")
+                } else {
+                    format!("{f}: Some(({boxed_deref}{source}).into())")
+                }
+            }
             TypeRef::Path => format!("{f}: Some({f}.to_string_lossy().to_string())"),
             // ~keep The validating wrapper must win over `needs_napi_cast`, which also matches
             // `u64`: the binding field is `Option<AlefNapiUint64>`, so a bare `Some(f as i64)`
@@ -472,7 +537,10 @@ fn core_to_binding_field_init(
                 _ => format!("{f}: Some({f})"),
             },
             TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(_)) => {
-                format!("{f}: Some({f}.into_iter().map(Into::into).collect())")
+                format!(
+                    "{f}: Some({f}.into_iter().map({}).collect())",
+                    vec_element_from_core(field)
+                )
             }
             // ~keep The binding field is `Option<Buffer>`, not `Option<Vec<u8>>` (see
             // `NapiMapper::bytes`), so the core `Vec<u8>` has to be converted. `Some({f})`
@@ -630,11 +698,14 @@ pub(super) fn gen_tagged_enum_core_to_binding(
                     if this_synth_field.as_deref() == Some(sf.as_str()) {
                         let field = &variant.fields[0];
                         let var_name = tagged_enum_binding_field_name(enum_def, variant, field);
+                        let value =
+                            crate::codegen::conversions::helpers::unwrap_smart_pointer(&var_name, &field.core_wrapper)
+                                .unwrap_or_else(|| var_name.clone());
                         let is_boxed = field.is_boxed;
                         if is_boxed {
-                            field_inits.push(format!("{sf}: Some((*{var_name}).into())"));
+                            field_inits.push(format!("{sf}: Some((*{value}).into())"));
                         } else {
-                            field_inits.push(format!("{sf}: Some({var_name}.into())"));
+                            field_inits.push(format!("{sf}: Some({value}.into())"));
                         }
                     } else {
                         field_inits.push(format!("{sf}: None"));
@@ -1049,6 +1120,106 @@ mod validated_integer_variant_tests {
         assert_eq!(
             binding_to_core_field_expr("amount", &usize_field, false, false, "test_core", None),
             "val.amount.map(|v| v as usize)"
+        );
+    }
+}
+
+#[cfg(test)]
+mod arc_variant_tests {
+    use super::{binding_to_core_field_expr, core_to_binding_field_init};
+    use crate::core::ir::{CoreWrapper, FieldDef, TypeRef};
+
+    fn arc_field(optional: bool, vec_inner: CoreWrapper) -> FieldDef {
+        FieldDef {
+            name: "result".to_string(),
+            ty: TypeRef::Named("CrawlPageResult".to_string()),
+            optional,
+            core_wrapper: CoreWrapper::Arc,
+            vec_inner_core_wrapper: vec_inner,
+            ..FieldDef::default()
+        }
+    }
+
+    fn arc_vec_field(optional: bool) -> FieldDef {
+        FieldDef {
+            name: "pages".to_string(),
+            ty: TypeRef::Vec(Box::new(TypeRef::Named("CrawlPageResult".to_string()))),
+            optional,
+            vec_inner_core_wrapper: CoreWrapper::Arc,
+            ..FieldDef::default()
+        }
+    }
+
+    /// binding→core for `Arc<T>`: the converted value has to move into a fresh `Arc`.
+    #[test]
+    fn required_arc_variant_field_wraps_the_converted_value() {
+        assert_eq!(
+            binding_to_core_field_expr(
+                "result",
+                &arc_field(false, CoreWrapper::None),
+                false,
+                false,
+                "test_core",
+                None
+            ),
+            "std::sync::Arc::new(val.result.map(|v| v.into()).unwrap_or_default())"
+        );
+    }
+
+    #[test]
+    fn optional_arc_variant_field_wraps_each_mapped_value() {
+        assert_eq!(
+            binding_to_core_field_expr(
+                "result",
+                &arc_field(true, CoreWrapper::None),
+                false,
+                false,
+                "test_core",
+                None
+            ),
+            "(val.result.map(|v| v.into())).map(std::sync::Arc::new)"
+        );
+    }
+
+    /// core→binding for `Arc<T>`: deref-clone the shared value before converting.
+    #[test]
+    fn required_arc_variant_field_unwraps_the_shared_value() {
+        assert_eq!(
+            core_to_binding_field_init("result", &arc_field(false, CoreWrapper::None), false, false, None),
+            "result: Some(((*result).clone()).into())"
+        );
+    }
+
+    #[test]
+    fn optional_arc_variant_field_unwraps_inside_the_option() {
+        assert_eq!(
+            core_to_binding_field_init("result", &arc_field(true, CoreWrapper::None), false, false, None),
+            "result: result.map(|v| (*v).clone().into())"
+        );
+    }
+
+    /// `Vec<Arc<T>>`: the wrapper applies per element, in both directions.
+    #[test]
+    fn required_vec_of_arc_variant_field_wraps_each_element() {
+        assert_eq!(
+            binding_to_core_field_expr("pages", &arc_vec_field(false), false, false, "test_core", None),
+            "val.pages.map(|v| v.into_iter().map(|v| std::sync::Arc::new(v.into())).collect()).unwrap_or_default()"
+        );
+        assert_eq!(
+            core_to_binding_field_init("pages", &arc_vec_field(false), false, false, None),
+            "pages: Some(pages.into_iter().map(|v| (*v).clone().into()).collect())"
+        );
+    }
+
+    #[test]
+    fn optional_vec_of_arc_variant_field_wraps_each_element() {
+        assert_eq!(
+            binding_to_core_field_expr("pages", &arc_vec_field(true), false, false, "test_core", None),
+            "val.pages.map(|v| v.into_iter().map(|v| std::sync::Arc::new(v.into())).collect())"
+        );
+        assert_eq!(
+            core_to_binding_field_init("pages", &arc_vec_field(true), false, false, None),
+            "pages: pages.map(|v| v.into_iter().map(|v| (*v).clone().into()).collect())"
         );
     }
 }

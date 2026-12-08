@@ -1020,3 +1020,34 @@ fn deny_unknown_fields_with_an_omitted_field_keeps_the_opaque_alias() {
         "no lenient first-class struct may be emitted for a strict type"
     );
 }
+
+/// A `Vec<Named>` field whose element is itself a first-class DTO bridges as the real element
+/// handle, so the first-class wrapper maps each `RustBridge` element instead of decoding JSON
+/// strings. This matches the RustBridge getter/owned-vec accessor element type.
+#[test]
+fn first_class_parent_maps_a_vec_of_first_class_dtos_by_handle() {
+    let parent = serde_struct(
+        "BatchResults",
+        vec![named_field(
+            "results",
+            TypeRef::Vec(Box::new(TypeRef::Named("BatchResult".into()))),
+        )],
+    );
+    let child = serde_struct("BatchResult", vec![named_field("url", TypeRef::String)]);
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![parent, child],
+        ..Default::default()
+    };
+
+    let module = generated_swift_module(&api, "struct BatchResults");
+    assert!(
+        module.contains("try rb.results().map { try BatchResult($0) }"),
+        "a Vec of first-class DTOs must map the element handles: {module}"
+    );
+    assert!(
+        !module.contains("self.results = try JSONDecoder"),
+        "the wrapper must not JSON-decode a handle-backed element: {module}"
+    );
+}

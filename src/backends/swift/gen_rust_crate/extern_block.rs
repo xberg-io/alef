@@ -109,10 +109,17 @@ pub(crate) fn getter_bridge_type(
     enum_kinds: EnumKinds<'_, '_>,
     no_serde_names: &HashSet<&str>,
     parent_first_class: bool,
+    first_class_names: &HashSet<&str>,
     text_types: &HashSet<&str>,
 ) -> String {
     let enum_set = enum_kinds.all();
-    let bridge_ty = bridge_type_enum_and_serde_struct_aware(&field.ty, enum_set, no_serde_names, parent_first_class);
+    let bridge_ty = bridge_type_enum_and_serde_struct_aware(
+        &field.ty,
+        enum_set,
+        no_serde_names,
+        parent_first_class,
+        first_class_names,
+    );
     if let Some(projected) = super::type_bridge::text_projected_getter_type(field, text_types) {
         projected.to_string()
     } else if super::type_bridge::field_needs_json_bridge(&field.ty, field.optional) {
@@ -120,7 +127,7 @@ pub(crate) fn getter_bridge_type(
     } else if field.optional {
         if is_vec_of_enum(&field.ty, enum_set)
             || (parent_first_class
-                && matches!(&field.ty, TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(n) if !no_serde_names.contains(n.as_str())))
+                && matches!(&field.ty, TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(n) if !no_serde_names.contains(n.as_str()) && !first_class_names.contains(n.as_str())))
                 && !matches!(&field.ty, TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(n) if enum_set.contains(n.as_str()))))
         {
             "String".to_string()
@@ -348,7 +355,14 @@ pub(crate) fn emit_extern_block_for_type(
         if ty.has_serde && !field.serde_skip {
             super::text_projection::emit_extern(field, serde_text_types, &mut block);
         }
-        let bridge_ty = getter_bridge_type(field, enum_kinds, no_serde_names, parent_first_class, text_types);
+        let bridge_ty = getter_bridge_type(
+            field,
+            enum_kinds,
+            no_serde_names,
+            parent_first_class,
+            first_class_names,
+            text_types,
+        );
         let name = swift_ident(&field.name.to_snake_case());
         let swift_name = if owned_vec::owned_vec_element(&bridge_ty).is_some() {
             owned_vec::bridge_getter_swift_name(&field.name)
