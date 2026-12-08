@@ -198,6 +198,7 @@ fn capsule_forwarder_emits_opaque_pointer_reconstruction() {
         &cfg,
         &HashSet::new(),
         &HashSet::new(),
+        &HashSet::new(),
         &mut out,
     );
     assert!(
@@ -237,6 +238,7 @@ fn capsule_forwarder_uses_each_parameters_declared_swift_type() {
         &cfg,
         &HashSet::new(),
         &HashSet::new(),
+        &HashSet::new(),
         &mut out,
     );
     assert!(
@@ -257,6 +259,80 @@ fn capsule_forwarder_uses_each_parameters_declared_swift_type() {
     );
 }
 
+/// A fallible core function does not make the synchronous capsule bridge call throwing: the
+/// pointer's 0 sentinel carries the error, and the generated `RustBridge.getLanguage` is a plain
+/// `-> UInt`. A `try` on it is rejected by `swift build` ("no calls to throwing functions occur
+/// within 'try'"), so the forwarder must not emit one.
+#[test]
+fn capsule_forwarder_does_not_try_a_bridge_call_that_cannot_throw() {
+    let mut func = make_capsule_fn();
+    func.error_type = Some("SampleError".to_string());
+    let cfg = crate::core::config::HostCapsuleTypeConfig {
+        host_type: "MyLib.Language".to_string(),
+        construct_expr: "MyLib.Language({ptr})".to_string(),
+        ..Default::default()
+    };
+    let mut out = String::new();
+    capsule::emit_capsule_free_function_forwarder(
+        &func,
+        "getLanguage",
+        &cfg,
+        &HashSet::new(),
+        &HashSet::new(),
+        &HashSet::new(),
+        &mut out,
+    );
+    assert!(
+        out.contains("public func getLanguage(name: String) throws -> MyLib.Language"),
+        "a zero pointer must still throw, got:\n{out}"
+    );
+    assert!(
+        out.contains("let addr = RustBridge.getLanguage(_rb_name)"),
+        "the capsule bridge call must stay plain when it cannot throw:\n{out}"
+    );
+    assert!(
+        !out.contains("alefBridgedCall"),
+        "wrapping a non-throwing capsule bridge call in `try` is a Swift compile error:\n{out}"
+    );
+}
+
+/// The one capsule shape whose bridge shim really is a `Result` is a unit-enum parameter, which
+/// forces the fallible bridge. There the `try` is required, and the facade signature must gain
+/// `throws` to carry it.
+#[test]
+fn capsule_forwarder_keeps_try_when_a_unit_enum_param_forces_a_fallible_bridge() {
+    let func = make_function(
+        "set_mode",
+        vec![("mode", TypeRef::Named("Mode".to_string()))],
+        TypeRef::Named("Language".to_string()),
+    );
+    let cfg = crate::core::config::HostCapsuleTypeConfig {
+        host_type: "MyLib.Language".to_string(),
+        construct_expr: "MyLib.Language({ptr})".to_string(),
+        ..Default::default()
+    };
+    let mut unit_enums = HashSet::new();
+    unit_enums.insert("Mode".to_string());
+    let mut out = String::new();
+    capsule::emit_capsule_free_function_forwarder(
+        &func,
+        "setMode",
+        &cfg,
+        &HashSet::new(),
+        &unit_enums,
+        &HashSet::new(),
+        &mut out,
+    );
+    assert!(
+        out.contains("public func setMode(mode: Mode) throws -> MyLib.Language?"),
+        "the facade must throw when the forced-fallible bridge can:\n{out}"
+    );
+    assert!(
+        out.contains("try alefBridgedCall { try RustBridge.setMode("),
+        "a forced-fallible bridge call must be awaited with try:\n{out}"
+    );
+}
+
 #[test]
 fn capsule_forwarder_errors_when_construct_expr_empty() {
     let func = make_capsule_fn();
@@ -272,6 +348,7 @@ fn capsule_forwarder_errors_when_construct_expr_empty() {
         &func,
         "GetLanguage",
         &cfg,
+        &HashSet::new(),
         &HashSet::new(),
         &HashSet::new(),
         &mut out,
@@ -515,6 +592,7 @@ fn capsule_forwarder_errors_when_host_type_empty() {
         &func,
         "GetLanguage",
         &cfg,
+        &HashSet::new(),
         &HashSet::new(),
         &HashSet::new(),
         &mut out,

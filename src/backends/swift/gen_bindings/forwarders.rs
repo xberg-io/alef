@@ -340,6 +340,7 @@ pub(super) fn emit_free_function_forwarders(
                     &swift_name,
                     capsule_cfg,
                     known_dto_names,
+                    unit_enum_names,
                     &owned_vector_types,
                     out,
                 );
