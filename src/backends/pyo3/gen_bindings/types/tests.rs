@@ -636,20 +636,28 @@ assert f"{ScrollDirection.down}" == "down"
     );
 }
 
-/// #1052: the `_to_rust_*` converter stores the native tree it builds on the frozen dataclass.
-/// The slot must be private (not a constructor argument, not in `repr`, not in `==`) and must
-/// survive the frozen/slots dataclass machinery, or the converter's `object.__setattr__` fails.
+/// `dataclasses.asdict()` is part of the generated options contract: `__alef_coerce_dto`
+/// serializes DTOs through it. An internal cache field would add an extra key even when unset,
+/// and once populated `asdict()` would deep-copy a native pyclass and raise `TypeError`, so the
+/// emitted dataclass must carry the wire fields only.
 #[test]
-fn options_dataclass_carries_the_private_native_cache_slot() {
+fn options_dataclass_serializes_with_asdict_and_no_private_cache_key() {
     let api = ApiSurface {
         types: vec![TypeDef {
             name: "Settings".to_string(),
             has_default: true,
-            fields: vec![FieldDef {
-                name: "label".to_string(),
-                ty: TypeRef::String,
-                ..Default::default()
-            }],
+            fields: vec![
+                FieldDef {
+                    name: "label".to_string(),
+                    ty: TypeRef::String,
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "count".to_string(),
+                    ty: TypeRef::Primitive(PrimitiveType::U32),
+                    ..Default::default()
+                },
+            ],
             ..Default::default()
         }],
         ..Default::default()
@@ -657,46 +665,45 @@ fn options_dataclass_carries_the_private_native_cache_slot() {
 
     let generated = gen_options_py(&api, "_native", &DtoConfig::default(), &[], false, &[]);
     assert!(
-        generated.contains("_alef_native_cache: object = field(default=None, init=False, repr=False, compare=False)"),
-        "the dataclass must declare the private cache slot:\n{generated}"
+        !generated.contains("_alef_native_cache"),
+        "an internal cache field must not leak into the emitted dataclass:\n{generated}"
     );
 
-    let python_is_311_or_newer = std::process::Command::new("python3")
-        .args(["-c", "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)"])
+    // `slots=True` needs Python 3.10. Resolve the interpreter loudly: returning quietly on a
+    // missing or too-old `python3` would let this regression check pass by examining nothing.
+    let python = "python3";
+    let version_gate = std::process::Command::new(python)
+        .args(["-c", "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)"])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status()
-        .is_ok_and(|status| status.success());
-    if !python_is_311_or_newer {
-        return;
-    }
+        .unwrap_or_else(|error| panic!("the asdict probe requires a working `{python}`: {error}"));
+    assert!(
+        version_gate.success(),
+        "the asdict probe requires Python 3.10 or newer (ADR 0012's package floor is 3.11); `{python}` failed the version gate"
+    );
+
     let directory = tempfile::tempdir().expect("temporary Python module");
     std::fs::write(directory.path().join("options.py"), generated).expect("generated options module must be written");
     let probe = r#"
-from dataclasses import fields, replace
+from dataclasses import asdict
 from options import Settings
 
-slot = {field.name: field for field in fields(Settings)}["_alef_native_cache"]
-assert slot.init is False
-assert slot.repr is False
-assert slot.compare is False
-
-settings = Settings()
-object.__setattr__(settings, "_alef_native_cache", object())
-assert settings._alef_native_cache is not None
-assert replace(settings)._alef_native_cache is None
+data = asdict(Settings())
+assert "_alef_native_cache" not in data, data
+assert set(data) == {"label", "count"}, data
 "#;
-    let output = std::process::Command::new("python3")
+    let output = std::process::Command::new(python)
         .arg("-c")
         .arg(probe)
         .current_dir(directory.path())
         .output()
-        .expect("Python native-cache probe must start");
+        .expect("Python asdict probe must start");
 
     assert!(
         output.status.success(),
-        "generated Python native-cache probe failed:\n{}",
+        "generated options dataclass must serialize with dataclasses.asdict():\n{}",
         String::from_utf8_lossy(&output.stderr)
     );
 }

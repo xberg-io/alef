@@ -410,19 +410,6 @@ pub(super) fn emit_converters(
             out.push_str("    return value\n\n\n");
             continue;
         }
-        // The frozen options dataclass caches the native tree it was converted into. A batch that
-        // hands the same config to every input (and every `extract` call after the first) reuses
-        // it instead of rebuilding the whole nested pyclass graph, and pyo3 takes the cached
-        // `PyRef` rather than cloning the pyclass (#1052). A type whose field is a
-        // visitor-override bridge is excluded: that field's value can differ per call, so a cached
-        // native object would pin the first host object. ~keep
-        let cache_native = bridge_visitor_field.is_none();
-        if cache_native {
-            out.push_str("    _alef_cached = getattr(value, \"_alef_native_cache\", None)\n");
-            out.push_str(&format!(
-                "    if isinstance(_alef_cached, _rust.{type_name}):\n        return _alef_cached\n"
-            ));
-        }
         out.push_str(&crate::backends::pyo3::template_env::render(
             "converters/return_constructed.jinja",
             crate::alef_context! {
@@ -778,16 +765,7 @@ pub(super) fn emit_converters(
             }
         }
 
-        out.push_str("    )\n");
-        if cache_native {
-            // Only the generated dataclass declares this slot; a caller handing a foreign object
-            // (or a `dict` coerced to the dataclass, which has a fresh instance anyway) must not
-            // make the converter raise from `object.__setattr__`. ~keep
-            out.push_str(
-                "    if hasattr(value, \"_alef_native_cache\"):\n        object.__setattr__(value, \"_alef_native_cache\", _alef_native)\n",
-            );
-        }
-        out.push_str("    return _alef_native\n\n\n");
+        out.push_str("    )\n\n\n");
         out.insert_str(helpers_insert_pos, &optional_kwarg_helpers);
     }
 }

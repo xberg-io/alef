@@ -487,12 +487,6 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_options_py(
                 out.push('\n');
             }
         }
-        // `_to_rust_*` caches the native `#[pyclass]` tree it builds on the frozen dataclass, so
-        // passing the same options object to several calls (or several inputs of one batch) does
-        // not rebuild — and re-coerce — the whole native config every time (alef #1052). The slot
-        // is private: `init=False`, `repr=False` and `compare=False` keep it out of construction,
-        // `repr`/`==` and `dataclasses.replace`. ~keep
-        out.push_str("    _alef_native_cache: object = field(default=None, init=False, repr=False, compare=False)\n");
         out.push_str(&native_delegation_py);
         out.push('\n');
     }
