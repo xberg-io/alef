@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.135.8] - 2026-12-09
+
+### Fixed
+
+- Rustler: the batch DTO list decode formats a `rustler::Error` with `{error:?}` instead of `{error}`. `rustler::Error` implements `Debug`, not `Display`, so the generated NIF did not compile in a consumer crate (`E0277`).
+- PyO3: a host-facing config field spelled `optional = true` with a bare `Named` type (xberg's `ExtractionConfig.ocr`) is mapped over its `Option` before the nested host-param helper, instead of passing `&Option<T>` to a `fn(&T)` helper (`E0308`).
+- PyO3: a field whose core type is `bytes::Bytes` passes through `Vec<u8>` at each byte leaf. Wrapping the already-converted expression left the inner `Into` without a target type (`E0282`/`E0283`); `Vec<u8>` fields keep the direct wrapper spelling.
+
 ## [0.135.7] - 2026-12-09
 
 ### Fixed
