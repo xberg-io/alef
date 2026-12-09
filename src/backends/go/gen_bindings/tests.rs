@@ -1143,3 +1143,56 @@ fn handle_decoder_calls_the_ffi_field_presence_companion() {
     }
     assert!(binding.contains("C.test_sample_source_has_final_newline(handle)"));
 }
+
+/// `Option<Map<K, V>>` is a reference type already. When `field.optional` carries the option the
+/// Go field is `map[K]V` (not `*map[K]V`), so the decoder must assign the decoded map by value.
+/// Taking its address emitted `*map` into a `map` field. ~keep
+#[test]
+fn optional_map_field_is_assigned_by_value() {
+    use crate::core::ir::{ApiSurface, FieldDef, FunctionDef, TypeDef, TypeRef};
+
+    let mut api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        ..ApiSurface::default()
+    };
+    api.types.push(TypeDef {
+        name: "Page".to_string(),
+        rust_path: "test_lib::Page".to_string(),
+        is_clone: true,
+        has_serde: true,
+        fields: vec![
+            FieldDef {
+                name: "data".to_string(),
+                ty: TypeRef::Bytes,
+                ..FieldDef::default()
+            },
+            FieldDef {
+                name: "extra".to_string(),
+                ty: TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::String)),
+                optional: true,
+                ..FieldDef::default()
+            },
+        ],
+        ..TypeDef::default()
+    });
+    api.functions.push(FunctionDef {
+        name: "extract".to_string(),
+        rust_path: "test_lib::extract".to_string(),
+        return_type: TypeRef::Named("Page".to_string()),
+        error_type: Some("Error".to_string()),
+        ..FunctionDef::default()
+    });
+
+    let binding = GoBackend
+        .generate_bindings(&api, &make_config())
+        .unwrap()
+        .into_iter()
+        .find(|file| file.path.to_string_lossy().ends_with("binding.go"))
+        .expect("binding.go")
+        .content;
+
+    assert!(
+        binding.contains("v1 = decoded") && !binding.contains("v1 = &decoded"),
+        "an optional map field must be assigned by value:\n{binding}"
+    );
+}
