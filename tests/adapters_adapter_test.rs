@@ -641,7 +641,59 @@ fn test_sync_function_go() {
         body.contains("json.Unmarshal"),
         "Go body should deserialize JSON result"
     );
+    assert!(
+        body.contains("json.Unmarshal(cStringBytes(result), &out)"),
+        "Go body must parse the result JSON from the C buffer, not through C.GoString. Got: {}",
+        body
+    );
+    assert!(
+        !body.contains("C.GoString"),
+        "Go body must not allocate a Go string over the whole JSON payload. Got: {}",
+        body
+    );
     assert!(body.contains("defer C.free"), "Go body should free C-allocated memory");
+}
+
+/// `AsyncMethod` Go adapters share the same result decode as the sync body: read the
+/// NUL-terminated JSON buffer once with the generated `cStringBytes` helper.
+#[test]
+fn test_async_method_go_parses_result_json_from_bytes() {
+    let mut config = make_config(vec![Language::Go]);
+    config.adapters = vec![AdapterConfig {
+        name: "transform_async".to_string(),
+        pattern: AdapterPattern::AsyncMethod,
+        core_path: "my_crate::transform".to_string(),
+        params: vec![AdapterParam {
+            name: "input".to_string(),
+            ty: "String".to_string(),
+            optional: false,
+        }],
+        returns: Some("String".to_string()),
+        error_type: None,
+        owner_type: None,
+        item_type: None,
+        gil_release: false,
+        trait_name: None,
+        trait_method: None,
+        detect_async: false,
+        request_type: None,
+        skip_languages: vec![],
+    }];
+
+    let bodies = build_adapter_bodies(&config, Language::Go).expect("build failed");
+
+    let body = &bodies["transform_async"];
+
+    assert!(
+        body.contains("json.Unmarshal(cStringBytes(result), &out)"),
+        "Go async body must parse the result JSON from the C buffer, not through C.GoString. Got: {}",
+        body
+    );
+    assert!(
+        !body.contains("C.GoString"),
+        "Go async body must not allocate a Go string over the whole JSON payload. Got: {}",
+        body
+    );
 }
 
 /// Test Java (Panama FFI) language with SyncFunction.
