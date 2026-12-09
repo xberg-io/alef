@@ -5486,6 +5486,10 @@ fn test_bytes_fields_and_methods_cross_as_ruby_strings() {
         !content.contains("fn data(&self) -> Vec<u8>"),
         "a Bytes accessor must not expose Vec<u8> (Ruby Array):\n{content}"
     );
+    assert!(
+        !content.contains("struct AlefRubyBytes"),
+        "a crate with no byte-list parameter must not emit the parameter newtype:\n{content}"
+    );
 }
 
 /// magnus refuses `Vec<RString>` in both directions: a Ruby object on the Rust heap is invisible

@@ -271,11 +271,14 @@ impl Backend for MagnusBackend {
             crate::alef_context! {},
         ));
 
-        // `Vec<Vec<u8>>` parameters decode through this newtype (see `type_map::param_type`). ~keep
-        builder.add_item(&crate::backends::magnus::template_env::render(
-            "byte_string_element.rs.jinja",
-            crate::alef_context! {},
-        ));
+        // `Vec<Vec<u8>>` parameters decode through this newtype (see `type_map::param_type`); a
+        // crate without one would only compile it dead. ~keep
+        if crate::backends::magnus::type_map::api_has_byte_list_param(api) {
+            builder.add_item(&crate::backends::magnus::template_env::render(
+                "byte_string_element.rs.jinja",
+                crate::alef_context! {},
+            ));
+        }
 
         // Only crates that emit an async wrapper or a stream iterator need the runtime, and a
         // sync-only crate must not gain a `tokio` dependency it was never scaffolded with. ~keep

@@ -1,5 +1,5 @@
 use crate::codegen::type_mapper::TypeMapper;
-use crate::core::ir::{ParamDef, PrimitiveType, TypeRef};
+use crate::core::ir::{ApiSurface, ParamDef, PrimitiveType, TypeRef};
 use std::borrow::Cow;
 
 /// TypeMapper for Magnus (Ruby) bindings — default Rust types with String for Json.
@@ -17,6 +17,26 @@ pub fn param_type(ty: &TypeRef) -> String {
         TypeRef::Optional(inner) => format!("Option<{}>", param_type(inner)),
         _ => MagnusMapper.map_type(ty),
     }
+}
+
+/// True when some function or method parameter is a byte list (`Vec<Vec<u8>>`, optionally
+/// wrapped in `Option`), i.e. when the generated crate must define the `AlefRubyBytes` newtype
+/// [`param_type`] names.
+pub fn api_has_byte_list_param(api: &ApiSurface) -> bool {
+    fn is_byte_list(ty: &TypeRef) -> bool {
+        match ty {
+            TypeRef::Vec(inner) => matches!(inner.as_ref(), TypeRef::Bytes),
+            TypeRef::Optional(inner) => is_byte_list(inner),
+            _ => false,
+        }
+    }
+    let function_params = api.functions.iter().flat_map(|f| f.params.iter());
+    let method_params = api
+        .types
+        .iter()
+        .flat_map(|t| t.methods.iter())
+        .flat_map(|m| m.params.iter());
+    function_params.chain(method_params).any(|p| is_byte_list(&p.ty))
 }
 
 /// A let-binding that converts the Ruby-facing byte parameter(s) back into the `Vec<u8>` shape the
