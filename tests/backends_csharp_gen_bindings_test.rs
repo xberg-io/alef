@@ -4115,6 +4115,196 @@ fn test_bool_param_record_method_compiles_with_dotnet() {
     );
 }
 
+fn extraction_shaped_field(name: &str, ty: TypeRef, optional: bool) -> FieldDef {
+    FieldDef {
+        name: name.to_string(),
+        ty,
+        optional,
+        ..Default::default()
+    }
+}
+
+fn extraction_shaped_record(name: &str, fields: Vec<FieldDef>) -> TypeDef {
+    TypeDef {
+        name: name.to_string(),
+        rust_path: format!("test::{name}"),
+        fields,
+        is_clone: true,
+        has_serde: true,
+        ..Default::default()
+    }
+}
+
+fn extraction_shaped_api() -> ApiSurface {
+    ApiSurface {
+        crate_name: "test".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![
+            extraction_shaped_record(
+                "ExtractionResult",
+                vec![
+                    extraction_shaped_field("content", TypeRef::Bytes, false),
+                    extraction_shaped_field("mime_type", TypeRef::String, false),
+                    extraction_shaped_field("document", TypeRef::Named("ExtractedDocument".to_string()), false),
+                    extraction_shaped_field(
+                        "images",
+                        TypeRef::Vec(Box::new(TypeRef::Named("ExtractedImage".to_string()))),
+                        true,
+                    ),
+                    extraction_shaped_field("metadata", TypeRef::Named("Metadata".to_string()), false),
+                ],
+            ),
+            extraction_shaped_record(
+                "ExtractedDocument",
+                vec![
+                    extraction_shaped_field("content", TypeRef::Bytes, false),
+                    extraction_shaped_field(
+                        "images",
+                        TypeRef::Vec(Box::new(TypeRef::Named("ExtractedImage".to_string()))),
+                        false,
+                    ),
+                ],
+            ),
+            extraction_shaped_record(
+                "ExtractedImage",
+                vec![
+                    extraction_shaped_field("data", TypeRef::Bytes, false),
+                    extraction_shaped_field("mime_type", TypeRef::String, false),
+                    extraction_shaped_field("thumbnail", TypeRef::Bytes, true),
+                    extraction_shaped_field("is_primary", TypeRef::Primitive(PrimitiveType::Bool), true),
+                ],
+            ),
+            extraction_shaped_record(
+                "Metadata",
+                vec![extraction_shaped_field("title", TypeRef::String, false)],
+            ),
+        ],
+        functions: vec![FunctionDef {
+            name: "extract".to_string(),
+            rust_path: "test::extract".to_string(),
+            return_type: TypeRef::Named("ExtractionResult".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+}
+
+fn generated_file<'a>(files: &'a [alef::core::backend::GeneratedFile], suffix: &str) -> &'a str {
+    files
+        .iter()
+        .find(|file| file.path.ends_with(suffix))
+        .unwrap_or_else(|| panic!("missing generated file ending in {suffix}"))
+        .content
+        .as_str()
+}
+
+/// The extraction-shaped result must cross through the per-field accessors, not a whole-result
+/// `_to_json` payload, and the generated C# must compile.
+#[test]
+fn extraction_shaped_result_decodes_through_accessors_and_compiles() {
+    let api = extraction_shaped_api();
+    let config = minimal_csharp_config("test");
+    let files = CsharpBackend
+        .generate_bindings(&api, &config)
+        .expect("generate csharp bindings");
+
+    let decoders = generated_file(&files, "NativeDecoders.cs");
+    assert!(
+        decoders.contains("ExtractionResultFromHandle(ulong handle)"),
+        "{decoders}"
+    );
+    assert!(
+        decoders.contains("NativeMethods.ExtractionResultFieldContent(handle, out UIntPtr len0)"),
+        "the Bytes field must use the out-param accessor:\n{decoders}"
+    );
+    assert!(
+        decoders.contains("NativeMethods.ExtractionResultFieldImagesLen(handle)"),
+        "the Vec<Bytes> field must use _len:\n{decoders}"
+    );
+    assert!(
+        decoders.contains("field2 = ExtractedDocumentFromHandle(elemHandle2)"),
+        "the nested Named type must recurse into its decoder:\n{decoders}"
+    );
+    assert!(
+        decoders.contains("NativeMethods.MetadataToJson(elemHandle4)"),
+        "a non-planned nested type keeps the per-field JSON fallback:\n{decoders}"
+    );
+    assert!(
+        !decoders.contains("NativeMethods.ExtractionResultToJson("),
+        "no whole-result _to_json call may remain for a planned type:\n{decoders}"
+    );
+
+    let native = generated_file(&files, "NativeMethods.cs");
+    assert!(
+        native.contains("internal static extern IntPtr ExtractionResultFieldContent(ulong handle, out UIntPtr len);"),
+        "{native}"
+    );
+    assert!(
+        native.contains("internal static extern void ExtractedImageFree(ulong ptr);"),
+        "nested planned types need their free declaration:\n{native}"
+    );
+
+    let wrapper = files
+        .iter()
+        .find(|file| file.content.contains("public static ExtractionResult Extract("))
+        .unwrap_or_else(|| panic!("missing the Extract wrapper"));
+    assert!(
+        wrapper
+            .content
+            .contains("NativeDecoders.ExtractionResultFromHandle(nativeResult)"),
+        "the return path must route through the decoder:\n{}",
+        wrapper.content
+    );
+    assert!(
+        !wrapper.content.contains("ExtractionResultToJson"),
+        "the return path must not call _to_json for a planned type:\n{}",
+        wrapper.content
+    );
+
+    if !dotnet_is_runnable() {
+        assert!(
+            std::env::var_os("ALEF_REQUIRE_DOTNET").is_none(),
+            "ALEF_REQUIRE_DOTNET is set but dotnet is unavailable"
+        );
+        eprintln!("dotnet not in PATH — skipping compile check for the extraction fixture");
+        return;
+    }
+
+    let tmp = tempfile::tempdir().expect("failed to create temp dir");
+    for file in &files {
+        let dest = tmp.path().join(&file.path);
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent).expect("failed to create dir");
+        }
+        std::fs::write(&dest, &file.content).expect("failed to write generated file");
+    }
+    let csproj_dir = tmp.path().join("packages/csharp");
+    std::fs::create_dir_all(&csproj_dir).unwrap();
+    std::fs::write(
+        csproj_dir.join("Compilation.csproj"),
+        "<Project Sdk=\"Microsoft.NET.Sdk\">\n\
+         <PropertyGroup>\n\
+           <TargetFramework>net8.0</TargetFramework>\n\
+           <OutputType>Library</OutputType>\n\
+           <NuGetAudit>false</NuGetAudit>\n\
+         </PropertyGroup>\n\
+         </Project>\n",
+    )
+    .expect("failed to write csproj");
+
+    let output = std::process::Command::new("dotnet")
+        .args(["build", "--nologo", "-v:quiet"])
+        .current_dir(&csproj_dir)
+        .output()
+        .expect("failed to spawn dotnet build");
+    assert!(
+        output.status.success(),
+        "dotnet build failed — the extraction-shaped decoder does not compile.\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+}
+
 #[test]
 fn test_trait_bridge_clear_method_uses_clear_fn_name_not_trait_name() {
     let backend = CsharpBackend;

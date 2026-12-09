@@ -8,8 +8,51 @@ use crate::core::ir::{DefaultValue, PrimitiveType, TypeDef, TypeRef};
 use heck::ToLowerCamelCase;
 use std::collections::HashSet;
 
+#[allow(dead_code)]
 #[allow(clippy::too_many_arguments)]
 pub(in crate::backends::csharp::gen_bindings) fn gen_record_type(
+    typ: &TypeDef,
+    types: &[TypeDef],
+    namespace: &str,
+    prefix: &str,
+    enum_names: &HashSet<String>,
+    complex_enums: &HashSet<String>,
+    custom_converter_enums: &HashSet<String>,
+    lang_rename_all: &str,
+    bridge_type_aliases: &HashSet<String>,
+    trait_bridges: &[TraitBridgeConfig],
+    exception_class: &str,
+    excluded_types: &HashSet<String>,
+    tagged_union_enums: &HashSet<String>,
+    true_opaque_types: &HashSet<String>,
+    has_native_from_json: bool,
+    split_factory_field: Option<&crate::core::ir::FieldDef>,
+    uri_kind: Option<&str>,
+) -> String {
+    gen_record_type_with_plan(
+        typ,
+        types,
+        namespace,
+        prefix,
+        enum_names,
+        complex_enums,
+        custom_converter_enums,
+        lang_rename_all,
+        bridge_type_aliases,
+        trait_bridges,
+        exception_class,
+        excluded_types,
+        tagged_union_enums,
+        true_opaque_types,
+        has_native_from_json,
+        split_factory_field,
+        uri_kind,
+        &super::super::native_decode::Plan::default(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(in crate::backends::csharp::gen_bindings) fn gen_record_type_with_plan(
     typ: &TypeDef,
     types: &[TypeDef],
     namespace: &str,
@@ -27,6 +70,7 @@ pub(in crate::backends::csharp::gen_bindings) fn gen_record_type(
     has_native_from_json: bool,
     split_factory_field: Option<&crate::core::ir::FieldDef>,
     uri_kind: Option<&str>,
+    native_decode_plan: &super::super::native_decode::Plan,
 ) -> String {
     use crate::backends::csharp::template_env::render;
 
@@ -378,6 +422,7 @@ pub(in crate::backends::csharp::gen_bindings) fn gen_record_type(
         true_opaque_types,
         enum_names,
         split_factory_field,
+        native_decode_plan,
     );
 
     out.push_str("}\n");
@@ -409,6 +454,7 @@ pub(super) fn emit_record_methods(
     true_opaque_types: &HashSet<String>,
     enum_names: &HashSet<String>,
     split_factory_field: Option<&crate::core::ir::FieldDef>,
+    native_decode_plan: &super::super::native_decode::Plan,
 ) {
     use crate::backends::csharp::template_env::render;
 
@@ -438,6 +484,7 @@ pub(super) fn emit_record_methods(
         let split_field = split_factory_field.filter(|_| crate::codegen::shared::is_split_bytes_factory(typ, method));
         let (return_template, property) = match split_field {
             Some(field) => ("record_split_bytes_return.jinja", to_csharp_name(&field.name)),
+            None if native_decode_plan.types.contains(&typ.name) => ("record_from_handle_return.jinja", String::new()),
             None => ("record_json_return.jinja", String::new()),
         };
         let has_receiver = method.receiver.is_some();
@@ -522,7 +569,7 @@ pub(super) fn emit_record_methods(
                     },
                 ));
                 out.push_str(&render(
-                    "record_json_return.jinja",
+                    return_template,
                     crate::alef_context! { indent => "            ", native_type_prefix, class_name },
                 ));
                 out.push_str("        }\n        finally\n        {\n");
@@ -639,7 +686,7 @@ pub(super) fn emit_record_methods(
                     crate::alef_context! { indent => "            ", native_method_name, args_str },
                 ));
                 out.push_str(&render(
-                    "record_json_return.jinja",
+                    return_template,
                     crate::alef_context! { indent => "            ", native_type_prefix, class_name },
                 ));
                 out.push_str("        }\n        finally\n        {\n");

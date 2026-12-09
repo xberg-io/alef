@@ -425,6 +425,7 @@ fn opaque_method_bytes_result_frees_inside_finally_not_inline() {
         &HashSet::new(),
         &HashSet::new(),
         &HashSet::new(),
+        &super::super::native_decode::Plan::default(),
     );
 
     assert!(
@@ -466,6 +467,7 @@ fn opaque_method_async_bytes_result_frees_inside_finally_not_inline() {
         &HashSet::new(),
         &HashSet::new(),
         &HashSet::new(),
+        &super::super::native_decode::Plan::default(),
     );
 
     assert!(
@@ -501,6 +503,7 @@ fn opaque_borrowed_instance_method_reads_receiver_through_borrow_handle_not_raw_
         &HashSet::new(),
         &HashSet::new(),
         &HashSet::new(),
+        &super::super::native_decode::Plan::default(),
     );
 
     assert!(
@@ -540,6 +543,7 @@ fn opaque_consuming_instance_method_commits_handle_transfer_not_raw_invalidate()
         &HashSet::new(),
         &HashSet::new(),
         &HashSet::new(),
+        &super::super::native_decode::Plan::default(),
     );
 
     assert!(
@@ -585,6 +589,7 @@ fn opaque_static_method_has_no_receiver_guard() {
         &HashSet::new(),
         &HashSet::new(),
         &HashSet::new(),
+        &super::super::native_decode::Plan::default(),
     );
 
     assert!(

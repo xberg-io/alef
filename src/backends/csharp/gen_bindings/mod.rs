@@ -49,6 +49,10 @@ mod files;
 pub(super) mod functions;
 pub(super) mod marshalling;
 pub(super) mod methods;
+mod native_decode;
+mod native_decode_decls;
+#[cfg(test)]
+mod native_decode_tests;
 mod pinvoke;
 mod result_presence;
 pub(super) mod service_api;
@@ -248,6 +252,9 @@ impl Backend for CsharpBackend {
         // Swift, Kotlin Android, and JNI. ~keep
         let cfg_filtered_api = deduped_api.with_cfg_filtered_deep(&enabled_features);
         let api = &cfg_filtered_api;
+        // Types that carry a `Bytes`/`Vec<Bytes>` field transitively are built from the FFI
+        // per-field accessors instead of the whole-result `_to_json` payload.
+        let native_decode_plan = native_decode::plan(api);
         let namespace = config.csharp_namespace();
         let prefix = config.ffi_prefix();
         let lib_name = config.ffi_lib_name();
@@ -323,6 +330,7 @@ impl Backend for CsharpBackend {
             &config.client_constructors,
             &config.adapters,
             &capsule_types,
+            &native_decode_plan,
         )?;
         files.push(GeneratedFile {
             path: base_path.join("NativeMethods.cs"),
@@ -444,9 +452,23 @@ impl Backend for CsharpBackend {
                 &all_opaque_type_names,
                 &config.adapters,
                 &capsule_types,
+                &native_decode_plan,
             )),
             generated_header: true,
         });
+
+        if !native_decode_plan.types.is_empty() {
+            files.push(GeneratedFile {
+                path: base_path.join("NativeDecoders.cs"),
+                content: strip_trailing_whitespace(&native_decode::gen_decoder_file(
+                    api,
+                    &native_decode_plan,
+                    &prefix,
+                    &namespace,
+                )),
+                generated_header: true,
+            });
+        }
 
         if has_visitor_callbacks {
             let visitor_bridge_cfg = csharp_trait_bridges
@@ -566,6 +588,7 @@ impl Backend for CsharpBackend {
                         &all_opaque_type_names,
                         client_ctor,
                         &enum_data_variant_names,
+                        &native_decode_plan,
                     )),
                     generated_header: true,
                 });
@@ -627,7 +650,7 @@ impl Backend for CsharpBackend {
                     api.excluded_type_paths.keys().map(|n| csharp_type_name(n)).collect();
                 files.push(GeneratedFile {
                     path: base_path.join(format!("{}.cs", type_filename)),
-                    content: strip_trailing_whitespace(&types::gen_record_type(
+                    content: strip_trailing_whitespace(&types::gen_record_type_with_plan(
                         typ,
                         &api.types,
                         &namespace,
@@ -652,6 +675,7 @@ impl Backend for CsharpBackend {
                                 .as_ref()
                                 .is_some_and(|config| config.split_bytes_disjoint_sources.contains(&typ.name)),
                         ),
+                        &native_decode_plan,
                     )),
                     generated_header: true,
                 });

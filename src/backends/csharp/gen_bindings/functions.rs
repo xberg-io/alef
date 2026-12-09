@@ -143,6 +143,7 @@ pub(super) fn gen_native_methods_with_dto_constructors(
     client_constructors: &HashMap<String, ClientConstructorConfig>,
     adapters: &[crate::core::config::AdapterConfig],
     capsule_types: &HashMap<String, crate::core::config::HostCapsuleTypeConfig>,
+    native_decode_plan: &super::native_decode::Plan,
 ) -> anyhow::Result<(String, HashSet<String>)> {
     use crate::backends::csharp::template_env::render;
 
@@ -694,6 +695,8 @@ pub(super) fn gen_native_methods_with_dto_constructors(
         }
     }
 
+    super::native_decode::append_native_methods(&mut out, &mut emitted, api, native_decode_plan, prefix);
+
     out.push_str("}\n");
 
     // `NativeMethods.cs` spells every handle type by hand via `is_handle_type` — nothing here
@@ -903,6 +906,7 @@ mod tests {
             &HashMap::new(),
             &[],
             &HashMap::new(),
+            &super::super::native_decode::Plan::default(),
         )
         .expect("no trait bridges configured, so generation cannot fail");
 
@@ -984,6 +988,7 @@ mod tests {
             &HashMap::new(),
             &[],
             &HashMap::new(),
+            &super::super::native_decode::Plan::default(),
         )
         .expect("no trait bridges configured, so generation cannot fail");
 
@@ -1074,6 +1079,7 @@ registry_getter = "markup_visitor_registry"
             &HashMap::new(),
             &[],
             &HashMap::new(),
+            &super::super::native_decode::Plan::default(),
         )
         .expect("no trait bridges configured, so generation cannot fail");
 
@@ -1137,6 +1143,7 @@ registry_getter = "markup_visitor_registry"
             &HashMap::new(),
             &[],
             &HashMap::new(),
+            &super::super::native_decode::Plan::default(),
         )
         .expect("no trait bridges configured, so generation cannot fail");
 
@@ -1209,6 +1216,7 @@ registry_getter = "markup_visitor_registry"
             &HashMap::new(),
             &[],
             &HashMap::new(),
+            &super::super::native_decode::Plan::default(),
         )
         .map(|(code, _)| code)
     }

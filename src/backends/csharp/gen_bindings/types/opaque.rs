@@ -24,6 +24,7 @@ pub(in crate::backends::csharp::gen_bindings) fn gen_opaque_handle(
     all_opaque_type_names: &HashSet<String>,
     client_constructor: Option<&ClientConstructorConfig>,
     enum_data_variant_names: &HashSet<String>,
+    native_decode_plan: &super::super::native_decode::Plan,
 ) -> String {
     let has_streaming = typ
         .methods
@@ -102,6 +103,7 @@ pub(in crate::backends::csharp::gen_bindings) fn gen_opaque_handle(
             enum_names,
             true_opaque_types,
             enum_data_variant_names,
+            native_decode_plan,
         ));
     }
 
@@ -230,6 +232,7 @@ fn emit_presence_gate(
 /// Generate a single public method on an opaque handle class.
 ///
 /// The method delegates to `NativeMethods.{TypeName}{MethodName}(this.Handle, ...)`.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn gen_opaque_method(
     method: &MethodDef,
     types: &[TypeDef],
@@ -238,6 +241,7 @@ pub(super) fn gen_opaque_method(
     enum_names: &HashSet<String>,
     true_opaque_types: &HashSet<String>,
     enum_data_variant_names: &HashSet<String>,
+    native_decode_plan: &super::super::native_decode::Plan,
 ) -> String {
     let mut out = String::new();
 
@@ -465,6 +469,7 @@ pub(super) fn gen_opaque_method(
             true_opaque_types,
             &HashSet::new(),
             enum_data_variant_names,
+            native_decode_plan,
         );
         emit_named_param_teardown_indented(&mut out, &visible_params, "            ", true_opaque_types, enum_names);
         emit_return_statement_indented(&mut out, &method.return_type, "            ");
@@ -532,6 +537,7 @@ pub(super) fn gen_opaque_method(
             true_opaque_types,
             &HashSet::new(),
             enum_data_variant_names,
+            native_decode_plan,
         );
         emit_named_param_teardown(&mut out, &visible_params, true_opaque_types, enum_names);
         emit_return_statement(&mut out, &method.return_type);

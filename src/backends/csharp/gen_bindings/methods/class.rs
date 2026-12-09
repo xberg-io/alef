@@ -65,6 +65,7 @@ pub(in crate::backends::csharp::gen_bindings) fn gen_wrapper_class(
     _all_opaque_type_names: &HashSet<String>,
     adapters: &[AdapterConfig],
     capsule_types: &std::collections::HashMap<String, crate::core::config::HostCapsuleTypeConfig>,
+    native_decode_plan: &super::super::native_decode::Plan,
 ) -> String {
     use crate::backends::csharp::template_env::render;
 
@@ -131,6 +132,7 @@ pub(in crate::backends::csharp::gen_bindings) fn gen_wrapper_class(
                 has_visitor_callbacks,
                 &api.types,
                 crate::codegen::shared::split_bytes_owned_param(func, api, prefix),
+                native_decode_plan,
             ));
         }
     }
@@ -165,6 +167,7 @@ pub(in crate::backends::csharp::gen_bindings) fn gen_wrapper_class(
                 bridge_type_aliases,
                 &api.types,
                 has_record_factory && is_split_bytes_factory(typ, method),
+                native_decode_plan,
             ));
         }
     }

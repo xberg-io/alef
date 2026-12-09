@@ -179,6 +179,7 @@ pub(super) fn gen_wrapper_function(
     _has_visitor_callbacks: bool,
     types: &[crate::core::ir::TypeDef],
     owned: Option<&crate::core::ir::ParamDef>,
+    native_decode_plan: &super::super::native_decode::Plan,
 ) -> String {
     use crate::backends::csharp::template_env::render;
 
@@ -388,6 +389,7 @@ pub(super) fn gen_wrapper_function(
             true_opaque_types,
             handle_returned_types,
             enum_data_variant_names,
+            native_decode_plan,
         );
         emit_return_statement_indented(&mut out, &func.return_type, body_indent);
         out.push_str(lambda_indent);
@@ -436,6 +438,7 @@ pub(super) fn gen_wrapper_function(
             true_opaque_types,
             handle_returned_types,
             enum_data_variant_names,
+            native_decode_plan,
         );
 
         if needs_outer_try {
@@ -483,6 +486,7 @@ pub(super) fn gen_wrapper_method(
     bridge_type_aliases: &HashSet<String>,
     types: &[crate::core::ir::TypeDef],
     use_record_factory: bool,
+    native_decode_plan: &super::super::native_decode::Plan,
 ) -> String {
     use crate::backends::csharp::template_env::render;
 
@@ -682,6 +686,7 @@ pub(super) fn gen_wrapper_method(
             true_opaque_types,
             handle_returned_types,
             enum_data_variant_names,
+            native_decode_plan,
         );
         emit_named_param_teardown_indented(&mut out, &visible_params, "            ", true_opaque_types, enum_names);
         emit_return_statement_indented(&mut out, &method.return_type, "            ");
@@ -706,6 +711,7 @@ pub(super) fn gen_wrapper_method(
             true_opaque_types,
             handle_returned_types,
             enum_data_variant_names,
+            native_decode_plan,
         );
         emit_named_param_teardown(&mut out, &visible_params, true_opaque_types, enum_names);
         emit_return_statement(&mut out, &method.return_type);
@@ -823,6 +829,7 @@ mod tests {
             false,
             &[],
             None,
+            &super::super::super::native_decode::Plan::default(),
         );
 
         let finally_pos = code
@@ -873,6 +880,7 @@ mod tests {
             false,
             &[],
             None,
+            &super::super::super::native_decode::Plan::default(),
         )
     }
 
@@ -1090,6 +1098,7 @@ mod tests {
             false,
             &[],
             None,
+            &super::super::super::native_decode::Plan::default(),
         )
     }
 
