@@ -21,6 +21,7 @@ pub(super) fn generated_default_types<'a>(
     api: &'a ApiSurface,
     default_types: &HashSet<&str>,
     map_type: &dyn Fn(&TypeRef) -> String,
+    opaque_types: &ahash::AHashSet<String>,
     trait_bridges: &[TraitBridgeConfig],
 ) -> HashSet<&'a str> {
     api.types
@@ -29,7 +30,14 @@ pub(super) fn generated_default_types<'a>(
         .filter(|typ| {
             typ.has_default
                 || !typ.fields.is_empty()
-                    && classes::gen_struct_default_impl_explicit(typ, map_type, trait_bridges, default_types).is_some()
+                    && classes::gen_struct_default_impl_explicit(
+                        typ,
+                        map_type,
+                        opaque_types,
+                        trait_bridges,
+                        default_types,
+                    )
+                    .is_some()
         })
         .map(|typ| typ.name.as_str())
         .chain(

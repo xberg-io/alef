@@ -1,18 +1,35 @@
 {% if cfg %}#[cfg({{ cfg }})]
 {% endif %}#[derive(Clone{% if not has_sensitive %}, Debug{% endif %}, serde::Serialize{% if not delegate_deserialize %}, serde::Deserialize{% endif %}{% if not generates_default %}, Default{% endif %})]
 {% if has_default %}#[serde(default)]
-{% endif %}#[magnus::wrap(class = "{{ class_path }}")]
-pub struct {{ struct_name }} {
+{% endif %}{% if cached_fields %}#[derive(magnus::TypedData)]
+#[magnus(class = "{{ class_path }}", mark)]
+{% else %}#[magnus::wrap(class = "{{ class_path }}")]
+{% endif %}pub struct {{ struct_name }} {
 {% for field in fields %}
 {% if field.serde_rename %}    #[serde(rename = {{ field.serde_rename }})]
 {% endif %}{% if field.wants_default_timeout %}    #[serde(default = "default_timeout")]
 {% endif %}{% if field.cfg %}    #[cfg({{ field.cfg }})]
 {% endif %}    {{ field.name }}: {{ field.field_type }},
 {% endfor %}
+{% for cache in cached_fields %}
+    #[serde(skip)]
+    {{ cache }}: AlefCachedValue,
+{% endfor %}
 }
 
 {% if cfg %}#[cfg({{ cfg }})]
 {% endif %}unsafe impl IntoValueFromNative for {{ struct_name }} {}
+
+{% if cached_fields %}
+{% if cfg %}#[cfg({{ cfg }})]
+{% endif %}impl magnus::typed_data::DataTypeFunctions for {{ struct_name }} {
+    fn mark(&self, marker: &magnus::gc::Marker) {
+{% for cache in cached_fields %}
+        self.{{ cache }}.mark(marker);
+{% endfor %}
+    }
+}
+{% endif %}
 
 {% if cfg %}#[cfg({{ cfg }})]
 {% endif %}impl magnus::TryConvert for {{ struct_name }} {

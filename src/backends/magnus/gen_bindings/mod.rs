@@ -2,6 +2,7 @@
 
 mod classes;
 pub(crate) use classes::is_native_payload_enum;
+mod cached_getters;
 mod components;
 pub mod functions;
 mod method_result_wrap;
@@ -319,6 +320,16 @@ impl Backend for MagnusBackend {
             builder.add_import("std::sync::Mutex");
         }
 
+        // A mirrored field's accessor hands back a cached Ruby object instead of re-cloning the
+        // whole value on every read (#1044); the helper is only needed by a crate that has a
+        // heavy mirrored field at all. ~keep
+        if cached_getters::api_has_cached_getters(api, &opaque_types) {
+            builder.add_item(&crate::backends::magnus::template_env::render(
+                "cached_value.rs.jinja",
+                crate::alef_context! {},
+            ));
+        }
+
         let has_data_enum = api
             .enums
             .iter()
@@ -366,6 +377,7 @@ impl Backend for MagnusBackend {
             api,
             &default_types,
             &|ty: &crate::core::ir::TypeRef| mapper.map_type(ty),
+            &opaque_types,
             &active_trait_bridges,
         );
 
@@ -450,6 +462,7 @@ impl Backend for MagnusBackend {
                 builder.add_item(&classes::gen_struct(
                     typ,
                     &mapper,
+                    &opaque_types,
                     &module_name,
                     &core_import,
                     has_explicit_impl_default,
@@ -463,9 +476,13 @@ impl Backend for MagnusBackend {
                     ));
                 } else if has_explicit_impl_default {
                     let map_fn = |ty: &crate::core::ir::TypeRef| mapper.map_type(ty);
-                    if let Some(impl_str) =
-                        classes::gen_struct_default_impl_explicit(typ, &map_fn, &active_trait_bridges, &default_types)
-                    {
+                    if let Some(impl_str) = classes::gen_struct_default_impl_explicit(
+                        typ,
+                        &map_fn,
+                        &opaque_types,
+                        &active_trait_bridges,
+                        &default_types,
+                    ) {
                         builder.add_item(&prepend_cfg(typ_cfg, impl_str));
                     }
                 }

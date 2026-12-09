@@ -327,9 +327,7 @@ fn generate_bindings_gates_field_references_behind_the_field_cfg_end_to_end() {
          `#[cfg(...)]` and still call `SparseEmbedding::try_convert`, got:\n{lib_rs}"
     );
     assert!(
-        lib_rs.contains(&format!(
-            "{gate}\n    fn sparse_embedding(&self) -> Option<SparseEmbedding>"
-        )),
+        lib_rs.contains(&format!("{gate}\n    fn sparse_embedding(&self) -> magnus::Value")),
         "the accessor `fn` must carry the field's `#[cfg(...)]`, got:\n{lib_rs}"
     );
     assert!(
@@ -550,7 +548,7 @@ fn generate_bindings_gates_an_ungated_fields_reference_to_a_gated_type_end_to_en
          and still call `Payload::try_convert`, got:\n{lib_rs}"
     );
     assert!(
-        lib_rs.contains(&format!("{gate}\n    fn payload(&self) -> Option<Payload>")),
+        lib_rs.contains(&format!("{gate}\n    fn payload(&self) -> magnus::Value")),
         "the accessor `fn` must carry `Payload`'s `#[cfg(...)]`, got:\n{lib_rs}"
     );
     assert!(

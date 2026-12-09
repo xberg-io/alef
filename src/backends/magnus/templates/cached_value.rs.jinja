@@ -1,0 +1,38 @@
+/// Caches the Ruby object a mirrored field converts to, so a repeated getter hands back the same
+/// object instead of cloning the whole value again (#1044). The held object is marked from
+/// `DataTypeFunctions::mark`, so the GC keeps it alive as long as its wrapper is alive.
+#[derive(Clone, Default)]
+pub struct AlefCachedValue {
+    value: std::cell::RefCell<Option<magnus::value::Opaque<magnus::Value>>>,
+}
+
+impl std::fmt::Debug for AlefCachedValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AlefCachedValue")
+    }
+}
+
+impl AlefCachedValue {
+    fn get(&self, ruby: &magnus::Ruby) -> Option<magnus::Value> {
+        self.value.borrow().map(|value| ruby.get_inner(value))
+    }
+
+    fn fetch_or_store<F>(&self, convert: F) -> magnus::Value
+    where
+        F: FnOnce(&magnus::Ruby) -> magnus::Value,
+    {
+        let ruby = unsafe { magnus::Ruby::get_unchecked() };
+        if let Some(value) = self.get(&ruby) {
+            return value;
+        }
+        let value = convert(&ruby);
+        *self.value.borrow_mut() = Some(magnus::value::Opaque::from(value));
+        value
+    }
+
+    fn mark(&self, marker: &magnus::gc::Marker) {
+        if let Some(value) = *self.value.borrow() {
+            marker.mark(value);
+        }
+    }
+}

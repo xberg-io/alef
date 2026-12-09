@@ -135,9 +135,25 @@ fn gen_enum_emits_tuple_form_for_multi_field_externally_tagged_variant() {
 
 #[test]
 fn gen_struct_emits_magnus_wrap_attribute() {
-    let typ = make_typedef("Config", vec![make_field("value", TypeRef::String, false)]);
+    let typ = make_typedef(
+        "Config",
+        vec![make_field(
+            "value",
+            TypeRef::Primitive(crate::core::ir::PrimitiveType::F64),
+            false,
+        )],
+    );
     let mapper = crate::backends::magnus::type_map::MagnusMapper;
-    let code = gen_struct(&typ, &mapper, "TestLib", "test_lib", false, &[], false);
+    let code = gen_struct(
+        &typ,
+        &mapper,
+        &Default::default(),
+        "TestLib",
+        "test_lib",
+        false,
+        &[],
+        false,
+    );
     assert!(code.contains("magnus::wrap"), "struct must have magnus::wrap");
     assert!(code.contains("struct Config"), "must emit struct Config");
 }
@@ -149,7 +165,16 @@ fn gen_struct_redacts_sensitive_fields_in_debug() {
     let typ = make_typedef("Credentials", vec![make_field("label", TypeRef::String, false), secret]);
     let mapper = crate::backends::magnus::type_map::MagnusMapper;
 
-    let code = gen_struct(&typ, &mapper, "TestLib", "test_lib", false, &[], false);
+    let code = gen_struct(
+        &typ,
+        &mapper,
+        &Default::default(),
+        "TestLib",
+        "test_lib",
+        false,
+        &[],
+        false,
+    );
 
     let derive_line = code.lines().find(|line| line.starts_with("#[derive(")).unwrap();
     assert!(!derive_line.contains("Debug"), "{code}");
@@ -157,9 +182,35 @@ fn gen_struct_redacts_sensitive_fields_in_debug() {
     assert!(code.contains(".field(\"token\", &\"<redacted>\")"), "{code}");
     assert!(code.contains(".field(\"label\", &self.label)"), "{code}");
     crate::codegen::generators::sensitive_runtime_test_support::assert_struct_debug_and_serde_round_trip(
-        &code,
+        &without_cache_fields(&code),
         "Credentials",
     );
+}
+
+/// The shared representation probe constructs the struct field by field and strips attributes, so
+/// it cannot initialise the generated cache companions it knows nothing about. Drop them (and only
+/// them) before handing the declaration to the shared probe; the Debug/serde assertion does not
+/// depend on them.
+fn without_cache_fields(code: &str) -> String {
+    let mut file = syn::parse_file(code).expect("generated struct must parse");
+    for item in &mut file.items {
+        if let syn::Item::Struct(item) = item
+            && let syn::Fields::Named(fields) = &mut item.fields
+        {
+            fields.named = fields
+                .named
+                .iter()
+                .filter(|field| {
+                    field
+                        .ident
+                        .as_ref()
+                        .is_none_or(|ident| !ident.to_string().starts_with("__alef_cached_"))
+                })
+                .cloned()
+                .collect();
+        }
+    }
+    quote::ToTokens::to_token_stream(&file).to_string()
 }
 
 #[test]
@@ -207,7 +258,16 @@ fn gen_struct_delegates_deserialize_when_caller_confirms_eligibility() {
     );
     typ.serde_container_conversion = container_conversion();
     let mapper = crate::backends::magnus::type_map::MagnusMapper;
-    let code = gen_struct(&typ, &mapper, "TestLib", "test_lib", false, &[], true);
+    let code = gen_struct(
+        &typ,
+        &mapper,
+        &Default::default(),
+        "TestLib",
+        "test_lib",
+        false,
+        &[],
+        true,
+    );
 
     let derive_line = code.lines().find(|l| l.trim_start().starts_with("#[derive(")).unwrap();
     assert!(
@@ -245,7 +305,16 @@ fn gen_struct_keeps_derive_when_delegation_not_confirmed() {
     );
     typ.serde_container_conversion = container_conversion();
     let mapper = crate::backends::magnus::type_map::MagnusMapper;
-    let code = gen_struct(&typ, &mapper, "TestLib", "test_lib", false, &[], false);
+    let code = gen_struct(
+        &typ,
+        &mapper,
+        &Default::default(),
+        "TestLib",
+        "test_lib",
+        false,
+        &[],
+        false,
+    );
 
     let derive_line = code.lines().find(|l| l.trim_start().starts_with("#[derive(")).unwrap();
     assert!(derive_line.contains("serde::Deserialize"), "{derive_line}");

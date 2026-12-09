@@ -1,0 +1,218 @@
+//! Runtime proof that a cached getter hands back the same Ruby object on every read.
+//!
+//! The shape-level tests assert what the generator emits; this builds the emitted binding against
+//! a tiny core crate and exercises it from Ruby, where object identity and GC marking are
+//! observable. Without the cache `result.results` builds a fresh Array (and deep-clones every
+//! document) on each call, so `equal?` would be false.
+
+use crate::backends::magnus::MagnusBackend;
+use crate::core::backend::Backend;
+use crate::core::config::new_config::NewAlefConfig;
+use crate::core::ir::{ApiSurface, FieldDef, FunctionDef, TypeDef, TypeRef};
+
+fn field(name: &str, ty: TypeRef) -> FieldDef {
+    FieldDef {
+        name: name.to_string(),
+        ty,
+        ..Default::default()
+    }
+}
+
+fn typedef(name: &str, fields: Vec<FieldDef>) -> TypeDef {
+    TypeDef {
+        name: name.to_string(),
+        rust_path: format!("sample_core::{name}"),
+        fields,
+        serde_deserialization: Default::default(),
+        ..Default::default()
+    }
+}
+
+fn generated_crate() -> String {
+    let config: NewAlefConfig = toml::from_str(
+        r#"
+[workspace]
+languages = ["ruby"]
+
+[[crates]]
+name = "sample-core"
+sources = ["src/lib.rs"]
+
+[crates.ruby]
+gem_name = "sample_core"
+"#,
+    )
+    .unwrap();
+    let api = ApiSurface {
+        crate_name: "sample_core".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![
+            typedef(
+                "Document",
+                vec![
+                    field("content", TypeRef::String),
+                    field("tags", TypeRef::Vec(Box::new(TypeRef::String))),
+                ],
+            ),
+            typedef(
+                "ExtractionResult",
+                vec![
+                    field("results", TypeRef::Vec(Box::new(TypeRef::Named("Document".into())))),
+                    field("count", TypeRef::Primitive(crate::core::ir::PrimitiveType::U64)),
+                    field("summary", TypeRef::Optional(Box::new(TypeRef::String))),
+                ],
+            ),
+        ],
+        functions: vec![FunctionDef {
+            name: "make_result".to_string(),
+            rust_path: "sample_core::make_result".to_string(),
+            return_type: TypeRef::Named("ExtractionResult".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    MagnusBackend
+        .generate_bindings(&api, &config.resolve().unwrap().remove(0))
+        .unwrap()
+        .into_iter()
+        .find(|file| file.path.ends_with("lib.rs"))
+        .unwrap()
+        .content
+}
+
+const CORE_LIB: &str = r#"
+pub struct Document {
+    pub content: String,
+    pub tags: Vec<String>,
+}
+
+pub struct ExtractionResult {
+    pub results: Vec<Document>,
+    pub count: u64,
+    pub summary: Option<String>,
+}
+
+pub fn make_result() -> ExtractionResult {
+    ExtractionResult {
+        results: vec![Document {
+            content: "hello".to_string(),
+            tags: vec!["a".to_string(), "b".to_string()],
+        }],
+        count: 1,
+        summary: Some("done".to_string()),
+    }
+}
+"#;
+
+const CHECK_RB: &str = r#"
+require ARGV[0]
+
+result = SampleCore.make_result
+raise "count=#{result.count}" unless result.count == 1
+raise "content=#{result.results.first.content.inspect}" unless result.results.first.content == "hello"
+raise "summary=#{result.summary.inspect}" unless result.summary == "done"
+raise "tags=#{result.results.first.tags.inspect}" unless result.results.first.tags == ["a", "b"]
+
+raise "result.results is rebuilt per read" unless result.results.equal?(result.results)
+raise "result.summary is rebuilt per read" unless result.summary.equal?(result.summary)
+document = result.results.first
+raise "document is rebuilt per read" unless document.equal?(result.results.first)
+raise "document.content is rebuilt per read" unless document.content.equal?(document.content)
+
+puts "PASS: cached getters return the same Ruby object"
+"#;
+
+fn write_fixture(directory: &std::path::Path) {
+    std::fs::create_dir_all(directory.join("src")).unwrap();
+    std::fs::create_dir_all(directory.join("core/src")).unwrap();
+    std::fs::write(directory.join("src/lib.rs"), generated_crate()).unwrap();
+    std::fs::write(
+        directory.join("Cargo.toml"),
+        r#"[package]
+name = "cached_value_fixture"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+magnus = "0.9"
+rb-sys = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sample-core = { path = "core" }
+
+[workspace]
+members = ["core"]
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        directory.join("core/Cargo.toml"),
+        r#"[package]
+name = "sample-core"
+version = "0.1.0"
+edition = "2024"
+"#,
+    )
+    .unwrap();
+    std::fs::write(directory.join("core/src/lib.rs"), CORE_LIB).unwrap();
+    std::fs::write(directory.join("check.rb"), CHECK_RB).unwrap();
+    std::fs::write(directory.join("mise.toml"), "[tasks.build]\nrun = \"cargo build\"\n").unwrap();
+    if cfg!(target_os = "macos") {
+        std::fs::write(
+            directory.join("build.rs"),
+            "fn main() { println!(\"cargo:rustc-link-arg=-Wl,-undefined,dynamic_lookup\"); }",
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn cached_getters_return_the_same_ruby_object_across_reads() {
+    let Some(ruby_binary) = crate::test_support::toolchain::RUBY.open() else {
+        return;
+    };
+    let fixture = tempfile::tempdir().unwrap();
+    write_fixture(fixture.path());
+
+    let mut command = crate::test_support::mise_task::mise_run(fixture.path(), "build");
+    command
+        .env("RUBY", &ruby_binary)
+        .env("CARGO_INCREMENTAL", "0")
+        .env("CARGO_TARGET_DIR", fixture.path().join("target"));
+    crate::test_support::ruby_native::configure_build_target(&mut command, None);
+    let build = command.output().unwrap();
+    assert!(
+        build.status.success(),
+        "generated binding must compile:\n{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+
+    let filename = if cfg!(target_os = "macos") {
+        "libcached_value_fixture.dylib"
+    } else if cfg!(target_os = "windows") {
+        "cached_value_fixture.dll"
+    } else {
+        "libcached_value_fixture.so"
+    };
+    let extension_name = if cfg!(target_os = "macos") {
+        "cached_value_fixture.bundle"
+    } else {
+        "cached_value_fixture.so"
+    };
+    let extension = fixture.path().join(extension_name);
+    std::fs::copy(fixture.path().join("target/debug").join(filename), &extension).unwrap();
+
+    let ruby = std::process::Command::new(ruby_binary)
+        .arg(fixture.path().join("check.rb"))
+        .arg(extension)
+        .output()
+        .unwrap();
+    assert!(ruby.status.success(), "{}", String::from_utf8_lossy(&ruby.stderr));
+    assert_eq!(
+        String::from_utf8(ruby.stdout).unwrap().trim(),
+        "PASS: cached getters return the same Ruby object"
+    );
+}
