@@ -2051,6 +2051,93 @@ fn test_napi_sync_slow_path_waits_off_the_async_worker() {
         "the send/recv body must sit inside the helper closure:\n{}",
         code.code
     );
+    assert!(
+        code.code
+            .contains("match __rx.recv_timeout(std::time::Duration::from_millis(250))"),
+        "the slow path must keep a bounded reply wait:\n{}",
+        code.code
+    );
+    assert!(
+        code.code.contains("if __tsfn.aborted() {"),
+        "the bounded wait must observe an aborted threadsafe call:\n{}",
+        code.code
+    );
+    assert!(
+        !code.code.contains("match __rx.recv() {"),
+        "a plain recv() can hang when napi aborts a queued call without dropping its sender:\n{}",
+        code.code
+    );
+    assert!(
+        !code.code.contains("return match"),
+        "the settled reply match must be the closure tail, not a needless return:\n{}",
+        code.code
+    );
+}
+
+/// napi-rs can abort a queued threadsafe call during environment teardown without running the
+/// callback, so its sender is never dropped. The slow path must therefore return from the
+/// `aborted()` arm of a bounded wait instead of blocking a plain `recv()`. ~keep
+#[test]
+fn test_napi_sync_slow_path_returns_when_the_threadsafe_call_is_aborted() {
+    use alef::backends::napi::trait_bridge::gen_trait_bridge;
+
+    let trait_def = make_trait_def_napi(
+        "OcrBackend",
+        vec![make_method_napi("process", TypeRef::String, true, false)],
+    );
+    let bridge_cfg = make_plugin_bridge_cfg("OcrBackend");
+    let api = make_api_napi();
+
+    let code = gen_trait_bridge(&trait_def, &bridge_cfg, "my_lib", "Error", "Error::from({msg})", &api)
+        .expect("trait bridge generation should succeed");
+
+    let aborted = code
+        .code
+        .find("if __tsfn.aborted() {")
+        .expect("the slow path must check whether the threadsafe call was aborted");
+    let branch_end = code.code[aborted..]
+        .find('}')
+        .map(|offset| aborted + offset)
+        .unwrap_or(code.code.len());
+    let branch = &code.code[aborted..branch_end];
+    assert!(
+        branch.contains("return "),
+        "an aborted call must return the timeout error instead of waiting forever:\n{}",
+        code.code
+    );
+}
+
+/// A struct parameter that the bridge method takes by value is consumed into the owned payload;
+/// cloning it there deep-copied the whole DTO for a value the method body never uses again. ~keep
+#[test]
+fn test_napi_by_value_struct_param_moves_into_the_payload() {
+    use alef::backends::napi::trait_bridge::gen_trait_bridge;
+
+    let mut method = make_method_napi("apply", TypeRef::Unit, true, false);
+    method.is_async = true;
+    method.params = vec![ParamDef {
+        name: "document".to_string(),
+        ty: TypeRef::Named("NodeContext".to_string()),
+        is_ref: false,
+        ..Default::default()
+    }];
+    let trait_def = make_trait_def_napi("DocumentProcessor", vec![method]);
+    let bridge_cfg = make_plugin_bridge_cfg("DocumentProcessor");
+    let api = make_api_napi();
+
+    let code = gen_trait_bridge(&trait_def, &bridge_cfg, "my_lib", "Error", "Error::from({msg})", &api)
+        .expect("trait bridge generation should succeed");
+
+    assert!(
+        code.code.contains("let __payload = (document,);"),
+        "a by-value struct param must move into the payload:\n{}",
+        code.code
+    );
+    assert!(
+        !code.code.contains("let __payload = (document.clone(),);"),
+        "a by-value struct param must not be cloned into the payload:\n{}",
+        code.code
+    );
 }
 
 #[test]
@@ -4273,8 +4360,41 @@ fn napi_ocr_bridge_leaves_bulk_skipped_fields_out_of_the_host_config() {
     );
     assert!(
         code.code
-            .contains("JsOcrConfig::from(__alef_js_ocr_backend_bridge_ocr_config_host_param("),
-        "the callback argument must be built through the host-facing constructor:\n{}",
+            .contains("__alef_js_ocr_backend_bridge_ocr_config_host_param(&config)"),
+        "the owned payload must be built through the host-facing constructor:\n{}",
+        code.code
+    );
+    assert!(
+        code.code.contains("JsOcrConfig::from(config)"),
+        "the callback must convert the already host-facing payload directly:\n{}",
+        code.code
+    );
+}
+
+/// The host-facing config is built once, in the owned payload. The threadsafe callback used to
+/// run the same host-param helper a second time before converting the payload to its JS object,
+/// rebuilding every field of the OCR config again on each page. ~keep
+#[test]
+fn napi_ocr_bridge_builds_the_host_config_once() {
+    use alef::backends::napi::trait_bridge::gen_trait_bridge;
+
+    let (trait_def, api) = make_ocr_backend_api_with_a_bulk_skipped_field();
+    let bridge_cfg = make_plugin_bridge_cfg("OcrBackend");
+
+    let code = gen_trait_bridge(&trait_def, &bridge_cfg, "my_lib", "Error", "Error::from({msg})", &api)
+        .expect("trait bridge generation should succeed");
+
+    assert_eq!(
+        code.code
+            .matches("__alef_js_ocr_backend_bridge_ocr_config_host_param(&config)")
+            .count(),
+        1,
+        "the owned payload must be the only place the host-facing config is built:\n{}",
+        code.code
+    );
+    assert!(
+        code.code.contains("JsOcrConfig::from(config)"),
+        "the payload config must convert directly to the JS object:\n{}",
         code.code
     );
 }
