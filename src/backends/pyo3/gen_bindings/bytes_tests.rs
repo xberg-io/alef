@@ -9,7 +9,9 @@
 use super::Pyo3Backend;
 use crate::core::backend::Backend;
 use crate::core::config::{ResolvedCrateConfig, new_config::NewAlefConfig};
-use crate::core::ir::{ApiSurface, FieldDef, FunctionDef, ParamDef, PrimitiveType, TypeDef, TypeRef};
+use crate::core::ir::{
+    ApiSurface, FieldDef, FunctionDef, MethodDef, ParamDef, PrimitiveType, ReceiverKind, TypeDef, TypeRef,
+};
 use std::path::Path;
 
 const CORE_SOURCE: &str = r#"
@@ -29,6 +31,18 @@ pub struct Leaf {
 }
 
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct OcrConfig {
+    pub tessdata_bytes: Option<std::collections::HashMap<String, Vec<u8>>>,
+    pub fallback_bytes: Option<std::collections::HashMap<String, Option<Vec<u8>>>>,
+}
+
+impl OcrConfig {
+    pub fn language_count(&self) -> usize {
+        self.tessdata_bytes.as_ref().map_or(0, std::collections::HashMap::len)
+    }
+}
+
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Report {
     pub content: String,
     pub leaves: Vec<Leaf>,
@@ -44,6 +58,10 @@ pub fn count_borrowed(pdf_bytes: &[u8]) -> usize {
 
 pub fn count_owned(bytes: Vec<u8>) -> usize {
     bytes.len()
+}
+
+pub fn ocr_language_count(config: OcrConfig) -> usize {
+    config.language_count()
 }
 
 pub fn extract(input: ExtractInput, config: &BoundaryConfig) -> usize {
@@ -172,6 +190,29 @@ fn generated_boundary_accepts_python_bytes_and_a_borrowed_config() {
             report.bind(py).getattr("count").unwrap().extract::<u32>().unwrap(),
             7
         );
+
+        // #1073: a byte map crosses into the binding as `AlefPyBytes` values, and both the
+        // `From<core::OcrConfig>` construction and the delegated `language_count` method (which
+        // rebuilds the core value from `self` through the lossy helper) must decode each value.
+        let ocr = Py::new(
+            py,
+            OcrConfig::from(test_lib::OcrConfig {
+                tessdata_bytes: Some(
+                    [("eng".to_string(), vec![1, 2, 3])].into_iter().collect(),
+                ),
+                fallback_bytes: Some(
+                    [("deu".to_string(), Some(vec![4, 5]))].into_iter().collect(),
+                ),
+            }),
+        )
+        .unwrap();
+        let language_count: usize = ocr
+            .bind(py)
+            .call_method0("language_count")
+            .unwrap()
+            .extract()
+            .unwrap();
+        assert_eq!(language_count, 1);
     });
 }
 "#;
@@ -242,6 +283,39 @@ fn api_surface() -> ApiSurface {
                 ],
                 ..Default::default()
             },
+            TypeDef {
+                name: "OcrConfig".into(),
+                rust_path: "test_lib::OcrConfig".into(),
+                has_serde: true,
+                has_default: true,
+                is_clone: true,
+                fields: vec![
+                    FieldDef {
+                        optional: true,
+                        ..field(
+                            "tessdata_bytes",
+                            TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::Bytes)),
+                        )
+                    },
+                    FieldDef {
+                        optional: true,
+                        ..field(
+                            "fallback_bytes",
+                            TypeRef::Map(
+                                Box::new(TypeRef::String),
+                                Box::new(TypeRef::Optional(Box::new(TypeRef::Bytes))),
+                            ),
+                        )
+                    },
+                ],
+                methods: vec![MethodDef {
+                    name: "language_count".into(),
+                    return_type: TypeRef::Primitive(PrimitiveType::Usize),
+                    receiver: Some(ReceiverKind::Ref),
+                    ..MethodDef::default()
+                }],
+                ..Default::default()
+            },
         ],
         functions: vec![
             FunctionDef {
@@ -265,6 +339,13 @@ fn api_surface() -> ApiSurface {
                     param("input", TypeRef::Named("ExtractInput".into()), false),
                     param("config", TypeRef::Named("BoundaryConfig".into()), true),
                 ],
+                return_type: TypeRef::Primitive(PrimitiveType::Usize),
+                ..Default::default()
+            },
+            FunctionDef {
+                name: "ocr_language_count".into(),
+                rust_path: "test_lib::ocr_language_count".into(),
+                params: vec![param("config", TypeRef::Named("OcrConfig".into()), false)],
                 return_type: TypeRef::Primitive(PrimitiveType::Usize),
                 ..Default::default()
             },
@@ -348,6 +429,20 @@ fn generated_bytes_and_pyref_boundary_compiles_and_runs() {
     assert!(source.contains("pdf_bytes: AlefPyBytes"), "{source}");
     assert!(source.contains("config: pyo3::PyRef<'_, BoundaryConfig>"), "{source}");
     assert!(source.contains("impl From<&BoundaryConfig>"), "{source}");
+    // #1073: every map value must be decoded from `AlefPyBytes`, both in the `From` conversion
+    // and in the `self` -> core rebuild of the delegated method.
+    assert!(
+        source.contains("map_value.map(|item| item.into())"),
+        "an optional map value must be decoded:\n{source}"
+    );
+    assert!(
+        source.matches("(k.into(), map_value.into())").count() >= 2,
+        "the plain map conversion and the lossy method must both decode values:\n{source}"
+    );
+    assert!(
+        !source.contains("(k.into(), v)"),
+        "no raw `AlefPyBytes` map value may survive:\n{source}"
+    );
     source.push_str(RUNTIME_TEST);
     std::fs::write(binding.join("src/lib.rs"), &source).unwrap();
 

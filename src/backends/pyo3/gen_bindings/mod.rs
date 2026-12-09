@@ -615,6 +615,10 @@ impl Backend for ConfiguredPyo3Backend {
                     &opaque_types,
                     renames_ref,
                 );
+                // Delegated `&self`/`&mut self` methods rebuild the core value from `self` through
+                // the lossy helper, which formats an unknown map value as `v`. `AlefPyBytes` must
+                // be decoded like a scalar byte field (#1073). ~keep
+                impl_block = transparent_strings::rewrite_lossy_self_bytes_fields(impl_block, typ);
 
                 impl_block = constructors::replace_constructor_with_serde_rename(
                     &impl_block,
@@ -907,6 +911,7 @@ impl Backend for ConfiguredPyo3Backend {
                     conversion,
                     typ,
                     &pyo3_conversion_cfg,
+                    false,
                 ));
             }
             if pyref_types.contains(&typ.name)
@@ -921,6 +926,7 @@ impl Backend for ConfiguredPyo3Backend {
                     conversion,
                     typ,
                     &pyo3_conversion_cfg,
+                    true,
                 ));
             }
             if crate::codegen::conversions::core_to_binding_from_impl_emitted(typ, &core_to_binding) {
