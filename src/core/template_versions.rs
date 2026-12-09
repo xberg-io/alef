@@ -208,7 +208,7 @@ pub mod cargo {
     pub const TOKIO_STREAM: &str = "0.1";
 
     // renovate: datasource=crate depName=walkdir
-    pub const WALKDIR: &str = "2";
+    pub const WALKDIR: &str = "3";
 
     /// gzip encoder for the generated mock server, so a fixture declaring
     /// `content-encoding: gzip` is served a genuinely encoded body. ~keep
