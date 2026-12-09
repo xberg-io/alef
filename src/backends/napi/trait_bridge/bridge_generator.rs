@@ -240,6 +240,9 @@ impl NapiBridgeGenerator {
                     name.to_string()
                 }
             }
+            // A by-value struct param is consumed into the payload; the method body has no
+            // further use for it, so move it instead of deep-cloning the whole DTO. ~keep
+            TypeRef::Named(_) if !p.is_ref && !p.is_mut => name.to_string(),
             _ => format!("{name}.clone()"),
         }
     }
@@ -459,7 +462,7 @@ impl TraitBridgeGenerator for NapiBridgeGenerator {
     }
 
     fn borrowed_slice_body_uses_return(&self, method: &MethodDef) -> bool {
-        // ~keep The sync bridge body returns from inside its recv_timeout loop; the async one
+        // ~keep The sync bridge body returns from inside its reply handling; the async one
         // evaluates to its value.
         !method.is_async
     }

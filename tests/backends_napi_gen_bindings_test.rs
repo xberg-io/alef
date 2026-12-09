@@ -2051,6 +2051,49 @@ fn test_napi_sync_slow_path_waits_off_the_async_worker() {
         "the send/recv body must sit inside the helper closure:\n{}",
         code.code
     );
+    assert!(
+        code.code.contains("match __rx.recv() {"),
+        "the slow path must block on the reply channel, not poll it:\n{}",
+        code.code
+    );
+    assert!(
+        !code.code.contains("recv_timeout"),
+        "the off-worker wait must not keep waking a worker through a recv_timeout loop:\n{}",
+        code.code
+    );
+}
+
+/// A struct parameter that the bridge method takes by value is consumed into the owned payload;
+/// cloning it there deep-copied the whole DTO for a value the method body never uses again. ~keep
+#[test]
+fn test_napi_by_value_struct_param_moves_into_the_payload() {
+    use alef::backends::napi::trait_bridge::gen_trait_bridge;
+
+    let mut method = make_method_napi("apply", TypeRef::Unit, true, false);
+    method.is_async = true;
+    method.params = vec![ParamDef {
+        name: "document".to_string(),
+        ty: TypeRef::Named("NodeContext".to_string()),
+        is_ref: false,
+        ..Default::default()
+    }];
+    let trait_def = make_trait_def_napi("DocumentProcessor", vec![method]);
+    let bridge_cfg = make_plugin_bridge_cfg("DocumentProcessor");
+    let api = make_api_napi();
+
+    let code = gen_trait_bridge(&trait_def, &bridge_cfg, "my_lib", "Error", "Error::from({msg})", &api)
+        .expect("trait bridge generation should succeed");
+
+    assert!(
+        code.code.contains("let __payload = (document,);"),
+        "a by-value struct param must move into the payload:\n{}",
+        code.code
+    );
+    assert!(
+        !code.code.contains("let __payload = (document.clone(),);"),
+        "a by-value struct param must not be cloned into the payload:\n{}",
+        code.code
+    );
 }
 
 #[test]
