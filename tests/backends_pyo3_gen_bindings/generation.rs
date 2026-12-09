@@ -634,16 +634,18 @@ fn should_rename_python_keyword_field_on_the_python_visible_surface() {
         content.contains("global_"),
         "Rust binding field should be escaped: {content}"
     );
+    // A `String` field is cached on the instance (`host_getters`), so the published name moves
+    // from the removed `#[pyo3(get, name = ...)]` attribute to the replacement getter.
     assert!(
-        content.contains(r#"pyo3(get, name = "global_")"#),
+        content.contains(r#"#[getter("global_")]"#),
         "PyO3 must publish the escaped name, not the keyword: {content}"
     );
-    // Anchored on the `pyo3(get, ` prefix deliberately. A bare `name = "global")` also matches
+    // Anchored on the `getter(` prefix deliberately. A bare `name = "global")` also matches
     // `serde(rename = "global")` -- the wire name the sibling test REQUIRES to stay unrenamed --
     // so the loose form fails on correct output, and the only way to satisfy it would be to move
     // the JSON key, which is the worse of the two bugs. ~keep
     assert!(
-        !content.contains(r#"pyo3(get, name = "global")"#),
+        !content.contains(r#"getter("global")"#),
         "the bare keyword must not survive as the Python attribute name: {content}"
     );
 }
@@ -691,8 +693,81 @@ fn should_declare_the_same_escaped_field_name_in_the_binding_and_the_stub() {
         "stub should declare the escaped attribute: {stub}"
     );
     assert!(
-        binding.contains(r#"pyo3(get, name = "global_")"#) && stub.contains("global_"),
+        binding.contains(r#"#[getter("global_")]"#) && stub.contains("global_"),
         "binding and stub must agree on the attribute name\nbinding: {binding}\nstub: {stub}"
+    );
+}
+
+/// A read-only mirror's `#[pyo3(get)]` converts the Rust value afresh on every attribute read:
+/// a `Vec<Leaf>` deep-clones every element, a `String` copies its whole contents, and a `Bytes`
+/// copies the payload. That makes `for doc in report.documents: doc.title` quadratic. The heavy
+/// fields must therefore become cached getters (backed by the class `__dict__`), while cheap
+/// scalar fields keep the direct field getter. ~keep
+#[test]
+fn should_cache_heavy_field_getters_instead_of_recloning_on_every_read() {
+    let api = ApiSurface {
+        crate_name: "test_lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![
+            TypeDef {
+                name: "Leaf".to_string(),
+                rust_path: "test_lib::Leaf".to_string(),
+                fields: vec![make_field("title", TypeRef::String, false)],
+                is_clone: true,
+                ..Default::default()
+            },
+            TypeDef {
+                name: "Report".to_string(),
+                rust_path: "test_lib::Report".to_string(),
+                fields: vec![
+                    make_field(
+                        "documents",
+                        TypeRef::Vec(Box::new(TypeRef::Named("Leaf".to_string()))),
+                        false,
+                    ),
+                    make_field("content", TypeRef::String, false),
+                    make_field("tables", TypeRef::Vec(Box::new(TypeRef::String)), false),
+                    make_field("payload", TypeRef::Bytes, false),
+                    make_field("page_count", TypeRef::Primitive(PrimitiveType::U32), false),
+                ],
+                is_clone: true,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+
+    let content = Pyo3Backend
+        .generate_bindings(&api, &config_with_stubs())
+        .expect("bindings generate")[0]
+        .content
+        .clone();
+
+    assert!(
+        content.contains("#[pyclass(dict, frozen, from_py_object)]\npub struct Report"),
+        "a class with cached getters needs a __dict__ to hold them:\n{content}"
+    );
+    for field in ["documents", "content", "tables", "payload"] {
+        assert!(
+            !content.contains(&format!("#[pyo3(get)]\n    pub {field}:")),
+            "`{field}` must not deep-clone through a field getter:\n{content}"
+        );
+        assert!(
+            content.contains(&format!("#[getter(\"{field}\")]")),
+            "`{field}` must be published by a cached getter:\n{content}"
+        );
+        assert!(
+            content.contains(&format!("__alef_cached_{field}")),
+            "`{field}` must cache its converted object on the instance:\n{content}"
+        );
+    }
+    assert!(
+        content.contains("#[pyo3(get)]\n    pub page_count: u32,"),
+        "a `Copy` scalar must keep the direct field getter:\n{content}"
+    );
+    assert!(
+        content.contains("pyo3::IntoPyObjectExt::into_py_any(slf.borrow().documents.clone(), py)"),
+        "the cached getter must convert the field exactly once:\n{content}"
     );
 }
 

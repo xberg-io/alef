@@ -22,6 +22,7 @@ mod dataclass_closure_tests;
 pub mod enums;
 pub mod errors;
 pub mod functions;
+mod host_getters;
 pub(crate) mod managed_runtime;
 pub mod methods;
 mod mutex;
@@ -477,7 +478,11 @@ impl Backend for ConfiguredPyo3Backend {
                 // attribute (`#[serde(rename = "class")]`) so the user-facing API is unchanged.
                 let type_name = typ.name.clone();
                 let config_ref = config;
-                builder.add_item(&generators::gen_struct_with_rename(
+                // Heavy fields (strings, byte payloads, containers, nested mirrors) would rebuild
+                // their whole Python object on every `#[pyo3(get)]` read; cache each one on the
+                // instance instead. See `host_getters` and alef #1044. ~keep
+                let getters = host_getters::host_getters(typ, config_ref, &opaque_types);
+                let struct_code = generators::gen_struct_with_rename(
                     typ,
                     &mapper,
                     type_cfg,
@@ -531,15 +536,17 @@ impl Backend for ConfiguredPyo3Backend {
                         // `gen_struct_with_rename`, whose `already_emitted_attrs` guard skips a
                         // field that already carries a `serde(default...)` attribute. ~keep
                         if !attrs.iter().any(|a| a.starts_with("serde(default"))
-                            && let Some(fn_name) =
-                                serde_defaults::serde_default_fn_name(typ, field, &mirrored_structs)
+                            && let Some(fn_name) = serde_defaults::serde_default_fn_name(typ, field, &mirrored_structs)
                         {
                             attrs.push(format!("serde(default = \"crate::serde_defaults::{fn_name}\")"));
                         }
                         attrs
                     },
-                    |field| config_ref.resolve_field_name(crate::core::config::Language::Python, &type_name, &field.name),
-                ));
+                    |field| {
+                        config_ref.resolve_field_name(crate::core::config::Language::Python, &type_name, &field.name)
+                    },
+                );
+                builder.add_item(&host_getters::rewrite_struct(&struct_code, &getters));
                 let py_field_renames: std::collections::HashMap<String, String> = typ
                     .fields
                     .iter()
@@ -642,6 +649,10 @@ impl Backend for ConfiguredPyo3Backend {
                     }
                     builder.add_item(&accessor.declaration(&core_path));
                 }
+                // The cached field getters replace the `#[pyo3(get)]` attributes stripped from the
+                // struct declaration above; their Python names are exactly the ones the field
+                // getter used to bind. ~keep
+                impl_block = host_getters::inject_into_impl(impl_block, &typ.name, &getters);
                 if !impl_block.is_empty() {
                     builder.add_item(&impl_block);
                 }
