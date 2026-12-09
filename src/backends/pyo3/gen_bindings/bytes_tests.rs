@@ -1,5 +1,6 @@
-//! End-to-end coverage for the borrowed byte wrapper (#1040) and the `PyRef` config parameter
-//! (#1052): the generated crate must compile and accept real Python `bytes` values.
+//! End-to-end coverage for the borrowed byte wrapper (#1040), the `PyRef` config parameter
+//! (#1052) and the cached heavy-field getters (#1044): the generated crate must compile and
+//! accept real Python `bytes` values, and repeated attribute reads must return the same object.
 //!
 //! The in-process generator tests assert on emitted source; only compiling and calling the module
 //! proves the wrapper's `FromPyObject`/`IntoPyObject` impls, the `py-clone` requirement and the
@@ -20,6 +21,20 @@ pub struct ExtractInput {
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct BoundaryConfig {
     pub enabled: bool,
+}
+
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Leaf {
+    pub title: String,
+}
+
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Report {
+    pub content: String,
+    pub leaves: Vec<Leaf>,
+    pub names: Vec<String>,
+    pub leaf: Option<Leaf>,
+    pub count: u32,
 }
 
 pub fn count_borrowed(pdf_bytes: &[u8]) -> usize {
@@ -99,6 +114,38 @@ fn generated_boundary_accepts_python_bytes_and_a_borrowed_config() {
             .extract()
             .unwrap();
         assert_eq!(extracted, 3);
+
+        // #1044: heavy field getters build the Python object once and hand the same object
+        // back on later reads. Only compiling the generated `#[getter]`s and calling them
+        // proves the `#[pyclass(dict)]` cache and the `&Bound<Self>` receiver line up.
+        let report = Py::new(
+            py,
+            Report::from(test_lib::Report {
+                content: "hello".to_string(),
+                leaves: vec![test_lib::Leaf {
+                    title: "leaf".to_string(),
+                }],
+                names: vec!["name".to_string()],
+                leaf: Some(test_lib::Leaf {
+                    title: "optional".to_string(),
+                }),
+                count: 7,
+            }),
+        )
+        .unwrap();
+        let first_content = report.bind(py).getattr("content").unwrap();
+        let second_content = report.bind(py).getattr("content").unwrap();
+        assert!(first_content.is(&second_content));
+        assert_eq!(first_content.extract::<String>().unwrap(), "hello");
+
+        let first_leaves = report.bind(py).getattr("leaves").unwrap();
+        let second_leaves = report.bind(py).getattr("leaves").unwrap();
+        assert!(first_leaves.is(&second_leaves));
+        assert_eq!(first_leaves.len().unwrap(), 1);
+        assert_eq!(
+            report.bind(py).getattr("count").unwrap().extract::<u32>().unwrap(),
+            7
+        );
     });
 }
 "#;
@@ -139,6 +186,30 @@ fn api_surface() -> ApiSurface {
                 has_serde: true,
                 has_default: true,
                 fields: vec![field("enabled", TypeRef::Primitive(PrimitiveType::Bool))],
+                ..Default::default()
+            },
+            TypeDef {
+                name: "Leaf".into(),
+                rust_path: "test_lib::Leaf".into(),
+                has_serde: true,
+                has_default: true,
+                is_clone: true,
+                fields: vec![field("title", TypeRef::String)],
+                ..Default::default()
+            },
+            TypeDef {
+                name: "Report".into(),
+                rust_path: "test_lib::Report".into(),
+                has_serde: true,
+                has_default: true,
+                is_clone: true,
+                fields: vec![
+                    field("content", TypeRef::String),
+                    field("leaves", TypeRef::Vec(Box::new(TypeRef::Named("Leaf".into())))),
+                    field("names", TypeRef::Vec(Box::new(TypeRef::String))),
+                    field("leaf", TypeRef::Optional(Box::new(TypeRef::Named("Leaf".into())))),
+                    field("count", TypeRef::Primitive(PrimitiveType::U32)),
+                ],
                 ..Default::default()
             },
         ],
