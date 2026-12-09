@@ -1,4 +1,6 @@
-use super::default_deserialization::{render_fallible_deser_line, render_ok_expression, render_term_deser_line};
+use super::default_deserialization::{
+    render_fallible_deser_line, render_ok_expression, render_term_deser_line, vec_deser_lines,
+};
 use super::shared::{
     render_deser_line, render_named_deser_line, render_preamble, render_result_body, render_wrapped_body,
     resolve_core_type_path,
@@ -130,7 +132,11 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
                 && let TypeRef::Named(inner_name) = inner.as_ref()
                 && !opaque_types.contains(inner_name.as_str())
             {
-                return format!("{}: Option<String>", p.name);
+                return if term_decoded_types.contains(inner_name) {
+                    format!("{}: rustler::Term", p.name)
+                } else {
+                    format!("{}: Option<String>", p.name)
+                };
             }
             if matches!(&p.ty, TypeRef::Bytes) {
                 return if p.optional {
@@ -235,27 +241,14 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
                 if let TypeRef::Vec(inner) = &p.ty
                     && let TypeRef::Named(inner_name) = inner.as_ref()
                         && !opaque_types.contains(inner_name.as_str()) {
-                            let inner_ty = resolve_core_type_path(inner_name, types_by_name, core_import);
-                            let core_ty = format!("Vec<{}>", inner_ty);
-                            deser_lines.push(render_fallible_deser_line(
-                                &p.name,
-                                &format!("{}_core_option", p.name),
-                                &core_ty,
-                                true,
+                            deser_lines.extend(vec_deser_lines(
+                                p,
+                                inner_name,
+                                term_decoded_types.contains(inner_name),
+                                core_import,
                                 &func.name,
+                                types_by_name,
                             ));
-                            deser_lines.push(
-                                template_env::render(
-                                    "rust_let_binding.jinja",
-                                    crate::alef_context! {
-                                        var_name => if p.is_ref && p.is_mut { format!("mut {}_core", p.name) } else { format!("{}_core", p.name) },
-                                        var_type => &core_ty,
-                                        expr => &format!("{}_core_option.unwrap_or_default()", p.name),
-                                    },
-                                )
-                                .trim_end()
-                                .to_string(),
-                            );
                             return if p.is_ref && p.is_mut {
                                 format!("&mut {}_core", p.name)
                             } else if p.is_ref {

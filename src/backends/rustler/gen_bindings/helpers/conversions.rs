@@ -175,7 +175,14 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_opaque_module(
     app_module: &str,
     config: &ResolvedCrateConfig,
 ) -> String {
-    gen_elixir_opaque_module_with_types(typ, app_module, config, &AHashSet::new(), &AHashSet::new())
+    gen_elixir_opaque_module_with_types(
+        typ,
+        app_module,
+        config,
+        &AHashSet::new(),
+        &AHashSet::new(),
+        &AHashSet::new(),
+    )
 }
 
 pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_opaque_module_with_types(
@@ -184,6 +191,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_opaque_module_with_
     config: &ResolvedCrateConfig,
     opaque_types: &AHashSet<String>,
     default_types: &AHashSet<String>,
+    term_decoded_types: &AHashSet<String>,
 ) -> String {
     let mut out = String::with_capacity(512);
 
@@ -262,6 +270,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_opaque_module_with_
                 opaque_types,
                 default_types,
                 true,
+                term_decoded_types,
             );
             let tagged_enum_params = AHashMap::new();
             for (index, p) in method.params.iter().enumerate() {
@@ -313,6 +322,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_opaque_module_with_
             opaque_types,
             default_types,
             false,
+            term_decoded_types,
         );
         let tagged_enum_params = AHashMap::new();
         for (index, p) in method.params.iter().enumerate() {

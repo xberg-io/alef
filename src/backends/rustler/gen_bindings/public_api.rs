@@ -1,6 +1,7 @@
 use crate::backends::rustler::elixir_escape::escape_elixir_string_literal;
 use crate::backends::rustler::gen_bindings::helpers::{
-    elixir_return_typespec, elixir_safe_param_name, elixir_typespec, emit_elixir_doc_attr,
+    collect_types_for_nif_derives, elixir_return_typespec, elixir_safe_param_name, elixir_typespec,
+    emit_elixir_doc_attr,
 };
 use crate::backends::rustler::gen_bindings::public_api_args::{
     emit_tagged_enum_encoder, function_deserialization_introduces_result, json_encode_param_indices, keyword_nif_arg,
@@ -92,6 +93,14 @@ pub(super) fn generate_public_api(
         .map(|t| t.name.clone())
         .collect();
 
+    // The exact set the native generator term-decodes, so the facade and the NIF agree on which
+    // DTO/`Vec<DTO>` parameters must not be `Jason.encode!`d (alef#1048). ~keep
+    let term_decoded_types = super::native::term_decoded_type_names(
+        api,
+        &exclude_types,
+        &collect_types_for_nif_derives(api, &exclude_types),
+    );
+
     // Index serde-tagged enums (`#[serde(tag = "...")]`) by name. The wrapper layer
     let enum_lookup: AHashMap<String, &crate::core::ir::EnumDef> =
         api.enums.iter().map(|e| (e.name.clone(), e)).collect();
@@ -162,7 +171,8 @@ pub(super) fn generate_public_api(
             .take_while(|(p, type_str)| p.optional || type_str.contains("| nil"))
             .count();
 
-        let json_encode_params = json_encode_param_indices(&func.params, &opaque_types, &default_types, false);
+        let json_encode_params =
+            json_encode_param_indices(&func.params, &opaque_types, &default_types, false, &term_decoded_types);
         let unwrap_deserialization_result =
             function_deserialization_introduces_result(func, &opaque_types, &default_types);
         let tagged_enum_params = tagged_enum_param_map(&func.params, &enum_lookup);
@@ -748,6 +758,7 @@ pub(super) fn generate_public_api(
             exclude_types: &exclude_types,
             opaque_types: &opaque_types,
             default_types: &default_types,
+            term_decoded_types: &term_decoded_types,
             native_mod: &native_mod,
             app_module: &app_module,
         },

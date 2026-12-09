@@ -250,13 +250,24 @@ fn push_opaque_module_files(
         .filter(|typ| typ.has_default && !typ.is_opaque)
         .map(|typ| typ.name.clone())
         .collect();
+    let term_decoded_types = super::native::term_decoded_type_names(
+        api,
+        context.exclude_types,
+        &super::helpers::collect_types_for_nif_derives(api, context.exclude_types),
+    );
     for typ in api
         .types
         .iter()
         .filter(|typ| typ.is_opaque && !typ.is_trait && !context.exclude_types.contains(typ.name.as_str()))
     {
-        let opaque_content =
-            gen_elixir_opaque_module_with_types(typ, context.app_module, config, context.opaque_types, &default_types);
+        let opaque_content = gen_elixir_opaque_module_with_types(
+            typ,
+            context.app_module,
+            config,
+            context.opaque_types,
+            &default_types,
+            &term_decoded_types,
+        );
         let file_name = format!("{}.ex", typ.name.to_snake_case());
         files.push(GeneratedFile {
             path: PathBuf::from(output_dir)
