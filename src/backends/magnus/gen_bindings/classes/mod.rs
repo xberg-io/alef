@@ -864,7 +864,7 @@ pub(super) fn gen_from_core_to_binding_filtered(
     opaque_types: &AHashSet<String>,
     trait_bridges: &[TraitBridgeConfig],
 ) -> String {
-    let conversion = if !binding_fields(&typ.fields).any(|field| is_thread_unsafe_field(field, trait_bridges)) {
+    let mut conversion = if !binding_fields(&typ.fields).any(|field| is_thread_unsafe_field(field, trait_bridges)) {
         crate::codegen::conversions::gen_from_core_to_binding(typ, core_import, opaque_types)
     } else {
         let exclude_owned: Vec<String> = trait_bridges
@@ -878,8 +878,44 @@ pub(super) fn gen_from_core_to_binding_filtered(
         };
         crate::codegen::conversions::gen_from_core_to_binding_cfg(typ, core_import, opaque_types, &cfg)
     };
+    conversion = move_owned_optional_strings(typ, conversion);
     let cached = super::cached_getters::cached_fields(typ, opaque_types, trait_bridges);
     super::cached_getters::init_caches_in_struct_literal(&conversion, &cached)
+}
+
+/// #1047: the `From<core>` impl consumes the core value, so an owned `Option<String>` field can
+/// move out of it. The shared conversion already moves a bare owned `String` and a `Vec<String>`;
+/// this closes the optional shape it still converts with `v.to_string()`. A borrowed `Cow`
+/// (`core_wrapper != None`) keeps the conversion, exactly like the bare-String case.
+fn move_owned_optional_strings(typ: &TypeDef, conversion: String) -> String {
+    use crate::core::ir::CoreWrapper;
+    if typ.has_lifetime_params {
+        return conversion;
+    }
+    let mut out = conversion;
+    for field in binding_fields(&typ.fields) {
+        if field.core_wrapper != CoreWrapper::None || field.newtype_wrapper.is_some() || field.is_boxed {
+            continue;
+        }
+        // IR models a plain `Option<String>` as `ty: String, optional: true`; a genuinely nested
+        // option is `ty: Optional(String)` and goes through `.flatten()`.
+        let optional_owned_string = (field.optional && matches!(&field.ty, TypeRef::String))
+            || matches!(&field.ty, TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::String));
+        if !optional_owned_string {
+            continue;
+        }
+        // A flattened `Option<Option<String>>` field converts through `.flatten()` first.
+        let bare = format!("val.{}", field.name);
+        let candidates = [
+            format!("{bare}.map(|v| v.to_string())"),
+            format!("{bare}.flatten().map(|v| v.to_string())"),
+        ];
+        for candidate in candidates {
+            let replacement = candidate.trim_end_matches(".map(|v| v.to_string())").to_string();
+            out = out.replace(&candidate, &replacement);
+        }
+    }
+    out
 }
 
 /// Generate a Magnus-specific Default impl that delegates to the core type's Default.

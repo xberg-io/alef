@@ -163,6 +163,74 @@ fn to_s_reads_the_cached_content_object() {
     );
 }
 
+/// #1047: the `From<core>` impl consumes the core value, so an owned `String` field moves. Only a
+/// borrowed `Cow` keeps `to_string()`. The optional shape is the one the shared conversion still
+/// copied for Ruby; `Vec<String>` already collected by move.
+#[test]
+fn core_to_binding_moves_owned_strings_including_the_optional_shape() {
+    use crate::core::ir::CoreWrapper;
+    let mut note = field("note", TypeRef::String);
+    note.core_wrapper = CoreWrapper::Cow;
+    let mut subtitle = field("subtitle", TypeRef::String);
+    subtitle.optional = true;
+    let typ = typedef(
+        "Document",
+        vec![
+            field("content", TypeRef::String),
+            subtitle,
+            field("nested", TypeRef::Optional(Box::new(TypeRef::String))),
+            field("tags", TypeRef::Vec(Box::new(TypeRef::String))),
+            note,
+        ],
+    );
+    let code = crate::backends::magnus::gen_bindings::classes::gen_from_core_to_binding_filtered(
+        &typ,
+        "test_lib",
+        &AHashSet::default(),
+        &[],
+    );
+    assert!(
+        code.contains("content: val.content,"),
+        "an owned String must move:\n{code}"
+    );
+    assert!(
+        code.contains("subtitle: val.subtitle,"),
+        "an owned Option<String> must move:\n{code}"
+    );
+    assert!(
+        code.contains("nested: val.nested,"),
+        "the nested-option shape is already an identity conversion:\n{code}"
+    );
+    assert!(
+        !code.contains("subtitle: val.subtitle.map(|v| v.to_string())"),
+        "the optional shape must not copy:\n{code}"
+    );
+    assert!(
+        code.contains("tags: val.tags.into_iter().collect()"),
+        "a Vec<String> must move its elements:\n{code}"
+    );
+    assert!(
+        code.contains("note: val.note.to_string()"),
+        "a borrowed Cow still needs the string conversion:\n{code}"
+    );
+    syn::parse_file(&code).unwrap_or_else(|error| panic!("generated impl must parse: {error}\n{code}"));
+}
+
+/// The nested mirror owns its own `From<core>` and moves its strings there, so a parent DTO's
+/// `::into()` call is not a copy-per-node.
+#[test]
+fn a_nested_mirror_moves_its_own_string_fields() {
+    let inner = typedef("Chunk", vec![field("content", TypeRef::String)]);
+    let code = crate::backends::magnus::gen_bindings::classes::gen_from_core_to_binding_filtered(
+        &inner,
+        "test_lib",
+        &AHashSet::default(),
+        &[],
+    );
+    assert!(code.contains("content: val.content,"), "{code}");
+    assert!(!code.contains("val.content.to_string()"), "{code}");
+}
+
 #[test]
 fn from_core_initialises_every_cache_companion() {
     let typ = typedef(
