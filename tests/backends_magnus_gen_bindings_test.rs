@@ -5454,17 +5454,18 @@ fn test_bytes_fields_and_methods_cross_as_ruby_strings() {
 
     assert!(
         content.contains("fn data(&self) -> magnus::RString")
-            && content.contains("magnus::RString::from_slice(&self.data)"),
+            && content.contains("magnus::Ruby::str_from_slice(&unsafe { magnus::Ruby::get_unchecked() }, &self.data)"),
         "a Bytes field accessor must return a Ruby String built from the bytes:\n{content}"
     );
     assert!(
         content.contains("fn thumbnail(&self) -> Option<magnus::RString>")
-            && content.contains("self.thumbnail.as_ref().map(|value| magnus::RString::from_slice(value))"),
+            && content.contains("self.thumbnail.as_ref().map(|value| magnus::Ruby::str_from_slice(&unsafe { magnus::Ruby::get_unchecked() }, value))"),
         "an optional Bytes accessor must map the Option to a Ruby String:\n{content}"
     );
     assert!(
-        content.contains("fn pages(&self) -> Vec<magnus::RString>")
-            && content.contains("self.pages.iter().map(|value| magnus::RString::from_slice(value)).collect()"),
+        // magnus has no `IntoValue` for `Vec<RString>`, so the list crosses as a Ruby `Array`.
+        content.contains("fn pages(&self) -> magnus::RArray")
+            && content.contains("magnus::Ruby::ary_from_iter(&unsafe { magnus::Ruby::get_unchecked() }, self.pages.iter().map(|value| magnus::Ruby::str_from_slice(&unsafe { magnus::Ruby::get_unchecked() }, value)))"),
         "a Vec<Bytes> accessor must return an Array of Ruby Strings:\n{content}"
     );
     assert!(
@@ -5476,11 +5477,63 @@ fn test_bytes_fields_and_methods_cross_as_ruby_strings() {
         "a Bytes param must be copied into a Vec<u8> before the core call:\n{content}"
     );
     assert!(
-        content.contains("magnus::RString::from_slice(&(alef_magnus_run_without_gvl"),
+        content.contains(
+            "magnus::Ruby::str_from_slice(&unsafe { magnus::Ruby::get_unchecked() }, &(alef_magnus_run_without_gvl"
+        ),
         "a Bytes return must be converted to a Ruby String after the core call:\n{content}"
     );
     assert!(
         !content.contains("fn data(&self) -> Vec<u8>"),
         "a Bytes accessor must not expose Vec<u8> (Ruby Array):\n{content}"
     );
+    assert!(
+        !content.contains("struct AlefRubyBytes"),
+        "a crate with no byte-list parameter must not emit the parameter newtype:\n{content}"
+    );
+}
+
+/// magnus refuses `Vec<RString>` in both directions: a Ruby object on the Rust heap is invisible
+/// to the GC, so `Vec<T>` decodes only for `T: TryConvertOwned` and encodes only for
+/// `T: IntoValueFromNative`. A `Vec<Vec<u8>>` parameter decodes through the owned
+/// `AlefRubyBytes` newtype and a return crosses as a `magnus::RArray`.
+#[test]
+fn test_byte_list_params_and_returns_use_gc_safe_types() {
+    let api = ApiSurface {
+        crate_name: "test_lib".to_string(),
+        version: "0.1.0".to_string(),
+        functions: vec![FunctionDef {
+            name: "split_pages".to_string(),
+            rust_path: "test_lib::split_pages".to_string(),
+            params: vec![ParamDef {
+                name: "pages".to_string(),
+                ty: TypeRef::Vec(Box::new(TypeRef::Bytes)),
+                ..ParamDef::default()
+            }],
+            return_type: TypeRef::Vec(Box::new(TypeRef::Bytes)),
+            ..FunctionDef::default()
+        }],
+        ..ApiSurface::default()
+    };
+
+    let files = MagnusBackend.generate_bindings(&api, &make_config()).unwrap();
+    let content = &files
+        .iter()
+        .find(|f| f.path.to_string_lossy().contains("lib.rs"))
+        .unwrap()
+        .content;
+
+    assert!(
+        content.contains("fn split_pages(pages: Vec<AlefRubyBytes>) -> magnus::RArray"),
+        "a byte list must decode through the owned newtype and return an RArray:\n{content}"
+    );
+    assert!(
+        content.contains("let pages = pages.into_iter().map(|value| value.0).collect::<Vec<Vec<u8>>>();"),
+        "the newtype must unwrap to the core's Vec<Vec<u8>>:\n{content}"
+    );
+    assert!(
+        content.contains("struct AlefRubyBytes(Vec<u8>);")
+            && content.contains("unsafe impl magnus::try_convert::TryConvertOwned for AlefRubyBytes {}"),
+        "lib.rs must define the newtype it decodes through:\n{content}"
+    );
+    assert!(!content.contains("Vec<magnus::RString>"), "{content}");
 }

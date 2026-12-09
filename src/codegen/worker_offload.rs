@@ -49,8 +49,11 @@ mod tests {
     #[test]
     fn emitted_helper_calls_directly_outside_a_multi_thread_runtime() {
         let dir = tempfile::tempdir().expect("tempdir must succeed");
+        // `cargo test` also builds the library without `cfg(test)` for doctests, where only the
+        // test module calls the helper; CI's `-D warnings` would reject that build as dead code. ~keep
         let lib_rs = format!(
-            r#"
+            r#"#![cfg_attr(not(test), allow(dead_code))]
+
 {helper}
 
 mod tokio {{

@@ -112,6 +112,23 @@ pub fn method_symbol(prefix: &str, type_name: &str, method_name: &str) -> String
     format!("{prefix}_{}_{method_name}", pascal_to_snake(type_name))
 }
 
+/// Return the C symbol name of the presence companion for an optional scalar struct field.
+///
+/// Format: `{prefix}_{type_snake}_has_{field_name}` -- the shape
+/// `gen_field_presence_accessor` (`backends/ffi/gen_bindings/types.rs`) exports. The `has_`
+/// marker sits *before* the field name, unlike [`result_presence_symbol`]'s trailing
+/// `_has_result`, so a consumer cannot build it by suffixing the field getter's symbol. The
+/// type component goes through `pascal_to_snake` and the field name is used verbatim, exactly
+/// as for [`method_symbol`]. See [`free_function_symbol`] for the `prefix` contract.
+///
+/// # Example
+/// ```ignore
+/// assert_eq!(field_presence_symbol("cfg", "Settings", "timeout"), "cfg_settings_has_timeout");
+/// ```
+pub fn field_presence_symbol(prefix: &str, type_name: &str, field_name: &str) -> String {
+    format!("{prefix}_{}_has_{field_name}", pascal_to_snake(type_name))
+}
+
 /// Return the C symbol name of the presence companion for a free function or method whose
 /// return type is `Optional<T>` and whose `T` leaf collapses `None` into the same sentinel a
 /// legitimate `Some` can also produce (see
@@ -277,6 +294,18 @@ sources = ["src/lib.rs"]
         assert_ne!(
             method_symbol("htm", "Converter", "convert"),
             free_function_symbol("htm", "convert"),
+        );
+    }
+
+    #[test]
+    fn field_presence_symbol_puts_has_before_the_field() {
+        assert_eq!(
+            field_presence_symbol("smp", "SampleSource", "final_newline"),
+            "smp_sample_source_has_final_newline"
+        );
+        assert_ne!(
+            field_presence_symbol("smp", "SampleSource", "bom"),
+            format!("{}_has", method_symbol("smp", "SampleSource", "bom")),
         );
     }
 

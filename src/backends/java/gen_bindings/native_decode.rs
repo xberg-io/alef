@@ -256,8 +256,10 @@ pub(super) fn gen_accessor_handles(api: &ApiSurface, plan: &Plan, prefix: &str) 
                 emit(
                     &mut out,
                     format!("{handle}_HAS"),
-                    format!("{ffi}_has"),
-                    "FunctionDescriptor.of(ValueLayout.JAVA_LONG, ValueLayout.ADDRESS)",
+                    crate::codegen::c_consumer::field_presence_symbol(prefix, &typ.name, &field.name),
+                    // The FFI presence companion returns `int32_t`; `invoke` widens it to the
+                    // caller's `(long)` cast. ~keep
+                    "FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS)",
                 );
             }
             if let Some(name) = direct_named(&ty).filter(|name| !plan.types.contains(*name)) {
@@ -843,5 +845,51 @@ fn emit_optional_vec(
                  {indent}}}\n"
             ));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::ir::PrimitiveType;
+
+    /// #1067: the presence handle must bind the symbol the FFI backend exports
+    /// (`{prefix}_{type}_has_{field}`) with its `int32_t` return layout.
+    #[test]
+    fn presence_handle_binds_the_ffi_field_presence_companion() {
+        let api = ApiSurface {
+            types: vec![TypeDef {
+                name: "SampleSource".to_string(),
+                rust_path: "demo::SampleSource".to_string(),
+                fields: vec![
+                    FieldDef {
+                        name: "data".to_string(),
+                        ty: TypeRef::Bytes,
+                        ..FieldDef::default()
+                    },
+                    FieldDef {
+                        name: "final_newline".to_string(),
+                        ty: TypeRef::Primitive(PrimitiveType::Bool),
+                        optional: true,
+                        ..FieldDef::default()
+                    },
+                ],
+                ..TypeDef::default()
+            }],
+            ..ApiSurface::default()
+        };
+        let plan = plan(&api);
+        assert!(plan.types.contains("SampleSource"), "the type must be field-decoded");
+        let handles = gen_accessor_handles(&api, &plan, "smp");
+        let (_, code) = handles
+            .iter()
+            .find(|(name, _)| name == "SMP_SAMPLE_SOURCE_FINAL_NEWLINE_HAS")
+            .expect("presence handle");
+        assert!(code.contains("\"smp_sample_source_has_final_newline\""), "{code}");
+        assert!(!code.contains("final_newline_has"), "{code}");
+        assert!(
+            code.contains("FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS)"),
+            "{code}"
+        );
     }
 }

@@ -545,3 +545,33 @@ fn bytes_param_in_an_instance_method_is_converted_before_the_core_call() {
         "the Ruby-facing parameter still decodes as a String:\n{code}"
     );
 }
+
+/// #1067: byte getters must not call `RString::from_slice`, which magnus 0.9 deprecates (a
+/// consumer's `clippy -D warnings` fails on it). The replacement opens the getter body, so it is
+/// spelled through the path: `unsafe { .. }.str_from_slice(..)` would not parse there.
+#[test]
+fn byte_field_getters_use_the_non_deprecated_str_from_slice() {
+    let mapper = crate::backends::magnus::type_map::MagnusMapper;
+    for (ty, optional) in [
+        (TypeRef::Bytes, false),
+        (TypeRef::Bytes, true),
+        (TypeRef::Vec(Box::new(TypeRef::Bytes)), false),
+        (TypeRef::Vec(Box::new(TypeRef::Bytes)), true),
+    ] {
+        let field = FieldDef {
+            name: "bytes".into(),
+            ty,
+            optional,
+            ..Default::default()
+        };
+        let code = gen_field_accessor(&field, &mapper);
+        assert!(!code.contains("RString::from_slice"), "{code}");
+        assert!(
+            code.contains("magnus::Ruby::str_from_slice(&unsafe { magnus::Ruby::get_unchecked() }, "),
+            "{code}"
+        );
+        let body = code.split_once("{\n").expect("getter body").1.trim_start();
+        assert!(!body.starts_with("unsafe"), "{code}");
+        syn::parse_str::<syn::ImplItemFn>(&code).unwrap_or_else(|e| panic!("getter must parse: {e}\n{code}"));
+    }
+}

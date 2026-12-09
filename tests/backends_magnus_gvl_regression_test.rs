@@ -283,7 +283,7 @@ edition = "2024"
 
     let lib_rs = format!(
         r#"
-#![allow(dead_code, unused_variables)]
+#![allow(dead_code, unused_imports, unused_variables)]
 
 use std::sync::Arc;
 

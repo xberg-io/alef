@@ -11,7 +11,7 @@
 /// # Safety
 /// Pointer must be a valid handle returned by this library.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn {{ prefix }}_{{ type_snake }}_has_{{ field_name }}(handle: AlefHandle) -> i32 {
+pub unsafe extern "C" fn {{ presence_symbol }}(handle: AlefHandle) -> i32 {
     catch_ffi_panic(-1, || {
     if handle == 0 {
         return -1;

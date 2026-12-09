@@ -229,6 +229,9 @@ fn capture_native_evidence(root: &Path, aliased: bool, output: &Output) {
     .unwrap();
 }
 
+/// The manifest mirrors what `alef scaffold` emits for a pyo3 crate with a trait bridge,
+/// including `tokio` (`rt-multi-thread`): the bridge's sync callbacks run through
+/// `alef_run_off_worker`, which reads the runtime flavor. ~keep
 fn write_binding(root: &Path, bridge: &str) {
     write(
         root,
@@ -236,7 +239,8 @@ fn write_binding(root: &Path, bridge: &str) {
         "[package]\nname='python-host-alias-probe'\nversion='0.1.0'\nedition='2024'\n\
          [dependencies]\nsample={path='../sample'}\n\
          pyo3={version='0.30',features=['auto-initialize']}\n\
-         serde={version='1',features=['derive']}\nserde_json='1'\ntracing='0.1'\n",
+         serde={version='1',features=['derive']}\nserde_json='1'\ntracing='0.1'\n\
+         tokio={version='1',features=['rt-multi-thread']}\n",
     );
     write(
         root,

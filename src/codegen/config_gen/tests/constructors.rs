@@ -114,6 +114,11 @@ fn test_gen_magnus_kwargs_constructor_rejects_non_integer_values_for_integer_fie
         output.contains("invalid value for `timeout`: expected an Integer"),
         "the guard must name the rejected field: {output}"
     );
+    // #1067: a constant message through `format!` trips a consumer's `clippy::useless_format`.
+    assert!(
+        output.contains("\"invalid value for `timeout`: expected an Integer\".to_string()"),
+        "the constant guard message must not go through format!: {output}"
+    );
     assert!(
         !output.contains("invalid value for `enabled`: expected an Integer"),
         "a bool field must not use the Integer guard: {output}"

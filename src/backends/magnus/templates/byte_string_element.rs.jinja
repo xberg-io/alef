@@ -1,0 +1,19 @@
+/// One element of a `Vec<Vec<u8>>` parameter, decoded from a binary Ruby `String`.
+///
+/// magnus only decodes `Vec<T>` for `T: TryConvertOwned`, and refuses `RString` there because a
+/// Ruby object on the Rust heap is invisible to the GC. This newtype copies the bytes out during
+/// decoding, so it holds no Ruby object and the impl is sound; a non-String element raises
+/// `TypeError` before the wrapper body runs.
+#[allow(dead_code)]
+struct AlefRubyBytes(Vec<u8>);
+
+impl magnus::TryConvert for AlefRubyBytes {
+    fn try_convert(value: magnus::Value) -> Result<Self, magnus::Error> {
+        let string = magnus::RString::try_convert(value)?;
+        // SAFETY: the slice is copied before any Ruby code can run and mutate the string.
+        Ok(Self(unsafe { string.as_slice() }.to_vec()))
+    }
+}
+
+// SAFETY: `AlefRubyBytes` owns plain Rust bytes and holds no Ruby object.
+unsafe impl magnus::try_convert::TryConvertOwned for AlefRubyBytes {}

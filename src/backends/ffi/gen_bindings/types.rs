@@ -484,6 +484,7 @@ pub(super) fn gen_field_presence_accessor(typ: &TypeDef, field: &FieldDef, prefi
             type_name => type_name,
             type_snake => type_snake,
             prefix => prefix,
+            presence_symbol => crate::codegen::c_consumer::field_presence_symbol(prefix, type_name, &field.name),
             qualified => qualified,
             serialized_handle => typ.has_lifetime_params,
             source_cfg => typ.cfg.as_deref().unwrap_or(""),

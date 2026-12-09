@@ -121,6 +121,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/function_async_gvl_helper.rs.jinja"),
     ),
     (
+        "byte_string_element.rs.jinja",
+        include_str!("templates/byte_string_element.rs.jinja"),
+    ),
+    (
         "magnus_runtime_helper.rs.jinja",
         include_str!("templates/magnus_runtime_helper.rs.jinja"),
     ),

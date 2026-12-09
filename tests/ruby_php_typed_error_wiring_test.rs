@@ -156,7 +156,7 @@ fn ruby_core_calls_raise_the_typed_exception() {
     );
     assert!(lib.contains("fn client_error_to_magnus_err("), "{lib}");
     assert!(
-        lib.contains("let result = test_lib::ping().map_err(alef_magnus_err)?;"),
+        lib.contains("let result = alef_magnus_run_without_gvl(move || test_lib::ping()).map_err(alef_magnus_err)?;"),
         "the function call must route its error through the dispatch:\n{lib}"
     );
     assert!(lib.contains("define_error(\"RateLimitedError\""), "{lib}");
