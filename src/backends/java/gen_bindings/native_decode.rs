@@ -466,8 +466,7 @@ fn emit_field_decode(
                     "{indent}{{\n\
                      {indent}\tMemorySegment ptr = (MemorySegment) NativeLib.{handle}.invoke(handle);\n\
                      {indent}\tif (!ptr.equals(MemorySegment.NULL)) {{\n\
-                     {indent}\t\tString json = ptr.reinterpret(Long.MAX_VALUE).getString(0);\n\
-                     {indent}\t\t{var} = MAPPER.readValue(json, Object.class);\n\
+                     {indent}\t\t{var} = MAPPER.readValue(readCStringBytes(ptr), Object.class);\n\
                      {indent}\t\tNativeLib.{free_string}.invoke(ptr);\n\
                      {indent}\t}}\n\
                      {indent}}}\n"
@@ -501,8 +500,7 @@ fn emit_field_decode(
                     "{indent}{{\n\
                      {indent}\tMemorySegment ptr = (MemorySegment) NativeLib.{handle}.invoke(handle);\n\
                      {indent}\tif (!ptr.equals(MemorySegment.NULL)) {{\n\
-                     {indent}\t\tString json = ptr.reinterpret(Long.MAX_VALUE).getString(0);\n\
-                     {indent}\t\t{var} = MAPPER.readValue(json, new com.fasterxml.jackson.core.type.TypeReference<{map_ty}>() {{ }});\n\
+                     {indent}\t\t{var} = MAPPER.readValue(readCStringBytes(ptr), new com.fasterxml.jackson.core.type.TypeReference<{map_ty}>() {{ }});\n\
                      {indent}\t\tNativeLib.{free_string}.invoke(ptr);\n\
                      {indent}\t}}\n\
                      {indent}}}\n"
@@ -552,8 +550,7 @@ fn emit_field_decode(
                 "{indent}{{\n\
                  {indent}\tMemorySegment ptr = (MemorySegment) NativeLib.{handle}.invoke(handle);\n\
                  {indent}\tif (!ptr.equals(MemorySegment.NULL)) {{\n\
-                 {indent}\t\tString json = ptr.reinterpret(Long.MAX_VALUE).getString(0);\n\
-                 {indent}\t\t{var} = MAPPER.readValue(json, Object.class);\n\
+                 {indent}\t\t{var} = MAPPER.readValue(readCStringBytes(ptr), Object.class);\n\
                  {indent}\t\tNativeLib.{free_string}.invoke(ptr);\n\
                  {indent}\t}}\n\
                  {indent}}}\n"
@@ -587,8 +584,7 @@ fn emit_field_decode(
                 "{indent}{{\n\
                  {indent}\tMemorySegment ptr = (MemorySegment) NativeLib.{handle}.invoke(handle);\n\
                  {indent}\tif (!ptr.equals(MemorySegment.NULL)) {{\n\
-                 {indent}\t\tString json = ptr.reinterpret(Long.MAX_VALUE).getString(0);\n\
-                 {indent}\t\t{var} = MAPPER.readValue(json, new com.fasterxml.jackson.core.type.TypeReference<{map_ty}>() {{ }});\n\
+                 {indent}\t\t{var} = MAPPER.readValue(readCStringBytes(ptr), new com.fasterxml.jackson.core.type.TypeReference<{map_ty}>() {{ }});\n\
                  {indent}\t\tNativeLib.{free_string}.invoke(ptr);\n\
                  {indent}\t}}\n\
                  {indent}}}\n"
@@ -640,8 +636,7 @@ fn emit_named(
              {indent}\ttry {{\n\
              {indent}\t\tMemorySegment jsonPtr = (MemorySegment) NativeLib.{to_json}.invoke(elem);\n\
              {indent}\t\tif (!jsonPtr.equals(MemorySegment.NULL)) {{\n\
-             {indent}\t\t\tString json = jsonPtr.reinterpret(Long.MAX_VALUE).getString(0);\n\
-             {indent}\t\t\t{var} = MAPPER.readValue(json, {name}.class);\n\
+             {indent}\t\t\t{var} = MAPPER.readValue(readCStringBytes(jsonPtr), {name}.class);\n\
              {indent}\t\t\tNativeLib.{free_string}.invoke(jsonPtr);\n\
              {indent}\t\t}}\n\
              {indent}\t}} finally {{\n\
@@ -689,8 +684,7 @@ fn emit_optional_named(
              {indent}\t\ttry {{\n\
              {indent}\t\t\tMemorySegment jsonPtr = (MemorySegment) NativeLib.{to_json}.invoke(elem);\n\
              {indent}\t\t\tif (!jsonPtr.equals(MemorySegment.NULL)) {{\n\
-             {indent}\t\t\t\tString json = jsonPtr.reinterpret(Long.MAX_VALUE).getString(0);\n\
-             {indent}\t\t\t\t{var} = MAPPER.readValue(json, {name}.class);\n\
+             {indent}\t\t\t\t{var} = MAPPER.readValue(readCStringBytes(jsonPtr), {name}.class);\n\
              {indent}\t\t\t\tNativeLib.{free_string}.invoke(jsonPtr);\n\
              {indent}\t\t\t}}\n\
              {indent}\t\t}} finally {{\n\
@@ -764,8 +758,7 @@ fn emit_vec(
                 "{indent}{{\n\
                  {indent}\tMemorySegment ptr = (MemorySegment) NativeLib.{handle}.invoke(handle);\n\
                  {indent}\tif (!ptr.equals(MemorySegment.NULL)) {{\n\
-                 {indent}\t\tString json = ptr.reinterpret(Long.MAX_VALUE).getString(0);\n\
-                 {indent}\t\t{var} = MAPPER.readValue(json, new com.fasterxml.jackson.core.type.TypeReference<{list_ty}>() {{ }});\n\
+                 {indent}\t\t{var} = MAPPER.readValue(readCStringBytes(ptr), new com.fasterxml.jackson.core.type.TypeReference<{list_ty}>() {{ }});\n\
                  {indent}\t\tNativeLib.{free_string}.invoke(ptr);\n\
                  {indent}\t}}\n\
                  {indent}}}\n"
@@ -838,8 +831,7 @@ fn emit_optional_vec(
                 "{indent}{{\n\
                  {indent}\tMemorySegment ptr = (MemorySegment) NativeLib.{handle}.invoke(handle);\n\
                  {indent}\tif (!ptr.equals(MemorySegment.NULL)) {{\n\
-                 {indent}\t\tString json = ptr.reinterpret(Long.MAX_VALUE).getString(0);\n\
-                 {indent}\t\t{var} = MAPPER.readValue(json, new com.fasterxml.jackson.core.type.TypeReference<{list_ty}>() {{ }});\n\
+                 {indent}\t\t{var} = MAPPER.readValue(readCStringBytes(ptr), new com.fasterxml.jackson.core.type.TypeReference<{list_ty}>() {{ }});\n\
                  {indent}\t\tNativeLib.{free_string}.invoke(ptr);\n\
                  {indent}\t}}\n\
                  {indent}}}\n"
@@ -852,6 +844,143 @@ fn emit_optional_vec(
 mod tests {
     use super::*;
     use crate::core::ir::PrimitiveType;
+
+    /// #1045: fields with no cheaper native shape fall back to the per-field JSON accessor, and
+    /// that fallback must hand Jackson the raw bytes instead of a UTF-16 `String`.
+    #[test]
+    fn per_field_json_fallbacks_read_bytes_not_a_string() {
+        let api = ApiSurface {
+            types: vec![TypeDef {
+                name: "SamplePayload".to_string(),
+                rust_path: "demo::SamplePayload".to_string(),
+                fields: vec![
+                    FieldDef {
+                        name: "data".to_string(),
+                        ty: TypeRef::Bytes,
+                        ..FieldDef::default()
+                    },
+                    FieldDef {
+                        name: "attributes".to_string(),
+                        ty: TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::String)),
+                        ..FieldDef::default()
+                    },
+                ],
+                ..TypeDef::default()
+            }],
+            ..ApiSurface::default()
+        };
+        let plan = plan(&api);
+        assert!(plan.types.contains("SamplePayload"), "the type must be field-decoded");
+
+        let decoders = gen_decoders(&api, &plan, "smp");
+
+        assert!(
+            decoders.contains("MAPPER.readValue(readCStringBytes(ptr),"),
+            "fallback must parse from bytes:\n{decoders}"
+        );
+        assert!(
+            !decoders.contains("getString(0)"),
+            "still decodes a String:\n{decoders}"
+        );
+        assert!(
+            !decoders.contains("String json ="),
+            "still builds a String before Jackson:\n{decoders}"
+        );
+    }
+
+    /// #1045: the issue's shape — `ExtractionResult { results: Vec<ExtractedDocument> }` where the
+    /// document carries a `Bytes` field — must be field-decoded, not round-tripped through the
+    /// whole-result JSON: the document's byte payload comes from its own accessor, and the
+    /// result's element list walks the `_len`/`_get` companions.
+    #[test]
+    fn extraction_result_shaped_type_decodes_bytes_through_accessors() {
+        let document = TypeDef {
+            name: "ExtractedDocument".to_string(),
+            rust_path: "demo::ExtractedDocument".to_string(),
+            is_clone: true,
+            has_serde: true,
+            fields: vec![
+                FieldDef {
+                    name: "data".to_string(),
+                    ty: TypeRef::Bytes,
+                    ..FieldDef::default()
+                },
+                FieldDef {
+                    name: "name".to_string(),
+                    ty: TypeRef::String,
+                    ..FieldDef::default()
+                },
+            ],
+            ..TypeDef::default()
+        };
+        let summary = TypeDef {
+            name: "ExtractionSummary".to_string(),
+            rust_path: "demo::ExtractionSummary".to_string(),
+            has_serde: true,
+            fields: vec![FieldDef {
+                name: "inputs".to_string(),
+                ty: TypeRef::Primitive(PrimitiveType::Usize),
+                ..FieldDef::default()
+            }],
+            ..TypeDef::default()
+        };
+        let result = TypeDef {
+            name: "ExtractionResult".to_string(),
+            rust_path: "demo::ExtractionResult".to_string(),
+            has_serde: true,
+            fields: vec![
+                FieldDef {
+                    name: "results".to_string(),
+                    ty: TypeRef::Vec(Box::new(TypeRef::Named("ExtractedDocument".to_string()))),
+                    ..FieldDef::default()
+                },
+                FieldDef {
+                    name: "summary".to_string(),
+                    ty: TypeRef::Named("ExtractionSummary".to_string()),
+                    ..FieldDef::default()
+                },
+                FieldDef {
+                    name: "crawl_final_urls".to_string(),
+                    ty: TypeRef::Vec(Box::new(TypeRef::String)),
+                    ..FieldDef::default()
+                },
+            ],
+            ..TypeDef::default()
+        };
+        let api = ApiSurface {
+            types: vec![document, summary, result],
+            ..ApiSurface::default()
+        };
+
+        let plan = plan(&api);
+        assert!(
+            plan.types.contains("ExtractionResult"),
+            "the result must be field-decoded"
+        );
+        assert!(
+            plan.types.contains("ExtractedDocument"),
+            "the document must be field-decoded so its Bytes field never crosses as a decimal array"
+        );
+
+        let decoders = gen_decoders(&api, &plan, "smp");
+
+        assert!(
+            decoders.contains("NativeLib.SMP_EXTRACTED_DOCUMENT_DATA.invoke(handle, len)"),
+            "the document's Bytes field must come from its `(handle, out_len)` accessor:\n{decoders}"
+        );
+        assert!(
+            decoders.contains("SMP_EXTRACTION_RESULT_RESULTS_LEN"),
+            "the result's element list must walk the `_len` companion:\n{decoders}"
+        );
+        assert!(
+            decoders.contains("SMP_EXTRACTION_RESULT_RESULTS_GET"),
+            "the result's element list must walk the `_get` companion:\n{decoders}"
+        );
+        assert!(
+            !decoders.contains("SMP_EXTRACTION_RESULT_TO_JSON"),
+            "the result must not fall back to whole-result JSON:\n{decoders}"
+        );
+    }
 
     /// #1067: the presence handle must bind the symbol the FFI backend exports
     /// (`{prefix}_{type}_has_{field}`) with its `int32_t` return layout.

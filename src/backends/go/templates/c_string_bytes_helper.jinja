@@ -1,0 +1,9 @@
+// cStringBytes copies a NUL-terminated C buffer into a freshly allocated Go
+// []byte. It replaces []byte(C.GoString(ptr)), which allocates a Go string
+// covering the whole payload and then copies it a second time into the result.
+func cStringBytes(ptr *C.char) []byte {
+	if ptr == nil {
+		return nil
+	}
+	return C.GoBytes(unsafe.Pointer(ptr), C.int(C.strlen(ptr)))
+}

@@ -37,10 +37,10 @@
 				return
 			}
 {% if item_is_sum_type %}
-			chunk, unmarshalErr := Unmarshal{{ item_type }}([]byte(C.GoString(jsonPtr)))
+			chunk, unmarshalErr := Unmarshal{{ item_type }}(cStringBytes(jsonPtr))
 {% else %}
 			var chunk {{ item_type }}
-			unmarshalErr := json.Unmarshal([]byte(C.GoString(jsonPtr)), &chunk)
+			unmarshalErr := json.Unmarshal(cStringBytes(jsonPtr), &chunk)
 {% endif %}
 			C.{{ free_string_fn }}(jsonPtr)
 			C.{{ item_free_fn }}(chunkPtr)

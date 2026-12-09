@@ -405,7 +405,7 @@ fn gen_go_body(adapter: &AdapterConfig, config: &ResolvedCrateConfig) -> String 
          }}\n    \
          defer C.free(unsafe.Pointer(result))\n    \
          var out {returns}\n    \
-         if err := json.Unmarshal([]byte(C.GoString(result)), &out); err != nil {{\n        \
+         if err := json.Unmarshal(cStringBytes(result), &out); err != nil {{\n        \
              return nil, err\n    \
          }}\n    \
          return &out, nil"

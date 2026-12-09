@@ -461,6 +461,7 @@ pub(crate) fn gen_function_descriptor(return_layout: &str, param_layouts: &[Stri
 struct HelperNeeds {
     check_last_error: bool,
     read_cstring: bool,
+    read_c_string_bytes: bool,
     read_bytes: bool,
     read_json_list: bool,
     object_mapper: bool,
@@ -473,6 +474,7 @@ impl HelperNeeds {
         Self {
             check_last_error: output.contains("checkLastError()"),
             read_cstring: output.contains("readCString("),
+            read_c_string_bytes: output.contains("readCStringBytes("),
             read_bytes: output.contains("readBytes("),
             read_json_list,
             object_mapper: output.contains("MAPPER.") || read_json_list,
@@ -483,6 +485,7 @@ impl HelperNeeds {
     fn is_empty(&self) -> bool {
         !self.check_last_error
             && !self.read_cstring
+            && !self.read_c_string_bytes
             && !self.read_bytes
             && !self.read_json_list
             && !self.object_mapper
@@ -599,6 +602,10 @@ pub(crate) fn gen_helper_methods(out: &mut String, prefix: &str, class_name: &st
 
     if needs.read_cstring {
         emit_simple_helper(out, "helper_read_cstring.jinja");
+    }
+
+    if needs.read_c_string_bytes {
+        emit_simple_helper(out, "helper_read_c_string_bytes.jinja");
     }
 
     if needs.read_bytes {

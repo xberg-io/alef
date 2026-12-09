@@ -4393,7 +4393,7 @@ result_type = "FlowDecision"
     assert!(main_content.contains("NativeLib.TEST_WORK_CONFIG_FREE"));
     assert!(main_content.contains("NativeLib.TEST_WORK_RESULT_TO_JSON"));
     assert!(main_content.contains("NativeLib.TEST_WORK_RESULT_FREE"));
-    assert!(main_content.contains("return MAPPER.readValue(json, WorkResult.class);"));
+    assert!(main_content.contains("return MAPPER.readValue(readCStringBytes(jsonPtr), WorkResult.class);"));
     assert!(!main_content.contains("convertWithVisitorInternal"));
     assert!(!main_content.contains("ConversionOptions"));
     assert!(!main_content.contains("ConversionResult"));

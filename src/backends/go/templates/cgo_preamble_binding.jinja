@@ -14,5 +14,6 @@
 #cgo {{ line.constraint }} LDFLAGS: {{ line.flags }}
 {% endfor %}
 #include "{{ ffi_header }}"
+#include <string.h>
 */
 import "C"

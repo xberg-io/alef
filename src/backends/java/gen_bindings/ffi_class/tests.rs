@@ -92,7 +92,65 @@ fn test_optional_named_return_emits_optional_wrappers() {
     );
 
     assert!(out.contains("return Optional.empty();"));
-    assert!(out.contains("return Optional.of(MAPPER.readValue(json, EmbeddingPreset.class));"));
+    assert!(out.contains("return Optional.of(MAPPER.readValue(readCStringBytes(jsonPtr), EmbeddingPreset.class));"));
+}
+
+/// #1045: the `_to_json` payload must reach Jackson as a byte array. The old emission built a
+/// UTF-16 `String` with `getString(0)` and parsed that; `readCStringBytes` scans the NUL
+/// terminator and hands Jackson the raw bytes.
+#[test]
+fn test_named_return_parses_json_from_bytes_not_a_string() {
+    let func = create_test_function("extract", TypeRef::Named("ExtractionResult".to_string()));
+
+    let mut out = String::new();
+    let opaque_types = create_test_opaque_types();
+    let (bridge_param_names, bridge_type_aliases) = create_test_bridge_sets();
+
+    gen_sync_function_method(
+        &mut out,
+        &func,
+        "test",
+        "TestClass",
+        &opaque_types,
+        &bridge_param_names,
+        &bridge_type_aliases,
+        false,
+        &AHashMap::new(),
+        &create_test_capsule_types(),
+    );
+
+    assert!(
+        out.contains("return MAPPER.readValue(readCStringBytes(jsonPtr), ExtractionResult.class);"),
+        "{out}"
+    );
+    assert!(!out.contains("getString(0)"), "still decodes a String:\n{out}");
+    assert!(
+        !out.contains("String json ="),
+        "still builds a String before Jackson:\n{out}"
+    );
+}
+
+/// The helper that makes the byte parse possible: a NUL scan over the segment, then one
+/// `toArray` copy. No `String` is constructed.
+#[test]
+fn test_read_c_string_bytes_helper_scans_the_buffer_as_bytes() {
+    let mut out = "return MAPPER.readValue(readCStringBytes(jsonPtr), Doc.class);".to_string();
+
+    gen_helper_methods(&mut out, "test", "TestClass");
+
+    assert!(
+        out.contains("private static byte[] readCStringBytes(MemorySegment ptr)"),
+        "{out}"
+    );
+    assert!(
+        out.contains("segment.get(ValueLayout.JAVA_BYTE, length) != 0"),
+        "helper must scan for the NUL terminator byte-wise:\n{out}"
+    );
+    assert!(
+        out.contains("segment.asSlice(0, length).toArray(ValueLayout.JAVA_BYTE)"),
+        "helper must copy the payload once into a byte array:\n{out}"
+    );
+    assert!(!out.contains("getString(0)"), "helper must not build a String:\n{out}");
 }
 
 #[test]

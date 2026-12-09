@@ -60,7 +60,7 @@ func {{ helper_name }}({{ helper_params }}) (*{{ result_type }}, error) {
 	defer C.free(unsafe.Pointer(jsonPtr))
 
 	var result {{ result_type }}
-	if err := json.Unmarshal([]byte(C.GoString(jsonPtr)), &result); err != nil {
+	if err := json.Unmarshal(cStringBytes(jsonPtr), &result); err != nil {
 		return nil, fmt.Errorf("failed to decode {{ result_type }}: %w", err)
 	}
 	return &result, nil

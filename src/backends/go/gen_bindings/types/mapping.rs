@@ -200,7 +200,7 @@ fn fallible_json_return(
          \t}}\n\
          \tdefer C.{free_string_fn}({json_src})\n\
          \tvar result {var_decl}\n\
-         \tif err := json.Unmarshal([]byte(C.GoString({json_src})), &result); err != nil {{\n\
+         \tif err := json.Unmarshal(cStringBytes({json_src}), &result); err != nil {{\n\
          \t\treturn nil, fmt.Errorf(\"failed to serialise {label} response: %w\", err)\n\
          \t}}\n\
          \treturn {ret_operand}, nil\n\
@@ -244,7 +244,7 @@ fn go_return_expr_inner(
                      \tif jsonPtr == nil {{ return nil }}\n\
                      \tdefer C.{free_string_fn}(jsonPtr)\n\
                      \tvar result {go_type}\n\
-                     \tif err := json.Unmarshal([]byte(C.GoString(jsonPtr)), &result); err != nil {{ return nil }}\n\
+                     \tif err := json.Unmarshal(cStringBytes(jsonPtr), &result); err != nil {{ return nil }}\n\
                      \treturn &result\n\
                      }}()",
                     go_type = go_type,
@@ -260,7 +260,7 @@ fn go_return_expr_inner(
         }
         TypeRef::Json => {
             format!(
-                "func() *json.RawMessage {{ if {var_name} == nil {{ return nil }}; v := json.RawMessage(C.GoString({var_name})); return &v }}()"
+                "func() *json.RawMessage {{ if {var_name} == nil {{ return nil }}; v := json.RawMessage(cStringBytes({var_name})); return &v }}()"
             )
         }
         TypeRef::Bytes => {
@@ -311,7 +311,7 @@ fn go_return_expr_inner(
                  \tif {var_name} == nil {{ return nil }}\n\
                  \tdefer C.{free_string_fn}({var_name})\n\
                  \tvar result []{go_elem}\n\
-                 \tif err := json.Unmarshal([]byte(C.GoString({var_name})), &result); err != nil {{ return nil }}\n\
+                 \tif err := json.Unmarshal(cStringBytes({var_name}), &result); err != nil {{ return nil }}\n\
                  \treturn result\n\
                  }}()",
                 go_elem = go_elem,
@@ -327,7 +327,7 @@ fn go_return_expr_inner(
                  \tif {var_name} == nil {{ return nil }}\n\
                  \tdefer C.{free_string_fn}({var_name})\n\
                  \tvar result map[{go_k}]{go_v}\n\
-                 \tif err := json.Unmarshal([]byte(C.GoString({var_name})), &result); err != nil {{ return nil }}\n\
+                 \tif err := json.Unmarshal(cStringBytes({var_name}), &result); err != nil {{ return nil }}\n\
                  \treturn result\n\
                  }}()",
                 go_k = go_k,

@@ -113,12 +113,11 @@ fn visitor_call_args(
 }
 
 fn emit_visitor_json_return(out: &mut String, func: &FunctionDef) {
-    out.push_str("                String json = jsonPtr.reinterpret(Long.MAX_VALUE).getString(0);\n");
     if let Some(type_name) = return_type_name(&func.return_type) {
         if matches!(func.return_type, TypeRef::Optional(_)) {
-            out.push_str("                return Optional.ofNullable(MAPPER.readValue(json, ");
+            out.push_str("                return Optional.ofNullable(MAPPER.readValue(readCStringBytes(jsonPtr), ");
         } else {
-            out.push_str("                return MAPPER.readValue(json, ");
+            out.push_str("                return MAPPER.readValue(readCStringBytes(jsonPtr), ");
         }
         out.push_str(type_name);
         out.push_str(if matches!(func.return_type, TypeRef::Optional(_)) {
@@ -127,7 +126,7 @@ fn emit_visitor_json_return(out: &mut String, func: &FunctionDef) {
             ".class);\n"
         });
     } else {
-        out.push_str("                return MAPPER.readValue(json, Object.class);\n");
+        out.push_str("                return MAPPER.readValue(readCStringBytes(jsonPtr), Object.class);\n");
     }
 }
 

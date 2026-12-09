@@ -137,7 +137,6 @@ fn emit_serializable_return(out: &mut String, invocation: &SyncInvocation<'_>, r
     out.push_str("            nativeResources.register(jsonPtr, handle -> NativeLib.");
     out.push_str(&invocation.prefix.to_uppercase());
     out.push_str("_FREE_STRING.invoke(handle));\n");
-    out.push_str("            String json = jsonPtr.reinterpret(Long.MAX_VALUE).getString(0);\n");
     emit_json_mapper_return(out, return_type_name, invocation.is_optional_return);
     out.push_str("            // CPD-ON\n");
 }

@@ -6,8 +6,7 @@
             }
             Throwable conversionFailure = null;
             try {
-                String json = resultPtr.reinterpret(Long.MAX_VALUE).getString(0);
-                return MAPPER.readValue(json, typeRef);
+                return MAPPER.readValue(readCStringBytes(resultPtr), typeRef);
             } catch (Throwable failure) {
                 conversionFailure = failure;
                 throw failure;

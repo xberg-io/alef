@@ -383,7 +383,7 @@ fn test_trait_bridge_unmarshals_config_into_concrete_type() {
         "trampoline must declare config variable as concrete OcrConfig type"
     );
     assert!(
-        code.contains("json.Unmarshal([]byte(C.GoString(config)), &goConfig)"),
+        code.contains("json.Unmarshal(cStringBytes(config), &goConfig)"),
         "trampoline must unmarshal directly into concrete OcrConfig type"
     );
 

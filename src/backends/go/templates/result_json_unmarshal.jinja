@@ -8,7 +8,7 @@
 	defer C.free(unsafe.Pointer(jsonPtr))
 {% endif %}
 	var result {{ return_type_name }}
-	if err := json.Unmarshal([]byte(C.GoString(jsonPtr)), &result); err != nil {
+	if err := json.Unmarshal(cStringBytes(jsonPtr), &result); err != nil {
 		return nil, fmt.Errorf("failed to unmarshal result: %w", err)
 	}
 	return &result, nil

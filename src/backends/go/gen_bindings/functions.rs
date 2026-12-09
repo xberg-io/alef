@@ -538,9 +538,7 @@ fn gen_function_wrapper_impl(
                                     type_name => name.as_str(),
                                 },
                             ));
-                            out.push_str(
-                                "\tif err := json.Unmarshal([]byte(C.GoString(jsonPtr)), &result); err != nil {\n",
-                            );
+                            out.push_str("\tif err := json.Unmarshal(cStringBytes(jsonPtr), &result); err != nil {\n");
                             out.push_str("\t\treturn nil, fmt.Errorf(\"failed to unmarshal: %w\", err)\n");
                             out.push_str("\t}\n");
                             out.push_str("\treturn &result, nil\n");
@@ -580,7 +578,7 @@ fn gen_function_wrapper_impl(
                                 element_type => &go_elem,
                             },
                         ));
-                        out.push_str("\tif err := json.Unmarshal([]byte(C.GoString(ptr)), &result); err != nil {\n");
+                        out.push_str("\tif err := json.Unmarshal(cStringBytes(ptr), &result); err != nil {\n");
                         out.push_str("\t\treturn nil, fmt.Errorf(\"failed to unmarshal: %w\", err)\n");
                         out.push_str("\t}\n");
                         out.push_str(&crate::backends::go::template_env::render(

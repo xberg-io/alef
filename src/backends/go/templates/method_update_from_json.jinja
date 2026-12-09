@@ -1,5 +1,5 @@
 	jsonPtrUpdated := C.{{ ffi_prefix }}_{{ type_snake }}_to_json(cRecv)
 	if jsonPtrUpdated != nil {
-		_ = json.Unmarshal([]byte(C.GoString(jsonPtrUpdated)), {{ recv }})
+		_ = json.Unmarshal(cStringBytes(jsonPtrUpdated), {{ recv }})
 		C.{{ free_string_fn }}(jsonPtrUpdated)
 	}
