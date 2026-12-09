@@ -134,7 +134,16 @@ fn gen_helper(typ: &TypeDef, wrapper_name: &str, generated: &HashMap<String, Str
 /// The core field initializer for a field whose type has a generated helper.
 fn nested_field_init(field: &crate::core::ir::FieldDef, generated: &HashMap<String, String>) -> Option<String> {
     let name = &field.name;
-    match &field.ty {
+    // The IR carries a field's optionality on `FieldDef::optional` for most shapes and as a
+    // `TypeRef::Optional` for a genuinely nested option. Read the effective type the same way the
+    // rest of the code generator does, or an `optional: true` named field emits `helper(&value.x)`
+    // against `Option<T>` (#1050).
+    let ty = if field.optional && !matches!(field.ty, TypeRef::Optional(_)) {
+        TypeRef::Optional(Box::new(field.ty.clone()))
+    } else {
+        field.ty.clone()
+    };
+    match &ty {
         TypeRef::Named(nested) if generated.contains_key(nested) => {
             Some(format!("{name}: {}(&value.{name})", generated[nested]))
         }
@@ -275,6 +284,44 @@ mod tests {
         assert!(
             !helpers.code.contains("ocr: value.ocr.clone()"),
             "the nested payload must not be cloned:\n{}",
+            helpers.code
+        );
+    }
+
+    /// The same optional field spelled the other way the IR uses: `optional = true` with a bare
+    /// `Named` type. xberg's `ExtractionConfig.ocr` is that shape, and the helper must still map
+    /// over the `Option` instead of passing `&Option<T>` to a `fn(&T)` helper.
+    #[test]
+    fn optional_flag_named_field_routes_through_the_nested_helper() {
+        let (mut api, trait_def) = should_process_fixture();
+        let extraction = api
+            .types
+            .iter_mut()
+            .find(|typ| typ.name == "ExtractionConfig")
+            .expect("fixture has the outer config");
+        let ocr = extraction
+            .fields
+            .iter_mut()
+            .find(|field| field.name == "ocr")
+            .expect("fixture has the nested field");
+        ocr.ty = TypeRef::Named("OcrConfig".to_string());
+        ocr.optional = true;
+
+        let struct_param_types: HashSet<String> = ["ExtractionConfig".to_string()].into_iter().collect();
+        let helpers = for_bridge(&trait_def, &api, "PyPostProcessorBridge", &struct_param_types);
+
+        assert!(
+            helpers
+                .code
+                .contains("ocr: value.ocr.as_ref().map(|v| __alef_py_post_processor_bridge_ocr_config_host_param(v))"),
+            "an `optional = true` named field must map over the Option:\n{}",
+            helpers.code
+        );
+        assert!(
+            !helpers
+                .code
+                .contains("ocr: __alef_py_post_processor_bridge_ocr_config_host_param(&value.ocr)"),
+            "passing `&Option<T>` to the helper does not compile:\n{}",
             helpers.code
         );
     }
