@@ -437,44 +437,62 @@ fn bytes_field_conversion_expr(field: &FieldDef, source: &str) -> Option<String>
     } else {
         field.ty.clone()
     };
-    let base = binding_bytes_value_expr(&ty, source)?;
     match field.core_wrapper {
-        CoreWrapper::None => Some(base),
-        // A scalar byte field whose core type is `bytes::Bytes`: decode the wrapper into a
-        // `Vec<u8>` first, then let `Bytes::from(Vec<u8>)` take ownership.
-        CoreWrapper::Bytes => match &ty {
-            TypeRef::Bytes => Some(format!("Vec::<u8>::from({base}).into()")),
-            TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Bytes) => {
-                Some(format!("({base}).map(|v| Vec::<u8>::from(v).into())"))
-            }
-            _ => None,
-        },
+        // A bare `Vec<u8>` field takes the wrapper's own `Into` at every leaf.
+        CoreWrapper::None => binding_bytes_value_expr(&ty, source, ByteLeaf::Direct),
+        // A field whose core type is `bytes::Bytes` has to pass through `Vec<u8>` on the way, in
+        // both directions: `AlefPyBytes -> Vec<u8> -> Bytes` and `Bytes -> Vec<u8> -> AlefPyBytes`.
+        // Apply that step at the leaf only; wrapping an already-mapped expression leaves the inner
+        // `Into` without a target type (E0282/E0283).
+        CoreWrapper::Bytes => binding_bytes_value_expr(&ty, source, ByteLeaf::ThroughVec),
         // `Cow`/`Box`/`Arc` byte fields are outside the shape this issue covers; keep the shared
         // conversion rather than guessing its ownership step.
         _ => None,
     }
 }
 
-/// Core expression for one binding value of `ty`, converting every `Bytes` leaf through
-/// `AlefPyBytes -> Vec<u8>`.
-fn binding_bytes_value_expr(ty: &TypeRef, source: &str) -> Option<String> {
-    match ty {
-        TypeRef::Bytes => Some(format!("{source}.into()")),
-        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Bytes) => {
-            // Same spelling the shared converter uses for an owned optional payload.
-            Some(format!("{source}.map(Into::into)"))
+/// How one `Bytes` leaf converts between the binding wrapper and the core value.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ByteLeaf {
+    /// `AlefPyBytes -> Vec<u8>` (or the reverse): the wrapper's own `Into`.
+    Direct,
+    /// A `bytes::Bytes` core field: pass through `Vec<u8>` on the way.
+    ThroughVec,
+}
+
+impl ByteLeaf {
+    fn render(self, value: &str) -> String {
+        match self {
+            Self::Direct => format!("{value}.into()"),
+            Self::ThroughVec => format!("Vec::<u8>::from({value}).into()"),
         }
+    }
+}
+
+/// Core expression for one binding value of `ty`, applying `leaf` to every `Bytes` value.
+///
+/// The scalar and optional-scalar spellings match the shared converter exactly
+/// (`.into()` / `.map(Into::into)`) so a replacement stays the shared spelling for the direct
+/// wrapper; the `Vec<u8>` detour is only added for a `bytes::Bytes` core field.
+fn binding_bytes_value_expr(ty: &TypeRef, source: &str, leaf: ByteLeaf) -> Option<String> {
+    match ty {
+        TypeRef::Bytes => Some(leaf.render(source)),
+        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Bytes) => Some(match leaf {
+            ByteLeaf::Direct => format!("{source}.map(Into::into)"),
+            ByteLeaf::ThroughVec => format!("{source}.map(|v| {})", leaf.render("v")),
+        }),
         TypeRef::Optional(inner) => {
+            // A map inside an option uses `m`, matching the shared converter's spelling.
             let binding = if matches!(inner.as_ref(), TypeRef::Map(_, _)) {
                 "m"
             } else {
                 "v"
             };
-            let inner_expr = binding_bytes_value_expr(inner, binding)?;
+            let inner_expr = binding_bytes_value_expr(inner, binding, leaf)?;
             Some(format!("{source}.map(|{binding}| {inner_expr})"))
         }
         TypeRef::Vec(inner) => {
-            let inner_expr = binding_bytes_value_expr(inner, "v")?;
+            let inner_expr = binding_bytes_value_expr(inner, "v", leaf)?;
             Some(format!("{source}.into_iter().map(|v| {inner_expr}).collect()"))
         }
         TypeRef::Map(key, value) => {
@@ -482,7 +500,7 @@ fn binding_bytes_value_expr(ty: &TypeRef, source: &str) -> Option<String> {
             if matches!(key.as_ref(), TypeRef::Json) {
                 return None;
             }
-            let value_expr = binding_bytes_value_expr(value, "v")?;
+            let value_expr = binding_bytes_value_expr(value, "v", leaf)?;
             // A named/path key crosses the boundary through its own conversion; every other key
             // type has the same binding and core representation.
             let key_expr = match key.as_ref() {

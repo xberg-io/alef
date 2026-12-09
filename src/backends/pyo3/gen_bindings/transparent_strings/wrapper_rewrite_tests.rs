@@ -435,3 +435,48 @@ fn lossy_self_conversions_rewrite_map_byte_values_in_every_method() {
         "no raw AlefPyBytes value may survive:\n{rewritten}"
     );
 }
+
+/// A field whose core type is `bytes::Bytes` needs the wrapper to pass through `Vec<u8>` at the
+/// leaf, not around an already-converted expression: wrapping `val.data.map(Into::into)` left the
+/// inner `Into` without a target type (E0282/E0283) in xberg-py.
+#[test]
+fn bytes_wrapper_fields_convert_at_the_leaf() {
+    use crate::core::ir::{CoreWrapper, FieldDef, TypeRef};
+
+    let bare = FieldDef {
+        name: "data".to_string(),
+        ty: TypeRef::Bytes,
+        core_wrapper: CoreWrapper::Bytes,
+        ..Default::default()
+    };
+    assert_eq!(
+        bytes_field_conversion_expr(&bare, "val.data").as_deref(),
+        Some("Vec::<u8>::from(val.data).into()"),
+    );
+
+    let optional = FieldDef {
+        optional: true,
+        ..bare.clone()
+    };
+    assert_eq!(
+        bytes_field_conversion_expr(&optional, "val.data").as_deref(),
+        Some("val.data.map(|v| Vec::<u8>::from(v).into())"),
+    );
+    assert!(
+        !bytes_field_conversion_expr(&optional, "val.data")
+            .unwrap()
+            .contains(".map(Into::into))"),
+        "the optional byte wrapper must not nest a second conversion",
+    );
+
+    let plain = FieldDef {
+        name: "data".to_string(),
+        ty: TypeRef::Bytes,
+        core_wrapper: CoreWrapper::None,
+        ..Default::default()
+    };
+    assert_eq!(
+        bytes_field_conversion_expr(&plain, "val.data").as_deref(),
+        Some("val.data.into()"),
+    );
+}
