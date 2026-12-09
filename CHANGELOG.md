@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.135.5] - 2026-12-08
+
+### Fixed
+
+- Rustler and magnus: a tagged-enum variant field whose core type is `Arc<T>` or `Arc<Mutex<T>`, including the `Option` and `Vec` shapes, is deref-cloned (or lock-cloned) when converting to the binding and rewrapped in `Arc::new` when converting back, matching the 0.135.4 fix for NAPI, PHP, Dart and Swift. crawlberg's `CrawlEvent::Page { result: Arc<CrawlPageResult> }` left the generated Elixir NIF and Ruby extension unable to compile (`E0277`).
+
+### Changed
+
+- FFI, Go and Java: a result whose named type carries byte fields is decoded field by field through the existing accessors, with `_len`/`_get` companions for collections, instead of crossing as one result JSON that encodes every `Bytes` value as a decimal array; shapes with no cheaper native form keep the per-field JSON accessor.
+- Rustler: a DTO parameter is decoded from its Elixir term by a generated `from_term` decoder instead of being serialized to JSON and parsed again.
+- PyO3: a `bytes` argument binds Python bytes through a borrowed wrapper instead of copying them into `Vec<u8>`; DTO fields, constructors and free functions take the borrowed form, and `Option<bytes>`, `Vec<bytes>`, `Option<Vec<bytes>>` and `Option<Map<String, bytes>>` convert in both directions.
+
 ## [0.135.4] - 2026-12-08
 
 ### Fixed
