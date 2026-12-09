@@ -62,6 +62,10 @@ pub struct DefaultedOptions {
     pub palette: Palette,
     /// Window title.
     pub title: String,
+    /// Optional palette consulted when the primary one has no entry. An optional field on a
+    /// `Default` type takes the `or(defaults.<field>)` constructor path, which must move out of
+    /// the copy-on-write mirror rather than through the wrapper's `Deref` (#1044).
+    pub fallback_palette: Option<Palette>,
 }
 
 /// A class-valued array, whose ABI necessarily takes ownership of each element.
@@ -451,8 +455,9 @@ fn generated_bindings_do_not_destroy_handles_the_caller_still_owns() {
             // `OptionFromWasmAbi` impl, so no parameter here is borrowable. Closed as a
             // documented limitation in alef#479: this is wasm-bindgen's ordinary ownership
             // transfer, the generated rustdoc says so, and `default()` plus the borrowed
-            // setters already reach every state the constructor can. These two entries are
+            // setters already reach every state the constructor can. These three entries are
             // therefore the intended contract, not a backlog item. ~keep
+            "WasmDefaultedOptions.constructor consumes `fallbackPalette`".to_string(),
             "WasmDefaultedOptions.constructor consumes `palette`".to_string(),
             // `Vec<WasmPalette>` lowers through wasm-bindgen's generated `__unwrap`, which
             // necessarily takes ownership of each element. The Node oracle above proves that

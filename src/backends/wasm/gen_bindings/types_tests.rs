@@ -211,6 +211,16 @@ fn nested_optional_jsvalue_constructor_matches_storage_with_core_default() {
         constructor.contains("nested_optional_segments: nestedOptionalSegments.or(defaults.nested_optional_segments)"),
         "nested container omission must preserve the core default: {constructor}"
     );
+    // The fields live on the copy-on-write mirror, so `defaults` must be the mirror itself: a
+    // `defaults.<field>` access through the `Deref` on the wrapper cannot be moved out of (#1044).
+    assert!(
+        constructor.contains("::std::rc::Rc::try_unwrap(WasmOptions::default().__alef_inner)"),
+        "the constructor must unwrap the default wrapper's mirror before moving fields: {constructor}"
+    );
+    assert!(
+        !constructor.contains("let defaults = WasmOptions::default();"),
+        "reading a field through the wrapper's Deref emits E0507: {constructor}"
+    );
 }
 
 #[test]

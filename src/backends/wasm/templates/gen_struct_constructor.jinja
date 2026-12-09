@@ -7,7 +7,8 @@
 #[wasm_bindgen(constructor)]
 pub fn new({{ param_list }}) -> {{ struct_name }} {
 {% if use_defaults %}
-    let defaults = {{ struct_name }}::default();
+    let defaults = ::std::rc::Rc::try_unwrap({{ struct_name }}::default().__alef_inner)
+        .unwrap_or_else(|defaults| (*defaults).clone());
 {% endif %}
     {{ struct_name }} { __alef_inner: ::std::rc::Rc::new({{ value_name }} { {{ assignments }} }) }
 }
