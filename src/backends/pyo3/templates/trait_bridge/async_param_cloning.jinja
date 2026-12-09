@@ -4,12 +4,16 @@
    than copying the value. An optional param is `Option<&T>` in the signature (`unwrap_optional`
    leaves the inner type in `param.ty`), so each arm maps over its inner value. ~keep #}
 {% if param.ty == "Bytes" and param.is_ref %}
-{# `Bytes + is_ref` is a borrowed `&[u8]`, not a refcounted `bytes::Bytes`: copy into the owned
-   `Vec<u8>` the closure needs. ~keep #}
+{# `Bytes + is_ref` is a borrowed `&[u8]`, not a refcounted `bytes::Bytes`: the `'static`
+   `spawn_blocking` closure cannot capture it. Build the Python `bytes` object once here, off the
+   async worker, and move the owned handle into the closure. `to_vec()` followed by `PyBytes::new`
+   copied the same raster twice (~25 MB per page at 300 dpi); this copies it once. ~keep #}
 {% if param.optional %}
-let {{ param.name }} = {{ param.name }}.map(<[u8]>::to_vec);
+let {{ param.name }} = {{ param.name }}.map(|v| {
+    crate::alef_run_off_worker(|| Python::attach(|py| pyo3::types::PyBytes::new(py, v).unbind()))
+});
 {% else %}
-let {{ param.name }} = {{ param.name }}.to_vec();
+let {{ param.name }} = crate::alef_run_off_worker(|| Python::attach(|py| pyo3::types::PyBytes::new(py, {{ param.name }}).unbind()));
 {% endif %}
 {% elif param.ty == "Path" and param.is_ref %}
 {% if param.optional %}
