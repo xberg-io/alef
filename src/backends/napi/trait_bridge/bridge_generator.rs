@@ -834,11 +834,16 @@ impl NapiBridgeGenerator {
         for p in &mut owned_method.params {
             p.is_ref = false;
         }
+        // `owned_payload_expr` already built every read-only struct param through its
+        // host-facing helper, so the payload this closure destructures is the value to hand to
+        // the host. Re-applying the helper here would rebuild the whole config a second time
+        // (e.g. the OCR config once per page) before converting it to the JS object. ~keep
+        let payload_host_helpers = std::collections::HashMap::new();
         let js_args_exprs = build_napi_args(
             &owned_method,
             spec.bridge_config,
             &self.struct_param_types,
-            &self.host_param_helpers,
+            &payload_host_helpers,
             &self.type_prefix,
             &spec.trait_def.name,
             &self.unsupported_args,

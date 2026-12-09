@@ -4273,8 +4273,41 @@ fn napi_ocr_bridge_leaves_bulk_skipped_fields_out_of_the_host_config() {
     );
     assert!(
         code.code
-            .contains("JsOcrConfig::from(__alef_js_ocr_backend_bridge_ocr_config_host_param("),
-        "the callback argument must be built through the host-facing constructor:\n{}",
+            .contains("__alef_js_ocr_backend_bridge_ocr_config_host_param(&config)"),
+        "the owned payload must be built through the host-facing constructor:\n{}",
+        code.code
+    );
+    assert!(
+        code.code.contains("JsOcrConfig::from(config)"),
+        "the callback must convert the already host-facing payload directly:\n{}",
+        code.code
+    );
+}
+
+/// The host-facing config is built once, in the owned payload. The threadsafe callback used to
+/// run the same host-param helper a second time before converting the payload to its JS object,
+/// rebuilding every field of the OCR config again on each page. ~keep
+#[test]
+fn napi_ocr_bridge_builds_the_host_config_once() {
+    use alef::backends::napi::trait_bridge::gen_trait_bridge;
+
+    let (trait_def, api) = make_ocr_backend_api_with_a_bulk_skipped_field();
+    let bridge_cfg = make_plugin_bridge_cfg("OcrBackend");
+
+    let code = gen_trait_bridge(&trait_def, &bridge_cfg, "my_lib", "Error", "Error::from({msg})", &api)
+        .expect("trait bridge generation should succeed");
+
+    assert_eq!(
+        code.code
+            .matches("__alef_js_ocr_backend_bridge_ocr_config_host_param(&config)")
+            .count(),
+        1,
+        "the owned payload must be the only place the host-facing config is built:\n{}",
+        code.code
+    );
+    assert!(
+        code.code.contains("JsOcrConfig::from(config)"),
+        "the payload config must convert directly to the JS object:\n{}",
         code.code
     );
 }
