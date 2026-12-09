@@ -57,9 +57,15 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_method(
     };
 
     for p in &method.params {
-        if matches!(&p.ty, TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(name) if !opaque_types.contains(name)))
+        if let TypeRef::Vec(inner) = &p.ty
+            && let TypeRef::Named(name) = inner.as_ref()
+            && !opaque_types.contains(name)
         {
-            params.push(render_json_string_param(&p.name));
+            params.push(if term_decoded_types.contains(name) {
+                format!("{}: rustler::Term", p.name)
+            } else {
+                render_json_string_param(&p.name)
+            });
             continue;
         }
         if let TypeRef::Named(n) = &p.ty {

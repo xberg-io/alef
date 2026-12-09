@@ -15,6 +15,7 @@ pub(super) struct TopLevelOpaqueMethodsContext<'a> {
     pub(super) exclude_types: &'a AHashSet<&'a str>,
     pub(super) opaque_types: &'a AHashSet<String>,
     pub(super) default_types: &'a AHashSet<String>,
+    pub(super) term_decoded_types: &'a AHashSet<String>,
     pub(super) native_mod: &'a str,
     pub(super) app_module: &'a str,
 }
@@ -47,6 +48,7 @@ pub(super) fn append_top_level_opaque_methods(
     let method_context = OpaqueMethodEmitContext {
         opaque_types: context.opaque_types,
         default_types: context.default_types,
+        term_decoded_types: context.term_decoded_types,
         native_mod: context.native_mod,
         app_module: context.app_module,
     };
@@ -68,6 +70,7 @@ pub(super) fn append_top_level_opaque_methods(
 struct OpaqueMethodEmitContext<'a> {
     opaque_types: &'a AHashSet<String>,
     default_types: &'a AHashSet<String>,
+    term_decoded_types: &'a AHashSet<String>,
     native_mod: &'a str,
     app_module: &'a str,
 }
@@ -102,7 +105,12 @@ fn append_method_wrapper(
     } else {
         format!("{type_lower}_{method_name}")
     };
-    let (definition_arguments, call_arguments) = method_arguments(method, context.opaque_types, context.default_types);
+    let (definition_arguments, call_arguments) = method_arguments(
+        method,
+        context.opaque_types,
+        context.default_types,
+        context.term_decoded_types,
+    );
     let (doc_first, deprecated) = doc_first_with_deprecation(&method.doc, &method.version);
     let returns_self = matches!(&method.return_type, TypeRef::Named(name) if name == &opaque_type.name);
     let unwrap_result =
@@ -131,6 +139,7 @@ fn method_arguments(
     method: &MethodDef,
     opaque_types: &AHashSet<String>,
     default_types: &AHashSet<String>,
+    term_decoded_types: &AHashSet<String>,
 ) -> (Vec<String>, Vec<String>) {
     let mut definitions = Vec::new();
     let mut calls = Vec::new();
@@ -138,7 +147,7 @@ fn method_arguments(
         definitions.push("obj".to_string());
         calls.push("obj".to_string());
     }
-    let json_params = json_encode_param_indices(&method.params, opaque_types, default_types, false);
+    let json_params = json_encode_param_indices(&method.params, opaque_types, default_types, false, term_decoded_types);
     let tagged_params = AHashMap::new();
     for (index, parameter) in method.params.iter().enumerate() {
         let safe_name = elixir_safe_param_name(&parameter.name);

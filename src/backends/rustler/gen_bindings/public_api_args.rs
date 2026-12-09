@@ -5,15 +5,18 @@ use ahash::{AHashMap, AHashSet};
 ///
 /// A `has_default` DTO parameter normally crosses as a native term, decoded by the mirror struct's
 /// `from_term`; `Jason.encode!` would turn every `bytes` field into a decimal array and reintroduce
-/// the JSON hop this path exists to remove (alef#1048). `include_default_types` restores the JSON
-/// shape for the one caller whose NIF is still a JSON `Option<String>`: a streaming adapter's
-/// `_start` function, which `patch_streaming_default_param` rewrites instead of decoding a term.
-/// `Vec<T>` of a mirrored type still takes the JSON fallback everywhere.
+/// the JSON hop this path exists to remove (alef#1048). The same applies to a top-level `Vec<T>` of
+/// such a DTO: it arrives as a term list and is decoded element-wise, so it is not encoded either
+/// (`term_decoded_types` is the shared set the native generator decodes by term). `include_default_types`
+/// restores the JSON shape for the one caller whose NIF is still a JSON `Option<String>`: a streaming
+/// adapter's `_start` function, which `patch_streaming_default_param` rewrites instead of decoding a
+/// term. A `Vec<T>` whose element has no `from_term` decoder still takes the JSON fallback.
 pub(in crate::backends::rustler::gen_bindings) fn json_encode_param_indices(
     params: &[ParamDef],
     opaque_types: &AHashSet<String>,
     default_types: &AHashSet<String>,
     include_default_types: bool,
+    term_decoded_types: &AHashSet<String>,
 ) -> AHashSet<usize> {
     params
         .iter()
@@ -25,7 +28,11 @@ pub(in crate::backends::rustler::gen_bindings) fn json_encode_param_indices(
                 Some(idx)
             }
             TypeRef::Vec(inner) => match inner.as_ref() {
-                TypeRef::Named(inner_name) if !opaque_types.contains(inner_name) => Some(idx),
+                TypeRef::Named(inner_name)
+                    if !opaque_types.contains(inner_name) && !term_decoded_types.contains(inner_name) =>
+                {
+                    Some(idx)
+                }
                 _ => None,
             },
             _ => None,

@@ -87,6 +87,34 @@ fn prepend_cfg(cfg: Option<&str>, item: String) -> String {
     }
 }
 
+/// The `has_default` mirrored types whose generated `from_term` decoder can carry a DTO across the
+/// NIF boundary as a native term instead of a JSON string (alef#1048). Shared by the native
+/// binding and the Elixir facade so both agree on which list/struct parameters are term-decoded.
+///
+/// A type qualifies only when it is a non-opaque struct with fields, is emitted by
+/// `collect_types_for_nif_derives`, and has a `From<Binding> for Core` conversion to hand the
+/// decoded value to. Anything else (empty struct, no conversion, excluded) keeps the JSON path.
+pub(super) fn term_decoded_type_names(
+    api: &ApiSurface,
+    exclude_types: &AHashSet<&str>,
+    types_to_emit: &AHashSet<String>,
+) -> AHashSet<String> {
+    let binding_to_core = crate::codegen::conversions::convertible_types(api);
+    api.types
+        .iter()
+        .filter(|t| {
+            t.has_default
+                && !t.is_opaque
+                && !t.is_trait
+                && !t.fields.is_empty()
+                && types_to_emit.contains(&t.name)
+                && !exclude_types.contains(t.name.as_str())
+        })
+        .filter(|t| crate::codegen::conversions::can_generate_conversion(t, &binding_to_core))
+        .map(|t| t.name.clone())
+        .collect()
+}
+
 pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
     let mapper = RustlerMapper;
     let core_import = config.core_import_name();
@@ -255,21 +283,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
     // `has_default` type has nothing to decode). Types that fail any of those keep the JSON
     // parameter: there is no struct or no `From<Binding> for Core` to hand the decoded value to.
     // See alef#1048. ~keep
-    let term_decoded_types: AHashSet<String> = api
-        .types
-        .iter()
-        .filter(|t| {
-            t.has_default
-                && !t.is_opaque
-                && !t.is_trait
-                && !t.fields.is_empty()
-                && types_to_emit.contains(&t.name)
-                && !exclude_types.contains(t.name.as_str())
-        })
-        .filter(|t| crate::codegen::conversions::can_generate_conversion(t, &binding_to_core))
-        .map(|t| t.name.clone())
-        .collect();
-
+    let term_decoded_types = term_decoded_type_names(api, &exclude_types, &types_to_emit);
     if !term_decoded_types.is_empty() {
         builder.add_item(ALEF_TERM_MAP_FIELD_HELPER);
     }

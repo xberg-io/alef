@@ -2004,6 +2004,14 @@ fn split_byte_batch_input_gets_per_element_owned_companion() {
         "batch companion must take a writable handle slot per element:\n{companion}"
     );
     assert!(
+        source.contains("#[unsafe(no_mangle)]\npub unsafe extern \"C\" fn my_lib_extract_batch_owned("),
+        "the byte-aware batch companion must be exported so cbindgen declares it in the header:\n{source}"
+    );
+    assert!(
+        source.contains("pub unsafe extern \"C\" fn my_lib_extract_batch("),
+        "the existing JSON batch symbol must stay exported and unchanged:\n{source}"
+    );
+    assert!(
         companion.contains("take_handle::<my_lib::Config>"),
         "batch companion must consume each element handle:\n{companion}"
     );

@@ -57,9 +57,14 @@ fn deserialization_lines(
             named_deserialization_lines(parameter, name, core_import, operation, types_by_name)
         }
         TypeRef::Vec(inner) => match inner.as_ref() {
-            TypeRef::Named(name) if !opaque_types.contains(name) => {
-                vec_deserialization_lines(parameter, name, core_import, operation, types_by_name)
-            }
+            TypeRef::Named(name) if !opaque_types.contains(name) => vec_deser_lines(
+                parameter,
+                name,
+                term_decoded_types.contains(name),
+                core_import,
+                operation,
+                types_by_name,
+            ),
             _ => Vec::new(),
         },
         TypeRef::Json => json_deserialization_lines(parameter, operation),
@@ -126,6 +131,75 @@ fn vec_deserialization_lines(
         ));
     }
     lines
+}
+
+/// Deserialization for a top-level `Vec<T>` whose element type has a generated `from_term`
+/// decoder. Each element decodes from its own native map/`Struct{}` (bytes as Erlang binaries),
+/// then converts into the core type — no `Jason.encode!`/`serde_json::from_str` round trip.
+///
+/// The parameter itself is a `rustler::Term`; a `nil` argument means "not supplied" and yields
+/// `None`, preserving the previous `Option<String>` behaviour, while a non-list is a contextual
+/// error. The output binding names (`{name}_core` when optional, `{name}_core_option` plus an
+/// `unwrap_or_default` binding otherwise) match `vec_deserialization_lines` so call-arg builders
+/// stay unchanged.
+fn vec_term_deserialization_lines(
+    parameter: &ParamDef,
+    inner_name: &str,
+    core_import: &str,
+    operation: &str,
+    types_by_name: &AHashMap<&str, &TypeDef>,
+) -> Vec<String> {
+    let inner_type = resolve_core_type_path(inner_name, types_by_name, core_import);
+    let core_type = format!("Vec<{inner_type}>");
+    let output_name = if parameter.optional {
+        format!("{}_core", parameter.name)
+    } else {
+        format!("{}_core_option", parameter.name)
+    };
+    let name = &parameter.name;
+    let mut lines = vec![format!(
+        "let {output_name}: Option<{core_type}> = if rustler::types::atom::nil().eq(&{name}) {{\n    \
+             None\n\
+         }} else {{\n    \
+             let __alef_elements = <rustler::ListIterator as rustler::Decoder>::decode({name})\n        \
+                 .map_err(|error| format!(\"failed to deserialize parameter `{name}` for `{operation}`: expected a list of {inner_name}: {{error}}\"))?;\n    \
+             Some(__alef_elements\n        \
+                 .map(|__alef_element| {inner_name}::from_term(__alef_element)\n            \
+                     .map_err(|error| format!(\"failed to deserialize parameter `{name}` for `{operation}`: {{error}}\"))\n            \
+                     .map(Into::into))\n        \
+                 .collect::<Result<Vec<{inner_type}>, String>>()?)\n\
+         }};"
+    )];
+    if !parameter.optional {
+        let binding_name = if parameter.is_ref && parameter.is_mut {
+            format!("mut {name}_core")
+        } else {
+            format!("{name}_core")
+        };
+        lines.push(render_let_binding(
+            &binding_name,
+            &core_type,
+            &format!("{name}_core_option.unwrap_or_default()"),
+        ));
+    }
+    lines
+}
+
+/// Public entry point for the two deserialization shapes above, keyed by whether the element type
+/// is term-decoded.
+pub(super) fn vec_deser_lines(
+    parameter: &ParamDef,
+    inner_name: &str,
+    term_decoded: bool,
+    core_import: &str,
+    operation: &str,
+    types_by_name: &AHashMap<&str, &TypeDef>,
+) -> Vec<String> {
+    if term_decoded {
+        vec_term_deserialization_lines(parameter, inner_name, core_import, operation, types_by_name)
+    } else {
+        vec_deserialization_lines(parameter, inner_name, core_import, operation, types_by_name)
+    }
 }
 
 fn json_deserialization_lines(parameter: &ParamDef, operation: &str) -> Vec<String> {

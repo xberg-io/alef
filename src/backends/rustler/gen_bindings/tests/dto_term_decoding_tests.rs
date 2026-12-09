@@ -3,8 +3,9 @@
 //! a decimal integer array) and the NIF decoded with `serde_json::from_str`. The binding's mirror
 //! struct already has the byte-aware `AlefBytes` field type, so the parameter must arrive as a
 //! native term and be decoded from that struct instead, with only a `nil` argument falling back to
-//! `Default::default()`. Plain `Vec<u8>` fields stay numeric lists: only `TypeRef::Bytes` is a
-//! byte payload.
+//! `Default::default()`. A top-level `Vec<DTO>` (the batch entry point) takes the same path,
+//! decoding element-wise instead of encoding the whole list. Plain `Vec<u8>` fields stay numeric
+//! lists: only `TypeRef::Bytes` is a byte payload.
 
 use super::{RustlerBackend, test_api, test_config};
 use crate::core::backend::Backend;
@@ -52,6 +53,30 @@ fn extract_input_api_surface() -> ApiSurface {
         error_type: Some("MyError".to_string()),
         ..Default::default()
     });
+    api
+}
+
+/// The batch shape issue #1048 calls out: `xberg_extract_batch(inputs: Vec<ExtractInput>)`. A
+/// top-level `Vec<has_default DTO>` parameter still took the JSON string fallback after the
+/// single-DTO path moved to a native term, so every element's bytes crossed as decimal integers.
+fn extract_batch_api_surface() -> ApiSurface {
+    let mut api = extract_input_api_surface();
+    for (name, is_async) in [("extract_batch", false), ("extract_batch_async", true)] {
+        api.functions.push(FunctionDef {
+            name: name.to_string(),
+            rust_path: format!("my_lib::{name}"),
+            original_rust_path: format!("my_lib::{name}"),
+            params: vec![ParamDef {
+                name: "inputs".to_string(),
+                ty: TypeRef::Vec(Box::new(TypeRef::Named("ExtractInput".to_string()))),
+                ..Default::default()
+            }],
+            return_type: TypeRef::Unit,
+            is_async,
+            error_type: Some("MyError".to_string()),
+            ..Default::default()
+        });
+    }
     api
 }
 
@@ -203,5 +228,49 @@ fn public_wrapper_passes_the_dto_through_without_jason_encoding() {
     assert!(
         !body.contains("Jason.encode!(input)"),
         "the facade must not JSON-encode the DTO parameter:\n{body}"
+    );
+}
+
+/// A top-level `Vec<has_default DTO>` (the batch entry point) must cross as a list term decoded
+/// element-wise through `from_term`, not as one `Jason.encode!`d JSON string. Each element's
+/// `bytes` field then stays an Erlang binary instead of becoming a decimal integer array.
+#[test]
+fn default_typed_dto_batch_nif_param_is_a_term_list_not_json() {
+    let api = extract_batch_api_surface();
+    let content = generated_native(&api);
+
+    assert!(
+        content.contains("pub fn extract_batch(inputs: rustler::Term) -> Result<(), AlefNifError>"),
+        "the `Vec<has_default DTO>` parameter must arrive as an Erlang term, not `Option<String>`:\n{content}"
+    );
+    assert!(
+        content.contains("pub fn extract_batch_async(inputs: rustler::Term) -> Result<(), AlefNifError>"),
+        "the async batch NIF must arrive as an Erlang term too:\n{content}"
+    );
+    assert!(
+        content.contains("rustler::ListIterator")
+            && content.contains("ExtractInput::from_term")
+            && content.contains("collect::<Result<Vec<my_lib::ExtractInput>, String>>()"),
+        "the batch NIF must decode each element through the generated `from_term`:\n{content}"
+    );
+    assert!(
+        content.contains("let inputs_core: Vec<my_lib::ExtractInput> = inputs_core_option.unwrap_or_default();"),
+        "the decoded element list must bind to the core vector the call site consumes:\n{content}"
+    );
+    assert!(
+        !content.contains("serde_json::from_str::<Vec<my_lib::ExtractInput>>"),
+        "the batch NIF must not JSON-decode the element list:\n{content}"
+    );
+    syn::parse_file(&content).expect("the generated Rustler batch NIF source must parse as Rust");
+
+    let body = generated_public(&api);
+    assert!(
+        body.contains("MyLib.Native.extract_batch(inputs)")
+            && body.contains("MyLib.Native.extract_batch_async(inputs)"),
+        "the facade must hand the list straight to the NIFs:\n{body}"
+    );
+    assert!(
+        !body.contains("Jason.encode!(inputs)"),
+        "the facade must not JSON-encode the batch list:\n{body}"
     );
 }
