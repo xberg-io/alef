@@ -344,31 +344,23 @@ fn byte_map_values_decode_at_every_nesting_depth() {
 
     assert_eq!(
         bytes_field_conversion_expr(field("plain"), "val.plain").as_deref(),
-        Some("val.plain.into_iter().map(|(k, map_value)| (k.into(), map_value.into())).collect()")
+        Some("val.plain.into_iter().map(|(k, v)| (k, v.into())).collect()")
     );
     assert_eq!(
         bytes_field_conversion_expr(field("tessdata_bytes"), "val.tessdata_bytes").as_deref(),
-        Some(
-            "val.tessdata_bytes.map(|item| item.into_iter().map(|(k, map_value)| (k.into(), map_value.into())).collect())"
-        )
+        Some("val.tessdata_bytes.map(|m| m.into_iter().map(|(k, v)| (k, v.into())).collect())")
     );
     assert_eq!(
         bytes_field_conversion_expr(field("fallback"), "val.fallback").as_deref(),
-        Some(
-            "val.fallback.map(|item| item.into_iter().map(|(k, map_value)| (k.into(), map_value.map(|item| item.into()))).collect())"
-        )
+        Some("val.fallback.map(|m| m.into_iter().map(|(k, v)| (k, v.map(Into::into))).collect())")
     );
     assert_eq!(
         bytes_field_conversion_expr(field("nested"), "val.nested").as_deref(),
-        Some(
-            "val.nested.into_iter().map(|(k, map_value)| (k.into(), map_value.into_iter().map(|(k, map_value)| (k.into(), map_value.into())).collect())).collect()"
-        )
+        Some("val.nested.into_iter().map(|(k, v)| (k, v.into_iter().map(|(k, v)| (k, v.into())).collect())).collect()")
     );
     assert_eq!(
         bytes_field_conversion_expr(field("files"), "val.files").as_deref(),
-        Some(
-            "val.files.into_iter().map(|item| item.into_iter().map(|(k, map_value)| (k.into(), map_value.into())).collect()).collect()"
-        )
+        Some("val.files.into_iter().map(|v| v.into_iter().map(|(k, v)| (k, v.into())).collect()).collect()")
     );
 }
 
@@ -381,18 +373,18 @@ fn from_conversions_rewrite_map_byte_values() {
     let owned = "impl From<OcrConfig> for core::OcrConfig {\n    fn from(val: OcrConfig) -> Self {\n        Self {\n            plain: val.plain.into_iter().collect(),\n            tessdata_bytes: val.tessdata_bytes,\n            fallback: val.fallback,\n            nested: val.nested.into_iter().collect(),\n            files: val.files.into_iter().collect(),\n        }\n    }\n}\n";
     let rewritten = rewrite_binding_to_core_fields(owned.to_string(), &typ, &cfg, false);
     assert!(
-        rewritten.contains("plain: val.plain.into_iter().map(|(k, map_value)| (k.into(), map_value.into())).collect()"),
+        rewritten.contains("plain: val.plain.into_iter().map(|(k, v)| (k, v.into())).collect()"),
         "{rewritten}"
     );
     assert!(
-        rewritten.contains("tessdata_bytes: val.tessdata_bytes.map(|item| item.into_iter()"),
+        rewritten.contains("tessdata_bytes: val.tessdata_bytes.map(|m| m.into_iter()"),
         "{rewritten}"
     );
     assert!(
-        rewritten.contains("fallback: val.fallback.map(|item| item.into_iter()"),
+        rewritten.contains("fallback: val.fallback.map(|m| m.into_iter()"),
         "{rewritten}"
     );
-    assert!(rewritten.contains("map_value.map(|item| item.into())"), "{rewritten}");
+    assert!(rewritten.contains("v.map(Into::into)"), "{rewritten}");
     assert!(
         !rewritten.contains("tessdata_bytes: val.tessdata_bytes,"),
         "an optional map must not be passed through raw:\n{rewritten}"
@@ -407,13 +399,11 @@ fn from_conversions_rewrite_map_byte_values() {
         .replace("val.files", "val.files.clone()");
     let rewritten = rewrite_binding_to_core_fields(by_ref, &typ, &cfg, true);
     assert!(
-        rewritten.contains(
-            "plain: val.plain.clone().into_iter().map(|(k, map_value)| (k.into(), map_value.into())).collect()"
-        ),
+        rewritten.contains("plain: val.plain.clone().into_iter().map(|(k, v)| (k, v.into())).collect()"),
         "{rewritten}"
     );
     assert!(
-        rewritten.contains("tessdata_bytes: val.tessdata_bytes.clone().map(|item| item.into_iter()"),
+        rewritten.contains("tessdata_bytes: val.tessdata_bytes.clone().map(|m| m.into_iter()"),
         "{rewritten}"
     );
 }
@@ -428,12 +418,12 @@ fn lossy_self_conversions_rewrite_map_byte_values_in_every_method() {
     let rewritten = rewrite_lossy_self_bytes_fields(two_methods, &typ);
 
     assert_eq!(
-        rewritten.matches("map_value.into()").count(),
+        rewritten.matches("v.into()").count(),
         8,
         "both methods' map values must be decoded (four per method):\n{rewritten}"
     );
     assert!(
-        rewritten.contains("fallback: self.fallback.clone().map(|item| item.into_iter()"),
+        rewritten.contains("fallback: self.fallback.clone().map(|m| m.into_iter()"),
         "{rewritten}"
     );
     assert!(

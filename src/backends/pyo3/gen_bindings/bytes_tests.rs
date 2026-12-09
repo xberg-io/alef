@@ -479,11 +479,11 @@ fn generated_bytes_and_pyref_boundary_compiles_and_runs() {
     // #1073: every map value must be decoded from `AlefPyBytes`, both in the `From` conversion
     // and in the `self` -> core rebuild of the delegated method.
     assert!(
-        source.contains("map_value.map(|item| item.into())"),
+        source.contains("v.map(Into::into)"),
         "an optional map value must be decoded:\n{source}"
     );
     assert!(
-        source.matches("(k.into(), map_value.into())").count() >= 2,
+        source.matches("(k, v.into())").count() >= 2,
         "the plain map conversion and the lossy method must both decode values:\n{source}"
     );
     assert!(

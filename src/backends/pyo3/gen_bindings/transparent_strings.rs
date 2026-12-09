@@ -460,22 +460,37 @@ fn bytes_field_conversion_expr(field: &FieldDef, source: &str) -> Option<String>
 fn binding_bytes_value_expr(ty: &TypeRef, source: &str) -> Option<String> {
     match ty {
         TypeRef::Bytes => Some(format!("{source}.into()")),
+        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Bytes) => {
+            // Same spelling the shared converter uses for an owned optional payload.
+            Some(format!("{source}.map(Into::into)"))
+        }
         TypeRef::Optional(inner) => {
-            let inner_expr = binding_bytes_value_expr(inner, "item")?;
-            Some(format!("{source}.map(|item| {inner_expr})"))
+            let binding = if matches!(inner.as_ref(), TypeRef::Map(_, _)) {
+                "m"
+            } else {
+                "v"
+            };
+            let inner_expr = binding_bytes_value_expr(inner, binding)?;
+            Some(format!("{source}.map(|{binding}| {inner_expr})"))
         }
         TypeRef::Vec(inner) => {
-            let inner_expr = binding_bytes_value_expr(inner, "item")?;
-            Some(format!("{source}.into_iter().map(|item| {inner_expr}).collect()"))
+            let inner_expr = binding_bytes_value_expr(inner, "v")?;
+            Some(format!("{source}.into_iter().map(|v| {inner_expr}).collect()"))
         }
         TypeRef::Map(key, value) => {
             // A JSON-keyed map uses a parse step in the shared converter; leave those to it.
             if matches!(key.as_ref(), TypeRef::Json) {
                 return None;
             }
-            let value_expr = binding_bytes_value_expr(value, "map_value")?;
+            let value_expr = binding_bytes_value_expr(value, "v")?;
+            // A named/path key crosses the boundary through its own conversion; every other key
+            // type has the same binding and core representation.
+            let key_expr = match key.as_ref() {
+                TypeRef::Named(_) | TypeRef::Path => "k.into()",
+                _ => "k",
+            };
             Some(format!(
-                "{source}.into_iter().map(|(k, map_value)| (k.into(), {value_expr})).collect()"
+                "{source}.into_iter().map(|(k, v)| ({key_expr}, {value_expr})).collect()"
             ))
         }
         _ => None,
