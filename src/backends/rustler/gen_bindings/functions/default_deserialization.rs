@@ -162,7 +162,7 @@ fn vec_term_deserialization_lines(
              None\n\
          }} else {{\n    \
              let __alef_elements = <rustler::ListIterator as rustler::Decoder>::decode({name})\n        \
-                 .map_err(|error| format!(\"failed to deserialize parameter `{name}` for `{operation}`: expected a list of {inner_name}: {{error}}\"))?;\n    \
+                 .map_err(|error| format!(\"failed to deserialize parameter `{name}` for `{operation}`: expected a list of {inner_name}: {{error:?}}\"))?;\n    \
              Some(__alef_elements\n        \
                  .map(|__alef_element| {inner_name}::from_term(__alef_element)\n            \
                      .map_err(|error| format!(\"failed to deserialize parameter `{name}` for `{operation}`: {{error}}\"))\n            \

@@ -253,6 +253,16 @@ fn default_typed_dto_batch_nif_param_is_a_term_list_not_json() {
             && content.contains("collect::<Result<Vec<my_lib::ExtractInput>, String>>()"),
         "the batch NIF must decode each element through the generated `from_term`:\n{content}"
     );
+    // `rustler::Error` implements `Debug`, not `Display`, so formatting the list-decode failure
+    // with `{error}` does not compile in a consumer crate.
+    assert!(
+        content.contains("expected a list of ExtractInput: {error:?}"),
+        "the list decode error must format `rustler::Error` with Debug:\n{content}"
+    );
+    assert!(
+        !content.contains("expected a list of ExtractInput: {error}"),
+        "`rustler::Error` has no Display impl:\n{content}"
+    );
     assert!(
         content.contains("let inputs_core: Vec<my_lib::ExtractInput> = inputs_core_option.unwrap_or_default();"),
         "the decoded element list must bind to the core vector the call site consumes:\n{content}"
