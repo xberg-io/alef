@@ -303,7 +303,7 @@ fn test_gen_function_wrapper_mut_dto_param_writes_back_the_mutated_value() {
     );
     assert!(
         out.contains("var result Record")
-            && out.contains("json.Unmarshal([]byte(C.GoString(jsonPtr)), &result)")
+            && out.contains("json.Unmarshal(cStringBytes(jsonPtr), &result)")
             && out.contains("return &result, nil"),
         "must decode the read-back JSON into a fresh Record and return it, got:\n{out}"
     );

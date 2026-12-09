@@ -3,6 +3,9 @@
 
 use super::functions::gen_function_wrapper;
 use super::methods::gen_method_wrapper;
+use super::tests::make_config;
+use crate::backends::go::GoBackend;
+use crate::core::backend::Backend;
 use crate::core::ir::{FunctionDef, MethodDef, PrimitiveType, ReceiverKind, TypeDef, TypeRef};
 use std::collections::HashSet;
 
@@ -256,4 +259,64 @@ fn non_json_responses_are_unchanged() {
     assert!(out.contains("return uint32(ptr), nil\n"), "{out}");
     let out = gen_method(named("Handle"));
     assert!(out.contains("return &Handle{ptr: ptr}, nil\n"), "{out}");
+}
+
+/// #1045: the FFI JSON payload must be read from the C buffer once. The old emission
+/// `json.Unmarshal([]byte(C.GoString(ptr)), &result)` allocated a Go string over the whole
+/// document and then copied it into `[]byte`; `cStringBytes` copies the buffer straight into
+/// the destination slice.
+#[test]
+fn json_responses_are_parsed_from_bytes_without_a_string_round_trip() {
+    for (label, ty) in json_decoded_shapes() {
+        for (kind, out) in [("method", gen_method(ty.clone())), ("function", gen_function(ty))] {
+            assert!(
+                !out.contains("C.GoString("),
+                "{kind} `{label}` still builds a Go string from the JSON buffer:\n{out}"
+            );
+            assert!(
+                !out.contains("[]byte("),
+                "{kind} `{label}` still copies the payload a second time:\n{out}"
+            );
+            assert!(
+                out.contains("cStringBytes("),
+                "{kind} `{label}` does not read the JSON buffer as bytes:\n{out}"
+            );
+            assert_go_parses(&out);
+        }
+    }
+}
+
+/// The `cStringBytes` helper itself: one allocation (`C.GoBytes`) over a `C.strlen`
+/// length, and the cgo preamble declares `strlen` so the helper compiles.
+#[test]
+fn binding_file_declares_the_single_copy_json_reader() {
+    use crate::core::ir::ApiSurface;
+    let config = make_config();
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        ..ApiSurface::default()
+    };
+    let files = GoBackend.generate_bindings(&api, &config).unwrap();
+    let binding = files
+        .iter()
+        .find(|f| f.path.to_string_lossy().ends_with("binding.go"))
+        .expect("binding.go present");
+    assert!(
+        binding
+            .content
+            .contains("C.GoBytes(unsafe.Pointer(ptr), C.int(C.strlen(ptr)))"),
+        "binding.go must copy the C buffer once:\n{}",
+        binding.content
+    );
+    assert!(
+        binding.content.contains("#include <string.h>"),
+        "the cgo preamble must declare strlen:\n{}",
+        binding.content
+    );
+    assert!(
+        binding.content.contains("func cStringBytes(ptr *C.char) []byte"),
+        "binding.go must declare cStringBytes:\n{}",
+        binding.content
+    );
 }

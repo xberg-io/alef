@@ -4,9 +4,9 @@ use super::functions::{
 };
 use super::methods::{StreamingWrapperCtx, gen_method_wrapper, gen_streaming_method_wrapper};
 use super::types::{
-    gen_config_options, gen_duration_millis_helper, gen_enum_type, gen_last_error_helper, gen_last_error_wrap_helper,
-    gen_opaque_type, gen_opaque_type_free_only, gen_ptr_helper, gen_struct_type, gen_unmarshal_bytes_helper,
-    go_struct_field_names, primary_go_error,
+    gen_c_string_bytes_helper, gen_config_options, gen_duration_millis_helper, gen_enum_type, gen_last_error_helper,
+    gen_last_error_wrap_helper, gen_opaque_type, gen_opaque_type_free_only, gen_ptr_helper, gen_struct_type,
+    gen_unmarshal_bytes_helper, go_struct_field_names, primary_go_error,
 };
 use crate::codegen::naming::{field_uses_duration_map_wire, go_type_name, to_go_name};
 use crate::core::config::{AdapterPattern, ResolvedCrateConfig, TraitBridgeConfig};
@@ -253,6 +253,9 @@ pub(super) fn gen_go_file(
     let context_helper_at = body.len();
 
     body.push_str(&gen_unmarshal_bytes_helper());
+    body.push_str("\n\n");
+
+    body.push_str(&gen_c_string_bytes_helper());
     body.push_str("\n\n");
 
     body.push_str(&gen_ptr_helper());

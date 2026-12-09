@@ -1,1 +1,1 @@
-			json.Unmarshal([]byte(C.GoString({{ param }})), &rawData)
+			json.Unmarshal(cStringBytes({{ param }}), &rawData)

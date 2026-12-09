@@ -9,6 +9,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         "unmarshal_bytes_helper.jinja",
         include_str!("templates/unmarshal_bytes_helper.jinja"),
     ),
+    (
+        "c_string_bytes_helper.jinja",
+        include_str!("templates/c_string_bytes_helper.jinja"),
+    ),
     ("ptr_helper.jinja", include_str!("templates/ptr_helper.jinja")),
     (
         "duration_millis_type.jinja",

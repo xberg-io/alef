@@ -59,7 +59,7 @@ func ComponentPrefetch(component ...string) ([]string, error) {{
 	}}
 	defer C.{ffi_prefix}_free_string(result)
 	var paths []string
-	if err := json.Unmarshal([]byte(C.GoString(result)), &paths); err != nil {{
+	if err := json.Unmarshal(cStringBytes(result), &paths); err != nil {{
 		return nil, fmt.Errorf("decode component prefetch result: %w", err)
 	}}
 	return paths, nil

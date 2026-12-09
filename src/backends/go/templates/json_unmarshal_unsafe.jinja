@@ -1,1 +1,1 @@
-			json.Unmarshal([]byte(C.GoString((*C.char)(unsafe.Pointer({{ param }})))), &b64str)
+			json.Unmarshal(cStringBytes((*C.char)(unsafe.Pointer({{ param }}))), &b64str)

@@ -366,7 +366,7 @@ fn emit_required_decode(
             out.push_str(&format!(
                 "\tif ptr := C.{sym}(handle); ptr != nil {{\n\
                  \t\tdefer C.{ffi_prefix}_free_string(ptr)\n\
-                 \t\tif err := json.Unmarshal([]byte(C.GoString(ptr)), &{var}); err != nil {{\n\
+                 \t\tif err := json.Unmarshal(cStringBytes(ptr), &{var}); err != nil {{\n\
                  \t\t\treturn nil, fmt.Errorf(\"failed to decode {field_name}: %w\", err)\n\
                  \t\t}}\n\
                  \t}}\n",
@@ -383,7 +383,7 @@ fn emit_required_decode(
                 "\tif ptr := C.{sym}(handle); ptr != nil {{\n\
                  \t\tdefer C.{ffi_prefix}_free_string(ptr)\n\
                  \t\tvar decoded {go_ty}\n\
-                 \t\tif err := json.Unmarshal([]byte(C.GoString(ptr)), &decoded); err != nil {{\n\
+                 \t\tif err := json.Unmarshal(cStringBytes(ptr), &decoded); err != nil {{\n\
                  \t\t\treturn nil, fmt.Errorf(\"failed to decode {field_name}: %w\", err)\n\
                  \t\t}}\n\
                  \t\t{var} = decoded\n\
@@ -424,7 +424,7 @@ fn emit_named_decode(out: &mut String, typ: &TypeDef, field: &FieldDef, var: &st
              \t\tdefer C.{ffi_prefix}_{name_snake}_free(elemHandle)\n\
              \t\tif jsonPtr := C.{ffi_prefix}_{name_snake}_to_json(elemHandle); jsonPtr != nil {{\n\
              \t\t\tdefer C.{ffi_prefix}_free_string(jsonPtr)\n\
-             \t\t\tif err := json.Unmarshal([]byte(C.GoString(jsonPtr)), &{var}); err != nil {{\n\
+             \t\t\tif err := json.Unmarshal(cStringBytes(jsonPtr), &{var}); err != nil {{\n\
              \t\t\t\treturn nil, fmt.Errorf(\"failed to decode {field_name}: %w\", err)\n\
              \t\t\t}}\n\
              \t\t}}\n\
@@ -492,7 +492,7 @@ fn emit_optional_decode(
                 "\tif ptr := C.{sym}(handle); ptr != nil {{\n\
                  \t\tdefer C.{ffi_prefix}_free_string(ptr)\n\
                  \t\tvar decoded json.RawMessage\n\
-                 \t\tif err := json.Unmarshal([]byte(C.GoString(ptr)), &decoded); err != nil {{\n\
+                 \t\tif err := json.Unmarshal(cStringBytes(ptr), &decoded); err != nil {{\n\
                  \t\t\treturn nil, fmt.Errorf(\"failed to decode {field_name}: %w\", err)\n\
                  \t\t}}\n\
                  \t\t{var} = &decoded\n\
@@ -508,7 +508,7 @@ fn emit_optional_decode(
                 "\tif ptr := C.{sym}(handle); ptr != nil {{\n\
                  \t\tdefer C.{ffi_prefix}_free_string(ptr)\n\
                  \t\tvar decoded {base}\n\
-                 \t\tif err := json.Unmarshal([]byte(C.GoString(ptr)), &decoded); err != nil {{\n\
+                 \t\tif err := json.Unmarshal(cStringBytes(ptr), &decoded); err != nil {{\n\
                  \t\t\treturn nil, fmt.Errorf(\"failed to decode {field_name}: %w\", err)\n\
                  \t\t}}\n\
                  \t\t{var} = &decoded\n\
@@ -546,7 +546,7 @@ fn emit_optional_named(out: &mut String, field: &FieldDef, var: &str, name: &str
              \t\tif jsonPtr := C.{ffi_prefix}_{name_snake}_to_json(elemHandle); jsonPtr != nil {{\n\
              \t\t\tdefer C.{ffi_prefix}_free_string(jsonPtr)\n\
              \t\t\tvar decoded {go_name}\n\
-             \t\t\tif err := json.Unmarshal([]byte(C.GoString(jsonPtr)), &decoded); err != nil {{\n\
+             \t\t\tif err := json.Unmarshal(cStringBytes(jsonPtr), &decoded); err != nil {{\n\
              \t\t\t\treturn nil, fmt.Errorf(\"failed to decode {field_name}: %w\", err)\n\
              \t\t\t}}\n\
              \t\t\t{var} = &decoded\n\
@@ -619,7 +619,7 @@ fn emit_vec_decode(
                 "\tif ptr := C.{sym}(handle); ptr != nil {{\n\
                  \t\tdefer C.{ffi_prefix}_free_string(ptr)\n\
                  \t\tvar decoded {go_ty}\n\
-                 \t\tif err := json.Unmarshal([]byte(C.GoString(ptr)), &decoded); err != nil {{\n\
+                 \t\tif err := json.Unmarshal(cStringBytes(ptr), &decoded); err != nil {{\n\
                  \t\t\treturn nil, fmt.Errorf(\"failed to decode {field_name}: %w\", err)\n\
                  \t\t}}\n\
                  \t\t{var} = decoded\n\
@@ -695,7 +695,7 @@ fn emit_optional_vec(
                 "\tif ptr := C.{sym}(handle); ptr != nil {{\n\
                  \t\tdefer C.{ffi_prefix}_free_string(ptr)\n\
                  \t\tvar decoded {go_ty}\n\
-                 \t\tif err := json.Unmarshal([]byte(C.GoString(ptr)), &decoded); err != nil {{\n\
+                 \t\tif err := json.Unmarshal(cStringBytes(ptr), &decoded); err != nil {{\n\
                  \t\t\treturn nil, fmt.Errorf(\"failed to decode {field_name}: %w\", err)\n\
                  \t\t}}\n\
                  \t\t{var} = decoded\n\

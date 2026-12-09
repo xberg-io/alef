@@ -4,8 +4,5 @@
 // that may contain interior NULs should be exposed by the FFI with an
 // explicit length out-parameter instead.
 func unmarshalBytes(ptr *C.uint8_t) []byte {
-	if ptr == nil {
-		return nil
-	}
-	return []byte(C.GoString((*C.char)(unsafe.Pointer(ptr))))
+	return cStringBytes((*C.char)(unsafe.Pointer(ptr)))
 }

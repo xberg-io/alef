@@ -153,6 +153,16 @@ pub(in crate::backends::go::gen_bindings) fn gen_unmarshal_bytes_helper() -> Str
     crate::backends::go::template_env::render("unmarshal_bytes_helper.jinja", minijinja::Value::default())
 }
 
+/// Generate the package-level `cStringBytes` helper.
+///
+/// Emitted exactly once per generated `binding.go`. Every FFI JSON payload (a C
+/// `*char` holding a NUL-terminated document) is converted with one allocation:
+/// `C.GoBytes` over a `C.strlen` length, instead of `[]byte(C.GoString(ptr))`,
+/// whose intermediate Go string covers the whole payload before the second copy.
+pub(in crate::backends::go::gen_bindings) fn gen_c_string_bytes_helper() -> String {
+    crate::backends::go::template_env::render("c_string_bytes_helper.jinja", minijinja::Value::default())
+}
+
 /// Generate the package-level `DurationMillis` type and its `MarshalJSON`/`UnmarshalJSON`
 /// methods (see `duration_millis_type.jinja`).
 ///

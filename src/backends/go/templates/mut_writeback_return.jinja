@@ -4,7 +4,7 @@
 	}
 	defer C.{{ free_string_fn }}(jsonPtr)
 	var result {{ type_name }}
-	if err := json.Unmarshal([]byte(C.GoString(jsonPtr)), &result); err != nil {
+	if err := json.Unmarshal(cStringBytes(jsonPtr), &result); err != nil {
 		return nil, fmt.Errorf("failed to unmarshal: %w", err)
 	}
 	return &result, nil

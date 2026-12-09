@@ -44,3 +44,9 @@ func goPolicyVisit() { callbackCount++ }
 func registerVisitor(v Visitor) uintptr { return 0 }
 func unregisterVisitor(id uintptr) {}
 func lastError() error { return nil }
+func cStringBytes(ptr *C.char) []byte {
+	if ptr == nil {
+		return nil
+	}
+	return C.GoBytes(unsafe.Pointer(ptr), C.int(C.strlen(ptr)))
+}
