@@ -5,13 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.135.6] - 2026-12-09
 
 ### Fixed
 
 - NAPI: the generated sync trait-bridge method calls `alef_run_off_worker` as its tail expression instead of writing
   `return` there. The tail-position `return` failed `clippy::needless_return` in a consumer that compiles the
   generated crate with `-D warnings`, and it made the emitted-tree clippy gate red.
+- PyO3: a `Vec<u8>` map value is decoded from `AlefPyBytes` at every nesting depth (`Option<HashMap<String, Vec<u8>>>`, `Map<String, Option<Vec<u8>>>`, and maps nested in `Vec`/`Option`) in both conversion directions and in the lossy `self` to core rebuild, so the reported shape compiles again (#1073).
+- Go: an optional map result is assigned by value. `Option<Map<K, V>>` is emitted as `map[K]V`, so taking the address of the decoded map wrote a pointer into a non-pointer field and did not compile (#1081).
 - Go and Java: a handle-decoded result with an optional scalar field (`Option<bool>`, `Option<u32>`, ...) calls the FFI presence companion by its exported name, `{prefix}_{type}_has_{field}`, instead of `{prefix}_{type}_{field}_has`, which cgo could not resolve (#1067). Java binds the companion with its `int32_t` return layout. The FFI backend, Go and Java now share one `c_consumer::field_presence_symbol` helper.
 - Ruby (magnus): byte getters build strings with `Ruby::str_from_slice` instead of the deprecated `RString::from_slice`, and the strict-integer kwargs guard passes its constant message without `format!`, so the generated crate passes `clippy -D warnings` (`deprecated`, `clippy::useless_format`) (#1067).
 - Ruby (magnus): a `Vec<Vec<u8>>` field, parameter or return compiles. Returns and getters build a Ruby `Array` (`magnus::RArray`) instead of `Vec<RString>`, and parameters decode through an owned `AlefRubyBytes` newtype, emitted only when a byte-list parameter exists, instead of `Vec<RString>`. magnus implements neither conversion for `Vec<RString>`, so every byte-list binding since 0.135.4 failed with `E0599`/`E0277`. A non-String element raises `TypeError`.
@@ -23,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Rustler: a `Vec` of a `has_default` DTO (a batch input such as `xberg_extract_batch`'s `Vec<ExtractInput>`) crosses the NIF boundary as an Elixir list term decoded element-wise through each element's `from_term`, instead of one `Jason.encode!`d JSON string. Element `bytes` fields stay Erlang binaries and the whole list is no longer encoded and decoded twice (#1048).
+- Python: a heavy getter converts its field once and returns a shallow list/dict copy, so reading a result in a loop is no longer quadratic; owned `String` and byte values move instead of copying; `bytes` input binds `PyBackedBytes` and `AlefPyBytes::Owned` holds a `Vec<u8>` that moves in both directions; a config object's native tree is cached in a module-level weak identity map, so `dataclasses.asdict()`, `replace()`, `repr` and `==` are untouched while repeated extraction and batch inputs reuse it; the OCR image bytes are built once and the serde-skipped tessdata payload is dropped from host-facing configs (#1040, #1044, #1047, #1050, #1052).
+- Ruby: a mirrored struct or enum getter converts once into a GC-marked wrapper and shares it, while a container of mirrors rebuilds a fresh Array/Hash per read over the cached wrappers so appending to it cannot reach the document; an owned `Option<String>` moves out of the consumed core value (#1044, #1047).
+- WASM: an exported class stores its fields in a copy-on-write mirror behind an `Rc`, so a getter clone is a refcount bump and still returns a fresh, independently freeable handle; the first write through a returned handle detaches it (#1044).
+- PHP: a class-backed getter renders into a per-instance cached `Zval` and returns a refcounted shallow clone; cloning the binding resets the cache and setters and withers invalidate it (#1044).
+- Go, Java and C#: the result JSON is parsed from one byte copy instead of a `C.GoString` or UTF-16 `String` round-trip, and C# now decodes extraction-shaped results through the FFI accessors like Go and Java, so large byte fields no longer cross as decimal arrays (#1045).
+- NAPI: the sync bridge waits for the worker reply with a bounded, abort-aware `recv_timeout`; a by-value DTO parameter moves into core; the host-facing OCR config is built once per page (#1047, #1050, #1052).
 - Toolchain: Ruby is pinned to 4.0.10 (`mise.toml`, CI), recorded as an override of the 4.0.9 baseline.
 
 ## [0.135.5] - 2026-12-08
