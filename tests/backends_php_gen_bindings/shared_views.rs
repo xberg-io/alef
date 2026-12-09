@@ -174,7 +174,10 @@ fn class_backed_stubs_document_the_shared_instance_contract() {
         ..Default::default()
     };
     let scalar_stubs = PhpBackend.generate_type_stubs(&scalar_api, &make_config()).unwrap();
-    let scalar_stub = scalar_stubs.iter().map(|file| file.content.as_str()).collect::<String>();
+    let scalar_stub = scalar_stubs
+        .iter()
+        .map(|file| file.content.as_str())
+        .collect::<String>();
     assert!(
         !scalar_stub.contains("Object-typed fields return the same PHP instance on every read."),
         "a scalar-only type must not get the shared-view note:\n{scalar_stub}"

@@ -5271,4 +5271,3 @@ fn test_wasm_map_of_bytes_field_walks_js_object_without_serde() {
         "the generated crate must define the direct Uint8Array walk helper"
     );
 }
-
