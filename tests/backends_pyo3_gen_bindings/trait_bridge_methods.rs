@@ -866,7 +866,7 @@ fn test_async_mut_writeback_keeps_clone_and_merge_for_a_lossy_type() {
     );
 }
 
-fn ocr_config_with_bulk_skipped_bytes() -> TypeDef {
+pub(super) fn ocr_config_with_bulk_skipped_bytes() -> TypeDef {
     let mut tessdata = make_field(
         "tessdata_bytes",
         TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::Bytes)),

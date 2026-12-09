@@ -1,3 +1,4 @@
+use super::trait_bridge_methods::ocr_config_with_bulk_skipped_bytes;
 use super::*;
 
 // ---------------------------------------------------------------------------
@@ -219,5 +220,80 @@ fn test_gen_trait_bridge_with_sync_and_async_required_methods() {
     assert!(
         code.code.contains("\"validate\"") || code.code.contains("\"process\""),
         "registration fn should validate required method names"
+    );
+}
+/// A post-processor's `should_process` receives `ExtractionConfig`, whose bulk `tessdata_bytes`
+/// lives in its nested `ocr: Option<OcrConfig>`. A direct-only helper would miss it and the whole
+/// language payload would still be cloned per document; the bridge must compose the nested helper
+/// into one for the outer config (#1050, #1052 item 3).
+#[test]
+fn pyo3_bridge_reaches_nested_bulk_bytes_when_rebuilding_a_host_config() {
+    let mut api = make_api_surface();
+    api.types.push(ocr_config_with_bulk_skipped_bytes());
+    api.types.push(TypeDef {
+        name: "ExtractionConfig".to_string(),
+        rust_path: "my_lib::ExtractionConfig".to_string(),
+        fields: vec![
+            make_field("force_ocr", TypeRef::Primitive(PrimitiveType::Bool), false),
+            make_field(
+                "ocr",
+                TypeRef::Optional(Box::new(TypeRef::Named("OcrConfig".to_string()))),
+                false,
+            ),
+        ],
+        has_serde: true,
+        has_default: true,
+        is_trait: false,
+        ..make_trait_def("ExtractionConfig", "my_lib::ExtractionConfig", vec![])
+    });
+    let trait_def = make_trait_def(
+        "PostProcessor",
+        "my_lib::PostProcessor",
+        vec![make_method_def(
+            "should_process",
+            vec![make_param_def(
+                "config",
+                TypeRef::Named("ExtractionConfig".to_string()),
+                true,
+            )],
+            TypeRef::Primitive(PrimitiveType::Bool),
+            false,
+            false,
+            true,
+        )],
+    );
+    let bridge_cfg = make_bridge_cfg("PostProcessor");
+
+    let output = alef::backends::pyo3::trait_bridge::gen_trait_bridge(
+        &trait_def,
+        &bridge_cfg,
+        "my_lib",
+        "Error",
+        "Error::from({msg})",
+        &api,
+        &[],
+    )
+    .expect("trait bridge generation should succeed");
+    let code = &output.code;
+
+    assert!(
+        code.contains("fn __alef_py_post_processor_bridge_extraction_config_host_param"),
+        "the outer config must get a host-facing helper:\n{code}"
+    );
+    assert!(
+        code.contains("ocr: value.ocr.as_ref().map(|v| __alef_py_post_processor_bridge_ocr_config_host_param(v))"),
+        "the nested config must go through its own helper:\n{code}"
+    );
+    assert!(
+        code.contains("tessdata_bytes: Default::default(),"),
+        "the nested bulk field must be defaulted:\n{code}"
+    );
+    assert!(
+        code.contains("ExtractionConfig::from(__alef_py_post_processor_bridge_extraction_config_host_param(config))"),
+        "the sync callback must use the outer helper:\n{code}"
+    );
+    assert!(
+        !code.contains("ocr: value.ocr.clone()"),
+        "the nested payload must not be cloned:\n{code}"
     );
 }

@@ -6,6 +6,7 @@
 mod bridge_methods;
 mod generator;
 mod host_aliases;
+mod host_params;
 mod options_field;
 mod registry;
 pub(crate) mod scoped_context;
@@ -216,7 +217,7 @@ pub(crate) fn gen_trait_bridge_with_host_aliases(
             .map(|e| e.name.clone())
             .collect();
         let swap_writeback_types = swap_writeback_types(api, pyclass_absent_types);
-        let host_param_helpers = crate::codegen::conversions::host_param::for_bridge(
+        let host_param_helpers = host_params::for_bridge(
             trait_type,
             api,
             &crate::codegen::generators::trait_bridge::bridge_wrapper_name("Py", bridge_cfg),
