@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Rustler: a `Vec` of a `has_default` DTO (a batch input such as `xberg_extract_batch`'s `Vec<ExtractInput>`) crosses the NIF boundary as an Elixir list term decoded element-wise through each element's `from_term`, instead of one `Jason.encode!`d JSON string. Element `bytes` fields stay Erlang binaries and the whole list is no longer encoded and decoded twice (#1048).
 - Toolchain: Ruby is pinned to 4.0.10 (`mise.toml`, CI), recorded as an override of the 4.0.9 baseline.
 
 ## [0.135.5] - 2026-12-08
