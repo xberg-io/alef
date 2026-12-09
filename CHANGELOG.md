@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Go and Java: a handle-decoded result with an optional scalar field (`Option<bool>`, `Option<u32>`, ...) calls the FFI presence companion by its exported name, `{prefix}_{type}_has_{field}`, instead of `{prefix}_{type}_{field}_has`, which cgo could not resolve (#1067). Java binds the companion with its `int32_t` return layout. The FFI backend, Go and Java now share one `c_consumer::field_presence_symbol` helper.
+- Ruby (magnus): byte getters build strings with `Ruby::str_from_slice` instead of the deprecated `RString::from_slice`, and the strict-integer kwargs guard passes its constant message without `format!`, so the generated crate passes `clippy -D warnings` (`deprecated`, `clippy::useless_format`) (#1067).
+
 ## [0.135.5] - 2026-12-08
 
 ### Fixed

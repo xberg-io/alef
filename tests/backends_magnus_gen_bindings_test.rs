@@ -5454,17 +5454,17 @@ fn test_bytes_fields_and_methods_cross_as_ruby_strings() {
 
     assert!(
         content.contains("fn data(&self) -> magnus::RString")
-            && content.contains("magnus::RString::from_slice(&self.data)"),
+            && content.contains("magnus::Ruby::str_from_slice(&unsafe { magnus::Ruby::get_unchecked() }, &self.data)"),
         "a Bytes field accessor must return a Ruby String built from the bytes:\n{content}"
     );
     assert!(
         content.contains("fn thumbnail(&self) -> Option<magnus::RString>")
-            && content.contains("self.thumbnail.as_ref().map(|value| magnus::RString::from_slice(value))"),
+            && content.contains("self.thumbnail.as_ref().map(|value| magnus::Ruby::str_from_slice(&unsafe { magnus::Ruby::get_unchecked() }, value))"),
         "an optional Bytes accessor must map the Option to a Ruby String:\n{content}"
     );
     assert!(
         content.contains("fn pages(&self) -> Vec<magnus::RString>")
-            && content.contains("self.pages.iter().map(|value| magnus::RString::from_slice(value)).collect()"),
+            && content.contains("self.pages.iter().map(|value| magnus::Ruby::str_from_slice(&unsafe { magnus::Ruby::get_unchecked() }, value)).collect()"),
         "a Vec<Bytes> accessor must return an Array of Ruby Strings:\n{content}"
     );
     assert!(
@@ -5476,7 +5476,9 @@ fn test_bytes_fields_and_methods_cross_as_ruby_strings() {
         "a Bytes param must be copied into a Vec<u8> before the core call:\n{content}"
     );
     assert!(
-        content.contains("magnus::RString::from_slice(&(alef_magnus_run_without_gvl"),
+        content.contains(
+            "magnus::Ruby::str_from_slice(&unsafe { magnus::Ruby::get_unchecked() }, &(alef_magnus_run_without_gvl"
+        ),
         "a Bytes return must be converted to a Ruby String after the core call:\n{content}"
     );
     assert!(

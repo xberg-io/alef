@@ -51,7 +51,7 @@ fn try_convert_or_raise(field_name: &str, type_prefix: &str, strict_integer: boo
     // before converting. ~keep
     if strict_integer {
         format!(
-            "{{ if magnus::Integer::from_value(v).is_none() {{ return Err(magnus::Error::new(unsafe {{ magnus::Ruby::get_unchecked() }}.exception_type_error(), format!(\"invalid value for `{field_name}`: expected an Integer\"))); }} {convert}? }}"
+            "{{ if magnus::Integer::from_value(v).is_none() {{ return Err(magnus::Error::new(unsafe {{ magnus::Ruby::get_unchecked() }}.exception_type_error(), \"invalid value for `{field_name}`: expected an Integer\".to_string())); }} {convert}? }}"
         )
     } else {
         format!("{convert}?")

@@ -1073,3 +1073,73 @@ fn large_bytes_result_uses_field_accessors_instead_of_result_json() {
         "the large result must not cross as whole-result JSON:\n{extract}"
     );
 }
+
+/// #1067: an optional scalar field on a handle-decoded result gates on the FFI presence
+/// companion, which the FFI backend exports as `{prefix}_{type}_has_{field}`. Suffixing the
+/// field getter (`{prefix}_{type}_{field}_has`) names a symbol cgo cannot resolve.
+#[test]
+fn handle_decoder_calls_the_ffi_field_presence_companion() {
+    use crate::core::ir::{ApiSurface, FieldDef, FunctionDef, PrimitiveType, TypeDef, TypeRef};
+
+    let mut api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        ..ApiSurface::default()
+    };
+    api.types.push(TypeDef {
+        name: "SampleSource".to_string(),
+        rust_path: "test_lib::SampleSource".to_string(),
+        is_clone: true,
+        has_serde: true,
+        fields: vec![
+            FieldDef {
+                name: "data".to_string(),
+                ty: TypeRef::Bytes,
+                ..FieldDef::default()
+            },
+            FieldDef {
+                name: "final_newline".to_string(),
+                ty: TypeRef::Primitive(PrimitiveType::Bool),
+                optional: true,
+                ..FieldDef::default()
+            },
+            FieldDef {
+                name: "start_byte".to_string(),
+                ty: TypeRef::Primitive(PrimitiveType::U32),
+                optional: true,
+                ..FieldDef::default()
+            },
+        ],
+        ..TypeDef::default()
+    });
+    api.functions.push(FunctionDef {
+        name: "load".to_string(),
+        rust_path: "test_lib::load".to_string(),
+        return_type: TypeRef::Named("SampleSource".to_string()),
+        error_type: Some("Error".to_string()),
+        ..FunctionDef::default()
+    });
+
+    let files = GoBackend.generate_bindings(&api, &make_config()).unwrap();
+    let binding = &files
+        .iter()
+        .find(|file| file.path.to_string_lossy().ends_with("binding.go"))
+        .expect("binding.go")
+        .content;
+
+    assert!(
+        binding.contains("FromHandle(handle C.TESTAlefHandle) (*SampleSource, error)"),
+        "the result must be handle-decoded:\n{binding}"
+    );
+    for field in ["final_newline", "start_byte"] {
+        let has = crate::codegen::c_consumer::field_presence_symbol("test", "SampleSource", field);
+        assert!(
+            binding.contains(&format!("if C.{has}(handle) != 0 {{")),
+            "`{field}` must gate on the exported `{has}`:\n{binding}"
+        );
+        assert!(
+            !binding.contains(&format!("C.test_sample_source_{field}_has(")),
+            "`{field}` must not call a suffixed presence symbol the FFI never exports:\n{binding}"
+        );
+    }
+    assert!(binding.contains("C.test_sample_source_has_final_newline(handle)"));
+}

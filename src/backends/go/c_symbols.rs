@@ -20,6 +20,12 @@ pub(crate) fn method_symbol(ffi_prefix: &str, type_name: &str, method_name: &str
     c_consumer::method_symbol(ffi_prefix, type_name, method_name)
 }
 
+/// Cgo call target for an optional scalar field's presence companion:
+/// `{prefix}_{type_snake}_has_{field_name}`.
+pub(crate) fn field_presence_symbol(ffi_prefix: &str, type_name: &str, field_name: &str) -> String {
+    c_consumer::field_presence_symbol(ffi_prefix, type_name, field_name)
+}
+
 /// Cgo call target for one operation (`start`, `next`, `free`) of a streaming adapter.
 pub(crate) fn stream_adapter_symbol(ffi_prefix: &str, owner_type: &str, adapter_name: &str, operation: &str) -> String {
     c_consumer::stream_adapter_symbol(ffi_prefix, owner_type, adapter_name, operation)

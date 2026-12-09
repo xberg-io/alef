@@ -448,13 +448,14 @@ fn emit_optional_decode(
     let DecodeCtx { ffi_prefix, .. } = ctx;
     let type_snake = c_symbols::type_component(&typ.name);
     let sym = accessor(ffi_prefix, &type_snake, &field.name);
+    let has_sym = c_symbols::field_presence_symbol(ffi_prefix, &typ.name, &field.name);
     let var = format!("v{index}");
     let decl_ty = go_optional_field_type(field);
     out.push_str(&format!("\tvar {var} {decl_ty}\n"));
     match inner {
         TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool) => {
             out.push_str(&format!(
-                "\tif C.{sym}_has(handle) != 0 {{\n\
+                "\tif C.{has_sym}(handle) != 0 {{\n\
                  \t\tv := C.{sym}(handle) != 0\n\
                  \t\t{var} = &v\n\
                  \t}}\n"
@@ -463,7 +464,7 @@ fn emit_optional_decode(
         TypeRef::Primitive(_) | TypeRef::Duration => {
             let base = decl_ty.trim_start_matches('*').to_string();
             out.push_str(&format!(
-                "\tif C.{sym}_has(handle) != 0 {{\n\
+                "\tif C.{has_sym}(handle) != 0 {{\n\
                  \t\tv := {base}(C.{sym}(handle))\n\
                  \t\t{var} = &v\n\
                  \t}}\n"

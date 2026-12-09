@@ -116,7 +116,16 @@ fn is_byte_payload(ty: &TypeRef) -> bool {
     }
 }
 
+/// Call prefix that turns a `&[u8]` argument into a `magnus::RString`; see [`bytes_to_ruby`].
+const STR_FROM_SLICE: &str = "magnus::Ruby::str_from_slice(&unsafe { magnus::Ruby::get_unchecked() }, ";
+
 /// Convert a byte payload expression into the Ruby-facing representation of [`exposed_type`].
+///
+/// Emits `Ruby::str_from_slice` rather than `RString::from_slice`, which magnus 0.9 deprecates
+/// and which fails a consumer's `clippy -D warnings`. Getters only run on a Ruby thread, so
+/// `get_unchecked` holds the same invariant the rest of the generated crate relies on. The call
+/// is spelled through the path (UFCS) because a getter body opens with this expression, and
+/// `unsafe { .. }.method()` at statement start does not parse. ~keep
 ///
 /// `borrowed` must be true when `expr` is a place expression (`self.field`) rather than an owned
 /// value, or the generated iterator would move out of a borrow. `optional` mirrors the field's
@@ -124,25 +133,21 @@ fn is_byte_payload(ty: &TypeRef) -> bool {
 pub fn bytes_to_ruby(expr: &str, ty: &TypeRef, optional: bool, borrowed: bool) -> Option<String> {
     match ty {
         TypeRef::Bytes if optional => Some(if borrowed {
-            format!("{expr}.as_ref().map(|value| magnus::RString::from_slice(value))")
+            format!("{expr}.as_ref().map(|value| {STR_FROM_SLICE}value))")
         } else {
-            format!("{expr}.map(|value| magnus::RString::from_slice(&value))")
+            format!("{expr}.map(|value| {STR_FROM_SLICE}&value))")
         }),
-        TypeRef::Bytes => Some(format!("magnus::RString::from_slice(&{expr})")),
+        TypeRef::Bytes => Some(format!("{STR_FROM_SLICE}&{expr})")),
         TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Bytes) => Some(if optional {
             if borrowed {
-                format!(
-                    "{expr}.as_ref().map(|items| items.iter().map(|value| magnus::RString::from_slice(value)).collect())"
-                )
+                format!("{expr}.as_ref().map(|items| items.iter().map(|value| {STR_FROM_SLICE}value)).collect())")
             } else {
-                format!(
-                    "{expr}.map(|items| items.into_iter().map(|value| magnus::RString::from_slice(&value)).collect())"
-                )
+                format!("{expr}.map(|items| items.into_iter().map(|value| {STR_FROM_SLICE}&value)).collect())")
             }
         } else if borrowed {
-            format!("{expr}.iter().map(|value| magnus::RString::from_slice(value)).collect()")
+            format!("{expr}.iter().map(|value| {STR_FROM_SLICE}value)).collect()")
         } else {
-            format!("{expr}.into_iter().map(|value| magnus::RString::from_slice(&value)).collect()")
+            format!("{expr}.into_iter().map(|value| {STR_FROM_SLICE}&value)).collect()")
         }),
         TypeRef::Optional(inner) => bytes_to_ruby(expr, inner, true, borrowed),
         _ => None,
