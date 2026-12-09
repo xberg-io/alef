@@ -2052,13 +2052,57 @@ fn test_napi_sync_slow_path_waits_off_the_async_worker() {
         code.code
     );
     assert!(
-        code.code.contains("match __rx.recv() {"),
-        "the slow path must block on the reply channel, not poll it:\n{}",
+        code.code
+            .contains("match __rx.recv_timeout(std::time::Duration::from_millis(250))"),
+        "the slow path must keep a bounded reply wait:\n{}",
         code.code
     );
     assert!(
-        !code.code.contains("recv_timeout"),
-        "the off-worker wait must not keep waking a worker through a recv_timeout loop:\n{}",
+        code.code.contains("if __tsfn.aborted() {"),
+        "the bounded wait must observe an aborted threadsafe call:\n{}",
+        code.code
+    );
+    assert!(
+        !code.code.contains("match __rx.recv() {"),
+        "a plain recv() can hang when napi aborts a queued call without dropping its sender:\n{}",
+        code.code
+    );
+    assert!(
+        !code.code.contains("return match"),
+        "the settled reply match must be the closure tail, not a needless return:\n{}",
+        code.code
+    );
+}
+
+/// napi-rs can abort a queued threadsafe call during environment teardown without running the
+/// callback, so its sender is never dropped. The slow path must therefore return from the
+/// `aborted()` arm of a bounded wait instead of blocking a plain `recv()`. ~keep
+#[test]
+fn test_napi_sync_slow_path_returns_when_the_threadsafe_call_is_aborted() {
+    use alef::backends::napi::trait_bridge::gen_trait_bridge;
+
+    let trait_def = make_trait_def_napi(
+        "OcrBackend",
+        vec![make_method_napi("process", TypeRef::String, true, false)],
+    );
+    let bridge_cfg = make_plugin_bridge_cfg("OcrBackend");
+    let api = make_api_napi();
+
+    let code = gen_trait_bridge(&trait_def, &bridge_cfg, "my_lib", "Error", "Error::from({msg})", &api)
+        .expect("trait bridge generation should succeed");
+
+    let aborted = code
+        .code
+        .find("if __tsfn.aborted() {")
+        .expect("the slow path must check whether the threadsafe call was aborted");
+    let branch_end = code.code[aborted..]
+        .find('}')
+        .map(|offset| aborted + offset)
+        .unwrap_or(code.code.len());
+    let branch = &code.code[aborted..branch_end];
+    assert!(
+        branch.contains("return "),
+        "an aborted call must return the timeout error instead of waiting forever:\n{}",
         code.code
     );
 }

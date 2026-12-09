@@ -72,7 +72,7 @@ pub fn gen_bridge_trait_impl(spec: &TraitBridgeSpec, generator: &dyn TraitBridge
                 // with the unconverted `Vec<String>`, which fails to typecheck against `&[&str]` and
                 // leaves the conversion below unreachable. Two things put a `return` in the body: the
                 // defaulted-method guard prepended above, and a backend whose emitted body is
-                // statement-shaped (the napi sync bridge returns from inside its recv_timeout loop).
+                // statement-shaped (the napi sync bridge returns from inside its bounded reply wait).
                 // Everything else is a single expression and keeps the plain block -- wrapping those
                 // would be a redundant closure call, which clippy denies, and the pyo3 and php
                 // bridges both emit one bare expression.

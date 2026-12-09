@@ -198,12 +198,13 @@ impl NapiBridgeGenerator {
         )
     }
 
-    /// Body of the trait-impl method's off-JS-thread slow path: block on the method's threadsafe
+    /// Body of the trait-impl method's off-JS-thread slow path: wait on the method's threadsafe
     /// function through a bounded `mpsc` channel. The caller runs this inside
     /// `alef_run_off_worker`, so a multi-thread runtime hands the worker's core back to the
-    /// executor instead of parking it; the receive is a plain blocking `recv`, not a 50 ms
-    /// timeout poll that woke the worker up over and over. Environment teardown drops the
-    /// callback's sender, which surfaces as `RecvError` instead of hanging forever.
+    /// executor instead of parking it. napi-rs can abort a queued call during environment
+    /// teardown *without* running the callback (so its sender is never dropped and a plain
+    /// `recv` would hang), hence the bounded wait re-checks `aborted()` on each wake and returns
+    /// the timeout/disconnected error.
     pub(super) fn gen_sync_slow_path_body(&self, method: &MethodDef, spec: &TraitBridgeSpec) -> String {
         let tsfn_field = Self::tsfn_field_name(method);
         let has_error = method.error_type.is_some();
@@ -277,14 +278,25 @@ impl NapiBridgeGenerator {
 
         let recv_body = if has_error {
             format!(
-                "let __settled: napi::Result<{reply_ty}> = match __rx.recv() {{\n\
-                 \x20   Ok(v) => v,\n\
-                 \x20   Err(std::sync::mpsc::RecvError) => return Err({error_disconnected}),\n\
+                "let __settled: napi::Result<{reply_ty}> = loop {{\n\
+                 \x20   match __rx.recv_timeout(std::time::Duration::from_millis(250)) {{\n\
+                 \x20       Ok(v) => break v,\n\
+                 \x20       Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {{\n\
+                 \x20           if __tsfn.aborted() {{\n\
+                 \x20               return Err({error_call_timeout});\n\
+                 \x20           }}\n\
+                 \x20       }}\n\
+                 \x20       Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err({error_disconnected}),\n\
+                 \x20   }}\n\
                  }};\n\
-                 return match __settled {{\n\
+                 match __settled {{\n\
                  \x20   Ok(v) => {ok_arm},\n\
                  \x20   Err(e) => Err({error_settle}),\n\
-                 }};",
+                 }}",
+                error_call_timeout = spec.make_error(&format!(
+                    "format!(\"Plugin '{{}}' method '{}' timed out\", self.cached_name)",
+                    method.name
+                )),
                 error_disconnected = spec.make_error(&format!(
                     "format!(\"Plugin '{{}}' method '{}' channel closed before a reply arrived\", self.cached_name)",
                     method.name
@@ -293,20 +305,28 @@ impl NapiBridgeGenerator {
             )
         } else {
             format!(
-                "let __settled: napi::Result<{reply_ty}> = match __rx.recv() {{\n\
-                 \x20   Ok(v) => v,\n\
-                 \x20   Err(std::sync::mpsc::RecvError) => {{\n\
-                 \x20       tracing::warn!(wrapper = \"{wrapper}\", method = \"{method_name}\", \"threadsafe call channel closed; returning default\");\n\
-                 \x20       return {infallible_default};\n\
+                "let __settled: napi::Result<{reply_ty}> = loop {{\n\
+                 \x20   match __rx.recv_timeout(std::time::Duration::from_millis(250)) {{\n\
+                 \x20       Ok(v) => break v,\n\
+                 \x20       Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {{\n\
+                 \x20           if __tsfn.aborted() {{\n\
+                 \x20               tracing::warn!(wrapper = \"{wrapper}\", method = \"{method_name}\", \"threadsafe call timed out; returning default\");\n\
+                 \x20               return {infallible_default};\n\
+                 \x20           }}\n\
+                 \x20       }}\n\
+                 \x20       Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {{\n\
+                 \x20           tracing::warn!(wrapper = \"{wrapper}\", method = \"{method_name}\", \"threadsafe call channel closed; returning default\");\n\
+                 \x20           return {infallible_default};\n\
+                 \x20       }}\n\
                  \x20   }}\n\
                  }};\n\
-                 return match __settled {{\n\
+                 match __settled {{\n\
                  \x20   Ok(v) => {ok_arm},\n\
                  \x20   Err(e) => {{\n\
                  \x20       tracing::warn!(wrapper = \"{wrapper}\", method = \"{method_name}\", error = %e, \"host callback failed; returning default\");\n\
                  \x20       {infallible_default}\n\
                  \x20   }}\n\
-                 }};",
+                 }}",
                 wrapper = spec.wrapper_name(),
                 method_name = method.name,
                 ok_arm = convert_and_tail("", ""),
