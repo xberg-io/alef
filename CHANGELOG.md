@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.135.7] - 2026-12-09
+
+### Fixed
+
+- WASM: a generated constructor for a `Default` type moves each omitted optional field out of the copy-on-write mirror (`field.or(defaults.field)`) instead of reading it through the exported wrapper's `Deref`. The 0.135.6 mirror made that read a move out of a dereference, so every optional field of such a type failed with `E0507` (310 errors in xberg-wasm). The wasm-bindgen oracle fixture now carries an optional field on a `Default` type, so the emitted crate compiles that path (#1044).
+
 ## [0.135.6] - 2026-12-09
 
 ### Fixed
