@@ -705,3 +705,146 @@ fn emit_optional_vec(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::ir::PrimitiveType;
+
+    fn extraction_result_api() -> ApiSurface {
+        let document = TypeDef {
+            name: "ExtractedDocument".to_string(),
+            rust_path: "demo::ExtractedDocument".to_string(),
+            is_clone: true,
+            has_serde: true,
+            fields: vec![
+                FieldDef {
+                    name: "data".to_string(),
+                    ty: TypeRef::Bytes,
+                    ..FieldDef::default()
+                },
+                FieldDef {
+                    name: "name".to_string(),
+                    ty: TypeRef::String,
+                    ..FieldDef::default()
+                },
+            ],
+            ..TypeDef::default()
+        };
+        let summary = TypeDef {
+            name: "ExtractionSummary".to_string(),
+            rust_path: "demo::ExtractionSummary".to_string(),
+            has_serde: true,
+            fields: vec![FieldDef {
+                name: "inputs".to_string(),
+                ty: TypeRef::Primitive(PrimitiveType::Usize),
+                ..FieldDef::default()
+            }],
+            ..TypeDef::default()
+        };
+        let result = TypeDef {
+            name: "ExtractionResult".to_string(),
+            rust_path: "demo::ExtractionResult".to_string(),
+            has_serde: true,
+            fields: vec![
+                FieldDef {
+                    name: "results".to_string(),
+                    ty: TypeRef::Vec(Box::new(TypeRef::Named("ExtractedDocument".to_string()))),
+                    ..FieldDef::default()
+                },
+                FieldDef {
+                    name: "summary".to_string(),
+                    ty: TypeRef::Named("ExtractionSummary".to_string()),
+                    ..FieldDef::default()
+                },
+                FieldDef {
+                    name: "crawl_final_urls".to_string(),
+                    ty: TypeRef::Vec(Box::new(TypeRef::String)),
+                    ..FieldDef::default()
+                },
+            ],
+            ..TypeDef::default()
+        };
+        ApiSurface {
+            types: vec![document, summary, result],
+            ..ApiSurface::default()
+        }
+    }
+
+    /// #1045: the issue's shape — `ExtractionResult { results: Vec<ExtractedDocument> }` where the
+    /// document carries a `Bytes` field — must be field-decoded: the byte payload comes from the
+    /// document's own `(handle, out_len)` accessor and the list walks `_len`/`_get`.
+    #[test]
+    fn extraction_result_shaped_type_decodes_bytes_through_accessors() {
+        let api = extraction_result_api();
+        let plan = plan(&api);
+        assert!(
+            plan.types.contains("ExtractionResult"),
+            "the result must be field-decoded"
+        );
+        assert!(
+            plan.types.contains("ExtractedDocument"),
+            "the document must be field-decoded so its Bytes field never crosses as a decimal array"
+        );
+
+        let struct_names = std::collections::HashSet::new();
+        let decoders = gen_decoders(&api, &plan, "smp", &struct_names);
+
+        assert!(
+            decoders.contains("C.smp_extracted_document_data(handle, &len0)"),
+            "the document's Bytes field must come from its `(handle, out_len)` accessor:\n{decoders}"
+        );
+        assert!(
+            decoders.contains("C.smp_extraction_result_results_len(handle)"),
+            "the result's element list must use the `_len` companion:\n{decoders}"
+        );
+        assert!(
+            decoders.contains("C.smp_extraction_result_results_get(handle, i"),
+            "the result's element list must use the `_get` companion:\n{decoders}"
+        );
+        assert!(
+            !decoders.contains("smp_extraction_result_to_json"),
+            "the result must not fall back to whole-result JSON:\n{decoders}"
+        );
+    }
+
+    /// #1045: fields with no cheaper native shape keep the per-field JSON accessor, but that
+    /// fallback must read the C buffer as bytes, never through a Go string.
+    #[test]
+    fn per_field_json_fallbacks_read_bytes_not_a_string() {
+        let api = ApiSurface {
+            types: vec![TypeDef {
+                name: "SamplePayload".to_string(),
+                rust_path: "demo::SamplePayload".to_string(),
+                fields: vec![
+                    FieldDef {
+                        name: "data".to_string(),
+                        ty: TypeRef::Bytes,
+                        ..FieldDef::default()
+                    },
+                    FieldDef {
+                        name: "attributes".to_string(),
+                        ty: TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::String)),
+                        ..FieldDef::default()
+                    },
+                ],
+                ..TypeDef::default()
+            }],
+            ..ApiSurface::default()
+        };
+        let plan = plan(&api);
+        assert!(plan.types.contains("SamplePayload"), "the type must be field-decoded");
+
+        let struct_names = std::collections::HashSet::new();
+        let decoders = gen_decoders(&api, &plan, "smp", &struct_names);
+
+        assert!(
+            decoders.contains("json.Unmarshal(cStringBytes(ptr), &decoded)"),
+            "the JSON fallback must read the buffer as bytes:\n{decoders}"
+        );
+        assert!(
+            !decoders.contains("C.GoString("),
+            "the JSON fallback must not build a Go string:\n{decoders}"
+        );
+    }
+}

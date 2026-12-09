@@ -888,6 +888,100 @@ mod tests {
         );
     }
 
+    /// #1045: the issue's shape — `ExtractionResult { results: Vec<ExtractedDocument> }` where the
+    /// document carries a `Bytes` field — must be field-decoded, not round-tripped through the
+    /// whole-result JSON: the document's byte payload comes from its own accessor, and the
+    /// result's element list walks the `_len`/`_get` companions.
+    #[test]
+    fn extraction_result_shaped_type_decodes_bytes_through_accessors() {
+        let document = TypeDef {
+            name: "ExtractedDocument".to_string(),
+            rust_path: "demo::ExtractedDocument".to_string(),
+            is_clone: true,
+            has_serde: true,
+            fields: vec![
+                FieldDef {
+                    name: "data".to_string(),
+                    ty: TypeRef::Bytes,
+                    ..FieldDef::default()
+                },
+                FieldDef {
+                    name: "name".to_string(),
+                    ty: TypeRef::String,
+                    ..FieldDef::default()
+                },
+            ],
+            ..TypeDef::default()
+        };
+        let summary = TypeDef {
+            name: "ExtractionSummary".to_string(),
+            rust_path: "demo::ExtractionSummary".to_string(),
+            has_serde: true,
+            fields: vec![FieldDef {
+                name: "inputs".to_string(),
+                ty: TypeRef::Primitive(PrimitiveType::Usize),
+                ..FieldDef::default()
+            }],
+            ..TypeDef::default()
+        };
+        let result = TypeDef {
+            name: "ExtractionResult".to_string(),
+            rust_path: "demo::ExtractionResult".to_string(),
+            has_serde: true,
+            fields: vec![
+                FieldDef {
+                    name: "results".to_string(),
+                    ty: TypeRef::Vec(Box::new(TypeRef::Named("ExtractedDocument".to_string()))),
+                    ..FieldDef::default()
+                },
+                FieldDef {
+                    name: "summary".to_string(),
+                    ty: TypeRef::Named("ExtractionSummary".to_string()),
+                    ..FieldDef::default()
+                },
+                FieldDef {
+                    name: "crawl_final_urls".to_string(),
+                    ty: TypeRef::Vec(Box::new(TypeRef::String)),
+                    ..FieldDef::default()
+                },
+            ],
+            ..TypeDef::default()
+        };
+        let api = ApiSurface {
+            types: vec![document, summary, result],
+            ..ApiSurface::default()
+        };
+
+        let plan = plan(&api);
+        assert!(
+            plan.types.contains("ExtractionResult"),
+            "the result must be field-decoded"
+        );
+        assert!(
+            plan.types.contains("ExtractedDocument"),
+            "the document must be field-decoded so its Bytes field never crosses as a decimal array"
+        );
+
+        let decoders = gen_decoders(&api, &plan, "smp");
+
+        assert!(
+            decoders.contains("NativeLib.SMP_EXTRACTED_DOCUMENT_DATA.invoke(handle, len)"),
+            "the document's Bytes field must come from its `(handle, out_len)` accessor:\n{decoders}"
+        );
+        assert!(
+            decoders.contains("SMP_EXTRACTION_RESULT_RESULTS_LEN"),
+            "the result's element list must walk the `_len` companion:\n{decoders}"
+        );
+        assert!(
+            decoders.contains("SMP_EXTRACTION_RESULT_RESULTS_GET"),
+            "the result's element list must walk the `_get` companion:\n{decoders}"
+        );
+        assert!(
+            !decoders.contains("SMP_EXTRACTION_RESULT_TO_JSON"),
+            "the result must not fall back to whole-result JSON:\n{decoders}"
+        );
+    }
+
     /// #1067: the presence handle must bind the symbol the FFI backend exports
     /// (`{prefix}_{type}_has_{field}`) with its `int32_t` return layout.
     #[test]
