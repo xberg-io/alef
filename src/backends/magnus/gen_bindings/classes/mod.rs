@@ -436,9 +436,11 @@ fn gen_opaque_async_instance_method(
 /// separately-appended delegating-`Deserialize` impl -- gating the returned string at the call
 /// site (a single `#[cfg]` prepended to the whole blob) would gate only the struct declaration
 /// and leave the impls unconditionally referencing a type the core crate never compiled in. ~keep
+#[allow(clippy::too_many_arguments)]
 pub(super) fn gen_struct(
     typ: &TypeDef,
     mapper: &MagnusMapper,
+    opaque_types: &AHashSet<String>,
     module_name: &str,
     core_import: &str,
     generates_default: bool,
@@ -489,12 +491,17 @@ pub(super) fn gen_struct(
         .collect();
 
     let typ_cfg = typ.cfg.as_deref();
+    let cached_fields: Vec<String> = super::cached_getters::cached_fields(typ, opaque_types, trait_bridges)
+        .iter()
+        .map(|cached| super::cached_getters::cache_field_name(&cached.field.name))
+        .collect();
     let mut rendered = crate::backends::magnus::template_env::render(
         "struct_def.rs.jinja",
         crate::alef_context! {
             struct_name => &typ.name,
             class_path => &class_path,
             fields => &fields,
+            cached_fields => &cached_fields,
             has_default => typ.has_default,
             generates_default => generates_default,
             delegate_deserialize => delegate_deserialize,
@@ -525,6 +532,11 @@ pub(super) fn gen_struct_methods(
     types_with_default: &std::collections::HashSet<&str>,
 ) -> String {
     let mut impl_builder = ImplBuilder::new(&typ.name);
+    let cached_fields = super::cached_getters::cached_fields(typ, opaque_types, trait_bridges);
+    let cached_field_kinds: ahash::AHashMap<&str, super::cached_getters::CacheKind> = cached_fields
+        .iter()
+        .map(|cached| (cached.field.name.as_str(), cached.kind))
+        .collect();
 
     if !typ.fields.is_empty() {
         let map_fn = |ty: &crate::core::ir::TypeRef| mapper.map_type(ty);
@@ -542,7 +554,10 @@ pub(super) fn gen_struct_methods(
             filtered_typ.fields = filtered_fields.clone();
             let config_method =
                 crate::codegen::config_gen::gen_magnus_kwargs_constructor(&filtered_typ, &map_fn, types_with_default);
-            impl_builder.add_method(&config_method);
+            impl_builder.add_method(&super::cached_getters::init_caches_in_constructor(
+                &config_method,
+                &cached_fields,
+            ));
         }
     }
 
@@ -558,7 +573,7 @@ pub(super) fn gen_struct_methods(
         // struct member that may not exist under this build's feature set. ~keep
         impl_builder.add_method(&super::prepend_cfg(
             field.cfg.as_deref(),
-            gen_field_accessor(field, mapper),
+            gen_field_accessor(field, mapper, cached_field_kinds.get(field.name.as_str()).copied()),
         ));
     }
 
@@ -588,6 +603,9 @@ pub(super) fn gen_struct_methods(
     if has_content_string_field(typ) {
         let content_field = binding_fields(&typ.fields).find(|f| f.name == "content").unwrap();
         let is_optional = matches!(&content_field.ty, TypeRef::Optional(_)) || content_field.optional;
+        // `content` is a `String` (or `Option<String>`), never a mirrored value, so it keeps the
+        // plain getter and `to_s` stays a `String` — caching it would change the returned object
+        // for no deep-work saving. ~keep
         let body = if is_optional {
             "self.content.clone().unwrap_or_default()".to_string()
         } else {
@@ -602,7 +620,16 @@ pub(super) fn gen_struct_methods(
 }
 
 /// Generate a field accessor method.
-fn gen_field_accessor(field: &FieldDef, mapper: &MagnusMapper) -> String {
+///
+/// A field whose conversion does real deep work returns the cached Ruby object instead of cloning
+/// the value again on every read (see `super::cached_getters`); a cheap field keeps its direct
+/// getter.
+fn gen_field_accessor(
+    field: &FieldDef,
+    mapper: &MagnusMapper,
+    cache: Option<super::cached_getters::CacheKind>,
+) -> String {
+    use super::cached_getters::CacheKind;
     let return_type = if field.optional {
         let inner_ty = match &field.ty {
             TypeRef::Optional(inner) => inner.as_ref(),
@@ -613,7 +640,7 @@ fn gen_field_accessor(field: &FieldDef, mapper: &MagnusMapper) -> String {
         crate::backends::magnus::type_map::exposed_type(&field.ty)
     };
 
-    let body = if let Some(converted) = crate::backends::magnus::type_map::bytes_to_ruby(
+    let value_expr = if let Some(converted) = crate::backends::magnus::type_map::bytes_to_ruby(
         &format!("self.{}", field.name),
         &field.ty,
         field.optional,
@@ -632,9 +659,26 @@ fn gen_field_accessor(field: &FieldDef, mapper: &MagnusMapper) -> String {
         ""
     };
 
+    if let Some(kind) = cache {
+        // The mirror is immutable after construction, so the converted object is built once and
+        // reused (#1044). A wrapper is shared directly; a container is copied per read so the
+        // caller cannot mutate the document through the returned Array/Hash. ~keep
+        let cache_field = super::cached_getters::cache_field_name(&field.name);
+        let fetch = match kind {
+            CacheKind::Wrapper => "fetch_or_store",
+            CacheKind::Container => "fetch_or_rebuild",
+        };
+        return format!(
+            "{allow_attr}fn {}(&self) -> magnus::Value {{\n        \
+             self.{cache_field}.{fetch}(|ruby| magnus::IntoValue::into_value_with({value_expr}, ruby))\n    \
+             }}",
+            field.name
+        );
+    }
+
     format!(
         "{allow_attr}fn {}(&self) -> {} {{\n        {}\n    }}",
-        field.name, return_type, body
+        field.name, return_type, value_expr
     )
 }
 
@@ -824,20 +868,58 @@ pub(super) fn gen_from_core_to_binding_filtered(
     opaque_types: &AHashSet<String>,
     trait_bridges: &[TraitBridgeConfig],
 ) -> String {
-    if !binding_fields(&typ.fields).any(|field| is_thread_unsafe_field(field, trait_bridges)) {
-        return crate::codegen::conversions::gen_from_core_to_binding(typ, core_import, opaque_types);
-    }
-
-    let exclude_owned: Vec<String> = trait_bridges
-        .iter()
-        .filter_map(|bridge| bridge.type_alias.clone())
-        .collect();
-    let cfg = crate::codegen::conversions::ConversionConfig {
-        exclude_types: exclude_owned.as_slice(),
-        opaque_types: Some(opaque_types),
-        ..Default::default()
+    let mut conversion = if !binding_fields(&typ.fields).any(|field| is_thread_unsafe_field(field, trait_bridges)) {
+        crate::codegen::conversions::gen_from_core_to_binding(typ, core_import, opaque_types)
+    } else {
+        let exclude_owned: Vec<String> = trait_bridges
+            .iter()
+            .filter_map(|bridge| bridge.type_alias.clone())
+            .collect();
+        let cfg = crate::codegen::conversions::ConversionConfig {
+            exclude_types: exclude_owned.as_slice(),
+            opaque_types: Some(opaque_types),
+            ..Default::default()
+        };
+        crate::codegen::conversions::gen_from_core_to_binding_cfg(typ, core_import, opaque_types, &cfg)
     };
-    crate::codegen::conversions::gen_from_core_to_binding_cfg(typ, core_import, opaque_types, &cfg)
+    conversion = move_owned_optional_strings(typ, conversion);
+    let cached = super::cached_getters::cached_fields(typ, opaque_types, trait_bridges);
+    super::cached_getters::init_caches_in_struct_literal(&conversion, &cached)
+}
+
+/// #1047: the `From<core>` impl consumes the core value, so an owned `Option<String>` field can
+/// move out of it. The shared conversion already moves a bare owned `String` and a `Vec<String>`;
+/// this closes the optional shape it still converts with `v.to_string()`. A borrowed `Cow`
+/// (`core_wrapper != None`) keeps the conversion, exactly like the bare-String case.
+fn move_owned_optional_strings(typ: &TypeDef, conversion: String) -> String {
+    use crate::core::ir::CoreWrapper;
+    if typ.has_lifetime_params {
+        return conversion;
+    }
+    let mut out = conversion;
+    for field in binding_fields(&typ.fields) {
+        if field.core_wrapper != CoreWrapper::None || field.newtype_wrapper.is_some() || field.is_boxed {
+            continue;
+        }
+        // IR models a plain `Option<String>` as `ty: String, optional: true`; a genuinely nested
+        // option is `ty: Optional(String)` and goes through `.flatten()`.
+        let optional_owned_string = (field.optional && matches!(&field.ty, TypeRef::String))
+            || matches!(&field.ty, TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::String));
+        if !optional_owned_string {
+            continue;
+        }
+        // A flattened `Option<Option<String>>` field converts through `.flatten()` first.
+        let bare = format!("val.{}", field.name);
+        let candidates = [
+            format!("{bare}.map(|v| v.to_string())"),
+            format!("{bare}.flatten().map(|v| v.to_string())"),
+        ];
+        for candidate in candidates {
+            let replacement = candidate.trim_end_matches(".map(|v| v.to_string())").to_string();
+            out = out.replace(&candidate, &replacement);
+        }
+    }
+    out
 }
 
 /// Generate a Magnus-specific Default impl that delegates to the core type's Default.
@@ -872,6 +954,7 @@ pub(super) fn gen_magnus_default_impl(typ: &TypeDef, core_import: &str) -> Strin
 pub(super) fn gen_struct_default_impl_explicit(
     typ: &TypeDef,
     type_mapper: &dyn Fn(&TypeRef) -> String,
+    opaque_types: &AHashSet<String>,
     trait_bridges: &[TraitBridgeConfig],
     types_with_default: &std::collections::HashSet<&str>,
 ) -> Option<String> {
@@ -947,10 +1030,22 @@ pub(super) fn gen_struct_default_impl_explicit(
         })
         .collect();
 
+    let cache_assignments: Vec<String> = super::cached_getters::cached_fields(typ, opaque_types, trait_bridges)
+        .iter()
+        .map(|cached| {
+            format!(
+                "{}: Default::default()",
+                super::cached_getters::cache_field_name(&cached.field.name)
+            )
+        })
+        .collect();
+    let mut assignments = field_assignments;
+    assignments.extend(cache_assignments);
+
     Some(format!(
         "impl Default for {} {{\n    fn default() -> Self {{\n        Self {{\n            {},\n        }}\n    }}\n}}\n",
         typ.name,
-        field_assignments.join(",\n            ")
+        assignments.join(",\n            ")
     ))
 }
 

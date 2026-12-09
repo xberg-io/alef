@@ -123,15 +123,22 @@ fn runtime_source(api: &ApiSurface, config: &ResolvedCrateConfig) -> String {
     let mut declarations = Vec::new();
     for item in parsed.items {
         let keep = match &item {
-            syn::Item::Struct(item) => item.ident == "Payload",
+            syn::Item::Struct(item) => item.ident == "Payload" || item.ident == "AlefCachedValue",
             syn::Item::Enum(_) => true,
             syn::Item::Fn(item) => item.sig.ident == "json_to_ruby",
             syn::Item::Impl(item) => match &item.trait_ {
                 Some((path, _)) => {
                     let name = &path.segments.last().unwrap().ident;
-                    ["IntoValue", "TryConvert", "IntoValueFromNative", "TryConvertOwned"]
-                        .iter()
-                        .any(|s| name == s)
+                    [
+                        "IntoValue",
+                        "TryConvert",
+                        "IntoValueFromNative",
+                        "TryConvertOwned",
+                        "DataTypeFunctions",
+                    ]
+                    .iter()
+                    .any(|s| name == s)
+                        || item.self_ty.to_token_stream().to_string().contains("AlefCachedValue")
                 }
                 None => !item.self_ty.to_token_stream().to_string().contains("Payload"),
             },

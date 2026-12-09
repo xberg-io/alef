@@ -227,8 +227,14 @@ fn explicit_default_impl_preserves_serde_default_fn_instead_of_type_zero_value()
         _ => "u32".to_string(),
     };
 
-    let output = gen_struct_default_impl_explicit(&typ, &map_fn, &[], &std::collections::HashSet::default())
-        .expect("a struct with a field-level default must get an explicit Default impl");
+    let output = gen_struct_default_impl_explicit(
+        &typ,
+        &map_fn,
+        &Default::default(),
+        &[],
+        &std::collections::HashSet::default(),
+    )
+    .expect("a struct with a field-level default must get an explicit Default impl");
 
     assert!(
         !output.contains("row_span: Default::default()"),
@@ -270,7 +276,13 @@ fn gen_struct_default_impl_explicit_skips_struct_with_undefaultable_required_fie
 
     // `ElementMetadata` is deliberately absent from `types_with_default`: it has no `Default`
     // impl in the source, matching the real xberg struct.
-    let output = gen_struct_default_impl_explicit(&typ, &map_fn, &[], &std::collections::HashSet::default());
+    let output = gen_struct_default_impl_explicit(
+        &typ,
+        &map_fn,
+        &Default::default(),
+        &[],
+        &std::collections::HashSet::default(),
+    );
     assert!(
         output.is_none(),
         "a struct with a required field whose type has no Default must not get a synthesized \
@@ -304,7 +316,7 @@ fn gen_struct_default_impl_explicit_still_calls_default_when_field_type_has_one(
     let mut types_with_default = std::collections::HashSet::default();
     types_with_default.insert("ElementMetadata");
 
-    let output = gen_struct_default_impl_explicit(&typ, &map_fn, &[], &types_with_default)
+    let output = gen_struct_default_impl_explicit(&typ, &map_fn, &Default::default(), &[], &types_with_default)
         .expect("a struct whose required field type has Default must still get an impl");
     assert!(
         output.contains("metadata: ElementMetadata::default()"),
@@ -564,7 +576,7 @@ fn byte_field_getters_use_the_non_deprecated_str_from_slice() {
             optional,
             ..Default::default()
         };
-        let code = gen_field_accessor(&field, &mapper);
+        let code = gen_field_accessor(&field, &mapper, None);
         assert!(!code.contains("RString::from_slice"), "{code}");
         assert!(
             code.contains("magnus::Ruby::str_from_slice(&unsafe { magnus::Ruby::get_unchecked() }, "),

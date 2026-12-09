@@ -277,8 +277,8 @@ fn test_basic_generation() {
     let content = &lib_file.content;
 
     assert!(
-        content.contains("magnus::wrap"),
-        "Should contain magnus::wrap attribute"
+        content.contains("magnus::wrap") || content.contains("magnus::TypedData"),
+        "Should contain the TypedData wrapping attribute"
     );
     assert!(
         content.contains("IntoValue"),
@@ -369,7 +369,10 @@ fn test_type_mapping() {
 
     assert!(content.contains("struct Numbers"), "Should generate Numbers struct");
 
-    assert!(content.contains("magnus::wrap"), "Should have magnus::wrap attribute");
+    assert!(
+        content.contains("magnus::wrap") || content.contains("magnus::TypedData"),
+        "Should have the TypedData wrapping attribute"
+    );
 }
 
 #[test]

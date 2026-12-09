@@ -1,0 +1,71 @@
+/// Caches the Ruby object a mirrored field converts to, so a repeated getter does not rebuild the
+/// whole value (#1044). The held object is marked from `DataTypeFunctions::mark`, so the GC keeps
+/// it alive as long as its wrapper is alive.
+#[derive(Clone, Default)]
+pub struct AlefCachedValue {
+    value: std::cell::RefCell<Option<magnus::value::Opaque<magnus::Value>>>,
+}
+
+impl std::fmt::Debug for AlefCachedValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AlefCachedValue")
+    }
+}
+
+impl AlefCachedValue {
+    fn get(&self, ruby: &magnus::Ruby) -> Option<magnus::Value> {
+        self.value.borrow().map(|value| ruby.get_inner(value))
+    }
+
+    fn fetch_or_store<F>(&self, convert: F) -> magnus::Value
+    where
+        F: FnOnce(&magnus::Ruby) -> magnus::Value,
+    {
+        let ruby = unsafe { magnus::Ruby::get_unchecked() };
+        if let Some(value) = self.get(&ruby) {
+            return value;
+        }
+        let value = convert(&ruby);
+        *self.value.borrow_mut() = Some(magnus::value::Opaque::from(value));
+        value
+    }
+
+    /// Hand back a fresh Array/Hash tree over the cached elements. A container of mirrored values
+    /// is mutable Ruby, so sharing it would let `result.results << doc` reach the document; the
+    /// leaves (the cached wrappers and any scalars) stay shared, so this is an O(n) pointer copy,
+    /// not a deep clone.
+    fn fetch_or_rebuild<F>(&self, convert: F) -> magnus::Value
+    where
+        F: FnOnce(&magnus::Ruby) -> magnus::Value,
+    {
+        let value = self.fetch_or_store(convert);
+        let ruby = unsafe { magnus::Ruby::get_unchecked() };
+        rebuild_containers(value, &ruby)
+    }
+
+    fn mark(&self, marker: &magnus::gc::Marker) {
+        if let Some(value) = *self.value.borrow() {
+            marker.mark(value);
+        }
+    }
+}
+
+/// Copy every Array/Hash in `value`, keeping the leaf objects (cached wrappers and scalars) shared.
+fn rebuild_containers(value: magnus::Value, ruby: &magnus::Ruby) -> magnus::Value {
+    if let Some(array) = magnus::RArray::from_value(value) {
+        let copy = ruby.ary_new();
+        for item in array {
+            let _ = copy.push(rebuild_containers(item, ruby));
+        }
+        return copy.as_value();
+    }
+    if let Some(hash) = magnus::RHash::from_value(value) {
+        let copy = ruby.hash_new();
+        let _ = hash.foreach(|key: magnus::Value, item: magnus::Value| {
+            let _ = copy.aset(key, rebuild_containers(item, ruby));
+            Ok(magnus::r_hash::ForEach::Continue)
+        });
+        return copy.as_value();
+    }
+    value
+}
