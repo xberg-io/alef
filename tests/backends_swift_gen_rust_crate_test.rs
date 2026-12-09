@@ -1287,6 +1287,63 @@ fn sync_inbound_methods_and_plugin_hooks_run_off_the_async_worker() {
 }
 
 #[test]
+fn async_inbound_methods_run_the_swift_shim_on_the_blocking_pool() {
+    let trait_def = make_trait_type(
+        "OcrBackend",
+        "demo::OcrBackend",
+        vec![make_method(
+            "process_image",
+            vec![],
+            TypeRef::String,
+            true,
+            Some("demo::Error"),
+        )],
+    );
+    let api = ApiSurface {
+        unresolved_modules: Vec::new(),
+        crate_name: "demo-crate".into(),
+        version: "0.1.0".into(),
+        types: vec![trait_def],
+        functions: vec![],
+        enums: vec![],
+        errors: vec![],
+        excluded_type_paths: ::std::collections::BTreeMap::new(),
+        excluded_trait_names: ::std::collections::HashSet::new(),
+        services: vec![],
+        handler_contracts: vec![],
+        unsupported_public_items: Vec::new(),
+    };
+
+    let cfg = config_with_plugin_bridge("OcrBackend", "demo::plugins::Plugin");
+    let files = gen_rust_crate::emit(&api, &cfg).unwrap();
+    let lib = files.iter().find(|f| f.path.ends_with("lib.rs")).unwrap();
+
+    let body = {
+        let start = lib
+            .content
+            .find("async fn process_image(")
+            .unwrap_or_else(|| panic!("async inbound method impl must be emitted:\n{}", lib.content));
+        let rest = &lib.content[start..];
+        let end = rest
+            .find("\n    }\n")
+            .unwrap_or_else(|| panic!("the inbound method impl must close at method indentation:\n{rest}"));
+        &rest[..end]
+    };
+    assert!(
+        body.contains("tokio::task::spawn_blocking(move ||"),
+        "an async inbound method must run the synchronous extern Swift shim on the blocking pool:\n{body}"
+    );
+    assert!(
+        body.contains("inner.alef_process_image()"),
+        "the extern Swift shim call must move into the blocking task:\n{body}"
+    );
+    assert!(
+        !body.contains("crate::alef_run_off_worker(|| self.inner.alef_process_image("),
+        "an async method must not run the shim inline through the sync off-worker helper:\n{body}"
+    );
+}
+
+#[test]
 fn inbound_plugin_impl_uses_qualified_super_trait_config_path() {
     let api = ApiSurface {
         unresolved_modules: Vec::new(),
