@@ -1,0 +1,11 @@
+    private static byte[] readCStringBytes(MemorySegment ptr) {
+        if (ptr == null || ptr.address() == 0) {
+            return null;
+        }
+        MemorySegment segment = ptr.reinterpret(Long.MAX_VALUE);
+        long length = 0;
+        while (segment.get(ValueLayout.JAVA_BYTE, length) != 0) {
+            length++;
+        }
+        return segment.asSlice(0, length).toArray(ValueLayout.JAVA_BYTE);
+    }

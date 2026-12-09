@@ -237,7 +237,7 @@ fn mut_dto_param_writes_back_the_mutated_value() {
         "must read the mutated handle back out via the FFI's _to_json helper, got:\n{out}"
     );
     assert!(
-        out.contains("return MAPPER.readValue(json, Record.class);"),
+        out.contains("return MAPPER.readValue(readCStringBytes(jsonPtr), Record.class);"),
         "must decode the read-back JSON into a fresh Record and return it, got:\n{out}"
     );
     // Exactly one registration for crecord: the marshalling registration, never a second one

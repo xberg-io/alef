@@ -62,6 +62,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/helper_read_cstring.jinja"),
     ),
     (
+        "helper_read_c_string_bytes.jinja",
+        include_str!("templates/helper_read_c_string_bytes.jinja"),
+    ),
+    (
         "helper_read_json_list.jinja",
         include_str!("templates/helper_read_json_list.jinja"),
     ),

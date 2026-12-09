@@ -1,1 +1,1 @@
-            return Optional.of(MAPPER.readValue(json, {{ class_name }}.class));
+            return Optional.of(MAPPER.readValue(readCStringBytes(jsonPtr), {{ class_name }}.class));

@@ -1,1 +1,1 @@
-            return MAPPER.readValue(json, {{ class_name }}.class);
+            return MAPPER.readValue(readCStringBytes(jsonPtr), {{ class_name }}.class);
