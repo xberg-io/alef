@@ -80,6 +80,7 @@ fn wrap_function(fallible: bool, asynchronous: bool) -> String {
         false,
         &[],
         None,
+        &super::super::native_decode::Plan::default(),
     )
 }
 
@@ -98,6 +99,7 @@ fn wrap_method(fallible: bool, asynchronous: bool, instance: bool) -> String {
         &empty,
         &[],
         false,
+        &super::super::native_decode::Plan::default(),
     )
 }
 

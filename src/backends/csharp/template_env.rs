@@ -469,6 +469,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/record_json_return.jinja"),
     ),
     (
+        "record_from_handle_return.jinja",
+        include_str!("templates/record_from_handle_return.jinja"),
+    ),
+    (
         "record_self_handle_free.jinja",
         include_str!("templates/record_self_handle_free.jinja"),
     ),

@@ -152,6 +152,7 @@ pub(super) fn emit_return_statement(out: &mut String, return_type: &TypeRef) {
 ///
 /// Like `emit_return_marshalling` this stores the value in `returnValue` without emitting
 /// the final `return` statement.  Callers must call `emit_return_statement_indented` after.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn emit_return_marshalling_indented(
     out: &mut String,
     return_type: &TypeRef,
@@ -160,6 +161,7 @@ pub(super) fn emit_return_marshalling_indented(
     true_opaque_types: &HashSet<String>,
     handle_returned_types: &HashSet<String>,
     enum_data_variant_names: &HashSet<String>,
+    native_decode_plan: &super::native_decode::Plan,
 ) {
     use super::{returns_bool_via_int, returns_json_object, returns_string};
     use crate::backends::csharp::template_env::render;
@@ -177,6 +179,16 @@ pub(super) fn emit_return_marshalling_indented(
         out.push_str(&render("return_bool_from_int.jinja", crate::alef_context! { indent }));
     } else if let TypeRef::Named(type_name) = return_type {
         let pascal = csharp_type_name(type_name);
+        if native_decode_plan.types.contains(type_name) {
+            // The type carries a large byte field: build it through the field accessors so no
+            // decimal JSON array crosses the boundary. ~keep
+            let decoder = super::native_decode::decoder_name(type_name);
+            out.push_str(&format!(
+                "{indent}var returnValue = NativeDecoders.{decoder}(nativeResult);\n"
+            ));
+            out.push_str(&format!("{indent}NativeMethods.{pascal}Free(nativeResult);\n"));
+            return;
+        }
         if true_opaque_types.contains(type_name)
             || true_opaque_types.contains(&pascal)
             || handle_returned_types.contains(type_name)
@@ -246,6 +258,14 @@ pub(super) fn emit_return_marshalling_indented(
             }
             if let TypeRef::Named(type_name) = inner.as_ref() {
                 let pascal = csharp_type_name(type_name);
+                if native_decode_plan.types.contains(type_name) {
+                    let decoder = super::native_decode::decoder_name(type_name);
+                    out.push_str(&format!(
+                        "{indent}var returnValue = NativeDecoders.{decoder}(nativeResult);\n"
+                    ));
+                    out.push_str(&format!("{indent}NativeMethods.{pascal}Free(nativeResult);\n"));
+                    return;
+                }
                 if true_opaque_types.contains(type_name)
                     || true_opaque_types.contains(&pascal)
                     || handle_returned_types.contains(type_name)

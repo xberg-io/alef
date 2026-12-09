@@ -544,6 +544,7 @@ fn render_split_byte_native(api: &crate::core::ir::ApiSurface) -> (String, HashS
         &HashMap::new(),
         &[],
         &HashMap::new(),
+        &super::super::native_decode::Plan::default(),
     )
     .unwrap()
 }
@@ -704,6 +705,7 @@ fn split_byte_factory_preserves_native_construction() {
             &HashSet::new(),
             &[],
             &Default::default(),
+            &super::super::native_decode::Plan::default(),
         )
     };
     let facade = render_facade(&api);
