@@ -4,3 +4,7 @@ task_sets = ["governance", "governance-check", "lint-format"]
 [overrides.rust]
 version = "1.100.1"
 reason = "Rust 1.100.1 is the current stable patch; the baseline still pins 1.100.0 and takes the bump with its next release"
+
+[overrides.ruby]
+version = "4.0.10"
+reason = "Ruby 4.0.10 and its RubyInstaller build have shipped; the baseline still pins 4.0.9 and takes the bump with its next release"
