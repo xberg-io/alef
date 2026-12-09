@@ -981,3 +981,60 @@ fn core_to_binding_moves_owned_strings_and_keeps_cow_to_string() {
         "a borrowed Cow field still needs the string conversion, got:\n{from_core}"
     );
 }
+
+/// #1048: a binding DTO that owns its `bytes` field (`JsBytes(pub Vec<u8>)`) must move that
+/// vector into the core value. The shared conversion used to call `to_vec()`, so an input
+/// document's bytes were copied again on top of the unavoidable JS Buffer → owned `Vec` copy.
+/// The binding-to-core `TryFrom` is asserted through the real `generate_bindings` path.
+#[test]
+fn binding_to_core_moves_owned_bytes_without_a_second_copy() {
+    use crate::core::ir::{ApiSurface, FunctionDef, ParamDef, TypeDef};
+
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![TypeDef {
+            name: "ExtractInput".to_string(),
+            rust_path: "test_lib::ExtractInput".to_string(),
+            has_serde: true,
+            fields: vec![FieldDef {
+                name: "bytes".to_string(),
+                ty: TypeRef::Bytes,
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+        functions: vec![FunctionDef {
+            name: "extract_batch".to_string(),
+            rust_path: "test_lib::extract_batch".to_string(),
+            params: vec![ParamDef {
+                name: "inputs".to_string(),
+                ty: TypeRef::Vec(Box::new(TypeRef::Named("ExtractInput".to_string()))),
+                ..Default::default()
+            }],
+            return_type: TypeRef::Unit,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let files = NapiBackend.generate_bindings(&api, &node_config()).unwrap();
+    let lib = files.iter().find(|f| f.path.ends_with("lib.rs")).unwrap();
+    let compact: String = lib.content.chars().filter(|c| !c.is_whitespace()).collect();
+
+    assert!(
+        compact.contains("implFrom<JsExtractInput>fortest_lib::ExtractInput"),
+        "expected the generated binding-to-core conversion:\n{}",
+        lib.content
+    );
+    assert!(
+        compact.contains("bytes:val.bytes.into()"),
+        "an owned JsBytes payload must move into core, not copy:\n{}",
+        lib.content
+    );
+    assert!(
+        !compact.contains("bytes:val.bytes.to_vec()"),
+        "the binding-to-core conversion must not copy the byte payload a second time:\n{}",
+        lib.content
+    );
+}
