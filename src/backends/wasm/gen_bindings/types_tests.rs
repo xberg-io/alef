@@ -79,8 +79,26 @@ fn nested_optional_jsvalue_constructor_matches_storage_without_core_default() {
         ..Default::default()
     };
 
-    let declaration = gen_struct(&typ, &mapper(), &[], "fixture", "Wasm", &AHashSet::new(), &[], true);
-    let constructor = gen_new_method(&typ, &mapper(), &[], "Wasm", &AHashSet::new(), &AHashSet::new());
+    let declaration = gen_struct(
+        &typ,
+        &mapper(),
+        &[],
+        "fixture",
+        "Wasm",
+        &AHashSet::new(),
+        &[],
+        true,
+        "AlefTestData",
+    );
+    let constructor = gen_new_method(
+        &typ,
+        &mapper(),
+        &[],
+        "Wasm",
+        &AHashSet::new(),
+        &AHashSet::new(),
+        "AlefTestData",
+    );
     let getter = gen_getter(
         &typ.fields[0],
         &AccessorEnv {
@@ -170,7 +188,15 @@ fn nested_optional_jsvalue_constructor_matches_storage_with_core_default() {
         ..Default::default()
     };
 
-    let constructor = gen_new_method(&typ, &mapper(), &[], "Wasm", &AHashSet::new(), &AHashSet::new());
+    let constructor = gen_new_method(
+        &typ,
+        &mapper(),
+        &[],
+        "Wasm",
+        &AHashSet::new(),
+        &AHashSet::new(),
+        "AlefTestData",
+    );
 
     assert!(
         constructor.contains("nestedOptionalCredential: Option<JsValue>"),
@@ -201,8 +227,26 @@ fn complex_wrapper_does_not_change_ordinary_sibling_with_same_type() {
         ..Default::default()
     };
 
-    let declaration = gen_struct(&typ, &mapper(), &[], "fixture", "Wasm", &AHashSet::new(), &[], true);
-    let constructor = gen_new_method(&typ, &mapper(), &[], "Wasm", &AHashSet::new(), &AHashSet::new());
+    let declaration = gen_struct(
+        &typ,
+        &mapper(),
+        &[],
+        "fixture",
+        "Wasm",
+        &AHashSet::new(),
+        &[],
+        true,
+        "AlefTestData",
+    );
+    let constructor = gen_new_method(
+        &typ,
+        &mapper(),
+        &[],
+        "Wasm",
+        &AHashSet::new(),
+        &AHashSet::new(),
+        "AlefTestData",
+    );
     let ordinary_getter = gen_getter(
         &ordinary,
         &AccessorEnv {
@@ -257,8 +301,26 @@ fn excluded_complex_wrapper_does_not_change_included_sibling_with_same_type() {
         ..Default::default()
     };
 
-    let declaration = gen_struct(&typ, &mapper(), &[], "fixture", "Wasm", &AHashSet::new(), &[], true);
-    let constructor = gen_new_method(&typ, &mapper(), &[], "Wasm", &AHashSet::new(), &AHashSet::new());
+    let declaration = gen_struct(
+        &typ,
+        &mapper(),
+        &[],
+        "fixture",
+        "Wasm",
+        &AHashSet::new(),
+        &[],
+        true,
+        "AlefTestData",
+    );
+    let constructor = gen_new_method(
+        &typ,
+        &mapper(),
+        &[],
+        "Wasm",
+        &AHashSet::new(),
+        &AHashSet::new(),
+        "AlefTestData",
+    );
     let ordinary_getter = gen_getter(
         &ordinary,
         &AccessorEnv {
@@ -569,6 +631,7 @@ fn gen_struct_methods_skips_method_wrapper_when_field_getter_already_emitted() {
         &no_untagged_ts_types(),
         &[],
         &[],
+        "AlefTestData",
     );
 
     let occurrences = out.matches("fn providers(").count();
@@ -634,6 +697,7 @@ fn constructor_allows_bare_serde_default_without_optionalizing_required_sibling(
         "Wasm",
         &AHashSet::default(),
         &class_names(&["LlmConfig", "CaptionProvider"]),
+        "AlefTestData",
     );
 
     assert!(
@@ -809,7 +873,17 @@ fn gen_struct_never_derives_serde_even_with_container_conversion() {
         has_serde: true,
         ..Default::default()
     };
-    let out = gen_struct(&typ, &mapper(), &[], "sample_core", "Wasm", &AHashSet::new(), &[], true);
+    let out = gen_struct(
+        &typ,
+        &mapper(),
+        &[],
+        "sample_core",
+        "Wasm",
+        &AHashSet::new(),
+        &[],
+        true,
+        "AlefTestData",
+    );
     assert!(
         !out.contains("Serialize"),
         "wasm binding struct must not derive Serialize: {out}"
@@ -965,6 +1039,7 @@ fn text_union_methods(typ: &TypeDef, mapper: &WasmMapper) -> String {
         &no_untagged_ts_types(),
         &[],
         &[],
+        "AlefTestData",
     );
     methods.lines().map(str::trim_start).collect::<Vec<_>>().join("\n")
 }
@@ -976,7 +1051,17 @@ fn text_union_methods(typ: &TypeDef, mapper: &WasmMapper) -> String {
 fn a_text_projected_union_field_keeps_a_lossless_companion() {
     let typ = message_with_text_union();
     let mapper = text_union_mapper();
-    let declaration = gen_struct(&typ, &mapper, &[], "my_lib", "Wasm", &AHashSet::default(), &[], true);
+    let declaration = gen_struct(
+        &typ,
+        &mapper,
+        &[],
+        "my_lib",
+        "Wasm",
+        &AHashSet::default(),
+        &[],
+        true,
+        "AlefTestData",
+    );
     assert!(declaration.contains("content: Option<String>,"), "{declaration}");
     assert!(declaration.contains("content_value: Option<JsValue>,"), "{declaration}");
     assert!(!declaration.contains("name_value"), "{declaration}");
@@ -1012,7 +1097,17 @@ fn a_union_without_the_text_opt_in_gets_no_companion() {
         HashMap::from([("Content".to_string(), "String".to_string())]),
         "Wasm".to_string(),
     );
-    let declaration = gen_struct(&typ, &mapper, &[], "my_lib", "Wasm", &AHashSet::default(), &[], true);
+    let declaration = gen_struct(
+        &typ,
+        &mapper,
+        &[],
+        "my_lib",
+        "Wasm",
+        &AHashSet::default(),
+        &[],
+        true,
+        "AlefTestData",
+    );
     let methods = text_union_methods(&typ, &mapper);
     assert!(!declaration.contains("content_value"), "{declaration}");
     assert!(
@@ -1049,4 +1144,101 @@ fn the_core_conversion_fills_the_companion_with_the_whole_union() {
     };
     let out = gen_from_core_to_binding_cfg(&typ, "my_lib", &AHashSet::default(), &without);
     assert!(!out.contains("content_value"), "{out}");
+}
+
+/// alef#1044: the exported class stores its fields in a copy-on-write mirror, so a getter's
+/// `clone()` is a refcount bump and the resulting handle is independently freeable. The public
+/// class shape (`#[wasm_bindgen]` immediately followed by `pub struct Wasm{Name}`) is unchanged.
+#[test]
+fn gen_struct_emits_a_copy_on_write_handle_with_a_hidden_mirror() {
+    let typ = TypeDef {
+        name: "Palette".to_string(),
+        rust_path: "fixture::Palette".to_string(),
+        fields: vec![
+            FieldDef {
+                name: "label".to_string(),
+                ty: TypeRef::String,
+                ..Default::default()
+            },
+            class_field("accent", "Accent", false),
+        ],
+        ..Default::default()
+    };
+
+    let out = gen_struct(
+        &typ,
+        &mapper(),
+        &[],
+        "fixture",
+        "Wasm",
+        &AHashSet::new(),
+        &[],
+        true,
+        "AlefPaletteData",
+    );
+
+    for expected in [
+        "#[doc(hidden)]\n#[derive(Clone, Default)]\npub struct WasmAlefPaletteData {",
+        "label: String,",
+        "accent: WasmAccent,",
+        "#[wasm_bindgen]\npub struct WasmPalette {",
+        "__alef_inner: ::std::rc::Rc<WasmAlefPaletteData>,",
+        "impl ::std::clone::Clone for WasmPalette {",
+        "impl ::core::ops::Deref for WasmPalette {",
+        "impl ::core::ops::DerefMut for WasmPalette {",
+        "::std::rc::Rc::make_mut(&mut self.__alef_inner)",
+        "impl ::core::default::Default for WasmPalette {",
+    ] {
+        assert!(out.contains(expected), "missing `{expected}`;\n{out}");
+    }
+    let mirror = out.find("pub struct WasmAlefPaletteData").expect("mirror struct");
+    let wrapper = out
+        .find("#[wasm_bindgen]\npub struct WasmPalette")
+        .expect("exported class");
+    assert!(
+        mirror < wrapper,
+        "the mirror must be declared before the class that dereferences to it;\n{out}"
+    );
+    assert!(
+        !out.contains("#[derive(Clone, Default)]\n#[wasm_bindgen]"),
+        "the exported class must not derive Clone/Default over the mirror directly;\n{out}"
+    );
+}
+
+/// A delegating `Default` type must not get the mirror's `Default` impl too: the two would
+/// collide, and the delegating one is what builds through `From<core>`.
+#[test]
+fn gen_struct_leaves_default_to_the_delegating_impl_for_a_convertible_default_type() {
+    let typ = TypeDef {
+        name: "Palette".to_string(),
+        rust_path: "fixture::Palette".to_string(),
+        fields: vec![FieldDef {
+            name: "label".to_string(),
+            ty: TypeRef::String,
+            ..Default::default()
+        }],
+        has_default: true,
+        ..Default::default()
+    };
+
+    let out = gen_struct(
+        &typ,
+        &mapper(),
+        &[],
+        "fixture",
+        "Wasm",
+        &AHashSet::new(),
+        &[],
+        true,
+        "AlefPaletteData",
+    );
+
+    assert!(
+        out.contains("#[doc(hidden)]\n#[derive(Clone)]\npub struct WasmAlefPaletteData {"),
+        "the mirror must not derive Default here;\n{out}"
+    );
+    assert!(
+        !out.contains("impl ::core::default::Default for WasmPalette"),
+        "the delegating Default impl is emitted by gen_struct, not the mirror wrapper;\n{out}"
+    );
 }

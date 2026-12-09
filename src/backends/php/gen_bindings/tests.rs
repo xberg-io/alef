@@ -331,7 +331,7 @@ fn tagged_data_enum_forces_crate_wide_serde_even_when_probe_finds_none() {
         ..ResolvedCrateConfig::default()
     };
     assert!(
-        !super::rust_bindings::php_serde_available(&config),
+        !super::php_config::php_serde_available(&config),
         "test fixture must not resolve to a real Cargo.toml with serde -- otherwise this test \
          cannot distinguish the fix from the pre-fix behavior"
     );

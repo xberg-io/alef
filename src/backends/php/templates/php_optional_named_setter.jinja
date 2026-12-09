@@ -1,1 +1,1 @@
-pub fn {{ setter_ident }}(&mut self, value: Option<&{{ inner_php_type }}>) { self.{{ field_name }} = {{ value_expr }}; }
+pub fn {{ setter_ident }}(&mut self, value: Option<&{{ inner_php_type }}>) { self.{{ field_name }} = {{ value_expr }};{% if view_cache %} self.{{ view_cache }} = ::core::default::Default::default();{% endif %} }

@@ -368,6 +368,8 @@ mod public_api_stubs;
 mod scaffold_composer_requirements;
 #[path = "backends_php_gen_bindings/scaffold_pie_url.rs"]
 mod scaffold_pie_url;
+#[path = "backends_php_gen_bindings/shared_views.rs"]
+mod shared_views;
 #[path = "backends_php_gen_bindings/streaming_method_order.rs"]
 mod streaming_method_order;
 #[path = "backends_php_gen_bindings/stub_constructor_matches_extension.rs"]

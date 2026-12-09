@@ -574,7 +574,7 @@ fn wasm_carries_the_accessor_value_behind_the_method() {
     let content = generated(&crate::backends::wasm::WasmBackend, "wasm");
     assert_rust_round_trip(
         &content,
-        "impl From<test_lib::NodeContext<'_>> for WasmNodeContext",
+        "impl From<test_lib::NodeContext<'_>> for WasmAlefNodeContextData",
         "val.attributes()",
     );
     assert!(

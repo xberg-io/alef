@@ -242,10 +242,10 @@ mod optional_named_setter_tests {
         );
     }
 
-    /// The getter is unaffected: `class_derives!` implements `IntoZval` for the owned `T`, so
-    /// returning `Option<T>` by value is already correct and must stay as it is.
+    /// alef#1044: the getter returns a cached, refcounted PHP view instead of cloning the class
+    /// into a fresh PHP object on every read. The setter still writes the owned binding value.
     #[test]
-    fn optional_named_struct_getter_still_returns_an_owned_value() {
+    fn optional_named_struct_getter_returns_a_cached_view() {
         let out = gen_one_field_impl(
             field(
                 "ocr",
@@ -257,8 +257,48 @@ mod optional_named_setter_tests {
         );
 
         assert!(
-            out.contains("pub fn get_ocr(&self) -> Option<OcrConfig>"),
-            "the getter must keep returning an owned wrapper:\n{out}"
+            out.contains("pub fn get_ocr(&self) -> Option<::ext_php_rs::types::Zval>"),
+            "the getter must hand back the cached view:\n{out}"
+        );
+        assert!(
+            out.contains("return Some(view.shallow_clone());"),
+            "later reads must be a refcount bump, not a rebuild:\n{out}"
+        );
+        assert!(
+            out.contains("__alef_ocr_view = ::core::default::Default::default();"),
+            "the setter must drop the stale view:\n{out}"
+        );
+    }
+
+    /// A `Vec<Class>` getter is the shape `get_results` / `get_tables` / `get_images` take: it
+    /// used to rebuild every element as a fresh PHP object per read.
+    #[test]
+    fn vec_of_struct_getter_returns_a_cached_array_view() {
+        let out = gen_one_field_impl(
+            field(
+                "choices",
+                TypeRef::Vec(Box::new(TypeRef::Named("Choice".to_string()))),
+                false,
+            ),
+            &AHashSet::new(),
+            &AHashSet::new(),
+        );
+
+        assert!(
+            out.contains("pub fn get_choices(&self) -> ::ext_php_rs::types::Zval"),
+            "the getter must hand back the cached array:\n{out}"
+        );
+        assert!(
+            out.contains("IntoZval::into_zval(self.choices.clone(), false)"),
+            "the first read builds the PHP array exactly once:\n{out}"
+        );
+        assert!(
+            out.contains("*self.__alef_choices_view.borrow_mut() = Some(view.shallow_clone());"),
+            "the built array is cached for later reads:\n{out}"
+        );
+        assert!(
+            !out.contains("pub fn get_choices(&self) -> Vec<Choice>"),
+            "the getter must not rebuild the array per read:\n{out}"
         );
     }
 
@@ -1038,6 +1078,85 @@ mod bytes_getter_tests {
         assert!(
             !out.contains("get_buckets(&self) -> ext_php_rs::binary::Binary<u8>"),
             "a genuine Vec<u8> must keep the numeric array type:\n{out}"
+        );
+    }
+}
+
+mod view_cache_tests {
+    use super::*;
+
+    fn field(name: &str, ty: TypeRef, optional: bool) -> FieldDef {
+        FieldDef {
+            name: name.to_string(),
+            ty,
+            optional,
+            ..Default::default()
+        }
+    }
+
+    fn cache_typ(fields: Vec<FieldDef>) -> TypeDef {
+        TypeDef {
+            name: "Holder".to_string(),
+            rust_path: "test_lib::Holder".to_string(),
+            fields,
+            has_default: true,
+            has_serde: true,
+            ..Default::default()
+        }
+    }
+
+    fn caches(typ: &TypeDef) -> Vec<ViewCache> {
+        view_caches(
+            typ,
+            &AHashSet::new(),
+            &AHashSet::new(),
+            &AHashSet::new(),
+            &AHashSet::new(),
+            &[],
+        )
+    }
+
+    /// A newtype is rendered as a one-field `Self { _0: … }`; appending a cache field there would
+    /// produce a struct literal with a field the type does not declare.
+    #[test]
+    fn a_newtype_gets_no_view_cache() {
+        let typ = cache_typ(vec![field("_0", TypeRef::Named("Child".to_string()), false)]);
+        assert!(
+            caches(&typ).is_empty(),
+            "a newtype must keep its plain getter and one-field literal"
+        );
+    }
+
+    /// `Zval` is not `Clone`, so the derived impl cannot exist; more importantly a clone must
+    /// start with empty caches or a value derived from a clone (a wither, a setter) would hand
+    /// its rendered view to a sibling whose fields already differ.
+    #[test]
+    fn clone_resets_every_view_cache_and_clones_the_real_fields() {
+        let typ = cache_typ(vec![
+            field(
+                "items",
+                TypeRef::Vec(Box::new(TypeRef::Named("Child".to_string()))),
+                false,
+            ),
+            field("child", TypeRef::Named("Child".to_string()), true),
+        ]);
+        let impl_block = clone_impl(&typ, &caches(&typ));
+
+        assert!(
+            impl_block.contains("impl ::core::clone::Clone for Holder {"),
+            "{impl_block}"
+        );
+        for expected in [
+            "items: self.items.clone(),",
+            "child: self.child.clone(),",
+            "__alef_items_view: ::core::default::Default::default(),",
+            "__alef_child_view: ::core::default::Default::default(),",
+        ] {
+            assert!(impl_block.contains(expected), "missing `{expected}`:\n{impl_block}");
+        }
+        assert!(
+            !impl_block.contains("self.__alef_"),
+            "a clone must never copy a cached Zval:\n{impl_block}"
         );
     }
 }

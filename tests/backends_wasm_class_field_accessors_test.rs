@@ -435,6 +435,36 @@ fn class_typed_getters_document_their_detached_copy_behavior() {
     }
 }
 
+/// alef#1044: the getter's clone must be a refcount bump, not a copy of the whole nested value.
+/// The class stores its fields in a shared mirror and dereferences to it, so `self.palette.clone()`
+/// hands wasm-bindgen a fresh, independently freeable class handle whose data is shared until the
+/// first write.
+#[test]
+fn class_getters_hand_out_fresh_handles_over_shared_copy_on_write_data() {
+    let content = generated_lib_rs(vec![
+        palette_type(),
+        defaulted_options_type(),
+        palette_collection_type(),
+    ]);
+
+    for expected in [
+        "pub struct WasmAlefPaletteData {",
+        "pub struct WasmPalette {\n    __alef_inner: ::std::rc::Rc<WasmAlefPaletteData>,",
+        "impl ::core::ops::DerefMut for WasmPalette {",
+        "::std::rc::Rc::make_mut(&mut self.__alef_inner)",
+        "impl ::core::ops::DerefMut for WasmPaletteCollection {",
+        "pub fn palette(&self) -> WasmPalette {\n        self.palette.clone()\n    }",
+        "pub fn palettes(&self) -> Vec<WasmPalette> {\n        self.palettes.clone()\n    }",
+        "impl From<test_lib::Palette> for WasmAlefPaletteData {",
+    ] {
+        assert!(content.contains(expected), "missing `{expected}`;\n{content}");
+    }
+    assert!(
+        !content.contains("RefCell<::std::option::Option<wasm_bindgen::JsValue>>"),
+        "a getter must not cache a shared freeable JS handle;\n{content}"
+    );
+}
+
 #[test]
 fn transfer_copy_name_collision_is_rejected_before_emitting_duplicate_wasm_methods() {
     let mut palette = palette_type();

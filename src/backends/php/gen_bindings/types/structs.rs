@@ -5,7 +5,7 @@ use crate::codegen::generators::{self, RustBindingConfig};
 use crate::codegen::shared::partition_methods;
 use crate::codegen::type_mapper::TypeMapper;
 use crate::core::ir::{ApiSurface, EnumDef, FieldDef, TypeDef, TypeRef};
-use ahash::AHashSet;
+use ahash::{AHashMap, AHashSet};
 use heck::ToPascalCase;
 
 use super::super::functions::{
@@ -16,8 +16,13 @@ use super::enums::ty_references_untagged_data_enum;
 
 mod constructor_init;
 mod getters;
+mod methods_entry;
+mod view_caches;
 mod wire_aliases;
 use getters::{JSON_TEXT_EXPR, add_php_getter, php_bytes_getter};
+pub(crate) use methods_entry::gen_struct_methods;
+pub use methods_entry::gen_struct_methods_with_exclude;
+pub(crate) use view_caches::{ViewCache, clone_impl, inject_view_cache_fields, insert_initializers, view_caches};
 
 mod scalar;
 pub use scalar::is_php_prop_scalar;
@@ -274,10 +279,28 @@ pub(crate) fn gen_php_struct(
     cfg: &RustBindingConfig<'_>,
     php_namespace: Option<&str>,
     enum_names: &AHashSet<String>,
+    opaque_types: &AHashSet<String>,
+    bridge_type_aliases: &AHashSet<String>,
     _lang_rename_all: &str,
     api: &ApiSurface,
 ) -> String {
     let binding_type = constructor_init::php_binding_type(typ, cfg.never_skip_cfg_field_names);
+    let caches = view_caches(
+        typ,
+        &mapper.untagged_data_enum_names,
+        enum_names,
+        opaque_types,
+        bridge_type_aliases,
+        cfg.never_skip_cfg_field_names,
+    );
+    // `Zval` is not `Clone`, so a cached struct gets a manual `Clone` (see `clone_impl`). The
+    // derive has to go, or the two impls collide.
+    let struct_derives: Vec<&str> = cfg
+        .struct_derives
+        .iter()
+        .copied()
+        .filter(|derive| caches.is_empty() || *derive != "Clone")
+        .collect();
     // Build the php_class attributes: with namespace → plain #[php_class] + #[php(name = "Ns\\ClassName")],
     // ext-php-rs 0.15+ uses a separate #[php] attr for the name; #[php_class(<args>)] is no longer supported.
     let php_name_attr: String;
@@ -363,10 +386,10 @@ pub(crate) fn gen_php_struct(
         attrs
     };
 
-    if cfg.has_serde {
+    let rendered = if cfg.has_serde {
         // #[serde(default)] so from_json() works with partial JSON (missing fields use
         // the shared struct generator suppresses the auto `#[derive(Default)]` and appends
-        let mut extra_derives: Vec<&str> = cfg.struct_derives.to_vec();
+        let mut extra_derives: Vec<&str> = struct_derives.clone();
         extra_derives.push("serde::Serialize");
         extra_derives.push("serde::Deserialize");
         let has_custom_core_default = typ.has_default;
@@ -418,71 +441,18 @@ pub(crate) fn gen_php_struct(
         // Without serde, no `#[serde(default)]` is applied — the binding's `Default` impl
         let modified_cfg = RustBindingConfig {
             struct_attrs: effective_struct_attrs,
+            struct_derives: &struct_derives,
             emit_delegating_default_impl: false,
             ..*cfg
         };
         generators::gen_struct_with_per_field_attrs(binding_type.as_ref(), mapper, &modified_cfg, field_attrs_fn)
+    };
+    let rendered = inject_view_cache_fields(rendered, &typ.name, &caches);
+    if caches.is_empty() {
+        rendered
+    } else {
+        format!("{rendered}{}", clone_impl(typ, &caches))
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-/// Generate ext-php-rs methods for a struct.
-#[allow(dead_code)]
-pub(crate) fn gen_struct_methods(
-    typ: &TypeDef,
-    mapper: &PhpMapper,
-    has_serde: bool,
-    core_import: &str,
-    opaque_types: &AHashSet<String>,
-    enum_names: &AHashSet<String>,
-    enums: &[EnumDef],
-    mutex_types: &AHashSet<String>,
-) -> anyhow::Result<String> {
-    gen_struct_methods_impl(
-        typ,
-        mapper,
-        has_serde,
-        core_import,
-        opaque_types,
-        enum_names,
-        enums,
-        &[],
-        &AHashSet::new(),
-        &[],
-        mutex_types,
-        &[],
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub fn gen_struct_methods_with_exclude(
-    typ: &TypeDef,
-    mapper: &PhpMapper,
-    has_serde: bool,
-    core_import: &str,
-    opaque_types: &AHashSet<String>,
-    enum_names: &AHashSet<String>,
-    enums: &[EnumDef],
-    exclude_functions: &[String],
-    bridge_type_aliases: &AHashSet<String>,
-    never_skip_cfg_field_names: &[String],
-    mutex_types: &AHashSet<String>,
-    untagged_union_text_types: &[String],
-) -> anyhow::Result<String> {
-    gen_struct_methods_impl(
-        typ,
-        mapper,
-        has_serde,
-        core_import,
-        opaque_types,
-        enum_names,
-        enums,
-        exclude_functions,
-        bridge_type_aliases,
-        never_skip_cfg_field_names,
-        mutex_types,
-        untagged_union_text_types,
-    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -510,6 +480,27 @@ fn gen_struct_methods_impl(
         typ.fields
             .iter()
             .filter(|field| constructor_init::php_binding_keeps_field(field, never_skip_cfg_field_names))
+    };
+    let view_caches: AHashMap<String, ViewCache> = view_caches(
+        typ,
+        &mapper.untagged_data_enum_names,
+        enum_names,
+        opaque_types,
+        bridge_type_aliases,
+        never_skip_cfg_field_names,
+    )
+    .into_iter()
+    .map(|cache| (cache.field.clone(), cache))
+    .collect();
+    let cache_initializers = view_caches
+        .values()
+        .map(ViewCache::initializer)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let cache_init_suffix = if cache_initializers.is_empty() {
+        String::new()
+    } else {
+        format!(", {cache_initializers}")
     };
 
     if !has_explicit_static_new && retained_fields().next().is_some() {
@@ -677,13 +668,13 @@ fn gen_struct_methods_impl(
                 let named_constructor = if needs_php_result {
                     format!(
                         "#[php(constructor)]\npub fn new(\n{param_lines}\n) -> PhpResult<Self> {{\n    \
-                         {prelude}{let_bindings}Ok(Self {{ {param_init} }})\n\
+                         {prelude}{let_bindings}Ok(Self {{ {param_init}{cache_init_suffix} }})\n\
                          }}"
                     )
                 } else {
                     format!(
                         "#[php(constructor)]\npub fn new(\n{param_lines}\n) -> Self {{\n    \
-                         {prelude}{let_bindings}Self {{ {param_init} }}\n\
+                         {prelude}{let_bindings}Self {{ {param_init}{cache_init_suffix} }}\n\
                          }}"
                     )
                 };
@@ -710,6 +701,7 @@ fn gen_struct_methods_impl(
                     &map_fn,
                     binding_type.fields.len() != count,
                 );
+                let config_method = insert_initializers(config_method, &cache_initializers);
                 impl_builder.add_method(&config_method);
             } else {
                 // decorated with #[php(constructor)] that accepts named parameters.
@@ -802,7 +794,7 @@ fn gen_struct_methods_impl(
                     .join(", ");
                 let constructor = format!(
                     "#[php(constructor)]\npub fn new(\n{param_lines}\n) -> Self {{\n    \
-                     {let_bindings}Self {{ {param_init} }}\n\
+                     {let_bindings}Self {{ {param_init}{cache_init_suffix} }}\n\
                      }}"
                 );
                 impl_builder.add_method(&constructor);
@@ -843,6 +835,16 @@ fn gen_struct_methods_impl(
             add_php_getter(&mut impl_builder, &getter_ident, &field.name, &ret, &body, has_property);
             continue;
         }
+        // alef#1044: a class-backed field (`Vec<Class>` or `Class`) used to be deep-cloned into
+        // fresh PHP objects on every read. Render it once into a cached Zval and hand back a
+        // refcounted shallow clone, so repeated reads share the same host objects. The field
+        // still falls through to the setter/wither emitters below. ~keep
+        let mut used_view_cache = false;
+        if let Some(cache) = view_caches.get(&field.name) {
+            let (ret, body) = cache.getter();
+            add_php_getter(&mut impl_builder, &getter_ident, &field.name, &ret, &body, has_property);
+            used_view_cache = true;
+        }
         let map_fn = |ty: &crate::core::ir::TypeRef| mapper.map_type(ty);
         let mapped = mapper.map_type(&field.ty);
         let already_optional = matches!(field.ty, TypeRef::Optional(_));
@@ -872,14 +874,16 @@ fn gen_struct_methods_impl(
             format!("self.{name}.clone()", name = field.name)
         };
 
-        add_php_getter(
-            &mut impl_builder,
-            &getter_ident,
-            &field.name,
-            &rust_return_type,
-            &body,
-            has_property,
-        );
+        if !used_view_cache {
+            add_php_getter(
+                &mut impl_builder,
+                &getter_ident,
+                &field.name,
+                &rust_return_type,
+                &body,
+                has_property,
+            );
+        }
 
         // GH#461: `is_optional_named` fields (e.g. `ExtractionConfig.security_limits`) had a
         // getter but no way whatsoever to set them — not via the constructor (excluded, see
@@ -916,6 +920,7 @@ fn gen_struct_methods_impl(
                     inner_php_type,
                     field_name => &field.name,
                     value_expr,
+                    view_cache => view_caches.get(&field.name).map(|cache| &cache.cache_field),
                 },
             );
             impl_builder.add_method(&setter_method);

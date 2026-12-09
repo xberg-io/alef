@@ -35,7 +35,7 @@ pub(super) fn generate_type_stubs(
     // `php_serde_available` probe, because a tagged data enum forces crate-wide serde on the runtime
     // side; keying the stub on the probe alone reintroduces that same divergence on the
     // regular-struct axis. ~keep
-    let serde_available = super::rust_bindings::php_crate_requires_serde(api, config);
+    let serde_available = super::php_config::php_crate_requires_serde(api, config);
 
     // Mirrors `rust_bindings.rs` so `gen_enum_stub` matches the runtime's reachability verdict. ~keep
     let core_import = config.core_import_name();
@@ -145,16 +145,43 @@ pub(super) fn generate_type_stubs(
         if typ.is_opaque || typ.fields.is_empty() {
             continue;
         }
-        if !typ.doc.is_empty() {
+        // alef#1044: a class-backed getter hands out one cached `Zval` per instance, so repeated
+        // reads observe the same PHP object. That is the contract the extension implements; the
+        // stub is the only place a PHP consumer can read it. `never_skip_cfg_field_names` only
+        // matters for a field whose gate is off, in which case the note merely describes a field
+        // that is not present -- and a note on a present field is what matters.
+        let bridge_type_aliases: ahash::AHashSet<String> = crate::backends::php::trait_bridge::active_bridges(config)
+            .filter_map(|bridge| bridge.type_alias.clone())
+            .collect();
+        let has_shared_view = !crate::backends::php::gen_bindings::types::view_caches(
+            typ,
+            &untagged_data_enum_names,
+            &enum_names,
+            &opaque_types,
+            &bridge_type_aliases,
+            &[],
+        )
+        .is_empty();
+        if !typ.doc.is_empty() || has_shared_view {
             content.push_str("/**\n");
-            let sanitized = sanitize_rust_idioms(&typ.doc, DocTarget::PhpDoc);
-            content.push_str(&crate::backends::php::template_env::render(
-                "php_phpdoc_lines.jinja",
-                crate::alef_context! {
-                    doc_lines => sanitized.lines().collect::<Vec<_>>(),
-                    indent => "",
-                },
-            ));
+            if !typ.doc.is_empty() {
+                let sanitized = sanitize_rust_idioms(&typ.doc, DocTarget::PhpDoc);
+                content.push_str(&crate::backends::php::template_env::render(
+                    "php_phpdoc_lines.jinja",
+                    crate::alef_context! {
+                        doc_lines => sanitized.lines().collect::<Vec<_>>(),
+                        indent => "",
+                    },
+                ));
+            }
+            if has_shared_view {
+                content.push_str(
+                    " * Object-typed fields return the same PHP instance on every read. Mutating a \
+                     returned object updates this view (a later read observes the change) but not \
+                     the parent's stored value; assign the field back to persist it. Every view is \
+                     request-scoped and is released with the object that produced it.\n",
+                );
+            }
             content.push_str(" */\n");
         }
         content.push_str(&crate::backends::php::template_env::render(
@@ -812,7 +839,7 @@ fn gen_kwargs_property_declarations(
 /// editors and static analysis (PHPStan reports a false "undefined method").
 ///
 /// `serde_available` is the runtime's own `has_serde` argument: the crate-level
-/// `detect_serde_available` probe (see [`super::rust_bindings::php_serde_available`]), NOT the
+/// `detect_serde_available` probe (see [`super::php_config::php_serde_available`]), NOT the
 /// per-type `TypeDef::has_serde`. The emitted body is `serde_json::from_str::<Self>` over alef's
 /// generated MIRROR struct, whose `Deserialize` derive `gen_php_struct` attaches under that same
 /// crate-level probe — so a core type with no derives of its own still gets a working `from_json`,

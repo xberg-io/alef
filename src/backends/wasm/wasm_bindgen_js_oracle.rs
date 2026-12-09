@@ -12,7 +12,8 @@
 //! So this fixture runs the real pipeline end to end: extract a fixture core crate, generate its
 //! wasm bindings with [`WasmBackend`], build them for `wasm32-unknown-unknown`, run the real
 //! `wasm-bindgen` CLI, read which scalar arguments the resulting JS destroys, and execute the
-//! array/copy and detached-getter contracts under Node.
+//! array/copy and detached-getter contracts under Node -- including that a getter result is a
+//! fresh handle which survives its own `free()` (alef#1044).
 //!
 //! The assertion is an exact set, not a "no occurrences" grep. `__destroy_into_raw()` is
 //! legitimate in `free()` (`this.__destroy_into_raw()`) and is currently unavoidable for a
@@ -346,6 +347,22 @@ if (options.palette.label === "changed") throw new Error("getter did not return 
 options.palette = nested;
 if (options.palette.label !== "changed") throw new Error("read/modify/reassign did not update the parent");
 if (nested.label !== "changed") throw new Error("borrowed setter consumed the copy");
+
+// alef#1044: a class getter hands out a fresh handle that shares its data with the parent. The
+// handle must survive its own free(), and freeing it must never break a later read -- a cached
+// JsValue would be zeroed by the first free() and every read after it would trap.
+const first = options.palette;
+const second = options.palette;
+if (first === second) throw new Error("a class getter must return a fresh handle per read");
+if (first.label !== second.label) throw new Error("fresh handles disagree on the value");
+first.free();
+if (second.label !== "changed") throw new Error("freeing a sibling handle invalidated another");
+if (options.palette.label !== "changed") throw new Error("freeing a getter result broke a later read");
+
+const palettes = collection.palettes;
+if (palettes[0] === collection.palettes[0]) throw new Error("an array getter must rebuild fresh elements");
+palettes[0].free();
+if (collection.palettes[0].label !== "original") throw new Error("freeing an array element broke a later read");
 process.stdout.write("ownership oracle ok");
 "#,
     )
@@ -387,6 +404,9 @@ fn wasm_bindgen_cli() -> Option<PathBuf> {
 ///   emitter) must add `WasmLayer.set palette consumes 'value'`.
 /// - reverting the borrowed constructor parameter in `types::gen_new_method` must add
 ///   `WasmRenderOptions.constructor consumes 'palette'`.
+/// - caching the converted object in a `RefCell<Option<JsValue>>` and returning it from the getter
+///   (the alef#1044 design that was rejected) must fail the Node oracle at
+///   "freeing a getter result broke a later read".
 #[test]
 fn generated_bindings_do_not_destroy_handles_the_caller_still_owns() {
     let Some(cli) = wasm_bindgen_cli() else { return };
