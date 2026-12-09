@@ -2037,7 +2037,9 @@ fn test_napi_sync_slow_path_waits_off_the_async_worker() {
         .expect("trait bridge generation should succeed");
 
     assert!(
-        code.code.contains("return crate::alef_run_off_worker(|| {"),
+        code.code.contains("crate::alef_run_off_worker(|| {")
+            // The call is the method tail; `return` there trips `clippy::needless_return`. ~keep
+            && !code.code.contains("return crate::alef_run_off_worker"),
         "the non-JS-thread slow path must wait for the threadsafe call off the async worker:\n{}",
         code.code
     );
@@ -2071,7 +2073,7 @@ fn test_napi_plugin_crate_emits_worker_offload_helper() {
         "the sync bridge calls crate::alef_run_off_worker, so lib.rs must define it:\n{lib}"
     );
     assert!(
-        lib.contains("return crate::alef_run_off_worker(|| {"),
+        lib.contains("crate::alef_run_off_worker(|| {") && !lib.contains("return crate::alef_run_off_worker"),
         "the generated sync bridge must route through the helper:\n{lib}"
     );
 }

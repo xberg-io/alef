@@ -11,7 +11,9 @@ pub struct MagnusMapper;
 pub fn param_type(ty: &TypeRef) -> String {
     match ty {
         TypeRef::Bytes => "magnus::RString".to_string(),
-        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Bytes) => "Vec<magnus::RString>".to_string(),
+        // magnus cannot decode `Vec<RString>` (a Ruby object on the Rust heap is not GC-visible),
+        // so each element is copied out by the generated `AlefRubyBytes` newtype. ~keep
+        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Bytes) => "Vec<AlefRubyBytes>".to_string(),
         TypeRef::Optional(inner) => format!("Option<{}>", param_type(inner)),
         _ => MagnusMapper.map_type(ty),
     }
@@ -28,12 +30,10 @@ pub fn bytes_param_binding(name: &str, ty: &TypeRef, optional: bool) -> Option<S
         TypeRef::Bytes => Some(format!("let {name} = unsafe {{ {name}.as_slice() }}.to_vec();")),
         TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Bytes) => Some(if optional {
             format!(
-                "let {name} = {name}.map(|items| items.into_iter().map(|value| unsafe {{ value.as_slice() }}.to_vec()).collect::<Vec<Vec<u8>>>());"
+                "let {name} = {name}.map(|items| items.into_iter().map(|value| value.0).collect::<Vec<Vec<u8>>>());"
             )
         } else {
-            format!(
-                "let {name} = {name}.into_iter().map(|value| unsafe {{ value.as_slice() }}.to_vec()).collect::<Vec<Vec<u8>>>();"
-            )
+            format!("let {name} = {name}.into_iter().map(|value| value.0).collect::<Vec<Vec<u8>>>();")
         }),
         TypeRef::Optional(inner) => bytes_param_binding(name, inner, true),
         _ => None,
@@ -102,7 +102,9 @@ pub fn exposed_type(ty: &TypeRef) -> String {
     match ty {
         TypeRef::Bytes => "magnus::RString".to_string(),
         TypeRef::Optional(inner) if is_byte_payload(inner) => format!("Option<{}>", exposed_type(inner)),
-        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Bytes) => "Vec<magnus::RString>".to_string(),
+        // `Vec<RString>` is not `IntoValue` in magnus (its elements would live on the Rust heap,
+        // invisible to the GC), so a list of byte payloads is built as a Ruby `Array`. ~keep
+        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Bytes) => "magnus::RArray".to_string(),
         _ => MagnusMapper.map_type(ty),
     }
 }
@@ -118,6 +120,9 @@ fn is_byte_payload(ty: &TypeRef) -> bool {
 
 /// Call prefix that turns a `&[u8]` argument into a `magnus::RString`; see [`bytes_to_ruby`].
 const STR_FROM_SLICE: &str = "magnus::Ruby::str_from_slice(&unsafe { magnus::Ruby::get_unchecked() }, ";
+
+/// Call prefix that collects an iterator of `RString`s into a Ruby `Array`; see [`exposed_type`].
+const ARY_FROM_ITER: &str = "magnus::Ruby::ary_from_iter(&unsafe { magnus::Ruby::get_unchecked() }, ";
 
 /// Convert a byte payload expression into the Ruby-facing representation of [`exposed_type`].
 ///
@@ -140,14 +145,14 @@ pub fn bytes_to_ruby(expr: &str, ty: &TypeRef, optional: bool, borrowed: bool) -
         TypeRef::Bytes => Some(format!("{STR_FROM_SLICE}&{expr})")),
         TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Bytes) => Some(if optional {
             if borrowed {
-                format!("{expr}.as_ref().map(|items| items.iter().map(|value| {STR_FROM_SLICE}value)).collect())")
+                format!("{expr}.as_ref().map(|items| {ARY_FROM_ITER}items.iter().map(|value| {STR_FROM_SLICE}value))))")
             } else {
-                format!("{expr}.map(|items| items.into_iter().map(|value| {STR_FROM_SLICE}&value)).collect())")
+                format!("{expr}.map(|items| {ARY_FROM_ITER}items.into_iter().map(|value| {STR_FROM_SLICE}&value))))")
             }
         } else if borrowed {
-            format!("{expr}.iter().map(|value| {STR_FROM_SLICE}value)).collect()")
+            format!("{ARY_FROM_ITER}{expr}.iter().map(|value| {STR_FROM_SLICE}value)))")
         } else {
-            format!("{expr}.into_iter().map(|value| {STR_FROM_SLICE}&value)).collect()")
+            format!("{ARY_FROM_ITER}{expr}.into_iter().map(|value| {STR_FROM_SLICE}&value)))")
         }),
         TypeRef::Optional(inner) => bytes_to_ruby(expr, inner, true, borrowed),
         _ => None,
