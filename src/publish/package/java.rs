@@ -4,16 +4,14 @@
 //! `src/main/resources/natives/{classifier}/` ready for Maven to package as a
 //! classifier JAR. Optionally invokes `mvn package` to produce the JAR.
 //!
-//! JNI classifier convention (from Maven's JNI classifier standards):
-//! - `linux-x86_64`
-//! - `linux-aarch_64`
-//! - `osx-x86_64`
-//! - `osx-aarch_64`
-//! - `windows-x86_64`
+//! The directory is the name the generated loader resolves (`platform_for(Java)`):
+//! `linux-x86_64`, `linux-aarch64`, `linux-musl-<arch>`, `macos-arm64`, `macos-x86_64`
+//! and `windows-x86_64`.
 
 use super::PackageArtifact;
 use crate::core::config::ResolvedCrateConfig;
-use crate::publish::platform::{Arch, Os, RustTarget};
+use crate::core::config::extras::Language;
+use crate::publish::platform::RustTarget;
 use anyhow::{Context, Result};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -78,22 +76,12 @@ fn jni_classifier(config: &ResolvedCrateConfig, target: &RustTarget) -> String {
 
 /// Derive the JNI classifier from a Rust target triple.
 ///
-/// Maps to the standard JNA/JNI naming convention:
-/// `{os}-{arch}` where arch uses Java's convention (`aarch_64` not `aarch64`).
+/// This is `platform_for(Java)`, the one spelling the generated loader, the FFI staging and
+/// `alef publish` all read: `linux-aarch64` (not `linux-aarch_64`), `macos-arm64` (not
+/// `osx-aarch_64`), and the musl names. An explicit `[publish.languages.java].jni_classifier`
+/// still overrides it.
 pub fn derive_jni_classifier(target: &RustTarget) -> String {
-    let os = match target.os {
-        Os::Linux => "linux",
-        Os::MacOs => "osx",
-        Os::Windows => "windows",
-        Os::Unknown => "unknown",
-    };
-    let arch = match target.arch {
-        Arch::X86_64 => "x86_64",
-        Arch::Aarch64 => "aarch_64",
-        Arch::Arm => "arm",
-        Arch::Wasm32 => "wasm32",
-    };
-    format!("{os}-{arch}")
+    target.platform_for(Language::Java)
 }
 
 fn build_maven_jar(
@@ -158,19 +146,72 @@ mod tests {
     #[test]
     fn jni_classifier_linux_aarch64() {
         let t = RustTarget::parse("aarch64-unknown-linux-gnu").unwrap();
-        assert_eq!(derive_jni_classifier(&t), "linux-aarch_64");
+        assert_eq!(derive_jni_classifier(&t), "linux-aarch64");
+    }
+
+    #[test]
+    fn jni_classifier_linux_musl_keeps_the_library_out_of_the_glibc_directory() {
+        let t = RustTarget::parse("x86_64-unknown-linux-musl").unwrap();
+        assert_eq!(derive_jni_classifier(&t), "linux-musl-x86_64");
+        let t = RustTarget::parse("aarch64-unknown-linux-musl").unwrap();
+        assert_eq!(derive_jni_classifier(&t), "linux-musl-aarch64");
+    }
+
+    /// `package_java` and `alef publish` (the FFI staging) must put a library in the one directory
+    /// the generated loader reads.
+    #[test]
+    fn package_java_and_ffi_stage_name_a_musl_target_with_one_directory() {
+        let cfg: crate::core::config::NewAlefConfig = toml::from_str(
+            r#"
+[workspace]
+languages = ["java"]
+[[crates]]
+name = "mylib"
+sources = ["src/lib.rs"]
+"#,
+        )
+        .unwrap();
+        let config = cfg.resolve().unwrap().remove(0);
+        for triple in [
+            "x86_64-unknown-linux-musl",
+            "aarch64-unknown-linux-musl",
+            "armv7-unknown-linux-musleabihf",
+        ] {
+            let t = RustTarget::parse(triple).unwrap();
+            let staged = crate::publish::ffi_stage::staging_dir(&config, Language::Java, &t, Path::new("/ws")).unwrap();
+            let staged_name = staged.file_name().unwrap().to_str().unwrap();
+            assert_eq!(derive_jni_classifier(&t), staged_name, "{triple}");
+        }
+    }
+
+    #[test]
+    fn jni_classifier_is_the_loader_platform_name_for_every_target() {
+        for triple in [
+            "x86_64-unknown-linux-gnu",
+            "aarch64-unknown-linux-gnu",
+            "x86_64-unknown-linux-musl",
+            "aarch64-unknown-linux-musl",
+            "aarch64-apple-darwin",
+            "x86_64-apple-darwin",
+            "x86_64-pc-windows-msvc",
+        ] {
+            let t = RustTarget::parse(triple).unwrap();
+            assert_eq!(derive_jni_classifier(&t), t.platform_for(Language::Java), "{triple}");
+        }
+        let glibc_arm = RustTarget::parse("aarch64-unknown-linux-gnu").unwrap();
+        assert_eq!(derive_jni_classifier(&glibc_arm), "linux-aarch64");
     }
 
     #[test]
     fn jni_classifier_macos_arm64() {
         let t = RustTarget::parse("aarch64-apple-darwin").unwrap();
-        assert_eq!(derive_jni_classifier(&t), "osx-aarch_64");
+        assert_eq!(derive_jni_classifier(&t), "macos-arm64");
     }
 
     #[test]
     fn jni_classifier_macos_x64() {
         let t = RustTarget::parse("x86_64-apple-darwin").unwrap();
-        assert_eq!(derive_jni_classifier(&t), "osx-x86_64");
+        assert_eq!(derive_jni_classifier(&t), "macos-x86_64");
     }
 
     #[test]
