@@ -519,6 +519,8 @@ impl TraitBridgeGenerator for NapiBridgeGenerator {
         let slow_path_body = self.gen_sync_slow_path_body(method, spec);
 
         format!(
+            // The helper call is the method's tail expression: a `return` here is a tail-position
+            // needless-return, and consumers compile the generated crate with `-D warnings`. ~keep
             "if std::thread::current().id() == self.js_thread {{\n    return self.{on_js_thread_name}({call_args});\n}}\ncrate::alef_run_off_worker(|| {{\n{slow_path_body}\n}})",
             slow_path_body = indent(&slow_path_body, 1),
         )
