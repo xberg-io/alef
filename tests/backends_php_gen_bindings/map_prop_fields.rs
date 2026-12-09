@@ -306,8 +306,9 @@ fn optional_named_struct_field_gets_a_working_setter_method() {
     let content = &lib.content;
 
     assert!(
-        content.contains("pub fn get_security_limits(&self) -> Option<SecurityLimits>"),
-        "the existing getter must be unchanged:\n{content}"
+        content.contains("pub fn get_security_limits(&self) -> Option<::ext_php_rs::types::Zval>"),
+        "the class-backed getter now returns the cached PHP view; the first read builds it and \
+         later reads are a refcount bump (alef#1044):\n{content}"
     );
 
     assert!(

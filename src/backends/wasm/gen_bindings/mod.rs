@@ -16,6 +16,8 @@ pub(crate) use ts_union::{docs_ts_type_for_untagged_enum, is_bigint_primitive};
 pub mod types;
 
 mod cargo;
+mod conversions_entry;
+mod cow;
 mod helpers;
 mod trait_bridge_docs;
 
@@ -461,6 +463,7 @@ impl Backend for WasmBackend {
                 let is_core_to_binding_convertible = core_to_binding_convertible_for_structs.contains(&typ.name)
                     && !unknown_type_omissions.contains_key(&typ.name);
                 // gen_struct gates #[derive(Default)] and the delegating Default impl on
+                let value_name = cow::value_type_name(typ, &prefix, &api.types);
                 let struct_code = gen_struct(
                     typ,
                     &mapper,
@@ -470,6 +473,7 @@ impl Backend for WasmBackend {
                     &jsvalue_bridged_enum_names,
                     &source_remaps_borrowed,
                     is_core_to_binding_convertible,
+                    &value_name,
                 );
                 builder.add_item(&prepend_unknown_type_omission_marker(
                     unknown_type_omissions.get(&typ.name),
@@ -488,6 +492,7 @@ impl Backend for WasmBackend {
                     &untagged_ts_value_types,
                     &source_remaps_borrowed,
                     &api.types,
+                    &value_name,
                 ));
             }
         }
@@ -731,36 +736,18 @@ impl Backend for WasmBackend {
             crate::codegen::conversions::core_to_binding_convertible_types(api, &exclude_types);
         let input_types = crate::codegen::conversions::input_type_names(api);
         let self_delegating_types = types_needing_self_delegation_reverse_impl(api, &opaque_types);
-        for typ in api.types.iter().filter(|typ| !typ.is_trait) {
-            if exclude_types.contains(&typ.name) {
-                continue;
-            }
-            let is_strict = crate::codegen::conversions::can_generate_conversion(typ, &convertible);
-            let is_relaxed = crate::codegen::conversions::can_generate_conversion(typ, &core_to_binding_convertible);
-            let core_to_binding_typ = types::types_helpers::suppress_explicit_newtype_flatten_for_core_to_binding(typ);
-            if is_strict {
-                if input_types.contains(&typ.name) || self_delegating_types.contains(&typ.name) {
-                    builder.add_item(&crate::codegen::conversions::gen_from_binding_to_core_cfg(
-                        typ,
-                        &core_import,
-                        &wasm_conv_config,
-                    ));
-                }
-                builder.add_item(&crate::codegen::conversions::gen_from_core_to_binding_cfg(
-                    &core_to_binding_typ,
-                    &core_import,
-                    &opaque_types,
-                    &wasm_conv_config,
-                ));
-            } else if is_relaxed {
-                builder.add_item(&crate::codegen::conversions::gen_from_core_to_binding_cfg(
-                    &core_to_binding_typ,
-                    &core_import,
-                    &opaque_types,
-                    &wasm_conv_config,
-                ));
-            }
-        }
+        conversions_entry::add_struct_conversions(
+            &mut builder,
+            api,
+            &core_import,
+            &opaque_types,
+            &exclude_types,
+            &convertible,
+            &core_to_binding_convertible,
+            &input_types,
+            &self_delegating_types,
+            &wasm_conv_config,
+        );
         for e in &api.enums {
             if !exclude_types.contains(&e.name) {
                 if enums::is_json_passthrough_data_enum(e, &api.types) {

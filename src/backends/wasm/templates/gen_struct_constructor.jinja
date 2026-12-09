@@ -9,5 +9,5 @@ pub fn new({{ param_list }}) -> {{ struct_name }} {
 {% if use_defaults %}
     let defaults = {{ struct_name }}::default();
 {% endif %}
-    {{ struct_name }} { {{ assignments }} }
+    {{ struct_name }} { __alef_inner: ::std::rc::Rc::new({{ value_name }} { {{ assignments }} }) }
 }

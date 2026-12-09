@@ -3970,7 +3970,7 @@ fn test_constructor_params_camel_case() {
     );
 
     assert!(
-        content.contains("WasmMyConfig { field_one: fieldOne, field_two: fieldTwo, field_three: fieldThree }"),
+        content.contains("WasmAlefMyConfigData { field_one: fieldOne, field_two: fieldTwo, field_three: fieldThree }"),
         "Struct literal must use explicit field syntax with renamed params; actual content:\n{content}"
     );
 }
@@ -5190,7 +5190,7 @@ fn test_wasm_owned_bytes_field_conversion_moves_instead_of_copying() {
     let lib_rs = files.iter().find(|f| f.path.ends_with("lib.rs")).unwrap();
     let start = lib_rs
         .content
-        .find("impl From<WasmUpload> for test_lib::Upload")
+        .find("impl From<WasmAlefUploadData> for test_lib::Upload")
         .expect("Upload is an input type, so binding-to-core must be generated");
     let block = &lib_rs.content[start..];
     let block = &block[..block.find("\n}\n").expect("impl block must close")];
@@ -5252,7 +5252,7 @@ fn test_wasm_map_of_bytes_field_walks_js_object_without_serde() {
 
     let start = lib_rs
         .content
-        .find("impl From<WasmOcrConfig> for test_lib::OcrConfig")
+        .find("impl From<WasmAlefOcrConfigData> for test_lib::OcrConfig")
         .expect("OcrConfig is an input type, so binding-to-core must be generated");
     let block = &lib_rs.content[start..];
     let block = &block[..block.find("\n}\n").expect("impl block must close")];
@@ -5271,3 +5271,4 @@ fn test_wasm_map_of_bytes_field_walks_js_object_without_serde() {
         "the generated crate must define the direct Uint8Array walk helper"
     );
 }
+

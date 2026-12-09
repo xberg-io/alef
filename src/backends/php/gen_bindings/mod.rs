@@ -11,6 +11,7 @@ mod helpers;
 #[cfg(test)]
 mod host_enum_feature_tests;
 mod opaque_files;
+mod php_config;
 mod php_types;
 mod public_api;
 mod rust_bindings;

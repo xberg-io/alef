@@ -79,7 +79,7 @@ fn serializable_text_union_core_conversion_populates_the_companion() {
             _ => None,
         })
         .find(|implementation| {
-            implementation.self_ty.to_token_stream().to_string() == "WasmModerationRequest"
+            implementation.self_ty.to_token_stream().to_string() == "WasmAlefModerationRequestData"
                 && implementation.trait_.as_ref().is_some_and(|(path, _)| {
                     path.to_token_stream().to_string() == "From < test_lib :: ModerationRequest >"
                 })

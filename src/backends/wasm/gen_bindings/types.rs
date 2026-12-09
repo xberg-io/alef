@@ -10,6 +10,7 @@ use crate::core::ir::{EnumDef, FieldDef, MethodDef, ReceiverKind, TypeDef, TypeR
 use ahash::{AHashMap, AHashSet};
 use heck::ToPascalCase;
 
+use super::cow;
 use super::functions::{
     emit_rustdoc, format_param_unused, gen_wasm_unimplemented_body, wasm_call_args, wasm_mapped_param_type,
     wasm_mapped_return_type, wasm_newtype_param_bindings, wasm_wrap_return, wrap_jsvalue_mapped_return,
@@ -41,6 +42,9 @@ mod opaque;
 pub(super) use opaque::{gen_opaque_struct, gen_opaque_struct_methods};
 
 /// Generate a wasm-bindgen struct definition with private fields.
+///
+/// `value_name` is the prefix-less name of the copy-on-write mirror the `cow` module stores the
+/// fields in (see that module for why the class is a handle rather than an inline struct).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn gen_struct(
     typ: &TypeDef,
@@ -51,12 +55,12 @@ pub(super) fn gen_struct(
     tagged_data_enum_names: &AHashSet<String>,
     source_crate_remaps: &[(&str, &str)],
     is_core_to_binding_convertible: bool,
+    value_name: &str,
 ) -> String {
     use super::field_references_excluded_type;
 
     let js_name = format!("{prefix}{}", typ.name);
-    let mut out = String::with_capacity(512);
-    out.push_str(&emit_rustdoc(&typ.doc));
+    let value_type = format!("{prefix}{value_name}");
 
     let mut fields = Vec::new();
     for field in shared::binding_fields(&typ.fields) {
@@ -99,20 +103,7 @@ pub(super) fn gen_struct(
 
     // When the type IS convertible, suppress #[derive(Default)] and emit the delegating
     let derives_default = !typ.has_default || !is_core_to_binding_convertible;
-    out.push_str(&crate::backends::wasm::template_env::render(
-        "gen_struct",
-        crate::alef_context! {
-            struct_name => js_name,
-            unprefixed_name => typ.name,
-            derives_default => derives_default,
-            fields => fields.iter().map(|(name, ty)| {
-                crate::alef_context! {
-                    name => name,
-                    field_type => ty,
-                }
-            }).collect::<Vec<_>>(),
-        },
-    ));
+    let mut out = cow::render_storage(&emit_rustdoc(&typ.doc), &js_name, &value_type, &fields, derives_default);
     if typ.has_default && is_core_to_binding_convertible {
         out.push_str(&generators::gen_delegating_default_impl(
             typ,
@@ -139,6 +130,7 @@ pub(super) fn gen_struct_methods(
     untagged_ts_value_types: &AHashMap<String, String>,
     source_crate_remaps: &[(&str, &str)],
     api_types: &[TypeDef],
+    value_name: &str,
 ) -> String {
     use super::field_references_excluded_type;
 
@@ -190,6 +182,7 @@ pub(super) fn gen_struct_methods(
             prefix,
             &tagged_data_enum_names,
             &class_type_names,
+            value_name,
         ));
         // The wasm wrapper always has a Default impl — either #[derive(Default)] or the
         if !typ.methods.iter().any(|m| m.name == "default") {
@@ -405,6 +398,7 @@ fn gen_new_method(
     prefix: &str,
     tagged_data_enum_names: &AHashSet<String>,
     class_type_names: &AHashSet<String>,
+    value_name: &str,
 ) -> String {
     use super::field_references_excluded_type;
     use crate::codegen::shared::constructor_parts;
@@ -483,6 +477,7 @@ fn gen_new_method(
             param_list => param_list_camel,
             assignments => assignments_camel,
             struct_name => format!("{prefix}{}", typ.name),
+            value_name => format!("{prefix}{value_name}"),
             use_defaults => use_defaults,
         },
     )

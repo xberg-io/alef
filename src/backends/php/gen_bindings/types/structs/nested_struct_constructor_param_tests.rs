@@ -124,8 +124,8 @@ fn enum_named_required_field_uses_the_plain_shorthand_not_a_reference_clone() {
         "an enum-named param must be an owned String, never a reference, got:\n{ctor_only}"
     );
     assert!(
-        ctor_only.contains("mode }"),
-        "the enum field must use the plain shorthand initialiser as the last field, got:\n{ctor_only}"
+        ctor_only.contains("mode,"),
+        "the enum field must use the plain shorthand initialiser, got:\n{ctor_only}"
     );
     assert!(
         !ctor_only.contains("mode.clone()") && !ctor_only.contains("mode: mode"),
