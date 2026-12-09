@@ -118,7 +118,8 @@ impl RustTarget {
     /// This method maps the Rust target triple to the correct convention.
     pub fn platform_for(&self, lang: Language) -> String {
         match lang {
-            Language::Go | Language::Java => self.go_java_platform(),
+            Language::Go => self.go_java_platform(),
+            Language::Java => self.java_platform(),
             Language::Zig => self.triple.clone(),
             Language::Csharp => self.csharp_rid(),
             Language::Node => self.node_platform(),
@@ -138,7 +139,26 @@ impl RustTarget {
         }
     }
 
-    /// Go / Java / PHP platform label (e.g. `linux-x86_64`, `macos-arm64`).
+    /// Java natives classifier: the Go / PHP label, except that musl Linux puts `musl` before the
+    /// architecture (`linux-musl-x86_64`). The generated Java loader reads this name.
+    fn java_platform(&self) -> String {
+        match self.env {
+            Env::Musl if self.os == Os::Linux => format!("linux-musl-{}", self.go_java_arch()),
+            _ => self.go_java_platform(),
+        }
+    }
+
+    fn go_java_arch(&self) -> &'static str {
+        match (self.os, self.arch) {
+            (Os::MacOs, Arch::Aarch64) => "arm64",
+            (_, Arch::X86_64) => "x86_64",
+            (_, Arch::Aarch64) => "aarch64",
+            (_, Arch::Arm) => "arm",
+            (_, Arch::Wasm32) => "wasm32",
+        }
+    }
+
+    /// Go / PHP platform label (e.g. `linux-x86_64`, `macos-arm64`, `linux-x86_64-musl`).
     fn go_java_platform(&self) -> String {
         let os = match self.os {
             Os::Linux => "linux",
@@ -146,13 +166,7 @@ impl RustTarget {
             Os::Windows => "windows",
             Os::Unknown => "unknown",
         };
-        let arch = match (self.os, self.arch) {
-            (Os::MacOs, Arch::Aarch64) => "arm64",
-            (_, Arch::X86_64) => "x86_64",
-            (_, Arch::Aarch64) => "aarch64",
-            (_, Arch::Arm) => "arm",
-            (_, Arch::Wasm32) => "wasm32",
-        };
+        let arch = self.go_java_arch();
         let suffix = match self.env {
             Env::Musl => "-musl",
             _ => "",
@@ -517,10 +531,30 @@ mod tests {
     }
 
     #[test]
-    fn go_java_platform_linux_musl_keeps_libc_suffix() {
+    fn go_platform_linux_musl_keeps_libc_suffix() {
         let t = RustTarget::parse("x86_64-unknown-linux-musl").unwrap();
         assert_eq!(t.platform_for(Language::Go), "linux-x86_64-musl");
-        assert_eq!(t.platform_for(Language::Java), "linux-x86_64-musl");
+        let t = RustTarget::parse("aarch64-unknown-linux-musl").unwrap();
+        assert_eq!(t.platform_for(Language::Go), "linux-aarch64-musl");
+        assert_eq!(t.platform_for(Language::Php), "linux-aarch64-musl");
+    }
+
+    #[test]
+    fn java_platform_linux_musl_puts_libc_before_the_architecture() {
+        let t = RustTarget::parse("x86_64-unknown-linux-musl").unwrap();
+        assert_eq!(t.platform_for(Language::Java), "linux-musl-x86_64");
+        let t = RustTarget::parse("aarch64-unknown-linux-musl").unwrap();
+        assert_eq!(t.platform_for(Language::Java), "linux-musl-aarch64");
+    }
+
+    #[test]
+    fn arm_targets_label_the_architecture_arm_for_go_and_java() {
+        let t = RustTarget::parse("arm-unknown-linux-gnueabihf").unwrap();
+        assert_eq!(t.platform_for(Language::Go), "linux-arm");
+        assert_eq!(t.platform_for(Language::Java), "linux-arm");
+        let t = RustTarget::parse("arm-unknown-linux-musleabihf").unwrap();
+        assert_eq!(t.platform_for(Language::Go), "linux-arm-musl");
+        assert_eq!(t.platform_for(Language::Java), "linux-musl-arm");
     }
 
     #[test]
