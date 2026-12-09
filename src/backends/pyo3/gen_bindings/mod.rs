@@ -9,6 +9,16 @@ mod capsule_methods;
 mod cfg_fields;
 #[cfg(test)]
 mod cfg_variant_e2e_tests;
+
+/// The interpreter the generated Python is exercised with: `PYO3_PYTHON` when the environment
+/// names one (the interpreter the binding targets), otherwise `python3` from `PATH`.
+#[cfg(test)]
+pub(crate) fn probe_python() -> String {
+    std::env::var("PYO3_PYTHON")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| "python3".to_string())
+}
 mod components;
 mod config;
 mod configured;

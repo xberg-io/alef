@@ -213,8 +213,8 @@ fn module_level_cache_keeps_the_dataclass_contract_and_hits_on_reuse() {
     let options_py = gen_options_py(&api, MODULE_NAME, &DtoConfig::default(), &[], false, &[]);
     let api_py = render(&api);
 
-    let python = "python3";
-    let version_gate = std::process::Command::new(python)
+    let python = crate::backends::pyo3::gen_bindings::probe_python();
+    let version_gate = std::process::Command::new(&python)
         .args(["-c", "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)"])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -265,7 +265,7 @@ data = dataclasses.asdict(instance)
 assert set(data) == {"label"}, data
 assert data == {"label": "first"}, data
 "#;
-    let output = std::process::Command::new(python)
+    let output = std::process::Command::new(&python)
         .arg("-c")
         .arg(probe)
         .current_dir(directory.path())
