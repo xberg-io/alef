@@ -927,3 +927,57 @@ fn generate_bindings_fallible_conversions_have_no_needless_question_mark() {
         lib.content
     );
 }
+
+/// #1047: the generated `From<Core>` consumes the core value, so an owned `String` field (a
+/// document/page/chunk `content` is the common one) must move out of it. `to_string()` copies
+/// the whole string once per node; only a borrowed `Cow` still needs the conversion. NAPI
+/// optionalizes a required core field in the binding struct, so the `Some(..)` wrapper must be
+/// applied around the moved value, not around a copy. ~keep
+#[test]
+fn core_to_binding_moves_owned_strings_and_keeps_cow_to_string() {
+    use crate::codegen::conversions::ConversionConfig;
+    use crate::core::ir::{CoreWrapper, FieldDef, TypeDef};
+
+    let typ = TypeDef {
+        name: "Document".into(),
+        rust_path: "fixture_core::Document".into(),
+        fields: vec![
+            FieldDef {
+                name: "content".into(),
+                ty: TypeRef::String,
+                ..Default::default()
+            },
+            FieldDef {
+                name: "title".into(),
+                ty: TypeRef::String,
+                core_wrapper: CoreWrapper::Cow,
+                ..Default::default()
+            },
+        ],
+        has_default: true,
+        ..Default::default()
+    };
+    let config = ConversionConfig {
+        type_name_prefix: "Js",
+        optionalize_defaults: true,
+        optionalize_bare_field_defaults: true,
+        ..Default::default()
+    };
+
+    let from_core =
+        super::transparent_newtypes::gen_from_core_to_binding(&typ, "fixture_core", &AHashSet::new(), &config);
+
+    assert!(
+        from_core.contains("content: Some(val.content)"),
+        "an owned String field must move into the binding, got:\n{from_core}"
+    );
+    assert!(
+        !from_core.contains("content: Some(val.content.to_string())")
+            && !from_core.contains("content: val.content.to_string()"),
+        "an owned String field must not copy, got:\n{from_core}"
+    );
+    assert!(
+        from_core.contains("title: Some(val.title.to_string())"),
+        "a borrowed Cow field still needs the string conversion, got:\n{from_core}"
+    );
+}
