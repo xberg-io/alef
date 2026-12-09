@@ -503,7 +503,16 @@ fn emit_optional_decode(
         TypeRef::Named(name) => emit_optional_named(out, field, &var, name, &sym, ctx),
         TypeRef::Vec(inner) => emit_optional_vec(out, field, index, &var, inner, &sym, ctx),
         TypeRef::Map(_, _) => {
+            // A map is a reference type: `Option<map<..>>` is `map<..>` when `field.optional`
+            // carries the option, but `*map<..>` when the type itself is `Optional<Map<..>>`.
+            // The local mirrors the emitted struct field, so only take its address in the
+            // pointer form. ~keep
             let base = decl_ty.trim_start_matches('*').to_string();
+            let assign = if decl_ty.starts_with('*') {
+                "&decoded"
+            } else {
+                "decoded"
+            };
             out.push_str(&format!(
                 "\tif ptr := C.{sym}(handle); ptr != nil {{\n\
                  \t\tdefer C.{ffi_prefix}_free_string(ptr)\n\
@@ -511,7 +520,7 @@ fn emit_optional_decode(
                  \t\tif err := json.Unmarshal(cStringBytes(ptr), &decoded); err != nil {{\n\
                  \t\t\treturn nil, fmt.Errorf(\"failed to decode {field_name}: %w\", err)\n\
                  \t\t}}\n\
-                 \t\t{var} = &decoded\n\
+                 \t\t{var} = {assign}\n\
                  \t}}\n",
                 field_name = field.name,
             ));
