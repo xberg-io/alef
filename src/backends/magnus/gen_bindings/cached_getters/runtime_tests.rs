@@ -119,6 +119,17 @@ document = result.results.first
 raise "document is rebuilt per read" unless document.equal?(result.results.first)
 raise "document.content is rebuilt per read" unless document.content.equal?(document.content)
 
+# The cached objects are reachable only through the wrapped Rust struct, so a full GC (and a
+# compacting pass where supported) must see them through DataTypeFunctions::mark. If they were
+# unmarked the VALUE would dangle after this point.
+document = nil
+first = result.results
+first = nil
+GC.start
+GC.compact if GC.respond_to?(:compact)
+raise "result.results did not survive GC" unless result.results.equal?(result.results)
+raise "content did not survive GC" unless result.results.first.content == "hello"
+
 puts "PASS: cached getters return the same Ruby object"
 "#;
 
