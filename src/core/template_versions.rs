@@ -453,7 +453,7 @@ pub mod maven {
     pub const ANDROID_GRADLE_PLUGIN: &str = "9.5.3";
 
     // renovate: datasource=maven depName=org.jlleitschuh.gradle:ktlint-gradle
-    pub const KTLINT_GRADLE_PLUGIN: &str = "14.2.0";
+    pub const KTLINT_GRADLE_PLUGIN: &str = "15.0.0";
 
     // The `com.github.ben-manes:gradle-versions-plugin` coordinate stopped receiving releases
     // after 0.54.0: v0.55.0 renamed it to `io.github.ben-manes:gradle-versions-plugin` and raised
