@@ -105,6 +105,35 @@ fn render(api: &ApiSurface) -> String {
     )
 }
 
+/// #1052: the facade used to rebuild the whole native config tree from the dataclass on every
+/// call (and every batch input), and pyo3 then cloned the pyclass at the boundary. The converter
+/// now reuses the native object cached on the frozen dataclass: a second conversion of the same
+/// options object is a type check plus a return, not a new `_rust.RunConfig(...)` graph.
+#[test]
+fn config_converter_reuses_the_native_object_cached_on_the_dataclass() {
+    let api_py = render(&api_surface());
+    assert!(
+        api_py.contains("_alef_cached = getattr(value, \"_alef_native_cache\", None)"),
+        "the converter must look for the cached native object:\n{api_py}"
+    );
+    assert!(
+        api_py.contains("if isinstance(_alef_cached, _rust.RunConfig):\n        return _alef_cached"),
+        "a cached object of the right native type must be returned as-is:\n{api_py}"
+    );
+    assert!(
+        api_py.contains("_alef_native = _rust.RunConfig("),
+        "the native tree is built once into a named binding:\n{api_py}"
+    );
+    assert!(
+        api_py.contains("object.__setattr__(value, \"_alef_native_cache\", _alef_native)"),
+        "the built object must be stored on the frozen dataclass:\n{api_py}"
+    );
+    assert!(
+        api_py.contains("    return _alef_native\n"),
+        "the converter must return the same object it cached:\n{api_py}"
+    );
+}
+
 /// A required field with no `Default` of its own (`ChunkPlan`) must NOT be granted a facade
 /// `= None` default: the only fallback the facade could synthesize, `_rust.ChunkPlan()`, would
 /// raise `TypeError` the instant a caller actually relies on the default.

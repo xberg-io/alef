@@ -636,6 +636,71 @@ assert f"{ScrollDirection.down}" == "down"
     );
 }
 
+/// #1052: the `_to_rust_*` converter stores the native tree it builds on the frozen dataclass.
+/// The slot must be private (not a constructor argument, not in `repr`, not in `==`) and must
+/// survive the frozen/slots dataclass machinery, or the converter's `object.__setattr__` fails.
+#[test]
+fn options_dataclass_carries_the_private_native_cache_slot() {
+    let api = ApiSurface {
+        types: vec![TypeDef {
+            name: "Settings".to_string(),
+            has_default: true,
+            fields: vec![FieldDef {
+                name: "label".to_string(),
+                ty: TypeRef::String,
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let generated = gen_options_py(&api, "_native", &DtoConfig::default(), &[], false, &[]);
+    assert!(
+        generated.contains("_alef_native_cache: object = field(default=None, init=False, repr=False, compare=False)"),
+        "the dataclass must declare the private cache slot:\n{generated}"
+    );
+
+    let python_is_311_or_newer = std::process::Command::new("python3")
+        .args(["-c", "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success());
+    if !python_is_311_or_newer {
+        return;
+    }
+    let directory = tempfile::tempdir().expect("temporary Python module");
+    std::fs::write(directory.path().join("options.py"), generated).expect("generated options module must be written");
+    let probe = r#"
+from dataclasses import fields, replace
+from options import Settings
+
+slot = {field.name: field for field in fields(Settings)}["_alef_native_cache"]
+assert slot.init is False
+assert slot.repr is False
+assert slot.compare is False
+
+settings = Settings()
+object.__setattr__(settings, "_alef_native_cache", object())
+assert settings._alef_native_cache is not None
+assert replace(settings)._alef_native_cache is None
+"#;
+    let output = std::process::Command::new("python3")
+        .arg("-c")
+        .arg(probe)
+        .current_dir(directory.path())
+        .output()
+        .expect("Python native-cache probe must start");
+
+    assert!(
+        output.status.success(),
+        "generated Python native-cache probe failed:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 /// Negative control: an `options.py` with no unit enum of its own must not import `StrEnum`,
 /// or ruff F401 fires on the unused import.
 #[test]
