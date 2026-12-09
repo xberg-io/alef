@@ -112,7 +112,7 @@ fn generated_boundary_accepts_python_bytes_and_a_borrowed_config() {
         let input = Py::new(
             py,
             ExtractInput {
-                bytes: Some(AlefPyBytes::Owned(std::sync::Arc::from(&b"abc"[..]))),
+                bytes: Some(AlefPyBytes::Owned(b"abc".to_vec())),
                 ..Default::default()
             },
         )
@@ -213,6 +213,25 @@ fn generated_boundary_accepts_python_bytes_and_a_borrowed_config() {
             .extract()
             .unwrap();
         assert_eq!(language_count, 1);
+
+        // #1040: an owned vector moves on both sides of the wrapper. Pointer identity proves the
+        // allocation was not copied; the previous `Arc<[u8]>`/`as_slice().to_vec()` pair failed
+        // both assertions.
+        let owned = b"move-through-wrapper".to_vec();
+        let owned_pointer = owned.as_ptr();
+        let moved: Vec<u8> = AlefPyBytes::Owned(owned).into();
+        assert_eq!(moved.as_ptr(), owned_pointer);
+
+        let owned = b"wrap-without-copy".to_vec();
+        let owned_pointer = owned.as_ptr();
+        let moved: Vec<u8> = AlefPyBytes::from(owned).into();
+        assert_eq!(moved.as_ptr(), owned_pointer);
+
+        // A Python input stays borrowed: the wrapper points at the interpreter's buffer.
+        let python_bytes = PyBytes::new(py, b"borrowed");
+        let input: AlefPyBytes = python_bytes.extract().unwrap();
+        assert!(matches!(&input, AlefPyBytes::Python(_)));
+        assert_eq!(input.as_ptr(), python_bytes.as_bytes().as_ptr());
     });
 }
 "#;
@@ -426,6 +445,34 @@ fn generated_bytes_and_pyref_boundary_compiles_and_runs() {
         .content
         .clone();
     assert!(source.contains("pub enum AlefPyBytes"), "{source}");
+    // #1040: Python input borrows the bytes object (PyBackedBytes) instead of copying it, and the
+    // owned variant moves through both conversions instead of copying again.
+    assert!(
+        source.contains("Python(pyo3::pybacked::PyBackedBytes)"),
+        "the input variant must borrow the Python buffer:\n{source}"
+    );
+    assert!(
+        source.contains("PyBackedBytes as pyo3::FromPyObject"),
+        "input extraction must go through PyBackedBytes:\n{source}"
+    );
+    assert!(source.contains("Owned(Vec<u8>)"), "{source}");
+    assert!(
+        source.contains("AlefPyBytes::Owned(bytes) => bytes,"),
+        "an owned vector must move back into the core:\n{source}"
+    );
+    assert!(
+        !source.contains("Arc::from(bytes)"),
+        "wrapping an owned vector must not copy it through an Arc:\n{source}"
+    );
+    assert!(
+        source.contains("bytes: val.bytes.map(Into::into)")
+            || source.contains("bytes: val.bytes.map(|item| item.into())"),
+        "an Option<Vec<u8>> field must move through Into, not to_vec:\n{source}"
+    );
+    assert!(
+        !source.contains("bytes: val.bytes.map(|v| v.to_vec())"),
+        "an owned byte vector must not be copied again:\n{source}"
+    );
     assert!(source.contains("pdf_bytes: AlefPyBytes"), "{source}");
     assert!(source.contains("config: pyo3::PyRef<'_, BoundaryConfig>"), "{source}");
     assert!(source.contains("impl From<&BoundaryConfig>"), "{source}");
