@@ -1292,6 +1292,70 @@ register_fn = "register_backend"
         );
     }
 
+    /// A suspend trait method must await the blocking dispatch helper. Calling `__alef_dispatch`
+    /// from the generated async fn would attach the JVM and run the host callback on an async
+    /// worker, parking that worker for the whole call (#1052).
+    #[test]
+    fn jni_async_trait_dispatch_runs_the_host_call_on_the_blocking_pool() {
+        let method = MethodDef {
+            name: "process_image".into(),
+            params: vec![ParamDef {
+                name: "image_bytes".into(),
+                ty: TypeRef::Bytes,
+                is_ref: true,
+                ..Default::default()
+            }],
+            return_type: TypeRef::String,
+            is_async: true,
+            receiver: Some(crate::core::ir::ReceiverKind::Ref),
+            error_type: Some("Error".into()),
+            ..Default::default()
+        };
+        let trait_def = TypeDef {
+            name: "OcrBackend".into(),
+            rust_path: "demo::OcrBackend".into(),
+            is_trait: true,
+            methods: vec![method],
+            ..Default::default()
+        };
+        let config = config_with_trait_bridge("OcrBackend");
+        let api = api_with_types(vec![trait_def]);
+
+        let content = emit_lib_rs(&api, &config);
+
+        assert!(
+            content.contains("self.__alef_dispatch_async(\"process_image\", &args_json).await"),
+            "an async trait method must await the blocking dispatch helper: {content}"
+        );
+        assert!(
+            !content.contains("self.__alef_dispatch(\"process_image\", &args_json)"),
+            "an async trait method must not call the sync dispatch helper: {content}"
+        );
+
+        let helper = {
+            let start = content
+                .find("async fn __alef_dispatch_async")
+                .unwrap_or_else(|| panic!("bridge must define the async dispatch helper:\n{content}"));
+            let rest = &content[start..];
+            let end = rest.find("fn __alef_dispatch(").unwrap_or(rest.len());
+            &rest[..end]
+        };
+        let spawn = helper
+            .find("tokio::task::spawn_blocking(move ||")
+            .unwrap_or_else(|| panic!("async dispatch must run on the blocking pool:\n{helper}"));
+        let attach = helper
+            .find("jvm.attach_current_thread(|env|")
+            .unwrap_or_else(|| panic!("the JVM must be attached inside the blocking closure:\n{helper}"));
+        assert!(
+            attach > spawn,
+            "the JVM attach must sit inside the spawn_blocking closure:\n{helper}"
+        );
+        assert!(
+            helper.contains("jni_dispatch_json(env, &obj, &method_name, &args_json)"),
+            "the host dispatch must run under the blocking thread's attach guard:\n{helper}"
+        );
+    }
+
     #[test]
     fn jni_trait_bridge_preserves_host_exceptions_through_core_errors() {
         let mut config = config_with_trait_bridge("OcrBackend");
