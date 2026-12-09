@@ -18,6 +18,8 @@ const CORE_SOURCE: &str = r#"
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct ExtractInput {
     pub bytes: Option<Vec<u8>>,
+    pub data: Vec<u8>,
+    pub chunks: Vec<Vec<u8>>,
 }
 
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
@@ -113,6 +115,8 @@ fn generated_boundary_accepts_python_bytes_and_a_borrowed_config() {
             py,
             ExtractInput {
                 bytes: Some(AlefPyBytes::Owned(b"abc".to_vec())),
+                data: AlefPyBytes::Owned(vec![7, 8]),
+                chunks: vec![AlefPyBytes::Owned(vec![9])],
                 ..Default::default()
             },
         )
@@ -263,7 +267,11 @@ fn api_surface() -> ApiSurface {
                 rust_path: "test_lib::ExtractInput".into(),
                 has_serde: true,
                 has_default: true,
-                fields: vec![field("bytes", TypeRef::Optional(Box::new(TypeRef::Bytes)))],
+                fields: vec![
+                    field("bytes", TypeRef::Optional(Box::new(TypeRef::Bytes))),
+                    field("data", TypeRef::Bytes),
+                    field("chunks", TypeRef::Vec(Box::new(TypeRef::Bytes))),
+                ],
                 ..Default::default()
             },
             TypeDef {
@@ -472,6 +480,14 @@ fn generated_bytes_and_pyref_boundary_compiles_and_runs() {
     assert!(
         !source.contains("bytes: val.bytes.map(|v| v.to_vec())"),
         "an owned byte vector must not be copied again:\n{source}"
+    );
+    assert!(
+        source.contains("data: val.data.into(),"),
+        "a plain `Vec<u8>` field must move into core:\n{source}"
+    );
+    assert!(
+        source.contains("chunks: val.chunks.into_iter().map(") && !source.contains("chunk.to_vec()"),
+        "a `Vec<Vec<u8>>` field must move every element:\n{source}"
     );
     assert!(source.contains("pdf_bytes: AlefPyBytes"), "{source}");
     assert!(source.contains("config: pyo3::PyRef<'_, BoundaryConfig>"), "{source}");
