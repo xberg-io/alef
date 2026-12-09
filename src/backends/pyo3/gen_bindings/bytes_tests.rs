@@ -33,6 +33,7 @@ pub struct Report {
     pub content: String,
     pub leaves: Vec<Leaf>,
     pub names: Vec<String>,
+    pub extra: std::collections::HashMap<String, String>,
     pub leaf: Option<Leaf>,
     pub count: u32,
 }
@@ -126,6 +127,7 @@ fn generated_boundary_accepts_python_bytes_and_a_borrowed_config() {
                     title: "leaf".to_string(),
                 }],
                 names: vec!["name".to_string()],
+                extra: [("key".to_string(), "value".to_string())].into_iter().collect(),
                 leaf: Some(test_lib::Leaf {
                     title: "optional".to_string(),
                 }),
@@ -138,10 +140,34 @@ fn generated_boundary_accepts_python_bytes_and_a_borrowed_config() {
         assert!(first_content.is(&second_content));
         assert_eq!(first_content.extract::<String>().unwrap(), "hello");
 
+        // A container getter hands out a fresh shallow outer container per read: its elements are
+        // the shared cached Python objects, but mutating the list/dict cannot change the document.
         let first_leaves = report.bind(py).getattr("leaves").unwrap();
         let second_leaves = report.bind(py).getattr("leaves").unwrap();
-        assert!(first_leaves.is(&second_leaves));
+        assert!(
+            !first_leaves.is(&second_leaves),
+            "a Vec field must return a new outer list on every read"
+        );
         assert_eq!(first_leaves.len().unwrap(), 1);
+        assert_eq!(second_leaves.len().unwrap(), 1);
+        assert!(
+            first_leaves.get_item(0).unwrap().is(&second_leaves.get_item(0).unwrap()),
+            "the list elements must stay shared"
+        );
+
+        let first_extra = report.bind(py).getattr("extra").unwrap();
+        let second_extra = report.bind(py).getattr("extra").unwrap();
+        assert!(
+            !first_extra.is(&second_extra),
+            "a Map field must return a new outer dict on every read"
+        );
+        assert_eq!(
+            first_extra
+                .extract::<std::collections::HashMap<String, String>>()
+                .unwrap(),
+            [("key".to_string(), "value".to_string())].into_iter().collect()
+        );
+
         assert_eq!(
             report.bind(py).getattr("count").unwrap().extract::<u32>().unwrap(),
             7
@@ -207,6 +233,10 @@ fn api_surface() -> ApiSurface {
                     field("content", TypeRef::String),
                     field("leaves", TypeRef::Vec(Box::new(TypeRef::Named("Leaf".into())))),
                     field("names", TypeRef::Vec(Box::new(TypeRef::String))),
+                    field(
+                        "extra",
+                        TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::String)),
+                    ),
                     field("leaf", TypeRef::Optional(Box::new(TypeRef::Named("Leaf".into())))),
                     field("count", TypeRef::Primitive(PrimitiveType::U32)),
                 ],

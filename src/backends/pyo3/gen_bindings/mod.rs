@@ -481,7 +481,13 @@ impl Backend for ConfiguredPyo3Backend {
                 // Heavy fields (strings, byte payloads, containers, nested mirrors) would rebuild
                 // their whole Python object on every `#[pyo3(get)]` read; cache each one on the
                 // instance instead. See `host_getters` and alef #1044. ~keep
-                let getters = host_getters::host_getters(typ, config_ref, &opaque_types);
+                // The cache relies on the mirror being get-only after construction. `frozen`
+                // supplies that guarantee; an `unsendable` mirror keeps plain field getters.
+                let cache_fields = type_cfg
+                    .struct_attrs
+                    .iter()
+                    .any(|attr| attr.starts_with("pyclass") && attr.contains("frozen"));
+                let getters = host_getters::host_getters(typ, config_ref, &opaque_types, cache_fields);
                 let struct_code = generators::gen_struct_with_rename(
                     typ,
                     &mapper,
