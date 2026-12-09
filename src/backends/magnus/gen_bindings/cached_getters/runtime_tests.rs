@@ -1,9 +1,10 @@
-//! Runtime proof that a cached getter hands back the same Ruby object on every read.
+//! Runtime proof that the cached getters preserve the pre-cache mutation semantics.
 //!
 //! The shape-level tests assert what the generator emits; this builds the emitted binding against
 //! a tiny core crate and exercises it from Ruby, where object identity and GC marking are
-//! observable. Without the cache `result.results` builds a fresh Array (and deep-clones every
-//! document) on each call, so `equal?` would be false.
+//! observable. A mirrored wrapper is immutable and shared across reads, so `equal?` is true. A
+//! container of mirrors is mutable Ruby and must be copied on every read, so appending to it or
+//! replacing an element cannot reach the document. Scalars keep the plain getter and are rebuilt.
 
 use crate::backends::magnus::MagnusBackend;
 use crate::core::backend::Backend;
@@ -58,6 +59,7 @@ gem_name = "sample_core"
                 "ExtractionResult",
                 vec![
                     field("results", TypeRef::Vec(Box::new(TypeRef::Named("Document".into())))),
+                    field("primary", TypeRef::Named("Document".into())),
                     field("count", TypeRef::Primitive(crate::core::ir::PrimitiveType::U64)),
                     field("summary", TypeRef::Optional(Box::new(TypeRef::String))),
                 ],
@@ -88,6 +90,7 @@ pub struct Document {
 
 pub struct ExtractionResult {
     pub results: Vec<Document>,
+    pub primary: Document,
     pub count: u64,
     pub summary: Option<String>,
 }
@@ -98,6 +101,10 @@ pub fn make_result() -> ExtractionResult {
             content: "hello".to_string(),
             tags: vec!["a".to_string(), "b".to_string()],
         }],
+        primary: Document {
+            content: "primary".to_string(),
+            tags: vec![],
+        },
         count: 1,
         summary: Some("done".to_string()),
     }
@@ -113,24 +120,34 @@ raise "content=#{result.results.first.content.inspect}" unless result.results.fi
 raise "summary=#{result.summary.inspect}" unless result.summary == "done"
 raise "tags=#{result.results.first.tags.inspect}" unless result.results.first.tags == ["a", "b"]
 
-raise "result.results is rebuilt per read" unless result.results.equal?(result.results)
-raise "result.summary is rebuilt per read" unless result.summary.equal?(result.summary)
-document = result.results.first
-raise "document is rebuilt per read" unless document.equal?(result.results.first)
-raise "document.content is rebuilt per read" unless document.content.equal?(document.content)
+# A mirrored wrapper has no setters and its Rust value never changes, so it is shared across reads.
+raise "result.primary is rebuilt per read" unless result.primary.equal?(result.primary)
+raise "a result element is rebuilt per read" unless result.results.first.equal?(result.results.first)
+
+# A container of mirrors is mutable Ruby, so every read must hand back a fresh Array.
+raise "result.results is shared across reads" if result.results.equal?(result.results)
+copy = result.results
+copy << :junk
+copy[0] = nil
+raise "appending to the returned array changed the document" unless result.results.length == 1
+raise "replacing an element changed the document" unless result.results.first.content == "hello"
+
+# A scalar keeps the plain getter, so it is rebuilt per read and never cached.
+raise "a String getter was cached" if result.results.first.content.equal?(result.results.first.content)
+raise "a Vec<String> getter was cached" if result.results.first.tags.equal?(result.results.first.tags)
 
 # The cached objects are reachable only through the wrapped Rust struct, so a full GC (and a
 # compacting pass where supported) must see them through DataTypeFunctions::mark. If they were
 # unmarked the VALUE would dangle after this point.
-document = nil
-first = result.results
+copy = nil
 first = nil
+document = nil
 GC.start
 GC.compact if GC.respond_to?(:compact)
-raise "result.results did not survive GC" unless result.results.equal?(result.results)
-raise "content did not survive GC" unless result.results.first.content == "hello"
+raise "result.primary did not survive GC" unless result.primary.equal?(result.primary)
+raise "result.results did not survive GC" unless result.results.first.content == "hello"
 
-puts "PASS: cached getters return the same Ruby object"
+puts "PASS: cached getters share wrappers and copy containers"
 "#;
 
 fn write_fixture(directory: &std::path::Path) {
@@ -181,7 +198,7 @@ edition = "2024"
 }
 
 #[test]
-fn cached_getters_return_the_same_ruby_object_across_reads() {
+fn cached_getters_share_wrappers_and_copy_containers() {
     let Some(ruby_binary) = crate::test_support::toolchain::RUBY.open() else {
         return;
     };
@@ -224,6 +241,6 @@ fn cached_getters_return_the_same_ruby_object_across_reads() {
     assert!(ruby.status.success(), "{}", String::from_utf8_lossy(&ruby.stderr));
     assert_eq!(
         String::from_utf8(ruby.stdout).unwrap().trim(),
-        "PASS: cached getters return the same Ruby object"
+        "PASS: cached getters share wrappers and copy containers"
     );
 }

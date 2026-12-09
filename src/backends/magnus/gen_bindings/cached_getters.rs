@@ -1,15 +1,21 @@
 //! Cache the Ruby object a mirrored field converts to, so a repeated getter does not rebuild it.
 //!
 //! A generated accessor returns an owned clone of its field: `fn results(&self) -> Vec<Document>`
-//! deep-clones every document, page, table and image in the result, and a `String` accessor copies
-//! its whole payload. A loop like `result.results.each { |item| item.content }` therefore
-//! re-clones the entire result once per element, i.e. quadratic in the result size (#1044).
+//! deep-clones every document, page, table and image in the result. A loop like
+//! `result.results.each { |item| item.content }` therefore re-clones the entire result once per
+//! element, i.e. quadratic in the result size (#1044).
 //!
-//! A mirrored struct is never mutated after construction: generated methods copy their fields into
-//! a core value and do not write back, and no accessor exists that could assign a field. The
-//! converted Ruby object can therefore be built once and handed out again on later reads. A heavy
-//! field gains a `__alef_cached_<name>: AlefCachedValue` companion on the wrapped struct, and its
-//! accessor converts on the first read only.
+//! Only a conversion that does real deep work is cached: a field whose type transitively contains
+//! a mirrored struct or enum. Scalars — `String`, `Bytes`, `Path`, `Char`, `Json`, and containers
+//! whose elements are all scalars — keep their plain getter, exactly as before the cache existed.
+//! Caching them would save a copy but change the object a caller receives.
+//!
+//! Sharing is only unobservable for the mirror itself. A mirrored struct/enum has no setters and
+//! its Rust value never changes after construction, so `Named` (and `Option<Named>`) hands back the
+//! cached wrapper directly. A container of mirrors (`Vec<Named>`, `Map<_, Named>`, and their
+//! optional forms) is mutable Ruby, so its accessor caches the converted container but builds a
+//! fresh Array/Hash tree over the cached elements on every read: `result.results << doc` must not
+//! reach the document, and the next read must not see it.
 //!
 //! The cached value lives behind [`magnus::value::Opaque`] so no raw Ruby object sits on the Rust
 //! heap, and the struct's `DataTypeFunctions::mark` (enabled by `#[magnus(class = ..., mark)]` on
@@ -25,29 +31,69 @@ use crate::core::config::TraitBridgeConfig;
 use crate::core::ir::{FieldDef, TypeDef, TypeRef};
 use ahash::AHashSet;
 
+/// How a cached field's accessor hands the cached object back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CacheKind {
+    /// A mirrored struct or enum, or an `Option` of one. The wrapper has no setters and its Rust
+    /// value never changes, so the same object can be handed out on every read.
+    Wrapper,
+    /// A container of mirrored values. The converted container is cached, but each read builds a
+    /// fresh Array/Hash tree over the cached elements so mutating the result cannot reach the
+    /// document.
+    Container,
+}
+
+/// A field whose conversion is cached, and how its accessor must hand the cache back.
+pub(super) struct CachedField<'a> {
+    pub field: &'a FieldDef,
+    pub kind: CacheKind,
+}
+
 /// The companion field that caches a heavy field's converted Ruby object.
 pub(super) fn cache_field_name(field_name: &str) -> String {
     format!("__alef_cached_{field_name}")
 }
 
-/// Whether a field's value is expensive enough to build that it is worth caching.
-///
-/// Opaque types are skipped: their binding value is an `Arc`-backed handle whose `Clone` is cheap,
-/// and several are `unsendable` wrappers the host does not own.
-fn is_heavy_type(ty: &TypeRef, opaque_types: &AHashSet<String>) -> bool {
+/// Whether `ty` transitively contains a mirrored struct/enum, i.e. a conversion that rebuilds Ruby
+/// objects rather than copying a scalar.
+fn contains_mirrored_named(ty: &TypeRef, opaque_types: &AHashSet<String>) -> bool {
     match ty {
-        // Each of these copies its whole contents into a fresh Ruby object per read.
-        TypeRef::String | TypeRef::Json | TypeRef::Bytes | TypeRef::Path | TypeRef::Char => true,
-        // A container builds a fresh Ruby Array/Hash and clones every element per read.
-        TypeRef::Vec(_) | TypeRef::Map(_, _) => true,
-        TypeRef::Optional(inner) => is_heavy_type(inner, opaque_types),
-        // A mirrored struct/enum clones all of its fields per read; an opaque handle does not.
         TypeRef::Named(name) => !opaque_types.contains(name.as_str()),
-        TypeRef::Primitive(_) | TypeRef::Duration | TypeRef::Unit => false,
+        TypeRef::Optional(inner) | TypeRef::Vec(inner) => contains_mirrored_named(inner, opaque_types),
+        TypeRef::Map(key, value) => {
+            contains_mirrored_named(key, opaque_types) || contains_mirrored_named(value, opaque_types)
+        }
+        TypeRef::Primitive(_)
+        | TypeRef::String
+        | TypeRef::Char
+        | TypeRef::Bytes
+        | TypeRef::Path
+        | TypeRef::Json
+        | TypeRef::Unit
+        | TypeRef::Duration => false,
     }
 }
 
-/// The heavy fields of `typ`, in declaration order, that get a cached getter.
+/// How `ty` must be cached, or `None` when its conversion is a cheap copy that keeps the plain
+/// getter.
+fn cache_kind(ty: &TypeRef, opaque_types: &AHashSet<String>) -> Option<CacheKind> {
+    match ty {
+        // A mirrored struct/enum has no setters and never changes, so sharing it is unobservable.
+        TypeRef::Named(name) if !opaque_types.contains(name.as_str()) => Some(CacheKind::Wrapper),
+        TypeRef::Optional(inner) => cache_kind(inner, opaque_types),
+        // A container of mirrors is mutable Ruby; cache the conversion but copy the container on
+        // every read. A container of scalars is not cached at all.
+        TypeRef::Vec(inner) if contains_mirrored_named(inner, opaque_types) => Some(CacheKind::Container),
+        TypeRef::Map(key, value)
+            if contains_mirrored_named(key, opaque_types) || contains_mirrored_named(value, opaque_types) =>
+        {
+            Some(CacheKind::Container)
+        }
+        _ => None,
+    }
+}
+
+/// The fields of `typ`, in declaration order, that get a cached getter.
 ///
 /// Filters exactly like the struct declaration and the accessor loop: a field excluded from the
 /// binding, or carrying a trait-bridge handle that must not cross a thread boundary, has no
@@ -56,10 +102,10 @@ pub(super) fn cached_fields<'a>(
     typ: &'a TypeDef,
     opaque_types: &AHashSet<String>,
     trait_bridges: &[TraitBridgeConfig],
-) -> Vec<&'a FieldDef> {
+) -> Vec<CachedField<'a>> {
     binding_fields(&typ.fields)
         .filter(|field| !is_thread_unsafe_field(field, trait_bridges))
-        .filter(|field| is_heavy_type(&field.ty, opaque_types))
+        .filter_map(|field| cache_kind(&field.ty, opaque_types).map(|kind| CachedField { field, kind }))
         .collect()
 }
 
@@ -72,7 +118,7 @@ pub(super) fn api_has_cached_getters(api: &crate::core::ir::ApiSurface, opaque_t
     api.types
         .iter()
         .filter(|typ| !typ.is_trait && !typ.is_opaque)
-        .any(|typ| binding_fields(&typ.fields).any(|field| is_heavy_type(&field.ty, opaque_types)))
+        .any(|typ| binding_fields(&typ.fields).any(|field| cache_kind(&field.ty, opaque_types).is_some()))
 }
 
 /// Insert the cache-field initialisers into a core→binding `From` struct literal.
@@ -82,16 +128,16 @@ pub(super) fn api_has_cached_getters(api: &crate::core::ir::ApiSurface, opaque_t
 /// shared template's rendered output is not newline-formatted here (rustfmt runs later, on the
 /// written file). Every cache field goes right before that closing brace; the template already
 /// leaves a trailing comma after the last real field.
-pub(super) fn init_caches_in_struct_literal(code: &str, cached: &[&FieldDef]) -> String {
+pub(super) fn init_caches_in_struct_literal(code: &str, cached: &[CachedField<'_>]) -> String {
     insert_cache_initialisers(code, cached)
 }
 
 /// Append the cache-field initialisers to the generated kwargs constructor's `Self { ... }`.
-pub(super) fn init_caches_in_constructor(code: &str, cached: &[&FieldDef]) -> String {
+pub(super) fn init_caches_in_constructor(code: &str, cached: &[CachedField<'_>]) -> String {
     insert_cache_initialisers(code, cached)
 }
 
-fn insert_cache_initialisers(code: &str, cached: &[&FieldDef]) -> String {
+fn insert_cache_initialisers(code: &str, cached: &[CachedField<'_>]) -> String {
     if cached.is_empty() {
         return code.to_string();
     }
@@ -104,7 +150,7 @@ fn insert_cache_initialisers(code: &str, cached: &[&FieldDef]) -> String {
     };
     let initialisers: String = cached
         .iter()
-        .map(|field| format!(" {}: Default::default(),", cache_field_name(&field.name)))
+        .map(|cached| format!(" {}: Default::default(),", cache_field_name(&cached.field.name)))
         .collect();
     let mut out = String::with_capacity(code.len() + initialisers.len());
     out.push_str(&code[..close]);

@@ -576,7 +576,7 @@ fn byte_field_getters_use_the_non_deprecated_str_from_slice() {
             optional,
             ..Default::default()
         };
-        let code = gen_field_accessor(&field, &mapper, false);
+        let code = gen_field_accessor(&field, &mapper, None);
         assert!(!code.contains("RString::from_slice"), "{code}");
         assert!(
             code.contains("magnus::Ruby::str_from_slice(&unsafe { magnus::Ruby::get_unchecked() }, "),

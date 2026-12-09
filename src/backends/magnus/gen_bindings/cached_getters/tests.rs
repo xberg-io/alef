@@ -19,14 +19,30 @@ fn typedef(name: &str, fields: Vec<FieldDef>) -> TypeDef {
     }
 }
 
+fn named(name: &str) -> TypeRef {
+    TypeRef::Named(name.to_string())
+}
+
+fn generated_methods(typ: &TypeDef) -> String {
+    crate::backends::magnus::gen_bindings::classes::gen_struct_methods(
+        typ,
+        &MagnusMapper,
+        &AHashSet::default(),
+        "test_lib",
+        true,
+        &[],
+        &std::collections::HashSet::default(),
+    )
+}
+
 #[test]
-fn caches_containers_strings_and_nested_mirrors_but_not_scalars() {
+fn caches_only_fields_whose_conversion_contains_a_mirror() {
     let typ = typedef(
         "ExtractionResult",
         vec![
             field("content", TypeRef::String),
             field("count", TypeRef::Primitive(PrimitiveType::U64)),
-            field("results", TypeRef::Vec(Box::new(TypeRef::Named("Document".into())))),
+            field("results", TypeRef::Vec(Box::new(named("Document")))),
             field(
                 "embedding",
                 TypeRef::Optional(Box::new(TypeRef::Vec(Box::new(TypeRef::Primitive(PrimitiveType::F32))))),
@@ -35,18 +51,73 @@ fn caches_containers_strings_and_nested_mirrors_but_not_scalars() {
                 "hash",
                 TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::String)),
             ),
+            field("labels", TypeRef::Vec(Box::new(TypeRef::String))),
+            field("primary", named("Document")),
+            field("optional_document", TypeRef::Optional(Box::new(named("Document")))),
         ],
     );
-    let cached: Vec<String> = cached_fields(&typ, &AHashSet::default(), &[])
+    let cached: Vec<(String, CacheKind)> = cached_fields(&typ, &AHashSet::default(), &[])
         .iter()
-        .map(|field| field.name.clone())
+        .map(|cached| (cached.field.name.clone(), cached.kind))
         .collect();
-    assert_eq!(cached, ["content", "results", "embedding", "hash"]);
+    assert_eq!(
+        cached,
+        [
+            ("results".to_string(), CacheKind::Container),
+            ("primary".to_string(), CacheKind::Wrapper),
+            ("optional_document".to_string(), CacheKind::Wrapper),
+        ],
+        "only a field that transitively contains a mirrored type is cached, and a container of \
+         mirrors is copied per read while a bare mirror is shared"
+    );
+}
+
+#[test]
+fn scalar_shapes_keep_their_plain_getter_and_gain_no_cache_field() {
+    let typ = typedef(
+        "Document",
+        vec![
+            field("content", TypeRef::String),
+            field("tags", TypeRef::Vec(Box::new(TypeRef::String))),
+            field(
+                "metadata",
+                TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::String)),
+            ),
+        ],
+    );
+    let struct_code = crate::backends::magnus::gen_bindings::classes::gen_struct(
+        &typ,
+        &MagnusMapper,
+        &AHashSet::default(),
+        "TestLib",
+        "test_lib",
+        true,
+        &[],
+        false,
+    );
+    assert!(!struct_code.contains("AlefCachedValue"), "{struct_code}");
+    assert!(!struct_code.contains("__alef_cached_"), "{struct_code}");
+    assert!(
+        struct_code.contains("#[magnus::wrap(class = \"TestLib::Document\")]"),
+        "a struct with no mirrored field keeps the plain wrapper:\n{struct_code}"
+    );
+
+    let methods = generated_methods(&typ);
+    assert!(
+        methods.contains("fn content(&self) -> String") && methods.contains("self.content.clone()"),
+        "a String field keeps its direct getter:\n{methods}"
+    );
+    assert!(
+        methods.contains("fn tags(&self) -> Vec<String>") && methods.contains("self.tags.clone()"),
+        "a Vec<String> field keeps its direct getter:\n{methods}"
+    );
+    assert!(!methods.contains("fetch_or_store"), "{methods}");
+    assert!(!methods.contains("fetch_or_rebuild"), "{methods}");
 }
 
 #[test]
 fn opaque_handles_keep_their_cheap_direct_getter() {
-    let typ = typedef("Holder", vec![field("handle", TypeRef::Named("Handle".into()))]);
+    let typ = typedef("Holder", vec![field("handle", named("Handle"))]);
     let mut opaque = AHashSet::default();
     opaque.insert("Handle".to_string());
     assert!(
@@ -56,11 +127,12 @@ fn opaque_handles_keep_their_cheap_direct_getter() {
 }
 
 #[test]
-fn struct_declaration_adds_a_marked_cache_field_for_every_heavy_field() {
+fn struct_declaration_adds_a_marked_cache_field_for_every_mirrored_field() {
     let typ = typedef(
         "ExtractionResult",
         vec![
-            field("results", TypeRef::Vec(Box::new(TypeRef::Named("Document".into())))),
+            field("results", TypeRef::Vec(Box::new(named("Document")))),
+            field("content", TypeRef::String),
             field("count", TypeRef::Primitive(PrimitiveType::U64)),
         ],
     );
@@ -85,6 +157,10 @@ fn struct_declaration_adds_a_marked_cache_field_for_every_heavy_field() {
     );
     assert!(code.contains("self.__alef_cached_results.mark(marker);"), "{code}");
     assert!(
+        !code.contains("__alef_cached_content"),
+        "a String getter copies a scalar and must not be cached:\n{code}"
+    );
+    assert!(
         !code.contains("__alef_cached_count"),
         "a u64 getter is cheap and must not be cached:\n{code}"
     );
@@ -96,23 +172,44 @@ fn struct_declaration_adds_a_marked_cache_field_for_every_heavy_field() {
 }
 
 #[test]
-fn cached_accessor_converts_once_instead_of_cloning_per_read() {
+fn mirrored_wrapper_accessor_hands_back_the_cached_object() {
+    let typ = typedef("ExtractionResult", vec![field("primary", named("Document"))]);
+    let code = generated_methods(&typ);
+    let primary = code
+        .split("fn primary(")
+        .nth(1)
+        .unwrap_or_else(|| panic!("expected a `primary` getter:\n{code}"));
+    assert!(
+        primary.contains("&self) -> magnus::Value"),
+        "a cached wrapper getter hands back the converted object:\n{code}"
+    );
+    assert!(
+        primary.contains(
+            "self.__alef_cached_primary.fetch_or_store(|ruby| magnus::IntoValue::into_value_with(self.primary.clone(), ruby))"
+        ),
+        "a bare mirror is shared directly:\n{code}"
+    );
+    assert!(
+        !primary.contains("fetch_or_rebuild"),
+        "a wrapper has no mutable container to copy:\n{code}"
+    );
+    assert!(
+        code.contains("__alef_cached_primary: Default::default(),"),
+        "the generated kwargs constructor must initialise the cache:\n{code}"
+    );
+    syn::parse_file(&code).unwrap_or_else(|error| panic!("generated getters must parse: {error}\n{code}"));
+}
+
+#[test]
+fn container_accessor_copies_the_cached_array_on_every_read() {
     let typ = typedef(
         "ExtractionResult",
         vec![
-            field("results", TypeRef::Vec(Box::new(TypeRef::Named("Document".into())))),
+            field("results", TypeRef::Vec(Box::new(named("Document")))),
             field("count", TypeRef::Primitive(PrimitiveType::U64)),
         ],
     );
-    let code = crate::backends::magnus::gen_bindings::classes::gen_struct_methods(
-        &typ,
-        &MagnusMapper,
-        &AHashSet::default(),
-        "test_lib",
-        true,
-        &[],
-        &std::collections::HashSet::default(),
-    );
+    let code = generated_methods(&typ);
     let results = code
         .split("fn results(")
         .nth(1)
@@ -123,9 +220,10 @@ fn cached_accessor_converts_once_instead_of_cloning_per_read() {
         "a cached getter hands back the converted object:\n{code}"
     );
     assert!(
-        results
-            .contains("self.__alef_cached_results.fetch_or_store(|ruby| magnus::IntoValue::into_value_with(self.results.clone(), ruby))"),
-        "the getter must go through the cache:\n{code}"
+        results.contains(
+            "self.__alef_cached_results.fetch_or_rebuild(|ruby| magnus::IntoValue::into_value_with(self.results.clone(), ruby))"
+        ),
+        "the getter must cache the conversion and rebuild the container per read:\n{code}"
     );
     assert_eq!(
         results.matches("self.results.clone()").count(),
@@ -144,22 +242,18 @@ fn cached_accessor_converts_once_instead_of_cloning_per_read() {
 }
 
 #[test]
-fn to_s_reads_the_cached_content_object() {
+fn to_s_returns_a_plain_string() {
     let typ = typedef("Document", vec![field("content", TypeRef::String)]);
-    let code = crate::backends::magnus::gen_bindings::classes::gen_struct_methods(
-        &typ,
-        &MagnusMapper,
-        &AHashSet::default(),
-        "test_lib",
-        true,
-        &[],
-        &std::collections::HashSet::default(),
-    );
+    let code = generated_methods(&typ);
     let to_s = code.split("fn to_s(").nth(1).expect("expected to_s");
-    assert!(to_s.contains("self.__alef_cached_content.fetch_or_store"), "{code}");
     assert!(
-        !to_s.contains("self.content.clone()\n"),
-        "to_s must not copy the content on every call:\n{code}"
+        to_s.contains("&self) -> String"),
+        "content is a String, so to_s keeps its String return:\n{code}"
+    );
+    assert!(to_s.contains("self.content.clone()"), "{code}");
+    assert!(
+        !to_s.contains("fetch_or_store"),
+        "a String conversion must not be cached:\n{code}"
     );
 }
 
@@ -236,7 +330,7 @@ fn from_core_initialises_every_cache_companion() {
     let typ = typedef(
         "ExtractionResult",
         vec![
-            field("results", TypeRef::Vec(Box::new(TypeRef::Named("Document".into())))),
+            field("results", TypeRef::Vec(Box::new(named("Document")))),
             field("count", TypeRef::Primitive(PrimitiveType::U64)),
         ],
     );

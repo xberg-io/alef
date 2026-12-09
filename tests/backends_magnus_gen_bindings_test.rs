@@ -5456,18 +5456,18 @@ fn test_bytes_fields_and_methods_cross_as_ruby_strings() {
     let content = &lib.content;
 
     assert!(
-        content.contains("fn data(&self) -> magnus::Value")
+        content.contains("fn data(&self) -> magnus::RString")
             && content.contains("magnus::Ruby::str_from_slice(&unsafe { magnus::Ruby::get_unchecked() }, &self.data)"),
-        "a Bytes field accessor must hand back a cached Ruby String built from the bytes:\n{content}"
+        "a Bytes field accessor must return a Ruby String built from the bytes:\n{content}"
     );
     assert!(
-        content.contains("fn thumbnail(&self) -> magnus::Value")
+        content.contains("fn thumbnail(&self) -> Option<magnus::RString>")
             && content.contains("self.thumbnail.as_ref().map(|value| magnus::Ruby::str_from_slice(&unsafe { magnus::Ruby::get_unchecked() }, value))"),
-        "an optional Bytes accessor must map the Option to a cached Ruby String:\n{content}"
+        "an optional Bytes accessor must map the Option to a Ruby String:\n{content}"
     );
     assert!(
         // magnus has no `IntoValue` for `Vec<RString>`, so the list crosses as a Ruby `Array`.
-        content.contains("fn pages(&self) -> magnus::Value")
+        content.contains("fn pages(&self) -> magnus::RArray")
             && content.contains("magnus::Ruby::ary_from_iter(&unsafe { magnus::Ruby::get_unchecked() }, self.pages.iter().map(|value| magnus::Ruby::str_from_slice(&unsafe { magnus::Ruby::get_unchecked() }, value)))"),
         "a Vec<Bytes> accessor must return an Array of Ruby Strings:\n{content}"
     );
