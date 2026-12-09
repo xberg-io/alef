@@ -136,10 +136,11 @@ fn render_facade_and_stub(api: &ApiSurface) -> (String, String) {
     (facade, stub)
 }
 
-/// The argument list of `return _rust.<CONFIG_TYPE>(` in the rendered facade, one entry per
-/// top-level comma.
+/// The argument list of `_alef_native = _rust.<CONFIG_TYPE>(` in the rendered facade, one entry
+/// per top-level comma. The converter binds the constructed native object before caching it in
+/// the module-level identity map (#1052), so the call is no longer the `return` expression itself.
 fn constructor_call_arguments(facade: &str) -> Vec<String> {
-    let marker = format!("return _rust.{CONFIG_TYPE}(");
+    let marker = format!(" = _rust.{CONFIG_TYPE}(");
     let start = facade
         .find(&marker)
         .map(|idx| idx + marker.len())

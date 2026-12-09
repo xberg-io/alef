@@ -669,11 +669,12 @@ fn options_dataclass_serializes_with_asdict_and_no_private_cache_key() {
         "an internal cache field must not leak into the emitted dataclass:\n{generated}"
     );
 
-    // `slots=True` needs Python 3.10. Resolve the interpreter loudly: returning quietly on a
-    // missing or too-old `python3` would let this regression check pass by examining nothing.
+    // `weakref_slot=True` needs Python 3.11 (the package floor). Resolve the interpreter loudly:
+    // returning quietly on a missing or too-old `python3` would let this regression check pass by
+    // examining nothing.
     let python = "python3";
     let version_gate = std::process::Command::new(python)
-        .args(["-c", "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)"])
+        .args(["-c", "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)"])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -681,7 +682,7 @@ fn options_dataclass_serializes_with_asdict_and_no_private_cache_key() {
         .unwrap_or_else(|error| panic!("the asdict probe requires a working `{python}`: {error}"));
     assert!(
         version_gate.success(),
-        "the asdict probe requires Python 3.10 or newer (ADR 0012's package floor is 3.11); `{python}` failed the version gate"
+        "the asdict probe requires Python 3.11 or newer (ADR 0012's package floor); `{python}` failed the version gate"
     );
 
     let directory = tempfile::tempdir().expect("temporary Python module");

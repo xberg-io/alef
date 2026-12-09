@@ -342,7 +342,10 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_options_py(
             continue;
         }
 
-        out.push_str("@dataclass(frozen=True, slots=True)\n");
+        // `weakref_slot=True` gives the frozen config a weak-reference hook for the module-level
+        // `_to_rust_*` cache (#1052). It is not a dataclass field: `dataclasses.fields()`,
+        // `asdict()`, `replace()`, `repr` and `==` stay exactly the declared wire fields. ~keep
+        out.push_str("@dataclass(frozen=True, slots=True, weakref_slot=True)\n");
         out.push_str(&crate::backends::pyo3::template_env::render(
             "dataclass_header.jinja",
             crate::alef_context! { name => &typ.name },

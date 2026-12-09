@@ -65,6 +65,18 @@ pub(super) fn emit_converters(
 ) {
     let reexported_names: AHashSet<&str> = reexported_types.iter().map(|s| s.as_str()).collect();
     out.push_str("_E = TypeVar(\"_E\")\n\n");
+    // The converted native tree is cached at module level, keyed by `id(value)`, never written on
+    // the frozen options dataclass: `dataclasses.asdict()` deep-copies declared fields only and
+    // `replace()`/`repr`/`==`/`slots` stay exactly as emitted. The weakref is what proves the id
+    // still belongs to the same live object (a recycled id is rejected), and a non-weakref-able
+    // value (a dict, a foreign object) simply skips caching in the converter. ~keep
+    let uses_native_cache = needed_converters.iter().any(|type_name| {
+        !reexported_names.contains(type_name.as_str()) && !options_field_bridges.contains_key(type_name.as_str())
+    });
+    if uses_native_cache {
+        out.push_str("_ALEF_NATIVE_CACHE: dict[int, tuple[Any, object]] = {}\n");
+        out.push_str("_ALEF_NATIVE_CACHE_LIMIT = 64\n\n");
+    }
     out.push_str(
     "def _pascal_to_snake(value: str) -> str:\n    \"\"\"Convert PascalCase/camelCase to snake_case (AtxClosed -> atx_closed).\"\"\"\n    out_chars: list[str] = []\n    for index, ch in enumerate(value):\n        if ch.isupper() and index > 0 and (value[index - 1].islower() or (index + 1 < len(value) and value[index + 1].islower())):\n            out_chars.append(\"_\")\n        out_chars.append(ch.lower())\n    return \"\".join(out_chars)\n\n\n",
 );
@@ -410,10 +422,26 @@ pub(super) fn emit_converters(
             out.push_str("    return value\n\n\n");
             continue;
         }
+        // Reuse the native tree this exact options object produced last time. The cache lives in
+        // a module-level dict keyed by `id(value)`, never on the frozen dataclass, so
+        // `dataclasses.asdict()`/`replace()`/`repr`/`==`/`slots` are untouched. A type whose field
+        // is a visitor-override bridge is excluded: that field's value can differ per call, so a
+        // cached native object would pin the first host object. ~keep
+        let cache_native = bridge_visitor_field.is_none();
+        if cache_native {
+            out.push_str("    _alef_cached = _ALEF_NATIVE_CACHE.get(id(value))\n");
+            out.push_str("    if (\n");
+            out.push_str("        _alef_cached is not None\n");
+            out.push_str("        and _alef_cached[0]() is value\n");
+            out.push_str(&format!("        and isinstance(_alef_cached[1], _rust.{type_name})\n"));
+            out.push_str("    ):\n");
+            out.push_str("        return _alef_cached[1]\n");
+        }
         out.push_str(&crate::backends::pyo3::template_env::render(
             "converters/return_constructed.jinja",
             crate::alef_context! {
                 type_name => type_name,
+                binding => if cache_native { "_alef_native = " } else { "return " },
             },
         ));
 
@@ -765,7 +793,26 @@ pub(super) fn emit_converters(
             }
         }
 
-        out.push_str("    )\n\n\n");
+        out.push_str("    )\n");
+        if cache_native {
+            // Bound the cache. Drop entries whose weakref died first, then clear if every live
+            // entry still fills it. A value that cannot be weakly referenced (dict, foreign
+            // object) skips caching rather than raising. ~keep
+            out.push_str("    if len(_ALEF_NATIVE_CACHE) >= _ALEF_NATIVE_CACHE_LIMIT:\n");
+            out.push_str(
+                "        for _alef_stale in [key for key, entry in _ALEF_NATIVE_CACHE.items() if entry[0]() is None]:\n",
+            );
+            out.push_str("            del _ALEF_NATIVE_CACHE[_alef_stale]\n");
+            out.push_str("        if len(_ALEF_NATIVE_CACHE) >= _ALEF_NATIVE_CACHE_LIMIT:\n");
+            out.push_str("            _ALEF_NATIVE_CACHE.clear()\n");
+            out.push_str("    try:\n");
+            out.push_str("        _ALEF_NATIVE_CACHE[id(value)] = (weakref.ref(value), _alef_native)\n");
+            out.push_str("    except TypeError:\n");
+            out.push_str("        pass\n");
+            out.push_str("    return _alef_native\n\n\n");
+        } else {
+            out.push_str("\n\n");
+        }
         out.insert_str(helpers_insert_pos, &optional_kwarg_helpers);
     }
 }
