@@ -577,10 +577,10 @@ impl Pyo3BridgeGenerator {
 
     fn async_py_arg(&self, p: &crate::core::ir::ParamDef) -> String {
         match (&p.ty, p.is_ref) {
-            (TypeRef::Bytes, true) if p.optional => {
-                format!("{}.as_deref().map(|v| pyo3::types::PyBytes::new(py, v))", p.name)
-            }
-            (TypeRef::Bytes, true) => format!("pyo3::types::PyBytes::new(py, &{})", p.name),
+            // A borrowed `&[u8]` was already turned into an owned `Py<PyBytes>` by
+            // `async_param_cloning`, off the async worker. Passing that handle is enough: building
+            // a second `PyBytes` from an intermediate `Vec<u8>` copied the raster twice (#1047).
+            (TypeRef::Bytes, true) => p.name.clone(),
             (TypeRef::Path, true) if p.optional => format!("{}_str.as_deref()", p.name),
             (TypeRef::Path, true) => format!("{}_str.as_str()", p.name),
             (TypeRef::Named(n), _) if self.is_native_struct_param(n) => {

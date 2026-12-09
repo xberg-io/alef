@@ -346,7 +346,8 @@ fn sensitive_dataclass_fields_are_excluded_from_repr_without_changing_values() {
     );
 
     // Resolving on PATH is not enough: a version-manager shim resolves, then exits non-zero. ~keep
-    let python_runs = std::process::Command::new("python3")
+    let python = crate::backends::pyo3::gen_bindings::probe_python();
+    let python_runs = std::process::Command::new(&python)
         .arg("--version")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -358,7 +359,6 @@ fn sensitive_dataclass_fields_are_excluded_from_repr_without_changing_values() {
     }
     let directory = tempfile::tempdir().expect("temporary Python module");
     std::fs::write(directory.path().join("options.py"), generated).expect("generated options module must be written");
-    let python = "python3";
     let probe = r#"
 from dataclasses import asdict
 from options import Credentials
@@ -369,7 +369,7 @@ assert secret not in repr(credentials)
 assert secret not in str(credentials)
 assert asdict(credentials)["token"] == secret
 "#;
-    let output = std::process::Command::new(python)
+    let output = std::process::Command::new(&python)
         .arg("-c")
         .arg(probe)
         .current_dir(directory.path())
@@ -600,7 +600,8 @@ fn unit_enum_in_options_module_renders_as_str_enum() {
     assert!(!generated.contains("(str, Enum)"), "{generated}");
     assert!(!generated.contains("from enum import Enum\n"), "{generated}");
 
-    let python_is_311_or_newer = std::process::Command::new("python3")
+    let python = crate::backends::pyo3::gen_bindings::probe_python();
+    let python_is_311_or_newer = std::process::Command::new(&python)
         .args(["-c", "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)"])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -622,7 +623,7 @@ assert ScrollDirection.up == "up"
 assert str(ScrollDirection.down) == "down"
 assert f"{ScrollDirection.down}" == "down"
 "#;
-    let output = std::process::Command::new("python3")
+    let output = std::process::Command::new(&python)
         .arg("-c")
         .arg(probe)
         .current_dir(directory.path())
@@ -632,6 +633,79 @@ assert f"{ScrollDirection.down}" == "down"
     assert!(
         output.status.success(),
         "generated Python StrEnum probe failed:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+/// `dataclasses.asdict()` is part of the generated options contract: `__alef_coerce_dto`
+/// serializes DTOs through it. An internal cache field would add an extra key even when unset,
+/// and once populated `asdict()` would deep-copy a native pyclass and raise `TypeError`, so the
+/// emitted dataclass must carry the wire fields only.
+#[test]
+fn options_dataclass_serializes_with_asdict_and_no_private_cache_key() {
+    let api = ApiSurface {
+        types: vec![TypeDef {
+            name: "Settings".to_string(),
+            has_default: true,
+            fields: vec![
+                FieldDef {
+                    name: "label".to_string(),
+                    ty: TypeRef::String,
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "count".to_string(),
+                    ty: TypeRef::Primitive(PrimitiveType::U32),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let generated = gen_options_py(&api, "_native", &DtoConfig::default(), &[], false, &[]);
+    assert!(
+        !generated.contains("_alef_native_cache"),
+        "an internal cache field must not leak into the emitted dataclass:\n{generated}"
+    );
+
+    // `weakref_slot=True` needs Python 3.11 (the package floor). Resolve the interpreter loudly:
+    // returning quietly on a missing or too-old `python3` would let this regression check pass by
+    // examining nothing.
+    let python = crate::backends::pyo3::gen_bindings::probe_python();
+    let version_gate = std::process::Command::new(&python)
+        .args(["-c", "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap_or_else(|error| panic!("the asdict probe requires a working `{python}`: {error}"));
+    assert!(
+        version_gate.success(),
+        "the asdict probe requires Python 3.11 or newer (ADR 0012's package floor); `{python}` failed the version gate"
+    );
+
+    let directory = tempfile::tempdir().expect("temporary Python module");
+    std::fs::write(directory.path().join("options.py"), generated).expect("generated options module must be written");
+    let probe = r#"
+from dataclasses import asdict
+from options import Settings
+
+data = asdict(Settings())
+assert "_alef_native_cache" not in data, data
+assert set(data) == {"label", "count"}, data
+"#;
+    let output = std::process::Command::new(&python)
+        .arg("-c")
+        .arg(probe)
+        .current_dir(directory.path())
+        .output()
+        .expect("Python asdict probe must start");
+
+    assert!(
+        output.status.success(),
+        "generated options dataclass must serialize with dataclasses.asdict():\n{}",
         String::from_utf8_lossy(&output.stderr)
     );
 }

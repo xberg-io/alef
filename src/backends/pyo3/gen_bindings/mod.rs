@@ -9,6 +9,16 @@ mod capsule_methods;
 mod cfg_fields;
 #[cfg(test)]
 mod cfg_variant_e2e_tests;
+
+/// The interpreter the generated Python is exercised with: `PYO3_PYTHON` when the environment
+/// names one (the interpreter the binding targets), otherwise `python3` from `PATH`.
+#[cfg(test)]
+pub(crate) fn probe_python() -> String {
+    std::env::var("PYO3_PYTHON")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| "python3".to_string())
+}
 mod components;
 mod config;
 mod configured;
@@ -22,6 +32,7 @@ mod dataclass_closure_tests;
 pub mod enums;
 pub mod errors;
 pub mod functions;
+mod host_getters;
 pub(crate) mod managed_runtime;
 pub mod methods;
 mod mutex;
@@ -477,7 +488,17 @@ impl Backend for ConfiguredPyo3Backend {
                 // attribute (`#[serde(rename = "class")]`) so the user-facing API is unchanged.
                 let type_name = typ.name.clone();
                 let config_ref = config;
-                builder.add_item(&generators::gen_struct_with_rename(
+                // Heavy fields (strings, byte payloads, containers, nested mirrors) would rebuild
+                // their whole Python object on every `#[pyo3(get)]` read; cache each one on the
+                // instance instead. See `host_getters` and alef #1044. ~keep
+                // The cache relies on the mirror being get-only after construction. `frozen`
+                // supplies that guarantee; an `unsendable` mirror keeps plain field getters.
+                let cache_fields = type_cfg
+                    .struct_attrs
+                    .iter()
+                    .any(|attr| attr.starts_with("pyclass") && attr.contains("frozen"));
+                let getters = host_getters::host_getters(typ, config_ref, &opaque_types, cache_fields);
+                let struct_code = generators::gen_struct_with_rename(
                     typ,
                     &mapper,
                     type_cfg,
@@ -531,15 +552,17 @@ impl Backend for ConfiguredPyo3Backend {
                         // `gen_struct_with_rename`, whose `already_emitted_attrs` guard skips a
                         // field that already carries a `serde(default...)` attribute. ~keep
                         if !attrs.iter().any(|a| a.starts_with("serde(default"))
-                            && let Some(fn_name) =
-                                serde_defaults::serde_default_fn_name(typ, field, &mirrored_structs)
+                            && let Some(fn_name) = serde_defaults::serde_default_fn_name(typ, field, &mirrored_structs)
                         {
                             attrs.push(format!("serde(default = \"crate::serde_defaults::{fn_name}\")"));
                         }
                         attrs
                     },
-                    |field| config_ref.resolve_field_name(crate::core::config::Language::Python, &type_name, &field.name),
-                ));
+                    |field| {
+                        config_ref.resolve_field_name(crate::core::config::Language::Python, &type_name, &field.name)
+                    },
+                );
+                builder.add_item(&host_getters::rewrite_struct(&struct_code, &getters));
                 let py_field_renames: std::collections::HashMap<String, String> = typ
                     .fields
                     .iter()
@@ -602,6 +625,10 @@ impl Backend for ConfiguredPyo3Backend {
                     &opaque_types,
                     renames_ref,
                 );
+                // Delegated `&self`/`&mut self` methods rebuild the core value from `self` through
+                // the lossy helper, which formats an unknown map value as `v`. `AlefPyBytes` must
+                // be decoded like a scalar byte field (#1073). ~keep
+                impl_block = transparent_strings::rewrite_lossy_self_bytes_fields(impl_block, typ);
 
                 impl_block = constructors::replace_constructor_with_serde_rename(
                     &impl_block,
@@ -642,6 +669,10 @@ impl Backend for ConfiguredPyo3Backend {
                     }
                     builder.add_item(&accessor.declaration(&core_path));
                 }
+                // The cached field getters replace the `#[pyo3(get)]` attributes stripped from the
+                // struct declaration above; their Python names are exactly the ones the field
+                // getter used to bind. ~keep
+                impl_block = host_getters::inject_into_impl(impl_block, &typ.name, &getters);
                 if !impl_block.is_empty() {
                     builder.add_item(&impl_block);
                 }
@@ -890,6 +921,7 @@ impl Backend for ConfiguredPyo3Backend {
                     conversion,
                     typ,
                     &pyo3_conversion_cfg,
+                    false,
                 ));
             }
             if pyref_types.contains(&typ.name)
@@ -904,6 +936,7 @@ impl Backend for ConfiguredPyo3Backend {
                     conversion,
                     typ,
                     &pyo3_conversion_cfg,
+                    true,
                 ));
             }
             if crate::codegen::conversions::core_to_binding_from_impl_emitted(typ, &core_to_binding) {

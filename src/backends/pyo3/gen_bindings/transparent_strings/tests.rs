@@ -311,7 +311,7 @@ fn single_optional_custom_constructor_specializes_ordinary_field() {
         shared.contains("credential: (val.credential).map(|value| toolkit::SecretString::new_secret(value)),"),
         "negative control must contain the redundant closure: {shared}"
     );
-    let rewritten = rewrite_binding_to_core_fields(shared, &typ, &config);
+    let rewritten = rewrite_binding_to_core_fields(shared, &typ, &config, false);
     assert!(
         rewritten.contains("credential: (val.credential).map(toolkit::SecretString::new_secret),"),
         "{rewritten}"
@@ -347,7 +347,7 @@ fn report_optional_credential_rewrite_ignores_nested_field_suffix_match() {
     };
     let config = crate::codegen::conversions::ConversionConfig::default();
     let generated = crate::codegen::conversions::gen_from_binding_to_core_cfg(&typ, "fixture_core", &config);
-    let rewritten = rewrite_binding_to_core_fields(generated, &typ, &config);
+    let rewritten = rewrite_binding_to_core_fields(generated, &typ, &config, false);
 
     assert!(
         rewritten.contains("optional_credential: (val.optional_credential).map(fixture_core::SecretString::from),"),
@@ -370,7 +370,7 @@ fn static_new_owner_rewrites_exact_optional_credential_argument() {
     assert!(generated.contains("Self::new("), "{generated}");
     assert!(generated.contains("val.optional_credential,"), "{generated}");
 
-    let rewritten = rewrite_binding_to_core_fields(generated, &typ, &config);
+    let rewritten = rewrite_binding_to_core_fields(generated, &typ, &config, false);
     assert!(
         rewritten.contains("(val.optional_credential).map(fixture_core::SecretString::from),"),
         "{rewritten}"
@@ -388,7 +388,7 @@ fn lifetime_owner_rewrites_exact_optional_credential_argument() {
     );
     assert!(generated.contains("val.optional_credential,"), "{generated}");
 
-    let rewritten = rewrite_binding_to_core_fields(generated, &typ, &config);
+    let rewritten = rewrite_binding_to_core_fields(generated, &typ, &config, false);
     assert!(
         rewritten.contains("(val.optional_credential).map(fixture_core::SecretString::from),"),
         "{rewritten}"

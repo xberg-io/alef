@@ -112,7 +112,7 @@ fn non_flattened_optional_boxed_wrapper_keeps_shared_conversions() {
     let config = crate::codegen::conversions::ConversionConfig::default();
     let shared_to_core = crate::codegen::conversions::gen_from_binding_to_core_cfg(&typ, "toolkit", &config);
     assert_eq!(
-        rewrite_binding_to_core_fields(shared_to_core.clone(), &typ, &config),
+        rewrite_binding_to_core_fields(shared_to_core.clone(), &typ, &config, false),
         shared_to_core
     );
 
@@ -162,6 +162,7 @@ fn field_rewrite_preserves_default_seed_and_binding_exclusions() {
         crate::codegen::conversions::gen_from_binding_to_core_cfg(&typ, "toolkit", &config),
         &typ,
         &config,
+        false,
     );
     assert!(to_core.contains("__result.credential ="), "{to_core}");
     assert!(to_core.contains(".map(toolkit::SecretString::from)"), "{to_core}");
@@ -296,4 +297,141 @@ fn adapter_preserves_non_trait_ref_mut_writeback_with_stable_wrapper_locals() {
     assert!(output.contains("let mut __alef_wrapper_arg_0"), "{output}");
     assert!(output.contains("__alef_wrapper_arg_0.as_mut()"), "{output}");
     assert!(output.ends_with("core_self.into()"), "{output}");
+}
+
+fn byte_map_field(name: &str, ty: TypeRef, optional: bool) -> FieldDef {
+    FieldDef {
+        name: name.to_string(),
+        ty,
+        optional,
+        ..Default::default()
+    }
+}
+
+fn byte_map_type() -> TypeDef {
+    let string = || Box::new(TypeRef::String);
+    let bytes = || Box::new(TypeRef::Bytes);
+    TypeDef {
+        name: "OcrConfig".to_string(),
+        rust_path: "core::OcrConfig".to_string(),
+        has_serde: true,
+        fields: vec![
+            byte_map_field("plain", TypeRef::Map(string(), bytes()), false),
+            byte_map_field("tessdata_bytes", TypeRef::Map(string(), bytes()), true),
+            byte_map_field(
+                "fallback",
+                TypeRef::Map(string(), Box::new(TypeRef::Optional(bytes()))),
+                true,
+            ),
+            byte_map_field(
+                "nested",
+                TypeRef::Map(string(), Box::new(TypeRef::Map(string(), bytes()))),
+                false,
+            ),
+            byte_map_field("files", TypeRef::Vec(Box::new(TypeRef::Map(string(), bytes()))), false),
+        ],
+        ..Default::default()
+    }
+}
+
+/// #1073: every map value is an `AlefPyBytes` in the PyO3 binding, so a raw `v` leaves the core
+/// `HashMap<String, Vec<u8>>` unbuildable. The byte decode must happen at every nesting depth,
+/// including an optional map value.
+#[test]
+fn byte_map_values_decode_at_every_nesting_depth() {
+    let typ = byte_map_type();
+    let field = |name: &str| typ.fields.iter().find(|field| field.name == name).unwrap();
+
+    assert_eq!(
+        bytes_field_conversion_expr(field("plain"), "val.plain").as_deref(),
+        Some("val.plain.into_iter().map(|(k, v)| (k, v.into())).collect()")
+    );
+    assert_eq!(
+        bytes_field_conversion_expr(field("tessdata_bytes"), "val.tessdata_bytes").as_deref(),
+        Some("val.tessdata_bytes.map(|m| m.into_iter().map(|(k, v)| (k, v.into())).collect())")
+    );
+    assert_eq!(
+        bytes_field_conversion_expr(field("fallback"), "val.fallback").as_deref(),
+        Some("val.fallback.map(|m| m.into_iter().map(|(k, v)| (k, v.map(Into::into))).collect())")
+    );
+    assert_eq!(
+        bytes_field_conversion_expr(field("nested"), "val.nested").as_deref(),
+        Some("val.nested.into_iter().map(|(k, v)| (k, v.into_iter().map(|(k, v)| (k, v.into())).collect())).collect()")
+    );
+    assert_eq!(
+        bytes_field_conversion_expr(field("files"), "val.files").as_deref(),
+        Some("val.files.into_iter().map(|v| v.into_iter().map(|(k, v)| (k, v.into())).collect()).collect()")
+    );
+}
+
+/// The owned `From<Binding>` fallback (`val.x.into_iter().collect()`) and the `From<&Binding>`
+/// clone rewrite both go through `rewrite_binding_to_core_fields`; both must decode values.
+#[test]
+fn from_conversions_rewrite_map_byte_values() {
+    let typ = byte_map_type();
+    let cfg = crate::codegen::conversions::ConversionConfig::default();
+    let owned = "impl From<OcrConfig> for core::OcrConfig {\n    fn from(val: OcrConfig) -> Self {\n        Self {\n            plain: val.plain.into_iter().collect(),\n            tessdata_bytes: val.tessdata_bytes,\n            fallback: val.fallback,\n            nested: val.nested.into_iter().collect(),\n            files: val.files.into_iter().collect(),\n        }\n    }\n}\n";
+    let rewritten = rewrite_binding_to_core_fields(owned.to_string(), &typ, &cfg, false);
+    assert!(
+        rewritten.contains("plain: val.plain.into_iter().map(|(k, v)| (k, v.into())).collect()"),
+        "{rewritten}"
+    );
+    assert!(
+        rewritten.contains("tessdata_bytes: val.tessdata_bytes.map(|m| m.into_iter()"),
+        "{rewritten}"
+    );
+    assert!(
+        rewritten.contains("fallback: val.fallback.map(|m| m.into_iter()"),
+        "{rewritten}"
+    );
+    assert!(rewritten.contains("v.map(Into::into)"), "{rewritten}");
+    assert!(
+        !rewritten.contains("tessdata_bytes: val.tessdata_bytes,"),
+        "an optional map must not be passed through raw:\n{rewritten}"
+    );
+
+    let borrowed = owned.replace("impl From<OcrConfig>", "impl From<&OcrConfig>");
+    let by_ref = borrowed
+        .replace("val.plain", "val.plain.clone()")
+        .replace("val.tessdata_bytes", "val.tessdata_bytes.clone()")
+        .replace("val.fallback", "val.fallback.clone()")
+        .replace("val.nested", "val.nested.clone()")
+        .replace("val.files", "val.files.clone()");
+    let rewritten = rewrite_binding_to_core_fields(by_ref, &typ, &cfg, true);
+    assert!(
+        rewritten.contains("plain: val.plain.clone().into_iter().map(|(k, v)| (k, v.into())).collect()"),
+        "{rewritten}"
+    );
+    assert!(
+        rewritten.contains("tessdata_bytes: val.tessdata_bytes.clone().map(|m| m.into_iter()"),
+        "{rewritten}"
+    );
+}
+
+/// Delegated methods rebuild `core_self` from `self` through the lossy helper, which is where the
+/// reported `(k.into(), v)` came from. Every delegated block must be rewritten.
+#[test]
+fn lossy_self_conversions_rewrite_map_byte_values_in_every_method() {
+    let typ = byte_map_type();
+    let one_method = "let core_self = core::OcrConfig {\n            plain: self.plain.clone().into_iter().map(|(k, v)| (k.into(), v)).collect(),\n            tessdata_bytes: self.tessdata_bytes.clone().map(|m| m.into_iter().map(|(k, v)| (k.into(), v)).collect()),\n            fallback: self.fallback.clone(),\n            nested: self.nested.clone(),\n            files: self.files.clone(),\n        };\n";
+    let two_methods = format!("{one_method}\n{one_method}");
+    let rewritten = rewrite_lossy_self_bytes_fields(two_methods, &typ);
+
+    assert_eq!(
+        rewritten.matches("v.into()").count(),
+        8,
+        "both methods' map values must be decoded (four per method):\n{rewritten}"
+    );
+    assert!(
+        rewritten.contains("fallback: self.fallback.clone().map(|m| m.into_iter()"),
+        "{rewritten}"
+    );
+    assert!(
+        rewritten.contains("files: self.files.clone().into_iter()"),
+        "{rewritten}"
+    );
+    assert!(
+        !rewritten.contains("(k.into(), v)"),
+        "no raw AlefPyBytes value may survive:\n{rewritten}"
+    );
 }

@@ -210,9 +210,11 @@ fn test_gen_async_method_body_clones_ref_params() {
 }
 
 /// `Bytes + is_ref` is a borrowed `&[u8]` in the generated trait impl (see
-/// `trait_bridge::formatting::format_param_type`), not a refcounted `bytes::Bytes`. Cloning it
-/// keeps the borrow, so the `'static` `spawn_blocking` closure cannot capture it (E0521: borrowed
-/// data escapes outside of method). The closure needs the owned `Vec<u8>` that `to_vec()` yields.
+/// `trait_bridge::formatting::format_param_type`), not a refcounted `bytes::Bytes`. The
+/// `'static` `spawn_blocking` closure cannot capture the borrow (E0521), so the bridge builds the
+/// Python `bytes` object once while the slice is still alive — off the async worker — and moves
+/// the owned `Py<PyBytes>` into the closure. The old `to_vec()` then `PyBytes::new` copied each
+/// page image twice (#1047).
 #[test]
 fn test_gen_async_method_body_owns_a_borrowed_bytes_param() {
     let generator = make_bridge_generator("my_lib");
@@ -240,16 +242,23 @@ fn test_gen_async_method_body_owns_a_borrowed_bytes_param() {
     let body = generator.gen_async_method_body(&method, &spec);
 
     assert!(
-        body.contains("let image = image.to_vec();"),
-        "a borrowed byte slice must be copied into the owned Vec<u8> the 'static closure needs, got:\n{body}"
+        body.contains(
+            "let image = crate::alef_run_off_worker(|| Python::attach(|py| pyo3::types::PyBytes::new(py, image).unbind()));"
+        ),
+        "a borrowed byte slice must become one owned PyBytes before the 'static closure, got:\n{body}"
     );
     assert!(
-        !body.contains("let image = image.clone();"),
-        "cloning a &[u8] keeps the borrow and cannot reach spawn_blocking (E0521), got:\n{body}"
+        !body.contains("image.to_vec()"),
+        "the slice must not be copied into an intermediate Vec<u8> as well (#1047), got:\n{body}"
+    );
+    assert_eq!(
+        body.matches("PyBytes::new(py,").count(),
+        1,
+        "the image must be turned into Python bytes exactly once, got:\n{body}"
     );
     assert!(
-        body.contains("PyBytes::new(py, &image)"),
-        "PyBytes must be built from the owned Vec<u8>, got:\n{body}"
+        !body.contains("PyBytes::new(py, &image)"),
+        "the closure must pass the owned Py<PyBytes>, not build a second copy, got:\n{body}"
     );
 }
 
@@ -280,16 +289,21 @@ fn test_gen_async_method_body_owns_an_optional_borrowed_bytes_param() {
     let body = generator.gen_async_method_body(&method, &spec);
 
     assert!(
-        body.contains("let image = image.map(<[u8]>::to_vec);"),
-        "an optional borrowed slice must be mapped to an owned Option<Vec<u8>>, got:\n{body}"
+        body.contains("let image = image.map(|v| {"),
+        "an optional borrowed slice must be mapped to an owned Option<Py<PyBytes>>, got:\n{body}"
     );
     assert!(
-        !body.contains("let image = image.clone();"),
-        "cloning an Option<&[u8]> keeps the borrow and cannot reach spawn_blocking (E0521), got:\n{body}"
+        !body.contains("<[u8]>::to_vec"),
+        "the slice must not be copied into an intermediate Vec<u8> as well (#1047), got:\n{body}"
+    );
+    assert_eq!(
+        body.matches("PyBytes::new(py,").count(),
+        1,
+        "the optional slice must become Python bytes exactly once, got:\n{body}"
     );
     assert!(
-        body.contains(".as_deref().map(|v| pyo3::types::PyBytes::new(py, v))"),
-        "the optional slice must be converted per branch, got:\n{body}"
+        !body.contains(".as_deref().map(|v| pyo3::types::PyBytes::new(py, v))"),
+        "the closure must pass the owned handle, not build a second copy, got:\n{body}"
     );
 }
 
@@ -852,7 +866,7 @@ fn test_async_mut_writeback_keeps_clone_and_merge_for_a_lossy_type() {
     );
 }
 
-fn ocr_config_with_bulk_skipped_bytes() -> TypeDef {
+pub(super) fn ocr_config_with_bulk_skipped_bytes() -> TypeDef {
     let mut tessdata = make_field(
         "tessdata_bytes",
         TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::Bytes)),

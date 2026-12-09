@@ -334,6 +334,7 @@ pub(super) fn rewrite_binding_to_core_fields(
     mut generated: String,
     typ: &TypeDef,
     config: &crate::codegen::conversions::ConversionConfig<'_>,
+    by_ref: bool,
 ) -> String {
     for field in &typ.fields {
         if field.binding_excluded {
@@ -347,9 +348,153 @@ pub(super) fn rewrite_binding_to_core_fields(
                     typ.name, field.name
                 )
             });
+            continue;
+        }
+        // The shared converter handles a bare `Vec<u8>` binding value, but PyO3 stores bytes as
+        // `AlefPyBytes`. It already covers the direct map cases; a map whose *value* is itself
+        // optional, or a map nested in `Vec`/`Option`, falls through to a raw `collect()` that
+        // asks for `(String, AlefPyBytes)` where the core wants `(String, Vec<u8>)` (#1073).
+        // Rewrite every byte-carrying shape here so both `From<Binding>` and `From<&Binding>`
+        // decode each value exactly once.
+        if field.sanitized && field.core_wrapper != CoreWrapper::Cow {
+            continue;
+        }
+        let source = if by_ref {
+            format!("val.{binding_name}.clone()")
+        } else {
+            format!("val.{binding_name}")
+        };
+        if let Some(expr) = bytes_field_conversion_expr(field, &source) {
+            generated = replace_field_conversion(&generated, &field.name, &binding_name, &expr).unwrap_or_else(|| {
+                panic!(
+                    "PyO3 byte-map binding-to-core conversion for {}.{} must replace exactly one field",
+                    typ.name, field.name
+                )
+            });
         }
     }
     generated
+}
+
+/// Rewrite the lossy `self` -> core struct literal that delegated methods build.
+///
+/// `gen_lossy_binding_to_core_fields` formats a map value it does not know about as `v`, which is
+/// an `AlefPyBytes` in a PyO3 binding while the core field wants `Vec<u8>` (#1073). Replace each
+/// byte-carrying field initializer with the same decoding expression the owned conversion uses.
+pub(super) fn rewrite_lossy_self_bytes_fields(mut generated: String, typ: &TypeDef) -> String {
+    for field in &typ.fields {
+        if field.binding_excluded || field.cfg.is_some() {
+            continue;
+        }
+        if field.sanitized && field.core_wrapper != CoreWrapper::Cow {
+            continue;
+        }
+        let source = format!("self.{}.clone()", field.name);
+        if let Some(expr) = bytes_field_conversion_expr(field, &source) {
+            generated = replace_self_field_initializers(&generated, &field.name, &expr);
+        }
+    }
+    generated
+}
+
+/// Replace every `field: self....,` initializer in a generated struct literal.
+///
+/// A type can have several delegated methods, each with its own `let core_self = Core { ... }`
+/// block, so this replaces all of them rather than requiring a single occurrence.
+fn replace_self_field_initializers(generated: &str, field_name: &str, expr: &str) -> String {
+    let needle = format!("\n            {field_name}: ");
+    let mut out = String::with_capacity(generated.len());
+    let mut cursor = 0;
+    while let Some(relative) = generated[cursor..].find(&needle) {
+        let expression_start = cursor + relative + needle.len();
+        let Some(length) = expression_terminator(&generated[expression_start..], ',') else {
+            break;
+        };
+        out.push_str(&generated[cursor..expression_start]);
+        out.push_str(expr);
+        cursor = expression_start + length;
+    }
+    out.push_str(&generated[cursor..]);
+    out
+}
+
+/// The conversion expression for a field that carries `Vec<u8>` payloads, or `None` when the
+/// field has no byte payload.
+///
+/// Works in both directions because `AlefPyBytes` has `From<Vec<u8>>` and `Into<Vec<u8>>`:
+/// `source` is a value of the binding type (`val.field`, `val.field.clone()` or
+/// `self.field.clone()`) when converting binding -> core, and the core value (`val.field`) when
+/// converting core -> binding. Every nested value gets the same decode/encode step a scalar
+/// `Vec<u8>` field uses.
+fn bytes_field_conversion_expr(field: &FieldDef, source: &str) -> Option<String> {
+    let ty = if field.optional {
+        match &field.ty {
+            // `optional` and `TypeRef::Optional` together are `Option<Option<T>>` -- the shared
+            // converter mirrors that with `.map(Some)`. ~keep
+            TypeRef::Optional(_) => TypeRef::Optional(Box::new(field.ty.clone())),
+            ty => TypeRef::Optional(Box::new(ty.clone())),
+        }
+    } else {
+        field.ty.clone()
+    };
+    let base = binding_bytes_value_expr(&ty, source)?;
+    match field.core_wrapper {
+        CoreWrapper::None => Some(base),
+        // A scalar byte field whose core type is `bytes::Bytes`: decode the wrapper into a
+        // `Vec<u8>` first, then let `Bytes::from(Vec<u8>)` take ownership.
+        CoreWrapper::Bytes => match &ty {
+            TypeRef::Bytes => Some(format!("Vec::<u8>::from({base}).into()")),
+            TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Bytes) => {
+                Some(format!("({base}).map(|v| Vec::<u8>::from(v).into())"))
+            }
+            _ => None,
+        },
+        // `Cow`/`Box`/`Arc` byte fields are outside the shape this issue covers; keep the shared
+        // conversion rather than guessing its ownership step.
+        _ => None,
+    }
+}
+
+/// Core expression for one binding value of `ty`, converting every `Bytes` leaf through
+/// `AlefPyBytes -> Vec<u8>`.
+fn binding_bytes_value_expr(ty: &TypeRef, source: &str) -> Option<String> {
+    match ty {
+        TypeRef::Bytes => Some(format!("{source}.into()")),
+        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Bytes) => {
+            // Same spelling the shared converter uses for an owned optional payload.
+            Some(format!("{source}.map(Into::into)"))
+        }
+        TypeRef::Optional(inner) => {
+            let binding = if matches!(inner.as_ref(), TypeRef::Map(_, _)) {
+                "m"
+            } else {
+                "v"
+            };
+            let inner_expr = binding_bytes_value_expr(inner, binding)?;
+            Some(format!("{source}.map(|{binding}| {inner_expr})"))
+        }
+        TypeRef::Vec(inner) => {
+            let inner_expr = binding_bytes_value_expr(inner, "v")?;
+            Some(format!("{source}.into_iter().map(|v| {inner_expr}).collect()"))
+        }
+        TypeRef::Map(key, value) => {
+            // A JSON-keyed map uses a parse step in the shared converter; leave those to it.
+            if matches!(key.as_ref(), TypeRef::Json) {
+                return None;
+            }
+            let value_expr = binding_bytes_value_expr(value, "v")?;
+            // A named/path key crosses the boundary through its own conversion; every other key
+            // type has the same binding and core representation.
+            let key_expr = match key.as_ref() {
+                TypeRef::Named(_) | TypeRef::Path => "k.into()",
+                _ => "k",
+            };
+            Some(format!(
+                "{source}.into_iter().map(|(k, v)| ({key_expr}, {value_expr})).collect()"
+            ))
+        }
+        _ => None,
+    }
 }
 
 pub(super) fn rewrite_core_to_binding_fields(
@@ -366,6 +511,22 @@ pub(super) fn rewrite_core_to_binding_fields(
             generated = replace_field_conversion(&generated, &binding_name, &field.name, &expr).unwrap_or_else(|| {
                 panic!(
                     "PyO3 explicit-wrapper core-to-binding conversion for {}.{} must replace exactly one field",
+                    typ.name, field.name
+                )
+            });
+            continue;
+        }
+        if field.sanitized && field.core_wrapper != CoreWrapper::Cow {
+            continue;
+        }
+        // The reverse direction has the same nested-value gap as `From<Binding>`: a map whose
+        // value is itself optional reaches the binding as `Option<Vec<u8>>` where the field now
+        // stores `Option<AlefPyBytes>` (#1073). `Into` exists in both directions, so the same
+        // decoder applies; only the source expression differs (`val.<core field>`).
+        if let Some(expr) = bytes_field_conversion_expr(field, &format!("val.{}", field.name)) {
+            generated = replace_field_conversion(&generated, &binding_name, &field.name, &expr).unwrap_or_else(|| {
+                panic!(
+                    "PyO3 byte-map core-to-binding conversion for {}.{} must replace exactly one field",
                     typ.name, field.name
                 )
             });

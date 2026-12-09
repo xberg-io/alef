@@ -1,5 +1,6 @@
-//! End-to-end coverage for the borrowed byte wrapper (#1040) and the `PyRef` config parameter
-//! (#1052): the generated crate must compile and accept real Python `bytes` values.
+//! End-to-end coverage for the borrowed byte wrapper (#1040), the `PyRef` config parameter
+//! (#1052) and the cached heavy-field getters (#1044): the generated crate must compile and
+//! accept real Python `bytes` values, and repeated attribute reads must return the same object.
 //!
 //! The in-process generator tests assert on emitted source; only compiling and calling the module
 //! proves the wrapper's `FromPyObject`/`IntoPyObject` impls, the `py-clone` requirement and the
@@ -8,18 +9,49 @@
 use super::Pyo3Backend;
 use crate::core::backend::Backend;
 use crate::core::config::{ResolvedCrateConfig, new_config::NewAlefConfig};
-use crate::core::ir::{ApiSurface, FieldDef, FunctionDef, ParamDef, PrimitiveType, TypeDef, TypeRef};
+use crate::core::ir::{
+    ApiSurface, FieldDef, FunctionDef, MethodDef, ParamDef, PrimitiveType, ReceiverKind, TypeDef, TypeRef,
+};
 use std::path::Path;
 
 const CORE_SOURCE: &str = r#"
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct ExtractInput {
     pub bytes: Option<Vec<u8>>,
+    pub data: Vec<u8>,
+    pub chunks: Vec<Vec<u8>>,
 }
 
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct BoundaryConfig {
     pub enabled: bool,
+}
+
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Leaf {
+    pub title: String,
+}
+
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct OcrConfig {
+    pub tessdata_bytes: Option<std::collections::HashMap<String, Vec<u8>>>,
+    pub fallback_bytes: Option<std::collections::HashMap<String, Option<Vec<u8>>>>,
+}
+
+impl OcrConfig {
+    pub fn language_count(&self) -> usize {
+        self.tessdata_bytes.as_ref().map_or(0, std::collections::HashMap::len)
+    }
+}
+
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Report {
+    pub content: String,
+    pub leaves: Vec<Leaf>,
+    pub names: Vec<String>,
+    pub extra: std::collections::HashMap<String, String>,
+    pub leaf: Option<Leaf>,
+    pub count: u32,
 }
 
 pub fn count_borrowed(pdf_bytes: &[u8]) -> usize {
@@ -28,6 +60,10 @@ pub fn count_borrowed(pdf_bytes: &[u8]) -> usize {
 
 pub fn count_owned(bytes: Vec<u8>) -> usize {
     bytes.len()
+}
+
+pub fn ocr_language_count(config: OcrConfig) -> usize {
+    config.language_count()
 }
 
 pub fn extract(input: ExtractInput, config: &BoundaryConfig) -> usize {
@@ -78,7 +114,9 @@ fn generated_boundary_accepts_python_bytes_and_a_borrowed_config() {
         let input = Py::new(
             py,
             ExtractInput {
-                bytes: Some(AlefPyBytes::Owned(std::sync::Arc::from(&b"abc"[..]))),
+                bytes: Some(AlefPyBytes::Owned(b"abc".to_vec())),
+                data: AlefPyBytes::Owned(vec![7, 8]),
+                chunks: vec![AlefPyBytes::Owned(vec![9])],
                 ..Default::default()
             },
         )
@@ -99,6 +137,105 @@ fn generated_boundary_accepts_python_bytes_and_a_borrowed_config() {
             .extract()
             .unwrap();
         assert_eq!(extracted, 3);
+
+        // #1044: heavy field getters build the Python object once and hand the same object
+        // back on later reads. Only compiling the generated `#[getter]`s and calling them
+        // proves the `#[pyclass(dict)]` cache and the `&Bound<Self>` receiver line up.
+        let report = Py::new(
+            py,
+            Report::from(test_lib::Report {
+                content: "hello".to_string(),
+                leaves: vec![test_lib::Leaf {
+                    title: "leaf".to_string(),
+                }],
+                names: vec!["name".to_string()],
+                extra: [("key".to_string(), "value".to_string())].into_iter().collect(),
+                leaf: Some(test_lib::Leaf {
+                    title: "optional".to_string(),
+                }),
+                count: 7,
+            }),
+        )
+        .unwrap();
+        let first_content = report.bind(py).getattr("content").unwrap();
+        let second_content = report.bind(py).getattr("content").unwrap();
+        assert!(first_content.is(&second_content));
+        assert_eq!(first_content.extract::<String>().unwrap(), "hello");
+
+        // A container getter hands out a fresh shallow outer container per read: its elements are
+        // the shared cached Python objects, but mutating the list/dict cannot change the document.
+        let first_leaves = report.bind(py).getattr("leaves").unwrap();
+        let second_leaves = report.bind(py).getattr("leaves").unwrap();
+        assert!(
+            !first_leaves.is(&second_leaves),
+            "a Vec field must return a new outer list on every read"
+        );
+        assert_eq!(first_leaves.len().unwrap(), 1);
+        assert_eq!(second_leaves.len().unwrap(), 1);
+        assert!(
+            first_leaves.get_item(0).unwrap().is(&second_leaves.get_item(0).unwrap()),
+            "the list elements must stay shared"
+        );
+
+        let first_extra = report.bind(py).getattr("extra").unwrap();
+        let second_extra = report.bind(py).getattr("extra").unwrap();
+        assert!(
+            !first_extra.is(&second_extra),
+            "a Map field must return a new outer dict on every read"
+        );
+        assert_eq!(
+            first_extra
+                .extract::<std::collections::HashMap<String, String>>()
+                .unwrap(),
+            [("key".to_string(), "value".to_string())].into_iter().collect()
+        );
+
+        assert_eq!(
+            report.bind(py).getattr("count").unwrap().extract::<u32>().unwrap(),
+            7
+        );
+
+        // #1073: a byte map crosses into the binding as `AlefPyBytes` values, and both the
+        // `From<core::OcrConfig>` construction and the delegated `language_count` method (which
+        // rebuilds the core value from `self` through the lossy helper) must decode each value.
+        let ocr = Py::new(
+            py,
+            OcrConfig::from(test_lib::OcrConfig {
+                tessdata_bytes: Some(
+                    [("eng".to_string(), vec![1, 2, 3])].into_iter().collect(),
+                ),
+                fallback_bytes: Some(
+                    [("deu".to_string(), Some(vec![4, 5]))].into_iter().collect(),
+                ),
+            }),
+        )
+        .unwrap();
+        let language_count: usize = ocr
+            .bind(py)
+            .call_method0("language_count")
+            .unwrap()
+            .extract()
+            .unwrap();
+        assert_eq!(language_count, 1);
+
+        // #1040: an owned vector moves on both sides of the wrapper. Pointer identity proves the
+        // allocation was not copied; the previous `Arc<[u8]>`/`as_slice().to_vec()` pair failed
+        // both assertions.
+        let owned = b"move-through-wrapper".to_vec();
+        let owned_pointer = owned.as_ptr();
+        let moved: Vec<u8> = AlefPyBytes::Owned(owned).into();
+        assert_eq!(moved.as_ptr(), owned_pointer);
+
+        let owned = b"wrap-without-copy".to_vec();
+        let owned_pointer = owned.as_ptr();
+        let moved: Vec<u8> = AlefPyBytes::from(owned).into();
+        assert_eq!(moved.as_ptr(), owned_pointer);
+
+        // A Python input stays borrowed: the wrapper points at the interpreter's buffer.
+        let python_bytes = PyBytes::new(py, b"borrowed");
+        let input: AlefPyBytes = python_bytes.extract().unwrap();
+        assert!(matches!(&input, AlefPyBytes::Python(_)));
+        assert_eq!(input.as_ptr(), python_bytes.as_bytes().as_ptr());
     });
 }
 "#;
@@ -130,7 +267,11 @@ fn api_surface() -> ApiSurface {
                 rust_path: "test_lib::ExtractInput".into(),
                 has_serde: true,
                 has_default: true,
-                fields: vec![field("bytes", TypeRef::Optional(Box::new(TypeRef::Bytes)))],
+                fields: vec![
+                    field("bytes", TypeRef::Optional(Box::new(TypeRef::Bytes))),
+                    field("data", TypeRef::Bytes),
+                    field("chunks", TypeRef::Vec(Box::new(TypeRef::Bytes))),
+                ],
                 ..Default::default()
             },
             TypeDef {
@@ -139,6 +280,67 @@ fn api_surface() -> ApiSurface {
                 has_serde: true,
                 has_default: true,
                 fields: vec![field("enabled", TypeRef::Primitive(PrimitiveType::Bool))],
+                ..Default::default()
+            },
+            TypeDef {
+                name: "Leaf".into(),
+                rust_path: "test_lib::Leaf".into(),
+                has_serde: true,
+                has_default: true,
+                is_clone: true,
+                fields: vec![field("title", TypeRef::String)],
+                ..Default::default()
+            },
+            TypeDef {
+                name: "Report".into(),
+                rust_path: "test_lib::Report".into(),
+                has_serde: true,
+                has_default: true,
+                is_clone: true,
+                fields: vec![
+                    field("content", TypeRef::String),
+                    field("leaves", TypeRef::Vec(Box::new(TypeRef::Named("Leaf".into())))),
+                    field("names", TypeRef::Vec(Box::new(TypeRef::String))),
+                    field(
+                        "extra",
+                        TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::String)),
+                    ),
+                    field("leaf", TypeRef::Optional(Box::new(TypeRef::Named("Leaf".into())))),
+                    field("count", TypeRef::Primitive(PrimitiveType::U32)),
+                ],
+                ..Default::default()
+            },
+            TypeDef {
+                name: "OcrConfig".into(),
+                rust_path: "test_lib::OcrConfig".into(),
+                has_serde: true,
+                has_default: true,
+                is_clone: true,
+                fields: vec![
+                    FieldDef {
+                        optional: true,
+                        ..field(
+                            "tessdata_bytes",
+                            TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::Bytes)),
+                        )
+                    },
+                    FieldDef {
+                        optional: true,
+                        ..field(
+                            "fallback_bytes",
+                            TypeRef::Map(
+                                Box::new(TypeRef::String),
+                                Box::new(TypeRef::Optional(Box::new(TypeRef::Bytes))),
+                            ),
+                        )
+                    },
+                ],
+                methods: vec![MethodDef {
+                    name: "language_count".into(),
+                    return_type: TypeRef::Primitive(PrimitiveType::Usize),
+                    receiver: Some(ReceiverKind::Ref),
+                    ..MethodDef::default()
+                }],
                 ..Default::default()
             },
         ],
@@ -164,6 +366,13 @@ fn api_surface() -> ApiSurface {
                     param("input", TypeRef::Named("ExtractInput".into()), false),
                     param("config", TypeRef::Named("BoundaryConfig".into()), true),
                 ],
+                return_type: TypeRef::Primitive(PrimitiveType::Usize),
+                ..Default::default()
+            },
+            FunctionDef {
+                name: "ocr_language_count".into(),
+                rust_path: "test_lib::ocr_language_count".into(),
+                params: vec![param("config", TypeRef::Named("OcrConfig".into()), false)],
                 return_type: TypeRef::Primitive(PrimitiveType::Usize),
                 ..Default::default()
             },
@@ -244,9 +453,59 @@ fn generated_bytes_and_pyref_boundary_compiles_and_runs() {
         .content
         .clone();
     assert!(source.contains("pub enum AlefPyBytes"), "{source}");
+    // #1040: Python input borrows the bytes object (PyBackedBytes) instead of copying it, and the
+    // owned variant moves through both conversions instead of copying again.
+    assert!(
+        source.contains("Python(pyo3::pybacked::PyBackedBytes)"),
+        "the input variant must borrow the Python buffer:\n{source}"
+    );
+    assert!(
+        source.contains("PyBackedBytes as pyo3::FromPyObject"),
+        "input extraction must go through PyBackedBytes:\n{source}"
+    );
+    assert!(source.contains("Owned(Vec<u8>)"), "{source}");
+    assert!(
+        source.contains("AlefPyBytes::Owned(bytes) => bytes,"),
+        "an owned vector must move back into the core:\n{source}"
+    );
+    assert!(
+        !source.contains("Arc::from(bytes)"),
+        "wrapping an owned vector must not copy it through an Arc:\n{source}"
+    );
+    assert!(
+        source.contains("bytes: val.bytes.map(Into::into)")
+            || source.contains("bytes: val.bytes.map(|item| item.into())"),
+        "an Option<Vec<u8>> field must move through Into, not to_vec:\n{source}"
+    );
+    assert!(
+        !source.contains("bytes: val.bytes.map(|v| v.to_vec())"),
+        "an owned byte vector must not be copied again:\n{source}"
+    );
+    assert!(
+        source.contains("data: val.data.into(),"),
+        "a plain `Vec<u8>` field must move into core:\n{source}"
+    );
+    assert!(
+        source.contains("chunks: val.chunks.into_iter().map(") && !source.contains("chunk.to_vec()"),
+        "a `Vec<Vec<u8>>` field must move every element:\n{source}"
+    );
     assert!(source.contains("pdf_bytes: AlefPyBytes"), "{source}");
     assert!(source.contains("config: pyo3::PyRef<'_, BoundaryConfig>"), "{source}");
     assert!(source.contains("impl From<&BoundaryConfig>"), "{source}");
+    // #1073: every map value must be decoded from `AlefPyBytes`, both in the `From` conversion
+    // and in the `self` -> core rebuild of the delegated method.
+    assert!(
+        source.contains("v.map(Into::into)"),
+        "an optional map value must be decoded:\n{source}"
+    );
+    assert!(
+        source.matches("(k, v.into())").count() >= 2,
+        "the plain map conversion and the lossy method must both decode values:\n{source}"
+    );
+    assert!(
+        !source.contains("(k.into(), v)"),
+        "no raw `AlefPyBytes` map value may survive:\n{source}"
+    );
     source.push_str(RUNTIME_TEST);
     std::fs::write(binding.join("src/lib.rs"), &source).unwrap();
 

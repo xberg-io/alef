@@ -12,6 +12,7 @@
 use std::collections::HashMap;
 
 use super::gen_api_py;
+use crate::backends::pyo3::gen_bindings::types::gen_options_py;
 use crate::core::config::DtoConfig;
 use crate::core::ir::{ApiSurface, FieldDef, FunctionDef, ParamDef, TypeDef, TypeRef};
 
@@ -156,5 +157,125 @@ fn has_default_param_keeps_its_facade_default_and_bare_fallback() {
         api_py.contains("_rust_config = _to_rust_run_config(config) if config is not None else _rust.RunConfig()"),
         "a `has_default` param must keep the bare-constructor fallback -- it is safe here \
          because `RunConfig` has no required fields:\n{api_py}"
+    );
+}
+
+/// #1052: the facade rebuilt the whole native config tree from the dataclass on every call (and
+/// every batch input), and pyo3 then cloned the pyclass at the boundary. The converter now reuses
+/// the native object cached in the generated module's private identity map: a second conversion
+/// of the same options object is a type check plus a return, not a new `_rust.RunConfig(...)`
+/// graph. Nothing is written on the frozen dataclass, so its wire contract is untouched.
+#[test]
+fn config_converter_reuses_the_module_level_native_cache() {
+    let api_py = render(&api_surface());
+    assert!(
+        !api_py.contains("getattr(value, \"_alef_native_cache\""),
+        "the converter must not look for an instance-attribute cache:\n{api_py}"
+    );
+    assert!(
+        api_py.contains("_ALEF_NATIVE_CACHE: dict[int, tuple[Any, object]] = {}\n"),
+        "the generated module must declare the private identity cache:\n{api_py}"
+    );
+    assert!(
+        api_py.contains("_ALEF_NATIVE_CACHE.get(id(value))"),
+        "the converter must look the value up by identity:\n{api_py}"
+    );
+    assert!(
+        api_py.contains("_alef_cached[0]() is value"),
+        "a dead or recycled id must be rejected by the weakref identity check:\n{api_py}"
+    );
+    assert!(
+        api_py.contains("isinstance(_alef_cached[1], _rust.RunConfig)"),
+        "a cached object of the wrong native type must be rebuilt:\n{api_py}"
+    );
+    assert!(
+        api_py.contains("_ALEF_NATIVE_CACHE[id(value)] = (weakref.ref(value), _alef_native)"),
+        "the built object must be stored under the value's id with a weakref:\n{api_py}"
+    );
+    assert!(
+        api_py.contains("import weakref\n"),
+        "the generated module must import weakref:\n{api_py}"
+    );
+    assert!(
+        api_py.contains("    return _alef_native\n"),
+        "the converter must return the same object it cached:\n{api_py}"
+    );
+}
+
+/// The module-level cache must not change the generated `@dataclass` contract. Build the emitted
+/// dataclass, convert it twice (proving a real cache hit), and check `asdict()`/`replace()` stay
+/// clean. A different instance must miss. Runs only on the package floor (Python 3.11, where
+/// `weakref_slot=True` exists); the interpreter is resolved loudly so the check never passes by
+/// examining nothing.
+#[test]
+fn module_level_cache_keeps_the_dataclass_contract_and_hits_on_reuse() {
+    let api = api_surface();
+    let options_py = gen_options_py(&api, MODULE_NAME, &DtoConfig::default(), &[], false, &[]);
+    let api_py = render(&api);
+
+    let python = crate::backends::pyo3::gen_bindings::probe_python();
+    let version_gate = std::process::Command::new(&python)
+        .args(["-c", "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap_or_else(|error| panic!("the native-cache probe requires a working `{python}`: {error}"));
+    assert!(
+        version_gate.success(),
+        "the native-cache probe requires Python 3.11 or newer (ADR 0012's package floor); `{python}` failed the version gate"
+    );
+
+    let directory = tempfile::tempdir().expect("temporary Python package");
+    let package = directory.path().join(PACKAGE_NAME);
+    std::fs::create_dir_all(&package).expect("temporary package directory");
+    std::fs::write(package.join("__init__.py"), "").expect("package marker");
+    std::fs::write(
+        package.join(format!("{MODULE_NAME}.py")),
+        "class RunConfig:\n    def __init__(self, label=None):\n        self.label = label\n\nclass ChunkPlan:\n    def __init__(self, seed=None):\n        self.seed = seed\n\ndef configure(config):\n    return config\n\ndef plan_chunks(plan):\n    return plan\n",
+    )
+    .expect("native stub module");
+    std::fs::write(package.join("options.py"), options_py).expect("generated options module");
+    std::fs::write(package.join("api.py"), api_py).expect("generated facade module");
+
+    let probe = r#"
+import dataclasses
+
+from sample_pkg import api
+from sample_pkg._internal_bindings import RunConfig as NativeRunConfig
+from sample_pkg.options import RunConfig
+
+instance = RunConfig(label="first")
+assert {field.name for field in dataclasses.fields(instance)} == {"label"}
+
+first = api._to_rust_run_config(instance)
+assert isinstance(first, NativeRunConfig)
+assert api._to_rust_run_config(instance) is first, "a second conversion must reuse the cached native object"
+
+other = RunConfig(label="first")
+assert api._to_rust_run_config(other) is not first, "a different instance must not hit the same cache entry"
+
+replaced = dataclasses.replace(instance, label="second")
+assert id(replaced) not in api._ALEF_NATIVE_CACHE, "replace() must not carry a cache entry"
+assert api._to_rust_run_config(replaced) is not first
+
+# The cache lives in the module, not on the dataclass: asdict() still succeeds after a native
+# object has been cached for this exact instance, and it exposes only the declared wire fields.
+data = dataclasses.asdict(instance)
+assert set(data) == {"label"}, data
+assert data == {"label": "first"}, data
+"#;
+    let output = std::process::Command::new(&python)
+        .arg("-c")
+        .arg(probe)
+        .current_dir(directory.path())
+        .env("PYTHONPATH", directory.path())
+        .output()
+        .expect("Python native-cache probe must start");
+
+    assert!(
+        output.status.success(),
+        "generated Python native-cache probe failed:\n{}",
+        String::from_utf8_lossy(&output.stderr)
     );
 }

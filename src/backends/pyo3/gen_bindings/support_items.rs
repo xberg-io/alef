@@ -82,21 +82,25 @@ impl<'py> pyo3::conversion::IntoPyObject<'py> for PyVisitorRef {
 ///
 /// A Python `bytes` argument extracts into `PyBackedBytes` without copying; only a core parameter
 /// that owns its bytes turns that borrow into a `Vec<u8>`. The wrapper also carries an owned
-/// (`Arc<[u8]>`) variant so core→binding conversion, `Default` and serde deserialization can
-/// produce one without a live Python token.
+/// `Vec<u8>` variant so core→binding conversion, `Default` and serde deserialization can produce
+/// one without a live Python token, and converting that variant back into the core moves the
+/// allocation instead of copying it.
 pub(super) fn add_py_backed_bytes(builder: &mut RustFileBuilder) {
     builder.add_item(
         r#"
 /// Byte payload crossing the Python boundary.
 ///
-/// `PyBackedBytes` borrows a Python `bytes` object (or its read-only snapshot) instead of copying
-/// it. The owned variant covers values the core hands back and serde input, where no Python object
-/// exists. `Deref<Target = [u8]>` lets a borrowed core signature (`&[u8]`) take it without a copy;
-/// `Vec<u8>` is produced only where the core actually needs owned bytes.
+/// The `Python` variant wraps `PyBackedBytes`, which borrows a Python `bytes` object (or its
+/// read-only snapshot) instead of copying it; this is the variant every input field receives.
+/// The owned variant covers values the core hands back and serde input, where no Python object
+/// exists. Both variants are `Send`; the Python variant keeps the bytes object alive by reference
+/// count, so storing it in a frozen pyclass is sound. `Deref<Target = [u8]>` lets a borrowed core
+/// signature (`&[u8]`) take it without a copy; `Vec<u8>` is produced only where the core actually
+/// needs owned bytes, and an owned value moves rather than copying again.
 #[derive(Clone, Debug)]
 pub enum AlefPyBytes {
     Python(pyo3::pybacked::PyBackedBytes),
-    Owned(std::sync::Arc<[u8]>),
+    Owned(Vec<u8>),
 }
 
 impl AlefPyBytes {
@@ -111,7 +115,7 @@ impl AlefPyBytes {
 
 impl Default for AlefPyBytes {
     fn default() -> Self {
-        AlefPyBytes::Owned(std::sync::Arc::from(&[][..]))
+        AlefPyBytes::Owned(Vec::new())
     }
 }
 
@@ -134,13 +138,15 @@ impl AsRef<[u8]> for AlefPyBytes {
 
 impl From<Vec<u8>> for AlefPyBytes {
     fn from(bytes: Vec<u8>) -> Self {
-        AlefPyBytes::Owned(std::sync::Arc::from(bytes))
+        // Move the allocation: core->binding conversion already owns this vector, so wrapping it
+        // through `Arc::from` would copy the whole payload (#1040).
+        AlefPyBytes::Owned(bytes)
     }
 }
 
 impl From<&[u8]> for AlefPyBytes {
     fn from(bytes: &[u8]) -> Self {
-        AlefPyBytes::Owned(std::sync::Arc::from(bytes))
+        AlefPyBytes::Owned(bytes.to_vec())
     }
 }
 
@@ -158,7 +164,13 @@ impl From<pyo3::pybacked::PyBackedBytes> for AlefPyBytes {
 
 impl From<AlefPyBytes> for Vec<u8> {
     fn from(bytes: AlefPyBytes) -> Self {
-        bytes.as_slice().to_vec()
+        match bytes {
+            // An input field borrowed the interpreter's buffer; the core owns its bytes, so this
+            // single copy is unavoidable.
+            AlefPyBytes::Python(bytes) => bytes.to_vec(),
+            // A core-produced value already owns its allocation: move it (#1040).
+            AlefPyBytes::Owned(bytes) => bytes,
+        }
     }
 }
 
