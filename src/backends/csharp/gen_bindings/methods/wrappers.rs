@@ -1137,17 +1137,59 @@ mod tests {
         }
     }
 
-    /// Structural companion to the test above: derives the P/Invoke declared return type from
-    /// `gen_pinvoke_for_func`'s emitted text and the argument passed to
-    /// `Marshal.PtrToStringUTF8(...)` from the wrapper body's emitted text — rather than
-    /// hardcoding either spelling — and proves they can never agree for `nativeResult` itself
-    /// (declared `ulong`, so passing it to a `Marshal.PtrToStringUTF8` call that wants `nint`
-    /// cannot type-check), while the argument the body actually uses (`jsonPtr`, sourced from the
-    /// separate `RefreshOutcomeToJson` call) is exactly the pointer-typed value that call needs.
-    /// Survives a future template rename of `jsonPtr` because it greps the emitted text rather
-    /// than asserting the literal identifier is `"jsonPtr"` up front. ~keep
+    /// #1045: the result JSON must be parsed from UTF-8 bytes. `Marshal.PtrToStringUTF8` would
+    /// decode the whole payload into a UTF-16 .NET string before System.Text.Json saw it.
     #[test]
-    fn ptr_to_string_utf8_argument_never_names_the_ulong_declared_native_result() {
+    fn named_result_json_is_parsed_from_bytes_not_a_utf16_string() {
+        let func = func_returning("extract", TypeRef::Named("ExtractionResult".into()));
+
+        let body = wrap(&func);
+
+        assert!(
+            body.contains("var json = FfiJsonExtensions.JsonBytes(jsonPtr);"),
+            "the JSON pointer must be read as bytes:\n{body}"
+        );
+        assert!(
+            body.contains("JsonSerializer.Deserialize<ExtractionResult>(json, JsonOptions)!"),
+            "the byte buffer must go straight to System.Text.Json:\n{body}"
+        );
+        assert!(
+            !body.contains("Marshal.PtrToStringUTF8("),
+            "the result JSON must not be decoded into a UTF-16 string first:\n{body}"
+        );
+    }
+
+    /// The helper behind that call: a NUL scan over the C buffer plus one `Marshal.Copy`, with
+    /// no `string` (and so no UTF-16 allocation) anywhere in the path.
+    #[test]
+    fn json_bytes_helper_copies_the_c_buffer_as_bytes() {
+        let out = crate::backends::csharp::gen_bindings::types::gen_ffi_json_extensions("Sample");
+
+        assert!(out.contains("internal static byte[] JsonBytes(nint ptr)"), "{out}");
+        assert!(
+            out.contains("Marshal.ReadByte(ptr, length) != 0"),
+            "helper must scan for the NUL terminator:\n{out}"
+        );
+        assert!(
+            out.contains("Marshal.Copy(ptr, bytes, 0, length)"),
+            "helper must copy the payload once into a byte array:\n{out}"
+        );
+        assert!(
+            !out.contains("PtrToStringUTF8("),
+            "helper must not build a string:\n{out}"
+        );
+    }
+
+    /// `gen_pinvoke_for_func`'s emitted text and the argument passed to the JSON reader from the
+    /// wrapper body's emitted text — rather than hardcoding either spelling — and proves they can
+    /// never agree for `nativeResult` itself (declared `ulong`, so passing it to a call that wants
+    /// the `nint` JSON pointer cannot type-check), while the argument the body actually uses
+    /// (`jsonPtr`, sourced from the separate `RefreshOutcomeToJson` call) is exactly the
+    /// pointer-typed value that call needs. Surives a future template rename of `jsonPtr` because
+    /// it greps the emitted text rather than asserting the literal identifier is `"jsonPtr"` up
+    /// front. ~keep
+    #[test]
+    fn json_reader_argument_never_names_the_ulong_declared_native_result() {
         let enum_names: HashSet<String> = ["RefreshOutcome".to_string()].into_iter().collect();
         let enum_data_variant_names = enum_names.clone();
         let func = func_returning("refresh_catalog", TypeRef::Named("RefreshOutcome".into()));
@@ -1161,24 +1203,28 @@ mod tests {
         );
 
         let body = wrap_enum(&func, &enum_names, &enum_data_variant_names);
-        const CALL: &str = "Marshal.PtrToStringUTF8(";
-        let call_start = body.find(CALL).expect("body must call PtrToStringUTF8 to extract JSON");
+        const CALL: &str = "FfiJsonExtensions.JsonBytes(";
+        let call_start = body.find(CALL).expect("body must read the JSON pointer as bytes");
         let after_call = &body[call_start + CALL.len()..];
         let arg = after_call
             .split(')')
             .next()
-            .expect("PtrToStringUTF8 call must be closed")
+            .expect("JsonBytes call must be closed")
             .trim();
 
         assert_ne!(
             arg, "nativeResult",
-            "PtrToStringUTF8's argument must never be the {declared_ty}-declared `nativeResult` \
+            "the JSON reader's argument must never be the {declared_ty}-declared `nativeResult` \
              — that is the CS1503 ulong-to-nint defect:\n{body}"
         );
         assert_eq!(
             arg, "jsonPtr",
-            "PtrToStringUTF8 must be called with the IntPtr-typed JSON pointer obtained from the \
+            "the JSON reader must receive the IntPtr-typed JSON pointer obtained from the \
              ToJson companion, not any other variable:\n{body}"
+        );
+        assert!(
+            !body.contains("Marshal.PtrToStringUTF8("),
+            "the result JSON must not be decoded into a UTF-16 string first:\n{body}"
         );
     }
 
