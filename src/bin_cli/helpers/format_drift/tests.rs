@@ -275,12 +275,9 @@ fn formatter_candidates_run_in_the_same_language_context_as_the_e2e_writer() {
     let mut item = candidate(&real_path, "formatted\n", "raw render\n");
     item.format_context = language_root.clone();
 
+    let calls = std::sync::Mutex::new(Vec::new());
     let runner = |paths: &[std::path::PathBuf], context: &std::path::Path| {
-        anyhow::ensure!(
-            context == language_root,
-            "wrong formatter context: {}",
-            context.display()
-        );
+        calls.lock().expect("call log").push(context.to_path_buf());
         anyhow::ensure!(paths.len() == 1, "expected one staged path, got {}", paths.len());
         std::fs::write(&paths[0], "formatted\n")?;
         Ok(())
@@ -292,6 +289,17 @@ fn formatter_candidates_run_in_the_same_language_context_as_the_e2e_writer() {
         "writer-context formatting must converge: {drifted:?}"
     );
     assert_eq!(stats.compared, 1);
+    let calls = calls.into_inner().expect("call log");
+    assert_eq!(
+        calls.first().map(std::path::PathBuf::as_path),
+        Some(language_root.as_path()),
+        "the FIRST formatter pass must run in the language context the E2E writer uses: {calls:?}"
+    );
+    assert_eq!(
+        calls.last().map(std::path::PathBuf::as_path),
+        Some(dir.path()),
+        "the writer ends with a repo-root pass, so the model must too: {calls:?}"
+    );
 }
 
 /// A staged file is not content-verified when its formatter fails: comparing the untouched raw
@@ -962,4 +970,37 @@ fn unrelated_manifest_hash_literals_are_not_ignored() {
     let rendered = "[package]\n";
     let compared = ignore_unresolved_zig_hash(Path::new("Cargo.toml"), disk, rendered);
     assert_eq!(compared, disk);
+}
+
+/// #1087: `alef all` formats a generated path twice -- once in the E2E language context, then once
+/// from the repository root -- and the second pass rewrites what the first one left. Measured on
+/// the C test apps: poly's language-context pass resolves LLVM's 2-space defaults and the root pass
+/// rewrites the file to the repository's 4-space `.clang-format`. Modelling only the first pass
+/// demands bytes the writer never leaves behind, which is drift no `alef all` can clear.
+#[test]
+fn formatter_candidates_are_reformatted_by_the_repo_root_pass_the_writer_ends_with() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let language_root = dir.path().join("test_apps/c");
+    std::fs::create_dir_all(&language_root).expect("language dir");
+    let real_path = language_root.join("test_runner.h");
+    std::fs::write(&real_path, "root layout\n").expect("seed the writer's final bytes");
+    let mut item = candidate(&real_path, "root layout\n", "raw render\n");
+    item.format_context = language_root.clone();
+
+    let runner = |paths: &[std::path::PathBuf], context: &std::path::Path| {
+        let layout = if context == language_root {
+            "language layout\n"
+        } else {
+            "root layout\n"
+        };
+        std::fs::write(&paths[0], layout)?;
+        Ok(())
+    };
+    let (drifted, stats) = real_formatter_drift_with_runner(vec![item], dir.path(), &|tool| tool == "poly", &runner);
+
+    assert!(
+        drifted.is_empty(),
+        "the root pass must reconcile the language pass, or every `alef all` reports drift: {drifted:?}"
+    );
+    assert_eq!(stats.compared, 1);
 }

@@ -257,7 +257,7 @@ fn real_formatter_drift_with(
 
 fn real_formatter_drift_with_runner(
     candidates: Vec<RealFormatCandidate>,
-    _base_dir: &Path,
+    base_dir: &Path,
     is_available: &dyn Fn(&str) -> bool,
     run_formatter: &dyn Fn(&[PathBuf], &Path) -> anyhow::Result<()>,
 ) -> (Vec<String>, FormatDriftStats) {
@@ -300,7 +300,7 @@ fn real_formatter_drift_with_runner(
                 .push(temp_file.path().to_path_buf());
         }
     }
-    let failed_contexts = run_format_candidates(paths_by_context, run_formatter);
+    let failed_contexts = run_format_candidates(paths_by_context, base_dir, run_formatter);
     compare_formatted_candidates(&candidates, &temp_files, &failed_contexts)
 }
 
@@ -313,28 +313,51 @@ fn real_formatter_drift_with_runner(
 /// disk against an intermediate state the writer never leaves behind (alef#934). ~keep
 fn run_format_candidates(
     paths_by_context: BTreeMap<&Path, Vec<PathBuf>>,
+    base_dir: &Path,
     run_formatter: &dyn Fn(&[PathBuf], &Path) -> anyhow::Result<()>,
 ) -> HashSet<PathBuf> {
     let mut failed = HashSet::new();
     for (context, paths) in paths_by_context {
-        let mut previous = staged_bytes(&paths);
-        for _pass in 0..crate::cli::pipeline::MAX_POLY_FMT_PASSES {
-            if let Err(error) = run_formatter(&paths, context) {
-                tracing::warn!(
-                    context = %context.display(),
-                    "poly fmt over the drift-check temp copies failed (non-fatal): {error:#}"
-                );
-                failed.insert(context.to_path_buf());
-                break;
-            }
-            let current = staged_bytes(&paths);
-            if current == previous {
-                break;
-            }
-            previous = current;
+        if !converge_formatter(&paths, context, run_formatter) {
+            failed.insert(context.to_path_buf());
+            continue;
+        }
+        // `alef all` ends with a repo-root pass over the whole tree, AFTER the per-language E2E
+        // pass (`converge_full_regen_formatting`). The second pass runs the same formatter from
+        // `base_dir`, where poly resolves a different project configuration. Measured on the C
+        // test apps, the language pass leaves LLVM's 2-space layout and the root pass rewrites it
+        // to the repository's 4-space `.clang-format`; the comment reflow follows the second
+        // pass's column limit. Modelling only the language pass predicts bytes the writer never
+        // leaves behind, which is the drift no `alef all` could clear (alef#1087). ~keep
+        if context != base_dir && !converge_formatter(&paths, base_dir, run_formatter) {
+            failed.insert(context.to_path_buf());
         }
     }
     failed
+}
+
+/// Run one formatter batch to a fixed point. Returns false when the formatter itself failed.
+fn converge_formatter(
+    paths: &[PathBuf],
+    context: &Path,
+    run_formatter: &dyn Fn(&[PathBuf], &Path) -> anyhow::Result<()>,
+) -> bool {
+    let mut previous = staged_bytes(paths);
+    for _pass in 0..crate::cli::pipeline::MAX_POLY_FMT_PASSES {
+        if let Err(error) = run_formatter(paths, context) {
+            tracing::warn!(
+                context = %context.display(),
+                "poly fmt over the drift-check temp copies failed (non-fatal): {error:#}"
+            );
+            return false;
+        }
+        let current = staged_bytes(paths);
+        if current == previous {
+            break;
+        }
+        previous = current;
+    }
+    true
 }
 
 fn staged_bytes(paths: &[PathBuf]) -> Vec<Option<Vec<u8>>> {
