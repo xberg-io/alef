@@ -74,7 +74,10 @@ pub fn gen_host_param_helper(typ: &TypeDef, core_path: &str, helper: &str) -> Op
     // A cfg-gated field this crate's own feature set leaves out still exists on the core type
     // when the core crate enables that feature; the trailer fills those from the core default
     // exactly like the generated `From<Binding>` conversions do. ~keep
-    let trailer = if typ.has_stripped_cfg_fields || typ.has_default {
+    // A trailer is only needed when a cfg-gated field this build leaves out still exists on the
+    // core type. When every field is listed, `..Default::default()` is a no-op and a consumer
+    // compiling generated code with `-D warnings` fails `clippy::needless_update`.
+    let trailer = if typ.has_stripped_cfg_fields {
         "        ..Default::default()\n"
     } else {
         ""
@@ -137,5 +140,67 @@ pub fn for_bridge(
     HostParamHelpers {
         by_type,
         code: helpers.join("\n"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::ir::{FieldDef, TypeRef};
+
+    fn field(name: &str, ty: TypeRef) -> FieldDef {
+        FieldDef {
+            name: name.to_string(),
+            ty,
+            ..Default::default()
+        }
+    }
+
+    fn skipped_bytes() -> FieldDef {
+        let mut field = field(
+            "tessdata_bytes",
+            TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::Bytes)),
+        );
+        field.serde_skip = true;
+        field
+    }
+
+    fn ocr_config() -> TypeDef {
+        TypeDef {
+            name: "OcrConfig".to_string(),
+            rust_path: "my_lib::OcrConfig".to_string(),
+            has_default: true,
+            fields: vec![field("language", TypeRef::String), skipped_bytes()],
+            ..Default::default()
+        }
+    }
+
+    /// Every field is listed, so a spread of `Default` is a no-op and fails
+    /// `clippy::needless_update` in a consumer that compiles generated code with `-D warnings`.
+    #[test]
+    fn helper_without_stripped_cfg_fields_has_no_default_trailer() {
+        let code = gen_host_param_helper(&ocr_config(), "my_lib::OcrConfig", "helper")
+            .expect("a struct with a skipped byte payload gets a helper");
+        assert!(
+            code.contains("language: value.language.clone(),"),
+            "every field must be listed:\n{code}"
+        );
+        assert!(
+            !code.contains("..Default::default()"),
+            "a helper that lists every field must not spread Default:\n{code}"
+        );
+    }
+
+    /// The trailer is still required when a cfg-gated field this build strips exists on the core
+    /// type, because that field is genuinely absent from the literal.
+    #[test]
+    fn helper_with_stripped_cfg_fields_keeps_the_default_trailer() {
+        let mut typ = ocr_config();
+        typ.has_stripped_cfg_fields = true;
+        let code = gen_host_param_helper(&typ, "my_lib::OcrConfig", "helper").expect("helper");
+        assert!(
+            code.contains("..Default::default()"),
+            "a stripped cfg field needs the trailer:\n{code}"
+        );
     }
 }

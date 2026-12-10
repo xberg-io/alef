@@ -112,7 +112,9 @@ fn gen_helper(typ: &TypeDef, wrapper_name: &str, generated: &HashMap<String, Str
     }
     let core_path = typ.rust_path.replace('-', "_");
     let helper = host_param::helper_name(wrapper_name, &typ.name);
-    let trailer = if typ.has_default || typ.has_stripped_cfg_fields {
+    // Only a cfg-gated field this build strips needs the trailer; listing every field and then
+    // spreading `Default` is `clippy::needless_update` in a `-D warnings` consumer.
+    let trailer = if typ.has_stripped_cfg_fields {
         "        ..Default::default()\n"
     } else {
         ""
