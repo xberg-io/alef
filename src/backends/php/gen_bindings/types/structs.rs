@@ -481,19 +481,23 @@ fn gen_struct_methods_impl(
             .iter()
             .filter(|field| constructor_init::php_binding_keeps_field(field, never_skip_cfg_field_names))
     };
-    let view_caches: AHashMap<String, ViewCache> = view_caches(
+    // Keep the declaration order: the cache initializers are copied into every constructor, and
+    // iterating the lookup map would order them by the hash seed, so two runs of the same tree
+    // emitted different bytes (#1044). ~keep
+    let view_cache_list = view_caches(
         typ,
         &mapper.untagged_data_enum_names,
         enum_names,
         opaque_types,
         bridge_type_aliases,
         never_skip_cfg_field_names,
-    )
-    .into_iter()
-    .map(|cache| (cache.field.clone(), cache))
-    .collect();
-    let cache_initializers = view_caches
-        .values()
+    );
+    let view_caches: AHashMap<String, ViewCache> = view_cache_list
+        .iter()
+        .map(|cache| (cache.field.clone(), cache.clone()))
+        .collect();
+    let cache_initializers = view_cache_list
+        .iter()
         .map(ViewCache::initializer)
         .collect::<Vec<_>>()
         .join(", ");

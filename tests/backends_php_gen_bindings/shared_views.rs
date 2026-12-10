@@ -183,3 +183,24 @@ fn class_backed_stubs_document_the_shared_instance_contract() {
         "a scalar-only type must not get the shared-view note:\n{scalar_stub}"
     );
 }
+
+/// alef#1044: the cache initializers are copied into every constructor. They used to be collected
+/// by iterating a hash map, so two runs over the same tree emitted them in different orders and
+/// `alef verify` reported drift on a file generated moments earlier.
+#[test]
+fn cache_initializers_follow_declaration_order_across_runs() {
+    let first = generated_lib();
+    let second = generated_lib();
+    assert_eq!(first, second, "identical input must generate identical bytes");
+
+    let items = first
+        .find("__alef_items_view: ::core::default::Default::default()")
+        .expect("items cache initializer");
+    let child = first
+        .find("__alef_child_view: ::core::default::Default::default()")
+        .expect("child cache initializer");
+    assert!(
+        items < child,
+        "cache initializers must follow the field declaration order:\n{first}"
+    );
+}

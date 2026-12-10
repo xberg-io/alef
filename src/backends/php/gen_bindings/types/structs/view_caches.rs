@@ -15,6 +15,7 @@ use crate::core::ir::{FieldDef, TypeDef, TypeRef};
 use ahash::AHashSet;
 
 /// One field's PHP host-object cache.
+#[derive(Clone)]
 pub(crate) struct ViewCache {
     /// The binding field the getter reads.
     pub(crate) field: String,
