@@ -85,6 +85,9 @@ fn candidate(full_path: &std::path::Path, disk_content: &str, rendered_content: 
         disk_content: disk_content.to_string(),
         rendered_content: rendered_content.to_string(),
         format_context: full_path.parent().unwrap_or(full_path).to_path_buf(),
+        // The writer's repo-root pass reaches a path by default; the tests that pin the gate set
+        // this to false explicitly.
+        root_pass: true,
     }
 }
 
@@ -1001,6 +1004,45 @@ fn formatter_candidates_are_reformatted_by_the_repo_root_pass_the_writer_ends_wi
     assert!(
         drifted.is_empty(),
         "the root pass must reconcile the language pass, or every `alef all` reports drift: {drifted:?}"
+    );
+    assert_eq!(stats.compared, 1);
+}
+
+/// The mirror of the two-pass test: a path the repo-root pass does NOT reach keeps the language
+/// pass's bytes. `alef all` skips it in the root pass because the root's `[discovery] exclude`
+/// hides it, so modelling the root pass there would demand bytes the writer never wrote -- the
+/// `e2e/**`-excluded half of alef#1087.
+#[test]
+fn formatter_candidates_the_root_pass_skips_keep_the_language_bytes() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let language_root = dir.path().join("e2e/c");
+    std::fs::create_dir_all(&language_root).expect("language dir");
+    let real_path = language_root.join("main.c");
+    std::fs::write(&real_path, "language layout\n").expect("seed the writer's final bytes");
+    let mut item = candidate(&real_path, "language layout\n", "raw render\n");
+    item.format_context = language_root.clone();
+    item.root_pass = false;
+
+    let root_calls = std::sync::atomic::AtomicUsize::new(0);
+    let runner = |paths: &[std::path::PathBuf], context: &std::path::Path| {
+        if context == language_root {
+            std::fs::write(&paths[0], "language layout\n")?;
+        } else {
+            root_calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            std::fs::write(&paths[0], "root layout\n")?;
+        }
+        Ok(())
+    };
+    let (drifted, stats) = real_formatter_drift_with_runner(vec![item], dir.path(), &|tool| tool == "poly", &runner);
+
+    assert!(
+        drifted.is_empty(),
+        "the path keeps the language pass's bytes, so it must not be reported as drifted: {drifted:?}"
+    );
+    assert_eq!(
+        root_calls.load(std::sync::atomic::Ordering::Relaxed),
+        0,
+        "the root pass must not run for a path the root's discovery excludes"
     );
     assert_eq!(stats.compared, 1);
 }

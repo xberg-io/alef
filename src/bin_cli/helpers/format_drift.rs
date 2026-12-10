@@ -115,6 +115,15 @@ pub(super) struct RealFormatCandidate {
     pub(super) disk_content: String,
     pub(super) rendered_content: String,
     pub(super) format_context: PathBuf,
+    /// Whether the writer's repo-root pass also reaches this path.
+    ///
+    /// `alef all` formats a generated path in its language context and then again from the
+    /// repository root, and the second pass only touches what the root's `[discovery] exclude`
+    /// admits. A test-app path under a config that excludes `e2e/**` is formatted by the
+    /// language pass (a leading `/e2e/**` does not match when poly's root is the language
+    /// directory) and skipped by the root pass, so modelling both passes would demand the root
+    /// pass's bytes for a file the writer left alone (alef#1087). ~keep
+    pub(super) root_pass: bool,
 }
 
 /// What [`drifted_managed_paths`] was able to say about each candidate, and what it could not.
@@ -292,15 +301,19 @@ fn real_formatter_drift_with_runner(
         .collect();
 
     let mut paths_by_context: BTreeMap<&Path, Vec<PathBuf>> = BTreeMap::new();
+    let mut root_pass_paths: HashSet<PathBuf> = HashSet::new();
     for (candidate, temp_file) in candidates.iter().zip(&temp_files) {
         if let Some(temp_file) = temp_file {
             paths_by_context
                 .entry(&candidate.format_context)
                 .or_default()
                 .push(temp_file.path().to_path_buf());
+            if candidate.root_pass {
+                root_pass_paths.insert(temp_file.path().to_path_buf());
+            }
         }
     }
-    let failed_contexts = run_format_candidates(paths_by_context, base_dir, run_formatter);
+    let failed_contexts = run_format_candidates(paths_by_context, &root_pass_paths, base_dir, run_formatter);
     compare_formatted_candidates(&candidates, &temp_files, &failed_contexts)
 }
 
@@ -313,6 +326,7 @@ fn real_formatter_drift_with_runner(
 /// disk against an intermediate state the writer never leaves behind (alef#934). ~keep
 fn run_format_candidates(
     paths_by_context: BTreeMap<&Path, Vec<PathBuf>>,
+    root_pass_paths: &HashSet<PathBuf>,
     base_dir: &Path,
     run_formatter: &dyn Fn(&[PathBuf], &Path) -> anyhow::Result<()>,
 ) -> HashSet<PathBuf> {
@@ -322,14 +336,19 @@ fn run_format_candidates(
             failed.insert(context.to_path_buf());
             continue;
         }
-        // `alef all` ends with a repo-root pass over the whole tree, AFTER the per-language E2E
-        // pass (`converge_full_regen_formatting`). The second pass runs the same formatter from
-        // `base_dir`, where poly resolves a different project configuration. Measured on the C
-        // test apps, the language pass leaves LLVM's 2-space layout and the root pass rewrites it
-        // to the repository's 4-space `.clang-format`; the comment reflow follows the second
-        // pass's column limit. Modelling only the language pass predicts bytes the writer never
-        // leaves behind, which is the drift no `alef all` could clear (alef#1087). ~keep
-        if context != base_dir && !converge_formatter(&paths, base_dir, run_formatter) {
+        // The writer's repo-root pass (`converge_full_regen_formatting`) runs after the
+        // per-language E2E pass and only reaches what the root's discovery admits. Where it does
+        // reach the path, its bytes are the ones on disk -- measured on the C test apps, the
+        // language pass leaves LLVM's 2-space layout and the root pass rewrites it to the
+        // repository's 4-space `.clang-format`. Where the root's exclude hides the path, the
+        // writer leaves the language pass's bytes and modelling the root pass would demand bytes
+        // it never wrote. ~keep
+        let rooted: Vec<PathBuf> = paths
+            .iter()
+            .filter(|path| root_pass_paths.contains(*path))
+            .cloned()
+            .collect();
+        if context != base_dir && !rooted.is_empty() && !converge_formatter(&rooted, base_dir, run_formatter) {
             failed.insert(context.to_path_buf());
         }
     }
@@ -724,16 +743,23 @@ fn compare_text_drift(
     }
     match formatting_owner(&full_path, context.config, context.base_dir, context.coverage) {
         FormattingOwner::None => record_direct_comparison(&full_path, existing, &rendered, result),
-        FormattingOwner::Poly => result.real_format_candidates.push(RealFormatCandidate {
-            full_path,
-            disk_content: existing.to_string(),
-            rendered_content: rendered,
-            format_context: context
+        FormattingOwner::Poly => {
+            let root_pass = context
                 .coverage
-                .format_context(&context.base_dir.join(&file.path))
-                .unwrap_or(context.base_dir)
-                .to_path_buf(),
-        }),
+                .covers_from(context.base_dir, &full_path)
+                .unwrap_or(false);
+            result.real_format_candidates.push(RealFormatCandidate {
+                full_path,
+                disk_content: existing.to_string(),
+                rendered_content: rendered,
+                format_context: context
+                    .coverage
+                    .format_context(&context.base_dir.join(&file.path))
+                    .unwrap_or(context.base_dir)
+                    .to_path_buf(),
+                root_pass,
+            })
+        }
         FormattingOwner::Residual(command) => compare_structurally(
             &full_path,
             existing,

@@ -207,6 +207,25 @@ impl PolyCoverage {
             .map(|covered| covered.contains(&normalized))
     }
 
+    /// `Some(true)`/`Some(false)` for the scope rooted exactly at `root`, ignoring the more
+    /// specific language scope [`Self::covers`] would pick.
+    ///
+    /// The reader needs this to answer a different question: the writer's repo-root pass runs
+    /// from `base_dir`, so whether it reaches a path depends on the ROOT's discovery, not on the
+    /// language directory's. A path excluded from the root's `[discovery] exclude` is formatted
+    /// by the language pass and then left alone by the root pass (alef#1087). ~keep
+    pub(crate) fn covers_from(&self, root: &Path, path: &Path) -> Option<bool> {
+        let root = normalize_path(root, Path::new(""));
+        let normalized = normalize_path(path, Path::new(""));
+        self.scopes
+            .as_ref()?
+            .iter()
+            .find(|scope| scope.root == root)?
+            .covered
+            .as_ref()
+            .map(|covered| covered.contains(&normalized))
+    }
+
     /// The working directory the writer uses when it asks poly to format `path`. This remains
     /// known even when that scope's coverage probe failed. ~keep
     pub(crate) fn format_context(&self, path: &Path) -> Option<&Path> {
