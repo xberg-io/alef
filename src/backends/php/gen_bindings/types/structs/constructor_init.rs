@@ -5,7 +5,7 @@
 
 use std::borrow::Cow;
 
-use ahash::AHashSet;
+use ahash::{AHashMap, AHashSet};
 
 use super::php_field_can_be_constructor_param;
 use crate::core::ir::{DefaultValue, FieldDef, TypeDef, TypeRef};
@@ -36,7 +36,8 @@ pub(crate) fn php_binding_type<'a>(typ: &'a TypeDef, never_skip_cfg_field_names:
 /// guarantee. ~keep
 const CORE_DEFAULTS_BASE: &str = "__alef_core_defaults";
 
-/// Every identifier that is, or could become, a binding in the generated constructor's scope.
+/// Every identifier that is, or could become, a binding in the generated constructor's scope,
+/// excluding the names minted for positional fields (see [`php_constructor_param_name`]).
 ///
 /// Deliberately a superset of what any single constructor shape emits — the raw field name (used
 /// by the shorthand initialiser), the PHP parameter name, and the `*_core` / `*_core_result`
@@ -44,7 +45,7 @@ const CORE_DEFAULTS_BASE: &str = "__alef_core_defaults";
 /// than only the ones this shape turns into parameters. Narrowing it to the exact emitted set
 /// would re-couple the reservation to the parameter filter, so a later change to that filter
 /// could reintroduce a collision without touching this function. ~keep
-fn reserved_constructor_identifiers(typ: &TypeDef) -> AHashSet<String> {
+fn declared_constructor_identifiers(typ: &TypeDef) -> AHashSet<String> {
     let mut reserved = AHashSet::new();
     for field in typ.fields.iter().filter(|f| !f.binding_excluded) {
         let php_param_name = crate::codegen::naming::to_php_name(&field.name);
@@ -53,6 +54,73 @@ fn reserved_constructor_identifiers(typ: &TypeDef) -> AHashSet<String> {
         reserved.insert(php_param_name);
         reserved.insert(field.name.clone());
     }
+    reserved
+}
+
+/// The index a positional (tuple-struct) field's IR name encodes, or `None` for a named field.
+///
+/// The extractor spells a tuple struct's unnamed field `_0` (`_1`, … in variants), a placeholder
+/// for the position rather than a Rust field name. `to_php_name` strips the underscore and leaves
+/// a bare index, so the constructor must not pass the IR name through it. ~keep
+fn positional_field_index(name: &str) -> Option<usize> {
+    name.strip_prefix('_').unwrap_or(name).parse().ok()
+}
+
+/// PHP parameter names for `typ`'s positional fields, keyed by their IR field name.
+///
+/// A positional field has no host name to reuse, so it gets a deterministic one derived from its
+/// position — `value` for the first, `value{index}` for the rest — which is a valid identifier in
+/// both the generated Rust and the PHP stub. `declared` supplies the names already spoken for by
+/// named fields and generated locals; a numeric suffix resolves a collision with any of them. The
+/// allocation walks `typ.fields` in declaration order so the result never depends on hash order,
+/// and each chosen name joins the taken set so two positional fields cannot land on the same one.
+/// The suffix is digits rather than `_` because the caller's `to_php_name` round-trip drops a
+/// trailing underscore and would silently reintroduce the collision. ~keep
+fn positional_param_names<'a>(typ: &'a TypeDef, declared: &AHashSet<String>) -> AHashMap<&'a str, String> {
+    let mut taken = declared.clone();
+    let mut names = AHashMap::new();
+    for field in &typ.fields {
+        let Some(index) = positional_field_index(&field.name) else {
+            continue;
+        };
+        let base = if index == 0 {
+            "value".to_string()
+        } else {
+            format!("value{index}")
+        };
+        let mut candidate = base.clone();
+        let mut suffix = 2;
+        while taken.contains(candidate.as_str()) {
+            candidate = format!("{base}{suffix}");
+            suffix += 1;
+        }
+        taken.insert(candidate.clone());
+        names.insert(field.name.as_str(), candidate);
+    }
+    names
+}
+
+/// The PHP parameter name for one constructor field.
+///
+/// Named fields keep `to_php_name`, unchanged. A positional field gets a generated name because
+/// its IR name is an index: emitting it verbatim produced `fn new(0: &Child)`, which is not a Rust
+/// identifier, so the generated extension crate did not compile (#1082). ~keep
+pub(crate) fn php_constructor_param_name(typ: &TypeDef, field: &FieldDef) -> String {
+    if positional_field_index(&field.name).is_none() {
+        return crate::codegen::naming::to_php_name(&field.name);
+    }
+    let declared = declared_constructor_identifiers(typ);
+    positional_param_names(typ, &declared)
+        .remove(field.name.as_str())
+        .expect("every positional field is assigned a constructor parameter name")
+}
+
+/// [`declared_constructor_identifiers`] plus the names minted for positional fields, so
+/// [`core_defaults_local`] cannot shadow a generated parameter either.
+fn reserved_constructor_identifiers(typ: &TypeDef) -> AHashSet<String> {
+    let mut reserved = declared_constructor_identifiers(typ);
+    let generated = positional_param_names(typ, &reserved);
+    reserved.extend(generated.into_values());
     reserved
 }
 
@@ -308,7 +376,7 @@ pub(crate) fn gen_constructor_field_inits(
             continue;
         }
         if php_field_can_be_constructor_param(&field.ty, enum_names, opaque_types, untagged_data_enum_names) {
-            let php_param_name = crate::codegen::naming::to_php_name(&field.name);
+            let php_param_name = php_constructor_param_name(typ, field);
             if let Some(init) = constructor_extension_init(typ, field, &php_param_name, enum_names, opaque_types) {
                 field_inits.push(init);
                 continue;

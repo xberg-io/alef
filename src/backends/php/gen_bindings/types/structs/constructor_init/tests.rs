@@ -558,3 +558,56 @@ fn should_unwrap_the_bytes_newtype_for_a_representable_bytes_field() {
 
     assert_eq!(init.field_inits, "payload: payload.0");
 }
+
+// ---------------------------------------------------------------------------
+// Positional (tuple-struct) fields.
+//
+// The extractor spells a tuple struct's sole unnamed field `_0`, an index rather than a name.
+// `to_php_name` strips the underscore and leaves `0`, which is not an identifier in the generated
+// Rust or the PHP stub (#1082). ~keep
+// ---------------------------------------------------------------------------
+
+#[test]
+fn should_name_a_positional_field_parameter_and_initialise_it() {
+    let positional = field("_0", TypeRef::Named("Child".to_string()), None);
+    let typ = policy(false, vec![positional.clone()]);
+
+    assert_eq!(
+        php_constructor_param_name(&typ, &positional),
+        "value",
+        "a positional field needs a real name, not its index"
+    );
+
+    let init = build(&typ).expect("a representable positional field takes its value from the caller");
+
+    assert_eq!(
+        init.field_inits, "_0: value.clone()",
+        "the initialiser must key the mirror struct's own field and read the generated parameter"
+    );
+}
+
+/// The generated name is a candidate like any other: a named field already spelled `value` keeps
+/// its parameter, and the positional field moves aside rather than colliding with it.
+#[test]
+fn should_keep_a_positional_parameter_off_a_named_fields_name() {
+    let typ = policy(
+        false,
+        vec![
+            field("value", TypeRef::String, None),
+            field("_0", TypeRef::Named("Child".to_string()), None),
+        ],
+    );
+
+    assert_eq!(php_constructor_param_name(&typ, &typ.fields[0]), "value");
+    let positional = php_constructor_param_name(&typ, &typ.fields[1]);
+    assert_eq!(positional, "value2");
+    assert_eq!(
+        crate::codegen::naming::to_php_name(&positional),
+        positional,
+        "the generated name must survive the parameter renderer's `to_php_name` round-trip"
+    );
+
+    let init = build(&typ).expect("both fields are representable parameters");
+
+    assert_eq!(init.field_inits, "value, _0: value2.clone()");
+}

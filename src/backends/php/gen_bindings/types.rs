@@ -14,4 +14,5 @@ pub(crate) use structs::{
 };
 pub use structs::{gen_struct_methods_with_exclude, is_php_prop_scalar, php_field_can_be_constructor_param};
 
+pub(crate) use structs::php_constructor_param_name;
 pub(crate) use structs::php_omitted_legacy_extension;

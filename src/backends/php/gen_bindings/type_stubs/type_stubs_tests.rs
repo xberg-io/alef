@@ -1128,3 +1128,28 @@ fn kwargs_constructor_stub_matches_the_runtime_signature_exactly() {
         ]
     );
 }
+
+/// A tuple struct's field is positional: the IR names it `_0`, and `to_php_name` renders that as
+/// the bare index `0`, which is not a PHP variable name. The stub must use the same generated
+/// name as the extension's `#[php(constructor)]` or PHP named arguments and positional slots
+/// disagree (#1082).
+#[test]
+fn positional_field_stub_uses_the_generated_constructor_parameter_name() {
+    let typ = TypeDef {
+        name: "Wrapper".to_string(),
+        fields: vec![field("_0", TypeRef::Named("Child".to_string()), false)],
+        ..Default::default()
+    };
+
+    let joined =
+        gen_struct_constructor_stub_params(&typ, &AHashSet::new(), &AHashSet::new(), &AHashSet::new(), true).join("\n");
+
+    assert!(
+        joined.contains("$value"),
+        "the positional parameter needs a real name: {joined}"
+    );
+    assert!(
+        !joined.contains("$0"),
+        "a positional index must never become a PHP variable: {joined}"
+    );
+}
