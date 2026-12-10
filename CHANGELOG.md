@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.135.9] - 2026-12-10
+
+### Fixed
+
+- PHP: a struct's view-cache initializers are emitted in field declaration order instead of hash-map iteration order, so two runs over the same tree produce identical bytes and `alef verify` no longer reports drift on a freshly generated file (`#1044`).
+
 ## [0.135.8] - 2026-12-09
 
 ### Fixed
