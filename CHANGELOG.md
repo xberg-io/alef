@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.135.13] - 2026-12-10
+
+### Fixed
+
+- PHP: a structural newtype (a one-field tuple struct) no longer emits `0: &Child` as its constructor parameter. The extractor names the field `_0`, and `to_php_name` stripped the underscore to a bare index, which is not an identifier, so the generated extension crate did not compile (#1082). Positional fields now get `value`/`value{index}`, allocated against the same reserved-identifier set the named fields use; the constructor signature, the `Self { .. }` initialiser and the PHPStan stub agree.
+
 ## [0.135.12] - 2026-12-10
 
 ### Fixed
