@@ -19,7 +19,7 @@ mod getters;
 mod methods_entry;
 mod view_caches;
 mod wire_aliases;
-pub(crate) use constructor_init::php_constructor_param_name;
+pub(crate) use constructor_init::{php_constructor_param_name, php_property_name};
 use getters::{JSON_TEXT_EXPR, add_php_getter, php_bytes_getter};
 pub(crate) use methods_entry::gen_struct_methods;
 pub use methods_entry::gen_struct_methods_with_exclude;
@@ -319,7 +319,7 @@ pub(crate) fn gen_php_struct(
     // Non-prop fields are accessed via `#[php(getter)]` methods generated separately
     let field_attrs_fn = |field: &FieldDef| -> Vec<String> {
         let mut attrs = if is_php_prop_scalar_with_enums(&field.ty, enum_names) {
-            let php_name = crate::codegen::naming::to_php_name(&field.name);
+            let php_name = php_property_name(field);
             vec![format!("php(prop, name = \"{}\")", php_name)]
         } else {
             // A Map field only ends up here when its value type is not itself

@@ -5,8 +5,8 @@ use crate::backends::php::gen_bindings::php_types::{
 use crate::backends::php::gen_bindings::types::{
     enum_constant_entries, flat_field_name, is_labeled_string_enum, is_php_prop_scalar, is_tagged_data_enum,
     is_untagged_data_enum, php_constructor_optional_field_names, php_constructor_param_name,
-    php_field_can_be_constructor_param, php_omitted_legacy_extension, php_sort_constructor_fields, ty_is_or_wraps_json,
-    ty_references_untagged_data_enum,
+    php_field_can_be_constructor_param, php_omitted_legacy_extension, php_property_name, php_sort_constructor_fields,
+    ty_is_or_wraps_json, ty_references_untagged_data_enum,
 };
 use crate::backends::php::naming::php_autoload_namespace;
 use crate::codegen::doc_emission::{DocTarget, sanitize_rust_idioms};
@@ -337,7 +337,7 @@ pub(super) fn generate_type_stubs(
                 }
                 content.push_str(&format!(
                     "    public readonly {return_type} ${};\n",
-                    to_php_name(&field.name)
+                    php_property_name(field)
                 ));
             }
             if !is_constructor_param(field) {
@@ -749,6 +749,8 @@ fn gen_struct_constructor_stub_params(
                 phpdoc_type
             };
             let phpdoc = php_property_phpdoc(&var_type, &f.doc, "        ");
+            // A promoted declaration names the property after the parameter, so this identifier is
+            // the constructor parameter's (already named by #1082), not a separate property name. ~keep
             format!("{phpdoc}        public readonly {nullable} ${php_name}{default}",)
         })
         .collect()
@@ -826,7 +828,7 @@ fn gen_kwargs_property_declarations(
                 phpdoc_type
             };
             let phpdoc = php_property_phpdoc(&var_type, &f.doc, "    ");
-            format!("{phpdoc}    public {nullable} ${};\n", to_php_name(&f.name))
+            format!("{phpdoc}    public {nullable} ${};\n", php_property_name(f))
         })
         .collect()
 }

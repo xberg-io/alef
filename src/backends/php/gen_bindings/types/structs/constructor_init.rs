@@ -66,6 +66,28 @@ fn positional_field_index(name: &str) -> Option<usize> {
     name.strip_prefix('_').unwrap_or(name).parse().ok()
 }
 
+/// True for the IR name of a positional (tuple-struct) field: `_0`, `_1`, …
+///
+/// The extractor gives a tuple struct's unnamed field the position as its name. That name is a
+/// legal PHP property name (`$_0`), but `to_php_name` cannot produce it: lower-camel casing drops
+/// the leading underscore and leaves the bare index `0`. ~keep
+pub(crate) fn is_positional_field_name(name: &str) -> bool {
+    positional_field_index(name).is_some()
+}
+
+/// The PHP property name a struct field is exposed under.
+///
+/// Named fields keep the `to_php_name` casing every property and stub already uses. A positional
+/// field is exposed under the mirror struct's raw `_0`: that is the name `#[php(prop)]` and the
+/// getter-backed stub must both use, and it is a legal PHP property name, unlike the bare `0`
+/// `to_php_name` yields (#1086). ~keep
+pub(crate) fn php_property_name(field: &FieldDef) -> String {
+    if is_positional_field_name(&field.name) {
+        return field.name.clone();
+    }
+    crate::codegen::naming::to_php_name(&field.name)
+}
+
 /// PHP parameter names for `typ`'s positional fields, keyed by their IR field name.
 ///
 /// A positional field has no host name to reuse, so it gets a deterministic one derived from its
