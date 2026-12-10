@@ -11,4 +11,4 @@
 crates = []
 
 [workspace]
-alef_version = "0.135.11"
+alef_version = "0.135.12"

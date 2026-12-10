@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.135.12] - 2026-12-10
+
+### Fixed
+
+- PyO3 and NAPI: a host-facing struct helper whose core type has a cfg-gated field carries `#[allow(clippy::needless_update)]` when it emits the `Default` trailer. The trailer is required when a consumer's features strip the field and a no-op when they do not, so a `-D warnings` build failed on the enabled configuration (4 errors in xberg-py's `ExtractionConfig` helper).
+
 ## [0.135.11] - 2026-12-10
 
 ### Fixed
