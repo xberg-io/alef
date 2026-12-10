@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.135.14] - 2026-12-10
+
+### Fixed
+
+- PHP: a positional (tuple-struct) field is exposed under its raw `_0` name in the `#[php(prop)]` attribute, the getter-backed stub declaration and the kwargs property list. `to_php_name` stripped the leading underscore to a bare index, so the stub declared `public readonly T $0;` (a PHP parse error) and the extension registered a property named `0` that no PHP expression can reach (#1086). Named fields keep their existing casing.
+
 ## [0.135.13] - 2026-12-10
 
 ### Fixed
