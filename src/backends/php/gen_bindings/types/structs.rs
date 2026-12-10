@@ -19,6 +19,7 @@ mod getters;
 mod methods_entry;
 mod view_caches;
 mod wire_aliases;
+pub(crate) use constructor_init::php_constructor_param_name;
 use getters::{JSON_TEXT_EXPR, add_php_getter, php_bytes_getter};
 pub(crate) use methods_entry::gen_struct_methods;
 pub use methods_entry::gen_struct_methods_with_exclude;
@@ -569,7 +570,7 @@ fn gen_struct_methods_impl(
                 let param_defs: Vec<crate::core::ir::ParamDef> = ctor_fields
                     .into_iter()
                     .map(|f| {
-                        let php_param_name = crate::codegen::naming::to_php_name(&f.name);
+                        let php_param_name = constructor_init::php_constructor_param_name(typ, f);
                         let optional = effective_optional(f);
                         crate::core::ir::ParamDef {
                             name: php_param_name,
@@ -630,7 +631,7 @@ fn gen_struct_methods_impl(
                         opaque_types,
                         enum_names,
                     ) {
-                        let php_param_name = crate::codegen::naming::to_php_name(&f.name);
+                        let php_param_name = constructor_init::php_constructor_param_name(typ, f);
                         let_bindings.push_str(&crate::backends::php::template_env::render(
                             "php_vec_vec_named_struct_let_binding.jinja",
                             crate::alef_context! {
@@ -645,7 +646,7 @@ fn gen_struct_methods_impl(
                         && !opaque_types.contains(name.as_str())
                         && !enum_names.contains(name.as_str())
                     {
-                        let php_param_name = crate::codegen::naming::to_php_name(&f.name);
+                        let php_param_name = constructor_init::php_constructor_param_name(typ, f);
                         let_bindings.push_str(&crate::backends::php::template_env::render(
                             "php_vec_named_struct_let_binding.jinja",
                             crate::alef_context! {
@@ -727,7 +728,7 @@ fn gen_struct_methods_impl(
                 let param_defs: Vec<crate::core::ir::ParamDef> = ctor_fields
                     .into_iter()
                     .map(|f| crate::core::ir::ParamDef {
-                        name: f.name.clone(),
+                        name: constructor_init::php_constructor_param_name(typ, f),
                         ty: f.ty.clone(),
                         optional: f.optional || carried(f),
                         default: None,
@@ -755,7 +756,7 @@ fn gen_struct_methods_impl(
                         && !opaque_types.contains(name.as_str())
                         && !enum_names.contains(name.as_str())
                     {
-                        let php_param_name = crate::codegen::naming::to_php_name(&f.name);
+                        let php_param_name = constructor_init::php_constructor_param_name(typ, f);
                         let_bindings.push_str(&crate::backends::php::template_env::render(
                             "php_vec_named_struct_let_binding.jinja",
                             crate::alef_context! {
@@ -774,7 +775,7 @@ fn gen_struct_methods_impl(
                     .iter()
                     .filter(|field| constructor_init::php_binding_keeps_field(field, never_skip_cfg_field_names))
                     .map(|f| {
-                        let php_param_name = crate::codegen::naming::to_php_name(&f.name);
+                        let php_param_name = constructor_init::php_constructor_param_name(typ, f);
                         if f.cfg.is_some() {
                             return format!("{}: Default::default()", f.name);
                         }
@@ -986,7 +987,7 @@ fn gen_struct_methods_impl(
         };
         if let Some(inner_name) = bridge_inner {
             let wither_name = format!("with_{}", field.name);
-            let param_name = crate::codegen::naming::to_php_name(&field.name);
+            let param_name = constructor_init::php_constructor_param_name(typ, field);
             let mapped_inner_type = mapper.map_type(&TypeRef::Named(inner_name.to_string()));
             let wither_method = format!(
                 "pub fn {wither_name}(&self, {param_name}: &mut {mapped_inner_type}) -> Self {{\n    \

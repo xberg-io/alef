@@ -4,8 +4,9 @@ use crate::backends::php::gen_bindings::php_types::{
 };
 use crate::backends::php::gen_bindings::types::{
     enum_constant_entries, flat_field_name, is_labeled_string_enum, is_php_prop_scalar, is_tagged_data_enum,
-    is_untagged_data_enum, php_constructor_optional_field_names, php_field_can_be_constructor_param,
-    php_omitted_legacy_extension, php_sort_constructor_fields, ty_is_or_wraps_json, ty_references_untagged_data_enum,
+    is_untagged_data_enum, php_constructor_optional_field_names, php_constructor_param_name,
+    php_field_can_be_constructor_param, php_omitted_legacy_extension, php_sort_constructor_fields, ty_is_or_wraps_json,
+    ty_references_untagged_data_enum,
 };
 use crate::backends::php::naming::php_autoload_namespace;
 use crate::codegen::doc_emission::{DocTarget, sanitize_rust_idioms};
@@ -735,7 +736,7 @@ fn gen_struct_constructor_stub_params(
                 ptype
             };
             let default = if optional { " = null" } else { "" };
-            let php_name = to_php_name(&f.name);
+            let php_name = php_constructor_param_name(typ, f);
             if !is_php_prop_scalar(&f.ty, enum_names) {
                 // Constructor-representable but not a real PHP property (no `#[php(prop)]`
                 // on the extension's struct field) — a plain, non-promoted parameter.

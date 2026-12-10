@@ -826,6 +826,7 @@ mod constructor_param_order_tests {
 mod class_ref_decode_tests;
 mod json_constructor_param_tests;
 mod nested_struct_constructor_param_tests;
+mod tuple_struct_constructor_param_tests;
 mod vec_named_struct_constructor_param_tests;
 
 /// Cross-emitter parity between the `#[php(constructor)]` signature this module emits and the
