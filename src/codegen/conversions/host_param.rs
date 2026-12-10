@@ -82,10 +82,18 @@ pub fn gen_host_param_helper(typ: &TypeDef, core_path: &str, helper: &str) -> Op
     } else {
         ""
     };
+    // Whether the trailer is a no-op depends on the consumer's feature set: with the gate on,
+    // every field is listed and clippy rejects the spread. Keep the trailer and allow the lint,
+    // as the generated lossy conversions do.
+    let allow = if trailer.is_empty() {
+        ""
+    } else {
+        "#[allow(clippy::needless_update)]\n"
+    };
     Some(format!(
         "/// Build the `{core_path}` a host callback receives without copying payload the host\n\
          /// cannot use ({skipped}).\n\
-         fn {helper}(value: &{core_path}) -> {core_path} {{\n    \
+         {allow}fn {helper}(value: &{core_path}) -> {core_path} {{\n    \
          {core_path} {{\n        {fields}\n{trailer}    }}\n}}\n",
         skipped = heavy_skipped_field_names(typ).join(", "),
         fields = fields.join("\n        "),
@@ -201,6 +209,10 @@ mod tests {
         assert!(
             code.contains("..Default::default()"),
             "a stripped cfg field needs the trailer:\n{code}"
+        );
+        assert!(
+            code.contains("#[allow(clippy::needless_update)]"),
+            "the trailer is a needless update when the gate is enabled, so allow the lint:\n{code}"
         );
     }
 }

@@ -119,6 +119,13 @@ fn gen_helper(typ: &TypeDef, wrapper_name: &str, generated: &HashMap<String, Str
     } else {
         ""
     };
+    // The trailer is required exactly when the consumer's features strip a cfg field, so the
+    // spread is `clippy::needless_update` in the other build; allow it as the lossy conversions do.
+    let allow = if trailer.is_empty() {
+        ""
+    } else {
+        "#[allow(clippy::needless_update)]\n"
+    };
     let skipped_doc = if skipped.is_empty() {
         "nested payload".to_string()
     } else {
@@ -127,7 +134,7 @@ fn gen_helper(typ: &TypeDef, wrapper_name: &str, generated: &HashMap<String, Str
     Some(format!(
         "/// Build the `{core_path}` a host callback receives without copying payload the host\n\
          /// cannot use ({skipped_doc}).\n\
-         fn {helper}(value: &{core_path}) -> {core_path} {{\n    \
+         {allow}fn {helper}(value: &{core_path}) -> {core_path} {{\n    \
          {core_path} {{\n        {fields}\n{trailer}    }}\n}}\n",
         fields = inits.join("\n        "),
     ))
