@@ -204,3 +204,18 @@ fn cache_initializers_follow_declaration_order_across_runs() {
         "cache initializers must follow the field declaration order:\n{first}"
     );
 }
+
+/// The optional view getter must borrow with `?`, not an `is_none` guard: the generated crate is
+/// compiled with `-D warnings` in consumers, and the guard trips `clippy::question_mark`.
+#[test]
+fn optional_view_getter_uses_the_question_mark_guard() {
+    let content = generated_lib();
+    assert!(
+        content.contains("self.child.as_ref()?;"),
+        "the optional getter must borrow through `?`:\n{content}"
+    );
+    assert!(
+        !content.contains("if self.child.is_none()"),
+        "the `is_none` guard trips clippy::question_mark:\n{content}"
+    );
+}

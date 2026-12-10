@@ -50,7 +50,9 @@ impl ViewCache {
             (
                 "Option<::ext_php_rs::types::Zval>".to_string(),
                 format!(
-                    "if self.{field}.is_none() {{\n        return None;\n    }}\n    \
+                    // `?` on the borrow both proves the value is present and reads it, so the
+                    // generated crate stays clean under `clippy::question_mark` (-D warnings).
+                    "self.{field}.as_ref()?;\n    \
                      if let Some(view) = self.{cache}.borrow().as_ref() {{\n        \
                      return Some(view.shallow_clone());\n    }}\n    \
                      let value = self.{field}.clone()?;\n    \
