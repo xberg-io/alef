@@ -17,6 +17,8 @@ mod last_error;
 mod line_wrap;
 mod marshal;
 mod native_decode;
+#[cfg(test)]
+mod native_decode_tests;
 mod native_lib;
 mod result_presence;
 mod service_api;

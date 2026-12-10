@@ -33,10 +33,12 @@ fn fields(typ: &TypeDef) -> impl Iterator<Item = &FieldDef> {
 }
 
 fn has_direct_bytes(typ: &TypeDef) -> bool {
-    fields(typ).any(|field| match &field.ty {
-        TypeRef::Bytes => true,
-        TypeRef::Vec(inner) => matches!(inner.as_ref(), TypeRef::Bytes),
-        _ => false,
+    fields(typ).any(|field| {
+        // `Option<Vec<u8>>` crosses the FFI as the same two-parameter accessor a bare `Vec<u8>`
+        // does, and serde renders it as an array of numbers, so a type carrying one is a
+        // bytes-carrying type for the same reason a bare-`Bytes` type is.
+        field.ty.returns_bytes_out_params()
+            || matches!(&field.ty, TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Bytes))
     })
 }
 
@@ -231,11 +233,14 @@ pub(super) fn gen_accessor_handles(api: &ApiSurface, plan: &Plan, prefix: &str) 
             let handle = accessor_handle(prefix, &typ.name, &field.name);
             let ffi = accessor_symbol(prefix, &typ.name, &field.name);
             let ty = effective_ty(field);
-            let layout = match &ty {
-                TypeRef::Bytes => {
-                    "FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS)".to_string()
-                }
-                _ => format!("FunctionDescriptor.of({}, ValueLayout.ADDRESS)", layout_for(&ty, api)),
+            let layout = if ty.returns_bytes_out_params() {
+                // Both `Vec<u8>` and `Option<Vec<u8>>` are `(handle, out_len) -> *mut u8`, so the
+                // descriptor must carry the out_len parameter for either. Matching only the bare
+                // `Bytes` arm left the optional form one `ADDRESS` short, and `invoke(handle, len)`
+                // threw `WrongMethodTypeException` before the call left Java (#1090).
+                "FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS)".to_string()
+            } else {
+                format!("FunctionDescriptor.of({}, ValueLayout.ADDRESS)", layout_for(&ty, api))
             };
             emit(&mut out, handle.clone(), ffi.clone(), &layout);
             if let Some(inner) = vec_inner(&ty).filter(|inner| vec_has_index_accessors(inner, api)) {
