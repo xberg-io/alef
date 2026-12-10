@@ -611,3 +611,25 @@ fn should_keep_a_positional_parameter_off_a_named_fields_name() {
 
     assert_eq!(init.field_inits, "value, _0: value2.clone()");
 }
+
+#[test]
+fn should_expose_a_positional_field_under_its_raw_name() {
+    let positional = field("_0", TypeRef::Named("Child".to_string()), None);
+
+    assert_eq!(
+        php_property_name(&positional),
+        "_0",
+        "a tuple field's registered property is its raw `_0`, not the bare index to_php_name yields"
+    );
+}
+
+#[test]
+fn should_keep_the_php_casing_for_a_named_field() {
+    let named = field("child_config", TypeRef::Named("Child".to_string()), None);
+
+    assert_eq!(
+        php_property_name(&named),
+        "childConfig",
+        "named fields keep the casing every other stub property already uses"
+    );
+}

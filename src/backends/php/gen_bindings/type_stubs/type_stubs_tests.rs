@@ -1153,3 +1153,121 @@ fn positional_field_stub_uses_the_generated_constructor_parameter_name() {
         "a positional index must never become a PHP variable: {joined}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// alef#1086: positional (tuple-struct) property names.
+//
+// The extractor names a tuple struct's field `_0`, an index rather than a name. `to_php_name`
+// lower-camel-cases it and drops the underscore, leaving the bare `0`, so the stub used to declare
+// `public readonly T $0;` — not a legal PHP property. The extension registers the getter-backed
+// property under the mirror's raw `_0`, which IS legal, so the stub must declare that name. ~keep
+// ---------------------------------------------------------------------------
+
+/// End-to-end through `generate_type_stubs`: a structural newtype whose positional field is not
+/// prop-scalar (so its property is getter-backed) declares the raw mirror name, never `$0`.
+#[test]
+fn positional_field_stub_declares_the_raw_property_name() {
+    use crate::core::config::resolved::ResolvedCrateConfig;
+    use crate::core::ir::ApiSurface;
+
+    let wrapper = TypeDef {
+        name: "Wrapper".to_string(),
+        rust_path: "test_lib::Wrapper".to_string(),
+        has_serde: true,
+        is_clone: true,
+        fields: vec![field("_0", TypeRef::Named("Child".to_string()), false)],
+        ..Default::default()
+    };
+    let child = TypeDef {
+        name: "Child".to_string(),
+        rust_path: "test_lib::Child".to_string(),
+        has_serde: true,
+        is_clone: true,
+        fields: vec![field("name", TypeRef::String, false)],
+        ..Default::default()
+    };
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![wrapper, child],
+        ..Default::default()
+    };
+    let config = ResolvedCrateConfig {
+        name: "test-lib".to_string(),
+        ..ResolvedCrateConfig::default()
+    };
+
+    let files = super::generate_type_stubs(&api, &config).unwrap();
+    let stub = &files[0].content;
+
+    assert!(
+        stub.contains("public readonly Child $_0;"),
+        "a positional field's property must use the mirror's raw `_0`:\n{stub}"
+    );
+    assert!(
+        !stub.contains("$0"),
+        "a positional index must never become a PHP property name:\n{stub}"
+    );
+}
+
+/// Control: a named field keeps the exact camelCase property name the stub has always emitted.
+#[test]
+fn named_field_stub_property_name_stays_camel_cased() {
+    use crate::core::config::resolved::ResolvedCrateConfig;
+    use crate::core::ir::ApiSurface;
+
+    let holder = TypeDef {
+        name: "Holder".to_string(),
+        rust_path: "test_lib::Holder".to_string(),
+        has_serde: true,
+        is_clone: true,
+        fields: vec![field("child_config", TypeRef::Named("Child".to_string()), false)],
+        ..Default::default()
+    };
+    let child = TypeDef {
+        name: "Child".to_string(),
+        rust_path: "test_lib::Child".to_string(),
+        has_serde: true,
+        is_clone: true,
+        fields: vec![field("name", TypeRef::String, false)],
+        ..Default::default()
+    };
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![holder, child],
+        ..Default::default()
+    };
+    let config = ResolvedCrateConfig {
+        name: "test-lib".to_string(),
+        ..ResolvedCrateConfig::default()
+    };
+
+    let files = super::generate_type_stubs(&api, &config).unwrap();
+    let stub = &files[0].content;
+
+    assert!(
+        stub.contains("public readonly Child $childConfig;"),
+        "a named field keeps its camelCase property spelling:\n{stub}"
+    );
+}
+
+/// The `Kwargs` shape declares its prop-scalar properties separately; a prop-scalar positional
+/// field must get the raw mirror name there too.
+#[test]
+fn kwargs_positional_property_uses_the_raw_mirror_name() {
+    let typ = TypeDef {
+        name: "Names".to_string(),
+        has_default: true,
+        fields: vec![field("_0", TypeRef::Vec(Box::new(TypeRef::String)), false)],
+        ..Default::default()
+    };
+
+    let joined = gen_kwargs_property_declarations(&typ, &AHashSet::new(), false).join("");
+
+    assert!(joined.contains("public array $_0;"), "{joined}");
+    assert!(
+        !joined.contains("$0"),
+        "a positional index is not a PHP property: {joined}"
+    );
+}
