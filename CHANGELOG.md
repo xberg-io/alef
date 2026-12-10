@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.135.15] - 2026-12-10
+
+### Fixed
+
+- Java: an `Option<Vec<u8>>` field's accessor is declared with the `out_len` parameter the FFI emits, so the
+  decoder's `invoke(handle, len)` no longer throws `WrongMethodTypeException`, and the same predicate decides
+  whether the type is field-decoded at all instead of letting its bytes cross as a decimal array (#1090).
+  Integer returns keep the widened `JAVA_LONG` descriptor with a narrowing call site, which is the #1597
+  contract.
+- `alef verify` models the repo-root formatter pass `alef all` ends with. A formatter whose output depends on
+  the working directory (poly over the C test apps) left the E2E-stage bytes on disk while verify predicted
+  the root pass's, so `alef all --clean` followed by `alef verify` reported five files as drifted that no
+  rerun could clear (#1087). A consumer tree whose committed test apps still hold the pre-fix bytes now
+  reports them until the next `alef all`, which rewrites them.
+
 ## [0.135.14] - 2026-12-10
 
 ### Fixed
