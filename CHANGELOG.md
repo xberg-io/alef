@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.135.11] - 2026-12-10
+
+### Fixed
+
+- PHP: an optional view-cache getter borrows its field with `self.field.as_ref()?` instead of an `is_none` guard, which `clippy::question_mark` rejects when a consumer compiles the generated crate with `-D warnings` (181 errors in xberg-php).
+
 ## [0.135.10] - 2026-12-10
 
 ### Fixed
