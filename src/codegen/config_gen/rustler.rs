@@ -32,8 +32,8 @@ fn defers_to_field_type_default(field: &FieldDef) -> bool {
 
 /// Local binding holding the core type's `Default` converted into the binding struct. An absent key
 /// takes its field from here, so the binding never substitutes its own `#[derive(Default)]` value
-/// (`false`, `0`, `""`) for a core default that differs (xberg's `UrlExtractionConfig` defaults
-/// `allow_local_file_inputs` to `true`; the derived default is `false`).
+/// (`false`, `0`, `""`) for a core default that differs (a config whose core `Default` sets
+/// `allow_local_file_inputs` to `true` would otherwise be built with `false`).
 const CORE_DEFAULT_BINDING: &str = "alef_core_defaults";
 
 fn core_default_prelude(core_default: Option<&str>) -> String {
