@@ -140,7 +140,10 @@ fn should_render_an_ir_declared_unit_enum_field_as_an_atom_without_enum_fields_c
     );
 
     let joined = setup.join("\n");
-    assert!(joined.contains("kind: :bytes"), "enum field must be an atom, got: {joined}");
+    assert!(
+        joined.contains("kind: :bytes"),
+        "enum field must be an atom, got: {joined}"
+    );
     assert!(
         joined.contains("filename: \"a.txt\""),
         "a non-enum field keeps its string, got: {joined}"
