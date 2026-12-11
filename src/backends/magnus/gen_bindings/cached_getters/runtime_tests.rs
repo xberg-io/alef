@@ -56,7 +56,7 @@ gem_name = "sample_core"
                 ],
             ),
             typedef(
-                "ExtractionResult",
+                "QueryResult",
                 vec![
                     field("results", TypeRef::Vec(Box::new(TypeRef::Named("Document".into())))),
                     field("primary", TypeRef::Named("Document".into())),
@@ -68,7 +68,7 @@ gem_name = "sample_core"
         functions: vec![FunctionDef {
             name: "make_result".to_string(),
             rust_path: "sample_core::make_result".to_string(),
-            return_type: TypeRef::Named("ExtractionResult".to_string()),
+            return_type: TypeRef::Named("QueryResult".to_string()),
             ..Default::default()
         }],
         ..Default::default()
@@ -88,15 +88,15 @@ pub struct Document {
     pub tags: Vec<String>,
 }
 
-pub struct ExtractionResult {
+pub struct QueryResult {
     pub results: Vec<Document>,
     pub primary: Document,
     pub count: u64,
     pub summary: Option<String>,
 }
 
-pub fn make_result() -> ExtractionResult {
-    ExtractionResult {
+pub fn make_result() -> QueryResult {
+    QueryResult {
         results: vec![Document {
             content: "hello".to_string(),
             tags: vec!["a".to_string(), "b".to_string()],
