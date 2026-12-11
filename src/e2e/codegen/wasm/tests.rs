@@ -82,8 +82,11 @@ fn test_package_json_registry_release_uses_exact_pin() {
 fn test_package_json_local_uses_wasm_pack_nodejs_output() {
     // wasm-pack build --target nodejs --out-dir pkg/nodejs writes the only
     // npm-consumable package (its own package.json with main/types); the
-    // parent pkg/ dir has none, so the `file:` dependency must point at
-    // pkg/nodejs specifically. ~keep
+    // parent pkg/ dir has none, so the local dependency must point at
+    // pkg/nodejs specifically. It uses `link:` rather than `file:` because that
+    // directory is gitignored build output: `file:` makes pnpm read the target during
+    // resolution, so `pnpm install --lockfile-only` failed in a clean checkout and the
+    // wasm lock could never be refreshed. ~keep
     let rendered = render_package_json(
         "@example/sample-wasm",
         "crates/sample-wasm/pkg/nodejs",
@@ -93,8 +96,8 @@ fn test_package_json_local_uses_wasm_pack_nodejs_output() {
     );
 
     assert!(
-        rendered.contains("\"@example/sample-wasm\": \"file:crates/sample-wasm/pkg/nodejs\""),
-        "local dependency must point at wasm-pack's nodejs target output: {rendered}"
+        rendered.contains("\"@example/sample-wasm\": \"link:crates/sample-wasm/pkg/nodejs\""),
+        "local dependency must link wasm-pack's nodejs target output: {rendered}"
     );
 }
 

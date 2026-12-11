@@ -524,7 +524,15 @@ fn render_package_json(
         // range operator (`^`, `~`, `>=`, etc.) that's an explicit escape hatch and
         // passes through unchanged, since we never strip it. ~keep
         crate::e2e::config::DependencyMode::Registry => pkg_version.to_string(),
-        crate::e2e::config::DependencyMode::Local => format!("file:{pkg_path}"),
+        // `link:` rather than `file:`: the local target is wasm-pack output
+        // (`pkg/nodejs`), which is gitignored and absent in a clean checkout. pnpm's
+        // `file:` resolution reads the target immediately, so `pnpm install
+        // --lockfile-only` aborts with "Could not install from ... as it does not
+        // exist" before it reaches any sibling pin -- the wasm lock could never
+        // refresh while every other language's did. `link:` records the symlink
+        // without touching the target, so the lock refreshes in a clean checkout and
+        // resolves once the build has run. ~keep
+        crate::e2e::config::DependencyMode::Local => format!("link:{pkg_path}"),
     };
     let rendered = crate::e2e::template_env::render(
         "wasm/package.json.jinja",
