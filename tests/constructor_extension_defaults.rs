@@ -228,18 +228,35 @@ fn generated_php_and_wasm_constructors_recover_nonzero_rust_defaults_at_runtime(
             function.attrs.clear();
             let name = function.sig.ident.to_string();
             let mapped_type = constructor_extension_type(&function);
+            let generated = function.to_token_stream().to_string();
             let directory = tempfile::tempdir().unwrap();
             let path = directory.path().join("probe.rs");
-            let source = format!(
-                r#"
+            // The wasm class stores its fields in a copy-on-write mirror; PHP keeps an inline
+            // struct. Model whichever storage the generated constructor builds against.
+            let source = if generated.contains("__alef_inner") {
+                format!(
+                    r#"
+#[derive(Clone)] struct WasmAlefOptionsData {{ enabled: bool, added_value: {mapped_type} }}
+struct WasmOptions {{ __alef_inner: ::std::rc::Rc<WasmAlefOptionsData> }}
+impl ::std::ops::Deref for WasmOptions {{ type Target = WasmAlefOptionsData; fn deref(&self) -> &Self::Target {{ &self.__alef_inner }} }}
+impl ::std::ops::DerefMut for WasmOptions {{ fn deref_mut(&mut self) -> &mut Self::Target {{ ::std::rc::Rc::make_mut(&mut self.__alef_inner) }} }}
+impl Default for WasmAlefOptionsData {{ fn default() -> Self {{ Self {{ enabled: false, added_value: {value} }} }} }}
+impl Default for WasmOptions {{ fn default() -> Self {{ Self {{ __alef_inner: ::std::rc::Rc::new(WasmAlefOptionsData::default()) }} }} }}
+impl WasmOptions {{ {generated} }}
+fn main() {{ let old = WasmOptions::{name}(None, None); assert!(!old.enabled); let expected: {mapped_type} = {value}; assert_eq!(old.added_value, expected); }}
+"#
+                )
+            } else {
+                format!(
+                    r#"
 struct Options {{ enabled: bool, added_value: {mapped_type} }}
 type WasmOptions = Options;
 impl Default for Options {{ fn default() -> Self {{ Self {{ enabled: false, added_value: {value} }} }} }}
-impl Options {{ {} }}
+impl Options {{ {generated} }}
 fn main() {{ let old = Options::{name}(None, None); assert!(!old.enabled); let expected: {mapped_type} = {value}; assert_eq!(old.added_value, expected); }}
-"#,
-                function.to_token_stream()
-            );
+"#
+                )
+            };
             std::fs::write(&path, source).unwrap();
             let binary = directory.path().join("probe");
             let compile = std::process::Command::new("rustc")
