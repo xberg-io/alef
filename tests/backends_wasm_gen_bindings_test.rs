@@ -4376,8 +4376,9 @@ fn test_has_default_constructor_preserves_optional_core_default() {
     let content = &files[0].content;
 
     assert!(
-        content.contains("let defaults = WasmConversionOptions::default();"),
-        "constructor must seed omitted optional fields from the delegating default: {content}"
+        content.contains("let defaults = ::std::rc::Rc::try_unwrap(WasmConversionOptions::default().__alef_inner)")
+            && content.contains(".unwrap_or_else(|defaults| (*defaults).clone());"),
+        "constructor must seed omitted optional fields from the copy-on-write default: {content}"
     );
     assert!(
         content.contains("max_input_size: maxInputSize.or(defaults.max_input_size)"),
