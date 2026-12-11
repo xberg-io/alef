@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Python: a cached getter for an `Option<Vec>`/`Option<Map>` field that the IR records as the container type with
+  `optional` set now returns `None` unchanged. It was classified as a plain list, so reading an absent value raised
+  `AttributeError: 'NoneType' object has no attribute 'copy'` (xberg `Metadata.authors`).
+
 ## [0.135.18] - 2026-12-11
 
 ### Fixed

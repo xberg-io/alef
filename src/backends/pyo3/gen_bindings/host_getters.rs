@@ -58,6 +58,17 @@ enum ContainerKind {
 }
 
 impl ContainerKind {
+    /// Classify a field. The IR records `Option<T>` either as `TypeRef::Optional(T)` or as
+    /// `T` with `FieldDef::optional` set; both must take the `None`-safe branch, or a cached
+    /// `None` gets `.copy()` called on it.
+    fn of_field(field: &crate::core::ir::FieldDef) -> Self {
+        if field.optional && !matches!(field.ty, TypeRef::Optional(_)) {
+            Self::of(&TypeRef::Optional(Box::new(field.ty.clone())))
+        } else {
+            Self::of(&field.ty)
+        }
+    }
+
     fn of(ty: &TypeRef) -> Self {
         fn inner(ty: &TypeRef) -> Option<ContainerKind> {
             match ty {
@@ -122,7 +133,7 @@ pub(super) fn host_getters(
                 .resolve_field_name(Language::Python, &typ.name, &field.name)
                 .unwrap_or_else(|| field.name.clone()),
             python_name: python_visible_field_name(config, &typ.name, field),
-            container: ContainerKind::of(&field.ty),
+            container: ContainerKind::of_field(field),
         })
         .collect()
 }
@@ -392,6 +403,46 @@ pub struct Report {
             optional.contains("if __alef_value.bind(py).is_none()"),
             "the first read of an `Option<Vec>` may also be None:\n{optional}"
         );
+    }
+
+    #[test]
+    fn an_optional_flagged_container_field_gets_the_none_safe_getter() {
+        let typ = TypeDef {
+            name: "Metadata".to_string(),
+            fields: vec![
+                crate::core::ir::FieldDef {
+                    name: "authors".to_string(),
+                    ty: TypeRef::Vec(Box::new(TypeRef::String)),
+                    optional: true,
+                    ..Default::default()
+                },
+                crate::core::ir::FieldDef {
+                    name: "extra".to_string(),
+                    ty: TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::String)),
+                    optional: true,
+                    ..Default::default()
+                },
+                crate::core::ir::FieldDef {
+                    name: "keywords".to_string(),
+                    ty: TypeRef::Vec(Box::new(TypeRef::String)),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        let config = crate::core::config::ResolvedCrateConfig::default();
+        let getters = host_getters(&typ, &config, &AHashSet::new(), true);
+        let kinds: Vec<_> = getters.iter().map(|g| (g.rust_field.as_str(), g.container)).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                ("authors", ContainerKind::OptionalList),
+                ("extra", ContainerKind::OptionalDict),
+                ("keywords", ContainerKind::List),
+            ]
+        );
+        let rendered = render_getters(&getters[..1]);
+        assert!(rendered.contains("if __alef_cached.is_none()"), "{rendered}");
     }
 
     /// A non-frozen (`unsendable`) mirror has no get-only guarantee, so it must not get a cache;
