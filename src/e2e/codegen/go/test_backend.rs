@@ -447,6 +447,15 @@ fn emit_go_stub_method_body(
 ) {
     use crate::core::ir::TypeRef;
 
+    // A trait method that mutates one DTO parameter declares it as `&mut T` in Rust; the Go
+    // binding's interface takes it by pointer (`*T`) so the host's mutation reaches the
+    // trampoline. The stub must declare the same signature or it no longer satisfies the
+    // interface the generated `Register<Trait>` accepts. Resolve it through the same helper the
+    // binding uses (`backends::go::trait_bridge::wrapper::gen_bridge_trait_method`) rather than
+    // re-deriving the rule from `is_mut`. ~keep
+    let writeback =
+        crate::codegen::generators::trait_bridge::writeback_param(method, &std::collections::HashSet::new());
+
     // Build parameter list: `name GoType` pairs, substituting opaque Named types
     // with json.RawMessage (matches the generated Go interface signatures).
     let params: Vec<String> = method
@@ -455,6 +464,11 @@ fn emit_go_stub_method_body(
         .map(|p| {
             let go_param = go_param_name(&p.name);
             let type_str = stub_go_type_with_context(&p.ty, excluded_types, import_alias, enum_names);
+            let type_str = if writeback.is_some_and(|wb| wb.name == p.name) {
+                format!("*{type_str}")
+            } else {
+                type_str
+            };
             format!("{go_param} {type_str}")
         })
         .collect();

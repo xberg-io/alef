@@ -435,3 +435,55 @@ fn test_go_stub_skips_optional_excluded_return_types() {
         emission.setup_block
     );
 }
+
+/// A `&mut T` trait parameter is taken by pointer in the generated Go interface, so the
+/// e2e stub must declare the pointer too.
+///
+/// alef#1049 made the binding's interface take the write-back document by pointer
+/// (`Process(result *ExtractedDocument, ...)`); the stub kept emitting the value form, so
+/// `go test ./...` in `e2e/go` failed to build with "have Process(xberg.ExtractedDocument, ...)
+/// error / want Process(*xberg.ExtractedDocument, ...)". Both sides must derive the shape from
+/// the same rule, which is why the stub resolves it through `writeback_param` rather than
+/// reading `is_mut` itself. ~keep
+#[test]
+fn mut_dto_parameter_is_taken_by_pointer_like_the_generated_interface() {
+    let trait_bridge = TraitBridgeConfig {
+        trait_name: "PostProcessor".to_string(),
+        ..TraitBridgeConfig::default()
+    };
+
+    let mut result = make_param("result", TypeRef::Named("ExtractedDocument".to_string()));
+    result.is_ref = true;
+    result.is_mut = true;
+    let mut process = make_method(
+        "process",
+        vec![("result", TypeRef::Named("ExtractedDocument".to_string()))],
+        TypeRef::Unit,
+        false,
+    );
+    process.params = vec![
+        result,
+        make_param("config", TypeRef::Named("ExtractionConfig".to_string())),
+    ];
+
+    let fixture = make_fixture("post_processor");
+    let methods = vec![&process];
+    let enum_names = std::collections::HashSet::new();
+    let emission = emit_test_backend_with_context(
+        &trait_bridge,
+        &methods,
+        &fixture,
+        &Default::default(),
+        "xberg",
+        &enum_names,
+        &[],
+    );
+
+    assert!(
+        emission
+            .setup_block
+            .contains("Process(resultArg *xberg.ExtractedDocument, config xberg.ExtractionConfig) error"),
+        "the write-back parameter must be a pointer, matching the interface, got:\n{}",
+        emission.setup_block
+    );
+}
