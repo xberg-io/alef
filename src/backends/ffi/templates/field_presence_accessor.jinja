@@ -14,6 +14,7 @@
 pub unsafe extern "C" fn {{ presence_symbol }}(handle: AlefHandle) -> i32 {
     catch_ffi_panic(-1, || {
     if handle == 0 {
+        set_handle_error(&HandleError::InvalidZero);
         return -1;
     }
     let result = with_handle::<{% if serialized_handle %}SerializedHandle<{{ qualified }}>{% else %}{{ qualified }}{% endif %}, _>(handle, |{% if serialized_handle %}snapshot{% else %}obj{% endif %}| {

@@ -787,6 +787,45 @@ fn presence_accessor_predicate_covers_every_optional_leaf_shape() {
     }
 }
 
+/// The presence companion's zero-handle branch must record *why* it failed.
+///
+/// Every other handle-taking export on this ABI reaches `with_handle`, whose `Err` path calls
+/// `set_handle_error`; the companion's explicit `handle == 0` pre-check used to return `-1`
+/// without touching the last-error slot, so a caller that followed the documented "call this
+/// first" contract got a stale or absent reason. A consumer had patched the diagnostic in by
+/// hand, which made `alef all` (rewrites the file) disagree with `alef generate` (cache-skipped
+/// the language) and with the committed file, so `alef verify` reported drift on a tree that had
+/// just been regenerated. Emitting the diagnostic here keeps the generated form authoritative.
+/// ~keep
+#[test]
+fn presence_accessor_reports_the_invalid_handle_error_for_a_zero_handle() {
+    let field = FieldDef {
+        name: "pdf_page_limit".to_string(),
+        ty: TypeRef::Primitive(PrimitiveType::Usize),
+        optional: true,
+        ..FieldDef::default()
+    };
+    let typ = TypeDef {
+        name: "ExtractInputWithOptions".to_string(),
+        rust_path: "sample_core::ExtractInputWithOptions".to_string(),
+        fields: vec![field.clone()],
+        ..TypeDef::default()
+    };
+
+    let generated = gen_field_presence_accessor(&typ, &field, "smp", "sample_core");
+
+    assert!(
+        generated.contains("set_handle_error(&HandleError::InvalidZero);"),
+        "a zero handle must report the invalid-handle error before returning -1, got:\n{generated}"
+    );
+    let zero_branch_start = generated.find("if handle == 0 {").expect("zero-handle branch present");
+    let zero_branch_end = zero_branch_start + generated[zero_branch_start..].find('}').expect("branch closes");
+    assert!(
+        generated[zero_branch_start..zero_branch_end].contains("set_handle_error"),
+        "the diagnostic must live inside the zero-handle branch, got:\n{generated}"
+    );
+}
+
 /// Wiring test: `gen_lib_rs`, invoked through the real `Backend::generate_bindings` entry point
 /// (not a direct helper call), must emit a `has_<field>` companion for every optional field whose
 /// leaf type is ambiguous, and must NOT emit one for a field that already has a real null. This
