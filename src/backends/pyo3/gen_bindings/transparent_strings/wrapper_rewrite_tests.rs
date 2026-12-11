@@ -438,7 +438,7 @@ fn lossy_self_conversions_rewrite_map_byte_values_in_every_method() {
 
 /// A field whose core type is `bytes::Bytes` needs the wrapper to pass through `Vec<u8>` at the
 /// leaf, not around an already-converted expression: wrapping `val.data.map(Into::into)` left the
-/// inner `Into` without a target type (E0282/E0283) in xberg-py.
+/// inner `Into` without a target type (E0282/E0283) in a consumer binding.
 #[test]
 fn bytes_wrapper_fields_convert_at_the_leaf() {
     use crate::core::ir::{CoreWrapper, FieldDef, TypeRef};
