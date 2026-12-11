@@ -705,13 +705,37 @@ pub(super) fn emit_converters(
             let json_coerced = format!(
                 "json.dumps({final_accessor}) if isinstance({final_accessor}, (dict, list)) else {final_accessor}"
             );
+            // The native byte parameter extracts only `bytes`/`bytearray` (`PyBackedBytes`), but the
+            // Python dataclass accepts any buffer or int sequence; coerce a list/memoryview here
+            // while leaving real `bytes`/`bytearray` untouched so they stay zero-copy.
+            let (bytes_field, bytes_optional) = match &field.ty {
+                TypeRef::Bytes => (true, field.optional),
+                TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Bytes) => (true, true),
+                _ => (false, false),
+            };
+            let bytes_coerced = if bytes_field {
+                let coerce = format!(
+                    "{final_accessor} if isinstance({final_accessor}, (bytes, bytearray)) else bytes({final_accessor})"
+                );
+                Some(if bytes_optional {
+                    format!("None if {final_accessor} is None else ({coerce})")
+                } else {
+                    coerce
+                })
+            } else {
+                None
+            };
             let call_arg_accessor = if is_json_field {
                 json_coerced.clone()
+            } else if let Some(coerced) = &bytes_coerced {
+                coerced.clone()
             } else {
                 final_accessor.clone()
             };
             let final_accessor = if is_json_field {
                 format!("({json_coerced})")
+            } else if let Some(coerced) = bytes_coerced {
+                format!("({coerced})")
             } else {
                 final_accessor
             };

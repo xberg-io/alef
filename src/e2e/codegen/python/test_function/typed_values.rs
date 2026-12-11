@@ -270,6 +270,14 @@ fn render_value_for_type_ref(
                 .collect::<Option<Vec<String>>>()?;
             Some(format!("{{{}}}", items.join(", ")))
         }
+        // The generated native parameter accepts only `bytes`/`bytearray`, never a list of ints.
+        TypeRef::Bytes
+            if value
+                .as_array()
+                .is_some_and(|items| items.iter().all(serde_json::Value::is_u64)) =>
+        {
+            Some(format!("bytes({})", json_to_python_literal(value)))
+        }
         _ => None,
     }
 }
