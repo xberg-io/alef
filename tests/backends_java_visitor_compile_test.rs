@@ -38,6 +38,7 @@ const PROBE_MEMBERS: &[&str] = &[
     "private interface NativeReleaser",
     "static final class NativeResources implements AutoCloseable",
     "private static void checkLastError()",
+    "private static byte[] readCStringBytes(MemorySegment ptr)",
 ];
 
 const VISITOR_METHOD: &str = "private static WorkResult processHtmlWithVisitorInternal";
@@ -208,6 +209,7 @@ fn probe_source(facade: &str) -> String {
         "package com.test;\n\n\
          import java.lang.foreign.Arena;\n\
          import java.lang.foreign.MemorySegment;\n\
+         import java.lang.foreign.ValueLayout;\n\
          import java.util.List;\n\n\
          final class VisitorProbe {{\n{}\n\
          \x20   private static final ProbeMapper MAPPER = new ProbeMapper();\n\n\
@@ -216,6 +218,9 @@ fn probe_source(facade: &str) -> String {
          \x20           return \"{{}}\";\n\
          \x20       }}\n\n\
          \x20       <T> T readValue(final String json, final Class<T> type) {{\n\
+         \x20           return null;\n\
+         \x20       }}\n\n\
+         \x20       <T> T readValue(final byte[] json, final Class<T> type) {{\n\
          \x20           return null;\n\
          \x20       }}\n\
          \x20   }}\n\
