@@ -1,5 +1,6 @@
 pub fn new(opts: std::collections::HashMap<String, rustler::Term>) -> Result<Self, rustler::Error> {
-    Ok(Self {
+{% if prelude %}    {{ prelude }}
+{% endif %}    Ok(Self {
 {% for field in fields -%}
         {{ field.name }}: {{ field.assignment }},
 {% endfor -%}

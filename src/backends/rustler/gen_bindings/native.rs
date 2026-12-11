@@ -320,7 +320,11 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
                 &core_to_binding_for_deserialize,
             ));
             if typ.has_default && !typ.fields.is_empty() {
-                let config_impl = gen_rustler_config_impl(typ, &mapper, excl, &term_decoded_types);
+                let core_default = core_to_binding_for_deserialize
+                    .contains(&typ.name)
+                    .then(|| crate::codegen::conversions::core_type_path(typ, &core_import));
+                let config_impl =
+                    gen_rustler_config_impl(typ, &mapper, excl, &term_decoded_types, core_default.as_deref());
                 builder.add_item(&config_impl);
             }
         }

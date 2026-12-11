@@ -284,3 +284,38 @@ fn default_typed_dto_batch_nif_param_is_a_term_list_not_json() {
         "the facade must not JSON-encode the batch list:\n{body}"
     );
 }
+
+/// An absent field must take the core type's `Default`, not the mirror struct's derived one:
+/// core defaults such as `allow_local_file_inputs = true` differ from `bool::default()`, and a
+/// nested config absent from the map used to become `Default::default()` of the mirror struct.
+/// Both the `from_term` decoder and the `new(opts)` constructor must seed absent fields from the
+/// core default converted through `From`.
+#[test]
+fn absent_fields_take_the_core_default_converted_through_from() {
+    let content = generated_native(&nested_config_api_surface());
+
+    for (ty, core) in [
+        ("OuterConfig", "my_lib::OuterConfig"),
+        ("InnerConfig", "my_lib::InnerConfig"),
+    ] {
+        assert_eq!(
+            content
+                .matches(&format!("let alef_core_defaults = Self::from({core}::default());"))
+                .count(),
+            2,
+            "`new` and `from_term` of {ty} must each seed from the core default:\n{content}"
+        );
+    }
+    assert!(
+        !content.contains("None => Default::default()"),
+        "no field may fall back to the mirror struct's derived default:\n{content}"
+    );
+    assert!(
+        content.contains("None => alef_core_defaults.primary,"),
+        "an absent nested config must take the core default's value:\n{content}"
+    );
+    assert!(
+        content.contains("None => alef_core_defaults.mode,"),
+        "an absent scalar must take the core default's value:\n{content}"
+    );
+}
