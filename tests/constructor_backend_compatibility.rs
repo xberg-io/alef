@@ -213,9 +213,23 @@ fn constructor_program(function: &syn::ImplItemFn, default: bool) -> String {
     let omitted = arguments.join(",");
     arguments[13] = "Some(true)";
     let explicit = arguments.join(",");
+    let generated = function.to_token_stream().to_string();
+    // The wasm class stores its fields in a copy-on-write mirror, so the probe shim has to model
+    // that storage: the constructor builds `WasmOptions { __alef_inner: Rc::new(WasmAlefOptionsData
+    // { .. }) }` and reads the delegating default through it. PHP keeps the inline struct.
+    if generated.contains("__alef_inner") {
+        return format!(
+            "#[derive(Clone, Default)] struct WasmAlefOptionsData {{ {flags} max_depth: {max_type}, keep_hidden: bool }} \
+             struct WasmOptions {{ __alef_inner: ::std::rc::Rc<WasmAlefOptionsData> }} \
+             impl ::std::ops::Deref for WasmOptions {{ type Target = WasmAlefOptionsData; fn deref(&self) -> &Self::Target {{ &self.__alef_inner }} }} \
+             impl ::std::ops::DerefMut for WasmOptions {{ fn deref_mut(&mut self) -> &mut Self::Target {{ ::std::rc::Rc::make_mut(&mut self.__alef_inner) }} }} \
+             impl Default for WasmOptions {{ fn default() -> Self {{ Self {{ __alef_inner: ::std::rc::Rc::new(WasmAlefOptionsData::default()) }} }} }} \
+             impl WasmOptions {{ {generated} }} \
+             fn main() {{ let old = WasmOptions::new({omitted}); assert_eq!(old.max_depth, Some(31)); assert_eq!(old.keep_hidden, {default}); let explicit = WasmOptions::new({explicit}); assert_eq!(explicit.max_depth, Some(31)); assert!(explicit.keep_hidden); }}"
+        );
+    }
     format!(
-        "#[derive(Default)] struct Options {{ {flags} max_depth: {max_type}, keep_hidden: bool }} type WasmOptions = Options; impl Options {{ {} }} fn main() {{ let old = Options::new({omitted}); assert_eq!(old.max_depth, Some(31)); assert_eq!(old.keep_hidden, {default}); let explicit = Options::new({explicit}); assert_eq!(explicit.max_depth, Some(31)); assert!(explicit.keep_hidden); }}",
-        function.to_token_stream()
+        "#[derive(Default)] struct Options {{ {flags} max_depth: {max_type}, keep_hidden: bool }} type WasmOptions = Options; impl Options {{ {generated} }} fn main() {{ let old = Options::new({omitted}); assert_eq!(old.max_depth, Some(31)); assert_eq!(old.keep_hidden, {default}); let explicit = Options::new({explicit}); assert_eq!(explicit.max_depth, Some(31)); assert!(explicit.keep_hidden); }}"
     )
 }
 
