@@ -1,6 +1,2 @@
-baseline = "v1.26.0"
+baseline = "v1.27.7"
 task_sets = ["governance", "governance-check", "lint-format"]
-
-[overrides.ruby]
-version = "4.0.10"
-reason = "Ruby 4.0.10 and its RubyInstaller build have shipped; the baseline still pins 4.0.9 and takes the bump with its next release"
