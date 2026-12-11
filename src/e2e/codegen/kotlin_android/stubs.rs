@@ -699,14 +699,14 @@ mod tests {
             "process",
             vec![
                 param("result", TypeRef::Named("ExtractedDocument".to_string()), true),
-                param("config", TypeRef::Named("ExtractionConfig".to_string()), false),
+                param("config", TypeRef::Named("DocumentConfig".to_string()), false),
             ],
             true,
         );
         let setup = emit(&[&process]);
         assert!(
             setup.contains(
-                "override suspend fun process(result: ExtractedDocument, config: ExtractionConfig): ExtractedDocument? = null"
+                "override suspend fun process(result: ExtractedDocument, config: DocumentConfig): ExtractedDocument? = null"
             ),
             "got:\n{setup}"
         );
