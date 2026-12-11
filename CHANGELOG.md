@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.135.18] - 2026-12-11
+
+### Fixed
+
+- FFI: the `has_<field>` presence accessor reports `HandleError::InvalidZero` before returning `-1` for a zero handle,
+  matching every other handle-taking export. It previously returned the sentinel with a stale or absent last-error.
+- Go e2e: the plugin test stub takes a `&mut` write-back DTO parameter by pointer, the same shape the generated
+  interface declares, so `e2e/go` compiles again.
+- Wasm e2e: the generated app declares its local package with `link:` rather than `file:`. The target is gitignored
+  wasm-pack output, and `file:` resolution read it eagerly, so `pnpm install --lockfile-only` failed in a clean
+  checkout and the wasm lock could never be refreshed.
+
 ## [0.135.17] - 2026-12-11
 
 ### Fixed
