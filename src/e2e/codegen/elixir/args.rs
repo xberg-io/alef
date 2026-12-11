@@ -735,7 +735,7 @@ fn push_arg_value(name: &str, value: String, as_keyword: bool, parts: &mut Vec<S
     }
 }
 
-fn render_struct_fields(
+pub(super) fn render_struct_fields(
     obj: &serde_json::Map<String, serde_json::Value>,
     enum_fields: &HashMap<String, String>,
     mock_base_var: Option<&str>,
@@ -753,12 +753,7 @@ fn render_struct_fields(
                 .trim_end()
                 .to_string()
             } else if enum_fields.contains_key(k) {
-                if let Some(s) = vv.as_str() {
-                    let snake_val = s.to_snake_case();
-                    format!(":{snake_val}")
-                } else {
-                    render_elixir_value(vv, mock_base_var)
-                }
+                render_enum_typed_value(vv, mock_base_var)
             } else {
                 render_elixir_value(vv, mock_base_var)
             };
@@ -766,6 +761,30 @@ fn render_struct_fields(
         })
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// Render a field the call config declared as enum-typed.
+///
+/// A scalar becomes its atom, and a LIST of values becomes a list of atoms. The NIF decodes a
+/// Rust `Vec<Enum>` from a list of atoms, so a struct literal that passed the fixture's JSON
+/// strings reached the decoder as binaries and failed with `expected Option<Vec<Feature>>` --
+/// every fixture setting `ProcessConfig.features` failed that way. The scalar branch already
+/// emitted an atom; the list form fell through to `render_elixir_value`. ~keep
+pub(super) fn render_enum_typed_value(value: &serde_json::Value, mock_base_var: Option<&str>) -> String {
+    match value {
+        serde_json::Value::String(s) => format!(":{}", s.to_snake_case()),
+        serde_json::Value::Array(items) => {
+            let rendered: Vec<String> = items
+                .iter()
+                .map(|item| match item.as_str() {
+                    Some(s) => format!(":{}", s.to_snake_case()),
+                    None => render_elixir_value(item, mock_base_var),
+                })
+                .collect();
+            format!("[{}]", rendered.join(", "))
+        }
+        other => render_elixir_value(other, mock_base_var),
+    }
 }
 
 fn render_elixir_value(value: &serde_json::Value, mock_base_var: Option<&str>) -> String {
