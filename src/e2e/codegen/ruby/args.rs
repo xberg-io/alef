@@ -125,16 +125,18 @@ pub(super) fn build_args_and_setup(
             skipped_optional_count = 0;
             let resolved = resolve_field(input, &arg.field);
             if let Some(s) = resolved.as_str() {
+                // The generated Magnus binding takes a top-level `bytes` parameter as a Ruby
+                // String (`magnus::RString`; the RBS signature says `String`), so an Array of
+                // Integers raises `TypeError: no implicit conversion of Array into String`.
+                // Pass a binary String; DTO `bytes` fields are a different path and still take
+                // byte lists. ~keep
                 if is_file_path(s) {
-                    // File path: load with File.read and convert to bytes array
-                    setup_lines.push(format!("{} = File.read(\"{}\").bytes", arg.name, s));
+                    setup_lines.push(format!("{} = File.binread(\"{}\")", arg.name, s));
                 } else if is_base64(s) {
-                    // Base64: decode it
-                    setup_lines.push(format!("{} = Base64.decode64(\"{}\").bytes", arg.name, s));
+                    setup_lines.push(format!("{} = Base64.decode64(\"{}\")", arg.name, s));
                 } else {
-                    // Inline text: encode it to binary and convert to bytes array
                     let escaped = ruby_string_literal(s);
-                    setup_lines.push(format!("{} = {}.b.bytes", arg.name, escaped));
+                    setup_lines.push(format!("{} = {}.b", arg.name, escaped));
                 }
                 parts.push(arg.name.clone());
             } else {
@@ -469,5 +471,47 @@ mod tests {
             !args_str.contains("ExtractInput.new(") || args_str.contains("DemoCrawler::ExtractInput.new("),
             "must not fall back to a bare, unqualified ExtractInput.new(...); got: {args_str}"
         );
+    }
+
+    /// A top-level `bytes` argument is bound as a Ruby String (`magnus::RString`), so the spec
+    /// must pass a binary String rather than the Array of Integers `String#bytes` returns.
+    #[test]
+    fn bytes_argument_is_passed_as_a_binary_string_not_a_byte_array() {
+        let args = vec![ArgMapping {
+            name: "pdf_bytes".to_string(),
+            field: "input.pdf_bytes".to_string(),
+            arg_type: "bytes".to_string(),
+            optional: false,
+            owned: false,
+            element_type: None,
+            go_type: None,
+            vec_inner_is_ref: false,
+            trait_name: None,
+        }];
+        let input = serde_json::json!({"pdf_bytes": "pdf/sample.pdf"});
+        let fixture = Fixture {
+            id: "page_count".to_string(),
+            input: input.clone(),
+            ..Fixture::default()
+        };
+        let config = ResolvedCrateConfig::default();
+        let type_defs: Vec<crate::core::ir::TypeDef> = Vec::new();
+
+        let (setup, args_str, _teardown) = build_args_and_setup(
+            &input,
+            &args,
+            "sample_crate",
+            "DemoCrawler",
+            None,
+            &HashMap::new(),
+            false,
+            &fixture,
+            None,
+            &config,
+            &type_defs,
+        );
+
+        assert_eq!(setup, vec!["pdf_bytes = File.binread(\"pdf/sample.pdf\")".to_string()]);
+        assert_eq!(args_str, "pdf_bytes");
     }
 }
