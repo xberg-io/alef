@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.135.16] - 2026-12-11
+
+### Fixed
+
+- `alef verify` runs the repo-root formatter pass only where the root's discovery reaches a path. 0.135.15 modelled
+  both passes unconditionally, which broke configurations that exclude the generated roots (`e2e/**`,
+  `test_apps/**`): their files are formatted by the language pass and skipped by the root pass, so verify demanded
+  the root pass's bytes for files `alef all` leaves alone. Measured on tree-sitter-language-pack: 17 C test-app
+  files reported as drifted after a clean `alef all`, green after this fix (#1087).
+
 ## [0.135.15] - 2026-12-10
 
 ### Fixed
