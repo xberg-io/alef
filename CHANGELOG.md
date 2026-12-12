@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.135.21] - 2026-12-12
+
+### Fixed
+
+- Rustler: a DTO parameter decodes a JSON binary again while keeping the native map or `%Struct{}` first. Generated e2e
+  calls configured with `json_object`, and callers that serialize the request, were rejected with
+  `expected a map or struct, got Binary` on every async method.
+
 ## [0.135.20] - 2026-12-12
 
 ### Fixed
