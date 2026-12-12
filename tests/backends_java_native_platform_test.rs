@@ -96,7 +96,9 @@ fn picked_classifier(directory: &std::path::Path, library: &str, property: &str,
     if let Some(maps) = case.maps {
         std::fs::write(&maps_path, maps).expect("maps file");
     }
-    let class_path = format!(".:{}", case_dir.display());
+    // The JVM separates classpath entries with `;` on Windows and `:` everywhere else.
+    let separator = if cfg!(windows) { ";" } else { ":" };
+    let class_path = format!(".{separator}{}", case_dir.display());
     let maps_property = format!("-D{property}={}", maps_path.display());
     let output = std::process::Command::new("java")
         .args([
