@@ -1,6 +1,16 @@
 let {{ name }}_core: Option<{{ core_type }}> = if rustler::types::atom::nil().eq(&{{ name }}) {
     None
 } else {
-    Some({{ core_type }}::from({{ binding_type }}::from_term({{ name }})
-        .map_err(|error| format!("failed to deserialize parameter `{{ name }}` for `{{ operation }}`: {error}"))?))
+    // A JSON binary is still accepted alongside the native term: generated e2e specs configured
+    // with `json_object` and older callers serialize the request. A map or `%Struct{}` keeps the
+    // native-term path that carries `bytes` fields without a JSON hop.
+    let __alef_decoded: Result<{{ core_type }}, String> =
+        match {{ name }}.decode::<String>() {
+            Ok(__alef_json) => {
+                serde_json::from_str::<{{ core_type }}>(&__alef_json).map_err(|error| error.to_string())
+            }
+            Err(_) => {{ binding_type }}::from_term({{ name }}).map(Into::into),
+        };
+    Some(__alef_decoded
+        .map_err(|error| format!("failed to deserialize parameter `{{ name }}` for `{{ operation }}`: {error}"))?)
 };

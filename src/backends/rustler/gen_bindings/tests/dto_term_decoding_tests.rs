@@ -319,3 +319,23 @@ fn absent_fields_take_the_core_default_converted_through_from() {
         "an absent scalar must take the core default's value:\n{content}"
     );
 }
+
+/// A JSON binary remains an accepted shape for a term-decoded DTO parameter: generated e2e
+/// call configs declare `json_object`, and callers that predate the native-term contract
+/// serialize the request. The native map/`%Struct{}` path stays first for `bytes` fidelity.
+#[test]
+fn a_json_binary_still_deserializes_a_term_decoded_dto() {
+    let content = generated_native(&extract_input_api_surface());
+    assert!(
+        content.contains("input.decode::<String>()"),
+        "the decoder must probe for a JSON binary first:\n{content}"
+    );
+    assert!(
+        content.contains("serde_json::from_str::<my_lib::ExtractInput>"),
+        "a binary must parse with serde_json into the core type:\n{content}"
+    );
+    assert!(
+        content.contains("ExtractInput::from_term(input)"),
+        "a map must keep the native term path:\n{content}"
+    );
+}
