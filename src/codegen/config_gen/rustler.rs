@@ -30,6 +30,18 @@ fn defers_to_field_type_default(field: &FieldDef) -> bool {
         && matches!(&field.ty, TypeRef::String | TypeRef::Char)
 }
 
+/// Local binding holding the core type's `Default` converted into the binding struct. An absent key
+/// takes its field from here, so the binding never substitutes its own `#[derive(Default)]` value
+/// (`false`, `0`, `""`) for a core default that differs (a config whose core `Default` sets
+/// `allow_local_file_inputs` to `true` would otherwise be built with `false`).
+const CORE_DEFAULT_BINDING: &str = "alef_core_defaults";
+
+fn core_default_prelude(core_default: Option<&str>) -> String {
+    core_default
+        .map(|core_path| format!("let {CORE_DEFAULT_BINDING} = Self::from({core_path}::default());"))
+        .unwrap_or_default()
+}
+
 /// One field's constructor expression: a present term must decode into the field's type, while an
 /// absent key falls back to the field default.
 ///
@@ -37,7 +49,13 @@ fn defers_to_field_type_default(field: &FieldDef) -> bool {
 /// where an integer belongs, a float, an out-of-range number) into the default, so a resource
 /// limit silently widened instead of failing. Only an absent key may fall back; a present term
 /// that does not decode is an error naming the field and the expected type (alef #1030).
-fn field_fallback(field: &FieldDef, typ: &TypeDef) -> String {
+fn field_fallback(field: &FieldDef, typ: &TypeDef, core_default: Option<&str>) -> String {
+    if core_default.is_some() {
+        return format!(
+            "{CORE_DEFAULT_BINDING}.{}",
+            crate::codegen::naming::internal_rust_identifier(&field.name)
+        );
+    }
     if field.optional {
         "None".to_string()
     } else if use_unwrap_or_default(field) || defers_to_field_type_default(field) {
@@ -47,14 +65,19 @@ fn field_fallback(field: &FieldDef, typ: &TypeDef) -> String {
     }
 }
 
-fn field_assignment(field: &FieldDef, typ: &TypeDef, type_mapper: &dyn Fn(&TypeRef) -> String) -> String {
+fn field_assignment(
+    field: &FieldDef,
+    typ: &TypeDef,
+    type_mapper: &dyn Fn(&TypeRef) -> String,
+    core_default: Option<&str>,
+) -> String {
     let name = &field.name;
     let expected = type_mapper(&field.ty);
     let decode = format!(
         "t.decode().map_err(|_| rustler::Error::Term(Box::new(format!(\"{}: expected {{}}\", stringify!({expected})))))?",
         name.replace('"', "\\\"")
     );
-    let fallback = field_fallback(field, typ);
+    let fallback = field_fallback(field, typ, core_default);
     format!("match opts.get(\"{name}\") {{ None => {fallback}, Some(t) => {decode} }}")
 }
 
@@ -62,13 +85,14 @@ pub fn gen_rustler_kwargs_constructor_with_exclude(
     typ: &TypeDef,
     type_mapper: &dyn Fn(&TypeRef) -> String,
     exclude_fields: &HashSet<String>,
+    core_default: Option<&str>,
 ) -> String {
     let fields: Vec<_> = constructor_fields(typ)
         .filter(|f| !exclude_fields.contains(&f.name))
         .map(|field| {
             crate::alef_context! {
                 name => crate::codegen::naming::internal_rust_identifier(&field.name),
-                assignment => field_assignment(field, typ, type_mapper),
+                assignment => field_assignment(field, typ, type_mapper, core_default),
             }
         })
         .collect();
@@ -76,6 +100,7 @@ pub fn gen_rustler_kwargs_constructor_with_exclude(
     crate::codegen::template_env::render(
         "config_gen/rustler_kwargs_constructor.jinja",
         crate::alef_context! {
+            prelude => core_default_prelude(core_default),
             fields => fields,
         },
     )
@@ -94,11 +119,14 @@ pub fn gen_rustler_kwargs_constructor_with_exclude(
 ///   `%Config{}` with `nil` fields keeps working at any depth.
 ///
 /// `term_decoded_types` is the set of mirror types that have a `from_term`; only those recurse.
+/// `core_default` is the core type's path when the binding can convert it: every absent field then
+/// takes the core `Default` value instead of the binding struct's derived default.
 pub fn gen_rustler_term_decoder(
     typ: &TypeDef,
     type_mapper: &dyn Fn(&TypeRef) -> String,
     exclude_fields: &HashSet<String>,
     term_decoded_types: &AHashSet<String>,
+    core_default: Option<&str>,
 ) -> String {
     let fields: Vec<_> = constructor_fields(typ)
         .filter(|f| !exclude_fields.contains(&f.name))
@@ -108,7 +136,7 @@ pub fn gen_rustler_term_decoder(
                 name => crate::codegen::naming::internal_rust_identifier(&field.name),
                 key => field.name.to_snake_case(),
                 decode => term_field_decode(field, &expected, term_decoded_types),
-                fallback => field_fallback(field, typ),
+                fallback => field_fallback(field, typ, core_default),
             }
         })
         .collect();
@@ -116,6 +144,7 @@ pub fn gen_rustler_term_decoder(
     crate::codegen::template_env::render(
         "config_gen/rustler_term_decoder.jinja",
         crate::alef_context! {
+            prelude => core_default_prelude(core_default),
             fields => fields,
         },
     )
@@ -184,7 +213,7 @@ pub fn gen_rustler_kwargs_constructor(typ: &TypeDef, type_mapper: &dyn Fn(&TypeR
         .map(|field| {
             crate::alef_context! {
                 name => crate::codegen::naming::internal_rust_identifier(&field.name),
-                assignment => field_assignment(field, typ, type_mapper),
+                assignment => field_assignment(field, typ, type_mapper, None),
             }
         })
         .collect();
@@ -192,6 +221,7 @@ pub fn gen_rustler_kwargs_constructor(typ: &TypeDef, type_mapper: &dyn Fn(&TypeR
     crate::codegen::template_env::render(
         "config_gen/rustler_kwargs_constructor.jinja",
         crate::alef_context! {
+            prelude => "",
             fields => fields,
         },
     )

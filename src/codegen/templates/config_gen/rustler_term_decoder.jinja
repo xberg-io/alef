@@ -1,5 +1,6 @@
     pub fn from_term(term: rustler::Term<'_>) -> Result<Self, String> {
-        Ok(Self {
+{% if prelude %}        {{ prelude }}
+{% endif %}        Ok(Self {
 {% for field in fields -%}
             {{ field.name }}: match alef_term_map_field(term, "{{ field.key }}")? {
                 Some(value) => {{ field.decode }},
