@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.135.19] - 2026-12-12
+
+### Fixed
+
+- PyO3: a cached getter for an `Option<Vec<T>>` or `Option<Map>` field guards `None` instead of calling `.copy()` on
+  it. The IR strips the `Option` into `FieldDef::optional`, and the classifier only looked at
+  `TypeRef::Optional`, so reading such a field raised `AttributeError` (#1096).
+- Python: a generated `bytes` field accepts a list or any buffer. The e2e codegen emits `bytes([...])` for a
+  byte-typed fixture value and the `_to_rust_*` converter coerces non-`bytes` values, leaving `bytes`/`bytearray`
+  untouched (#1097).
+- Elixir: the Rustler `from_term` decoder and `new/1` constructor seed an absent field from
+  `Self::from(<core>::default())`, so a core default that differs from the mirror's derived `Default` survives,
+  nested configs included (#1098).
+- Kotlin Android e2e: a stub for a `&mut` DTO parameter returns the nullable document through the same
+  `writeback_param` helper the binding uses, matching the generated `IPostProcessor.process` (#1099).
+- Ruby e2e: a top-level `bytes` argument is passed as a binary String (`File.binread`), the shape the Magnus binding
+  decodes; DTO byte fields keep the byte-list form (#1100).
+- Elixir e2e: a struct literal renders every unit-enum field the IR declares as an atom, whether or not `alef.toml`
+  lists it in `enum_fields` (#1101).
+
+### Changed
+
+- Toolchain: sync to baseline v1.27.7, six pins plus the shared task file, and drop the Ruby override the baseline
+  now carries.
+- Gradle 9.9.4 and ktlint-gradle 15.0.1, with the kotlin-android wrapper snapshot that follows the pin (#1089,
+  #1091).
+
 ## [0.135.18] - 2026-12-11
 
 ### Fixed
