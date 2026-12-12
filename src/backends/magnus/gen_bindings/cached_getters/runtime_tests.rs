@@ -210,7 +210,10 @@ fn cached_getters_share_wrappers_and_copy_containers() {
         .env("RUBY", &ruby_binary)
         .env("CARGO_INCREMENTAL", "0")
         .env("CARGO_TARGET_DIR", fixture.path().join("target"));
-    crate::test_support::ruby_native::configure_build_target(&mut command, None);
+    // A Windows Ruby is a MinGW build, so the fixture must compile for the matching GNU target;
+    // rb-sys refuses to generate bindings from MinGW headers for the MSVC host target.
+    let target = crate::test_support::ruby_native::ruby_native_target(&ruby_binary);
+    crate::test_support::ruby_native::configure_build_target(&mut command, target);
     let build = command.output().unwrap();
     assert!(
         build.status.success(),
@@ -231,7 +234,8 @@ fn cached_getters_share_wrappers_and_copy_containers() {
         "cached_value_fixture.so"
     };
     let extension = fixture.path().join(extension_name);
-    std::fs::copy(fixture.path().join("target/debug").join(filename), &extension).unwrap();
+    let artifact = crate::test_support::ruby_native::artifact_directory(&fixture.path().join("target"), target);
+    std::fs::copy(artifact.join(filename), &extension).unwrap();
 
     let ruby = std::process::Command::new(ruby_binary)
         .arg(fixture.path().join("check.rb"))
