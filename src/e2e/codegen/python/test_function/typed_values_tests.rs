@@ -899,3 +899,32 @@ fn resolve_field_enum_type_returns_none_for_non_enum_field() {
     let result = resolve_field_enum_type("timeout", Some("ConversionOptions"), &type_defs, &enums);
     assert_eq!(result, None);
 }
+
+/// The native `bytes` parameter rejects a Python list, so a `bytes`-typed field fed a JSON array of
+/// byte values must render as `bytes([...])`, not a bare list.
+#[test]
+fn render_value_for_type_ref_renders_byte_array_as_bytes_call() {
+    use crate::core::ir::TypeRef;
+
+    let type_defs: Vec<crate::core::ir::TypeDef> = Vec::new();
+    let enums: Vec<crate::core::ir::EnumDef> = Vec::new();
+    let context = KwargRenderContext {
+        type_defs: &type_defs,
+        enums: &enums,
+        enum_fields: &HashMap::new(),
+        docs_files: &[],
+        leaf_source: LeafSource::Literal,
+    };
+    let mut used_types = UsedTypeNames::default();
+    let value = serde_json::json!([84, 104, 105]);
+
+    let plain = render_value_for_type_ref(&TypeRef::Bytes, &value, "", context, &mut used_types);
+    assert_eq!(plain.as_deref(), Some("bytes([84, 104, 105])"));
+
+    let optional = TypeRef::Optional(Box::new(TypeRef::Bytes));
+    let wrapped = render_value_for_type_ref(&optional, &value, "", context, &mut used_types);
+    assert_eq!(wrapped.as_deref(), Some("bytes([84, 104, 105])"));
+
+    let empty = render_value_for_type_ref(&TypeRef::Bytes, &serde_json::json!([]), "", context, &mut used_types);
+    assert_eq!(empty.as_deref(), Some("bytes([])"));
+}

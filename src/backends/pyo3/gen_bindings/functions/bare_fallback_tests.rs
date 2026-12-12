@@ -279,3 +279,53 @@ assert data == {"label": "first"}, data
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+/// The native `bytes` field extracts only `bytes`/`bytearray`, while the dataclass accepts any
+/// buffer or int sequence; the converter must coerce a list into `bytes` before building the
+/// native object and leave real `bytes`/`bytearray` untouched.
+#[test]
+fn converter_coerces_non_bytes_buffers_for_bytes_fields() {
+    let payload = TypeDef {
+        name: "Payload".to_owned(),
+        rust_path: "sample_core::Payload".to_owned(),
+        has_default: true,
+        fields: vec![
+            FieldDef {
+                name: "data".to_owned(),
+                ty: TypeRef::Bytes,
+                ..FieldDef::default()
+            },
+            FieldDef {
+                name: "extra".to_owned(),
+                ty: TypeRef::Bytes,
+                optional: true,
+                ..FieldDef::default()
+            },
+        ],
+        ..TypeDef::default()
+    };
+    let submit = FunctionDef {
+        name: "submit".to_owned(),
+        rust_path: "sample_core::submit".to_owned(),
+        params: vec![ParamDef {
+            name: "payload".to_owned(),
+            ty: TypeRef::Named("Payload".to_owned()),
+            ..ParamDef::default()
+        }],
+        return_type: TypeRef::Unit,
+        ..FunctionDef::default()
+    };
+    let api_py = render(&ApiSurface {
+        types: vec![payload],
+        functions: vec![submit],
+        ..ApiSurface::default()
+    });
+    assert!(
+        api_py.contains("value.data if isinstance(value.data, (bytes, bytearray)) else bytes(value.data)"),
+        "a required bytes field must be coerced to bytes:\n{api_py}"
+    );
+    assert!(
+        api_py.contains("None if value.extra is None else (value.extra if isinstance(value.extra, (bytes, bytearray)) else bytes(value.extra))"),
+        "an optional bytes field must pass None through and coerce the rest:\n{api_py}"
+    );
+}
