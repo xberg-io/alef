@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.135.20] - 2026-12-12
+
+### Fixed
+
+- FFI: the generated crate's manifest accepts `[crates.ffi.extra_dependencies]`. A consumer can pin exact features
+  for a dependency the scaffold supplies, and a `tokio` line there replaces the scaffold's `features = ["full"]`
+  instead of being emitted beside it, so a binding built with it no longer drags in `parking_lot`, whose global wait
+  queue survives `fork()` pointing at the parent's dead threads (#1102).
+
 ## [0.135.19] - 2026-12-12
 
 ### Fixed
