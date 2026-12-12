@@ -642,6 +642,42 @@ fn push_options_via_default_fn(
     parts.push(format!("{}: {options_var}", arg.name));
 }
 
+/// The call's configured `enum_fields` plus every field of `type_name` that the IR declares as a
+/// unit-only enum (or a list of them).
+///
+/// The NIF decodes such a field from an atom; a struct literal that passed the fixture's JSON
+/// string (`kind: "bytes"`) failed with `kind: expected ExtractInputKind` unless `alef.toml`
+/// happened to list the field in `enum_fields`. Deriving it from the IR removes that hand-kept
+/// list. Both the snake_case and camelCase spellings are keyed because fixtures use either. ~keep
+fn struct_enum_fields(type_name: &str, ctx: &ArgEmitContext<'_>) -> HashMap<String, String> {
+    use heck::ToLowerCamelCase;
+
+    let mut fields = ctx.enum_fields.clone();
+    let Some(type_def) = ctx.type_defs.iter().find(|t| t.name == type_name) else {
+        return fields;
+    };
+    for field in &type_def.fields {
+        let mut ty = &field.ty;
+        while let crate::core::ir::TypeRef::Optional(inner) | crate::core::ir::TypeRef::Vec(inner) = ty {
+            ty = inner;
+        }
+        let crate::core::ir::TypeRef::Named(enum_name) = ty else {
+            continue;
+        };
+        let is_unit_enum = ctx
+            .enums
+            .iter()
+            .any(|e| &e.name == enum_name && e.variants.iter().all(|v| v.fields.is_empty()));
+        if is_unit_enum {
+            fields.entry(field.name.clone()).or_insert_with(|| enum_name.clone());
+            fields
+                .entry(field.name.to_lower_camel_case())
+                .or_insert_with(|| enum_name.clone());
+        }
+    }
+    fields
+}
+
 fn push_options_struct_literal(
     arg: &crate::e2e::config::ArgMapping,
     opts_type: &str,
@@ -654,6 +690,7 @@ fn push_options_struct_literal(
     let fixture_id = &ctx.fixture.id;
     let options_var = format!("{}_value", arg.name);
     let as_keyword = ctx.use_keyword_form_for_optional_args && arg.optional;
+    let enum_fields = struct_enum_fields(opts_type, ctx);
     if crate::e2e::codegen::value_contains_mock_url_placeholder(v) {
         let env_key = crate::e2e::codegen::mock_url_env_key(fixture_id);
         let base_var = format!("{}_mock_base_url", arg.name);
@@ -662,7 +699,7 @@ fn push_options_struct_literal(
         ));
         let fields = render_struct_fields(
             obj,
-            ctx.enum_fields,
+            &enum_fields,
             Some(&base_var),
             &ctx.fixture.docs_files_for_arg(&arg.field),
         );
@@ -670,7 +707,7 @@ fn push_options_struct_literal(
         push_arg_value(&arg.name, options_var, as_keyword, parts);
         return;
     }
-    let fields = render_struct_fields(obj, ctx.enum_fields, None, &ctx.fixture.docs_files_for_arg(&arg.field));
+    let fields = render_struct_fields(obj, &enum_fields, None, &ctx.fixture.docs_files_for_arg(&arg.field));
     setup_lines.push(format!("{options_var} = %{}.{opts_type}{{{fields}}}", ctx.module_path));
     push_arg_value(&arg.name, options_var, as_keyword, parts);
 }

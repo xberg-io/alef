@@ -60,3 +60,92 @@ fn should_leave_an_undeclared_list_field_as_strings() {
         "an undeclared field must keep the fixture's strings, got: {rendered}"
     );
 }
+
+#[test]
+fn should_render_an_ir_declared_unit_enum_field_as_an_atom_without_enum_fields_config() {
+    use crate::core::config::ResolvedCrateConfig;
+    use crate::core::ir::{EnumDef, EnumVariant, FieldDef, TypeDef, TypeRef};
+    use crate::e2e::config::ArgMapping;
+    use crate::e2e::fixture::Fixture;
+
+    let enums = vec![EnumDef {
+        name: "InputKind".to_string(),
+        variants: vec![
+            EnumVariant {
+                name: "Bytes".to_string(),
+                ..EnumVariant::default()
+            },
+            EnumVariant {
+                name: "Uri".to_string(),
+                ..EnumVariant::default()
+            },
+        ],
+        ..EnumDef::default()
+    }];
+    let type_defs = vec![TypeDef {
+        name: "DemoInput".to_string(),
+        fields: vec![
+            FieldDef {
+                name: "kind".to_string(),
+                ty: TypeRef::Named("InputKind".to_string()),
+                ..FieldDef::default()
+            },
+            FieldDef {
+                name: "filename".to_string(),
+                ty: TypeRef::String,
+                ..FieldDef::default()
+            },
+        ],
+        ..TypeDef::default()
+    }];
+    let args = vec![ArgMapping {
+        name: "input".to_string(),
+        field: "input".to_string(),
+        arg_type: "json_object".to_string(),
+        optional: false,
+        owned: true,
+        element_type: Some("DemoInput".to_string()),
+        go_type: None,
+        vec_inner_is_ref: false,
+        trait_name: None,
+    }];
+    let input = serde_json::json!({ "kind": "bytes", "filename": "a.txt" });
+    let fixture = Fixture {
+        id: "demo".to_string(),
+        input: input.clone(),
+        ..Fixture::default()
+    };
+    let config = ResolvedCrateConfig::default();
+    let no_enum_fields = HashMap::new();
+    let no_atom_lists = std::collections::HashSet::new();
+
+    let (setup, _args, _teardown) = super::args::build_args_and_setup(
+        &input,
+        &args,
+        super::args::ElixirArgsContext {
+            module_path: "Demo",
+            options_type: None,
+            options_default_fn: None,
+            enum_fields: &no_enum_fields,
+            fixture: &fixture,
+            _handle_struct_type: None,
+            _handle_atom_list_fields: &no_atom_lists,
+            test_documents_path: "../../test_documents",
+            adapter_request_type: None,
+            enums: &enums,
+            config: &config,
+            type_defs: &type_defs,
+            force_keyword_args: false,
+        },
+    );
+
+    let joined = setup.join("\n");
+    assert!(
+        joined.contains("kind: :bytes"),
+        "enum field must be an atom, got: {joined}"
+    );
+    assert!(
+        joined.contains("filename: \"a.txt\""),
+        "a non-enum field keeps its string, got: {joined}"
+    );
+}
