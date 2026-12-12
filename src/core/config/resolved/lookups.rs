@@ -436,6 +436,7 @@ impl ResolvedCrateConfig {
             Language::Node => self.node.as_ref().map(|c| &c.extra_dependencies),
             Language::Ruby => self.ruby.as_ref().map(|c| &c.extra_dependencies),
             Language::Php => self.php.as_ref().map(|c| &c.extra_dependencies),
+            Language::Ffi => self.ffi.as_ref().map(|c| &c.extra_dependencies),
             Language::Elixir => self.elixir.as_ref().map(|c| &c.extra_dependencies),
             Language::Wasm => self.wasm.as_ref().map(|c| &c.extra_dependencies),
             Language::Dart => self.dart.as_ref().map(|c| &c.extra_dependencies),

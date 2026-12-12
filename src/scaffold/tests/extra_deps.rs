@@ -697,3 +697,62 @@ version = "3.1.0"
         "swift backend: path must be preserved alongside injected version; got:\n{rendered}"
     );
 }
+
+/// An async function makes the FFI scaffold want a tokio dependency. A per-crate
+/// `extra_dependencies` line for the same name must replace the scaffold's `["full"]` default
+/// instead of being emitted beside it (alef#1102).
+#[test]
+fn test_ffi_extra_dependencies_replace_the_tokio_default() {
+    let raw: crate::core::config::NewAlefConfig = toml::from_str(
+        r#"
+[workspace]
+languages = ["ffi"]
+
+[[crates]]
+name = "my-lib"
+sources = ["src/lib.rs"]
+
+[crates.ffi]
+prefix = "mylib"
+
+[crates.ffi.extra_dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "time", "net"] }
+"#,
+    )
+    .expect("valid config");
+    let config = raw.resolve().expect("resolved config").remove(0);
+
+    let mut api = test_api();
+    api.functions.push(crate::core::ir::FunctionDef {
+        name: "fetch".to_string(),
+        rust_path: "my_lib::fetch".to_string(),
+        is_async: true,
+        return_type: crate::core::ir::TypeRef::Unit,
+        ..Default::default()
+    });
+
+    let all_files = scaffold(&api, &config, &[Language::Ffi]).expect("ffi scaffold");
+    let files = language_files(&all_files);
+    let cargo_toml = files
+        .iter()
+        .find(|f| f.path.ends_with("Cargo.toml"))
+        .expect("ffi Cargo.toml");
+    assert!(
+        cargo_toml
+            .content
+            .contains(r#"features = ["rt-multi-thread", "time", "net"]"#),
+        "the per-crate override must reach the FFI manifest:\n{}",
+        cargo_toml.content
+    );
+    assert!(
+        !cargo_toml.content.contains(r#"features = ["full"]"#),
+        "the scaffold default must not be emitted beside the override:\n{}",
+        cargo_toml.content
+    );
+    assert_eq!(
+        cargo_toml.content.matches("tokio = ").count(),
+        1,
+        "the dependency must appear exactly once:\n{}",
+        cargo_toml.content
+    );
+}

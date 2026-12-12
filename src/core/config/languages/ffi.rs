@@ -92,6 +92,12 @@ pub struct FfiConfig {
     /// Types to exclude from FFI binding generation.
     #[serde(default)]
     pub exclude_types: Vec<String>,
+    /// Additional Cargo dependencies for the generated FFI crate only. A top-level line for the
+    /// same dependency replaces the scaffold's default instead of duplicating it, so a consumer
+    /// can pin exact features (for example tokio without `parking_lot`).
+    #[serde(default)]
+    #[schemars(with = "HashMap<String, serde_json::Value>")]
+    pub extra_dependencies: HashMap<String, toml::Value>,
     /// Map of Rust type name -> capsule config for host-native Language passthrough.
     /// Types listed here are NOT boxed into opaque `*mut {Type}` handles; instead the
     /// generated C function returns the host runtime's grammar pointer directly via
