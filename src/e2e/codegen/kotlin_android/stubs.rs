@@ -106,6 +106,23 @@ pub fn emit_test_backend(
             .collect();
         let params_str = params.join(", ");
 
+        // A method that mutates one `&mut` DTO parameter returns that DTO (nullable) in the
+        // generated `I{Trait}` interface so the bridge can write it back; `null` means the
+        // host left it unchanged. The stub must declare the same return type or it no longer
+        // overrides the interface member. Resolved through the helper the binding uses. ~keep
+        if let Some(wb) =
+            crate::codegen::generators::trait_bridge::writeback_param(method, &std::collections::HashSet::new())
+        {
+            let wb_type = mapper.map_type(&wb.ty);
+            let suspend = if method.is_async { "suspend " } else { "" };
+            let _ = writeln!(
+                setup,
+                "    override {suspend}fun {method_name}({params_str}): {wb_type}? = null"
+            );
+            emitted_methods.insert(method.name.clone());
+            continue;
+        }
+
         let return_type = mapper.map_type(&method.return_type);
 
         // For Unit return types, use block syntax {} instead of assignment.
@@ -606,6 +623,106 @@ mod test_backend_tests {
             emission.setup_block.contains("items(): List<String> = emptyList()"),
             "collection-returning stub method must stay empty, got:\n{}",
             emission.setup_block
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::emit_test_backend;
+    use crate::core::config::TraitBridgeConfig;
+    use crate::core::ir::{CoreWrapper, MethodDef, ParamDef, ReceiverKind, TypeRef};
+    use crate::e2e::fixture::Fixture;
+
+    fn param(name: &str, ty: TypeRef, is_mut: bool) -> ParamDef {
+        ParamDef {
+            name: name.to_string(),
+            ty,
+            optional: false,
+            default: None,
+            sanitized: false,
+            typed_default: None,
+            is_ref: is_mut,
+            is_mut,
+            newtype_wrapper: None,
+            original_type: None,
+            map_is_ahash: false,
+            map_key_is_cow: false,
+            vec_inner_is_ref: false,
+            map_is_btree: false,
+            core_wrapper: CoreWrapper::None,
+        }
+    }
+
+    fn method(name: &str, params: Vec<ParamDef>, is_async: bool) -> MethodDef {
+        MethodDef {
+            name: name.to_string(),
+            params,
+            return_type: TypeRef::Unit,
+            is_async,
+            is_static: false,
+            error_type: Some("Error".to_string()),
+            doc: String::new(),
+            receiver: Some(ReceiverKind::Ref),
+            cfg: None,
+            sanitized: false,
+            trait_source: None,
+            returns_ref: false,
+            returns_cow: false,
+            return_newtype_wrapper: None,
+            has_default_impl: false,
+            binding_excluded: false,
+            binding_exclusion_reason: None,
+            version: Default::default(),
+        }
+    }
+
+    fn fixture() -> Fixture {
+        serde_json::from_value(serde_json::json!({"id": "post_processor", "description": "test"}))
+            .expect("minimal fixture deserializes")
+    }
+
+    fn emit(methods: &[&MethodDef]) -> String {
+        let bridge = TraitBridgeConfig {
+            trait_name: "PostProcessor".to_string(),
+            ..TraitBridgeConfig::default()
+        };
+        emit_test_backend(&bridge, methods, &fixture(), &[]).setup_block
+    }
+
+    /// The generated `IPostProcessor.process` returns the updated document (`ExtractedDocument?`)
+    /// for a `&mut` DTO parameter; a stub that kept the `Unit` return no longer overrides it and
+    /// `e2e/kotlin_android` fails to compile.
+    #[test]
+    fn mut_dto_parameter_stub_returns_the_nullable_document() {
+        let process = method(
+            "process",
+            vec![
+                param("result", TypeRef::Named("ExtractedDocument".to_string()), true),
+                param("config", TypeRef::Named("DocumentConfig".to_string()), false),
+            ],
+            true,
+        );
+        let setup = emit(&[&process]);
+        assert!(
+            setup.contains(
+                "override suspend fun process(result: ExtractedDocument, config: DocumentConfig): ExtractedDocument? = null"
+            ),
+            "got:\n{setup}"
+        );
+    }
+
+    #[test]
+    fn unit_method_without_a_mut_parameter_keeps_the_unit_stub() {
+        let shutdown = method(
+            "notify",
+            vec![param("result", TypeRef::Named("ExtractedDocument".to_string()), false)],
+            true,
+        );
+        let setup = emit(&[&shutdown]);
+        assert!(
+            setup.contains("override suspend fun notify(result: ExtractedDocument): Unit {}"),
+            "got:\n{setup}"
         );
     }
 }
