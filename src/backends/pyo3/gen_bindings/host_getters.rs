@@ -58,7 +58,9 @@ enum ContainerKind {
 }
 
 impl ContainerKind {
-    fn of(ty: &TypeRef) -> Self {
+    /// `optional` is the IR's `FieldDef::optional`: it strips the `Option` off `ty`, so an
+    /// `Option<Vec<T>>` field arrives as a plain `Vec` with `optional == true`.
+    fn of(ty: &TypeRef, optional: bool) -> Self {
         fn inner(ty: &TypeRef) -> Option<ContainerKind> {
             match ty {
                 TypeRef::Vec(_) => Some(ContainerKind::List),
@@ -66,13 +68,15 @@ impl ContainerKind {
                 _ => None,
             }
         }
-        match ty {
-            TypeRef::Optional(inner_ty) => match inner(inner_ty) {
-                Some(ContainerKind::List) => ContainerKind::OptionalList,
-                Some(ContainerKind::Dict) => ContainerKind::OptionalDict,
-                _ => ContainerKind::Scalar,
-            },
-            _ => inner(ty).unwrap_or(ContainerKind::Scalar),
+        let (ty, optional) = match ty {
+            TypeRef::Optional(inner_ty) => (inner_ty.as_ref(), true),
+            _ => (ty, optional),
+        };
+        match (inner(ty), optional) {
+            (Some(ContainerKind::List), true) => ContainerKind::OptionalList,
+            (Some(ContainerKind::Dict), true) => ContainerKind::OptionalDict,
+            (Some(kind), false) => kind,
+            _ => ContainerKind::Scalar,
         }
     }
 }
@@ -122,7 +126,7 @@ pub(super) fn host_getters(
                 .resolve_field_name(Language::Python, &typ.name, &field.name)
                 .unwrap_or_else(|| field.name.clone()),
             python_name: python_visible_field_name(config, &typ.name, field),
-            container: ContainerKind::of(&field.ty),
+            container: ContainerKind::of(&field.ty, field.optional),
         })
         .collect()
 }
@@ -354,13 +358,16 @@ pub struct Report {
 
     #[test]
     fn container_fields_are_shallow_copied_per_read_while_scalars_are_not() {
-        assert_eq!(ContainerKind::of(&TypeRef::String), ContainerKind::Scalar);
+        assert_eq!(ContainerKind::of(&TypeRef::String, false), ContainerKind::Scalar);
         assert_eq!(
-            ContainerKind::of(&TypeRef::Vec(Box::new(TypeRef::String))),
+            ContainerKind::of(&TypeRef::Vec(Box::new(TypeRef::String)), false),
             ContainerKind::List
         );
         assert_eq!(
-            ContainerKind::of(&TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::String))),
+            ContainerKind::of(
+                &TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::String)),
+                false
+            ),
             ContainerKind::Dict
         );
         assert_ne!(ContainerKind::List, ContainerKind::Scalar);
@@ -396,6 +403,38 @@ pub struct Report {
 
     /// A non-frozen (`unsendable`) mirror has no get-only guarantee, so it must not get a cache;
     /// it keeps the plain field getter instead.
+    #[test]
+    fn optional_flag_on_a_container_field_gets_the_none_guard() {
+        let config = crate::core::config::ResolvedCrateConfig::default();
+        let field = |name: &str, ty: TypeRef| crate::core::ir::FieldDef {
+            name: name.to_string(),
+            ty,
+            optional: true,
+            ..Default::default()
+        };
+        let typ = TypeDef {
+            name: "Meta".to_string(),
+            fields: vec![
+                field("authors", TypeRef::Vec(Box::new(TypeRef::String))),
+                field(
+                    "extra",
+                    TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::String)),
+                ),
+            ],
+            ..Default::default()
+        };
+        let getters = host_getters(&typ, &config, &AHashSet::new(), true);
+        assert_eq!(getters[0].container, ContainerKind::OptionalList);
+        assert_eq!(getters[1].container, ContainerKind::OptionalDict);
+        let rendered = render_getters(&getters);
+        assert_eq!(rendered.matches("if __alef_cached.is_none()").count(), 2, "{rendered}");
+        assert_eq!(
+            rendered.matches("if __alef_value.bind(py).is_none()").count(),
+            2,
+            "{rendered}"
+        );
+    }
+
     #[test]
     fn non_frozen_mirrors_do_not_get_cached_getters() {
         let typ = TypeDef {
