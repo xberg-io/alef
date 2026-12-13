@@ -176,6 +176,7 @@ fn visitor_config() -> ResolvedCrateConfig {
             serde_rename_all: None,
             exclude_functions: Vec::new(),
             exclude_types: Vec::new(),
+            extra_dependencies: HashMap::new(),
             capsule_types: HashMap::new(),
             rename_fields: HashMap::new(),
             plugin_error_constructor: None,

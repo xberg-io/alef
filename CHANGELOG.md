@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.135.22] - 2026-12-13
+
+### Fixed
+
+- Test-only: the csharp native-method coverage fixture constructs `FfiConfig` explicitly and did not set the
+  `extra_dependencies` field added in 0.135.20, so `cargo test` failed to compile that target.
+
 ## [0.135.21] - 2026-12-12
 
 ### Fixed
