@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.135.23] - 2026-12-14
+
+### Fixed
+
+- Swift e2e: a string assertion on a `Json` field of a type the binding renders as a Codable struct emitted
+  `(result.data ?? "").contains(…)` against a `JSONValue?`, which Swift rejects, so every fixture asserting on such
+  a field failed to compile. Those leaves now render through a generated `alefJsonText(_:)` helper (an `equals`
+  compares JSON text on both sides). The leaf walk also re-anchors a fixture path whose first segment is the call's
+  result variable, as `interaction.action_results[0].data` is, before resolving the leaf's owner type.
+
 ## [0.135.22] - 2026-12-13
 
 ### Fixed

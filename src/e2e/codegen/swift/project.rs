@@ -46,6 +46,15 @@ extension RustString: @retroactive CustomStringConvertible {{
     public var description: String {{ self.toString() }}
 }}
 
+// JSON text for a value a string assertion reads off a `Json` field. A first-class Swift DTO
+// stores such a field as the Codable `JSONValue` enum, which has no string form of its own;
+// encoding it gives the same text the fixture asserts against (a JSON string keeps its quotes,
+// numbers and booleans their literal spelling), and an absent optional encodes as `null`.
+func alefJsonText(_ value: any Encodable) -> String {{
+    guard let data = try? JSONEncoder().encode(value) else {{ return "" }}
+    return String(decoding: data, as: UTF8.self)
+}}
+
 // URLSession delegate that does not follow redirects, so tests can assert on 3xx status codes
 // and Location headers instead of transparently chasing them to the final response.
 final class AlefE2ENoRedirectDelegate: NSObject, URLSessionTaskDelegate {{

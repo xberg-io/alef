@@ -70,6 +70,14 @@ pub struct FieldResolver {
     /// pick the correct syntax at each segment.
     pub(super) swift_first_class_map: AnchoredMap<SwiftFirstClassMap>,
     pub(super) swift_lossless_text_fields: HashMap<String, HashSet<String>>,
+    /// `json_value_fields[type_name]` — fields whose first-class Swift stored property is the
+    /// binding's Codable `JSONValue` stand-in, i.e. the IR type is bare or optional `Json`.
+    ///
+    /// ~keep Distinct from `SwiftFirstClassMap::json_bridged_field_names`: that set names the
+    /// *opaque* path, where the swift-bridge getter returns one `RustString` holding JSON text
+    /// and `.toString()` already yields something assertable. Here the property is a typed enum,
+    /// so a string assertion must render its JSON text instead of coalescing it to `""`.
+    pub(super) json_value_fields: HashMap<String, HashSet<String>>,
     /// Per-type Dart stringy field classification, populated by the Dart e2e
     /// codegen. Used to aggregate every readable text accessor on a `Vec<T>`
     /// element type for `contains` assertions.

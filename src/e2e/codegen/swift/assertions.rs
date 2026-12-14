@@ -382,6 +382,15 @@ pub(super) fn render_assertion_with_usage_accessors(
     let bare_result_is_simple_option =
         result_is_simple && result_is_option && assertion.field.as_deref().filter(|f| !f.is_empty()).is_none();
 
+    // ~keep A first-class Swift struct stores a bare or optional `Json` field as the Codable
+    // `JSONValue` enum, not a `String`; the coalescing below would hand `JSONValue?` to
+    // `String?.contains`. The leaf's JSON text is the comparable form, and it is what the
+    // fixture value already is for a `contains`/`equals` assertion.
+    let leaf_is_json_value = assertion
+        .field
+        .as_deref()
+        .is_some_and(|field| !field.is_empty() && field_resolver.swift_leaf_is_json_value(field));
+
     // For enum fields, need to handle the string representation differently in Swift.
     // Swift enums don't have `.rawValue` unless they're explicitly RawRepresentable.
     // Check if this is an enum type and handle accordingly.
@@ -403,6 +412,7 @@ pub(super) fn render_assertion_with_usage_accessors(
         is_map_subscript,
         bare_result_is_simple_option,
         field_is_enum,
+        leaf_is_json_value,
     }
     .render();
 
@@ -410,7 +420,14 @@ pub(super) fn render_assertion_with_usage_accessors(
         "equals" => {
             if let Some(expected) = &assertion.value {
                 let swift_val = json_to_swift(expected);
-                if expected.is_string() {
+                if leaf_is_json_value {
+                    // Compare JSON text on both sides: `JSONValue` has no string accessor, and
+                    // its encoder's spelling of the expected scalar (`"x"`, `1`, `true`) is the
+                    // literal `serde_json` writes for the fixture value.
+                    let expected_json = serde_json::to_string(expected).unwrap_or_default();
+                    let expected_text = json_to_swift(&serde_json::Value::String(expected_json));
+                    let _ = writeln!(out, "        XCTAssertEqual(alefJsonText({field_expr}), {expected_text})");
+                } else if expected.is_string() {
                     let _ = writeln!(out, "        XCTAssertEqual({string_expr}, {swift_val})");
                 } else {
                     // For numeric fields, cast the expected value to match the field's type (e.g., UInt).

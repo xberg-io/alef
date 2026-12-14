@@ -79,6 +79,30 @@ impl FieldResolver {
         })
     }
 
+    /// Whether `field`'s leaf is a first-class Swift stored property typed `JSONValue` (or
+    /// `JSONValue?`) — the Codable stand-in the binding emits for a bare or optional `Json` field
+    /// on a type it renders as a struct rather than as an opaque `RustBridge` alias.
+    ///
+    /// ~keep The opaque case must answer `false`, not "look it up anyway": an opaque getter
+    /// returns a `RustString` holding the field's JSON *text*, which the ordinary bridge path
+    /// already asserts on. Rendering that through the JSON-text helper would re-encode a string
+    /// that is already JSON, doubling the quoting.
+    pub fn swift_leaf_is_json_value(&self, field: &str) -> bool {
+        // ~keep Anchored exactly as `accessor()` anchors the expression this fact describes:
+        // a fixture path may carry the call's result variable as its first segment
+        // (`interaction.action_results[0].data`), which is not a field on the result type and
+        // would end the owner walk before the leaf.
+        let relative = self.result_relative_path(field);
+        self.swift_leaf_fact(&relative, |_, owner, leaf, opaque| {
+            (!opaque).then(|| {
+                self.json_value_fields
+                    .get(owner)
+                    .is_some_and(|fields| fields.contains(leaf))
+            })
+        })
+        .unwrap_or(false)
+    }
+
     /// Walk the Swift type cursor to `field`'s leaf owner and ask `fact` about that one getter.
     ///
     /// ~keep Seeded from `ir_collection_map`'s root, not the Swift map's own: the latter is the

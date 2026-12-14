@@ -95,6 +95,7 @@ impl FieldResolver {
             variant_accessors: Arc::default(),
             swift_first_class_map: AnchoredMap::default(),
             swift_lossless_text_fields: HashMap::new(),
+            json_value_fields: HashMap::new(),
             dart_first_class_map: DartFirstClassMap::default(),
             display_as_text_fields: HashSet::new(),
             ir_reachable_fields: Arc::default(),
@@ -146,6 +147,7 @@ impl FieldResolver {
             variant_accessors: Arc::default(),
             swift_first_class_map: AnchoredMap::default(),
             swift_lossless_text_fields: HashMap::new(),
+            json_value_fields: HashMap::new(),
             dart_first_class_map: DartFirstClassMap::default(),
             display_as_text_fields: HashSet::new(),
             ir_reachable_fields: Arc::default(),
@@ -217,6 +219,39 @@ impl FieldResolver {
 
     pub(crate) fn with_swift_lossless_text_fields(mut self, fields: HashMap<String, HashSet<String>>) -> Self {
         self.swift_lossless_text_fields = fields;
+        self
+    }
+
+    /// `json_value_fields[type_name]` — the first-class Swift stored properties rendered as the
+    /// binding's Codable `JSONValue` stand-in, i.e. an IR field type of `Json` or `Option<Json>`.
+    ///
+    /// Every `TypeDef` is scanned, not only the first-class ones: `swift_leaf_is_json_value`
+    /// checks the opaque cursor itself, so a `Json` field on a typealias type stays answered
+    /// `false` there rather than being silently absent from this map.
+    pub fn swift_json_value_fields(type_defs: &[crate::core::ir::TypeDef]) -> HashMap<String, HashSet<String>> {
+        fn is_json(ty: &crate::core::ir::TypeRef) -> bool {
+            match ty {
+                crate::core::ir::TypeRef::Json => true,
+                crate::core::ir::TypeRef::Optional(inner) => matches!(inner.as_ref(), crate::core::ir::TypeRef::Json),
+                _ => false,
+            }
+        }
+        let mut fields: HashMap<String, HashSet<String>> = HashMap::new();
+        for type_def in type_defs {
+            for field in &type_def.fields {
+                if is_json(&field.ty) {
+                    fields
+                        .entry(type_def.name.clone())
+                        .or_default()
+                        .insert(field.name.clone());
+                }
+            }
+        }
+        fields
+    }
+
+    pub fn with_swift_json_value_fields(mut self, fields: HashMap<String, HashSet<String>>) -> Self {
+        self.json_value_fields = fields;
         self
     }
 

@@ -22,10 +22,14 @@ pub(super) struct StringExpression<'a> {
     pub is_map_subscript: bool,
     pub bare_result_is_simple_option: bool,
     pub field_is_enum: bool,
+    pub leaf_is_json_value: bool,
 }
 
 impl StringExpression<'_> {
     pub(super) fn render(self) -> String {
+        if self.leaf_is_json_value {
+            return format!("alefJsonText({})", self.field_expr);
+        }
         if self
             .field
             .and_then(|field| self.field_resolver.swift_indexed_element_uses_bridge(field))
