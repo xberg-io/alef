@@ -303,9 +303,9 @@ mod is_true_tests;
 #[cfg(test)]
 mod json_bridged_snippet_tests;
 #[cfg(test)]
-mod json_value_field_tests;
-#[cfg(test)]
 mod json_bridged_traversal_tests;
+#[cfg(test)]
+mod json_value_field_tests;
 #[cfg(test)]
 mod materialise_vec_optional_tests;
 #[cfg(test)]

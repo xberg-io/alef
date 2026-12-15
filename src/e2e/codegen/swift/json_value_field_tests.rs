@@ -175,10 +175,12 @@ fn a_json_field_reached_through_a_vec_on_a_first_class_result_is_detected() {
         return_type: TypeRef::Named("InteractionResult".to_string()),
         ..FunctionDef::default()
     }];
-    let mut e2e_config = E2eConfig::default();
     // Mirrors a real consumer config: the top-level result fields are listed, which is what lets
     // the resolver strip the fixture's `interaction.` result-variable prefix.
-    e2e_config.result_fields = ["action_results".to_string()].into_iter().collect();
+    let mut e2e_config = E2eConfig {
+        result_fields: ["action_results".to_string()].into_iter().collect(),
+        ..E2eConfig::default()
+    };
     e2e_config.calls.insert(
         "interact".to_string(),
         CallConfig {

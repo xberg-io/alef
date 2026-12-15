@@ -426,7 +426,10 @@ pub(super) fn render_assertion_with_usage_accessors(
                     // literal `serde_json` writes for the fixture value.
                     let expected_json = serde_json::to_string(expected).unwrap_or_default();
                     let expected_text = json_to_swift(&serde_json::Value::String(expected_json));
-                    let _ = writeln!(out, "        XCTAssertEqual(alefJsonText({field_expr}), {expected_text})");
+                    let _ = writeln!(
+                        out,
+                        "        XCTAssertEqual(alefJsonText({field_expr}), {expected_text})"
+                    );
                 } else if expected.is_string() {
                     let _ = writeln!(out, "        XCTAssertEqual({string_expr}, {swift_val})");
                 } else {
