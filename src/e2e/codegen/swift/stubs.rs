@@ -79,57 +79,77 @@ pub fn emit_test_backend(
             .collect();
         let params_str = params.join(", ");
 
+        // A `&mut` DTO write-back method returns the optional updated document to the bridge
+        // (`nil` leaves it unchanged). The generated protocol declares its JSON-marshalled
+        // write-back parameter type as `String?`, so the stub must match it instead of returning
+        // `Void` from the Rust trait's unit return (#1115). Resolved through the same helper the
+        // binding uses. ~keep
+        let writeback =
+            crate::codegen::generators::trait_bridge::writeback_param(method, &std::collections::HashSet::new());
+
         // Return type: Named types are marshalled as String (JSON).
-        let return_type = match &method.return_type {
-            crate::core::ir::TypeRef::Named(_) => "String".to_string(),
-            _ => mapper.map_type(&method.return_type).to_string(),
+        let return_type = if let Some(wb) = writeback {
+            let wb_type = match &wb.ty {
+                crate::core::ir::TypeRef::Named(_) => "String".to_string(),
+                _ => mapper.map_type(&wb.ty).to_string(),
+            };
+            format!("{wb_type}?")
+        } else {
+            match &method.return_type {
+                crate::core::ir::TypeRef::Named(_) => "String".to_string(),
+                _ => mapper.map_type(&method.return_type).to_string(),
+            }
         };
 
         // Default value: try to extract from fixture.input.backend first,
         // then fall back to language defaults. For primitives that would emit 0,
         // emit 1 instead (downstream rejects 0 for counts like dimensions()).
-        let default_val = match &method.return_type {
-            crate::core::ir::TypeRef::Named(name) => {
-                // Check if this Named type is an enum in the IR
-                if let Some(enum_def) = enums.iter().find(|e| e.name == *name) {
-                    // Emit JSON-encoded first variant of the enum
-                    if let Some(first_variant) = enum_def.variants.first() {
-                        format!("\"\\\"{}\\\"\"", first_variant.name)
+        let default_val = if writeback.is_some() {
+            "nil".to_string()
+        } else {
+            match &method.return_type {
+                crate::core::ir::TypeRef::Named(name) => {
+                    // Check if this Named type is an enum in the IR
+                    if let Some(enum_def) = enums.iter().find(|e| e.name == *name) {
+                        // Emit JSON-encoded first variant of the enum
+                        if let Some(first_variant) = enum_def.variants.first() {
+                            format!("\"\\\"{}\\\"\"", first_variant.name)
+                        } else {
+                            // Enum with no variants (shouldn't happen), fall back to null
+                            "\"null\"".to_string()
+                        }
                     } else {
-                        // Enum with no variants (shouldn't happen), fall back to null
+                        // Named type is a struct or other non-enum: emit null
                         "\"null\"".to_string()
                     }
-                } else {
-                    // Named type is a struct or other non-enum: emit null
-                    "\"null\"".to_string()
                 }
-            }
-            _ => {
-                // Try to find the fixture value keyed by snake_case method name.
-                let fixture_val = backend_input
-                    .and_then(|b| b.get(&method.name.to_snake_case()))
-                    .or_else(|| {
-                        // Also try the lower_camel_case variant in case fixture uses that.
-                        backend_input.and_then(|b| b.get(&method_name))
-                    });
+                _ => {
+                    // Try to find the fixture value keyed by snake_case method name.
+                    let fixture_val = backend_input
+                        .and_then(|b| b.get(&method.name.to_snake_case()))
+                        .or_else(|| {
+                            // Also try the lower_camel_case variant in case fixture uses that.
+                            backend_input.and_then(|b| b.get(&method_name))
+                        });
 
-                if let Some(val) = fixture_val {
-                    // Emit the fixture value directly (primitives, numbers, etc.)
-                    match val {
-                        serde_json::Value::Number(n) => n.to_string(),
-                        serde_json::Value::String(s) => format!("\"{}\"", s),
-                        serde_json::Value::Bool(b) => b.to_string(),
-                        _ => {
-                            // Complex types: fall back to default, but inject 1 for 0 values
-                            let def = defaults.emit_default(&method.return_type);
-                            if def == "0" { "1".to_string() } else { def }
+                    if let Some(val) = fixture_val {
+                        // Emit the fixture value directly (primitives, numbers, etc.)
+                        match val {
+                            serde_json::Value::Number(n) => n.to_string(),
+                            serde_json::Value::String(s) => format!("\"{}\"", s),
+                            serde_json::Value::Bool(b) => b.to_string(),
+                            _ => {
+                                // Complex types: fall back to default, but inject 1 for 0 values
+                                let def = defaults.emit_default(&method.return_type);
+                                if def == "0" { "1".to_string() } else { def }
+                            }
                         }
+                    } else {
+                        // No fixture value: use language default, but emit 1 instead of 0
+                        // for numeric types (downstream requires counts > 0).
+                        let def = defaults.emit_default(&method.return_type);
+                        if def == "0" { "1".to_string() } else { def }
                     }
-                } else {
-                    // No fixture value: use language default, but emit 1 instead of 0
-                    // for numeric types (downstream requires counts > 0).
-                    let def = defaults.emit_default(&method.return_type);
-                    if def == "0" { "1".to_string() } else { def }
                 }
             }
         };
@@ -388,6 +408,57 @@ mod tests {
         assert!(
             output.contains("optionalHook"),
             "a default-body trait method must still be stubbed, got:\n{output}"
+        );
+    }
+
+    /// A `&mut` DTO write-back method returns the optional updated document from the generated
+    /// protocol (`String?`, `nil` for unchanged); the e2e stub must declare that return type or
+    /// it no longer conforms to `Swift{Trait}Bridge` (#1115).
+    #[test]
+    fn swift_writeback_stub_returns_the_nullable_marshalled_document() {
+        let bridge = make_trait_bridge("PostProcessor");
+        let mut result = make_param("result", TypeRef::Named("ExtractedDocument".to_string()));
+        result.is_ref = true;
+        result.is_mut = true;
+        let mut process = make_method("process", true);
+        process.params = vec![
+            result,
+            make_param("config", TypeRef::Named("Configuration".to_string())),
+        ];
+        process.return_type = TypeRef::Unit;
+        process.error_type = Some("Error".to_string());
+        let methods = [&process];
+        let fixture = make_fixture("post_processor");
+
+        let emission = emit_test_backend(&bridge, &methods, &fixture, &[]);
+
+        assert!(
+            emission
+                .setup_block
+                .contains("func process(result: String, config: String) throws -> String? { nil }"),
+            "the write-back stub must return the optional document, got:\n{}",
+            emission.setup_block
+        );
+    }
+
+    #[test]
+    fn swift_unit_method_without_a_writeback_param_keeps_the_void_stub() {
+        let bridge = make_trait_bridge("TestTrait");
+        let mut notify = make_method("notify", true);
+        notify.params = vec![make_param("result", TypeRef::Named("ExtractedDocument".to_string()))];
+        notify.return_type = TypeRef::Unit;
+        notify.error_type = Some("Error".to_string());
+        let methods = [&notify];
+        let fixture = make_fixture("my_test_fixture");
+
+        let emission = emit_test_backend(&bridge, &methods, &fixture, &[]);
+
+        assert!(
+            emission
+                .setup_block
+                .contains("func notify(result: String) throws -> Void { () }"),
+            "a non-write-back unit method must keep the void stub, got:\n{}",
+            emission.setup_block
         );
     }
 }

@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Zig e2e: a test stub for a `&mut` DTO write-back method returns the nullable JSON pointer the generated vtable thunk
+  expects instead of `void`/`!void`, so the stub and thunk compile together (#1114).
+- Swift e2e: a test stub for a `&mut` DTO write-back method returns the nullable JSON-marshalled document (`String?`,
+  `nil` when unchanged), matching the generated protocol instead of returning `Void` (#1115).
+
 ## [0.135.23] - 2026-12-14
 
 ### Fixed

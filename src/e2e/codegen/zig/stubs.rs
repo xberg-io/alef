@@ -223,11 +223,23 @@ fn emit_test_backend_inner(
             continue;
         }
         let method_snake = method.name.to_snake_case();
-        let ret_ty = zig_type_for_stub(&method.return_type, excluded_types);
+        // A `&mut` DTO write-back method returns its updated document as JSON through the
+        // thunk's `out_<param>` reply slot; the thunk expects the host method to return a
+        // nullable C string (`null` leaves the document unchanged). The stub must declare that
+        // return type instead of the Rust trait's `Unit` or the vtable thunk no longer compiles
+        // (#1114). Resolved through the same `writeback_param` helper the binding uses. ~keep
+        let writeback =
+            crate::codegen::generators::trait_bridge::writeback_param(method, &std::collections::HashSet::new());
+        let ret_ty = match writeback {
+            Some(wb) => zig_type_for_stub(&wb.ty, excluded_types),
+            None => zig_type_for_stub(&method.return_type, excluded_types),
+        };
 
         // For infallible methods with complex return types, use JSON-encoded defaults.
         // These methods are wrapped in out_result parameters at the FFI boundary.
-        let default_val = if method_needs_json_default(method) {
+        let default_val = if writeback.is_some() {
+            "null".to_string()
+        } else if method_needs_json_default(method) {
             zig_json_default_for_type(&method.return_type)
         } else {
             zig_stub_nonzero_or_default(&method.return_type, &ret_ty)
@@ -246,21 +258,25 @@ fn emit_test_backend_inner(
         // For trait bridge methods, emit error-union returns if the method is
         // fallible in the Rust trait. This lets the vtable thunk use `if` syntax
         // to handle the error union result.
-        let ret_sig = if method.error_type.is_some() {
+        let ret_sig = if writeback.is_some() {
+            if method.error_type.is_some() {
+                format!("!{ret_ty}")
+            } else {
+                ret_ty.clone()
+            }
+        } else if method.error_type.is_some() {
             if matches!(method.return_type, TypeRef::Unit) {
                 "!void".to_string()
             } else {
                 format!("!{}", ret_ty)
             }
+        } else if matches!(method.return_type, TypeRef::Unit) {
+            "void".to_string()
         } else {
-            if matches!(method.return_type, TypeRef::Unit) {
-                "void".to_string()
-            } else {
-                ret_ty.clone()
-            }
+            ret_ty.clone()
         };
 
-        if matches!(method.return_type, TypeRef::Unit) {
+        if matches!(method.return_type, TypeRef::Unit) && writeback.is_none() {
             let _ = writeln!(setup, "    pub fn {method_snake}({param_list}) {ret_sig} {{}}");
         } else {
             let _ = writeln!(
@@ -525,6 +541,94 @@ mod tests_trait_bridge {
                 .setup_block
                 .contains("pub fn items(_: *@This()) [*c]const u8 { return \"[]\"; }"),
             "collection-returning stub method must stay empty, got:\n{}",
+            emission.setup_block
+        );
+    }
+
+    fn named_param(name: &str, ty: &str, is_mut: bool) -> crate::core::ir::ParamDef {
+        crate::core::ir::ParamDef {
+            name: name.to_string(),
+            ty: crate::core::ir::TypeRef::Named(ty.to_string()),
+            optional: false,
+            default: None,
+            sanitized: false,
+            typed_default: None,
+            is_ref: is_mut,
+            is_mut,
+            newtype_wrapper: None,
+            original_type: None,
+            map_is_ahash: false,
+            map_key_is_cow: false,
+            vec_inner_is_ref: false,
+            map_is_btree: false,
+            core_wrapper: crate::core::ir::CoreWrapper::None,
+        }
+    }
+
+    /// A `&mut` DTO write-back method returns its updated document as a nullable JSON C string
+    /// through the thunk's `out_<param>` reply slot; the e2e stub must return the same type
+    /// instead of `void`/`!void` or the generated vtable thunk does not compile (#1114).
+    #[test]
+    fn writeback_stub_returns_the_nullable_json_pointer_the_thunk_expects() {
+        use crate::core::config::TraitBridgeConfig;
+        use crate::core::ir::TypeRef;
+
+        let bridge = TraitBridgeConfig {
+            trait_name: "PostProcessor".to_string(),
+            ..Default::default()
+        };
+        let mut fallible = base_method("process", TypeRef::Unit);
+        fallible.params = vec![
+            named_param("result", "ExtractedDocument", true),
+            named_param("config", "Configuration", false),
+        ];
+        fallible.error_type = Some("Error".to_string());
+        let methods = [&fallible];
+        let fixture = base_fixture("post_processor");
+
+        let emission = super::emit_test_backend(&bridge, &methods, &fixture);
+        assert!(
+            emission.setup_block.contains(
+                "pub fn process(_: *@This(), _: [*c]const u8, _: [*c]const u8) ![*c]const u8 { return null; }"
+            ),
+            "fallible write-back stub must return the nullable JSON pointer, got:\n{}",
+            emission.setup_block
+        );
+
+        let mut infallible = base_method("process", TypeRef::Unit);
+        infallible.params = fallible.params.clone();
+        let emission = super::emit_test_backend(&bridge, &[&infallible], &fixture);
+        assert!(
+            emission.setup_block.contains(
+                "pub fn process(_: *@This(), _: [*c]const u8, _: [*c]const u8) [*c]const u8 { return null; }"
+            ),
+            "infallible write-back stub must return the nullable JSON pointer, got:\n{}",
+            emission.setup_block
+        );
+    }
+
+    #[test]
+    fn unit_method_without_a_writeback_param_keeps_the_void_stub() {
+        use crate::core::config::TraitBridgeConfig;
+        use crate::core::ir::TypeRef;
+
+        let bridge = TraitBridgeConfig {
+            trait_name: "PostProcessor".to_string(),
+            ..Default::default()
+        };
+        let mut notify = base_method("notify", TypeRef::Unit);
+        notify.params = vec![named_param("result", "ExtractedDocument", false)];
+        notify.error_type = Some("Error".to_string());
+        let methods = [&notify];
+        let fixture = base_fixture("notify_fixture");
+
+        let emission = super::emit_test_backend(&bridge, &methods, &fixture);
+
+        assert!(
+            emission
+                .setup_block
+                .contains("pub fn notify(_: *@This(), _: [*c]const u8) !void {}"),
+            "a non-write-back unit method must keep the void stub, got:\n{}",
             emission.setup_block
         );
     }
