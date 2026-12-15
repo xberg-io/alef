@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.135.24] - 2026-12-15
+
 ### Fixed
 
 - Zig e2e: a test stub for a `&mut` DTO write-back method returns the nullable JSON pointer the generated vtable thunk
