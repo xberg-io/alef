@@ -8,6 +8,9 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+{% if has_default_methods %}
+import java.lang.reflect.Method;
+{% endif %}
 {% if needs_list %}
 import java.util.List;
 {% endif %}
@@ -51,6 +54,7 @@ public final class {{ bridge_class }} implements AutoCloseable {
         this.impl = impl;
         this.arena = Arena.ofShared();
         this.vtable = arena.allocate(VTABLE_SIZE);
+        this.vtable.fill((byte) 0);
         try {
             initializeStubs();
         } catch (ReflectiveOperationException e) {
@@ -70,7 +74,10 @@ public final class {{ bridge_class }} implements AutoCloseable {
 
 {% for stub in stubs %}
     private void initStub{{ stub.pascal_name }}(long offset) throws ReflectiveOperationException {
-        var {{ stub.var_name }} = LINKER.upcallStub(LOOKUP.bind(this, "{{ stub.handle_name }}",
+{% if stub.is_default %}        if (!isOverridden("{{ stub.method_name }}")) {
+            return;
+        }
+{% endif %}        var {{ stub.var_name }} = LINKER.upcallStub(LOOKUP.bind(this, "{{ stub.handle_name }}",
             MethodType.methodType({{ stub.return_type }}, {{ stub.method_type_params }})),
 {% if stub.returns_void %}            FunctionDescriptor.ofVoid({{ stub.descriptor_params }}),
 {% else %}
@@ -159,6 +166,21 @@ public final class {{ bridge_class }} implements AutoCloseable {
 {% endif %}
 
 {% endfor %}
+{% if has_default_methods %}
+    private boolean isOverridden(String methodName) {
+        for (Method method : I{{ trait_pascal }}.class.getMethods()) {
+            if (method.getName().equals(methodName)) {
+                try {
+                    return !impl.getClass().getMethod(methodName, method.getParameterTypes()).isDefault();
+                } catch (NoSuchMethodException e) {
+                    return false;
+                }
+            }
+        }
+        return false;
+    }
+
+{% endif %}
     private void writeError(MemorySegment outError, Throwable e) {
         try { outError.set(ValueLayout.ADDRESS, 0, arena.allocateFrom(e.getClass().getSimpleName() + ": " + e.getMessage())); }
         catch (Throwable ignored) { /* swallow */ }

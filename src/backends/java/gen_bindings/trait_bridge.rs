@@ -368,6 +368,8 @@ fn gen_interface_file(
             crate::alef_context! {
                 javadoc => format!("/** {}. */", m.name),
                 signature => format!("{} {}({}) throws Exception", return_type_str, m.name, params_str),
+                is_default => m.has_default_impl,
+                method_name => &m.name,
             }
         })
         .collect();
@@ -425,6 +427,7 @@ fn gen_bridge_file(
     };
 
     let bridge_methods = crate::codegen::generators::trait_bridge::own_vtable_methods(trait_def, ffi_skip_methods);
+    let has_default_methods = bridge_methods.iter().any(|m| m.has_default_impl);
 
     let lifecycle_methods: Vec<Value> = if has_super_trait {
         vec![
@@ -504,6 +507,8 @@ fn gen_bridge_file(
                 descriptor_return => descriptor_return,
                 descriptor_params => format!("ValueLayout.ADDRESS{extra_descriptor}"),
                 returns_void => false,
+                is_default => false,
+                method_name => "",
             });
             slot_names.push(format!("{}_fn", pascal.to_snake_case()));
         }
@@ -587,6 +592,8 @@ fn gen_bridge_file(
                 descriptor_return => d.descriptor,
                 descriptor_params => func_desc_params.join(", "),
                 returns_void => d.returns_void,
+                is_default => method.has_default_impl,
+                method_name => &method.name,
             }),
             None => stubs.push(crate::alef_context! {
                 var_name => &stub_name,
@@ -597,6 +604,8 @@ fn gen_bridge_file(
                 descriptor_return => "ValueLayout.JAVA_INT",
                 descriptor_params => func_desc_params.join(", "),
                 returns_void => false,
+                is_default => method.has_default_impl,
+                method_name => &method.name,
             }),
         }
     }
@@ -744,6 +753,8 @@ fn gen_bridge_file(
         descriptor_return => "ValueLayout.ADDRESS",
         descriptor_params => "ValueLayout.ADDRESS",
         returns_void => true,
+        is_default => false,
+        method_name => "",
     });
 
     stubs.push(crate::alef_context! {
@@ -755,6 +766,8 @@ fn gen_bridge_file(
         descriptor_return => "ValueLayout.ADDRESS",
         descriptor_params => "ValueLayout.ADDRESS",
         returns_void => true,
+        is_default => false,
+        method_name => "",
     });
     slot_names.push("free_string".to_string());
     slot_names.push("free_user_data".to_string());
@@ -809,6 +822,7 @@ fn gen_bridge_file(
         package => package,
         needs_list => needs_list,
         needs_map => needs_map,
+        has_default_methods => has_default_methods,
         trait_pascal => &trait_pascal,
         trait_snake_upper => &trait_snake_upper,
         bridge_class => &bridge_class,

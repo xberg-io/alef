@@ -22,12 +22,25 @@ class {{ trait_name }}JniDispatcher(private val impl: I{{ trait_name }}) {
     /** JSON array of the Rust-side names of the methods this host provides. */
     fun implementedMethods(): String =
         mapper.writeValueAsString(
-            listOf(
-{% for name in implemented %}
-                "{{ name }}",
+            buildList {
+{% for entry in implemented %}
+{% if entry.defaulted %}
+                if (overrides("{{ entry.kotlin_name }}")) {
+                    add("{{ entry.rust_name }}")
+                }
+{% else %}
+                add("{{ entry.rust_name }}")
+{% endif %}
 {% endfor %}
-            ),
+            },
         )
+{% if has_defaulted_methods %}
+    /** True when the implementation class overrides an optional interface method. */
+    private fun overrides(methodName: String): Boolean =
+        impl.javaClass.methods.any { method ->
+            method.name == methodName && !method.isDefault && !method.isBridge
+        }
+{% endif %}
 
     @Suppress("UNUSED_PARAMETER", "CyclomaticComplexMethod")
     fun dispatch(method: String, argsJson: String): String =

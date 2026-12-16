@@ -2603,6 +2603,69 @@ fn trait_bridge_emits_native_funs_and_interface_file() {
     );
 }
 
+/// #1121: a Rust trait method with a default body must be optional in the Kotlin interface, and
+/// the JNI dispatcher must only advertise it as implemented when the host overrides it.
+#[test]
+fn trait_interface_makes_rust_defaulted_methods_optional() {
+    let mut api = make_trait_api();
+    let mut defaulted = api.types[0].methods[0].clone();
+    defaulted.name = "capabilities".into();
+    defaulted.return_type = TypeRef::String;
+    defaulted.is_async = false;
+    defaulted.has_default_impl = true;
+    api.types[0].methods.push(defaulted);
+    let config = make_trait_bridge_config();
+    let files = KotlinAndroidBackend.generate_bindings(&api, &config).unwrap();
+
+    let iface = files
+        .iter()
+        .find(|f| f.path.file_name().and_then(|n| n.to_str()) == Some("ITextBackend.kt"))
+        .expect("ITextBackend.kt must be emitted");
+    assert!(
+        iface.content.contains("fun capabilities(): String {"),
+        "defaulted method must have a default body: {}",
+        iface.content
+    );
+    assert!(
+        iface
+            .content
+            .contains("throw UnsupportedOperationException(\"ITextBackend.capabilities is not overridden\")"),
+        "default body must signal that the host did not override the method: {}",
+        iface.content
+    );
+    assert!(
+        iface
+            .content
+            .contains("suspend fun processImage(image: ByteArray): String\n"),
+        "required method must remain abstract: {}",
+        iface.content
+    );
+    assert!(
+        !iface
+            .content
+            .contains("suspend fun processImage(image: ByteArray): String {"),
+        "required method must not gain a body: {}",
+        iface.content
+    );
+
+    let dispatcher = files
+        .iter()
+        .find(|f| f.path.file_name().and_then(|n| n.to_str()) == Some("TextBackendJniDispatcher.kt"))
+        .expect("TextBackendJniDispatcher.kt must be emitted");
+    assert!(
+        dispatcher.content.contains("if (overrides(\"capabilities\")) {")
+            && dispatcher.content.contains("add(\"capabilities\")"),
+        "dispatcher must gate a defaulted method on host override: {}",
+        dispatcher.content
+    );
+    assert!(
+        dispatcher.content.contains("add(\"process_image\")")
+            && !dispatcher.content.contains("overrides(\"processImage\")"),
+        "dispatcher must list required methods unconditionally: {}",
+        dispatcher.content
+    );
+}
+
 /// Trait bridges that list `kotlin_android` in `exclude_languages` must not
 /// produce any of the three native funs nor the I<Trait>.kt interface file.
 #[test]
