@@ -28,6 +28,14 @@ fn git_add(base_dir: &Path, relative: &str) {
     assert!(status.success(), "git add {relative} failed");
 }
 
+fn git_add_force(base_dir: &Path, relative: &str) {
+    let status = crate::test_support::git_command(base_dir)
+        .args(["add", "-f", "--", relative])
+        .status()
+        .expect("git add -f");
+    assert!(status.success(), "git add -f {relative} failed");
+}
+
 /// THE new regression: alef writes `.alef-ownership.toml`, depends on it for every
 /// unmarkable file it is allowed to rewrite, tells the reader inside the file to commit
 /// it -- and never once notices that nobody did. A run is then green only because of a
@@ -303,6 +311,137 @@ fn committed_ownership_record_stays_stable_across_repeated_gitignored_records_an
     );
     assert!(after.contains("packages/node/package.json"));
     assert!(!after.contains("test_apps/go/go.mod"));
+}
+
+/// alef#1132 review: ignore classification and tracked membership must treat paths literally.
+/// A bracketed fixture path such as `weird/[id]/a.txt` used to be read as a git pathspec: the
+/// tracked lookalike `weird/i/a.txt` shadowed it in `check-ignore` and per-key `ls-files
+/// --error-unmatch`, so an ignored local file was wrongly written into the committed record.
+#[test]
+fn gitignored_ownership_handles_bracketed_path_with_tracked_lookalike() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let base = dir.path();
+    if init_git_work_tree(base).is_none() {
+        return;
+    }
+    std::fs::write(base.join(".gitignore"), "weird/\n").expect("write .gitignore");
+    let bracketed = base.join("weird/[id]/a.txt");
+    let lookalike = base.join("weird/i/a.txt");
+    std::fs::create_dir_all(bracketed.parent().expect("parent")).expect("mkdir bracketed");
+    std::fs::create_dir_all(lookalike.parent().expect("parent")).expect("mkdir lookalike");
+    std::fs::write(&bracketed, "ignored fixture\n").expect("write bracketed");
+    std::fs::write(&lookalike, "tracked lookalike\n").expect("write lookalike");
+    git_add_force(base, "weird/i/a.txt");
+
+    record_scaffold_owned_path(base, &bracketed).expect("record bracketed ignored path");
+
+    assert!(
+        !is_committed_scaffold_owned_path(base, &bracketed),
+        "bracketed ignored path must stay out of the committed record despite a tracked lookalike"
+    );
+    let local = ownership::read_local_ignored_owned_paths(base);
+    assert!(
+        local.iter().any(|key| key == "weird/[id]/a.txt"),
+        "expected the bracketed path in the local ignored cache, got: {local:?}"
+    );
+    assert!(is_scaffold_owned_path(base, &bracketed));
+}
+
+/// A path recorded while gitignored lives in the local cache. Once git tracks it, maintenance
+/// must move that claim into the committed record so a fresh clone inherits ownership rather
+/// than leaving it local-only (and remove the local copy).
+#[test]
+fn local_ignored_ownership_moves_to_committed_when_path_becomes_tracked() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let base = dir.path();
+    if init_git_work_tree(base).is_none() {
+        return;
+    }
+    std::fs::write(base.join(".gitignore"), "test_apps/\n").expect("write .gitignore");
+    let tracked = base.join("test_apps/go/go.mod");
+    std::fs::create_dir_all(tracked.parent().expect("parent")).expect("mkdir");
+    std::fs::write(&tracked, "module example.com/app\n").expect("write file");
+    record_scaffold_owned_path(base, &tracked).expect("record ignored path");
+    assert!(!is_committed_scaffold_owned_path(base, &tracked));
+    assert!(ownership::read_local_ignored_owned_paths(base).contains(&"test_apps/go/go.mod".to_owned()));
+    git_add_force(base, "test_apps/go/go.mod");
+
+    prune_absent_owned_paths(base, &[base.join("test_apps").as_path()]).expect("prune");
+
+    assert!(is_committed_scaffold_owned_path(base, &tracked));
+    assert!(
+        !ownership::read_local_ignored_owned_paths(base).contains(&"test_apps/go/go.mod".to_owned()),
+        "now-tracked path must be removed from the local ignored cache"
+    );
+    assert!(is_scaffold_owned_path(base, &tracked));
+}
+
+/// Recording an unignored path into the committed record must delete any stale local copy.
+#[test]
+fn recording_newly_unignored_path_into_committed_removes_local_copy() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let base = dir.path();
+    if init_git_work_tree(base).is_none() {
+        return;
+    }
+    std::fs::write(base.join(".gitignore"), "test_apps/\n").expect("write .gitignore");
+    let unignored = base.join("test_apps/go/go.mod");
+    std::fs::create_dir_all(unignored.parent().expect("parent")).expect("mkdir");
+    std::fs::write(&unignored, "module example.com/app\n").expect("write file");
+    record_scaffold_owned_path(base, &unignored).expect("record ignored path");
+    assert!(ownership::read_local_ignored_owned_paths(base).contains(&"test_apps/go/go.mod".to_owned()));
+    std::fs::write(base.join(".gitignore"), "").expect("unignore path");
+
+    record_scaffold_owned_path(base, &unignored).expect("record unignored path");
+
+    assert!(is_committed_scaffold_owned_path(base, &unignored));
+    assert!(
+        !ownership::read_local_ignored_owned_paths(base).contains(&"test_apps/go/go.mod".to_owned()),
+        "recording into the committed record must delete the local copy"
+    );
+}
+
+/// Local ignored ownership must be bounded: absent keys are pruned rather than accumulating
+/// forever and authorizing overwrites, while a present ignored key survives.
+#[test]
+fn prune_absent_owned_paths_prunes_absent_local_ignored_entries() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let base = dir.path();
+    if init_git_work_tree(base).is_none() {
+        return;
+    }
+    std::fs::write(base.join(".gitignore"), "test_apps/\n").expect("write .gitignore");
+    let present = base.join("test_apps/go/go.mod");
+    std::fs::create_dir_all(present.parent().expect("parent")).expect("mkdir");
+    std::fs::write(&present, "module example.com/app\n").expect("write file");
+    record_scaffold_owned_path(base, &present).expect("record present ignored path");
+    for gone in ["test_apps/go/dropped_one.mod", "test_apps/go/dropped_two.mod"] {
+        record_scaffold_owned_path(base, &base.join(gone)).expect("record absent ignored path");
+    }
+    assert_eq!(ownership::read_local_ignored_owned_paths(base).len(), 3);
+    let root = base.join("test_apps");
+    let pruned = prune_absent_owned_paths(base, &[root.as_path()]).expect("prune");
+
+    assert_eq!(pruned, 0, "committed record had no entries");
+    assert_eq!(
+        ownership::read_local_ignored_owned_paths(base),
+        vec!["test_apps/go/go.mod".to_owned()],
+        "present ignored ownership must survive while absent local keys are pruned"
+    );
+    assert!(is_scaffold_owned_path(base, &present));
+    assert!(
+        !base.join(OWNERSHIP_MANIFEST).exists(),
+        "no committed record was created"
+    );
+
+    std::fs::remove_file(&present).expect("remove present file");
+    let pruned = prune_absent_owned_paths(base, &[root.as_path()]).expect("prune again");
+    assert_eq!(pruned, 0);
+    assert!(
+        !base.join(CACHE_DIR).join("ignored-owned-paths.manifest").exists(),
+        "an emptied local cache manifest must be removed, not left behind"
+    );
+    assert!(!is_scaffold_owned_path(base, &present));
 }
 
 /// The record must be a file `git add` picks up, not one alef itself
