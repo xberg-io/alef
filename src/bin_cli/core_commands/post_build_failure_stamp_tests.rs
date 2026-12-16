@@ -162,6 +162,36 @@ fn generate_stamps_every_language_even_when_one_languages_post_build_fails() {
     );
 }
 
+/// #1140: `alef verify` trusts `.alef-generation.toml` and the absence of the in-progress
+/// marker as proof the last run succeeded. A deferred post-build failure must not update that
+/// record or clear the marker, or a stale bridge left by the failed step verifies cleanly.
+#[test]
+fn failed_post_build_does_not_record_a_successful_generation() {
+    let Some(_poly_on_path) = crate::test_support::tool_available_with_stable_path("poly") else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().canonicalize().unwrap_or_else(|_| dir.path().to_path_buf());
+    write_mixed_fixture_workspace(&root);
+    crate::cli::cache::record_inputs_hash(&root, "stamp-fixture", "previous-baseline")
+        .expect("seed previous generation baseline");
+
+    let error = run_generate_expecting_post_build_failure(&root);
+    assert!(
+        format!("{error:#}").to_lowercase().contains("swift"),
+        "the fixture must reach the real post-build failure path: {error:#}"
+    );
+    assert_eq!(
+        crate::cli::cache::recorded_inputs_hash(&root, "stamp-fixture").as_deref(),
+        Some("previous-baseline"),
+        "a failed run must leave the last successful inputs baseline untouched"
+    );
+    assert!(
+        crate::cli::cache::generation_record::generation_in_progress(&root, "stamp-fixture"),
+        "a failed run must leave the crate marked incomplete for alef verify"
+    );
+}
+
 /// Every relative output path the generator itself claims should carry an `alef:hash:` stamp
 /// for `root`, across bindings, service API, public API and type stubs -- the same
 /// `GeneratedFile::carries_alef_marker()` predicate `stampable_output_paths` (and therefore

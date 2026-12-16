@@ -79,6 +79,7 @@ pub(crate) fn handle_generate(
     let mut stage_failures = StageFailures::new();
     for resolved_cfg in &crates_to_process {
         let languages = resolve_languages(resolved_cfg, lang.as_deref())?;
+        let stage_failures_before_crate = stage_failures.count();
         pipeline::warn_missing_formatters(&languages);
         // A generated binding crate `include_str!`s `components.lock.json` at compile time
         // (`alef::backends::native_components::generate`), so a crate with components
@@ -609,21 +610,6 @@ pub(crate) fn handle_generate(
         // file permanently unstamped. ~keep
         let cleanup_roots = pipeline::generate_sweep_roots(&languages, lang.is_some(), resolved_cfg, &base_dir);
         pipeline::finalize_hashes_sweeping(&current_gen_paths, &cleanup_roots, &sources_hash, &alef_toml_bytes)?;
-        // Records this crate's generation-inputs fingerprint centrally, once, now that
-        // generation for it has completed successfully -- the replacement for folding
-        // `inputs_hash` into every file's own stamp. See `core::hash`'s module doc and
-        // `cache::generation_record`. ~keep
-        let final_sources_hash = cache::sources_hash(&resolved_cfg.sources)?;
-        cache::record_inputs_hash(
-            &base_dir,
-            &resolved_cfg.name,
-            &crate::core::hash::compute_inputs_hash(&final_sources_hash, &alef_toml_bytes),
-        )?;
-        // This crate's run reached the point `record_inputs_hash` just marked as its
-        // successful baseline -- clear the in-progress marker set above so it is
-        // indistinguishable from a crate that was never interrupted at all. ~keep
-        cache::generation_record::clear_generation_in_progress(&base_dir, &resolved_cfg.name)?;
-
         // Same check, same shared function and same deferral rationale as `all_commands.rs`'s
         // call site: `alef generate` writes the nested native-extension manifests too, so it can
         // leave exactly the same committed lock unresolvable and must stop exiting 0 over it.
@@ -730,6 +716,24 @@ pub(crate) fn handle_generate(
                 &format!("[{}] generated pubspec.lock freshness", resolved_cfg.name),
                 error,
             );
+        }
+
+        // Records this crate's generation-inputs fingerprint centrally, once, now that
+        // generation for it has completed successfully -- the replacement for folding
+        // `inputs_hash` into every file's own stamp. See `core::hash`'s module doc and
+        // `cache::generation_record`. Formatting can rewrite a Rust source file, so the
+        // committed baseline must be derived from the final on-disk sources rather than
+        // the pre-format hash retained for this run's stage-cache decisions. A run with a
+        // deferred stage failure is not a successful generation: leave the previous baseline
+        // and the in-progress marker so `alef verify` rejects the stale post-build output. ~keep
+        if stage_failures.count() == stage_failures_before_crate {
+            let final_sources_hash = cache::sources_hash(&resolved_cfg.sources)?;
+            cache::record_inputs_hash(
+                &base_dir,
+                &resolved_cfg.name,
+                &crate::core::hash::compute_inputs_hash(&final_sources_hash, &alef_toml_bytes),
+            )?;
+            cache::generation_record::clear_generation_in_progress(&base_dir, &resolved_cfg.name)?;
         }
 
         let previous_generation_owned: std::collections::HashMap<_, _> = languages

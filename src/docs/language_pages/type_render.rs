@@ -5,7 +5,7 @@ use crate::docs::descriptions::generate_field_description;
 use crate::docs::doc_cleaning::{clean_doc_in_api, clean_doc_inline_in_api, demote_headings_to_start_at};
 use crate::docs::formatting::{doc_type_with_optional, escape_table_cell, format_field_default};
 use crate::docs::naming::{field_name, type_name};
-use crate::docs::rust_types::rust_field_type;
+use crate::docs::rust_types::rust_field_type_in;
 use crate::docs::template_env;
 use crate::docs::type_mapping::{FFI_HANDLE_TYPE_NAME, node_field_type};
 
@@ -151,7 +151,7 @@ pub(super) fn render_type(
         for field in fields {
             let mut fname = field_name(&field.name, lang);
             let fty = if lang == Language::Rust {
-                rust_field_type(field, ffi_prefix)
+                rust_field_type_in(field, ffi_prefix, api)
             } else if lang == Language::Node {
                 // ~keep napi declares an optional object property as `name?: T`; `doc_type`'s
                 // `T | null` describes an `Option`'s value, not this property's optionality.

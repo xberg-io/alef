@@ -10,9 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Rust reference docs restore full source return types for free functions, traits and inherent
-  and trait-impl methods (including excluded generic `Poll`/`Future` returns), and preserve
+  and trait-impl methods (including excluded generic `Poll`/`Future` returns), preserve
   source parameter types for lossy `impl Trait` / `bytes::Bytes` / wrapper resolutions, with
-  matching Rust parameter samples (#1117, #1128).
+  matching Rust parameter samples, resolve module-relative local paths to readable type names
+  while keeping foreign paths qualified, and format source types conventionally (#1117, #1128,
+  #1141).
 - Intra-doc links to struct fields and methods render the target language's member name,
   including Dart trait docs, and backticked Markdown links to non-rustdoc targets stay intact
   (#1126).
@@ -36,8 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - FFI: string/JSON return conversion failures set the last error with the export or field name,
   NUL position or serialization error instead of returning NULL silently (#1131).
 - CLI ownership/verify: gitignored owned paths stay in an uncommitted local cache so the
-  committed `.alef-ownership.toml` is stable across commands, and `alef verify` fails on an
-  unreadable or conflict-marked `.alef-generation.toml` (#1132, #1134).
+  committed `.alef-ownership.toml` is stable across commands, `alef verify` fails on an
+  unreadable or conflict-marked `.alef-generation.toml`, and a run with a failed post-build
+  step leaves the previous generation baseline and in-progress marker intact (#1132, #1134,
+  #1140).
 - Elixir: NIF manifest target tables use one canonical order across scaffold/generate paths, and
   struct typespecs include the `:"$alef_default"` marker for marker-defaulted fields (#1133,
   #1136).

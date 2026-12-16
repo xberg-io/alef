@@ -134,6 +134,7 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
 
             for resolved_cfg in &crates_to_process {
                 let languages = resolve_languages(resolved_cfg, None)?;
+                let stage_failures_before_crate = stage_failures.count();
                 // ~keep `alef all` never runs `build`/`test`/`setup`/`update`/`clean`'s pipeline
                 // functions -- it only extracts, generates, formats, and unconditionally runs the
                 // cargo-based post-build steps in `complete_generated_artifacts` (the FFI header
@@ -819,20 +820,6 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
                     &sources_hash,
                     &alef_toml_bytes,
                 )?;
-                // Records this crate's generation-inputs fingerprint centrally, once, now that
-                // generation for it has completed successfully -- the replacement for folding
-                // `inputs_hash` into every file's own stamp. See `core::hash`'s module doc and
-                // `cache::generation_record`. Formatting can rewrite a Rust source file, so the
-                // committed baseline must be derived from the final on-disk sources rather than
-                // the pre-format hash retained for this run's stage-cache decisions. ~keep
-                let final_sources_hash = cache::sources_hash(&resolved_cfg.sources)?;
-                let final_inputs_hash = crate::core::hash::compute_inputs_hash(&final_sources_hash, &alef_toml_bytes);
-                cache::record_inputs_hash(&base_dir, &resolved_cfg.name, &final_inputs_hash)?;
-                // This crate's run reached the point `record_inputs_hash` just marked as its
-                // successful baseline -- clear the in-progress marker set above so it is
-                // indistinguishable from a crate that was never interrupted at all. ~keep
-                cache::generation_record::clear_generation_in_progress(&base_dir, &resolved_cfg.name)?;
-
                 // Reported only now, after finalisation, the orphan sweep and docs have
                 // all run. Raising at the point of failure is what made the release
                 // unreachable: these steps resolve the very version the run produces. ~keep
@@ -946,6 +933,22 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
                         &format!("[{}] generated pubspec.lock freshness", resolved_cfg.name),
                         error,
                     );
+                }
+
+                // Records this crate's generation-inputs fingerprint centrally, once, now that
+                // generation for it has completed successfully -- the replacement for folding
+                // `inputs_hash` into every file's own stamp. See `core::hash`'s module doc and
+                // `cache::generation_record`. Formatting can rewrite a Rust source file, so the
+                // committed baseline must be derived from the final on-disk sources rather than
+                // the pre-format hash retained for this run's stage-cache decisions. A run with a
+                // deferred stage failure is not a successful generation: leave the previous baseline
+                // and the in-progress marker so `alef verify` rejects the stale post-build output. ~keep
+                if stage_failures.count() == stage_failures_before_crate {
+                    let final_sources_hash = cache::sources_hash(&resolved_cfg.sources)?;
+                    let final_inputs_hash =
+                        crate::core::hash::compute_inputs_hash(&final_sources_hash, &alef_toml_bytes);
+                    cache::record_inputs_hash(&base_dir, &resolved_cfg.name, &final_inputs_hash)?;
+                    cache::generation_record::clear_generation_in_progress(&base_dir, &resolved_cfg.name)?;
                 }
 
                 grand_binding_count += binding_count;

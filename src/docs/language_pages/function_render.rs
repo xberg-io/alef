@@ -9,7 +9,7 @@ use crate::docs::examples::render_function_example;
 use crate::docs::examples::render_function_example_with_api;
 use crate::docs::formatting::{doc_type_with_optional, escape_table_cell, format_error_phrase};
 use crate::docs::naming::{field_name, func_name, lang_code_fence};
-use crate::docs::rust_types::{rust_param_type, rust_return_type};
+use crate::docs::rust_types::{rust_param_type_in, rust_return_type_in};
 use crate::docs::signatures::render_function_signature;
 use crate::docs::{doc_type, template_env, version_labels};
 
@@ -154,7 +154,7 @@ pub(super) fn push_parameters_table(
     for param in params {
         let pname = field_name(&param.name, lang);
         let pty = if lang == Language::Rust {
-            rust_param_type(param, ffi_prefix)
+            rust_param_type_in(param, ffi_prefix, api)
         } else if lang == Language::Zig {
             // ~keep See `render_zig_fn_sig`'s note: ask the backend's own boundary predicate
             // rather than re-deriving whether a `Named` param is an opaque handle or a struct
@@ -258,7 +258,7 @@ pub(super) fn push_returns_with_override(out: &mut String, render: &ReturnsRende
         if lang == Language::Zig {
             crate::backends::zig::zig_boundary_return_type(return_type, api)
         } else if lang == Language::Rust {
-            rust_return_type(return_type, original_return_type, ffi_prefix)
+            rust_return_type_in(return_type, original_return_type, ffi_prefix, api)
         } else {
             doc_type(return_type, lang, ffi_prefix)
         }

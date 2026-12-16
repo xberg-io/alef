@@ -2,7 +2,7 @@ use crate::core::config::Language;
 use crate::core::ir::{ApiSurface, FunctionDef, MethodDef, TypeRef};
 use crate::docs::formatting::{IdentifierPosition, report_identifier_violation};
 use crate::docs::naming::{field_name, method_name, to_camel_case, type_name};
-use crate::docs::rust_types::{rust_param_type, rust_receiver, rust_return_type};
+use crate::docs::rust_types::{rust_param_type_in, rust_receiver, rust_return_type_in};
 use crate::docs::type_mapping::{FFI_HANDLE_TYPE_NAME, doc_type};
 use heck::ToSnakeCase;
 
@@ -26,7 +26,7 @@ pub(crate) fn render_function_signature(
         Language::Elixir => render_elixir_fn_sig(func),
         Language::R => render_r_fn_sig(func),
         Language::Csharp => render_csharp_fn_sig(func, ffi_prefix),
-        Language::Rust => render_rust_fn_sig(func, ffi_prefix),
+        Language::Rust => render_rust_fn_sig_with_api(func, ffi_prefix, api),
         Language::Kotlin | Language::KotlinAndroid => render_kotlin_fn_sig(func, ffi_prefix),
         Language::Swift => render_swift_fn_sig(func, ffi_prefix),
         Language::Dart => render_dart_fn_sig(func, ffi_prefix),
@@ -170,7 +170,12 @@ pub(crate) fn render_method_signature_with_override(
         if lang == Language::Zig {
             crate::backends::zig::zig_boundary_return_type(&method.return_type, api)
         } else if lang == Language::Rust {
-            rust_return_type(&method.return_type, method.original_return_type.as_deref(), ffi_prefix)
+            rust_return_type_in(
+                &method.return_type,
+                method.original_return_type.as_deref(),
+                ffi_prefix,
+                api,
+            )
         } else {
             doc_type(&method.return_type, lang, ffi_prefix)
         }
@@ -438,7 +443,7 @@ pub(crate) fn render_method_signature_with_override(
                 method
                     .params
                     .iter()
-                    .map(|p| format!("{}: {}", p.name.to_snake_case(), rust_param_type(p, ffi_prefix))),
+                    .map(|p| format!("{}: {}", p.name.to_snake_case(), rust_param_type_in(p, ffi_prefix, api))),
             );
             let ret = if let Some(err) = &method.error_type {
                 let err_ty = type_name(err, Language::Rust, ffi_prefix);

@@ -2,7 +2,7 @@ use crate::core::config::Language;
 use crate::core::ir::{ApiSurface, ParamDef, TypeRef};
 
 pub(crate) fn rust_param_sample(param: &ParamDef, ffi_prefix: &str, api: &ApiSurface) -> String {
-    let signature = crate::docs::rust_types::rust_param_type(param, ffi_prefix);
+    let signature = crate::docs::rust_types::rust_param_type_in(param, ffi_prefix, api);
     syn::parse_str::<syn::Type>(&signature)
         .map(|ty| sample_syn_type(&ty, api))
         .unwrap_or_else(|_| "todo!()".to_string())

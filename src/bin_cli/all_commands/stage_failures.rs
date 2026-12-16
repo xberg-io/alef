@@ -23,6 +23,10 @@ impl StageFailures {
         Self { entries: Vec::new() }
     }
 
+    pub(crate) fn count(&self) -> usize {
+        self.entries.len()
+    }
+
     /// Record one stage's failure under `label` (e.g. `"[crate-name] post-build processing"`)
     /// and log it immediately, so it is visible in real time rather than only in the final
     /// summary a caller may never scroll back to. Takes `error` by value, not by reference: it

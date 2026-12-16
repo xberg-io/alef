@@ -568,23 +568,107 @@ fn api_with_lossless_fixed_array_returns() -> ApiSurface {
 }
 
 #[test]
+fn rust_reference_resolves_module_relative_local_paths_and_formats_types() {
+    let mut api = make_minimal_api("1.0.0");
+    api.types = vec![
+        empty_type("RehydrationMap"),
+        empty_type("GlinerManifestEntry"),
+        empty_type("SparseEmbeddingPreset"),
+        empty_type("TessdataModel"),
+        empty_type("Document"),
+    ];
+
+    let mut redact = make_function(
+        "redact_capturing_rehydration_map",
+        vec![make_param("map", TypeRef::Named("RehydrationMap".to_string()), false)],
+        TypeRef::String,
+        true,
+        Some("XbergError"),
+    );
+    redact.original_return_type = Some("super::rehydration::RehydrationMap".to_string());
+    let mut manifest = make_function("manifest", vec![], TypeRef::Vec(Box::new(TypeRef::String)), false, None);
+    manifest.original_return_type = Some("Vec<gline::GlinerManifestEntry>".to_string());
+    let mut preset = make_function(
+        "get_sparse_embedding_preset",
+        vec![],
+        TypeRef::Optional(Box::new(TypeRef::String)),
+        false,
+        None,
+    );
+    preset.original_return_type = Some("Option<sparse_embeddings::SparseEmbeddingPreset>".to_string());
+    let mut tessdata = make_function("effective_tessdata_model", vec![], TypeRef::String, false, None);
+    tessdata.original_return_type = Some("super::super::ocr::TessdataModel".to_string());
+    let mut bytes = make_function("raw_bytes", vec![], TypeRef::String, false, None);
+    bytes.original_return_type = Some("bytes::Bytes".to_string());
+    let mut tuple = make_function("pair", vec![], TypeRef::String, false, None);
+    tuple.original_return_type = Some("Result<(usize , f64) , Error>".to_string());
+    let mut cow = make_function("cow_map", vec![], TypeRef::String, false, None);
+    cow.original_return_type = Some("Option<&AHashMap<Cow<'static ,str>,serde_json::Value>>".to_string());
+    let mut borrowed = make_function(
+        "take_map",
+        vec![{
+            let mut param = make_param("map", TypeRef::String, false);
+            param.is_ref = true;
+            param.original_type = Some("&super::rehydration::RehydrationMap".to_string());
+            param
+        }],
+        TypeRef::Unit,
+        false,
+        None,
+    );
+    borrowed.binding_excluded = false;
+    api.functions = vec![redact, manifest, preset, tessdata, bytes, tuple, cow, borrowed];
+
+    let (rust, _) = rust_and_python_pages(&api);
+    for expected in [
+        "pub async fn redact_capturing_rehydration_map(map: RehydrationMap) -> Result<RehydrationMap, XbergError>",
+        "**Returns:** `RehydrationMap`",
+        "pub fn manifest() -> Vec<GlinerManifestEntry>",
+        "pub fn get_sparse_embedding_preset() -> Option<SparseEmbeddingPreset>",
+        "pub fn effective_tessdata_model() -> TessdataModel",
+        "pub fn raw_bytes() -> bytes::Bytes",
+        "pub fn pair() -> Result<(usize, f64), Error>",
+        "pub fn cow_map() -> Option<&AHashMap<Cow<'static, str>, serde_json::Value>>",
+        "pub fn take_map(map: &RehydrationMap)",
+    ] {
+        assert!(
+            rust.contains(expected),
+            "missing `{expected}` in Rust reference:\n{rust}"
+        );
+    }
+    for stale in [
+        "super::rehydration::RehydrationMap",
+        "gline::GlinerManifestEntry",
+        "sparse_embeddings::SparseEmbeddingPreset",
+        "super::super::ocr::TessdataModel",
+        "(usize,f64)",
+        "Cow<'static ,str>",
+    ] {
+        assert!(
+            !rust.contains(stale),
+            "unreadable source spelling `{stale}` leaked:\n{rust}"
+        );
+    }
+}
+
+#[test]
 fn rust_reference_renders_lossless_fixed_array_return_declarations() {
     let (rust, _) = rust_and_python_pages(&api_with_lossless_fixed_array_returns());
 
     assert!(
-        rust.contains("pub fn unit_corners() -> [Point ; 4]"),
+        rust.contains("pub fn unit_corners() -> [Point; 4]"),
         "the Rust signature must render the declared fixed-array length; got:\n{rust}"
     );
     assert!(
-        rust.contains("**Returns:** `[Point ; 4]`"),
+        rust.contains("**Returns:** `[Point; 4]`"),
         "the Returns line must render the declared fixed-array length; got:\n{rust}"
     );
     assert!(
-        rust.contains("pub fn optional_corners() -> Option<[Point ; 4]>"),
+        rust.contains("pub fn optional_corners() -> Option<[Point; 4]>"),
         "the Rust signature must render the declared optional fixed-array length; got:\n{rust}"
     );
     assert!(
-        rust.contains("**Returns:** `Option<[Point ; 4]>`"),
+        rust.contains("**Returns:** `Option<[Point; 4]>`"),
         "the Returns line must render the declared optional fixed-array length; got:\n{rust}"
     );
     assert!(

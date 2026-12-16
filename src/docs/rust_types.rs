@@ -8,8 +8,218 @@
 //! sixteen languages, and this module must not change what they emit. ~keep
 
 use crate::core::config::Language;
-use crate::core::ir::{FieldDef, MethodDef, ParamDef, ReceiverKind, TypeRef};
+use crate::core::ir::{ApiSurface, FieldDef, MethodDef, ParamDef, ReceiverKind, TypeRef};
 use crate::docs::type_mapping::doc_type;
+
+/// Resolve source type paths recorded from a defining module against the crate's public types.
+///
+/// The sanitizer records the source spelling (`super::rehydration::RehydrationMap`,
+/// `gline::GlinerManifestEntry`) so excluded/lossy types can be recovered for Rust docs. Those
+/// module-relative paths are not readable from the generated page; shorten local paths to the
+/// type name while keeping foreign paths such as `bytes::Bytes` qualified. ~keep
+struct RustTypeRenderer<'a> {
+    api: &'a ApiSurface,
+    crate_module: String,
+}
+
+impl<'a> RustTypeRenderer<'a> {
+    fn new(api: &'a ApiSurface) -> Self {
+        Self {
+            api,
+            crate_module: api.crate_name.replace('-', "_"),
+        }
+    }
+
+    fn local_type_exists(&self, name: &str) -> bool {
+        self.api.types.iter().any(|ty| ty.name == name)
+            || self.api.enums.iter().any(|en| en.name == name)
+            || self.api.errors.iter().any(|error| error.name == name)
+            || self.api.excluded_type_paths.contains_key(name)
+    }
+
+    fn should_shorten_path(&self, path: &syn::Path) -> bool {
+        if path.leading_colon.is_some() || path.segments.len() < 2 {
+            return false;
+        }
+        let first = path.segments.first().map(|segment| segment.ident.to_string());
+        let first = first.as_deref().unwrap_or_default();
+        if matches!(first, "super" | "self" | "crate") {
+            return true;
+        }
+        if first == self.crate_module {
+            return false;
+        }
+        path.segments
+            .last()
+            .is_some_and(|segment| self.local_type_exists(&segment.ident.to_string()))
+    }
+
+    fn rewrite_type(&self, ty: &mut syn::Type) {
+        match ty {
+            syn::Type::Array(array) => self.rewrite_type(&mut array.elem),
+            syn::Type::FnPtr(fn_ptr) => {
+                for input in &mut fn_ptr.inputs {
+                    self.rewrite_type(&mut input.ty);
+                }
+                if let syn::ReturnType::Type(_, output) = &mut fn_ptr.output {
+                    self.rewrite_type(output.as_mut());
+                }
+            }
+            syn::Type::Group(group) => self.rewrite_type(&mut group.elem),
+            syn::Type::ImplTrait(impl_trait) => self.rewrite_type_param_bounds(&mut impl_trait.bounds),
+            syn::Type::Paren(paren) => self.rewrite_type(&mut paren.elem),
+            syn::Type::Path(type_path) => self.rewrite_type_path(type_path),
+            syn::Type::Ptr(ptr) => self.rewrite_type(&mut ptr.elem),
+            syn::Type::Reference(reference) => self.rewrite_type(&mut reference.elem),
+            syn::Type::Slice(slice) => self.rewrite_type(&mut slice.elem),
+            syn::Type::TraitObject(trait_object) => self.rewrite_type_param_bounds(&mut trait_object.bounds),
+            syn::Type::Tuple(tuple) => {
+                for elem in &mut tuple.elems {
+                    self.rewrite_type(elem);
+                }
+            }
+            syn::Type::Infer(_) | syn::Type::Macro(_) | syn::Type::Never(_) | syn::Type::Verbatim(_) => {}
+            _ => {}
+        }
+    }
+
+    fn rewrite_type_param_bounds(
+        &self,
+        bounds: &mut syn::punctuated::Punctuated<syn::TypeParamBound, syn::token::Plus>,
+    ) {
+        for bound in bounds {
+            if let syn::TypeParamBound::Trait(trait_bound) = bound {
+                for segment in &mut trait_bound.path.segments {
+                    self.rewrite_path_arguments(&mut segment.arguments);
+                }
+            }
+        }
+    }
+
+    fn rewrite_type_path(&self, type_path: &mut syn::TypePath) {
+        if let Some(qself) = &mut type_path.qself {
+            self.rewrite_type(&mut qself.ty);
+        }
+        for segment in &mut type_path.path.segments {
+            self.rewrite_path_arguments(&mut segment.arguments);
+        }
+        if self.should_shorten_path(&type_path.path)
+            && let Some(last) = type_path.path.segments.last().cloned()
+        {
+            type_path.path.leading_colon = None;
+            type_path.path.segments.clear();
+            type_path.path.segments.push(last);
+        }
+    }
+
+    fn rewrite_path_arguments(&self, arguments: &mut syn::PathArguments) {
+        match arguments {
+            syn::PathArguments::None => {}
+            syn::PathArguments::AngleBracketed(arguments) => {
+                for argument in &mut arguments.args {
+                    self.rewrite_generic_argument(argument);
+                }
+            }
+            syn::PathArguments::Parenthesized(arguments) => {
+                for input in &mut arguments.inputs {
+                    self.rewrite_type(&mut input.ty);
+                }
+                if let syn::ReturnType::Type(_, output) = &mut arguments.output {
+                    self.rewrite_type(output.as_mut());
+                }
+            }
+        }
+    }
+
+    fn rewrite_generic_argument(&self, argument: &mut syn::GenericArgument) {
+        match argument {
+            syn::GenericArgument::Type(ty) => self.rewrite_type(ty),
+            syn::GenericArgument::AssocType(assoc) => {
+                self.rewrite_type(&mut assoc.ty);
+                if let Some(generics) = &mut assoc.generics {
+                    for argument in &mut generics.args {
+                        self.rewrite_generic_argument(argument);
+                    }
+                }
+            }
+            syn::GenericArgument::Constraint(constraint) => self.rewrite_type_param_bounds(&mut constraint.bounds),
+            _ => {}
+        }
+    }
+
+    fn render_source_type(&self, source_type: &syn::Type) -> String {
+        let mut resolved = source_type.clone();
+        self.rewrite_type(&mut resolved);
+        format_syn_type(&resolved)
+    }
+}
+
+fn render_recorded_type(original: &str, renderer: Option<&RustTypeRenderer<'_>>) -> String {
+    let Ok(source_type) = syn::parse_str::<syn::Type>(original) else {
+        return normalize_type_spacing(original);
+    };
+    match renderer {
+        Some(renderer) => renderer.render_source_type(&source_type),
+        None => format_syn_type(&source_type),
+    }
+}
+
+fn format_syn_type(ty: &syn::Type) -> String {
+    use quote::ToTokens as _;
+    normalize_type_spacing(&ty.to_token_stream().to_string())
+}
+
+/// Normalize `quote`'s cosmetic token spacing into conventional Rust type formatting.
+///
+/// The extractor's `type_to_string` deliberately removes spaces adjacent to punctuation, which
+/// is right for its canonical IR spellings but turns `(usize, f64)` into `(usize,f64)` and
+/// `Cow<'static, str>` into `Cow<'static ,str>`. Docs print source types, so restore the spaces
+/// readers expect while keeping `::`, generics, references and fixed arrays compact. ~keep
+fn normalize_type_spacing(raw: &str) -> String {
+    let chars: Vec<char> = raw.trim().chars().collect();
+    let mut out = String::with_capacity(raw.len());
+    let mut index = 0;
+    while index < chars.len() {
+        if !chars[index].is_whitespace() {
+            out.push(chars[index]);
+            index += 1;
+            continue;
+        }
+        while index < chars.len() && chars[index].is_whitespace() {
+            index += 1;
+        }
+        if index >= chars.len() {
+            break;
+        }
+        let previous = out.chars().last();
+        if needs_type_space(previous, chars[index]) && !out.ends_with(' ') {
+            out.push(' ');
+        }
+    }
+    out
+}
+
+fn needs_type_space(previous: Option<char>, next: char) -> bool {
+    let Some(previous) = previous else {
+        return false;
+    };
+    if matches!(next, ',' | ';' | ')' | ']' | '}' | '>' | '<' | '(' | ':' | '?') {
+        return false;
+    }
+    if matches!(previous, '<' | '(' | '[' | '{' | ':' | '&' | '*' | '!' | '.') {
+        return false;
+    }
+    if previous == ',' {
+        return !matches!(next, '>' | ')' | ']' | '}');
+    }
+    if previous == '+' || next == '+' || next == '-' {
+        return true;
+    }
+    if previous == '>' {
+        return next.is_alphanumeric() || matches!(next, '_' | '&' | '*');
+    }
+    true
+}
 
 /// Render `param` as the Rust source type the function signature declares.
 ///
@@ -18,21 +228,31 @@ use crate::docs::type_mapping::doc_type;
 /// ambiguity toward `Option<&T>`, the shape `option_inner_is_ref` exists to detect and by far
 /// the more common Rust API. ~keep
 pub(crate) fn rust_param_type(param: &ParamDef, ffi_prefix: &str) -> String {
+    rust_param_type_with(param, ffi_prefix, None)
+}
+
+pub(crate) fn rust_param_type_in(param: &ParamDef, ffi_prefix: &str, api: &ApiSurface) -> String {
+    let renderer = RustTypeRenderer::new(api);
+    rust_param_type_with(param, ffi_prefix, Some(&renderer))
+}
+
+fn rust_param_type_with(param: &ParamDef, ffi_prefix: &str, renderer: Option<&RustTypeRenderer<'_>>) -> String {
     if let Some(original) = param.original_type.as_deref()
         && let Ok(source_type) = syn::parse_str::<syn::Type>(original)
         && source_type_carries_param_wrappers(&source_type, param)
     {
-        return crate::extract::type_resolver::type_to_string(&source_type);
+        return render_recorded_type(original, renderer);
     }
 
     let inner = match param.original_type.as_deref() {
         Some(original) if param.is_ref => {
             let borrow = if param.is_mut { "&mut " } else { "&" };
-            let source_type =
-                decode_tuple_original_type(original, param.optional).unwrap_or_else(|| original.to_string());
+            let source_type = decode_tuple_original_type(original, param.optional)
+                .unwrap_or_else(|| render_recorded_type(original, renderer));
             format!("{borrow}{source_type}")
         }
-        Some(original) => decode_tuple_original_type(original, param.optional).unwrap_or_else(|| original.to_string()),
+        Some(original) => decode_tuple_original_type(original, param.optional)
+            .unwrap_or_else(|| render_recorded_type(original, renderer)),
         None => rust_borrowed_type(
             &param.ty,
             param.is_ref,
@@ -142,8 +362,17 @@ fn debug_variant_inner<'a>(original: &'a str, variant: &str) -> Option<&'a str> 
 /// reference page as `Vec<Point>` instead of `[Point; 4]`, the same "shows the binding shape, not
 /// canonical Rust" defect this module exists to avoid everywhere else. ~keep
 pub(crate) fn rust_field_type(field: &FieldDef, ffi_prefix: &str) -> String {
+    rust_field_type_with(field, ffi_prefix, None)
+}
+
+pub(crate) fn rust_field_type_in(field: &FieldDef, ffi_prefix: &str, api: &ApiSurface) -> String {
+    let renderer = RustTypeRenderer::new(api);
+    rust_field_type_with(field, ffi_prefix, Some(&renderer))
+}
+
+fn rust_field_type_with(field: &FieldDef, ffi_prefix: &str, renderer: Option<&RustTypeRenderer<'_>>) -> String {
     let inner = match field.original_type.as_deref() {
-        Some(original) => original.to_string(),
+        Some(original) => render_recorded_type(original, renderer),
         None => doc_type(&field.ty, Language::Rust, ffi_prefix),
     };
     if field.optional && !inner.starts_with("Option<") {
@@ -175,8 +404,27 @@ pub(crate) fn rust_receiver(method: &MethodDef) -> Option<&'static str> {
 /// generic arguments and wrappers the IR lowers) or by the sanitizer when a return type is
 /// rewritten; every binding language keeps using the sanitized `return_type`. ~keep
 pub(crate) fn rust_return_type(return_type: &TypeRef, original_return_type: Option<&str>, ffi_prefix: &str) -> String {
+    rust_return_type_with(return_type, original_return_type, ffi_prefix, None)
+}
+
+pub(crate) fn rust_return_type_in(
+    return_type: &TypeRef,
+    original_return_type: Option<&str>,
+    ffi_prefix: &str,
+    api: &ApiSurface,
+) -> String {
+    let renderer = RustTypeRenderer::new(api);
+    rust_return_type_with(return_type, original_return_type, ffi_prefix, Some(&renderer))
+}
+
+fn rust_return_type_with(
+    return_type: &TypeRef,
+    original_return_type: Option<&str>,
+    ffi_prefix: &str,
+    renderer: Option<&RustTypeRenderer<'_>>,
+) -> String {
     match original_return_type {
-        Some(original) => original.to_string(),
+        Some(original) => render_recorded_type(original, renderer),
         None => doc_type(return_type, Language::Rust, ffi_prefix),
     }
 }
@@ -325,7 +573,7 @@ mod tests {
                 None,
             )
         };
-        assert_eq!(rust_field_type(&field, TEST_PREFIX), "[Point ; 4]");
+        assert_eq!(rust_field_type(&field, TEST_PREFIX), "[Point; 4]");
     }
 
     /// ~keep Control: an ordinary field with no `original_type` at all must keep rendering from
