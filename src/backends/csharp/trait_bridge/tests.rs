@@ -738,3 +738,101 @@ fn writeback_method(is_mut: bool) -> crate::core::ir::MethodDef {
         ..Default::default()
     }
 }
+
+#[test]
+fn defaulted_method_is_optional_capability_interface_and_nil_vtable_slot_when_absent() {
+    let mut required = make_method("render_result", TypeRef::String);
+    required.params = vec![crate::core::ir::ParamDef {
+        name: "result".to_string(),
+        ty: TypeRef::Named("ExtractedDocument".to_string()),
+        ..Default::default()
+    }];
+    let mut optional = make_method("capabilities", TypeRef::Named("RendererCapabilities".to_string()));
+    optional.has_default_impl = true;
+    let mut trait_def = make_trait_def("Renderer");
+    trait_def.methods = vec![required, optional];
+    let bridge_cfg = make_bridge_cfg("Renderer", Some("Plugin"));
+    let bridges = vec![("Renderer".to_string(), &bridge_cfg, &trait_def)];
+    let visible_types: HashSet<&str> = ["Renderer", "ExtractedDocument", "RendererCapabilities"]
+        .into_iter()
+        .collect();
+
+    let content = gen_trait_bridges_file("SampleCrate", "sample_crate", &bridges, &visible_types).content;
+
+    let main_start = content.find("public interface IRenderer {").expect("main interface");
+    let main_end = content[main_start..].find("\n}").expect("interface end") + main_start;
+    let main_interface = &content[main_start..main_end];
+    assert!(
+        main_interface.contains("string RenderResult(ExtractedDocument result);"),
+        "required method must stay on the main interface:\n{main_interface}"
+    );
+    assert!(
+        !main_interface.contains("Capabilities"),
+        "defaulted method must not be required on the main interface:\n{main_interface}"
+    );
+    assert!(
+        content.contains("public interface IRendererCapabilitiesProvider {"),
+        "defaulted method must be exposed through an optional capability interface:\n{content}"
+    );
+    assert!(
+        content.contains("RendererCapabilities Capabilities { get; }"),
+        "capability interface must declare the defaulted member:\n{content}"
+    );
+    assert!(
+        content.contains("if (_impl is IRendererCapabilitiesProvider) {"),
+        "vtable setup must type-check whether the implementation provides the capability:\n{content}"
+    );
+    assert!(
+        content.contains("var capabilitiesFn = new CapabilitiesFn(CapabilitiesFnCallback);"),
+        "provider-present branch must register the callback delegate:\n{content}"
+    );
+    let ptr_size = std::mem::size_of::<*const ()>();
+    // Slots: name, version, initialize, shutdown, render_result, capabilities.
+    let nil_slot = format!("WriteIntPtr(_vtable, {}, IntPtr.Zero)", 5 * ptr_size);
+    assert!(
+        content.contains(&nil_slot),
+        "provider-absent branch must explicitly leave the vtable slot nil:\n{content}"
+    );
+    assert!(
+        content.contains("((IRendererCapabilitiesProvider)bridge._impl).Capabilities"),
+        "callback must dispatch through the optional capability interface:\n{content}"
+    );
+
+    let (_filename, adapters) =
+        gen_bridge_adapters_file("SampleCrate", &bridges, &visible_types).expect("adapter file");
+    assert!(
+        adapters.contains("_impl.RenderResult("),
+        "adapter must still forward required methods:\n{adapters}"
+    );
+    assert!(
+        !adapters.contains("Capabilities"),
+        "adapter must not forward a defaulted method the main interface does not declare:\n{adapters}"
+    );
+}
+
+#[test]
+fn defaulted_method_with_params_uses_provider_cast_in_method_callback() {
+    let mut optional = make_method("render_note", TypeRef::String);
+    optional.params = vec![crate::core::ir::ParamDef {
+        name: "text".to_string(),
+        ty: TypeRef::String,
+        ..Default::default()
+    }];
+    optional.has_default_impl = true;
+    let mut trait_def = make_trait_def("Renderer");
+    trait_def.methods = vec![optional];
+    let bridge_cfg = make_bridge_cfg("Renderer", None);
+    let bridges = vec![("Renderer".to_string(), &bridge_cfg, &trait_def)];
+    let visible_types: HashSet<&str> = ["Renderer"].into_iter().collect();
+
+    let content = gen_trait_bridges_file("SampleCrate", "sample_crate", &bridges, &visible_types).content;
+
+    assert!(
+        content.contains("public interface IRendererRenderNoteProvider {"),
+        "defaulted method provider interface missing:\n{content}"
+    );
+    assert!(
+        content.contains("((IRendererRenderNoteProvider)bridge._impl).RenderNote("),
+        "callback for a defaulted method with params must cast to the provider:\n{content}"
+    );
+}

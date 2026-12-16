@@ -1,5 +1,6 @@
 use crate::backends::go::type_map::go_type;
 use crate::core::ir::{MethodDef, TypeRef};
+use heck::ToPascalCase;
 use std::collections::HashSet;
 
 /// Recursively substitute `TypeRef::Named(n)` references for types excluded from the binding's
@@ -121,6 +122,21 @@ fn rust_to_plain_c_type(ty: &TypeRef) -> String {
         TypeRef::Unit => "void".to_string(),
         TypeRef::Duration => "uint64_t".to_string(),
         _ => "char*".to_string(),
+    }
+}
+
+/// The optional single-method interface a host implementation satisfies to override a
+/// Rust-defaulted trait method that the main interface does not require.
+pub(super) fn optional_provider_name(trait_pascal: &str, method: &MethodDef) -> String {
+    format!("{trait_pascal}{}Provider", method.name.to_pascal_case())
+}
+
+/// Interface type the host handle is asserted to inside a trait method trampoline.
+pub(super) fn trampoline_assertion_type(trait_name: &str, trait_pascal: &str, method: &MethodDef) -> String {
+    if method.has_default_impl {
+        optional_provider_name(trait_pascal, method)
+    } else {
+        trait_name.to_string()
     }
 }
 

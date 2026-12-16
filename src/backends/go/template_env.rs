@@ -322,6 +322,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/trait_interface_header.jinja"),
     ),
     (
+        "trait_optional_interface_header.jinja",
+        include_str!("templates/trait_optional_interface_header.jinja"),
+    ),
+    (
         "plugin_method_signature.jinja",
         include_str!("templates/plugin_method_signature.jinja"),
     ),

@@ -1,5 +1,7 @@
 use super::dispatch::{gen_plugin_trampolines, gen_trampoline};
-use super::helpers::{c_callback_return_type, c_trampoline_signature, method_with_excluded_substituted};
+use super::helpers::{
+    c_callback_return_type, c_trampoline_signature, method_with_excluded_substituted, optional_provider_name,
+};
 use super::registration::{gen_clear_fn, gen_unregistration_fn};
 use super::wrapper::{gen_bridge_wrapper, gen_interface_method};
 use crate::backends::go::c_symbols;
@@ -155,21 +157,35 @@ pub fn gen_trait_bridges_file(
                 .iter()
                 .filter(|m| !bridge_cfg.ffi_skip_methods.contains(&m.name))
                 .collect();
-            let method_field_names: Vec<String> = vtable_methods
+            let method_slots: Vec<minijinja::Value> = vtable_methods
                 .iter()
-                .map(|method| heck::AsSnakeCase(&method.name).to_string())
+                .map(|method| {
+                    let field_name = heck::AsSnakeCase(&method.name).to_string();
+                    let pascal_name = method.name.to_pascal_case();
+                    crate::alef_context! {
+                        field_name,
+                        pascal_name,
+                        has_default => method.has_default_impl,
+                    }
+                })
                 .collect();
-            let method_pascal_names: Vec<String> = vtable_methods
+            let optional_params: Vec<String> = vtable_methods
                 .iter()
-                .map(|method| method.name.to_pascal_case())
+                .filter(|method| method.has_default_impl)
+                .map(|method| format!("int has_{}", heck::AsSnakeCase(&method.name)))
                 .collect();
+            let ctor_params = if optional_params.is_empty() {
+                "void".to_string()
+            } else {
+                optional_params.join(", ")
+            };
 
             out.push_str(&crate::backends::go::template_env::render(
                 "vtable_constructor_helper.jinja",
                 crate::alef_context! {
                     c_vtable_struct => &c_vtable_struct,
-                    method_field_names => method_field_names,
-                    method_pascal_names => method_pascal_names,
+                    method_slots => method_slots,
+                    ctor_params => &ctor_params,
                     trait_pascal => &trait_pascal,
                     vtable_constructor => &vtable_constructor,
                 },
@@ -346,7 +362,7 @@ pub(super) fn gen_trait_bridge(
     for method in trait_def
         .methods
         .iter()
-        .filter(|m| !bridge_cfg.ffi_skip_methods.contains(&m.name))
+        .filter(|m| !bridge_cfg.ffi_skip_methods.contains(&m.name) && !m.has_default_impl)
     {
         let method_substituted = method_with_excluded_substituted(method, excluded_named_types);
         let writeback =
@@ -356,6 +372,27 @@ pub(super) fn gen_trait_bridge(
 
     out.push_str("}\n");
     out.push('\n');
+
+    for method in trait_def
+        .methods
+        .iter()
+        .filter(|m| !bridge_cfg.ffi_skip_methods.contains(&m.name) && m.has_default_impl)
+    {
+        let method_substituted = method_with_excluded_substituted(method, excluded_named_types);
+        let writeback =
+            crate::codegen::generators::trait_bridge::writeback_param(method, &std::collections::HashSet::new());
+        let provider_name = optional_provider_name(&trait_pascal, method);
+        out.push_str(&crate::backends::go::template_env::render(
+            "trait_optional_interface_header.jinja",
+            crate::alef_context! {
+                name => &provider_name,
+                trait_name => trait_name,
+                method => &method.name,
+            },
+        ));
+        gen_interface_method(out, &method_substituted, writeback.map(|wb| wb.name.as_str()));
+        out.push_str("}\n\n");
+    }
 
     gen_bridge_wrapper(
         out,
@@ -406,12 +443,29 @@ pub(super) fn gen_trait_bridge(
         .map(|m| format!("go{}{}", trait_pascal, m.name.to_pascal_case()))
         .collect();
 
+    let mut flag_decls = String::new();
+    let mut ctor_args = Vec::new();
+    for method in trait_def
+        .methods
+        .iter()
+        .filter(|m| !bridge_cfg.ffi_skip_methods.contains(&m.name) && m.has_default_impl)
+    {
+        let go_flag = format!("has{}", method.name.to_pascal_case());
+        let provider = optional_provider_name(&trait_pascal, method);
+        flag_decls.push_str(&format!(
+            "\t{go_flag} := 0\n\tif _, ok := impl.({provider}); ok {{\n\t\t{go_flag} = 1\n\t}}\n"
+        ));
+        ctor_args.push(format!("C.int({go_flag})"));
+    }
+
     let vtable_constructor = c_symbols::go_vtable_constructor_symbol(ffi_prefix, trait_name);
     out.push_str(&crate::backends::go::template_env::render(
         "vtable_allocation_via_c_helper.jinja",
         crate::alef_context! {
             export_names => export_names,
             vtable_constructor => &vtable_constructor,
+            flag_decls => &flag_decls,
+            ctor_args => ctor_args.join(", "),
         },
     ));
 

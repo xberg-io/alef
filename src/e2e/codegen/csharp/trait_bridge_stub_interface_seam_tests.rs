@@ -189,3 +189,35 @@ fn stub_signatures_are_a_subset_of_the_production_interface_signatures() {
         );
     }
 }
+
+#[test]
+fn defaulted_method_stub_implements_optional_provider_interface() {
+    let (mut trait_def, bridge) = fixture_trait_and_bridge();
+    trait_def.methods[1].has_default_impl = true;
+    let visible_type_names: HashSet<&str> = ["UuidPair"].into_iter().collect();
+
+    let interface_file = gen_trait_bridges_file(
+        "TestNamespace",
+        "test_prefix",
+        &[("XMLBackend".to_string(), &bridge, &trait_def)],
+        &visible_type_names,
+    );
+
+    assert!(
+        interface_file
+            .content
+            .contains("public interface IXMLBackendGetUUIDProvider"),
+        "production interface should expose an optional provider for the defaulted method:\n{}",
+        interface_file.content
+    );
+
+    let methods: Vec<&MethodDef> = trait_def.methods.iter().collect();
+    let emission = emit_test_backend(&bridge, &methods, &empty_fixture("xml_backend_defaulted"));
+    assert!(
+        emission
+            .setup_block
+            .contains(": IXMLBackend, IXMLBackendGetUUIDProvider"),
+        "stub must implement the optional provider so its override is visible:\n{}",
+        emission.setup_block
+    );
+}

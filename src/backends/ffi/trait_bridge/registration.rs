@@ -1,7 +1,8 @@
 //! Constructor generation and extern "C" registration/unregistration functions.
 
 use crate::codegen::generators::trait_bridge::{
-    TraitBridgeGenerator, TraitBridgeSpec, format_param_type_with_lifetimes,
+    TraitBridgeGenerator, TraitBridgeSpec, default_delegate_name, format_param_type_with_lifetimes,
+    forwarded_defaulted_methods, trait_method_signature,
 };
 use crate::core::ir::{MethodDef, TypeRef};
 
@@ -191,6 +192,10 @@ impl FfiBridgeGenerator {
         let async_trait_is_send = <Self as TraitBridgeGenerator>::async_trait_is_send(self);
 
         let skip_methods = &spec.bridge_config.ffi_skip_methods;
+        let forwarded_defaulted: Vec<String> = forwarded_defaulted_methods(spec, self)
+            .into_iter()
+            .map(|method| method.name.clone())
+            .collect();
         let mut methods_code = String::with_capacity(2048);
         for (i, method) in spec
             .trait_def
@@ -243,6 +248,26 @@ impl FfiBridgeGenerator {
                 self.gen_async_method_body(method, spec)
             } else {
                 self.gen_sync_method_body(method, spec)
+            };
+            let raw_body = match self
+                .gen_method_absence_check(method, spec)
+                .filter(|_| forwarded_defaulted.contains(&method.name))
+            {
+                Some(absence) => {
+                    let sig = trait_method_signature(method, spec);
+                    let guard = crate::codegen::template_env::render(
+                        "generators/trait_bridge/default_method_guard.jinja",
+                        crate::alef_context! {
+                            absence => absence,
+                            delegate_name => default_delegate_name(spec, method),
+                            method_name => &method.name,
+                            arg_names => &sig.arg_names,
+                            is_async => method.is_async,
+                        },
+                    );
+                    format!("{guard}{raw_body}")
+                }
+                None => raw_body,
             };
 
             let indented_body = raw_body
@@ -537,6 +562,30 @@ __alef_result?;
 
     fn gen_registration_fn(&self, spec: &TraitBridgeSpec) -> String {
         self.gen_registration_fn_impl(spec)
+    }
+
+    fn gen_method_presence_check(&self, method: &MethodDef, spec: &TraitBridgeSpec) -> Option<String> {
+        if spec
+            .bridge_config
+            .ffi_skip_methods
+            .iter()
+            .any(|skip| skip == &method.name)
+        {
+            return None;
+        }
+        Some(format!("self.vtable.{}.is_some()", method.name))
+    }
+
+    fn gen_method_absence_check(&self, method: &MethodDef, spec: &TraitBridgeSpec) -> Option<String> {
+        if spec
+            .bridge_config
+            .ffi_skip_methods
+            .iter()
+            .any(|skip| skip == &method.name)
+        {
+            return None;
+        }
+        Some(format!("self.vtable.{}.is_none()", method.name))
     }
 }
 

@@ -1,4 +1,4 @@
-use super::helpers::{capitalize, gen_param_conversion, rust_to_c_type};
+use super::helpers::{capitalize, gen_param_conversion, rust_to_c_type, trampoline_assertion_type};
 use crate::core::ir::{MethodDef, TypeRef};
 use heck::ToPascalCase;
 
@@ -102,10 +102,11 @@ pub(super) fn gen_trampoline(
     gen_panic_recovery(out, trait_pascal, &method_pascal, fallible);
 
     out.push_str("\thandle := cgo.Handle(uintptr(unsafe.Pointer(userData)))\n");
+    let assertion_type = trampoline_assertion_type(trait_name, trait_pascal, method);
     out.push_str(&crate::backends::go::template_env::render(
         "handle_type_assertion.jinja",
         crate::alef_context! {
-            type_name => trait_name,
+            type_name => &assertion_type,
         },
     ));
     out.push('\n');

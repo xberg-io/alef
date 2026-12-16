@@ -1,3 +1,4 @@
+use super::helpers::optional_provider_name;
 use super::helpers::rust_to_go_type;
 use crate::core::ir::{MethodDef, TypeDef, TypeRef};
 use heck::ToPascalCase;
@@ -83,7 +84,7 @@ pub(super) fn gen_bridge_wrapper(
         if ffi_skip_methods.contains(&method.name) {
             continue;
         }
-        gen_bridge_trait_method(out, &bridge_name, method, excluded_named_types);
+        gen_bridge_trait_method(out, &bridge_name, &trait_pascal, method, excluded_named_types);
     }
 }
 
@@ -101,10 +102,16 @@ fn gen_bridge_lifecycle_method(out: &mut String, bridge_name: &str, method_name:
 fn gen_bridge_trait_method(
     out: &mut String,
     bridge_name: &str,
+    trait_pascal: &str,
     method: &MethodDef,
     excluded_named_types: &std::collections::HashSet<&str>,
 ) {
     let method_pascal = method.name.to_pascal_case();
+    let impl_receiver = if method.has_default_impl {
+        format!("b.impl.({})", optional_provider_name(trait_pascal, method))
+    } else {
+        "b.impl".to_string()
+    };
     let writeback =
         crate::codegen::generators::trait_bridge::writeback_param(method, &std::collections::HashSet::new());
     let mut params = Vec::new();
@@ -142,7 +149,10 @@ fn gen_bridge_trait_method(
         "func (b *{}) {}({}) {} {{\n",
         bridge_name, method_pascal, params_str, return_type
     ));
-    out.push_str(&format!("\treturn b.impl.{}({})\n", method_pascal, params_call));
+    out.push_str(&format!(
+        "\treturn {}.{}({})\n",
+        impl_receiver, method_pascal, params_call
+    ));
     out.push_str("}\n\n");
 }
 

@@ -349,6 +349,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/vtable_method_fn_new.jinja"),
     ),
     (
+        "vtable_method_slot.jinja",
+        include_str!("templates/vtable_method_slot.jinja"),
+    ),
+    (
         "callback_header_options.jinja",
         include_str!("templates/callback_header_options.jinja"),
     ),

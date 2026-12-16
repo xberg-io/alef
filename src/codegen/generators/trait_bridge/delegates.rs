@@ -26,6 +26,7 @@ pub fn forwarded_defaulted_methods<'a>(
                 && m.has_default_impl
                 && !m.returns_ref
                 && matches!(m.receiver, Some(ReceiverKind::Ref))
+                && !spec.bridge_config.ffi_skip_methods.iter().any(|s| s == &m.name)
                 && generator.gen_method_presence_check(m, spec).is_some()
         })
         .collect()
@@ -75,7 +76,7 @@ pub fn gen_bridge_default_delegates(spec: &TraitBridgeSpec, generator: &dyn Trai
         .trait_def
         .methods
         .iter()
-        .filter(|m| m.trait_source.is_none())
+        .filter(|m| m.trait_source.is_none() && !spec.bridge_config.ffi_skip_methods.iter().any(|s| s == &m.name))
         .collect();
 
     let mut out = String::with_capacity(2048);

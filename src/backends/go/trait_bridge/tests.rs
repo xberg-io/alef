@@ -798,3 +798,84 @@ fn writeback_method(is_mut: bool) -> crate::core::ir::MethodDef {
         ..Default::default()
     }
 }
+
+/// A Rust-defaulted trait method is optional on the Go host interface and uses a nil vtable slot when omitted.
+#[test]
+fn defaulted_method_is_optional_provider_interface_and_nil_vtable_slot_when_absent() {
+    let trait_def = TypeDef {
+        name: "Renderer".to_string(),
+        rust_path: "sample_crate::Renderer".to_string(),
+        is_trait: true,
+        methods: vec![
+            crate::core::ir::MethodDef {
+                name: "render_result".to_string(),
+                return_type: TypeRef::String,
+                receiver: Some(crate::core::ir::ReceiverKind::Ref),
+                ..Default::default()
+            },
+            crate::core::ir::MethodDef {
+                name: "capabilities".to_string(),
+                return_type: TypeRef::Named("RendererCapabilities".to_string()),
+                receiver: Some(crate::core::ir::ReceiverKind::Ref),
+                has_default_impl: true,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    let bridge_cfg = TraitBridgeConfig {
+        trait_name: "Renderer".to_string(),
+        register_fn: Some("register_renderer".to_string()),
+        ..Default::default()
+    };
+    let api = ApiSurface {
+        types: vec![trait_def],
+        ..Default::default()
+    };
+    let config = ResolvedCrateConfig {
+        name: "sample_crate".to_string(),
+        trait_bridges: vec![bridge_cfg],
+        ..Default::default()
+    };
+    let out = gen_trait_bridges_file(&api, &config, "sample_crate", "sc", "sc.h", "../ffi", "../..");
+    let iface_start = out.find("type Renderer interface {").expect("main interface");
+    let iface_end = out[iface_start..].find("\n}\n").expect("interface end") + iface_start;
+    let main_interface = &out[iface_start..iface_end];
+    assert!(
+        main_interface.contains("RenderResult()"),
+        "required method must stay on the main interface:\n{main_interface}"
+    );
+    assert!(
+        !main_interface.contains("Capabilities()"),
+        "defaulted method must not be required on the main interface:\n{main_interface}"
+    );
+    assert!(
+        out.contains("type RendererCapabilitiesProvider interface {"),
+        "defaulted method must be exposed through an optional provider interface:\n{out}"
+    );
+    assert!(
+        out.contains("Capabilities() RendererCapabilities"),
+        "provider interface must declare the defaulted method:\n{out}"
+    );
+    assert!(
+        out.contains("return b.impl.(RendererCapabilitiesProvider).Capabilities()"),
+        "bridge method must dispatch through the optional provider interface:\n{out}"
+    );
+    assert!(
+        out.contains("impl, ok := handle.Value().(RendererCapabilitiesProvider)"),
+        "defaulted-method trampoline must assert the provider interface:\n{out}"
+    );
+    assert!(
+        out.contains("if _, ok := impl.(RendererCapabilitiesProvider); ok {"),
+        "registration must type-assert the optional provider:\n{out}"
+    );
+    assert!(
+        out.contains("vtable := C.sc_renderer_vtable_new(C.int(hasCapabilities))"),
+        "registration must pass provider presence to the vtable constructor:\n{out}"
+    );
+    assert!(
+        out.contains("if (has_capabilities) {")
+            && out.contains("vtable->capabilities = (void(*)(void))goRendererCapabilities;"),
+        "C vtable helper must leave the defaulted slot nil when the provider is absent:\n{out}"
+    );
+}

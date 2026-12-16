@@ -1,6 +1,6 @@
 	// Build the C vtable by calling the C helper function.
 	// This ensures function pointers are correctly populated in C, fixing ARM64 macOS issues.
-	vtable := C.{{ vtable_constructor }}()
+{{ flag_decls }}	vtable := C.{{ vtable_constructor }}({{ ctor_args }})
 	if vtable == nil {
 		// Every other exit deletes the handle or stores it in the registry; a
 		// failed allocation must not keep the bridge reachable for the life of

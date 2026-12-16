@@ -539,3 +539,56 @@ fn test_c_return_convention_string_infallible() {
     assert!(out_params.iter().any(|p| p.contains("out_error")));
     assert_eq!(ret, "i32");
 }
+
+/// A defaulted method's null vtable slot must route to the trait's Rust default body.
+#[test]
+fn defaulted_method_routes_null_vtable_slot_to_trait_default_delegate() {
+    use crate::backends::ffi::trait_bridge::gen_trait_bridge;
+
+    let required = make_method("render_result", TypeRef::String, true, false);
+    let optional = make_method(
+        "capabilities",
+        TypeRef::Named("RendererCapabilities".to_string()),
+        false,
+        true,
+    );
+    let trait_def = make_trait_def("Renderer", vec![required, optional]);
+    let bridge_cfg = sample_bridge_cfg("Renderer");
+    let api = sample_api();
+
+    let code = gen_trait_bridge(
+        &trait_def,
+        &bridge_cfg,
+        "ml",
+        "my_lib",
+        "MyError",
+        "MyError::from({msg})",
+        None,
+        &api,
+    );
+
+    assert!(
+        code.contains("if self.vtable.capabilities.is_none() {"),
+        "defaulted method must guard the null vtable slot before calling it:\n{code}"
+    );
+    assert!(
+        code.contains("return MlRendererBridgeDefaultCapabilities(self).capabilities();"),
+        "null vtable slot must delegate to the Rust default body:\n{code}"
+    );
+    assert!(
+        code.contains("struct MlRendererBridgeDefaultCapabilities<'a>(&'a MlRendererBridge);"),
+        "default delegate for the omitted method must be emitted:\n{code}"
+    );
+    assert!(
+        code.contains("impl my_lib::Renderer for MlRendererBridgeDefaultCapabilities<'_>"),
+        "default delegate must implement the trait:\n{code}"
+    );
+    assert!(
+        !code.contains("vtable_ref.capabilities.is_none()"),
+        "registration must not require a defaulted method's vtable slot:\n{code}"
+    );
+    assert!(
+        code.contains("fn render_result(&self) -> std::result::Result<String, my_lib::MyError>"),
+        "delegate trait impl must still forward required methods:\n{code}"
+    );
+}
