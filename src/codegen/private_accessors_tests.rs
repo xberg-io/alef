@@ -125,9 +125,17 @@ fn pyo3_carries_the_accessor_value_and_keeps_the_method() {
         content.contains("pub fn attributes(&self)"),
         "the accessor stays a Python method:\n{content}"
     );
+    let field_line = content
+        .lines()
+        .position(|line| line.trim() == "pub attributes: HashMap<String, String>,")
+        .unwrap_or_else(|| panic!("the binding carries the value as a field:\n{content}"));
     assert!(
-        content.contains("    pub attributes: HashMap<String, String>,")
-            && !content.contains("#[pyo3(get)]\n    pub attributes"),
+        !content
+            .lines()
+            .take(field_line)
+            .rev()
+            .take_while(|line| line.trim_start().starts_with("#["))
+            .any(|line| line.contains("pyo3(get)")),
         "the binding carries the value without a getter that would shadow the method:\n{content}"
     );
     assert!(

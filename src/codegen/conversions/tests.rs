@@ -1872,11 +1872,11 @@ fn explicit_doc_hidden_field_is_carried_like_alef_skip() {
     let from_core = gen_from_core_to_binding(&typ, "my_crate", &AHashSet::new());
     let to_core = gen_from_binding_to_core(&typ, "my_crate");
     assert!(
-        from_core.contains("__alef_carried_internal: Some(val.internal.map(Into::into))"),
+        from_core.contains("__alef_carried_internal: Some(val.internal.map(|v| v.to_string()))"),
         "got:\n{from_core}"
     );
     assert!(
-        to_core.contains("__result.internal = __alef_carried_value.map(Into::into)"),
-        "got:\n{to_core}"
+        to_core.contains("__result.internal = __alef_carried_value;"),
+        "the carried optional String is assigned back directly, got:\n{to_core}"
     );
 }

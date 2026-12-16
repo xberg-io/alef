@@ -346,11 +346,11 @@ fn gen_struct_emits_private_carry_storage_for_explicitly_skipped_fields() {
     let rendered = gen_struct(&typ, &IdentityMapper, &cfg);
 
     assert!(
-        rendered.contains("    pub ocr_mode: OcrMode,"),
+        rendered.contains("pub ocr_mode: OcrMode,"),
         "visible field must stay public, got:\n{rendered}"
     );
     assert!(
-        rendered.contains("    __alef_carried_ocr_switches: Option<Option<OcrSwitches>>,"),
+        rendered.contains("__alef_carried_ocr_switches: Option<Option<OcrSwitches>>,"),
         "skipped field must live in private non-exported storage, got:\n{rendered}"
     );
     assert!(
