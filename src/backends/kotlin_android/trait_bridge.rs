@@ -231,10 +231,26 @@ pub(crate) fn gen_jni_dispatcher_file_with_exceptions(
         imports.insert("kotlinx.coroutines.runBlocking".to_string());
     }
 
-    let mut implemented: Vec<&str> = own_methods.iter().map(|m| m.name.as_str()).collect();
+    let mut implemented: Vec<minijinja::Value> = own_methods
+        .iter()
+        .map(|method| {
+            crate::alef_context! {
+                rust_name => &method.name,
+                kotlin_name => crate::backends::kotlin::to_lower_camel(&method.name),
+                defaulted => method.has_default_impl,
+            }
+        })
+        .collect();
     if bridge_cfg.super_trait.is_some() {
-        implemented.extend(["name", "version", "initialize", "shutdown"]);
+        for name in ["name", "version", "initialize", "shutdown"] {
+            implemented.push(crate::alef_context! {
+                rust_name => name,
+                kotlin_name => name,
+                defaulted => false,
+            });
+        }
     }
+    let has_defaulted_methods = own_methods.iter().any(|method| method.has_default_impl);
 
     let body = template_env::render(
         "trait_bridge_dispatcher.jinja",
@@ -243,6 +259,7 @@ pub(crate) fn gen_jni_dispatcher_file_with_exceptions(
             has_super_trait => bridge_cfg.super_trait.is_some(),
             methods => methods,
             implemented => implemented,
+            has_defaulted_methods => has_defaulted_methods,
             preserve_exceptions => preserve_exceptions,
         },
     );
@@ -662,6 +679,50 @@ mod dispatcher_tests {
         assert!(
             dispatcher.contains("fun implementedMethods(): String"),
             "dispatcher must report the implemented method names:\n{dispatcher}"
+        );
+    }
+
+    /// #1121: Rust-defaulted methods are optional in the Kotlin interface; the dispatcher only
+    /// lists a defaulted method when the host implementation actually overrides it, so the Rust
+    /// bridge falls back to the Rust trait default when it is omitted.
+    #[test]
+    fn dispatcher_reports_defaulted_methods_only_when_overridden() {
+        let trait_def = ocr_like_trait();
+        let bridge_cfg = tests_support_bridge_cfg("OcrBackend", Some("Plugin"));
+        let api = make_api(&trait_def);
+        let files = gen_trait_bridge_files(
+            "dev.sample_crate",
+            "OcrBackend",
+            &bridge_cfg,
+            &trait_def,
+            "DemoBridge",
+            &api,
+            &std::collections::HashSet::new(),
+        );
+        let (_, dispatcher) = files
+            .iter()
+            .find(|(name, _)| name == "OcrBackendJniDispatcher.kt")
+            .expect("dispatcher file must be emitted");
+
+        assert!(
+            dispatcher.contains("if (overrides(\"supportsTables\")) {"),
+            "defaulted method must be gated on host override:\n{dispatcher}"
+        );
+        assert!(
+            dispatcher.contains("add(\"supports_tables\")"),
+            "defaulted method must still be listed when overridden:\n{dispatcher}"
+        );
+        assert!(
+            dispatcher.contains("add(\"process_image\")") && !dispatcher.contains("overrides(\"processImage\")"),
+            "required methods must be listed unconditionally:\n{dispatcher}"
+        );
+        assert!(
+            dispatcher.contains("!method.isDefault") && dispatcher.contains("!method.isBridge"),
+            "override check must ignore JVM default methods and Kotlin compatibility bridges:\n{dispatcher}"
+        );
+        assert!(
+            dispatcher.contains("method.parameterTypes.contentEquals(interfaceMethod.parameterTypes)"),
+            "override check must match interface parameter types rather than only the method name:\n{dispatcher}"
         );
     }
 

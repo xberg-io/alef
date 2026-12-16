@@ -1146,3 +1146,73 @@ fn non_mut_java_process_has_no_writeback_slot() {
         files.bridge_content
     );
 }
+
+/// #1121: a Rust trait method with a default body is optional on the Java host interface and
+/// its vtable slot stays null unless the implementation overrides the interface default.
+#[test]
+fn defaulted_trait_method_is_optional_and_skipped_in_vtable_until_overridden() {
+    let mut capabilities = make_method(
+        "capabilities",
+        TypeRef::Named("RendererCapabilities".to_string()),
+        vec![],
+    );
+    capabilities.has_default_impl = true;
+    let trait_def = make_trait(
+        "Renderer",
+        vec![make_method("render", TypeRef::String, vec![]), capabilities],
+    );
+    let visible = all_named_visible(&trait_def.methods);
+    let excluded = HashSet::new();
+    let files = gen_trait_bridge_files(
+        &trait_def,
+        "krz",
+        "dev.sample_crate",
+        false,
+        None,
+        None,
+        &visible,
+        &excluded,
+        &[],
+    );
+
+    let interface = files.interface_content.as_str();
+    assert!(
+        interface.contains("default RendererCapabilities capabilities() throws Exception {"),
+        "defaulted method must have a default body:\n{interface}"
+    );
+    assert!(
+        interface.contains("throw new UnsupportedOperationException(\"IRenderer.capabilities is not overridden\");"),
+        "default body must signal that the host did not override the method:\n{interface}"
+    );
+    assert!(
+        interface.contains("String render() throws Exception;"),
+        "required method must remain abstract:\n{interface}"
+    );
+    assert!(
+        !interface.contains("RendererCapabilities capabilities() throws Exception;"),
+        "defaulted method must not stay abstract:\n{interface}"
+    );
+
+    let bridge = files.bridge_content.as_str();
+    assert!(
+        bridge.contains("if (!isOverridden(\"capabilities\")) {"),
+        "optional stub must be skipped when the host did not override it:\n{bridge}"
+    );
+    assert!(
+        !bridge.contains("if (!isOverridden(\"render\")) {"),
+        "required stub must always be installed:\n{bridge}"
+    );
+    assert!(
+        bridge.contains("return !impl.getClass().getMethod(methodName, method.getParameterTypes()).isDefault();"),
+        "override check must inspect whether the resolved interface method is a default:\n{bridge}"
+    );
+    assert!(
+        bridge.contains("this.vtable.fill((byte) 0);"),
+        "vtable must be zeroed so skipped slots remain null:\n{bridge}"
+    );
+    assert_eq!(
+        files.vtable_slot_names,
+        vec!["render", "capabilities", "free_string", "free_user_data"],
+        "optional methods must keep their vtable slot even when their pointer is left null"
+    );
+}

@@ -230,12 +230,15 @@ fn emit_trait_methods(
         } else {
             kotlin_type_str_visible(&return_type_ref, false, &visible_type_names, imports)
         };
-        body.push_str(&format_method_signature(
-            suspend_keyword,
-            &method_name,
-            &params,
-            &return_type,
-        ));
+        let mut signature = format_method_signature(suspend_keyword, &method_name, &params, &return_type);
+        if method.has_default_impl {
+            let message = format!("I{}.{} is not overridden", trait_def.name, method_name);
+            signature = format!(
+                "{} {{\n        throw UnsupportedOperationException(\"{message}\")\n    }}\n",
+                signature.trim_end()
+            );
+        }
+        body.push_str(&signature);
     }
 }
 

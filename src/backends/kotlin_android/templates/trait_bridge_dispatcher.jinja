@@ -22,12 +22,36 @@ class {{ trait_name }}JniDispatcher(private val impl: I{{ trait_name }}) {
     /** JSON array of the Rust-side names of the methods this host provides. */
     fun implementedMethods(): String =
         mapper.writeValueAsString(
-            listOf(
-{% for name in implemented %}
-                "{{ name }}",
+            buildList {
+{% for entry in implemented %}
+{% if entry.defaulted %}
+                if (overrides("{{ entry.kotlin_name }}")) {
+                    add("{{ entry.rust_name }}")
+                }
+{% else %}
+                add("{{ entry.rust_name }}")
+{% endif %}
 {% endfor %}
-            ),
+            },
         )
+{% if has_defaulted_methods %}
+    /**
+     * True when the implementation class overrides the optional interface method rather than
+     * inheriting its default body. Matching parameter types ignores an overloaded host method
+     * with the same name but a different parameter list.
+     */
+    private fun overrides(methodName: String): Boolean {
+        val interfaceMethod = I{{ trait_name }}::class.java.methods.firstOrNull { method ->
+            method.name == methodName && !method.isBridge
+        } ?: return false
+        return impl.javaClass.methods.any { method ->
+            method.name == methodName &&
+                !method.isDefault &&
+                !method.isBridge &&
+                method.parameterTypes.contentEquals(interfaceMethod.parameterTypes)
+        }
+    }
+{% endif %}
 
     @Suppress("UNUSED_PARAMETER", "CyclomaticComplexMethod")
     fun dispatch(method: String, argsJson: String): String =
