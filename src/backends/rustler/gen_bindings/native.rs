@@ -10,7 +10,7 @@ use crate::backends::rustler::gen_bindings::rust_items::{
 };
 use crate::backends::rustler::gen_bindings::types::{
     gen_enum, gen_opaque_resource, gen_rustler_config_impl, gen_rustler_flat_data_enum_from_core,
-    gen_rustler_flat_data_enum_to_core, gen_struct,
+    gen_rustler_flat_data_enum_to_core, gen_struct_with_term_decoder,
 };
 use crate::backends::rustler::type_map::RustlerMapper;
 use crate::codegen::builder::RustFileBuilder;
@@ -286,7 +286,15 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
     // parameter: there is no struct or no `From<Binding> for Core` to hand the decoded value to.
     // See alef#1048. ~keep
     let term_decoded_types = term_decoded_type_names(api, &exclude_types, &types_to_emit);
-    if !term_decoded_types.is_empty() {
+    let has_default_structs = api.types.iter().any(|typ| {
+        !typ.is_trait
+            && !typ.is_opaque
+            && typ.has_default
+            && !typ.fields.is_empty()
+            && types_to_emit.contains(&typ.name)
+            && !exclude_types.contains(typ.name.as_str())
+    });
+    if !term_decoded_types.is_empty() || has_default_structs {
         builder.add_item(ALEF_TERM_MAP_FIELD_HELPER);
     }
 
@@ -312,7 +320,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
             }
         } else {
             let excl = bridge_excluded_fields.get(typ.name.as_str()).unwrap_or(&empty_set);
-            builder.add_item(&gen_struct(
+            builder.add_item(&gen_struct_with_term_decoder(
                 typ,
                 &mapper,
                 &module_prefix,
@@ -321,6 +329,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
                 &opaque_type_names_vec,
                 &core_to_binding_for_deserialize,
                 &rustler_type_paths,
+                typ.has_default && !typ.fields.is_empty(),
             ));
             if typ.has_default && !typ.fields.is_empty() {
                 let core_default = core_to_binding_for_deserialize

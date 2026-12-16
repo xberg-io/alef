@@ -1121,6 +1121,10 @@ fn carried_skipped_field_is_encoded_absent_and_decoded_none() {
         "carried field must not become an Elixir atom/key:\n{rendered}"
     );
     assert!(
+        rendered.contains(r#"format!("Could not decode field :{:?} on %CarriedConfig{{}}", field)"#),
+        "decoder format string must escape the struct literal braces:\n{rendered}"
+    );
+    assert!(
         !derive_line(&rendered).contains("Debug"),
         "carried struct uses the manual field-by-field Debug impl:\n{rendered}"
     );

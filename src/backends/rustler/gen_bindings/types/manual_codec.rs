@@ -19,6 +19,26 @@ pub(super) fn gen_rustler_manual_codec(
     )
 }
 
+/// Generate a manual Encoder plus a Decoder delegating to the marker-aware `from_term`.
+///
+/// A derived `NifMap` decoder cannot understand the private `$alef_default` sentinel, so every
+/// defaulted mirror struct uses this codec and nested/defaulted decoders go through `from_term`.
+pub(super) fn gen_rustler_from_term_codec(typ: &TypeDef, visible_fields: &[&FieldDef], module_prefix: &str) -> String {
+    let struct_name = &typ.name;
+    let atoms_module = format!("rustler_atoms_{}", struct_name.to_snake_case());
+    let atoms = rustler_manual_atoms(typ, visible_fields, module_prefix);
+    let encoder = rustler_manual_encoder(typ, visible_fields, &atoms_module);
+    let decoder = format!(
+        "impl<'__rustler_decode_lifetime> ::rustler::Decoder<'__rustler_decode_lifetime> for {struct_name} {{\n    \
+         fn decode(term: ::rustler::Term<'__rustler_decode_lifetime>) -> ::rustler::NifResult<Self> {{\n        \
+         Self::from_term(term).map_err(|error| ::rustler::Error::Term(Box::new(error)))\n    \
+         }}\n}}\n"
+    );
+    format!(
+        "\n#[allow(non_snake_case)]\nmod {atoms_module} {{\n    ::rustler::atoms! {{\n{atoms}    }}\n}}\n{encoder}{decoder}"
+    )
+}
+
 fn rustler_manual_atoms(typ: &TypeDef, visible_fields: &[&FieldDef], module_prefix: &str) -> String {
     let struct_name = &typ.name;
     let mut atoms = String::new();
@@ -105,7 +125,7 @@ fn rustler_manual_decoder(
          fn try_decode_field<'a, T>(term: ::rustler::Term<'a>, field: ::rustler::Atom) -> ::rustler::NifResult<T> \
          where T: ::rustler::Decoder<'a> {{\n            \
          match ::rustler::Decoder::decode(term.map_get(&field)?) {{\n                \
-         Err(_) => Err(::rustler::Error::RaiseTerm(Box::new(format!(\"Could not decode field :{{:?}} on %{struct_name}{{}}\", field)))),\n                \
+         Err(_) => Err(::rustler::Error::RaiseTerm(Box::new(format!(\"Could not decode field :{{:?}} on %{struct_name}{{{{}}}}\", field)))),\n                \
          Ok(value) => Ok(value),\n            \
          }}\n        \
          }}\n{module_check}{decode_stmts}        \

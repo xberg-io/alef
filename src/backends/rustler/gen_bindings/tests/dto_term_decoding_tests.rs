@@ -530,6 +530,117 @@ fn struct_typespec_leaves_non_marker_optional_fields_unchanged() {
     );
 }
 
+fn nested_derived_default_api_surface() -> ApiSurface {
+    let mut api = test_api();
+    let derived_option = |name: &str, ty: TypeRef| {
+        let mut field = field(name, ty);
+        field.optional = true;
+        field.typed_default = Some(DefaultValue::Empty);
+        field
+    };
+    let mut model = field("model", TypeRef::String);
+    model.typed_default = Some(DefaultValue::Empty);
+    api.types.push(TypeDef {
+        name: "LlmConfig".to_string(),
+        rust_path: "my_lib::LlmConfig".to_string(),
+        original_rust_path: "my_lib::LlmConfig".to_string(),
+        has_default: true,
+        has_serde: true,
+        fields: vec![
+            model,
+            derived_option("api_key", TypeRef::Optional(Box::new(TypeRef::String))),
+            derived_option(
+                "timeout_secs",
+                TypeRef::Optional(Box::new(TypeRef::Primitive(PrimitiveType::U64))),
+            ),
+        ],
+        ..Default::default()
+    });
+    api.types.push(TypeDef {
+        name: "CaptioningConfig".to_string(),
+        rust_path: "my_lib::CaptioningConfig".to_string(),
+        original_rust_path: "my_lib::CaptioningConfig".to_string(),
+        has_default: false,
+        has_serde: true,
+        fields: vec![
+            field("llm", TypeRef::Named("LlmConfig".to_string())),
+            derived_option("prompt", TypeRef::Optional(Box::new(TypeRef::String))),
+        ],
+        ..Default::default()
+    });
+    api.types.push(TypeDef {
+        name: "Config".to_string(),
+        rust_path: "my_lib::Config".to_string(),
+        original_rust_path: "my_lib::Config".to_string(),
+        has_default: true,
+        has_serde: true,
+        fields: vec![
+            derived_option(
+                "captioning",
+                TypeRef::Optional(Box::new(TypeRef::Named("CaptioningConfig".to_string()))),
+            ),
+            field("name", TypeRef::String),
+        ],
+        ..Default::default()
+    });
+    api.functions.push(FunctionDef {
+        name: "config_needs_images".to_string(),
+        rust_path: "my_lib::config_needs_images".to_string(),
+        original_rust_path: "my_lib::config_needs_images".to_string(),
+        params: vec![ParamDef {
+            name: "config".to_string(),
+            ty: TypeRef::Named("Config".to_string()),
+            ..Default::default()
+        }],
+        return_type: TypeRef::Primitive(PrimitiveType::Bool),
+        is_async: false,
+        error_type: None,
+        ..Default::default()
+    });
+    api
+}
+
+#[test]
+fn derived_default_option_fields_keep_nil_and_defaulted_types_decode_markers_through_rustler() {
+    let api = nested_derived_default_api_surface();
+    let llm_module = generated_public_file(&api, "llm_config.ex");
+    assert!(
+        llm_module.contains("model: :\"$alef_default\"")
+            && llm_module.contains("api_key: nil")
+            && llm_module.contains("timeout_secs: nil"),
+        "derived-Default option fields must keep nil; only non-None defaults need the marker:\n{llm_module}"
+    );
+    assert!(
+        !llm_module.contains("api_key: :\"$alef_default\"") && !llm_module.contains("timeout_secs: :\"$alef_default\""),
+        "option fields whose core default is known None must not carry markers:\n{llm_module}"
+    );
+
+    let native = generated_native(&api);
+    assert!(
+        native.contains("impl ::rustler::Encoder for LlmConfig")
+            && native.contains(
+                "impl<'__rustler_decode_lifetime> ::rustler::Decoder<'__rustler_decode_lifetime> for LlmConfig"
+            )
+            && native.contains("Self::from_term(term).map_err(|error| ::rustler::Error::Term(Box::new(error)))"),
+        "defaulted types need a marker-aware Decoder so nested and by-value decode handles $alef_default:\n{native}"
+    );
+    assert!(
+        !native
+            .lines()
+            .any(|line| line.contains("#[derive(") && line.contains("rustler::NifMap")),
+        "a defaulted type with the custom Decoder must not also derive NifMap:\n{native}"
+    );
+    assert!(
+        native.contains("impl std::fmt::Debug for LlmConfig") || native.contains("Debug, Clone"),
+        "the manual codec must keep normal struct derives:\n{native}"
+    );
+    assert!(
+        native.contains("impl<'__rustler_decode_lifetime> ::rustler::Decoder<'__rustler_decode_lifetime> for Config"),
+        "a by-value defaulted value must decode through its marker-aware Decoder:\n{native}"
+    );
+    syn::parse_file(&native).expect("generated Rustler native module must parse");
+}
+
 #[test]
 fn generated_struct_and_jason_encoder_keep_legitimate_enum_default_values() {
     let api = enum_default_core_config_api_surface();

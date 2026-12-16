@@ -312,7 +312,12 @@ pub(in crate::backends::rustler::gen_bindings) fn elixir_field_default_with_mark
     opaque_types: &AHashSet<String>,
 ) -> (String, bool) {
     let raw_default = elixir_field_default(field, &field.ty, app_module, enum_defaults, opaque_types);
-    if typ.has_default && raw_default == "nil" {
+    let option_field = field.optional || matches!(field.ty, TypeRef::Optional(_));
+    let known_none_default = matches!(
+        field.typed_default,
+        Some(crate::core::ir::DefaultValue::None | crate::core::ir::DefaultValue::Empty)
+    );
+    if typ.has_default && raw_default == "nil" && !(option_field && known_none_default) {
         (ELIXIR_DEFAULT_MARKER_LITERAL.to_string(), true)
     } else {
         (raw_default, false)

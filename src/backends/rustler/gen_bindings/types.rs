@@ -63,7 +63,6 @@ pub(super) fn gen_opaque_resource(typ: &TypeDef, core_import: &str, _opaque_type
 /// `gen_from_core_to_binding_cfg` in `native.rs` (`core_to_binding_for_deserialize`) -- reusing
 /// it here guarantees the `From<core::Type>` a delegating `Deserialize` needs is always emitted
 /// for any type it names. See `struct_wants_deserialize_delegation`'s doc comment. ~keep
-#[allow(clippy::too_many_arguments)]
 pub(super) fn gen_struct(
     typ: &TypeDef,
     mapper: &crate::backends::rustler::type_map::RustlerMapper,
@@ -73,6 +72,31 @@ pub(super) fn gen_struct(
     opaque_type_names: &[String],
     delegatable_deserialize_types: &AHashSet<String>,
     type_paths: &std::collections::HashMap<String, String>,
+) -> String {
+    gen_struct_with_term_decoder(
+        typ,
+        mapper,
+        module_prefix,
+        exclude_fields,
+        core_import,
+        opaque_type_names,
+        delegatable_deserialize_types,
+        type_paths,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn gen_struct_with_term_decoder(
+    typ: &TypeDef,
+    mapper: &crate::backends::rustler::type_map::RustlerMapper,
+    module_prefix: &str,
+    exclude_fields: &AHashSet<String>,
+    core_import: &str,
+    opaque_type_names: &[String],
+    delegatable_deserialize_types: &AHashSet<String>,
+    type_paths: &std::collections::HashMap<String, String>,
+    has_term_decoder: bool,
 ) -> String {
     let mut out = String::with_capacity(512);
     let delegate_deserialize = delegatable_deserialize_types.contains(&typ.name)
@@ -89,12 +113,13 @@ pub(super) fn gen_struct(
         .filter(|field| !exclude_fields.contains(&field.name))
         .collect();
     let has_sensitive = visible_fields.iter().any(|field| field.sensitive);
+    let use_from_term_decoder = has_term_decoder && typ.has_default;
     if carried_fields.is_empty() {
         out.push_str(&template_env::render(
             "rust_struct_derive_line.jinja",
             crate::alef_context! {
                 delegate_deserialize => delegate_deserialize,
-                nif_derive => nif_derive,
+                nif_derive => if use_from_term_decoder { "" } else { nif_derive },
                 has_sensitive => has_sensitive,
             },
         ));
@@ -147,7 +172,13 @@ pub(super) fn gen_struct(
     }
 
     out.push_str("}\n");
-    if !carried_fields.is_empty() {
+    if use_from_term_decoder {
+        out.push_str(&manual_codec::gen_rustler_from_term_codec(
+            typ,
+            &visible_fields,
+            module_prefix,
+        ));
+    } else if !carried_fields.is_empty() {
         out.push_str(&manual_codec::gen_rustler_manual_codec(
             typ,
             &visible_fields,
@@ -204,17 +235,15 @@ pub(super) fn gen_rustler_config_impl(
         crate::codegen::config_gen::gen_rustler_kwargs_constructor_with_exclude(typ, &map_fn, &excl_std, core_default);
     out.push_str(config_method.trim_start());
 
-    if term_decoded_types.contains(&typ.name) {
-        let term_decoder = crate::codegen::config_gen::gen_rustler_term_decoder_with_markers(
-            typ,
-            &map_fn,
-            &excl_std,
-            term_decoded_types,
-            core_default,
-            default_marker_fields,
-        );
-        out.push_str(term_decoder.trim_start());
-    }
+    let term_decoder = crate::codegen::config_gen::gen_rustler_term_decoder_with_markers(
+        typ,
+        &map_fn,
+        &excl_std,
+        term_decoded_types,
+        core_default,
+        default_marker_fields,
+    );
+    out.push_str(term_decoder.trim_start());
 
     out.push_str("}\n");
     out

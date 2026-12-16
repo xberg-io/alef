@@ -42,9 +42,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unreadable or conflict-marked `.alef-generation.toml`, and a run with a failed post-build
   step leaves the previous generation baseline and in-progress marker intact (#1132, #1134,
   #1140).
-- Elixir: NIF manifest target tables use one canonical order across scaffold/generate paths, and
-  struct typespecs include the `:"$alef_default"` marker for marker-defaulted fields (#1133,
-  #1136).
+- Elixir: NIF manifest target tables use one canonical order across scaffold/generate paths,
+  struct typespecs include the `:"$alef_default"` marker for marker-defaulted fields, marker
+  fields use marker-aware decoders for nested and by-value structs while derived-Default option
+  fields keep `nil`, and the carried-field manual codec's format string is properly escaped
+  (#1133, #1136, #1142, #1143).
 - C#: defaulted trait members stay optional through provider interfaces while existing implicit
   and explicit interface implementations keep overriding; e2e stubs list only own provider
   interfaces (#1135, #1138).
