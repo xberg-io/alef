@@ -93,9 +93,9 @@ public struct SinkStats: Codable, Sendable {
 /// A conforming implementation compiled in the downstream target.
 ///
 /// This pins the protocol's *public* shape: it only compiles when every bridged `Named` type is
-/// declared as a JSON `String` at the boundary, and it only compiles when alef stops shipping
-/// invented default stubs -- a defaulted method alef no longer implements for the consumer must
-/// be satisfied here or conformance fails.
+/// declared as a JSON `String` at the boundary, and when Rust-defaulted methods are optional
+/// (their protocol extension sentinel defaults satisfy conformance, so this conformer omits all
+/// of them). Every required bridged method is still implemented below.
 const CLIENT_CONFORMER: &str = r#"import Foundation
 import RustBridge
 
@@ -109,29 +109,7 @@ public final class FixtureSink: SwiftDocumentSinkBridge {
 
     public func accept(chunk: String) throws {}
 
-    public func pageLayout() -> String {
-        return String(data: try! JSONEncoder().encode(PageLayout.facing), encoding: .utf8)!
-    }
-
-    public func stats() -> String {
-        return String(data: try! JSONEncoder().encode(SinkStats(accepted: 0)), encoding: .utf8)!
-    }
-
-    public func isReady() -> Bool { return false }
-
-    public func describe(layout: String) -> String { return layout }
-
-    public func statsHistory() -> [String] { return [] }
-
-    public func lastStats() -> String? { return nil }
-
-    public func latestBatch() -> String? { return nil }
-
     public func record(entries: [String]) {}
-
-    public func sinkTotals() -> String {
-        return "{}"
-    }
 }
 "#;
 
@@ -169,29 +147,7 @@ public final class DocsSnippetSink: SwiftDocumentSinkBridge {
 
     public func accept(chunk: String) throws {}
 
-    public func pageLayout() -> String {
-        return String(data: try! JSONEncoder().encode(PageLayout.facing), encoding: .utf8)!
-    }
-
-    public func stats() -> String {
-        return String(data: try! JSONEncoder().encode(SinkStats(accepted: 0)), encoding: .utf8)!
-    }
-
-    public func isReady() -> Bool { return false }
-
-    public func describe(layout: String) -> String { return layout }
-
-    public func statsHistory() -> [String] { return [] }
-
-    public func lastStats() -> String? { return nil }
-
-    public func latestBatch() -> String? { return nil }
-
     public func record(entries: [String]) {}
-
-    public func sinkTotals() -> String {
-        return "{}"
-    }
 }
 "#;
 

@@ -6,7 +6,13 @@ use crate::core::ir::{MethodDef, ReceiverKind};
 /// Name of the per-method default delegate type, e.g.
 /// `PyOcrBackendBridgeDefaultProcessDocument`.
 pub fn default_delegate_name(spec: &TraitBridgeSpec, method: &MethodDef) -> String {
-    format!("{}Default{}", spec.wrapper_name(), method.name.to_pascal_case())
+    default_delegate_name_for_wrapper(&spec.wrapper_name(), method)
+}
+
+/// Name of the per-method default delegate type for a wrapper whose generated name
+/// does not follow [`TraitBridgeSpec::wrapper_name`] (Swift emits `Swift{Trait}Wrapper`).
+pub fn default_delegate_name_for_wrapper(wrapper_name: &str, method: &MethodDef) -> String {
+    format!("{wrapper_name}Default{}", method.name.to_pascal_case())
 }
 
 /// The Rust-defaulted own methods this bridge forwards to the host: the generator
@@ -51,6 +57,16 @@ fn guarded_defaulted_methods<'a>(
 ///
 /// Returns an empty string when the generator forwards no defaulted methods.
 pub fn gen_bridge_default_delegates(spec: &TraitBridgeSpec, generator: &dyn TraitBridgeGenerator) -> String {
+    gen_bridge_default_delegates_for_wrapper(spec, generator, &spec.wrapper_name())
+}
+
+/// Like [`gen_bridge_default_delegates`] but for a backend whose emitted wrapper has a
+/// custom name (Swift's inbound wrapper is `Swift{Trait}Wrapper`, not `Swift{Trait}Bridge`).
+pub fn gen_bridge_default_delegates_for_wrapper(
+    spec: &TraitBridgeSpec,
+    generator: &dyn TraitBridgeGenerator,
+    wrapper_name: &str,
+) -> String {
     if let Some(code) = super::generator::disabled_code(generator) {
         return code;
     }
@@ -60,7 +76,6 @@ pub fn gen_bridge_default_delegates(spec: &TraitBridgeSpec, generator: &dyn Trai
         return String::new();
     }
 
-    let wrapper = spec.wrapper_name();
     let trait_path = spec.trait_path();
     let super_trait_path = spec.bridge_config.super_trait.as_deref().map(|name| {
         if name.contains("::") {
@@ -77,22 +92,54 @@ pub fn gen_bridge_default_delegates(spec: &TraitBridgeSpec, generator: &dyn Trai
         .iter()
         .filter(|m| m.trait_source.is_none())
         .collect();
+    let renderer = DefaultDelegateRenderer {
+        spec,
+        generator,
+        wrapper_name,
+        trait_path,
+        super_trait_path,
+        error_path,
+        own_methods,
+        forwarded,
+    };
 
     let mut out = String::with_capacity(2048);
     for (i, defaulted) in guarded.iter().enumerate() {
         if i > 0 {
             out.push_str("\n\n");
         }
+        out.push_str(&renderer.render(*defaulted));
+    }
 
-        let bridge_emitted: Vec<&&MethodDef> = own_methods
+    out
+}
+
+struct DefaultDelegateRenderer<'s, 'd> {
+    spec: &'s TraitBridgeSpec<'d>,
+    generator: &'s dyn TraitBridgeGenerator,
+    wrapper_name: &'s str,
+    trait_path: String,
+    super_trait_path: Option<String>,
+    error_path: String,
+    own_methods: Vec<&'d MethodDef>,
+    forwarded: Vec<&'d MethodDef>,
+}
+
+impl DefaultDelegateRenderer<'_, '_> {
+    fn render(&self, defaulted: &MethodDef) -> String {
+        let bridge_emitted: Vec<&&MethodDef> = self
+            .own_methods
             .iter()
-            .filter(|m| m.name != defaulted.name && (!m.has_default_impl || forwarded.iter().any(|f| f.name == m.name)))
+            .filter(|m| {
+                m.name != defaulted.name && (!m.has_default_impl || self.forwarded.iter().any(|f| f.name == m.name))
+            })
             .collect();
 
+        let trait_path = &self.trait_path;
         let methods: Vec<minijinja::Value> = bridge_emitted
             .iter()
             .map(|m| {
-                let sig = trait_method_signature(m, spec);
+                let sig = trait_method_signature(m, self.spec);
                 let args = if sig.arg_names.is_empty() {
                     "self.0".to_string()
                 } else {
@@ -111,21 +158,19 @@ pub fn gen_bridge_default_delegates(spec: &TraitBridgeSpec, generator: &dyn Trai
 
         let has_async_methods = bridge_emitted.iter().any(|m| m.is_async);
 
-        out.push_str(&crate::codegen::template_env::render(
+        crate::codegen::template_env::render(
             "generators/trait_bridge/default_delegate.jinja",
             crate::alef_context! {
-                delegate_name => default_delegate_name(spec, defaulted),
+                delegate_name => default_delegate_name_for_wrapper(self.wrapper_name, defaulted),
                 method_name => &defaulted.name,
-                wrapper_name => &wrapper,
-                trait_path => &trait_path,
-                super_trait_path => super_trait_path.as_deref(),
-                error_path => &error_path,
+                wrapper_name => self.wrapper_name,
+                trait_path => &self.trait_path,
+                super_trait_path => self.super_trait_path.as_deref(),
+                error_path => &self.error_path,
                 has_async_methods => has_async_methods,
-                async_trait_is_send => generator.async_trait_is_send(),
+                async_trait_is_send => self.generator.async_trait_is_send(),
                 methods => methods,
             },
-        ));
+        )
     }
-
-    out
 }

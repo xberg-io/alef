@@ -56,12 +56,10 @@ pub fn emit_test_backend(
     // Required methods: trait bridge protocols marshal excluded types as JSON strings.
     // Use concrete Swift types, converting Named types to String (JSON marshalling).
     //
-    // A Rust default-body method is NOT skipped here: `gen_single_trait_bridge_file`
-    // (`src/backends/swift/gen_bindings/trait_bridge.rs`) declares every trait method on
-    // `Swift{Trait}Bridge` as a required protocol member, default body or not -- alef cannot
-    // carry a Rust default body through the IR, so the production protocol has no default to
-    // fall back on either (see that function's `~keep` doc comment, alef #258). A stub that
-    // skipped defaulted methods here would not conform to the real protocol. ~keep
+    // Rust-defaulted trait methods are optional on the protocol (a protocol extension
+    // supplies the sentinel that maps to the Rust default), but this stub still implements
+    // them with fixture-configured defaults so e2e tests can observe the host values.
+    // Non-defaulted methods must be implemented to conform. ~keep
     for method in methods {
         let method_name = method.name.to_lower_camel_case();
 

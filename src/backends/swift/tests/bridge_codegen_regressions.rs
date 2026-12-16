@@ -175,41 +175,87 @@ fn defaulted_method_named_types_cross_the_boundary_as_json_strings() {
     );
 }
 
-/// alef #258, second failure: rather than fix the policy, 0.67.5 synthesized a default body --
-/// `return .<firstFieldlessCase>` -- which is not the Rust `Default` for any type alef can see.
-/// The IR carries `has_default_impl` but never the default *body*, so alef cannot know the value,
-/// and the inbound Rust wrapper calls the Swift shim for defaulted methods too, so a guess would
-/// replace the Rust default at runtime rather than sit unused. It must not emit one.
+/// alef #1121: Rust-defaulted methods are optional on the Swift host protocol. Each gets a
+/// protocol extension default whose body marks "not overridden" and returns a sentinel; the
+/// Rust wrapper maps that sentinel to the trait's genuine Rust default body.
 #[test]
-fn no_default_method_bodies_are_synthesized() {
+fn defaulted_methods_get_protocol_extension_sentinel_defaults() {
     let source = bridge_source(&trait_with_defaulted_dto_methods());
 
     assert!(
-        !source.contains("public extension SwiftDocumentSinkBridge"),
-        "alef must not ship a default-implementation extension it cannot populate correctly, got:\n{source}"
+        source.contains("public extension SwiftDocumentSinkBridge"),
+        "defaulted methods need a protocol extension so conformers may omit them, got:\n{source}"
     );
-    for invented in ["return .", "return true", "return \"{}\"", "return \"\""] {
-        assert!(
-            !source.contains(invented),
-            "invented default body {invented:?} must not be emitted, got:\n{source}"
-        );
-    }
+    assert!(
+        source.contains("func pageLayout() -> String {")
+            && source.contains("alefMarkTraitDefault(\"pageLayout\", self as AnyObject)"),
+        "a defaulted DTO method's extension must mark and return a sentinel, got:\n{source}"
+    );
+    assert!(
+        source.contains("func describe(layout: String) -> String {")
+            && source.contains("alefMarkTraitDefault(\"describe\", self as AnyObject)"),
+        "a defaulted parameterized method's extension must mark and return a sentinel, got:\n{source}"
+    );
+    assert!(
+        source.contains("func isReady() -> Bool {")
+            && source.contains("alefMarkTraitDefault(\"isReady\", self as AnyObject)"),
+        "a defaulted primitive method's extension must mark and return a sentinel, got:\n{source}"
+    );
 }
 
-/// A conformer has to know that alef dropped the stub deliberately and that the Rust trait has a
-/// real default it must reproduce -- otherwise the required conformance reads as an alef bug.
+/// #1121 compatibility follow-up: a defaulted method whose shape Swift cannot forward
+/// (`&mut self`, borrowed return) must stay required on the protocol, with no extension
+/// default, so an existing Swift override keeps being dispatched.
 #[test]
-fn defaulted_methods_are_annotated_with_why_no_stub_is_provided() {
+fn non_forwardable_defaulted_methods_stay_required_in_protocol() {
+    let mut mutate = method("mutate", vec![], TypeRef::Unit, None);
+    mutate.receiver = Some(crate::core::ir::ReceiverKind::RefMut);
+    mutate.has_default_impl = true;
+    let mut borrowed = method("borrowed_slice", vec![], TypeRef::String, None);
+    borrowed.returns_ref = true;
+    borrowed.has_default_impl = true;
+    let mut forwardable = method("capabilities", vec![], TypeRef::String, None);
+    forwardable.has_default_impl = true;
+
+    let source = bridge_source(&make_trait("Renderer", vec![mutate, borrowed, forwardable]));
+
+    assert!(
+        source.contains("func mutate(") && !source.contains("alefMarkTraitDefault(\"mutate\""),
+        "a defaulted &mut self method must stay required, got:\n{source}"
+    );
+    assert!(
+        source.contains("func borrowedSlice() -> String") && !source.contains("alefMarkTraitDefault(\"borrowedSlice\""),
+        "a borrowed-return defaulted method must stay required, got:\n{source}"
+    );
+    assert!(
+        source.contains("func capabilities() -> String {")
+            && source.contains("alefMarkTraitDefault(\"capabilities\", self as AnyObject)"),
+        "a forwardable defaulted method still gets its optional extension, got:\n{source}"
+    );
+    let required_marker = "/// The Rust trait declares a default body for this method. Implementing it is optional:";
+    // The note appears for the forwardable method only; the two required methods must not claim it.
+    assert_eq!(
+        source.matches(required_marker).count(),
+        1,
+        "only forwardable defaulted methods may be documented as optional, got:\n{source}"
+    );
+}
+
+/// A conformer has to know the generated extension default is just a sentinel and that the
+/// Rust default body runs when the method is omitted -- not that it must reproduce the value.
+#[test]
+fn defaulted_methods_are_annotated_as_optional_overrides() {
     let source = bridge_source(&trait_with_defaulted_dto_methods());
 
     assert!(
-        source.contains("supply the same value the Rust default would have produced"),
-        "defaulted protocol methods must explain the missing stub, got:\n{source}"
+        source.contains("Implementing it is optional"),
+        "defaulted protocol methods must explain they are optional overrides, got:\n{source}"
     );
 }
 
-/// The note is specific to defaulted methods; a method Rust requires must not claim to have a
-/// default. Without this, the previous assertion would also pass on a note emitted unconditionally.
+/// The note is specific to defaulted methods; a method Rust requires must not claim to be
+/// optional and must not get an extension default. Without this, the previous assertion
+/// would also pass on a note emitted unconditionally.
 #[test]
 fn methods_without_a_rust_default_carry_no_default_note() {
     let source = bridge_source(&make_trait(
@@ -223,7 +269,11 @@ fn methods_without_a_rust_default_carry_no_default_note() {
     ));
 
     assert!(
-        !source.contains("supply the same value the Rust default would have produced"),
-        "a method with no Rust default must not be annotated as defaulted, got:\n{source}"
+        !source.contains("Implementing it is optional"),
+        "a method with no Rust default must not be annotated as optional, got:\n{source}"
+    );
+    assert!(
+        !source.contains("public extension SwiftDocumentSinkBridge"),
+        "a trait with no defaulted methods must not get a default extension, got:\n{source}"
     );
 }

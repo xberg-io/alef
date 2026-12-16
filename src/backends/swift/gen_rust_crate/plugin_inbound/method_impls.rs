@@ -1,6 +1,8 @@
 use crate::backends::swift::gen_rust_crate::type_bridge::swift_bridge_rust_type;
+use crate::codegen::generators::trait_bridge::default_delegate_name_for_wrapper;
 use crate::core::ir::{ApiSurface, MethodDef, ParamDef, TypeRef};
 use heck::ToSnakeCase;
+use std::collections::HashSet;
 
 use super::{inbound_bridge_type, is_optional_vec_of_named, is_vec_of_named, needs_inbound_json_bridge};
 
@@ -33,8 +35,10 @@ pub(super) fn emit_inbound_method_impl(
     type_paths: &std::collections::HashMap<String, String>,
     error_type: &str,
     emit_plugin: bool,
-    lifetime_type_names: &std::collections::HashSet<String>,
+    lifetime_type_names: &HashSet<String>,
     api: &ApiSurface,
+    forwarded_defaulted: &HashSet<String>,
+    wrapper_name: &str,
 ) {
     if emit_plugin && return_type_references_trait(&method.return_type, api) {
         return;
@@ -108,10 +112,63 @@ pub(super) fn emit_inbound_method_impl(
         }
     }
 
-    let call_args: Vec<String> = method.params.iter().map(inbound_local_name).collect();
+    let is_defaulted = forwarded_defaulted.contains(&method.name);
+    let call_args: Vec<String> = method
+        .params
+        .iter()
+        .map(|p| inbound_call_arg(p, is_defaulted))
+        .collect();
     let call_args_str = call_args.join(", ");
     let direct_call = format!("self.inner.alef_{method_snake}({call_args_str})");
-    let call_expr = if method.is_async {
+    let default_delegate = is_defaulted.then(|| default_delegate_name_for_wrapper(wrapper_name, method));
+    let delegate_args = method
+        .params
+        .iter()
+        .map(|p| p.name.to_snake_case())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let await_suffix = if method.is_async { ".await" } else { "" };
+    let call_expr = if let Some(delegate) = default_delegate.as_deref() {
+        let capture = if method.is_async {
+            let box_name = format!("Swift{trait_name}Box");
+            let join = if method.error_type.is_some() {
+                format!(
+                    ".await.map_err(|e| plugin_error_from_string(format!(\"swift {trait_snake}.{method_snake} blocking task failed: {{e}}\"){trait_argument}))?"
+                )
+            } else {
+                ".await.expect(\"swift blocking task panicked\")".to_string()
+            };
+            // Bind the shim arguments into fresh locals before the `move` closure: the closure
+            // owns them, while the original parameters must stay live for the default-delegate
+            // fallback after `.await`.
+            let mut arg_bindings = String::new();
+            let blocking_args: Vec<String> = method
+                .params
+                .iter()
+                .zip(call_args.iter())
+                .map(|(p, arg_expr)| {
+                    let param_snake = p.name.to_snake_case();
+                    let local = format!("__alef_call_arg_{param_snake}");
+                    arg_bindings.push_str(&format!("        let {local} = {arg_expr};\n"));
+                    local
+                })
+                .collect();
+            let blocking_args_str = blocking_args.join(", ");
+            format!(
+                "{arg_bindings}        let (__alef_reply, __alef_is_default) = {{\n            let __alef_inner_addr = &self.inner as *const ffi::{box_name} as usize;\n            tokio::task::spawn_blocking(move || {{\n                // SAFETY: `self` is borrowed by this async method for the whole await, so the\n                // wrapper outlives the blocking task.\n                let inner = unsafe {{ &*(__alef_inner_addr as *const ffi::{box_name}) }};\n                let __alef_reply = inner.alef_{method_snake}({blocking_args_str});\n                let __alef_is_default = inner.alef_bridge_last_call_was_default();\n                (__alef_reply, __alef_is_default)\n            }}){join}\n        }};\n"
+            )
+        } else {
+            format!(
+                "        let (__alef_reply, __alef_is_default) = crate::alef_run_off_worker(|| {{\n            let __alef_reply = self.inner.alef_{method_snake}({call_args_str});\n            let __alef_is_default = self.inner.alef_bridge_last_call_was_default();\n            (__alef_reply, __alef_is_default)\n        }});\n"
+            )
+        };
+        out.push_str(&capture);
+        out.push_str(&format!(
+            "        if __alef_is_default {{\n            return {delegate}(self).{}({delegate_args}){await_suffix};\n        }}\n",
+            method.name,
+        ));
+        "__alef_reply".to_string()
+    } else if method.is_async {
         // The extern "Swift" shim is a synchronous call: it runs on the caller's thread and can
         // block on I/O or CPU work (OCR, file reads). Move it to the blocking pool so the async
         // runtime worker stays free. The `&self` borrow is held by this async method across the
@@ -150,6 +207,7 @@ pub(super) fn emit_inbound_method_impl(
                 trait_argument => trait_argument,
                 trait_snake => trait_snake,
                 method_snake => &method_snake,
+                wrapper => wrapper_name,
                 param => &writeback.name,
                 has_error => method.error_type.is_some(),
             },
@@ -160,6 +218,15 @@ pub(super) fn emit_inbound_method_impl(
 
     let is_mime_types_pattern = method.returns_ref
         && matches!(&method.return_type, TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::String));
+    let decode_fallback = if inbound_return_type_has_default(&method.return_type, api) {
+        Some("Default::default()".to_string())
+    } else {
+        default_delegate
+            .as_deref()
+            .map(|delegate| format!("{delegate}(self).{}({delegate_args}){await_suffix}", method.name))
+    };
+    let has_decode_fallback = decode_fallback.is_some();
+    let decode_fallback_expr = decode_fallback.as_deref().unwrap_or("");
 
     if method.error_type.is_some() {
         if matches!(method.return_type, TypeRef::Unit) {
@@ -207,6 +274,9 @@ pub(super) fn emit_inbound_method_impl(
                 native_ty => &native_ty,
                 trait_snake => trait_snake,
                 method_snake => &method_snake,
+                wrapper => wrapper_name,
+                has_default_fallback => has_decode_fallback,
+                fallback_expr => decode_fallback_expr,
             },
         ));
     } else if is_optional_vec_of_named(&method.return_type) {
@@ -235,6 +305,9 @@ pub(super) fn emit_inbound_method_impl(
                 vec_native_ty => &vec_native_ty,
                 trait_snake => trait_snake,
                 method_snake => &method_snake,
+                wrapper => wrapper_name,
+                has_default_fallback => has_decode_fallback,
+                fallback_expr => decode_fallback_expr,
             },
         ));
     } else if needs_inbound_json_bridge(&method.return_type) {
@@ -246,6 +319,9 @@ pub(super) fn emit_inbound_method_impl(
                 native_ty => &native_ty,
                 trait_snake => trait_snake,
                 method_snake => &method_snake,
+                wrapper => wrapper_name,
+                has_default_fallback => has_decode_fallback,
+                fallback_expr => decode_fallback_expr,
             },
         ));
     } else {
@@ -283,7 +359,7 @@ fn inbound_param_to_bridge(p: &ParamDef) -> Option<String> {
     if needs_inbound_json_bridge(&p.ty) {
         if p.optional {
             return Some(format!(
-                "let {local} = {name}.map(|v| ::serde_json::to_string(&v).expect(\"serializable param {name}\"));"
+                "let {local} = {name}.as_ref().map(|v| ::serde_json::to_string(v).expect(\"serializable param {name}\"));"
             ));
         }
         return Some(format!(
@@ -294,7 +370,7 @@ fn inbound_param_to_bridge(p: &ParamDef) -> Option<String> {
     if p.optional {
         return match &p.ty {
             TypeRef::Path => Some(format!(
-                "let {local} = {name}.map(|v| v.to_string_lossy().into_owned());"
+                "let {local} = {name}.as_ref().map(|v| v.to_string_lossy().into_owned());"
             )),
             TypeRef::Bytes if p.is_ref => Some(format!("let {local} = {name}.map(|v| v.to_vec());")),
             TypeRef::String if p.is_ref => Some(format!("let {local} = {name}.map(|v| v.to_string());")),
@@ -331,19 +407,14 @@ fn inbound_param_to_bridge(p: &ParamDef) -> Option<String> {
 fn inbound_vec_named_param_bridge(p: &ParamDef) -> String {
     let local = inbound_local_name(p);
     let name = p.name.to_snake_case();
-    let iter_method = if p.is_ref { "iter" } else { "into_iter" };
-    let elem_encode = if p.is_ref {
-        "::serde_json::to_string(e)"
-    } else {
-        "::serde_json::to_string(&e)"
-    };
+    let elem_encode = "::serde_json::to_string(e)";
     if p.optional {
         format!(
-            "let {local} = {name}.map(|v| v.{iter_method}().map(|e| {elem_encode}.expect(\"serializable param {name} element\")).collect::<Vec<String>>());"
+            "let {local} = {name}.as_ref().map(|v| v.iter().map(|e| {elem_encode}.expect(\"serializable param {name} element\")).collect::<Vec<String>>());"
         )
     } else {
         format!(
-            "let {local} = {name}.{iter_method}().map(|e| {elem_encode}.expect(\"serializable param {name} element\")).collect::<Vec<String>>();"
+            "let {local} = {name}.iter().map(|e| {elem_encode}.expect(\"serializable param {name} element\")).collect::<Vec<String>>();"
         )
     }
 }
@@ -351,9 +422,57 @@ fn inbound_vec_named_param_bridge(p: &ParamDef) -> String {
 fn inbound_local_name(p: &ParamDef) -> String {
     if inbound_param_needs_json(p) {
         inbound_binding_name(p)
+    } else if inbound_param_needs_owned_bridge(p) {
+        format!("__alef_{}_bridge", p.name.to_snake_case())
     } else {
         p.name.to_snake_case()
     }
+}
+
+/// Expression passed to the Swift shim call. A forwarded Rust-defaulted method needs its
+/// original parameter bindings intact for the fallback delegate call after the shim
+/// returns, so unconverted owned parameters are cloned rather than moved.
+fn inbound_call_arg(p: &ParamDef, preserve_for_default_delegate: bool) -> String {
+    let local = inbound_local_name(p);
+    if !preserve_for_default_delegate
+        || inbound_param_needs_json(p)
+        || inbound_param_needs_owned_bridge(p)
+        || inbound_param_is_copy(p)
+    {
+        return local;
+    }
+    format!("{local}.clone()")
+}
+
+/// Whether the native Rust return type used after JSON decoding implements `Default`, so
+/// an infallible method can log and return a default on malformed JSON. Containers are always
+/// defaultable; named structs/enums only when the IR saw a `Default` impl.
+fn inbound_return_type_has_default(ty: &TypeRef, api: &ApiSurface) -> bool {
+    match ty {
+        TypeRef::Named(name) => api
+            .types
+            .iter()
+            .find(|t| t.name.as_str() == name.as_str())
+            .map(|t| t.has_default)
+            .or_else(|| {
+                api.enums
+                    .iter()
+                    .find(|e| e.name.as_str() == name.as_str())
+                    .map(|e| e.has_default)
+            })
+            .unwrap_or(false),
+        _ => true,
+    }
+}
+
+fn inbound_param_is_copy(p: &ParamDef) -> bool {
+    if p.is_ref {
+        return true;
+    }
+    matches!(
+        &p.ty,
+        TypeRef::Primitive(_) | TypeRef::Char | TypeRef::Duration | TypeRef::Unit
+    )
 }
 
 /// The bridge-local name a serialized parameter binds to.
@@ -368,6 +487,13 @@ fn inbound_binding_name(p: &ParamDef) -> String {
 
 fn inbound_param_needs_json(p: &ParamDef) -> bool {
     is_vec_of_named(&p.ty) || needs_inbound_json_bridge(&p.ty)
+}
+
+/// Whether the bridge creates an owned local for this parameter without JSON-bridging it
+/// (`String` -> `String`, `&[T]` -> `Vec<T>`, `&Path` -> `String`). The original
+/// parameter binding must stay unshadowed so a Rust-default delegate call can reuse it.
+fn inbound_param_needs_owned_bridge(p: &ParamDef) -> bool {
+    matches!(&p.ty, TypeRef::Path) || (p.is_ref && matches!(&p.ty, TypeRef::Bytes | TypeRef::String | TypeRef::Vec(_)))
 }
 
 /// FFI shim return type for `extern "Swift"` declarations.
@@ -531,328 +657,7 @@ fn primitive_str(p: &crate::core::ir::PrimitiveType) -> &'static str {
 /// generator's outbound `gen_bindings` output, never the `gen_rust_crate` Rust source these
 /// functions produce. These unit tests are the only coverage for alef-tasks #308's fix. ~keep
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn named_vec_param(name: &str, type_name: &str, optional: bool, is_ref: bool) -> ParamDef {
-        ParamDef {
-            name: name.to_string(),
-            ty: TypeRef::Vec(Box::new(TypeRef::Named(type_name.to_string()))),
-            optional,
-            is_ref,
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn test_param_to_bridge_vec_named_encodes_per_element_owned() {
-        let p = named_vec_param("entries", "SinkStats", false, false);
-        let line = inbound_param_to_bridge(&p).expect("Vec<Named> param needs a bridge line");
-
-        assert_eq!(
-            line,
-            "let __alef_entries_json = entries.into_iter().map(|e| ::serde_json::to_string(&e)\
-             .expect(\"serializable param entries element\")).collect::<Vec<String>>();"
-        );
-    }
-
-    #[test]
-    fn test_param_to_bridge_vec_named_encodes_per_element_ref() {
-        let p = named_vec_param("entries", "SinkStats", false, true);
-        let line = inbound_param_to_bridge(&p).expect("Vec<Named> param needs a bridge line");
-
-        assert!(
-            line.contains(".iter().map(|e| ::serde_json::to_string(e)"),
-            "got: {line}"
-        );
-        assert!(
-            !line.contains("to_string(&e)"),
-            "a ref element must not be re-borrowed: {line}"
-        );
-    }
-
-    #[test]
-    fn test_param_to_bridge_vec_named_encodes_per_element_optional() {
-        let p = named_vec_param("entries", "SinkStats", true, false);
-        let line = inbound_param_to_bridge(&p).expect("Vec<Named> param needs a bridge line");
-
-        assert!(
-            line.starts_with("let __alef_entries_json = entries.map(|v| v.into_iter().map(|e|"),
-            "got: {line}"
-        );
-        assert!(line.ends_with("collect::<Vec<String>>());"), "got: {line}");
-    }
-
-    /// A whole-Vec `serde_json::to_string` would produce one `String`, not the `Vec<String>`
-    /// the extern "Swift" declaration expects (alef-tasks #308).
-    #[test]
-    fn test_param_to_bridge_vec_named_is_not_a_single_blob() {
-        let p = named_vec_param("entries", "SinkStats", false, false);
-        let line = inbound_param_to_bridge(&p).expect("Vec<Named> param needs a bridge line");
-
-        assert!(
-            !line.contains("::serde_json::to_string(&entries)"),
-            "must not serialize the whole Vec as one blob: {line}"
-        );
-    }
-
-    fn stats_history_method() -> MethodDef {
-        MethodDef {
-            name: "stats_history".to_string(),
-            return_type: TypeRef::Vec(Box::new(TypeRef::Named("SinkStats".to_string()))),
-            ..Default::default()
-        }
-    }
-
-    /// alef-tasks #308: before the fix, `needs_inbound_json_bridge(Vec<Named>)` was `false`, so
-    /// the method fell through to a bare passthrough of `call_expr` -- which the extern block
-    /// declares `Vec<String>` -- into an impl return type of `Vec<SinkStats>`. That is a type
-    /// mismatch the SwiftPM gate cannot see because it never compiles this generator's Rust
-    /// output.
-    #[test]
-    fn test_emit_inbound_method_impl_vec_named_return_decodes_per_element() {
-        let method = stats_history_method();
-        let api = ApiSurface::default();
-        let mut out = String::new();
-
-        emit_inbound_method_impl(
-            &mut out,
-            &method,
-            "document_sink",
-            "",
-            "DocumentSink",
-            "fixture_core",
-            &std::collections::HashMap::new(),
-            "SinkError",
-            false,
-            &std::collections::HashSet::new(),
-            &api,
-        );
-
-        assert!(
-            out.contains("__strings"),
-            "expected the per-element decode helper, got:\n{out}"
-        );
-        assert!(
-            out.contains("::serde_json::from_str::<fixture_core::SinkStats>(&s)"),
-            "expected each element decoded on its own, got:\n{out}"
-        );
-        assert!(
-            out.contains(".collect::<Vec<fixture_core::SinkStats>>()"),
-            "expected the collected native Vec<T>, got:\n{out}"
-        );
-        assert!(
-            !out.contains("let json = self.inner.alef_stats_history();"),
-            "must not treat Vec<String> as a single JSON blob, got:\n{out}"
-        );
-    }
-
-    fn optional_stats_history_method() -> MethodDef {
-        MethodDef {
-            name: "stats_history".to_string(),
-            return_type: TypeRef::Optional(Box::new(TypeRef::Vec(Box::new(TypeRef::Named(
-                "SinkStats".to_string(),
-            ))))),
-            ..Default::default()
-        }
-    }
-
-    /// alef-tasks #333: before the fix, `is_vec_of_named(Optional<Vec<Named>>)` was `false` (it
-    /// only matches a bare `Vec<Named>`), so the method fell through to
-    /// `needs_inbound_json_bridge` -- `true` for any `Optional(_)` -- and rendered
-    /// `inbound_method_json_return.rs.jinja`, which binds `call_expr` to a `let json: String`
-    /// and calls `serde_json::from_str` on it. The extern block declares
-    /// `Option<Vec<String>>` for this shape (`inbound_bridge_type`), not `String`, so `let json
-    /// = self.inner.alef_stats_history();` would not type-check. This is exactly the kind of
-    /// generator-output type mismatch the SwiftPM compile gate cannot see, since that gate never
-    /// compiles this generator's Rust output -- only these string assertions catch it.
-    #[test]
-    fn test_emit_inbound_method_impl_optional_vec_named_return_decodes_per_element() {
-        let method = optional_stats_history_method();
-        let api = ApiSurface::default();
-        let mut out = String::new();
-
-        emit_inbound_method_impl(
-            &mut out,
-            &method,
-            "document_sink",
-            "",
-            "DocumentSink",
-            "fixture_core",
-            &std::collections::HashMap::new(),
-            "SinkError",
-            false,
-            &std::collections::HashSet::new(),
-            &api,
-        );
-
-        assert!(
-            out.contains("__strings"),
-            "expected the per-element decode helper, got:\n{out}"
-        );
-        assert!(
-            out.contains(".map(|v| {"),
-            "expected the Option::map wrapper around the per-element decode, got:\n{out}"
-        );
-        assert!(
-            out.contains("::serde_json::from_str::<fixture_core::SinkStats>(&s)"),
-            "expected each present element decoded on its own, got:\n{out}"
-        );
-        assert!(
-            out.contains(".collect::<Vec<fixture_core::SinkStats>>()"),
-            "expected the collected native Vec<T> inside the Option, got:\n{out}"
-        );
-        assert!(
-            !out.contains("let json = self.inner.alef_stats_history();"),
-            "must not treat Option<Vec<String>> as a single JSON blob, got:\n{out}"
-        );
-    }
-}
+mod tests;
 
 #[cfg(test)]
-mod writeback_and_blocking_tests {
-    use super::*;
-
-    fn document_api() -> ApiSurface {
-        ApiSurface {
-            crate_name: "fixture_core".to_string(),
-            types: vec![crate::core::ir::TypeDef {
-                name: "Document".to_string(),
-                rust_path: "fixture_core::Document".to_string(),
-                ..Default::default()
-            }],
-            ..Default::default()
-        }
-    }
-
-    fn post_processor(is_async: bool, fallible: bool) -> MethodDef {
-        MethodDef {
-            name: "process".to_string(),
-            params: vec![ParamDef {
-                name: "document".to_string(),
-                ty: TypeRef::Named("Document".to_string()),
-                is_ref: true,
-                is_mut: true,
-                ..Default::default()
-            }],
-            return_type: TypeRef::Unit,
-            is_async,
-            receiver: Some(crate::core::ir::ReceiverKind::Ref),
-            error_type: fallible.then(|| "SinkError".to_string()),
-            ..Default::default()
-        }
-    }
-
-    /// #1049: the Swift host returns the (optionally) updated document as JSON; the Rust wrapper
-    /// must apply it to the caller's `&mut` parameter instead of discarding it.
-    #[test]
-    fn mut_dto_post_processor_applies_the_swift_reply() {
-        let api = document_api();
-        let mut out = String::new();
-        emit_inbound_method_impl(
-            &mut out,
-            &post_processor(false, true),
-            "post_processor",
-            "",
-            "PostProcessor",
-            "fixture_core",
-            &std::collections::HashMap::new(),
-            "SinkError",
-            false,
-            &std::collections::HashSet::new(),
-            &api,
-        );
-
-        assert!(
-            out.contains("decode_inbound_envelope::<Option<fixture_core::Document>>(&envelope)"),
-            "fallible write-back must decode the optional updated document:\n{out}"
-        );
-        assert!(
-            out.contains("if let Some(__updated) = __updated") && out.contains("*document = __updated"),
-            "write-back must assign to the caller's `&mut` parameter:\n{out}"
-        );
-    }
-
-    /// The serialized JSON for a parameter is bound under a distinct name. A `let document =
-    /// serde_json::to_string(&document)` shadow made the write-back `*document = __updated`
-    /// assign through a `String`, so the caller's DTO was never updated and the code did not
-    /// compile. Every serialized parameter (read-only ones too) uses the one rule, so the
-    /// shadowing form cannot reappear beside a write-back. ~keep
-    #[test]
-    fn serialized_inbound_params_do_not_shadow_a_writeback_parameter() {
-        let api = document_api();
-        let mut method = post_processor(true, true);
-        method.params.push(ParamDef {
-            name: "config".to_string(),
-            ty: TypeRef::Named("ExtractionConfig".to_string()),
-            is_ref: true,
-            ..Default::default()
-        });
-        let mut out = String::new();
-        emit_inbound_method_impl(
-            &mut out,
-            &method,
-            "post_processor",
-            "",
-            "PostProcessor",
-            "fixture_core",
-            &std::collections::HashMap::new(),
-            "SinkError",
-            false,
-            &std::collections::HashSet::new(),
-            &api,
-        );
-
-        assert!(
-            out.contains("let __alef_document_json = ::serde_json::to_string(&document)")
-                && out.contains("let __alef_config_json = ::serde_json::to_string(&config)"),
-            "every serialized parameter must use a distinct binding name:\n{out}"
-        );
-        assert!(
-            !out.contains("let document = ::serde_json::to_string")
-                && !out.contains("let config = ::serde_json::to_string"),
-            "a serialized parameter must not shadow its own name:\n{out}"
-        );
-        assert!(
-            out.contains("*document = __updated"),
-            "the write-back must still target the original `&mut` binding:\n{out}"
-        );
-        assert!(
-            out.contains("inner.alef_process(__alef_document_json, __alef_config_json)"),
-            "the Swift shim call must receive the serialized bindings:\n{out}"
-        );
-    }
-
-    /// #1052: the extern "Swift" shim is synchronous; an async trait method must run it on the
-    /// blocking pool instead of parking an async runtime worker.
-    #[test]
-    fn async_inbound_method_runs_the_shim_on_the_blocking_pool() {
-        let api = document_api();
-        let mut method = post_processor(true, true);
-        method.return_type = TypeRef::String;
-        method.params.clear();
-        let mut out = String::new();
-        emit_inbound_method_impl(
-            &mut out,
-            &method,
-            "post_processor",
-            "",
-            "PostProcessor",
-            "fixture_core",
-            &std::collections::HashMap::new(),
-            "SinkError",
-            false,
-            &std::collections::HashSet::new(),
-            &api,
-        );
-
-        assert!(
-            out.contains("tokio::task::spawn_blocking(move ||"),
-            "async method must offload the shim call:\n{out}"
-        );
-        assert!(
-            out.contains("inner.alef_process()"),
-            "the shim call must move into the blocking task:\n{out}"
-        );
-    }
-}
+mod writeback_tests;

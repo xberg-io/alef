@@ -130,6 +130,17 @@ fn cargo_manifest(
             template_versions::cargo::ASYNC_TRAIT
         );
     }
+    let has_swift_trait_bridge = config
+        .trait_bridges_for(Language::Swift)
+        .any(|bridge| !bridge.exclude_languages.iter().any(|lang| lang == "swift"));
+    if has_swift_trait_bridge
+        && !dependencies
+            .lines()
+            .any(|line| line.trim_start().starts_with("tracing ="))
+    {
+        use std::fmt::Write as _;
+        let _ = writeln!(dependencies, "\ntracing = \"{}\"", template_versions::cargo::TRACING);
+    }
     if !config.components.is_empty() {
         append_component_dependencies(&mut dependencies);
     }
@@ -217,7 +228,9 @@ fn append_component_dependencies(extra_deps: &mut String) {
 
 #[cfg(test)]
 mod component_dependency_tests {
-    use super::append_component_dependencies;
+    use super::{append_component_dependencies, cargo_manifest};
+    use crate::core::config::ResolvedCrateConfig;
+    use crate::core::ir::ApiSurface;
 
     #[test]
     fn configured_component_dependencies_are_not_duplicated() {
@@ -227,5 +240,32 @@ mod component_dependency_tests {
         assert_eq!(dependencies.matches("alef-component-runtime =").count(), 1);
         assert_eq!(dependencies.matches("directories =").count(), 1);
         assert_eq!(dependencies.matches("alef-component-abi =").count(), 1);
+    }
+
+    /// #1125: generated Swift wrappers log undecodable replies through `tracing::warn!`,
+    /// so a manifest for an active Swift trait bridge must depend on tracing.
+    #[test]
+    fn trait_bridge_manifest_includes_tracing_dependency() {
+        let api = ApiSurface {
+            crate_name: "sample".to_string(),
+            ..Default::default()
+        };
+        let config = ResolvedCrateConfig {
+            name: "sample".to_string(),
+            trait_bridges: vec![crate::core::config::TraitBridgeConfig {
+                trait_name: "Renderer".to_string(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let manifest = cargo_manifest(&api, &config, &[], false);
+
+        assert!(
+            manifest.contains(&format!(
+                "tracing = \"{}\"",
+                crate::core::template_versions::cargo::TRACING
+            )),
+            "generated Swift crate with a trait bridge must depend on tracing:\n{manifest}"
+        );
     }
 }
