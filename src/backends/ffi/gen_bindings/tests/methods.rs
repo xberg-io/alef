@@ -258,6 +258,8 @@ fn test_field_and_same_named_method_do_not_emit_duplicate_symbol() {
                 original_type: None,
                 binding_excluded: false,
                 binding_exclusion_reason: None,
+                core_field_wrapper_modeled: false,
+                carried_core_eligible: None,
             }],
             methods: vec![MethodDef {
                 name: "providers".to_string(),

@@ -35,7 +35,12 @@ fn emit_rust_doc(doc: &str, indent: &str, out: &mut String) {
 /// stay identical to the core type's, or the mirror stops mirroring. The Dart field surface
 /// `rename_fields` does govern is `DartStyle::Ffi`'s `@freezed` parameters, handled in
 /// `gen_ffi::types::dart_field_identifier`. ~keep
-pub(crate) fn emit_mirror_struct(out: &mut String, ty: &TypeDef, source_crate_name: &str) {
+pub(crate) fn emit_mirror_struct(
+    out: &mut String,
+    ty: &TypeDef,
+    source_crate_name: &str,
+    type_paths: &std::collections::HashMap<String, String>,
+) {
     use crate::backends::dart::template_env;
 
     if ty.is_opaque {
@@ -90,7 +95,8 @@ pub(crate) fn emit_mirror_struct(out: &mut String, ty: &TypeDef, source_crate_na
         ));
     }
     for field in crate::codegen::skipped_fields::carried_skipped_fields(ty) {
-        let rust_ty = frb_rust_type(&field.ty, field.optional);
+        let rust_ty =
+            crate::codegen::skipped_fields::carried_core_type(field, source_crate_name, Some(type_paths), &[]);
         out.push_str(&format!(
             "    #[allow(dead_code)]\n    {}: Option<{rust_ty}>,\n",
             crate::codegen::skipped_fields::carried_field_name(&field.name)
@@ -820,7 +826,7 @@ mod tests {
             ..Default::default()
         };
         let mut out = String::new();
-        emit_mirror_struct(&mut out, &ty, "mylib");
+        emit_mirror_struct(&mut out, &ty, "mylib", &std::collections::HashMap::new());
 
         assert!(
             out.contains("mylib::thumbnails::OcrEngine"),
@@ -844,7 +850,7 @@ mod tests {
             ..Default::default()
         };
         let mut out = String::new();
-        emit_mirror_struct(&mut out, &ty, "mylib");
+        emit_mirror_struct(&mut out, &ty, "mylib", &std::collections::HashMap::new());
 
         assert!(
             !out.contains("#[cfg("),

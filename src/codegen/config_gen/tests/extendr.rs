@@ -85,6 +85,8 @@ fn test_gen_go_functional_options_skips_tuple_fields() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     });
     let output = gen_go_functional_options(&typ, &simple_type_mapper);
     assert!(
@@ -125,6 +127,8 @@ fn test_gen_magnus_hash_constructor_generic_type_prefix() {
             binding_excluded: false,
             binding_exclusion_reason: None,
             original_type: None,
+            core_field_wrapper_modeled: false,
+            carried_core_eligible: None,
         })
         .collect();
     let typ = TypeDef {
@@ -190,6 +194,8 @@ fn test_magnus_hash_constructor_no_double_option_when_ty_is_optional() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
     let mut fields: Vec<FieldDef> = (0..15)
         .map(|i| FieldDef {
@@ -217,6 +223,8 @@ fn test_magnus_hash_constructor_no_double_option_when_ty_is_optional() {
             binding_excluded: false,
             binding_exclusion_reason: None,
             original_type: None,
+            core_field_wrapper_modeled: false,
+            carried_core_eligible: None,
         })
         .collect();
     fields.push(field);

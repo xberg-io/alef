@@ -474,6 +474,7 @@ impl Backend for WasmBackend {
                     &source_remaps_borrowed,
                     is_core_to_binding_convertible,
                     &value_name,
+                    &wasm_type_paths,
                 );
                 builder.add_item(&prepend_unknown_type_omission_marker(
                     unknown_type_omissions.get(&typ.name),

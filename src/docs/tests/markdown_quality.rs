@@ -91,6 +91,8 @@ fn test_generate_docs_typescript_optional_field_emits_consistent_table_cells() {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                core_field_wrapper_modeled: false,
+                carried_core_eligible: None,
             }],
             methods: vec![],
             is_opaque: false,

@@ -207,6 +207,7 @@ fn regression_namespace_exports_functions_types_enums() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        is_clone: false,
     });
     let files = backend.generate_public_api(&api, &config).unwrap();
     let namespace = files

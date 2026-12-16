@@ -28,6 +28,8 @@ fn boxed_named_field_core(name: &str, optional: bool) -> FieldDef {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     }
 }
 

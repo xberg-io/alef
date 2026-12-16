@@ -957,3 +957,51 @@ fn fallible_optional_cow_method_return_maps_error_then_owns() {
         "expected the owned conversion once the error is handled:\n{output}"
     );
 }
+
+/// PyO3 carries skipped fields in core-typed private storage and initializes that storage to
+/// `None` in its kwargs constructor; the generated struct must stay parseable Rust.
+#[test]
+fn carried_skipped_field_uses_core_storage_in_pyo3_struct_and_constructor() {
+    use crate::codegen::type_mapper::TypeMapper as _;
+
+    let typ = crate::core::ir::TypeDef {
+        name: "Settings".to_string(),
+        rust_path: "sample_core::Settings".to_string(),
+        is_clone: true,
+        has_default: true,
+        fields: vec![
+            FieldDef {
+                name: "label".to_string(),
+                ty: TypeRef::String,
+                ..Default::default()
+            },
+            FieldDef {
+                name: "internal".to_string(),
+                ty: TypeRef::Named("Internal".to_string()),
+                optional: true,
+                binding_excluded: true,
+                binding_exclusion_reason: Some("alef(skip)".to_string()),
+                carried_core_eligible: Some(true),
+                core_field_wrapper_modeled: true,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    let cfg = super::config::binding_config("sample_core", true);
+    let mapper = Pyo3Mapper::new();
+    let generated = crate::codegen::generators::gen_struct(&typ, &mapper, &cfg);
+    assert!(
+        generated.contains("__alef_carried_internal: Option<Option<sample_core::Internal>>,"),
+        "{generated}"
+    );
+    assert!(!generated.contains("pub __alef_carried_internal"), "{generated}");
+    syn::parse_file(&generated).expect("PyO3 struct with carried field must parse");
+
+    let constructor =
+        crate::codegen::config_gen::gen_pyo3_kwargs_constructor(&typ, &|ty: &TypeRef| mapper.map_type(ty));
+    assert!(
+        constructor.contains("__alef_carried_internal: None"),
+        "constructor must initialize private carry storage:\n{constructor}"
+    );
+}

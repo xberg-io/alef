@@ -153,6 +153,7 @@ fn gen_struct_emits_magnus_wrap_attribute() {
         false,
         &[],
         false,
+        &std::collections::HashMap::new(),
     );
     assert!(code.contains("magnus::wrap"), "struct must have magnus::wrap");
     assert!(code.contains("struct Config"), "must emit struct Config");
@@ -174,6 +175,7 @@ fn gen_struct_redacts_sensitive_fields_in_debug() {
         false,
         &[],
         false,
+        &std::collections::HashMap::new(),
     );
 
     let derive_line = code.lines().find(|line| line.starts_with("#[derive(")).unwrap();
@@ -267,6 +269,7 @@ fn gen_struct_delegates_deserialize_when_caller_confirms_eligibility() {
         false,
         &[],
         true,
+        &std::collections::HashMap::new(),
     );
 
     let derive_line = code.lines().find(|l| l.trim_start().starts_with("#[derive(")).unwrap();
@@ -314,6 +317,7 @@ fn gen_struct_keeps_derive_when_delegation_not_confirmed() {
         false,
         &[],
         false,
+        &std::collections::HashMap::new(),
     );
 
     let derive_line = code.lines().find(|l| l.trim_start().starts_with("#[derive(")).unwrap();
@@ -362,6 +366,7 @@ fn shape_enum() -> EnumDef {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        is_clone: false,
     }
 }
 
@@ -415,6 +420,7 @@ fn variant_constructors_use_serde_shaped_named_field_type() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        is_clone: false,
     };
 
     let code = gen_data_enum_variant_constructors(&def, "test_lib", None);

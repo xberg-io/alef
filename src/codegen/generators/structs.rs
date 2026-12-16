@@ -12,18 +12,18 @@ use field_serde_attrs::mirror_wire_rename;
 ///
 /// The field is never exposed through the binding surface; core<->binding conversions fill and
 /// read it so the skipped value survives a round trip.
-fn add_carried_skipped_fields(
-    sb: &mut StructBuilder,
-    typ: &crate::core::ir::TypeDef,
-    mapper: &dyn TypeMapper,
-    cfg: &RustBindingConfig,
-) {
+fn add_carried_skipped_fields(sb: &mut StructBuilder, typ: &crate::core::ir::TypeDef, cfg: &RustBindingConfig) {
     for field in crate::codegen::skipped_fields::carried_skipped_fields(typ) {
-        let field_type = crate::codegen::skipped_fields::carried_binding_type(field, mapper, cfg.bytes_type_override);
-        let mut attrs = vec!["allow(dead_code)".to_string()];
-        if cfg.has_serde {
-            attrs.push("serde(skip)".to_string());
-        }
+        let field_type = crate::codegen::skipped_fields::carried_core_type(
+            field,
+            cfg.core_import,
+            cfg.type_paths,
+            cfg.source_crate_remaps,
+        );
+        // The shared struct generators always derive `serde::Serialize`/`Deserialize`; skipping
+        // the private carry field unconditionally keeps it off the wire and out of trait bounds
+        // regardless of `cfg.has_serde` (e.g. PHP's has_serde=false branch). ~keep
+        let attrs = vec!["allow(dead_code)".to_string(), "serde(skip)".to_string()];
         sb.add_private_field_with_doc(
             &crate::codegen::skipped_fields::carried_field_name(&field.name),
             &format!("Option<{field_type}>"),
@@ -407,7 +407,7 @@ pub fn gen_struct_with_per_field_attrs(
         }
         sb.add_field_with_doc(&field.name, &ty, attrs, &sanitize_field_doc(&field.doc));
     }
-    add_carried_skipped_fields(&mut sb, typ, mapper, cfg);
+    add_carried_skipped_fields(&mut sb, typ, cfg);
     let mut result = sb.build();
     if delegating_eligible {
         result.push_str(&gen_delegating_default_impl(
@@ -542,7 +542,7 @@ pub fn gen_struct_with_rename(
         let emit_name = name_override.unwrap_or_else(|| field.name.clone());
         sb.add_field_with_doc(&emit_name, &ty, attrs, &sanitize_field_doc(&field.doc));
     }
-    add_carried_skipped_fields(&mut sb, typ, mapper, cfg);
+    add_carried_skipped_fields(&mut sb, typ, cfg);
     let mut result = sb.build();
     if delegating_eligible {
         result.push_str(&gen_delegating_default_impl(
@@ -635,7 +635,7 @@ pub fn gen_struct(typ: &TypeDef, mapper: &dyn TypeMapper, cfg: &RustBindingConfi
         }
         sb.add_field_with_doc(&emit_name, &ty, attrs, &sanitize_field_doc(&field.doc));
     }
-    add_carried_skipped_fields(&mut sb, typ, mapper, cfg);
+    add_carried_skipped_fields(&mut sb, typ, cfg);
     let mut result = sb.build();
     if delegating_eligible {
         result.push_str(&gen_delegating_default_impl(

@@ -15,28 +15,18 @@ fn carries_skipped(field: &FieldDef, config: &ConversionConfig) -> bool {
         && (config.exclude_types.is_empty() || !field_references_excluded_type(&field.ty, config.exclude_types))
 }
 
-/// Convert the value held in a carried field's private storage back into its core field value.
-fn carried_core_expr(field: &FieldDef, typ: &TypeDef, config: &ConversionConfig, source: &str) -> String {
-    let binding_name = config.binding_field_name_owned(&typ.name, &field.name);
-    let conversion = field_core_conversion(field, typ, config, false, false);
-    let expr = conversion
-        .strip_prefix(&format!("{}: ", field.name))
-        .unwrap_or(&conversion);
-    expr.replace(&format!("val.{binding_name}"), source)
-}
-
 /// The `if let Some(...)` assignment that restores a carried skipped field onto `__result`.
-fn carried_restore_statement(field: &FieldDef, typ: &TypeDef, config: &ConversionConfig, by_ref: bool) -> String {
+///
+/// The private binding storage holds the core field type directly, so no conversion runs here.
+fn carried_restore_statement(field: &FieldDef, _typ: &TypeDef, _config: &ConversionConfig, by_ref: bool) -> String {
     let carry_name = crate::codegen::skipped_fields::carried_field_name(&field.name);
     let source = if by_ref {
         format!("val.{carry_name}.clone()")
     } else {
         format!("val.{carry_name}")
     };
-    let local = "__alef_carried_value";
-    let expr = carried_core_expr(field, typ, config, local);
     format!(
-        "if let Some({local}) = {source} {{ __result.{} = {expr}; }}",
+        "if let Some(__alef_carried_value) = {source} {{ __result.{} = __alef_carried_value; }}",
         field.name
     )
 }

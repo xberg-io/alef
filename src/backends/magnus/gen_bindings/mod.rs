@@ -150,6 +150,7 @@ impl Backend for MagnusBackend {
 
         let mapper = MagnusMapper;
         let core_import = config.core_import_name();
+        let magnus_type_paths = crate::codegen::generators::type_paths::build_type_path_lookup(api);
         let active_trait_bridges: Vec<_> = config.trait_bridges_for(Language::Ruby).cloned().collect();
         let lazy_readers = config
             .ruby
@@ -468,6 +469,7 @@ impl Backend for MagnusBackend {
                     has_explicit_impl_default,
                     &active_trait_bridges,
                     delegate_deserialize,
+                    &magnus_type_paths,
                 ));
                 if generates_default {
                     builder.add_item(&prepend_cfg(

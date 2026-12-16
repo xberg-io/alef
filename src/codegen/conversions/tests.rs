@@ -33,6 +33,8 @@ fn simple_type() -> TypeDef {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                core_field_wrapper_modeled: false,
+                carried_core_eligible: None,
             },
             FieldDef {
                 version: Default::default(),
@@ -59,6 +61,8 @@ fn simple_type() -> TypeDef {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                core_field_wrapper_modeled: false,
+                carried_core_eligible: None,
             },
             FieldDef {
                 version: Default::default(),
@@ -85,6 +89,8 @@ fn simple_type() -> TypeDef {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                core_field_wrapper_modeled: false,
+                carried_core_eligible: None,
             },
         ],
         methods: vec![],
@@ -166,6 +172,7 @@ pub(super) fn simple_enum() -> EnumDef {
         excluded_variants: vec![],
         version: Default::default(),
         has_default: false,
+        is_clone: false,
     }
 }
 
@@ -419,6 +426,8 @@ fn test_enum_from_core_to_binding_unit_only_with_struct_variants_no_catchall() {
             binding_excluded: false,
             binding_exclusion_reason: None,
             original_type: None,
+            core_field_wrapper_modeled: false,
+            carried_core_eligible: None,
         }],
         doc: String::new(),
         is_default: false,
@@ -478,6 +487,8 @@ fn untagged_tuple_enum() -> EnumDef {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    core_field_wrapper_modeled: false,
+                    carried_core_eligible: None,
                 }],
                 is_tuple: true,
                 doc: String::new(),
@@ -518,6 +529,8 @@ fn untagged_tuple_enum() -> EnumDef {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    core_field_wrapper_modeled: false,
+                    carried_core_eligible: None,
                 }],
                 is_tuple: true,
                 doc: String::new(),
@@ -545,6 +558,7 @@ fn untagged_tuple_enum() -> EnumDef {
         excluded_variants: vec![],
         version: Default::default(),
         has_default: false,
+        is_clone: false,
     }
 }
 
@@ -739,6 +753,8 @@ fn test_from_binding_to_core_with_cfg_gated_field() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     });
 
     let result = gen_from_binding_to_core(&typ, "my_crate");
@@ -777,6 +793,8 @@ fn test_from_core_to_binding_with_cfg_gated_field() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     });
 
     let result = gen_from_core_to_binding(&typ, "my_crate", &AHashSet::new());
@@ -896,6 +914,8 @@ fn test_optionalized_defaultable_struct_uses_core_default_as_base() {
             binding_excluded: false,
             binding_exclusion_reason: None,
             original_type: None,
+            core_field_wrapper_modeled: false,
+            carried_core_eligible: None,
         },
         FieldDef {
             version: Default::default(),
@@ -922,6 +942,8 @@ fn test_optionalized_defaultable_struct_uses_core_default_as_base() {
             binding_excluded: false,
             binding_exclusion_reason: None,
             original_type: None,
+            core_field_wrapper_modeled: false,
+            carried_core_eligible: None,
         },
     ];
     let config = ConversionConfig {
@@ -996,6 +1018,8 @@ fn arc_field(name: &str, ty: TypeRef, optional: bool) -> FieldDef {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     }
 }
 
@@ -1162,6 +1186,8 @@ fn cache_backend_like_enum() -> EnumDef {
                         binding_excluded: false,
                         binding_exclusion_reason: None,
                         original_type: None,
+                        core_field_wrapper_modeled: false,
+                        carried_core_eligible: None,
                     },
                     FieldDef {
                         version: Default::default(),
@@ -1188,6 +1214,8 @@ fn cache_backend_like_enum() -> EnumDef {
                         binding_excluded: false,
                         binding_exclusion_reason: None,
                         original_type: None,
+                        core_field_wrapper_modeled: false,
+                        carried_core_eligible: None,
                     },
                 ],
                 doc: String::new(),
@@ -1217,6 +1245,7 @@ fn cache_backend_like_enum() -> EnumDef {
         excluded_variants: vec![],
         version: Default::default(),
         has_default: true,
+        is_clone: false,
     }
 }
 
@@ -1823,6 +1852,7 @@ fn skipped_public_fields_are_carried_through_private_storage_both_ways() {
                 optional: true,
                 binding_excluded: true,
                 binding_exclusion_reason: Some("alef(skip)".to_string()),
+                carried_core_eligible: Some(true),
                 ..FieldDef::default()
             },
         ],
@@ -1831,7 +1861,7 @@ fn skipped_public_fields_are_carried_through_private_storage_both_ways() {
 
     let from_core = gen_from_core_to_binding(&typ, "my_crate", &AHashSet::new());
     assert!(
-        from_core.contains("__alef_carried_ocr_switches: Some(val.ocr_switches.map(Into::into))"),
+        from_core.contains("__alef_carried_ocr_switches: Some(val.ocr_switches.clone())"),
         "core-to-binding must fill the private skipped-field storage, got:\n{from_core}"
     );
     assert!(
@@ -1842,7 +1872,7 @@ fn skipped_public_fields_are_carried_through_private_storage_both_ways() {
     let to_core = gen_from_binding_to_core(&typ, "my_crate");
     assert!(
         to_core.contains(
-            "if let Some(__alef_carried_value) = val.__alef_carried_ocr_switches { __result.ocr_switches = __alef_carried_value.map(Into::into); }"
+            "if let Some(__alef_carried_value) = val.__alef_carried_ocr_switches { __result.ocr_switches = __alef_carried_value; }"
         ),
         "binding-to-core must restore the carried skipped field, got:\n{to_core}"
     );
@@ -1864,6 +1894,7 @@ fn explicit_doc_hidden_field_is_carried_like_alef_skip() {
             optional: true,
             binding_excluded: true,
             binding_exclusion_reason: Some("doc(hidden)".to_string()),
+            carried_core_eligible: Some(true),
             ..FieldDef::default()
         }],
         ..TypeDef::default()
@@ -1872,7 +1903,7 @@ fn explicit_doc_hidden_field_is_carried_like_alef_skip() {
     let from_core = gen_from_core_to_binding(&typ, "my_crate", &AHashSet::new());
     let to_core = gen_from_binding_to_core(&typ, "my_crate");
     assert!(
-        from_core.contains("__alef_carried_internal: Some(val.internal.map(|v| v.to_string()))"),
+        from_core.contains("__alef_carried_internal: Some(val.internal.clone())"),
         "got:\n{from_core}"
     );
     assert!(

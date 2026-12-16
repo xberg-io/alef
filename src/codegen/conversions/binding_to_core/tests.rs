@@ -303,6 +303,8 @@ fn sanitized_cow_string_field_converts_to_core() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
 
     let out = gen_from_binding_to_core(&type_with_field(field), "crate");
@@ -338,6 +340,8 @@ fn binding_excluded_cfg_field_is_not_emitted_into_core_literal() {
         binding_excluded: true,
         binding_exclusion_reason: Some("internal implementation detail".to_string()),
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
     let mut typ = type_with_field(field);
     typ.has_stripped_cfg_fields = true;
@@ -388,6 +392,8 @@ fn trait_bridge_arc_wrapper_field_forwards_value_not_default() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
 
     let never_skip = vec!["visitor".to_string()];
@@ -445,6 +451,8 @@ fn opaque_no_wrapper_field_without_arc_flag_emits_default() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
 
     let config = ConversionConfig {
@@ -504,6 +512,8 @@ fn binding_excluded_non_cfg_field_falls_through_to_core_default_trailer() {
         binding_excluded: true,
         binding_exclusion_reason: Some("contains non-serializable scheme_allowlist".to_string()),
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
     let typ = type_with_field(field);
 
@@ -558,6 +568,8 @@ fn binding_excluded_field_on_type_without_default_uses_per_field_fallback() {
         binding_excluded: true,
         binding_exclusion_reason: Some("internal read cursor".to_string()),
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
     let mut typ = type_with_field(field);
     typ.has_default = false;
@@ -603,5 +615,7 @@ pub(super) fn string_field(name: &str) -> FieldDef {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     }
 }

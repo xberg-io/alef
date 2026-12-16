@@ -193,6 +193,8 @@ fn input_dtos_dedup_flag_skips_generation() {
             binding_excluded: false,
             binding_exclusion_reason: None,
             original_type: None,
+            core_field_wrapper_modeled: false,
+            carried_core_eligible: None,
         }],
         methods: vec![],
         is_opaque: false,
@@ -382,6 +384,8 @@ fn gen_input_dto_excludes_binding_excluded_fields() {
         binding_excluded,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
 
     let type_def = crate::core::ir::TypeDef {
@@ -464,6 +468,8 @@ fn feature_gated_fields_get_cfg_guards() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
 
     let type_def = crate::core::ir::TypeDef {

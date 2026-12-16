@@ -858,3 +858,167 @@ fn float32_vec_fields_get_manual_clone_default_and_serde_adapters() {
         "an optional Vec<Float32Array> field needs the optional-vec serde adapter:\n{rendered}"
     );
 }
+
+/// NAPI normally rewrites 64-bit integers into validating wrappers and tagged data enums into
+/// `JsValue`/binding conversions. A carried skipped field stores the core type directly, so it
+/// must bypass those bindings: its private storage uses the core `u64`/`i64`/core-enum type and
+/// both conversions move the value without casts or serde wrappers.
+#[test]
+fn carried_skipped_fields_use_core_types_not_napi_boundary_rewrites() {
+    use crate::backends::napi::gen_bindings::containers::ContainerContext;
+    use crate::codegen::conversions::ConversionConfig;
+    use crate::core::ir::{ApiSurface, EnumDef, EnumVariant, PrimitiveType};
+
+    let mode = EnumDef {
+        name: "Mode".to_string(),
+        rust_path: "sample_core::Mode".to_string(),
+        serde_tag: Some("kind".to_string()),
+        is_clone: true,
+        variants: vec![EnumVariant {
+            name: "Text".to_string(),
+            fields: vec![FieldDef {
+                name: "text".to_string(),
+                ty: TypeRef::String,
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let typ = TypeDef {
+        name: "Options".to_string(),
+        rust_path: "sample_core::Options".to_string(),
+        is_clone: true,
+        fields: vec![
+            FieldDef {
+                name: "label".to_string(),
+                ty: TypeRef::String,
+                ..Default::default()
+            },
+            FieldDef {
+                name: "limit".to_string(),
+                ty: TypeRef::Primitive(PrimitiveType::U64),
+                binding_excluded: true,
+                binding_exclusion_reason: Some("alef(skip)".to_string()),
+                carried_core_eligible: Some(true),
+                core_field_wrapper_modeled: true,
+                ..Default::default()
+            },
+            FieldDef {
+                name: "offset".to_string(),
+                ty: TypeRef::Primitive(PrimitiveType::I64),
+                binding_excluded: true,
+                binding_exclusion_reason: Some("alef(skip)".to_string()),
+                carried_core_eligible: Some(true),
+                core_field_wrapper_modeled: true,
+                ..Default::default()
+            },
+            FieldDef {
+                name: "mode".to_string(),
+                ty: TypeRef::Named("Mode".to_string()),
+                optional: true,
+                binding_excluded: true,
+                binding_exclusion_reason: Some("alef(skip)".to_string()),
+                carried_core_eligible: Some(true),
+                core_field_wrapper_modeled: true,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    let api = ApiSurface {
+        types: vec![typ.clone()],
+        enums: vec![mode],
+        ..Default::default()
+    };
+    let containers = ContainerContext::new(&api, "sample_core");
+    let binding_type = containers.binding_type(&typ);
+    let limit = binding_type
+        .fields
+        .iter()
+        .find(|field| field.name == "limit")
+        .expect("limit field");
+    assert!(
+        matches!(limit.ty, TypeRef::Primitive(PrimitiveType::U64)),
+        "ContainerContext::binding_type must not rewrite carried fields into NAPI wrappers: {:?}",
+        limit.ty
+    );
+
+    let rendered = gen_struct(
+        &binding_type,
+        &NapiMapper::new("Js".to_string()),
+        "Js",
+        true,
+        &ahash::AHashSet::default(),
+        &[],
+        &api.enums,
+        "sample_core",
+        &ahash::AHashSet::default(),
+        None,
+        &api.types,
+    );
+    assert!(rendered.contains("__alef_carried_limit: Option<u64>,"), "{rendered}");
+    assert!(rendered.contains("__alef_carried_offset: Option<i64>,"), "{rendered}");
+    assert!(
+        rendered.contains("__alef_carried_mode: Option<Option<sample_core::Mode>>,"),
+        "{rendered}"
+    );
+    assert!(!rendered.contains("AlefNapiUint64"), "{rendered}");
+    assert!(!rendered.contains("AlefNapiInt64"), "{rendered}");
+    assert!(!rendered.contains("JsMode"), "{rendered}");
+    assert!(
+        rendered.contains("impl napi::bindgen_prelude::ToNapiValue for Options"),
+        "carried struct must use the manual NAPI object bridge:\n{rendered}"
+    );
+    assert!(
+        rendered.contains("impl napi::bindgen_prelude::FromNapiValue for Options"),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains("__alef_carried_limit: None,"),
+        "JS-constructed bindings must initialize private carry storage to None:\n{rendered}"
+    );
+    syn::parse_file(&rendered).expect("NAPI struct with carried fields must be valid Rust");
+
+    let config = ConversionConfig {
+        type_name_prefix: "Js",
+        cast_large_ints_to_i64: true,
+        optionalize_defaults: true,
+        optionalize_bare_field_defaults: true,
+        json_as_value: true,
+        ..Default::default()
+    };
+    let opaque_types = ahash::AHashSet::default();
+    let from_core = containers.gen_from_core_to_binding(&typ, "sample_core", &opaque_types, &config);
+    assert!(
+        from_core.contains("__alef_carried_limit: Some(val.limit.clone())"),
+        "{from_core}"
+    );
+    assert!(
+        from_core.contains("__alef_carried_offset: Some(val.offset.clone())"),
+        "{from_core}"
+    );
+    assert!(
+        from_core.contains("__alef_carried_mode: Some(val.mode.clone())"),
+        "{from_core}"
+    );
+    assert!(!from_core.contains("AlefNapiUint64"), "{from_core}");
+    assert!(!from_core.contains("AlefNapiInt64"), "{from_core}");
+    assert!(!from_core.contains("serde_json"), "{from_core}");
+
+    let to_core = containers.gen_from_binding_to_core(&typ, "sample_core", &config);
+    assert!(
+        to_core.contains(
+            "if let Some(__alef_carried_value) = val.__alef_carried_limit { __result.limit = __alef_carried_value; }"
+        ),
+        "{to_core}"
+    );
+    assert!(
+        to_core.contains(
+            "if let Some(__alef_carried_value) = val.__alef_carried_mode { __result.mode = __alef_carried_value; }"
+        ),
+        "{to_core}"
+    );
+    assert!(!to_core.contains("AlefNapiUint64"), "{to_core}");
+    assert!(!to_core.contains("serde_json"), "{to_core}");
+}

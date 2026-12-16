@@ -8,8 +8,8 @@ use super::attributes::{
     extract_version_annotation, has_alef_sensitive, has_serde_default,
 };
 use super::field_types::{
-    detect_core_wrapper, detect_is_set, detect_vec_inner_core_wrapper, extract_field_type_rust_path, syn_type_is_boxed,
-    unwrap_optional,
+    core_field_type_is_modeled, detect_core_wrapper, detect_is_set, detect_vec_inner_core_wrapper,
+    extract_field_type_rust_path, syn_type_is_boxed, unwrap_optional,
 };
 use super::rustdoc::extract_doc_comments;
 
@@ -94,6 +94,8 @@ pub(crate) fn extract_field(field: &syn::Field, crate_name: Option<&str>) -> (Fi
             binding_excluded,
             binding_exclusion_reason,
             original_type: None,
+            core_field_wrapper_modeled: core_field_type_is_modeled(&field.ty),
+            carried_core_eligible: None,
             version,
         },
         serde_typed_default,

@@ -866,6 +866,8 @@ fn auto_detected_enum_fields_from_type_defs_route_through_get_value() {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                core_field_wrapper_modeled: false,
+                carried_core_eligible: None,
             },
             FieldDef {
                 version: Default::default(),
@@ -892,6 +894,8 @@ fn auto_detected_enum_fields_from_type_defs_route_through_get_value() {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                core_field_wrapper_modeled: false,
+                carried_core_eligible: None,
             },
         ],
         methods: vec![],

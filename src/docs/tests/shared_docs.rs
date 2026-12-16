@@ -167,6 +167,7 @@ fn table_model_enum() -> EnumDef {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        is_clone: false,
     }
 }
 
@@ -261,6 +262,7 @@ fn html_theme_enum_with_rename_all() -> EnumDef {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        is_clone: false,
     }
 }
 
@@ -311,6 +313,7 @@ fn test_render_enum_for_shared_doc_demotes_internal_headings() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        is_clone: false,
     };
     let out = render_enum_for_shared_doc(&en, Language::Rust, &ApiSurface::default());
     assert!(
@@ -353,6 +356,8 @@ fn image_config_format_field() -> FieldDef {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     }
 }
 
@@ -431,6 +436,7 @@ fn image_format_enum() -> EnumDef {
         excluded_variants: vec![],
         version: Default::default(),
         has_default: false,
+        is_clone: false,
     }
 }
 
@@ -474,6 +480,7 @@ fn unrelated_enum() -> EnumDef {
         excluded_variants: vec![],
         version: Default::default(),
         has_default: false,
+        is_clone: false,
     }
 }
 

@@ -29,6 +29,8 @@ pub(super) fn field(name: &str, ty: TypeRef) -> FieldDef {
         sensitive: false,
         binding_excluded: false,
         binding_exclusion_reason: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     }
 }
 

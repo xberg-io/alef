@@ -477,6 +477,7 @@ fn test_merge_surface_includes_functions_and_enums() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            is_clone: false,
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -579,6 +580,7 @@ fn test_merge_surface_filtered_includes_functions_and_enums() {
                 binding_exclusion_reason: None,
                 excluded_variants: vec![],
                 version: Default::default(),
+                is_clone: false,
             },
             crate::core::ir::EnumDef {
                 is_non_exhaustive: false,
@@ -601,6 +603,7 @@ fn test_merge_surface_filtered_includes_functions_and_enums() {
                 binding_exclusion_reason: None,
                 excluded_variants: vec![],
                 version: Default::default(),
+                is_clone: false,
             },
         ],
         errors: vec![],

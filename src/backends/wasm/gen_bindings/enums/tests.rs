@@ -62,6 +62,7 @@ pub(super) fn make_enum(name: &str, variants: &[&str]) -> EnumDef {
         excluded_variants: vec![],
         version: Default::default(),
         has_default: false,
+        is_clone: false,
     }
 }
 
@@ -384,6 +385,8 @@ pub(super) fn make_tagged_tuple_enum() -> EnumDef {
             binding_excluded: false,
             binding_exclusion_reason: None,
             original_type: None,
+            core_field_wrapper_modeled: false,
+            carried_core_eligible: None,
         }],
         is_tuple: true,
         doc: String::new(),
@@ -420,6 +423,7 @@ pub(super) fn make_tagged_tuple_enum() -> EnumDef {
         excluded_variants: vec![],
         version: Default::default(),
         has_default: false,
+        is_clone: false,
     }
 }
 
@@ -547,6 +551,7 @@ fn gen_tagged_enum_core_to_binding_unit_variants_unchanged() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        is_clone: false,
     };
 
     let core_to_binding = gen_tagged_enum_core_to_binding(&e, "test_lib", "Wasm");
@@ -600,6 +605,8 @@ fn gen_tagged_enum_core_to_binding_struct_variants_unchanged() {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                core_field_wrapper_modeled: false,
+                carried_core_eligible: None,
             }],
             is_tuple: false,
             doc: String::new(),
@@ -626,6 +633,7 @@ fn gen_tagged_enum_core_to_binding_struct_variants_unchanged() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        is_clone: false,
     };
 
     let result = gen_tagged_enum_core_to_binding(&e, "test_lib", "Wasm");

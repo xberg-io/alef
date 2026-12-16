@@ -55,6 +55,8 @@ fn field_def(name: &str, ty: TypeRef) -> FieldDef {
         sensitive: false,
         binding_excluded: false,
         binding_exclusion_reason: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     }
 }
 
@@ -113,6 +115,8 @@ fn api_surface_validation_reports_lossy_sanitized_fields() {
                 sensitive: false,
                 binding_excluded: false,
                 binding_exclusion_reason: None,
+                core_field_wrapper_modeled: false,
+                carried_core_eligible: None,
             }],
             ..TypeDef::default()
         }],

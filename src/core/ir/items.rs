@@ -119,6 +119,20 @@ pub struct FieldDef {
     /// even when the sanitized `ty` field only carries the simplified type.
     #[serde(default)]
     pub original_type: Option<String>,
+    /// True when extraction proved the declared Rust type fits a modeled field shape
+    /// (primitive/String/Path/Duration/Bytes, Option/Vec, or a plain named path). A wrapper
+    /// the IR does not model (Mutex, Rc, references, arrays, generic user types) leaves this
+    /// false, so the field cannot be carried in a core-typed private field. ~keep
+    #[serde(default)]
+    pub core_field_wrapper_modeled: bool,
+    /// `Some(true/false)` once the whole surface proved whether this binding-excluded field is
+    /// safe to carry in a core-typed private binding field (cloneable modeled core type, no
+    /// excluded wrappers). `None` is the pre-evaluation/manual-IR state: codegen falls back to
+    /// a conservative field-local shape check so hand-built IR fixtures still carry simple
+    /// skipped fields while extraction always records the authoritative whole-surface answer.
+    /// Set by `mark_carried_core_eligibility` after sanitization. ~keep
+    #[serde(default)]
+    pub carried_core_eligible: Option<bool>,
     /// Version annotation (since, deprecated).
     #[serde(default)]
     pub version: VersionAnnotation,
@@ -459,6 +473,10 @@ pub struct EnumDef {
     /// Used by FFI codegen to avoid emitting `.clone()` (which trips clippy::clone_on_copy).
     #[serde(default)]
     pub is_copy: bool,
+    /// True if the enum derives `Clone`. Carried skipped fields store the core type directly
+    /// in a binding struct that derives `Clone`, so only cloneable named enums are eligible.
+    #[serde(default)]
+    pub is_clone: bool,
     /// True if the enum derives both `serde::Serialize` and `serde::Deserialize`.
     /// Used by host-language emission (e.g. Swift `Codable`) to gate JSON-bridge conformance.
     #[serde(default)]
@@ -792,30 +810,32 @@ mod tests {
     #[allow(dead_code)]
     fn field_def_field_coverage_witness(value: FieldDef) {
         let FieldDef {
-            name: _,                      // identifier; every backend reads it directly
-            ty: _,                        // determines the emitted binding type
-            optional: _,                  // nullability across every backend
-            default: _,                   // literal default expression
-            doc: _,                       // doc-comment emission
-            sanitized: _,                 // gates auto-generated From/Into conversions
-            is_boxed: _,                  // FFI deref-before-clone on Box<T> fields
-            type_rust_path: _,            // disambiguates same-named types across modules
-            cfg: _,                       // conditional inclusion in struct literals
-            typed_default: _,             // language-native default emission
-            core_wrapper: _,              // Cow/Arc/Bytes/Box From/Into codegen
-            vec_inner_core_wrapper: _,    // Vec<Wrapper<T>> element codegen
-            is_set: _,                    // suppresses index accessors on set containers
-            newtype_wrapper: _,           // wrap/unwrap newtype at the binding boundary
-            serde_rename: _,              // wire-name parity with core serde
-            serde_flatten: _,             // language-native flatten support (e.g. Jackson)
-            serde_with: _,                // suppresses derive-shape wire assumptions (e.g. Duration)
-            serde_skip_serializing_if: _, // wire-optional JSON key despite a required Rust field
-            serde_skip: _,                // gates getter emission for JSON-only-constructed types
-            sensitive: _,                 // redacts representations without changing serialization
-            binding_excluded: _,          // drops the field from the generated surface
-            binding_exclusion_reason: _,  // diagnostics only; deliberately not codegen input
-            original_type: _,             // reconstructs pre-sanitize (de)serialization
-            version: _,                   // since/deprecated annotation emission
+            name: _,                       // identifier; every backend reads it directly
+            ty: _,                         // determines the emitted binding type
+            optional: _,                   // nullability across every backend
+            default: _,                    // literal default expression
+            doc: _,                        // doc-comment emission
+            sanitized: _,                  // gates auto-generated From/Into conversions
+            is_boxed: _,                   // FFI deref-before-clone on Box<T> fields
+            type_rust_path: _,             // disambiguates same-named types across modules
+            cfg: _,                        // conditional inclusion in struct literals
+            typed_default: _,              // language-native default emission
+            core_wrapper: _,               // Cow/Arc/Bytes/Box From/Into codegen
+            vec_inner_core_wrapper: _,     // Vec<Wrapper<T>> element codegen
+            is_set: _,                     // suppresses index accessors on set containers
+            newtype_wrapper: _,            // wrap/unwrap newtype at the binding boundary
+            serde_rename: _,               // wire-name parity with core serde
+            serde_flatten: _,              // language-native flatten support (e.g. Jackson)
+            serde_with: _,                 // suppresses derive-shape wire assumptions (e.g. Duration)
+            serde_skip_serializing_if: _,  // wire-optional JSON key despite a required Rust field
+            serde_skip: _,                 // gates getter emission for JSON-only-constructed types
+            sensitive: _,                  // redacts representations without changing serialization
+            binding_excluded: _,           // drops the field from the generated surface
+            binding_exclusion_reason: _,   // diagnostics only; deliberately not codegen input
+            original_type: _,              // reconstructs pre-sanitize (de)serialization
+            core_field_wrapper_modeled: _, // gates core-typed carried skipped-field storage
+            carried_core_eligible: _,      // gates core-typed carried skipped-field storage
+            version: _,                    // since/deprecated annotation emission
         } = value;
     }
 
@@ -905,6 +925,7 @@ mod tests {
             doc: _,                      // doc-comment emission
             cfg: _,                      // conditional `#[cfg]` propagation
             is_copy: _,                  // gates Copy-vs-clone (avoids clippy::clone_on_copy)
+            is_clone: _,                 // gates Clone eligibility for core-typed carried fields
             has_serde: _,                // gates Codable/serde-bridge conformance emission
             has_default: _,              // gates delegating `impl Default` emission
             serde_tag: _,                // internally-tagged enum property name

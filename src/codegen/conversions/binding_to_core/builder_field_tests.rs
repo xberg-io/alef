@@ -134,6 +134,8 @@ fn boxed_named_field(name: &str, optional: bool, core_wrapper: CoreWrapper) -> F
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     }
 }
 
@@ -270,6 +272,8 @@ fn enum_named_field(name: &str, type_name: &str, optional: bool) -> FieldDef {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     }
 }
 

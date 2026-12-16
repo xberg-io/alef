@@ -88,6 +88,8 @@ pub(super) fn sample_api() -> ApiSurface {
                     original_type: None,
                     binding_excluded: false,
                     binding_exclusion_reason: None,
+                    core_field_wrapper_modeled: false,
+                    carried_core_eligible: None,
                 },
                 FieldDef {
                     version: Default::default(),
@@ -114,6 +116,8 @@ pub(super) fn sample_api() -> ApiSurface {
                     original_type: None,
                     binding_excluded: false,
                     binding_exclusion_reason: None,
+                    core_field_wrapper_modeled: false,
+                    carried_core_eligible: None,
                 },
                 FieldDef {
                     version: Default::default(),
@@ -140,6 +144,8 @@ pub(super) fn sample_api() -> ApiSurface {
                     original_type: None,
                     binding_excluded: false,
                     binding_exclusion_reason: None,
+                    core_field_wrapper_modeled: false,
+                    carried_core_eligible: None,
                 },
             ],
             methods: vec![],
@@ -254,6 +260,7 @@ pub(super) fn sample_api() -> ApiSurface {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            is_clone: false,
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -917,6 +924,8 @@ pub(super) fn visitor_result_string_field(name: &str) -> FieldDef {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     }
 }
 

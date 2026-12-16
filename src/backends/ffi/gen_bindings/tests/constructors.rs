@@ -180,6 +180,7 @@ fn opaque_with_constructor_api() -> ApiSurface {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            is_clone: false,
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),

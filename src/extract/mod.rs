@@ -237,6 +237,8 @@ mod tests {
             binding_exclusion_reason: None,
             original_type: None,
             version: Default::default(),
+            core_field_wrapper_modeled: false,
+            carried_core_eligible: None,
         }
     }
 

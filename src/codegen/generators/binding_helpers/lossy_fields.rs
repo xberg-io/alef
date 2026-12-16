@@ -81,7 +81,14 @@ fn gen_lossy_binding_to_core_fields_inner(
     } else {
         ""
     };
-    let mut out = format!("{allow}let {mut_kw}core_self = {core_path} {{\n");
+    let carried_fields: Vec<&crate::core::ir::FieldDef> =
+        crate::codegen::skipped_fields::carried_skipped_fields(typ).collect();
+    let has_carried = !carried_fields.is_empty();
+    let mut out = if has_carried {
+        format!("{allow}let {mut_kw}core_self = {{\n            let mut __alef_core_self = {core_path} {{\n")
+    } else {
+        format!("{allow}let {mut_kw}core_self = {core_path} {{\n")
+    };
     let core_has_default = typ.has_default;
     for field in &typ.fields {
         if field.binding_excluded {
@@ -93,7 +100,6 @@ fn gen_lossy_binding_to_core_fields_inner(
                     },
                 ));
                 out.push('\n');
-                continue;
             }
             continue;
         }
@@ -362,6 +368,18 @@ fn gen_lossy_binding_to_core_fields_inner(
     if typ.has_stripped_cfg_fields || typ.has_default {
         out.push_str("            ..Default::default()\n");
     }
+    if has_carried {
+        out.push_str("            };\n");
+        for field in carried_fields {
+            let carry_name = crate::codegen::skipped_fields::carried_field_name(&field.name);
+            out.push_str(&format!(
+                "            if let Some(__alef_carried_value) = self.{carry_name}.clone() {{ __alef_core_self.{} = __alef_carried_value; }}\n",
+                field.name
+            ));
+        }
+        out.push_str("            __alef_core_self\n        };\n        ");
+        return out;
+    }
     out.push_str("        };\n        ");
     out
 }
@@ -387,5 +405,48 @@ mod tests {
         };
         let output = gen_lossy_binding_to_core_fields(&typ, "sample", false, &AHashSet::new(), false, false, &[]);
         assert!(output.contains("child: self.child.clone().map(|v| Box::new(v.into()))"));
+    }
+}
+
+#[cfg(test)]
+mod carried_field_tests {
+    use super::*;
+    use crate::core::ir::FieldDef;
+
+    #[test]
+    fn carried_field_is_restored_from_cloned_private_storage_in_lossy_conversion() {
+        let typ = TypeDef {
+            name: "Config".into(),
+            rust_path: "sample::Config".into(),
+            has_default: false,
+            fields: vec![
+                FieldDef {
+                    name: "label".into(),
+                    ty: TypeRef::String,
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "internal".into(),
+                    ty: TypeRef::Primitive(crate::core::ir::PrimitiveType::U64),
+                    binding_excluded: true,
+                    binding_exclusion_reason: Some("alef(skip)".into()),
+                    carried_core_eligible: Some(true),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        let output = gen_lossy_binding_to_core_fields(&typ, "sample", false, &AHashSet::new(), false, false, &[]);
+        assert!(
+            output.contains(
+                "if let Some(__alef_carried_value) = self.__alef_carried_internal.clone() { __alef_core_self.internal = __alef_carried_value; }"
+            ),
+            "{output}"
+        );
+        assert!(output.contains("internal: Default::default()"), "{output}");
+        syn::parse_file(&format!(
+            "impl Config {{ fn build_self(&self) -> sample::Config {{ {output} core_self }} }}"
+        ))
+        .expect("lossy carried restore must be valid Rust");
     }
 }
