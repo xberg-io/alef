@@ -2,7 +2,9 @@ use crate::backends::rustler::gen_bindings::functions::{
     SchedulerConfig, gen_nif_async_function, gen_nif_async_method, gen_nif_function, gen_nif_method,
     regate_ungated_same_name_functions,
 };
-use crate::backends::rustler::gen_bindings::helpers::{collect_types_for_nif_derives, get_module_info};
+use crate::backends::rustler::gen_bindings::helpers::{
+    collect_types_for_nif_derives, elixir_default_marker_field_names, get_module_info,
+};
 use crate::backends::rustler::gen_bindings::rust_items::{
     gen_from_json_nif, gen_nif_init, patch_streaming_default_param, rustler_default_for_type,
 };
@@ -51,14 +53,14 @@ fn api_mentions_bytes(api: &ApiSurface) -> bool {
 
 /// Look up one DTO field on an Elixir map or `%Struct{}` term for the generated `from_term`.
 ///
-/// An absent key and the `:default` marker (the `defstruct` default for a field the core
-/// `Default` supplies) both mean "not supplied", so the field fallback applies. A present `nil`
-/// is returned as a value: on an option field `from_term` decodes it to `None`, while a required
-/// field rejects it instead of silently taking the default. An atom key is tried first (the
-/// shape `defstruct` produces), then a binary key (a decoded string-keyed map), matching the two
-/// map shapes the previous JSON encoding accepted. A present value is returned untouched; only a
-/// decode failure in the caller is an error, never a silent default. ~keep
-const ALEF_TERM_MAP_FIELD_HELPER: &str = r#"fn alef_term_map_field<'a>(
+/// Only an absent key means "not supplied"; a present value, including `nil` and any atom, is
+/// returned untouched for the per-field arms to decode or reject. The `defstruct` default marker
+/// is handled only by fields whose generated struct actually emits it, so a legitimate `:default`
+/// enum value is never mistaken for an absent field. An atom key is tried first (the shape
+/// `defstruct` produces), then a binary key (a decoded string-keyed map), matching the two map
+/// shapes the previous JSON encoding accepted. Only a decode failure in the caller is an error,
+/// never a silent default. ~keep
+pub(super) const ALEF_TERM_MAP_FIELD_HELPER: &str = r#"fn alef_term_map_field<'a>(
     term: rustler::Term<'a>,
     field: &str,
 ) -> Result<Option<rustler::Term<'a>>, String> {
@@ -67,19 +69,12 @@ const ALEF_TERM_MAP_FIELD_HELPER: &str = r#"fn alef_term_map_field<'a>(
     }
     let atom = rustler::Atom::from_str(term.get_env(), field)
         .map_err(|error| format!("could not intern field atom `{field}`: {error:?}"))?;
-    let value = match term.map_get(atom) {
-        Ok(value) => value,
+    match term.map_get(atom) {
+        Ok(value) => Ok(Some(value)),
         Err(_) => match term.map_get(field) {
-            Ok(value) => value,
-            Err(_) => return Ok(None),
+            Ok(value) => Ok(Some(value)),
+            Err(_) => Ok(None),
         },
-    };
-    let default_marker = rustler::Atom::from_str(term.get_env(), "default")
-        .map_err(|error| format!("could not intern default marker atom: {error:?}"))?;
-    if default_marker.eq(&value) {
-        Ok(None)
-    } else {
-        Ok(Some(value))
     }
 }"#;
 
@@ -248,6 +243,8 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
     }
 
     let (_module_name, module_prefix) = get_module_info(api, config);
+    let app_module = heck::ToPascalCase::to_pascal_case(config.elixir_app_name().as_str());
+    let enum_defaults = super::public_files::enum_defaults(api);
 
     let opaque_types: AHashSet<String> = api
         .types
@@ -327,8 +324,16 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
                 let core_default = core_to_binding_for_deserialize
                     .contains(&typ.name)
                     .then(|| crate::codegen::conversions::core_type_path(typ, &core_import));
-                let config_impl =
-                    gen_rustler_config_impl(typ, &mapper, excl, &term_decoded_types, core_default.as_deref());
+                let default_marker_fields =
+                    elixir_default_marker_field_names(typ, &app_module, &enum_defaults, &opaque_types);
+                let config_impl = gen_rustler_config_impl(
+                    typ,
+                    &mapper,
+                    excl,
+                    &term_decoded_types,
+                    core_default.as_deref(),
+                    &default_marker_fields,
+                );
                 builder.add_item(&config_impl);
             }
         }
@@ -390,7 +395,25 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
         builder.add_import("std::sync::Mutex");
         builder.add_import("std::collections::HashMap");
         builder.add_item("static TRAIT_REPLY_COUNTER: AtomicU64 = AtomicU64::new(1);");
-        builder.add_item("type TraitReplyChannel = tokio::sync::oneshot::Sender<std::result::Result<String, String>>;");
+        builder.add_item(
+            "enum TraitReplyChannel {
+    Async(tokio::sync::oneshot::Sender<std::result::Result<String, String>>),
+    Sync(std::sync::mpsc::SyncSender<std::result::Result<String, String>>),
+}
+
+impl TraitReplyChannel {
+    fn send(self, value: std::result::Result<String, String>) {
+        match self {
+            Self::Async(sender) => {
+                let _ = sender.send(value);
+            }
+            Self::Sync(sender) => {
+                let _ = sender.send(value);
+            }
+        }
+    }
+}",
+        );
         builder.add_item(
             "static TRAIT_REPLY_CHANNELS: std::sync::LazyLock<Mutex<HashMap<u64, TraitReplyChannel>>> = \
                  std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));",
@@ -505,6 +528,10 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
         builder.add_item(&crate::backends::rustler::template_env::render(
             "trait_support_nifs.rs.jinja",
             ctx,
+        ));
+        builder.add_item(&crate::backends::rustler::template_env::render(
+            "trait_reply_helpers.rs.jinja",
+            crate::alef_context! {},
         ));
     }
 
@@ -701,7 +728,6 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
     let mut errors_for_emission: Vec<_> = api.errors.iter().collect();
     errors_for_emission.sort_by(|a, b| a.name.cmp(&b.name));
 
-    let app_module = heck::ToPascalCase::to_pascal_case(config.elixir_app_name().as_str());
     let typed_errors = crate::codegen::error_gen::rustler_typed_errors(&api.errors);
     for &error in &typed_errors {
         let module = format!(

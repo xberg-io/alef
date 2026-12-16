@@ -18,6 +18,7 @@ pub use napi::gen_napi_defaults_constructor;
 pub use php::gen_php_kwargs_constructor;
 pub(crate) use php::gen_php_kwargs_constructor_with_rest;
 pub use pyo3::gen_pyo3_kwargs_constructor;
+pub(crate) use rustler::gen_rustler_term_decoder_with_markers;
 pub use rustler::{
     gen_rustler_kwargs_constructor, gen_rustler_kwargs_constructor_with_exclude, gen_rustler_term_decoder,
 };

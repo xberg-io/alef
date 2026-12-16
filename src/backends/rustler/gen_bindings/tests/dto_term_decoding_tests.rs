@@ -340,8 +340,10 @@ fn a_json_binary_still_deserializes_a_term_decoded_dto() {
     );
 }
 
-/// `:default` is the struct marker for a core-defaulted field. An absent key and the marker
-/// select the core default; an explicit `nil` on an option field must decode to `None`.
+/// The private sentinel marks a struct field whose Elixir `defstruct` default cannot be spelled
+/// and must fall back to the core `Default`. An absent key and that sentinel select the core
+/// default; an explicit `nil` on an option field must decode to `None`, and a legitimate enum
+/// variant `:default` must decode as a value rather than being mistaken for a marker.
 fn optional_core_default_api_surface() -> ApiSurface {
     let mut api = test_api();
     let mut timeout = field(
@@ -380,6 +382,36 @@ fn optional_core_default_api_surface() -> ApiSurface {
     api
 }
 
+fn enum_default_core_config_api_surface() -> ApiSurface {
+    let mut api = optional_core_default_api_surface();
+    api.enums.push(crate::core::ir::EnumDef {
+        name: "Mode".to_string(),
+        rust_path: "my_lib::Mode".to_string(),
+        original_rust_path: "my_lib::Mode".to_string(),
+        variants: vec![
+            crate::core::ir::EnumVariant {
+                name: "Default".to_string(),
+                ..Default::default()
+            },
+            crate::core::ir::EnumVariant {
+                name: "Fallback".to_string(),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    });
+    let mut mode = field("mode", TypeRef::Named("Mode".to_string()));
+    mode.typed_default = Some(DefaultValue::EnumVariant("Default".to_string()));
+    let mut optional_mode = field(
+        "optional_mode",
+        TypeRef::Optional(Box::new(TypeRef::Named("Mode".to_string()))),
+    );
+    optional_mode.optional = true;
+    api.types[0].fields.push(mode);
+    api.types[0].fields.push(optional_mode);
+    api
+}
+
 fn generated_public_file(api: &ApiSurface, suffix: &str) -> String {
     RustlerBackend
         .generate_public_api(api, &test_config())
@@ -391,48 +423,511 @@ fn generated_public_file(api: &ApiSurface, suffix: &str) -> String {
 }
 
 #[test]
-fn explicit_nil_on_an_option_field_decodes_to_none_while_absent_uses_core_default() {
+fn generated_decoder_marks_only_core_defaulted_fields_and_preserves_explicit_nil() {
     let api = optional_core_default_api_surface();
     let content = generated_native(&api);
 
     assert!(
-        content.contains("let default_marker = rustler::Atom::from_str(term.get_env(), \"default\")")
-            && content.contains("if default_marker.eq(&value)"),
-        "only the `:default` marker, not `nil`, may mean 'not supplied':\n{content}"
+        content.contains("let alef_default_marker = rustler::Atom::from_str(term.get_env(), \"$alef_default\")"),
+        "the decoder must intern the private marker atom only for marker fields:\n{content}"
     );
     assert!(
-        !content.contains("if rustler::types::atom::nil().eq(&value) {\n        Ok(None)"),
-        "the term helper must return a present `nil` as a value, not an absent field:\n{content}"
+        !content.contains("if default_marker.eq(&value)"),
+        "the shared map field helper must return present values untouched:\n{content}"
     );
     assert!(
         content.contains(
             "timeout_secs: match alef_term_map_field(term, \"timeout_secs\")? {\n                \
              Some(value) if rustler::types::atom::nil().eq(&value) => None,\n                \
+             Some(value) if alef_default_marker.eq(&value) => alef_core_defaults.timeout_secs,\n                \
              Some(value) => value.decode::<Option<u64>>()"
         ),
-        "an explicit `nil` on an option field must decode to `None`, not the core default:\n{content}"
-    );
-    assert!(
-        content.contains("None => alef_core_defaults.timeout_secs,"),
-        "an absent key or the `:default` marker must still take the core default:\n{content}"
+        "an explicit `nil` on an option field must decode to `None` while the marker takes the core default:\n{content}"
     );
 }
 
 #[test]
-fn core_defaulted_struct_fields_use_a_marker_that_the_decoder_maps_to_the_default() {
+fn core_defaulted_struct_fields_use_a_scoped_marker_that_the_decoder_maps_to_the_default() {
     let api = optional_core_default_api_surface();
     let module = generated_public_file(&api, "config.ex");
 
     assert!(
-        module.contains("timeout_secs: :default") && module.contains("maybe_name: :default"),
-        "struct defaults for unrenderable/core-defaulted fields must be the marker, not `nil`:\n{module}"
+        module.contains("timeout_secs: :\"$alef_default\"") && module.contains("maybe_name: :\"$alef_default\""),
+        "struct defaults for unrenderable/core-defaulted fields must use the private marker:\n{module}"
     );
     assert!(
         !module.contains("timeout_secs: nil") && !module.contains("maybe_name: nil"),
         "an option field's struct default must not be a literal `nil`:\n{module}"
     );
+    let reject_line = module
+        .lines()
+        .find(|line| line.contains("Enum.reject"))
+        .expect("Jason encoder must reject absent values");
     assert!(
-        module.contains("v == nil or v == :default"),
-        "the Jason encoder must drop the marker like it drops an absent nil:\n{module}"
+        reject_line.contains("k in [:timeout_secs, :maybe_name]") && reject_line.contains("v == :\"$alef_default\""),
+        "the Jason encoder must drop only marker fields carrying the private marker:\n{module}"
+    );
+    assert!(
+        !reject_line.contains("v == :default"),
+        "the Jason encoder must never drop a legitimate `:default` value:\n{module}"
+    );
+}
+
+#[test]
+fn generated_struct_and_jason_encoder_keep_legitimate_enum_default_values() {
+    let api = enum_default_core_config_api_surface();
+    let module = generated_public_file(&api, "config.ex");
+
+    assert!(
+        module.contains("mode: :default"),
+        "a required enum field whose default is the `Default` variant keeps the real `:default` atom:\n{module}"
+    );
+    assert!(
+        module.contains("optional_mode: :\"$alef_default\""),
+        "an optional enum field's unrenderable default uses the private sentinel, not a legitimate atom:\n{module}"
+    );
+    let reject_line = module
+        .lines()
+        .find(|line| line.contains("Enum.reject"))
+        .expect("Jason encoder must reject absent values");
+    assert!(
+        reject_line.contains("k in [:timeout_secs, :maybe_name, :optional_mode]"),
+        "only fields whose defstruct emitted the marker may be rejected by key:\n{module}"
+    );
+    assert!(
+        !reject_line.contains(":mode"),
+        "the legitimate enum field key must not be marker-scoped:\n{module}"
+    );
+    assert!(
+        !reject_line.contains("v == :default"),
+        "a legitimate enum field valued `:default` must survive JSON encoding:\n{module}"
+    );
+}
+
+#[test]
+fn generated_term_decoder_behaves_for_markers_enum_defaults_nil_and_absent_keys() {
+    use crate::backends::rustler::gen_bindings::helpers::elixir_default_marker_field_names;
+    use crate::backends::rustler::gen_bindings::native::ALEF_TERM_MAP_FIELD_HELPER;
+    use ahash::AHashSet;
+    use std::collections::{HashMap, HashSet};
+
+    fn term_type(ty: &TypeRef) -> String {
+        match ty {
+            TypeRef::Primitive(PrimitiveType::U64) => "u64".to_string(),
+            TypeRef::String => "String".to_string(),
+            TypeRef::Optional(inner) => format!("Option<{}>", term_type(inner)),
+            TypeRef::Named(name) => name.clone(),
+            _ => "()".to_string(),
+        }
+    }
+
+    let mut timeout = field(
+        "timeout_secs",
+        TypeRef::Optional(Box::new(TypeRef::Primitive(PrimitiveType::U64))),
+    );
+    timeout.optional = true;
+    timeout.typed_default = Some(DefaultValue::FunctionCall(
+        "my_lib::Config::default_timeout".to_string(),
+    ));
+    let mut maybe_name = field("maybe_name", TypeRef::Optional(Box::new(TypeRef::String)));
+    maybe_name.optional = true;
+    let mut mode = field("mode", TypeRef::Named("Mode".to_string()));
+    mode.typed_default = Some(DefaultValue::EnumVariant("Default".to_string()));
+    let required_count = field("required_count", TypeRef::Primitive(PrimitiveType::U64));
+    let mut nested = field(
+        "nested",
+        TypeRef::Optional(Box::new(TypeRef::Named("Inner".to_string()))),
+    );
+    nested.optional = true;
+
+    let config_typ = TypeDef {
+        name: "Config".to_string(),
+        rust_path: "my_lib::Config".to_string(),
+        original_rust_path: "my_lib::Config".to_string(),
+        has_default: true,
+        has_serde: true,
+        fields: vec![timeout, maybe_name, mode, required_count, nested],
+        ..Default::default()
+    };
+    let marker_fields = elixir_default_marker_field_names(&config_typ, "MyLib", &HashMap::new(), &AHashSet::new());
+    assert_eq!(
+        marker_fields,
+        AHashSet::from_iter([
+            "timeout_secs".to_string(),
+            "maybe_name".to_string(),
+            "nested".to_string(),
+        ]),
+        "the marker set must include only fields whose defstruct default is the sentinel"
+    );
+    let decoder = crate::codegen::config_gen::gen_rustler_term_decoder_with_markers(
+        &config_typ,
+        &term_type,
+        &HashSet::new(),
+        &AHashSet::from_iter(["Config".to_string(), "Inner".to_string()]),
+        Some("core_cfg::Config"),
+        &marker_fields,
+    );
+
+    let mut lib_rs = String::new();
+    lib_rs.push_str(
+        r#"#![allow(dead_code, unused_imports, unused_variables)]
+
+mod rustler {
+    #[derive(Clone, Copy)]
+    pub struct Env;
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub enum Value {
+        Atom(String),
+        U64(u64),
+        Text(String),
+        Map(Vec<(String, Value)>),
+    }
+
+    #[derive(Clone, Copy)]
+    pub struct Term<'a> {
+        env: Env,
+        pub value: &'a Value,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum TermType {
+        Map,
+        Other,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct Error;
+
+    pub trait MapKey {
+        fn key(self) -> String;
+    }
+
+    impl MapKey for Atom {
+        fn key(self) -> String {
+            self.name
+        }
+    }
+
+    impl MapKey for &str {
+        fn key(self) -> String {
+            self.to_string()
+        }
+    }
+
+    impl<'a> Term<'a> {
+        pub fn new(env: Env, value: &'a Value) -> Self {
+            Self { env, value }
+        }
+
+        pub fn get_env(&self) -> Env {
+            self.env
+        }
+
+        pub fn get_type(&self) -> TermType {
+            match self.value {
+                Value::Map(_) => TermType::Map,
+                _ => TermType::Other,
+            }
+        }
+
+        pub fn map_get<K: MapKey>(&self, key: K) -> Result<Term<'a>, ()> {
+            let key = key.key();
+            match self.value {
+                Value::Map(entries) => entries
+                    .iter()
+                    .find(|entry| entry.0.as_str() == key.as_str())
+                    .map(|(_, value)| Term { env: self.env, value })
+                    .ok_or(()),
+                _ => Err(()),
+            }
+        }
+
+        pub fn decode<T: Decoder<'a>>(self) -> Result<T, Error> {
+            T::decode(self)
+        }
+    }
+
+    pub trait Decoder<'a>: Sized {
+        fn decode(term: Term<'a>) -> Result<Self, Error>;
+    }
+
+    pub mod types {
+        pub mod atom {
+            use super::super::{Env, Term, Value};
+
+            #[derive(Debug, Clone)]
+            pub struct Atom {
+                pub(crate) name: String,
+            }
+
+            impl Atom {
+                pub fn from_str(_env: Env, name: &str) -> Result<Self, String> {
+                    Ok(Self {
+                        name: name.to_string(),
+                    })
+                }
+
+                pub fn eq(&self, value: &Term<'_>) -> bool {
+                    match value.value {
+                        Value::Atom(name) => name.as_str() == self.name.as_str(),
+                        _ => false,
+                    }
+                }
+            }
+
+            pub fn nil() -> Atom {
+                Atom {
+                    name: "nil".to_string(),
+                }
+            }
+        }
+    }
+
+    pub use types::atom::Atom;
+}
+
+"#,
+    );
+    lib_rs.push_str(ALEF_TERM_MAP_FIELD_HELPER);
+    lib_rs.push_str(
+        r#"
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Mode {
+    Default,
+    Fallback,
+}
+
+impl<'a> rustler::Decoder<'a> for u64 {
+    fn decode(term: rustler::Term<'a>) -> Result<Self, rustler::Error> {
+        match term.value {
+            rustler::Value::U64(value) => Ok(*value),
+            _ => Err(rustler::Error),
+        }
+    }
+}
+
+impl<'a> rustler::Decoder<'a> for String {
+    fn decode(term: rustler::Term<'a>) -> Result<Self, rustler::Error> {
+        match term.value {
+            rustler::Value::Text(value) => Ok(value.clone()),
+            _ => Err(rustler::Error),
+        }
+    }
+}
+
+impl<'a, T: rustler::Decoder<'a>> rustler::Decoder<'a> for Option<T> {
+    fn decode(term: rustler::Term<'a>) -> Result<Self, rustler::Error> {
+        match term.value {
+            rustler::Value::Atom(name) if name.as_str() == "nil" => Ok(None),
+            _ => T::decode(term).map(Some),
+        }
+    }
+}
+
+impl<'a> rustler::Decoder<'a> for Mode {
+    fn decode(term: rustler::Term<'a>) -> Result<Self, rustler::Error> {
+        match term.value {
+            rustler::Value::Atom(name) if name.as_str() == "default" => Ok(Mode::Default),
+            rustler::Value::Atom(name) if name.as_str() == "fallback" => Ok(Mode::Fallback),
+            _ => Err(rustler::Error),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Inner {
+    pub value: u64,
+}
+
+impl Inner {
+    pub fn from_term(term: rustler::Term<'_>) -> Result<Self, String> {
+        match term.get_type() {
+            rustler::TermType::Map => Ok(Self { value: 1 }),
+            _ => Err("Inner: expected a map".to_string()),
+        }
+    }
+}
+
+mod core_cfg {
+    use super::{Inner, Mode};
+
+    pub struct Config {
+        pub timeout_secs: Option<u64>,
+        pub maybe_name: Option<String>,
+        pub mode: Mode,
+        pub required_count: u64,
+        pub nested: Option<Inner>,
+    }
+
+    impl Default for Config {
+        fn default() -> Self {
+            Self {
+                timeout_secs: Some(99),
+                maybe_name: Some("core".to_string()),
+                mode: Mode::Fallback,
+                required_count: 7,
+                nested: Some(Inner { value: 5 }),
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Config {
+    pub timeout_secs: Option<u64>,
+    pub maybe_name: Option<String>,
+    pub mode: Mode,
+    pub required_count: u64,
+    pub nested: Option<Inner>,
+}
+
+impl From<core_cfg::Config> for Config {
+    fn from(value: core_cfg::Config) -> Self {
+        Self {
+            timeout_secs: value.timeout_secs,
+            maybe_name: value.maybe_name,
+            mode: value.mode,
+            required_count: value.required_count,
+            nested: value.nested,
+        }
+    }
+}
+
+impl Config {
+"#,
+    );
+    lib_rs.push_str(&decoder);
+    lib_rs.push_str(
+        r#"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn decode(entries: Vec<(&str, rustler::Value)>) -> Result<Config, String> {
+        let map = rustler::Value::Map(
+            entries
+                .into_iter()
+                .map(|(key, value)| (key.to_string(), value))
+                .collect(),
+        );
+        let env = rustler::Env;
+        Config::from_term(rustler::Term::new(env, &map))
+    }
+
+    #[test]
+    fn legitimate_enum_default_decodes_as_the_variant() {
+        let config = decode(vec![("mode", rustler::Value::Atom("default".to_string()))])
+            .expect("a legitimate :default enum value must decode");
+        assert_eq!(
+            config.mode,
+            Mode::Default,
+            "a present :default enum value must decode as Mode::Default, not the core default Mode::Fallback"
+        );
+    }
+
+    #[test]
+    fn sentinel_maps_to_core_default_only_on_marker_fields() {
+        let config = decode(vec![
+            ("timeout_secs", rustler::Value::Atom("$alef_default".to_string())),
+            ("maybe_name", rustler::Value::Atom("$alef_default".to_string())),
+            ("nested", rustler::Value::Atom("$alef_default".to_string())),
+        ])
+        .expect("marker values on marker fields must decode");
+        assert_eq!(config.timeout_secs, Some(99));
+        assert_eq!(config.maybe_name, Some("core".to_string()));
+        assert_eq!(config.nested, Some(Inner { value: 5 }));
+
+        let mode_error = decode(vec![(
+            "mode",
+            rustler::Value::Atom("$alef_default".to_string()),
+        )])
+        .expect_err("a non-marker field must reject the sentinel");
+        assert!(mode_error.contains("mode"), "{mode_error}");
+
+        let count_error = decode(vec![(
+            "required_count",
+            rustler::Value::Atom("$alef_default".to_string()),
+        )])
+        .expect_err("a required non-marker field must reject the sentinel");
+        assert!(count_error.contains("required_count"), "{count_error}");
+    }
+
+    #[test]
+    fn required_field_default_atom_is_rejected_unless_it_is_a_marker_field() {
+        let error = decode(vec![(
+            "required_count",
+            rustler::Value::Atom("default".to_string()),
+        )])
+        .expect_err("a required field must not treat :default as an absent marker");
+        assert!(error.contains("required_count"), "{error}");
+    }
+
+    #[test]
+    fn explicit_nil_on_option_fields_decodes_to_none_including_nested_dtos() {
+        let nil = || rustler::Value::Atom("nil".to_string());
+        let config = decode(vec![
+            ("timeout_secs", nil()),
+            ("maybe_name", nil()),
+            ("nested", nil()),
+        ])
+        .expect("explicit nil on option fields must decode");
+        assert_eq!(config.timeout_secs, None);
+        assert_eq!(config.maybe_name, None);
+        assert_eq!(config.nested, None);
+    }
+
+    #[test]
+    fn absent_keys_take_core_defaults() {
+        let config = decode(Vec::new()).expect("an empty map must decode from core defaults");
+        assert_eq!(config.timeout_secs, Some(99));
+        assert_eq!(config.maybe_name, Some("core".to_string()));
+        assert_eq!(config.mode, Mode::Fallback);
+        assert_eq!(config.required_count, 7);
+        assert_eq!(config.nested, Some(Inner { value: 5 }));
+    }
+
+    #[test]
+    fn present_values_still_decode() {
+        let config = decode(vec![
+            ("timeout_secs", rustler::Value::U64(5)),
+            ("maybe_name", rustler::Value::Text("custom".to_string())),
+        ])
+        .expect("present values must decode");
+        assert_eq!(config.timeout_secs, Some(5));
+        assert_eq!(config.maybe_name, Some("custom".to_string()));
+    }
+}
+"#,
+    );
+
+    let dir = tempfile::tempdir().expect("tempdir must succeed");
+    std::fs::create_dir_all(dir.path().join("src")).expect("src dir");
+    std::fs::write(
+        dir.path().join("Cargo.toml"),
+        r#"[package]
+name = "alef_term_decoder_fixture"
+version = "0.1.0"
+edition = "2024"
+"#,
+    )
+    .expect("Cargo.toml");
+    std::fs::write(dir.path().join("src/lib.rs"), lib_rs).expect("src/lib.rs");
+
+    let output = std::process::Command::new("cargo")
+        .args(["test", "--offline", "--quiet"])
+        .current_dir(dir.path())
+        .env("CARGO_INCREMENTAL", "0")
+        .env("RUSTC_WRAPPER", "")
+        .output()
+        .expect("cargo test must run");
+    assert!(
+        output.status.success(),
+        "generated term decoder behavior fixture failed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
     );
 }

@@ -113,9 +113,10 @@ pub fn gen_rustler_kwargs_constructor_with_exclude(
 /// A native term keeps a byte payload an Erlang binary and decodes through the mirror struct's
 /// `AlefBytes` field type instead. Three shapes must match the previous serde behaviour:
 ///
-/// - An absent key and the struct's `:default` marker mean "not supplied": the field default
-///   applies. A present `nil` is a value: an option field decodes it to `None`, while a required
-///   field rejects it instead of silently taking the default.
+/// - An absent key and the struct's private default marker mean "not supplied": the field
+///   default applies. Only fields whose Elixir `defstruct` emitted that marker accept it; a
+///   present `nil` is a value: an option field decodes it to `None`, while a required field
+///   rejects it instead of silently taking the default.
 /// - A present value that does not decode is an error naming the field, never a silent default.
 /// - A nested `has_default` mirror struct is decoded through its own `from_term`, so a partial
 ///   `%Config{}` keeps working at any depth.
@@ -130,6 +131,30 @@ pub fn gen_rustler_term_decoder(
     term_decoded_types: &AHashSet<String>,
     core_default: Option<&str>,
 ) -> String {
+    gen_rustler_term_decoder_with_markers(
+        typ,
+        type_mapper,
+        exclude_fields,
+        term_decoded_types,
+        core_default,
+        &AHashSet::new(),
+    )
+}
+
+/// Generate the term decoder with the field names whose Elixir `defstruct` emitted the default
+/// marker. Only those fields treat the marker as "not supplied"; every other present atom decodes
+/// as a real value, so a legitimate `:default` enum variant is never swallowed. ~keep
+pub fn gen_rustler_term_decoder_with_markers(
+    typ: &TypeDef,
+    type_mapper: &dyn Fn(&TypeRef) -> String,
+    exclude_fields: &HashSet<String>,
+    term_decoded_types: &AHashSet<String>,
+    core_default: Option<&str>,
+    default_marker_fields: &AHashSet<String>,
+) -> String {
+    let has_marker_field = constructor_fields(typ)
+        .filter(|f| !exclude_fields.contains(&f.name))
+        .any(|f| default_marker_fields.contains(&f.name));
     let fields: Vec<_> = constructor_fields(typ)
         .filter(|f| !exclude_fields.contains(&f.name))
         .map(|field| {
@@ -138,16 +163,29 @@ pub fn gen_rustler_term_decoder(
                 name => crate::codegen::naming::internal_rust_identifier(&field.name),
                 key => field.name.to_snake_case(),
                 optional => field_is_optional(field),
+                uses_default_marker => default_marker_fields.contains(&field.name),
                 decode => term_field_decode(field, &expected, term_decoded_types),
                 fallback => field_fallback(field, typ, core_default),
             }
         })
         .collect();
 
+    let mut prelude_lines = Vec::new();
+    let core_prelude = core_default_prelude(core_default);
+    if !core_prelude.is_empty() {
+        prelude_lines.push(core_prelude);
+    }
+    if has_marker_field {
+        prelude_lines.push(
+            "let alef_default_marker = rustler::Atom::from_str(term.get_env(), \"$alef_default\")\n            .map_err(|error| format!(\"could not intern default marker atom: {error:?}\"))?;".to_string(),
+        );
+    }
+    let prelude = prelude_lines.join("\n        ");
+
     crate::codegen::template_env::render(
         "config_gen/rustler_term_decoder.jinja",
         crate::alef_context! {
-            prelude => core_default_prelude(core_default),
+            prelude => prelude,
             fields => fields,
         },
     )

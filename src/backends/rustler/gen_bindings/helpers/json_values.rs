@@ -1,4 +1,4 @@
-use crate::core::ir::{FieldDef, TypeRef};
+use crate::core::ir::{FieldDef, TypeDef, TypeRef};
 use ahash::AHashSet;
 use heck::ToSnakeCase;
 use std::collections::HashMap;
@@ -294,6 +294,45 @@ fn elixir_named_enum_default(
         None if default.unit_atoms.contains(atom) => format!(":{atom}"),
         None => "nil".to_string(),
     })
+}
+
+/// Sentinel atom literal for a `defstruct` field whose Elixir default cannot be spelled and must
+/// fall back to the core `Default`. The `$` cannot appear in a Rust identifier, so no generated
+/// enum variant atom can collide with it. ~keep
+pub(in crate::backends::rustler::gen_bindings) const ELIXIR_DEFAULT_MARKER_LITERAL: &str = ":\"$alef_default\"";
+
+/// Derive the Elixir `defstruct` default for one field together with whether it emitted the
+/// default marker. Shared by the Elixir struct module and the Rust term decoder so both agree on
+/// which fields carry the marker; a field with a legitimate `:default` enum value is not marked. ~keep
+pub(in crate::backends::rustler::gen_bindings) fn elixir_field_default_with_marker(
+    typ: &TypeDef,
+    field: &FieldDef,
+    app_module: &str,
+    enum_defaults: &HashMap<String, ElixirEnumDefault>,
+    opaque_types: &AHashSet<String>,
+) -> (String, bool) {
+    let raw_default = elixir_field_default(field, &field.ty, app_module, enum_defaults, opaque_types);
+    if typ.has_default && raw_default == "nil" {
+        (ELIXIR_DEFAULT_MARKER_LITERAL.to_string(), true)
+    } else {
+        (raw_default, false)
+    }
+}
+
+/// Fields whose generated Elixir `defstruct` default is the default marker.
+pub(in crate::backends::rustler::gen_bindings) fn elixir_default_marker_field_names(
+    typ: &TypeDef,
+    app_module: &str,
+    enum_defaults: &HashMap<String, ElixirEnumDefault>,
+    opaque_types: &AHashSet<String>,
+) -> AHashSet<String> {
+    crate::codegen::shared::binding_fields(&typ.fields)
+        .filter_map(|field| {
+            elixir_field_default_with_marker(typ, field, app_module, enum_defaults, opaque_types)
+                .1
+                .then(|| field.name.clone())
+        })
+        .collect()
 }
 
 /// Derive an Elixir default expression for a struct field.

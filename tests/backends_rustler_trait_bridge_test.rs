@@ -326,26 +326,25 @@ fn test_plugin_bridge_sync_method_uses_owned_env_and_map_get() {
 }
 
 #[test]
-fn test_plugin_bridge_sync_method_waits_for_reply_off_the_async_worker() {
+fn test_plugin_bridge_sync_method_waits_for_reply_with_runtime_independent_helpers() {
     let trait_def = make_trait_def("Analyzer", vec![make_method("analyze", TypeRef::String, true, false)]);
     let cfg = make_plugin_bridge_cfg("Analyzer");
     let code = gen_trait_bridge(&trait_def, &cfg, "my_lib", "Error", "Error::from({msg})", &make_api())
         .expect("trait bridge generation should succeed");
 
     assert!(
-        code.code.contains("tokio::task::block_in_place(|| rx.blocking_recv())"),
-        "a sync trait method must wait for the host reply outside the async worker, got:\n{}",
+        code.code.contains("std::sync::mpsc::sync_channel"),
+        "a sync trait method must wait on a standard channel that is safe in every runtime flavor, got:\n{}",
         code.code
     );
     assert!(
-        code.code
-            .contains("handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread"),
-        "block_in_place must be gated on the multi-thread runtime, got:\n{}",
+        code.code.contains("alef_trait_send(") && code.code.contains("alef_trait_wait("),
+        "sync send and wait must route through the runtime-aware helpers, got:\n{}",
         code.code
     );
     assert!(
-        !code.code.contains("match rx.blocking_recv()"),
-        "the reply wait must not call blocking_recv directly inside the runtime context, got:\n{}",
+        !code.code.contains("blocking_recv"),
+        "the reply wait must not call Tokio's runtime-bound blocking_recv, got:\n{}",
         code.code
     );
 }
@@ -358,14 +357,19 @@ fn test_plugin_bridge_infallible_sync_method_keeps_comment_off_the_match_line() 
         .expect("trait bridge generation should succeed");
 
     assert!(
-        code.code
-            .contains("match reply {\n            // This method's Rust signature is infallible"),
-        "the infallible-method comment must stay on its own line, got:\n{}",
+        code.code.lines().any(|line| line
+            .trim_start()
+            .starts_with("// This method's Rust signature is infallible")),
+        "the infallible-method comment must still be emitted, got:\n{}",
         code.code
     );
+    let joined = code
+        .code
+        .lines()
+        .find(|line| line.contains("match reply") && line.contains("//"));
     assert!(
-        !code.code.contains("match reply {    //"),
-        "the comment must not join the match line, got:\n{}",
+        joined.is_none(),
+        "a comment must not join the match line, got:\n{}",
         code.code
     );
 }

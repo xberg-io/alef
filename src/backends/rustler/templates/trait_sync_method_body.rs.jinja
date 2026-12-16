@@ -1,6 +1,9 @@
 let reply_id = TRAIT_REPLY_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-let (tx, rx) = tokio::sync::oneshot::channel::<Result<String, String>>();
-TRAIT_REPLY_CHANNELS.lock().unwrap().insert(reply_id, tx);
+let (tx, rx) = std::sync::mpsc::sync_channel::<Result<String, String>>(1);
+TRAIT_REPLY_CHANNELS
+    .lock()
+    .unwrap()
+    .insert(reply_id, TraitReplyChannel::Sync(tx));
 arm_trait_call_timeout(reply_id);
 
 let pid = self.inner;
@@ -11,7 +14,7 @@ let {{ arg.binding }} = {{ arg.owned_expr }};
 
 let method = "{{ method_name }}";
 
-drop(tokio::task::spawn_blocking(move || {
+alef_trait_send(move || {
     let mut env = rustler::OwnedEnv::new();
     let _ = env.send_and_clear(&pid, |env| {
         let {% if native_args %}mut {% endif %}args_map = rustler::Term::map_new(env);
@@ -20,15 +23,9 @@ drop(tokio::task::spawn_blocking(move || {
 {%- endfor %}
         (rustler::types::atom::Atom::from_str(env, "trait_call").unwrap(), method, args_map, reply_id).encode(env)
     });
-}));
+});
 
-let reply = if tokio::runtime::Handle::try_current()
-    .is_ok_and(|handle| handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread)
-{
-    tokio::task::block_in_place(|| rx.blocking_recv())
-} else {
-    rx.blocking_recv()
-};
+let reply = alef_trait_wait(|| rx.recv());
 
 match reply {
 {% if has_error %}    Ok(Ok(json)) => serde_json::from_str(&json).map_err(|_e| {{ error_deser }}),
