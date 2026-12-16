@@ -208,9 +208,13 @@ pub(super) fn gen_struct(
         });
 
     let has_float32_field = binding_fields(&typ.fields).any(|f| float32_field_shape(f, typ).is_some());
+    let carried_fields: Vec<&FieldDef> = crate::codegen::skipped_fields::carried_skipped_fields(typ).collect();
+    let manual_object = !carried_fields.is_empty();
 
     let mut struct_builder = StructBuilder::new(&format!("{prefix}{}", typ.name));
-    struct_builder.add_attr(&format!("napi(object, js_name = \"{}\")", typ.name));
+    if !manual_object {
+        struct_builder.add_attr(&format!("napi(object, js_name = \"{}\")", typ.name));
+    }
     if has_serde && has_serde_with_field {
         struct_builder.add_attr("serde_with::serde_as");
     }
@@ -232,30 +236,39 @@ pub(super) fn gen_struct(
             struct_builder.add_derive("serde::Deserialize");
         }
     }
+    let dto_name = format!("__Alef{prefix}{}NapiObject", typ.name);
+    let mut dto_builder = if manual_object {
+        let mut builder = StructBuilder::new(&dto_name);
+        builder.add_attr(&format!("napi(object, js_name = \"{}\")", typ.name));
+        Some(builder)
+    } else {
+        None
+    };
+
+    let map_bytes_field_type = |ty: &TypeRef| -> String {
+        fn replace_bytes(ty: &TypeRef, mapper: &NapiMapper) -> String {
+            match ty {
+                TypeRef::Bytes => "JsBytes".to_string(),
+                TypeRef::Optional(inner) => format!("Option<{}>", replace_bytes(inner, mapper)),
+                TypeRef::Map(k, v) => {
+                    format!("HashMap<{}, {}>", replace_bytes(k, mapper), replace_bytes(v, mapper))
+                }
+                TypeRef::Vec(inner) => {
+                    if crate::backends::napi::type_map::is_f32_vec(ty) {
+                        crate::backends::napi::type_map::FLOAT32_ARRAY.to_string()
+                    } else {
+                        format!("Vec<{}>", replace_bytes(inner, mapper))
+                    }
+                }
+                other => mapper.map_type(other),
+            }
+        }
+        replace_bytes(ty, mapper)
+    };
 
     let _ = never_skip_cfg_field_names;
     for field in binding_fields(&typ.fields) {
         // Opaque NAPI classes (e.g. JsVisitorHandle) cannot be embedded in `#[napi(object)]`
-        let map_bytes_field_type = |ty: &TypeRef| -> String {
-            fn replace_bytes(ty: &TypeRef, mapper: &NapiMapper) -> String {
-                match ty {
-                    TypeRef::Bytes => "JsBytes".to_string(),
-                    TypeRef::Optional(inner) => format!("Option<{}>", replace_bytes(inner, mapper)),
-                    TypeRef::Map(k, v) => {
-                        format!("HashMap<{}, {}>", replace_bytes(k, mapper), replace_bytes(v, mapper))
-                    }
-                    TypeRef::Vec(inner) => {
-                        if crate::backends::napi::type_map::is_f32_vec(ty) {
-                            crate::backends::napi::type_map::FLOAT32_ARRAY.to_string()
-                        } else {
-                            format!("Vec<{}>", replace_bytes(inner, mapper))
-                        }
-                    }
-                    other => mapper.map_type(other),
-                }
-            }
-            replace_bytes(ty, mapper)
-        };
         let (base_type, already_optional): (String, bool) = match &field.ty {
             TypeRef::Named(name) if opaque_types.contains(name) => {
                 ("napi::bindgen_prelude::Object<'static>".to_string(), false)
@@ -369,7 +382,44 @@ pub(super) fn gen_struct(
                 crate::codegen::doc_emission::DocTarget::TsDoc,
             )
         };
-        struct_builder.add_field_with_doc(&field.name, &field_type, attrs, &sanitized_field_doc);
+        if let Some(dto_builder) = dto_builder.as_mut() {
+            let dto_attrs: Vec<String> = attrs.iter().filter(|attr| attr.starts_with("napi(")).cloned().collect();
+            let main_attrs: Vec<String> = attrs
+                .iter()
+                .filter(|attr| !attr.starts_with("napi("))
+                .cloned()
+                .collect();
+            struct_builder.add_field_with_doc(&field.name, &field_type, main_attrs, &sanitized_field_doc);
+            dto_builder.add_field_with_doc(&field.name, &field_type, dto_attrs, &sanitized_field_doc);
+        } else {
+            struct_builder.add_field_with_doc(&field.name, &field_type, attrs, &sanitized_field_doc);
+        }
+    }
+
+    for field in &carried_fields {
+        let base_type = match &field.ty {
+            TypeRef::Named(name) if opaque_types.contains(name) => "napi::bindgen_prelude::Object<'static>".to_string(),
+            TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Named(name) if opaque_types.contains(name)) => {
+                "Option<napi::bindgen_prelude::Object<'static>>".to_string()
+            }
+            _ => map_bytes_field_type(&field.ty),
+        };
+        let field_type =
+            if field.optional && !matches!(field.ty, TypeRef::Optional(_)) && !base_type.starts_with("Option<") {
+                format!("Option<{base_type}>")
+            } else {
+                base_type
+            };
+        let mut attrs = vec!["allow(dead_code)".to_string()];
+        if has_serde {
+            attrs.push("serde(skip)".to_string());
+        }
+        struct_builder.add_private_field_with_doc(
+            &crate::codegen::skipped_fields::carried_field_name(&field.name),
+            &format!("Option<{field_type}>"),
+            attrs,
+            "",
+        );
     }
 
     let body = struct_builder.build();
@@ -378,10 +428,21 @@ pub(super) fn gen_struct(
         crate::codegen::doc_emission::sanitize_rust_idioms(&typ.doc, crate::codegen::doc_emission::DocTarget::TsDoc);
     crate::codegen::doc_emission::emit_rustdoc(&mut out, &sanitized_doc, "");
     out.push_str(&body);
+    if let Some(dto_builder) = dto_builder {
+        let visible_fields: Vec<&FieldDef> = binding_fields(&typ.fields).collect();
+        out.push_str(&format!("\n{}\n", dto_builder.build()));
+        out.push_str(&gen_napi_manual_object_impls(
+            typ,
+            prefix,
+            &dto_name,
+            &visible_fields,
+            &carried_fields,
+        ));
+    }
     if has_float32_field {
         let binding_name = format!("{prefix}{}", typ.name);
         let fields: Vec<_> = binding_fields(&typ.fields).collect();
-        let clone_fields: Vec<String> = fields
+        let mut clone_fields: Vec<String> = fields
             .iter()
             .map(|field| {
                 let expr = float32_field_shape(field, typ).map_or_else(
@@ -391,7 +452,7 @@ pub(super) fn gen_struct(
                 format!("            {}: {expr},", field.name)
             })
             .collect();
-        let default_fields: Vec<String> = fields
+        let mut default_fields: Vec<String> = fields
             .iter()
             .map(|field| {
                 let expr = float32_field_shape(field, typ)
@@ -399,6 +460,11 @@ pub(super) fn gen_struct(
                 format!("            {}: {expr},", field.name)
             })
             .collect();
+        for field in &carried_fields {
+            let carry_name = crate::codegen::skipped_fields::carried_field_name(&field.name);
+            clone_fields.push(format!("            {carry_name}: self.{carry_name}.clone(),"));
+            default_fields.push(format!("            {carry_name}: None,"));
+        }
         out.push_str(&format!(
             "\nimpl Clone for {binding_name} {{\n    fn clone(&self) -> Self {{\n        Self {{\n{}\n        }}\n    }}\n}}\n",
             clone_fields.join("\n")
@@ -412,6 +478,69 @@ pub(super) fn gen_struct(
         out.push_str(&gen_delegating_deserialize_impl(typ, core_import, prefix, &[]));
     }
     out
+}
+
+/// Manual NAPI object bridge for a binding type that carries private skipped-field storage.
+///
+/// `#[napi(object)]` only accounts for public fields and reconstructs the struct exhaustively, so
+/// the carried fields live on a private-visibility mirror binding instead. A helper DTO with the
+/// visible fields provides the JS object conversion; the binding's public JS surface stays the DTO's.
+fn gen_napi_manual_object_impls(
+    typ: &TypeDef,
+    prefix: &str,
+    dto_name: &str,
+    visible_fields: &[&FieldDef],
+    carried_fields: &[&FieldDef],
+) -> String {
+    let binding_name = format!("{prefix}{}", typ.name);
+    let destruct_pattern = if visible_fields.is_empty() {
+        "..".to_string()
+    } else {
+        let names: Vec<String> = visible_fields
+            .iter()
+            .map(|field| crate::codegen::naming::internal_rust_identifier(&field.name))
+            .collect();
+        format!("{}, ..", names.join(", "))
+    };
+    let dto_inits: Vec<String> = visible_fields
+        .iter()
+        .map(|field| crate::codegen::naming::internal_rust_identifier(&field.name))
+        .collect();
+    let mut from_inits: Vec<String> = visible_fields
+        .iter()
+        .map(|field| {
+            let ident = crate::codegen::naming::internal_rust_identifier(&field.name);
+            format!("{ident}: dto.{ident}")
+        })
+        .collect();
+    for field in carried_fields {
+        from_inits.push(format!(
+            "{}: None",
+            crate::codegen::skipped_fields::carried_field_name(&field.name)
+        ));
+    }
+    format!(
+        "\nimpl napi::bindgen_prelude::ToNapiValue for {binding_name} {{\n    \
+         unsafe fn to_napi_value(env: napi::bindgen_prelude::sys::napi_env, val: {binding_name}) \
+         -> napi::bindgen_prelude::Result<napi::bindgen_prelude::sys::napi_value> {{\n        \
+         let {binding_name} {{ {destruct_pattern} }} = val;\n        \
+         let dto = {dto_name} {{ {dto_inits} }};\n        \
+         unsafe {{ <{dto_name} as napi::bindgen_prelude::ToNapiValue>::to_napi_value(env, dto) }}\n    \
+         }}\n}}\n\
+         impl napi::bindgen_prelude::FromNapiValue for {binding_name} {{\n    \
+         unsafe fn from_napi_value(env: napi::bindgen_prelude::sys::napi_env, napi_val: \
+         napi::bindgen_prelude::sys::napi_value) -> napi::bindgen_prelude::Result<Self> {{\n        \
+         let dto = unsafe {{ <{dto_name} as napi::bindgen_prelude::FromNapiValue>::from_napi_value(env, napi_val)? }};\n        \
+         Ok(Self {{ {from_inits} }})\n    \
+         }}\n}}\n\
+         impl napi::bindgen_prelude::ValidateNapiValue for {binding_name} {{}}\n\
+         impl napi::bindgen_prelude::TypeName for {binding_name} {{\n    \
+         fn type_name() -> &'static str {{ \"{binding_name}\" }}\n    \
+         fn value_type() -> napi::ValueType {{ napi::ValueType::Object }}\n}}\n",
+        destruct_pattern = destruct_pattern,
+        dto_inits = dto_inits.join(", "),
+        from_inits = from_inits.join(", "),
+    )
 }
 
 /// Generate a static method binding.

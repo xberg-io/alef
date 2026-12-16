@@ -76,9 +76,37 @@ pub(crate) fn gen_enum_tainted_from_binding_to_core(
         return code;
     }
 
+    let untagged = config.untagged_data_enum_names;
+    let no_untagged = AHashSet::new();
+    let expr_context = super::struct_conversion::PhpFieldExprContext {
+        typ_has_default: typ.has_default,
+        core_path: &core_path,
+        enum_names,
+        untagged_data_enum_names: untagged.unwrap_or(&no_untagged),
+        enums,
+        core_import,
+    };
+    let mut post_statements: Vec<String> = Vec::new();
     let mut fields: Vec<(&str, String)> = Vec::new();
     for field in &typ.fields {
         if field.binding_excluded {
+            if crate::codegen::skipped_fields::is_carried_skipped_field(field)
+                && (config.exclude_types.is_empty()
+                    || !crate::codegen::conversions::field_references_excluded_type(&field.ty, config.exclude_types))
+            {
+                if !typ.has_default && !typ.has_private_fields {
+                    fields.push((field.name.as_str(), "Default::default()".to_string()));
+                }
+                let expr = super::struct_conversion::gen_php_field_expr(field, expr_context);
+                let expr =
+                    super::struct_conversion::replace_binding_field(&expr, "self", &field.name, "__alef_carried_value");
+                post_statements.push(format!(
+                    "if let Some(__alef_carried_value) = val.{}.clone() {{ __result.{} = {expr}; }}",
+                    crate::codegen::skipped_fields::carried_field_name(&field.name),
+                    field.name
+                ));
+                continue;
+            }
             if !typ.has_default {
                 fields.push((field.name.as_str(), "Default::default()".to_string()));
                 continue;
@@ -208,6 +236,7 @@ pub(crate) fn gen_enum_tainted_from_binding_to_core(
                 param: "val",
                 has_default: typ.has_default,
                 assignments: &assignments,
+                post_statements: &post_statements,
                 allow_attrs: &["clippy::useless_conversion"],
             },
         );
@@ -220,6 +249,7 @@ pub(crate) fn gen_enum_tainted_from_binding_to_core(
             binding_type => &typ.name,
             core_type => &core_path,
             emit_spread => emit_default_spread,
+            mutable_result => !post_statements.is_empty(),
         },
     );
     for &(field_name, ref field_expr) in &fields {
@@ -235,6 +265,7 @@ pub(crate) fn gen_enum_tainted_from_binding_to_core(
         "php_impl_from_end.jinja",
         crate::alef_context! {
             emit_spread => emit_default_spread,
+            post_statements => post_statements,
         },
     ));
     out

@@ -141,7 +141,7 @@ pub struct StructBuilder {
     visibility: String,
     name: String,
     derives: Vec<String>,
-    fields: Vec<(String, String, Vec<String>, String)>,
+    fields: Vec<(String, String, Vec<String>, String, bool)>,
 }
 
 impl StructBuilder {
@@ -173,7 +173,14 @@ impl StructBuilder {
 
     pub fn add_field_with_doc(&mut self, name: &str, ty: &str, attrs: Vec<String>, doc: &str) -> &mut Self {
         self.fields
-            .push((name.to_string(), ty.to_string(), attrs, doc.to_string()));
+            .push((name.to_string(), ty.to_string(), attrs, doc.to_string(), true));
+        self
+    }
+
+    /// Add a private field: not exposed by the binding surface, only usable inside the crate.
+    pub fn add_private_field_with_doc(&mut self, name: &str, ty: &str, attrs: Vec<String>, doc: &str) -> &mut Self {
+        self.fields
+            .push((name.to_string(), ty.to_string(), attrs, doc.to_string(), false));
         self
     }
 
@@ -185,7 +192,7 @@ impl StructBuilder {
         capacity += self
             .fields
             .iter()
-            .map(|(n, t, attrs, doc)| {
+            .map(|(n, t, attrs, doc, _is_public)| {
                 n.len() + t.len() + 12 + doc.len() + 8 + attrs.iter().map(|a| a.len() + 5).sum::<usize>()
             })
             .sum::<usize>();
@@ -230,7 +237,7 @@ impl StructBuilder {
             out.push('\n');
         }
 
-        for (name, ty, attrs, doc) in &self.fields {
+        for (name, ty, attrs, doc, is_public) in &self.fields {
             if !doc.is_empty() {
                 for line in doc.lines() {
                     let rendered = crate::codegen::template_env::render(
@@ -260,6 +267,7 @@ impl StructBuilder {
             let rendered_field = crate::codegen::template_env::render(
                 "builders/struct_field.jinja",
                 crate::alef_context! {
+                    is_public => is_public,
                     name => name,
                     ty => ty,
                 },

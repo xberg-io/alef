@@ -55,8 +55,11 @@ pub fn gen_from_core_to_binding_cfg(
 
     let mut fields = Vec::new();
     let mut carried_fields = Vec::new();
+    let mut skipped_carried_fields = Vec::new();
     for field in &typ.fields {
-        if field.binding_excluded {
+        let carries_skipped = crate::codegen::skipped_fields::is_carried_skipped_field(field)
+            && (config.exclude_types.is_empty() || !field_references_excluded_type(&field.ty, config.exclude_types));
+        if field.binding_excluded && !carries_skipped {
             continue;
         }
         if !config.exclude_types.is_empty() && field_references_excluded_type(&field.ty, config.exclude_types) {
@@ -185,7 +188,8 @@ pub fn gen_from_core_to_binding_cfg(
         } else {
             base_conversion
         };
-        let needs_some_wrap = !is_flattened_optional
+        let needs_some_wrap = !carries_skipped
+            && !is_flattened_optional
             && (config.field_is_optionalized(typ, field) || config.duration_field_is_optionalized(typ, field));
         let conversion = if needs_some_wrap {
             if let Some(expr) = base_conversion.strip_prefix(&format!("{}: ", field.name)) {
@@ -268,6 +272,15 @@ pub fn gen_from_core_to_binding_cfg(
         } else {
             conversion
         };
+        if carries_skipped {
+            if let Some(expr) = conversion.strip_prefix(&format!("{}: ", field.name)) {
+                skipped_carried_fields.push(format!(
+                    "{}: Some({expr})",
+                    crate::codegen::skipped_fields::carried_field_name(&field.name)
+                ));
+            }
+            continue;
+        }
         let binding_field = config.binding_field_name_owned(&typ.name, &field.name);
         let conversion = if binding_field != field.name {
             if let Some(expr) = conversion.strip_prefix(&format!("{}: ", field.name)) {
@@ -308,6 +321,7 @@ pub fn gen_from_core_to_binding_cfg(
             entries.push(text_value_conversion(field, &companion));
         }
     }
+    carried_fields.extend(skipped_carried_fields);
     carried_fields.append(&mut fields);
     let fields = carried_fields;
 

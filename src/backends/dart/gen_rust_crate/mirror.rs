@@ -89,6 +89,13 @@ pub(crate) fn emit_mirror_struct(out: &mut String, ty: &TypeDef, source_crate_na
             },
         ));
     }
+    for field in crate::codegen::skipped_fields::carried_skipped_fields(ty) {
+        let rust_ty = frb_rust_type(&field.ty, field.optional);
+        out.push_str(&format!(
+            "    #[allow(dead_code)]\n    {}: Option<{rust_ty}>,\n",
+            crate::codegen::skipped_fields::carried_field_name(&field.name)
+        ));
+    }
     out.push_str(&template_env::render(
         "rust_mirror_struct_close.jinja",
         crate::alef_context! {},

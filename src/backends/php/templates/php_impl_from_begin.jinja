@@ -4,4 +4,8 @@
 #[allow(clippy::useless_conversion)]
 impl From<{{ binding_type }}> for {{ core_type }} {
     fn from(val: {{ binding_type }}) -> Self {
+        {%- if mutable_result %}
+        let mut __result = Self {
+        {%- else %}
         Self {
+        {%- endif %}

@@ -1804,3 +1804,79 @@ fn owned_byte_fields_move_out_of_the_consumed_core_value() {
         "a bytes::Bytes field keeps the copy, got:\n{from_core}"
     );
 }
+
+#[test]
+fn skipped_public_fields_are_carried_through_private_storage_both_ways() {
+    let typ = TypeDef {
+        name: "ExtractionConfig".to_string(),
+        rust_path: "my_crate::ExtractionConfig".to_string(),
+        has_default: true,
+        fields: vec![
+            FieldDef {
+                name: "ocr_mode".to_string(),
+                ty: TypeRef::Named("OcrMode".to_string()),
+                ..FieldDef::default()
+            },
+            FieldDef {
+                name: "ocr_switches".to_string(),
+                ty: TypeRef::Named("OcrSwitches".to_string()),
+                optional: true,
+                binding_excluded: true,
+                binding_exclusion_reason: Some("alef(skip)".to_string()),
+                ..FieldDef::default()
+            },
+        ],
+        ..TypeDef::default()
+    };
+
+    let from_core = gen_from_core_to_binding(&typ, "my_crate", &AHashSet::new());
+    assert!(
+        from_core.contains("__alef_carried_ocr_switches: Some(val.ocr_switches.map(Into::into))"),
+        "core-to-binding must fill the private skipped-field storage, got:\n{from_core}"
+    );
+    assert!(
+        from_core.contains("ocr_mode: val.ocr_mode.into()"),
+        "the visible field must stay a normal public binding field, got:\n{from_core}"
+    );
+
+    let to_core = gen_from_binding_to_core(&typ, "my_crate");
+    assert!(
+        to_core.contains(
+            "if let Some(__alef_carried_value) = val.__alef_carried_ocr_switches { __result.ocr_switches = __alef_carried_value.map(Into::into); }"
+        ),
+        "binding-to-core must restore the carried skipped field, got:\n{to_core}"
+    );
+    assert!(
+        !to_core.contains("ocr_switches: Default::default()"),
+        "the carried skipped field must not fall back to the field default when the value was carried, got:\n{to_core}"
+    );
+}
+
+#[test]
+fn explicit_doc_hidden_field_is_carried_like_alef_skip() {
+    let typ = TypeDef {
+        name: "Settings".to_string(),
+        rust_path: "my_crate::Settings".to_string(),
+        has_default: true,
+        fields: vec![FieldDef {
+            name: "internal".to_string(),
+            ty: TypeRef::String,
+            optional: true,
+            binding_excluded: true,
+            binding_exclusion_reason: Some("doc(hidden)".to_string()),
+            ..FieldDef::default()
+        }],
+        ..TypeDef::default()
+    };
+
+    let from_core = gen_from_core_to_binding(&typ, "my_crate", &AHashSet::new());
+    let to_core = gen_from_binding_to_core(&typ, "my_crate");
+    assert!(
+        from_core.contains("__alef_carried_internal: Some(val.internal.map(Into::into))"),
+        "got:\n{from_core}"
+    );
+    assert!(
+        to_core.contains("__result.internal = __alef_carried_value.map(Into::into)"),
+        "got:\n{to_core}"
+    );
+}

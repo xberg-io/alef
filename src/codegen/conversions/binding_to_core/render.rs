@@ -9,6 +9,38 @@ use crate::core::ir::{CoreWrapper, FieldDef, MethodDef, TypeDef, TypeRef};
 use super::fields::field_conversion_to_core_cfg;
 use super::wrappers::apply_core_wrapper_to_core;
 
+/// The private binding-side storage field a skipped core field is carried in.
+fn carries_skipped(field: &FieldDef, config: &ConversionConfig) -> bool {
+    crate::codegen::skipped_fields::is_carried_skipped_field(field)
+        && (config.exclude_types.is_empty() || !field_references_excluded_type(&field.ty, config.exclude_types))
+}
+
+/// Convert the value held in a carried field's private storage back into its core field value.
+fn carried_core_expr(field: &FieldDef, typ: &TypeDef, config: &ConversionConfig, source: &str) -> String {
+    let binding_name = config.binding_field_name_owned(&typ.name, &field.name);
+    let conversion = field_core_conversion(field, typ, config, false, false);
+    let expr = conversion
+        .strip_prefix(&format!("{}: ", field.name))
+        .unwrap_or(&conversion);
+    expr.replace(&format!("val.{binding_name}"), source)
+}
+
+/// The `if let Some(...)` assignment that restores a carried skipped field onto `__result`.
+fn carried_restore_statement(field: &FieldDef, typ: &TypeDef, config: &ConversionConfig, by_ref: bool) -> String {
+    let carry_name = crate::codegen::skipped_fields::carried_field_name(&field.name);
+    let source = if by_ref {
+        format!("val.{carry_name}.clone()")
+    } else {
+        format!("val.{carry_name}")
+    };
+    let local = "__alef_carried_value";
+    let expr = carried_core_expr(field, typ, config, local);
+    format!(
+        "if let Some({local}) = {source} {{ __result.{} = {expr}; }}",
+        field.name
+    )
+}
+
 /// Generate `impl From<BindingType> for core::Type` (binding -> core).
 /// Sanitized fields use `Default::default()` unless the sanitizer only removed a
 /// core wrapper that can be reconstructed losslessly from the binding value.
@@ -83,6 +115,7 @@ fn gen_from_binding_to_core_cfg_inner(
                 has_stripped_cfg_fields => typ.has_stripped_cfg_fields,
                 statements => vec![] as Vec<String>,
                 fields => vec![] as Vec<String>,
+                post_statements => vec![] as Vec<String>,
                 needs_redundant_closure_allow => needs_redundant_closure_allow,
                 needs_useless_conversion_allow => needs_useless_conversion_allow,
             },
@@ -110,6 +143,7 @@ fn gen_from_binding_to_core_cfg_inner(
                 has_stripped_cfg_fields => typ.has_stripped_cfg_fields,
                 statements => vec![] as Vec<String>,
                 fields => vec![] as Vec<String>,
+                post_statements => vec![] as Vec<String>,
                 needs_redundant_closure_allow => false,
                 needs_useless_conversion_allow => false,
             },
@@ -135,6 +169,7 @@ fn gen_from_binding_to_core_cfg_inner(
                 has_stripped_cfg_fields => typ.has_stripped_cfg_fields,
                 statements => vec![] as Vec<String>,
                 fields => vec![] as Vec<String>,
+                post_statements => vec![] as Vec<String>,
                 needs_redundant_closure_allow => false,
                 needs_useless_conversion_allow => false,
             },
@@ -149,8 +184,12 @@ fn gen_from_binding_to_core_cfg_inner(
 
     if has_optionalized_fields {
         let mut statements = Vec::new();
+        let post_statements: Vec<String> = Vec::new();
         for field in &typ.fields {
             if field.binding_excluded {
+                if carries_skipped(field, config) {
+                    statements.push(carried_restore_statement(field, typ, config, by_ref));
+                }
                 continue;
             }
             if field.sanitized && field.core_wrapper != CoreWrapper::Cow {
@@ -210,6 +249,7 @@ fn gen_from_binding_to_core_cfg_inner(
                 has_stripped_cfg_fields => typ.has_stripped_cfg_fields,
                 statements => statements,
                 fields => vec![] as Vec<String>,
+                post_statements => post_statements,
                 needs_redundant_closure_allow => needs_redundant_closure_allow,
                 needs_useless_conversion_allow => needs_useless_conversion_allow,
             },
@@ -229,13 +269,22 @@ fn gen_from_binding_to_core_cfg_inner(
 
     let mut fields = Vec::new();
     let mut statements = Vec::new();
+    let mut post_statements = Vec::new();
     let core_has_default = typ.has_default;
 
     for field in &typ.fields {
         if field.binding_excluded {
-            if !core_has_default {
+            if carries_skipped(field, config) {
+                if optionalized {
+                    statements.push(carried_restore_statement(field, typ, config, by_ref));
+                } else {
+                    if !core_has_default {
+                        fields.push(format!("{}: Default::default()", field.name));
+                    }
+                    post_statements.push(carried_restore_statement(field, typ, config, by_ref));
+                }
+            } else if !core_has_default {
                 fields.push(format!("{}: Default::default()", field.name));
-                continue;
             }
             continue;
         }
@@ -316,7 +365,8 @@ fn gen_from_binding_to_core_cfg_inner(
         fields
             .iter()
             .map(String::as_str)
-            .chain(statements.iter().map(String::as_str)),
+            .chain(statements.iter().map(String::as_str))
+            .chain(post_statements.iter().map(String::as_str)),
     );
 
     let rendered = crate::codegen::template_env::render(
@@ -334,6 +384,7 @@ fn gen_from_binding_to_core_cfg_inner(
             has_stripped_cfg_fields => emit_trailer,
             statements => statements,
             fields => fields,
+            post_statements => post_statements,
             needs_redundant_closure_allow => needs_redundant_closure_allow,
             needs_useless_conversion_allow => needs_useless_conversion_allow,
         },
@@ -441,8 +492,19 @@ fn gen_private_field_construction(
     // When the core type has no `Default`, the emitted impl is a bare `compile_error!` that
     // never references `assignments` at all, so neither lint can fire regardless of their
     // content.
+    let post_statements: Vec<String> = typ
+        .fields
+        .iter()
+        .filter(|field| carries_skipped(field, config))
+        .map(|field| carried_restore_statement(field, typ, config, false))
+        .collect();
     let (needs_redundant_closure_allow, needs_useless_conversion_allow) = if typ.has_default {
-        needs_clippy_allow(assignments.iter().map(|a| a.expr.as_str()))
+        needs_clippy_allow(
+            assignments
+                .iter()
+                .map(|a| a.expr.as_str())
+                .chain(post_statements.iter().map(String::as_str)),
+        )
     } else {
         (false, false)
     };
@@ -461,6 +523,7 @@ fn gen_private_field_construction(
             param: "val",
             has_default: typ.has_default,
             assignments: &assignments,
+            post_statements: &post_statements,
             allow_attrs: &allow_attrs,
         },
     )
@@ -706,18 +769,42 @@ pub fn gen_from_explicit_new_constructor(
     }
 
     let args_str = args.join(",\n        ");
-    let (needs_redundant_closure_allow, needs_useless_conversion_allow) =
-        needs_clippy_allow(args.iter().map(String::as_str));
+    let post_statements: Vec<String> = typ
+        .fields
+        .iter()
+        .filter(|field| carries_skipped(field, config))
+        .map(|field| carried_restore_statement(field, typ, config, false))
+        .collect();
+    let body = if post_statements.is_empty() {
+        format!(
+            "Self::{constructor_name}(\n\
+                     {args_str},\n\
+                 )\n",
+            constructor_name = constructor.name,
+        )
+    } else {
+        format!(
+            "let mut __result = Self::{constructor_name}(\n\
+                     {args_str},\n\
+                 );\n\
+                 {post}\n\
+                 __result\n",
+            constructor_name = constructor.name,
+            post = post_statements.join("\n                 "),
+        )
+    };
+    let (needs_redundant_closure_allow, needs_useless_conversion_allow) = needs_clippy_allow(
+        args.iter()
+            .map(String::as_str)
+            .chain(post_statements.iter().map(String::as_str)),
+    );
     let allow_attr = clippy_allow_attr_line(needs_redundant_closure_allow, needs_useless_conversion_allow);
     Some(format!(
         "{allow_attr}impl From<{binding_name}> for {core_path} {{\n\
              fn from(val: {binding_name}) -> Self {{\n\
-                 Self::{constructor_name}(\n\
-                     {args_str},\n\
-                 )\n\
+                 {body}\n\
              }}\n\
          }}\n",
-        constructor_name = constructor.name,
     ))
 }
 
@@ -855,18 +942,42 @@ pub fn gen_from_lifetime_type_constructor(
     }
 
     let args_str = args.join(",\n        ");
-    let (needs_redundant_closure_allow, needs_useless_conversion_allow) =
-        needs_clippy_allow(args.iter().map(String::as_str));
+    let post_statements: Vec<String> = typ
+        .fields
+        .iter()
+        .filter(|field| carries_skipped(field, config))
+        .map(|field| carried_restore_statement(field, typ, config, false))
+        .collect();
+    let body = if post_statements.is_empty() {
+        format!(
+            "{core_path}::{constructor_name}(\n\
+                     {args_str},\n\
+                 )\n",
+            constructor_name = constructor.name,
+        )
+    } else {
+        format!(
+            "let mut __result = {core_path}::{constructor_name}(\n\
+                     {args_str},\n\
+                 );\n\
+                 {post}\n\
+                 __result\n",
+            constructor_name = constructor.name,
+            post = post_statements.join("\n                 "),
+        )
+    };
+    let (needs_redundant_closure_allow, needs_useless_conversion_allow) = needs_clippy_allow(
+        args.iter()
+            .map(String::as_str)
+            .chain(post_statements.iter().map(String::as_str)),
+    );
     let allow_attr = clippy_allow_attr_line(needs_redundant_closure_allow, needs_useless_conversion_allow);
     let code = format!(
         "{allow_attr}impl From<{binding_name}> for {core_path}<'_> {{\n\
              fn from(val: {binding_name}) -> Self {{\n\
-                 {core_path}::{constructor_name}(\n\
-                     {args_str},\n\
-                 )\n\
+                 {body}\n\
              }}\n\
          }}\n",
-        constructor_name = constructor.name,
     );
     Some(code)
 }

@@ -8,6 +8,31 @@ use crate::codegen::type_mapper::{TypeMapper, map_binding_type};
 use crate::core::ir::{CoreWrapper, TypeDef, TypeRef};
 use field_serde_attrs::mirror_wire_rename;
 
+/// Add the private carry fields for skipped public core fields.
+///
+/// The field is never exposed through the binding surface; core<->binding conversions fill and
+/// read it so the skipped value survives a round trip.
+fn add_carried_skipped_fields(
+    sb: &mut StructBuilder,
+    typ: &crate::core::ir::TypeDef,
+    mapper: &dyn TypeMapper,
+    cfg: &RustBindingConfig,
+) {
+    for field in crate::codegen::skipped_fields::carried_skipped_fields(typ) {
+        let field_type = crate::codegen::skipped_fields::carried_binding_type(field, mapper, cfg.bytes_type_override);
+        let mut attrs = vec!["allow(dead_code)".to_string()];
+        if cfg.has_serde {
+            attrs.push("serde(skip)".to_string());
+        }
+        sb.add_private_field_with_doc(
+            &crate::codegen::skipped_fields::carried_field_name(&field.name),
+            &format!("Option<{field_type}>"),
+            attrs,
+            "",
+        );
+    }
+}
+
 /// Whether every binding-visible field of `typ` round-trips losslessly through
 /// `From<core::Type> for BindingType` (see `gen_from_core_to_binding_cfg`) -- the precondition
 /// for a delegating `Deserialize` (deserialize the *core* type, then `.into()`) to be sound.
@@ -382,6 +407,7 @@ pub fn gen_struct_with_per_field_attrs(
         }
         sb.add_field_with_doc(&field.name, &ty, attrs, &sanitize_field_doc(&field.doc));
     }
+    add_carried_skipped_fields(&mut sb, typ, mapper, cfg);
     let mut result = sb.build();
     if delegating_eligible {
         result.push_str(&gen_delegating_default_impl(
@@ -516,6 +542,7 @@ pub fn gen_struct_with_rename(
         let emit_name = name_override.unwrap_or_else(|| field.name.clone());
         sb.add_field_with_doc(&emit_name, &ty, attrs, &sanitize_field_doc(&field.doc));
     }
+    add_carried_skipped_fields(&mut sb, typ, mapper, cfg);
     let mut result = sb.build();
     if delegating_eligible {
         result.push_str(&gen_delegating_default_impl(
@@ -608,6 +635,7 @@ pub fn gen_struct(typ: &TypeDef, mapper: &dyn TypeMapper, cfg: &RustBindingConfi
         }
         sb.add_field_with_doc(&emit_name, &ty, attrs, &sanitize_field_doc(&field.doc));
     }
+    add_carried_skipped_fields(&mut sb, typ, mapper, cfg);
     let mut result = sb.build();
     if delegating_eligible {
         result.push_str(&gen_delegating_default_impl(
@@ -662,7 +690,7 @@ pub fn gen_delegating_default_impl(
 /// that the struct's fields can be safely defaulted before calling this function.
 pub fn gen_struct_default_impl(typ: &TypeDef, name_prefix: &str) -> String {
     let full_name = format!("{}{}", name_prefix, typ.name);
-    let fields: Vec<_> = typ
+    let mut fields: Vec<minijinja::Value> = typ
         .fields
         .iter()
         .filter(|field| !field.binding_excluded)
@@ -680,6 +708,12 @@ pub fn gen_struct_default_impl(typ: &TypeDef, name_prefix: &str) -> String {
             })
         })
         .collect();
+    for field in crate::codegen::skipped_fields::carried_skipped_fields(typ) {
+        fields.push(crate::alef_context! {
+            name => crate::codegen::skipped_fields::carried_field_name(&field.name),
+            default_val => "None",
+        });
+    }
 
     crate::codegen::template_env::render(
         "structs/default_impl.jinja",

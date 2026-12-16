@@ -33,6 +33,7 @@ pub mod naming;
 pub mod private_accessors;
 pub mod serde_enum_repr;
 pub mod shared;
+pub mod skipped_fields;
 pub mod type_mapper;
 pub(crate) mod visitor_accessor;
 pub(crate) mod visitor_context;

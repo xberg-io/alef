@@ -280,9 +280,11 @@ fn emit_lib_rs(
         .iter()
         .filter(|t| !exclude_types.contains(&t.name) && !t.is_trait && !t.is_opaque)
         .filter(|t| {
-            t.fields
-                .iter()
-                .any(|f| f.sanitized || opaque::has_duration_or_path_field(&f.ty))
+            t.fields.iter().any(|f| {
+                f.sanitized
+                    || opaque::has_duration_or_path_field(&f.ty)
+                    || crate::codegen::skipped_fields::is_carried_skipped_field(f)
+            })
         })
         .map(|t| t.name.clone())
         .chain(

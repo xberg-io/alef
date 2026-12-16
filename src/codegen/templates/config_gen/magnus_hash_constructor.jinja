@@ -10,5 +10,8 @@ fn new(args: &[magnus::Value]) -> Result<Self, magnus::Error> {
 {% endif -%}
         {{ field.name }}: {{ field.assignment }}
 {% endfor -%}
+{% for init in extra_inits -%}
+        {{ init }},
+{% endfor -%}
     })
 }

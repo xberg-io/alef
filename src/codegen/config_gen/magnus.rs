@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use crate::core::ir::{DefaultValue, FieldDef, PrimitiveType, TypeDef, TypeRef};
 
-use super::shared::{constructor_fields, default_value_for_field_in_type, use_unwrap_or_default};
+use super::shared::{carried_field_inits, constructor_fields, default_value_for_field_in_type, use_unwrap_or_default};
 
 const MAGNUS_MAX_ARITY: usize = 15;
 
@@ -177,6 +177,7 @@ fn gen_magnus_hash_constructor(
         "config_gen/magnus_hash_constructor.jinja",
         crate::alef_context! {
             fields => fields,
+            extra_inits => carried_field_inits(typ),
         },
     )
 }

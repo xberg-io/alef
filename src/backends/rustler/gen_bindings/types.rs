@@ -8,6 +8,8 @@ use crate::codegen::type_mapper::TypeMapper;
 use crate::core::ir::{ApiSurface, EnumDef, EnumVariant, FieldDef, TypeDef, TypeRef};
 use ahash::AHashSet;
 
+mod manual_codec;
+
 /// Whether `variant`'s `#[cfg(...)]` is safe to re-emit verbatim on its match arm.
 ///
 /// A variant merged in from a foreign `[[crates.source_crates]]` crate carries that crate's own
@@ -81,15 +83,31 @@ pub(super) fn gen_struct(
     let visible_fields: Vec<&FieldDef> = binding_fields(&typ.fields)
         .filter(|field| !exclude_fields.contains(&field.name))
         .collect();
-    out.push_str(&template_env::render(
-        "rust_struct_derive_line.jinja",
-        crate::alef_context! {
-            delegate_deserialize => delegate_deserialize,
-            nif_derive => nif_derive,
-            has_sensitive => visible_fields.iter().any(|field| field.sensitive),
-        },
-    ));
-    if !typ.has_default {
+    let carried_fields: Vec<&FieldDef> = crate::codegen::skipped_fields::carried_skipped_fields(typ)
+        .filter(|field| !exclude_fields.contains(&field.name))
+        .collect();
+    let has_sensitive = visible_fields.iter().any(|field| field.sensitive);
+    if carried_fields.is_empty() {
+        out.push_str(&template_env::render(
+            "rust_struct_derive_line.jinja",
+            crate::alef_context! {
+                delegate_deserialize => delegate_deserialize,
+                nif_derive => nif_derive,
+                has_sensitive => has_sensitive,
+            },
+        ));
+    } else {
+        let debug = if has_sensitive { "" } else { "Debug, " };
+        let deserialize = if delegate_deserialize {
+            ""
+        } else {
+            ", serde::Deserialize"
+        };
+        out.push_str(&format!(
+            "#[derive({debug}Clone, Default, serde::Serialize{deserialize})]\n"
+        ));
+    }
+    if !typ.has_default && carried_fields.is_empty() {
         out.push_str(&template_env::render(
             "rust_module_attr.jinja",
             crate::alef_context! {
@@ -119,8 +137,23 @@ pub(super) fn gen_struct(
             },
         ));
     }
+    for field in &carried_fields {
+        let field_type = crate::codegen::skipped_fields::carried_binding_type(field, mapper, None);
+        out.push_str(&format!(
+            "    #[serde(skip)]\n    #[allow(dead_code)]\n    {}: Option<{field_type}>,\n",
+            crate::codegen::skipped_fields::carried_field_name(&field.name)
+        ));
+    }
 
     out.push_str("}\n");
+    if !carried_fields.is_empty() {
+        out.push_str(&manual_codec::gen_rustler_manual_codec(
+            typ,
+            &visible_fields,
+            &carried_fields,
+            module_prefix,
+        ));
+    }
     out.push_str(&crate::codegen::generators::gen_redacted_struct_debug_impl(
         &typ.name,
         None,

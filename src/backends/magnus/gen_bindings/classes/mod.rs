@@ -491,6 +491,15 @@ pub(super) fn gen_struct(
         .collect();
 
     let typ_cfg = typ.cfg.as_deref();
+    let carried_fields: Vec<minijinja::Value> = crate::codegen::skipped_fields::carried_skipped_fields(typ)
+        .map(|field| {
+            let field_type = crate::codegen::skipped_fields::carried_binding_type(field, mapper, None);
+            crate::alef_context! {
+                name => crate::codegen::skipped_fields::carried_field_name(&field.name),
+                field_type => field_type,
+            }
+        })
+        .collect();
     let cached_fields: Vec<String> = super::cached_getters::cached_fields(typ, opaque_types, trait_bridges)
         .iter()
         .map(|cached| super::cached_getters::cache_field_name(&cached.field.name))
@@ -501,6 +510,7 @@ pub(super) fn gen_struct(
             struct_name => &typ.name,
             class_path => &class_path,
             fields => &fields,
+            carried_fields => &carried_fields,
             cached_fields => &cached_fields,
             has_default => typ.has_default,
             generates_default => generates_default,
@@ -544,7 +554,7 @@ pub(super) fn gen_struct_methods(
         let filtered_fields: Vec<FieldDef> = typ
             .fields
             .iter()
-            .filter(|f| !f.binding_excluded)
+            .filter(|f| !f.binding_excluded || crate::codegen::skipped_fields::is_carried_skipped_field(f))
             .filter(|f| !is_thread_unsafe_field(f, trait_bridges))
             .cloned()
             .collect();
@@ -1041,6 +1051,14 @@ pub(super) fn gen_struct_default_impl_explicit(
         .collect();
     let mut assignments = field_assignments;
     assignments.extend(cache_assignments);
+    assignments.extend(
+        crate::codegen::skipped_fields::carried_skipped_fields(typ).map(|field| {
+            format!(
+                "{}: None",
+                crate::codegen::skipped_fields::carried_field_name(&field.name)
+            )
+        }),
+    );
 
     Some(format!(
         "impl Default for {} {{\n    fn default() -> Self {{\n        Self {{\n            {},\n        }}\n    }}\n}}\n",

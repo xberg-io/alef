@@ -22,6 +22,18 @@ pub(super) fn constructor_fields(typ: &TypeDef) -> impl Iterator<Item = &FieldDe
     typ.fields.iter().filter(|field| !field.binding_excluded)
 }
 
+/// Initializers for the private carry fields of skipped public core fields.
+pub(super) fn carried_field_inits(typ: &TypeDef) -> Vec<String> {
+    crate::codegen::skipped_fields::carried_skipped_fields(typ)
+        .map(|field| {
+            format!(
+                "{}: None",
+                crate::codegen::skipped_fields::carried_field_name(&field.name)
+            )
+        })
+        .collect()
+}
+
 /// Fails when a `#[serde(default = "path")]` function cannot be reproduced in the generated
 /// bindings: alef cannot call a private or feature-gated default, and
 /// `rust_default_via_source_deserialize` could not recover the value through the owning type's
