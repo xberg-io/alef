@@ -28,6 +28,48 @@ fn generated_export_block<'a>(content: &'a str, function_name: &str) -> &'a str 
     &tail[..block_end]
 }
 
+fn conversion_region<'a>(block: &'a str, export: &str) -> &'a str {
+    let footer_marker = "Ok(value) => value,";
+    let (conversion, _) = block
+        .split_once(footer_marker)
+        .unwrap_or_else(|| panic!("{export} must end with the panic footer marker `{footer_marker}`; got:\n{block}"));
+    conversion
+}
+
+fn assert_no_discarded_conversion_error(block: &str, export: &str) {
+    assert!(
+        !conversion_region(block, export).contains("Err(_) =>"),
+        "{export} must not discard conversion errors; got:\n{block}"
+    );
+}
+
+fn assert_nul_conversion_error(block: &str, export: &str) {
+    let message = format!("\"{export}: return value contains an interior NUL byte at position {{}}\"");
+    assert!(
+        block.contains(&message),
+        "{export} must name the export and include the NUL position; got:\n{block}"
+    );
+    assert!(
+        block.contains("error.nul_position()"),
+        "{export} must pass the NUL error's position to the message; got:\n{block}"
+    );
+}
+
+fn assert_json_serialization_conversion_error(block: &str, export: &str) {
+    let message = format!("\"{export}: failed to serialize return value as JSON: {{}}\"");
+    assert!(
+        block.contains(&message),
+        "{export} must name the export in the JSON serialization error; got:\n{block}"
+    );
+    let message_start = block.find(&message).unwrap();
+    let tail = &block[message_start..];
+    let end = tail.find("std::ptr::null_mut()").unwrap();
+    assert!(
+        tail[..end].contains("error,"),
+        "{export} must include the serde_json error in the serialization failure message; got:\n{block}"
+    );
+}
+
 #[test]
 fn string_return_lengths_are_isolated_by_export() {
     let api = ApiSurface {
@@ -111,10 +153,7 @@ fn c_string_return_nul_conversion_failure_sets_conversion_error_with_position() 
             block.contains("error.nul_position()"),
             "{export} must pass the NUL error's position to the message; got:\n{block}"
         );
-        assert!(
-            !block.contains("Err(_) =>"),
-            "{export} must not discard conversion errors; got:\n{block}"
-        );
+        assert_no_discarded_conversion_error(block, export);
     }
 }
 
@@ -174,11 +213,113 @@ fn json_return_conversion_failures_set_conversion_error_for_nul_and_serializatio
             serialization_tail[..serialization_end].contains("error,"),
             "{export} must include the serde_json error in the serialization failure message; got:\n{block}"
         );
-        assert!(
-            !block.contains("Err(_) =>"),
-            "{export} must not discard conversion errors; got:\n{block}"
-        );
+        assert_no_discarded_conversion_error(block, export);
     }
+}
+
+#[test]
+fn method_return_conversion_errors_name_export_and_include_details() {
+    let method = |name: &str, return_type: TypeRef, error_type: Option<&str>| MethodDef {
+        name: name.to_string(),
+        return_type,
+        error_type: error_type.map(str::to_string),
+        receiver: Some(crate::core::ir::ReceiverKind::Ref),
+        ..MethodDef::default()
+    };
+    let api = ApiSurface {
+        crate_name: "sample-lib".to_string(),
+        version: "1.0.0".to_string(),
+        types: vec![TypeDef {
+            name: "Widget".to_string(),
+            rust_path: "sample_lib::Widget".to_string(),
+            methods: vec![
+                method("render_text", TypeRef::String, None),
+                method("render_json", TypeRef::Json, None),
+                method("try_render_text", TypeRef::String, Some("WidgetError")),
+                method("try_render_json", TypeRef::Json, Some("WidgetError")),
+            ],
+            is_opaque: true,
+            ..TypeDef::default()
+        }],
+        ..ApiSurface::default()
+    };
+    let lib = generated_lib(&api);
+
+    for export in ["my_lib_widget_render_text", "my_lib_widget_try_render_text"] {
+        let block = generated_export_block(&lib, export);
+        assert_eq!(
+            block.matches("ALEF_FFI_CONVERSION_ERROR").count(),
+            1,
+            "{export} must report a NUL conversion failure; got:\n{block}"
+        );
+        assert_nul_conversion_error(block, export);
+        assert_no_discarded_conversion_error(block, export);
+    }
+    for export in ["my_lib_widget_render_json", "my_lib_widget_try_render_json"] {
+        let block = generated_export_block(&lib, export);
+        assert_eq!(
+            block.matches("ALEF_FFI_CONVERSION_ERROR").count(),
+            2,
+            "{export} must report both NUL and JSON serialization failures; got:\n{block}"
+        );
+        assert_nul_conversion_error(block, export);
+        assert_json_serialization_conversion_error(block, export);
+        assert_no_discarded_conversion_error(block, export);
+    }
+}
+
+#[test]
+fn field_accessor_conversion_errors_name_accessor_and_include_details() {
+    let api = ApiSurface {
+        crate_name: "sample-lib".to_string(),
+        version: "1.0.0".to_string(),
+        types: vec![TypeDef {
+            name: "Record".to_string(),
+            rust_path: "sample_lib::Record".to_string(),
+            fields: vec![
+                FieldDef {
+                    name: "title".to_string(),
+                    ty: TypeRef::String,
+                    ..FieldDef::default()
+                },
+                FieldDef {
+                    name: "payload".to_string(),
+                    ty: TypeRef::Json,
+                    ..FieldDef::default()
+                },
+                FieldDef {
+                    name: "optional_tag".to_string(),
+                    ty: TypeRef::String,
+                    optional: true,
+                    ..FieldDef::default()
+                },
+            ],
+            ..TypeDef::default()
+        }],
+        ..ApiSurface::default()
+    };
+    let lib = generated_lib(&api);
+
+    for export in ["my_lib_record_title", "my_lib_record_optional_tag"] {
+        let block = generated_export_block(&lib, export);
+        assert_eq!(
+            block.matches("ALEF_FFI_CONVERSION_ERROR").count(),
+            1,
+            "{export} must report a NUL conversion failure; got:\n{block}"
+        );
+        assert_nul_conversion_error(block, export);
+        assert_no_discarded_conversion_error(block, export);
+    }
+    let export = "my_lib_record_payload";
+    let block = generated_export_block(&lib, export);
+    assert_eq!(
+        block.matches("ALEF_FFI_CONVERSION_ERROR").count(),
+        2,
+        "{export} must report both NUL and JSON serialization failures; got:\n{block}"
+    );
+    assert_nul_conversion_error(block, export);
+    assert_json_serialization_conversion_error(block, export);
+    assert_no_discarded_conversion_error(block, export);
 }
 
 #[test]
@@ -241,8 +382,9 @@ fn field_accessor_reports_conversion_errors_and_documents_ownership() {
     let accessor = generated_export_block(&lib, "my_lib_config_name");
 
     assert!(accessor.contains("catch_ffi_panic"));
-    assert!(accessor.contains("set_last_error(ALEF_FFI_CONVERSION_ERROR"));
-    assert!(accessor.contains("FFI field value contains an interior NUL byte"));
+    assert!(accessor.contains("ALEF_FFI_CONVERSION_ERROR"));
+    assert_nul_conversion_error(accessor, "my_lib_config_name");
+    assert_no_discarded_conversion_error(accessor, "my_lib_config_name");
     assert!(accessor.contains("A non-null returned pointer is owned by the caller."));
     assert!(accessor.contains("It must be freed with `my_lib_free_string`."));
 

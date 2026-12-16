@@ -698,7 +698,7 @@ fn gen_method_wrapper_impl(
                         crate::alef_context! { value => &val_expr, indent => "            " },
                     )
                 } else {
-                    gen_owned_value_to_c(&val_expr, &method.return_type, "            ", enum_names)
+                    gen_owned_value_to_c(&val_expr, &method.return_type, "            ", enum_names, &fn_name)
                 };
                 out.push_str(&crate::backends::ffi::template_env::render(
                     "error_match_non_void.jinja",
@@ -719,7 +719,7 @@ fn gen_method_wrapper_impl(
             out.push_str(&crate::backends::ffi::template_env::render(
                 "emitted_code_block.jinja",
                 crate::alef_context! {
-                    content => gen_owned_value_to_c(&result_expr, &method.return_type, "    ", enum_names),
+                    content => gen_owned_value_to_c(&result_expr, &method.return_type, "    ", enum_names, &fn_name),
                 },
             ));
         }
@@ -1431,7 +1431,7 @@ fn gen_free_function_impl(
                 } else if returns_c_char(&func.return_type) {
                     gen_owned_c_char_to_c_with_len(&val_expr, &func.return_type, "            ", &ffi_name)
                 } else {
-                    gen_owned_value_to_c(&val_expr, &func.return_type, "            ", enum_names)
+                    gen_owned_value_to_c(&val_expr, &func.return_type, "            ", enum_names, &ffi_name)
                 };
                 let null_ret = if capsule_cfg.is_some() {
                     "std::ptr::null()"
@@ -1459,7 +1459,7 @@ fn gen_free_function_impl(
             } else if returns_c_char(&func.return_type) {
                 gen_owned_c_char_to_c_with_len(&result_expr, &func.return_type, "    ", &ffi_name)
             } else {
-                gen_owned_value_to_c(&result_expr, &func.return_type, "    ", enum_names)
+                gen_owned_value_to_c(&result_expr, &func.return_type, "    ", enum_names, &ffi_name)
             };
             out.push_str(&crate::backends::ffi::template_env::render(
                 "emitted_code_block.jinja",
