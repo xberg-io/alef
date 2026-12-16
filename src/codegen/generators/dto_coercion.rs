@@ -124,6 +124,61 @@ fn __alef_coerce_dto_map<T: serde::de::DeserializeOwned>(
         .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))
 }"#;
 
+/// Runtime helper that walks a Python return value (public dataclass, dict/mapping, sequence, or
+/// native binding object such as a data-enum pyclass exposing `to_json`) into JSON-serializable
+/// Python values. Dataclass fields are read via `dataclasses.fields` rather than `asdict` so nested
+/// native pyclass values are preserved for the `to_json` conversion instead of going through
+/// `copy.deepcopy`; mappings and sequences recurse so a data-enum object nested anywhere in a DTO
+/// serializes to its serde wire form. Primitives and `StrEnum` values pass through unchanged for
+/// `json.dumps`.
+///
+/// Emitted once per generated PyO3 module beside the trait-bridge options helper, and included in
+/// standalone trait-bridge support output so a generated bridge never references an unemitted
+/// symbol.
+pub const PYO3_PY_TO_JSON_HELPER: &str = r#"#[allow(dead_code)]
+fn __alef_py_to_json_ready<'py>(
+    py: Python<'py>,
+    value: &pyo3::Bound<'py, pyo3::types::PyAny>,
+) -> PyResult<pyo3::Bound<'py, pyo3::types::PyAny>> {
+    if value.hasattr("__dataclass_fields__")? {
+        let fields = py.import("dataclasses")?.call_method1("fields", (value,))?;
+        let out = pyo3::types::PyDict::new(py);
+        for field in fields.try_iter()? {
+            let field = field?;
+            let name: String = field.getattr("name")?.extract()?;
+            let item = value.getattr(name.as_str())?;
+            out.set_item(name, __alef_py_to_json_ready(py, &item)?)?;
+        }
+        return Ok(out.into_any());
+    }
+    if let Ok(dict) = value.cast::<pyo3::types::PyDict>() {
+        let out = pyo3::types::PyDict::new(py);
+        for (key, item) in dict.iter() {
+            out.set_item(key, __alef_py_to_json_ready(py, &item)?)?;
+        }
+        return Ok(out.into_any());
+    }
+    if let Ok(list) = value.cast::<pyo3::types::PyList>() {
+        let out = pyo3::types::PyList::empty(py);
+        for item in list.iter() {
+            out.append(__alef_py_to_json_ready(py, &item)?)?;
+        }
+        return Ok(out.into_any());
+    }
+    if let Ok(tuple) = value.cast::<pyo3::types::PyTuple>() {
+        let out = pyo3::types::PyList::empty(py);
+        for item in tuple.iter() {
+            out.append(__alef_py_to_json_ready(py, &item)?)?;
+        }
+        return Ok(out.into_any());
+    }
+    if value.hasattr("to_json")? {
+        let text: String = value.call_method0("to_json")?.extract()?;
+        return py.import("json")?.call_method1("loads", (text,));
+    }
+    Ok(value.clone())
+}"#;
+
 /// The alias-schema half of [`PYO3_DTO_COERCE_HELPER`] — the `__AlefAlias`/`__AlefKind` types and
 /// `__alef_apply_aliases` — for standalone trait bridges that apply a rename schema without any
 /// data-enum DTO coercion call sites. Sliced from the full helper so the two cannot drift.

@@ -393,3 +393,62 @@ fn bytes_and_config_params_are_borrowed_at_the_python_boundary() {
         "an owned input parameter keeps the by-value path:\n{lib}"
     );
 }
+
+/// Regression (#1124): trait callbacks receive the generated native pyclass for a data or unit
+/// enum (e.g. `ConfidenceSemantics.legibility(scale_max=100.0)`). The bridge's recursive JSON
+/// helper recognizes that object by `to_json`, so every PyO3 enum pyclass must expose one that
+/// serializes its inner serde representation in wire form.
+#[test]
+fn pyo3_enums_expose_to_json_wire_serializer() {
+    let mut api = make_api_surface();
+    api.enums.push(EnumDef {
+        name: "ConfidenceSemantics".to_string(),
+        rust_path: "my_lib::ConfidenceSemantics".to_string(),
+        has_serde: true,
+        serde_tag: Some("type".to_string()),
+        variants: vec![
+            EnumVariant {
+                name: "Legibility".to_string(),
+                fields: vec![make_field("scale_max", TypeRef::Primitive(PrimitiveType::F64), false)],
+                ..EnumVariant::default()
+            },
+            EnumVariant {
+                name: "None".to_string(),
+                ..EnumVariant::default()
+            },
+        ],
+        ..EnumDef::default()
+    });
+    api.enums.push(EnumDef {
+        name: "ProcessingStage".to_string(),
+        rust_path: "my_lib::ProcessingStage".to_string(),
+        has_serde: true,
+        serde_rename_all: Some("snake_case".to_string()),
+        variants: vec![EnumVariant {
+            name: "Early".to_string(),
+            ..EnumVariant::default()
+        }],
+        ..EnumDef::default()
+    });
+
+    let lib = Pyo3Backend
+        .generate_bindings(&api, &make_config())
+        .expect("generate pyo3 bindings")
+        .into_iter()
+        .find(|file| file.path.ends_with("lib.rs"))
+        .expect("generated pyo3 lib.rs")
+        .content;
+
+    assert!(
+        lib.contains("fn to_json(&self) -> PyResult<String>"),
+        "generated enum pyclasses must expose to_json for trait-bridge conversion:\n{lib}"
+    );
+    assert!(
+        lib.contains("serde_json::to_string(&self.inner)"),
+        "data-enum to_json must serialize the inner serde value:\n{lib}"
+    );
+    assert!(
+        lib.contains("serde_json::to_string(self)"),
+        "unit-enum to_json must serialize the enum in wire form:\n{lib}"
+    );
+}

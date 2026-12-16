@@ -508,10 +508,8 @@ fn test_named_dto_return_accepts_native_dataclass_mapping_and_json() {
                 );
             }
             assert!(
-                body.contains("__dataclass_fields__")
-                    && body.contains("import(\"dataclasses\")")
-                    && body.contains("call_method1(\"asdict\""),
-                "the public dataclass must convert via dataclasses.asdict (has_native={has_native_binding}, is_async={is_async}):\n{body}"
+                body.contains("__alef_py_to_json_ready(py, value)"),
+                "the public dataclass must convert via the recursive JSON helper (has_native={has_native_binding}, is_async={is_async}):\n{body}"
             );
             assert!(
                 body.contains("import(\"json\")")

@@ -40,20 +40,17 @@ crate::alef_run_off_worker(|| Python::attach(|py| {
                 return Ok(<{{ extract_ty }}>::from(native));
             }
 {% endif %}
-            // Accept the public dataclass, a dict/mapping, or a JSON string: dataclasses are
-            // converted with `dataclasses.asdict` before JSON serialization so nested fields and
-            // defaults come through; plain mappings serialize directly.
+            // Accept the public dataclass, a dict/mapping, a native binding object exposing
+            // `to_json` (such as a data-enum pyclass), or a JSON string. The helper walks
+            // dataclasses/mappings/sequences recursively and serializes native enum objects via
+            // `to_json` to their serde wire form, so nested data enums survive the round-trip.
             let value = &v;
             let json_text = if let Ok(text) = value.extract::<String>() {
                 text
             } else {
                 let json = py.import("json")?;
-                if value.hasattr("__dataclass_fields__")? {
-                    let as_dict = py.import("dataclasses")?.call_method1("asdict", (value,))?;
-                    json.call_method1("dumps", (as_dict,))?.extract::<String>()?
-                } else {
-                    json.call_method1("dumps", (value,))?.extract::<String>()?
-                }
+                let ready = __alef_py_to_json_ready(py, value)?;
+                json.call_method1("dumps", (ready,))?.extract::<String>()?
             };
 {% if has_wire_schema %}
             // A dataclass/mapping carries Python attribute names (including keyword escapes such

@@ -67,6 +67,7 @@ pub(super) fn gen_enum_stub(
         }
         lines.push("    def __init__(self, value: int | str) -> None: ...".to_string());
         lines.push("    def __hash__(self) -> int: ...".to_string());
+        lines.push("    def to_json(self) -> str: ...".to_string());
     }
 
     lines.join("\n")
@@ -178,6 +179,7 @@ fn gen_data_enum_class_stub(
     }
     lines.push("    def __str__(self) -> str: ...".to_string());
     lines.push("    def __repr__(self) -> str: ...".to_string());
+    lines.push("    def to_json(self) -> str: ...".to_string());
 }
 
 /// Generate the native enum class and wire-shape helpers for explicitly tagged variants.

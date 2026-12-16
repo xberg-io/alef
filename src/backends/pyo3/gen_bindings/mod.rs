@@ -851,6 +851,7 @@ impl Backend for ConfiguredPyo3Backend {
                 "trait_bridge/options_from_native_helper.jinja",
                 crate::alef_context! {
                     options_module => format!("{}.options", config.python_module_name()),
+                    py_to_json_helper => crate::codegen::generators::dto_coercion::PYO3_PY_TO_JSON_HELPER,
                 },
             ));
             for bridge_cfg in &active_trait_bridges {
