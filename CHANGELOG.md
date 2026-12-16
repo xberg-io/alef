@@ -45,7 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and explicit interface implementations keep overriding; e2e stubs list only own provider
   interfaces (#1135, #1138).
 - Dart: the FRB post-processor repairs optional `DartFn` callback decoders so generated crates
-  compile (#1137).
+  compile (#1137). Carried skipped `Option<T>` fields use FRB-safe `Option<Vec<T>>` storage with
+  a private Dart field, preserving the difference between unset and carried `None` (#1139).
 - E2E: fixture top-level `config` stays out of whole-input DTOs, explicit `input.config` takes
   precedence, config-path mock URL rewrites preserve sibling fields, and Elixir renders nested
   DTOs/enums as typed literals with container `serde(rename_all)` (#1120).

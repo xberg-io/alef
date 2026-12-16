@@ -125,6 +125,50 @@ fn mirror_round_trip_carries_explicitly_skipped_field() {
     );
 }
 
+#[test]
+fn optional_skipped_field_uses_frb_safe_storage_and_three_state_round_trip() {
+    let mut hidden = field("hidden", true);
+    hidden.optional = true;
+    hidden.binding_exclusion_reason = Some("alef(skip)".to_string());
+    hidden.carried_core_eligible = Some(true);
+    hidden.core_field_wrapper_modeled = true;
+    let ty = typ("CarriedOption", true, false, vec![field("name", false), hidden]);
+
+    let mut mirror = String::new();
+    super::mirror::emit_mirror_struct(&mut mirror, &ty, "source", &std::collections::HashMap::new());
+    assert!(
+        mirror.contains("#[frb(name = \"_alef_carried_hidden\")]"),
+        "the carried storage must stay a private Dart field:\n{mirror}"
+    );
+    assert!(
+        mirror.contains("__alef_carried_hidden: Option<Vec<String>>,"),
+        "FRB cannot parse Option<Option<T>>; optional carries must use Option<Vec<T>>:\n{mirror}"
+    );
+    assert!(
+        !mirror.contains("__alef_carried_hidden: Option<Option<String>>"),
+        "no nested optional storage may reach FRB:\n{mirror}"
+    );
+
+    let mut from_core = String::new();
+    emit_from_impl_for_struct(&mut from_core, &ty, "source");
+    assert!(
+        from_core.contains("__alef_carried_hidden: Some(v.hidden.clone().into_iter().collect())"),
+        "core-to-mirror must encode unset/None/Some into the three states:\n{from_core}"
+    );
+
+    let mut to_core = String::new();
+    emit_from_mirror_to_core_struct(&mut to_core, &ty, "source");
+    assert!(
+        to_core.contains(
+            "if let Some(__alef_carried_value) = v.__alef_carried_hidden { __result.hidden = __alef_carried_value.into_iter().next(); }"
+        ),
+        "mirror-to-core must distinguish unset from carried None:\n{to_core}"
+    );
+
+    syn::parse_file(&format!("{mirror}\n{from_core}\n{to_core}"))
+        .expect("generated FRB-safe mirror and conversions must be valid Rust");
+}
+
 /// The regression this task fixes: a struct wholly gated behind a Cargo feature (e.g. a type
 /// nested in a `#[cfg(feature = "thumbnails")]` module) carries that gate on `TypeDef::cfg`.
 /// `emit_from_impl_for_struct`'s `impl From<core_ty> for Mirror` names `core_ty` -- the host

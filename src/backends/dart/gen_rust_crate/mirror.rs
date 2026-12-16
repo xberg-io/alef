@@ -35,6 +35,21 @@ fn emit_rust_doc(doc: &str, indent: &str, out: &mut String) {
 /// stay identical to the core type's, or the mirror stops mirroring. The Dart field surface
 /// `rename_fields` does govern is `DartStyle::Ffi`'s `@freezed` parameters, handled in
 /// `gen_ffi::types::dart_field_identifier`. ~keep
+/// FRB rejects `Option<Option<T>>` without indirection. Carry an optional core value in
+/// `Option<Vec<T>>` instead: `None` is not carried, `Some(vec![])` is carried `None`, and
+/// `Some(vec![value])` is carried `Some(value)`.
+pub(super) fn frb_carried_storage_type(core_ty: &str) -> String {
+    if let Some(inner) = frb_outer_option_inner(core_ty) {
+        format!("Option<Vec<{inner}>>")
+    } else {
+        format!("Option<{core_ty}>")
+    }
+}
+
+pub(super) fn frb_outer_option_inner(core_ty: &str) -> Option<&str> {
+    core_ty.strip_prefix("Option<")?.strip_suffix('>')
+}
+
 pub(crate) fn emit_mirror_struct(
     out: &mut String,
     ty: &TypeDef,
@@ -95,11 +110,13 @@ pub(crate) fn emit_mirror_struct(
         ));
     }
     for field in crate::codegen::skipped_fields::carried_skipped_fields(ty) {
-        let rust_ty =
+        let core_ty =
             crate::codegen::skipped_fields::carried_core_type(field, source_crate_name, Some(type_paths), &[]);
+        let storage_ty = frb_carried_storage_type(&core_ty);
+        let carry_name = crate::codegen::skipped_fields::carried_field_name(&field.name);
+        let dart_name = format!("_{}", carry_name.trim_start_matches('_'));
         out.push_str(&format!(
-            "    #[allow(dead_code)]\n    {}: Option<{rust_ty}>,\n",
-            crate::codegen::skipped_fields::carried_field_name(&field.name)
+            "    #[allow(dead_code)]\n    #[frb(name = \"{dart_name}\")]\n    {carry_name}: {storage_ty},\n"
         ));
     }
     out.push_str(&template_env::render(
