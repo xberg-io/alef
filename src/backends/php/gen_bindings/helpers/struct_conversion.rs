@@ -92,13 +92,30 @@ pub(crate) fn gen_php_lossy_binding_to_core_fields(
         return format!("let core_self = {core_path}::from(self.clone());\n        ");
     }
 
+    let carried_fields: Vec<&FieldDef> = crate::codegen::skipped_fields::carried_skipped_fields(typ).collect();
+    let context = PhpFieldExprContext {
+        typ_has_default: typ.has_default,
+        core_path: &core_path,
+        enum_names,
+        untagged_data_enum_names,
+        enums,
+        core_import,
+    };
+    let out = render_php_lossy_binding_fields(typ, context, !carried_fields.is_empty());
+    append_carried_restores(out, typ, &carried_fields, context)
+}
+
+fn render_php_lossy_binding_fields(typ: &TypeDef, context: PhpFieldExprContext, mutable_core_self: bool) -> String {
     let mut out = crate::backends::php::template_env::render(
         "php_lossy_binding_struct_begin.jinja",
         crate::alef_context! {
-            core_type => &core_path,
+            core_type => context.core_path,
             emit_spread => typ.has_default,
         },
     );
+    if mutable_core_self {
+        out = out.replacen("let core_self =", "let mut core_self =", 1);
+    }
     for field in &typ.fields {
         if field.binding_excluded {
             if !typ.has_default {
@@ -109,7 +126,6 @@ pub(crate) fn gen_php_lossy_binding_to_core_fields(
                         field_expr => "Default::default()",
                     },
                 ));
-                continue;
             }
             continue;
         }
@@ -126,17 +142,7 @@ pub(crate) fn gen_php_lossy_binding_to_core_fields(
                 },
             ));
         } else {
-            let expr = gen_php_field_expr(
-                field,
-                PhpFieldExprContext {
-                    typ_has_default: typ.has_default,
-                    core_path: &core_path,
-                    enum_names,
-                    untagged_data_enum_names,
-                    enums,
-                    core_import,
-                },
-            );
+            let expr = gen_php_field_expr(field, context);
             out.push_str(&crate::backends::php::template_env::render(
                 "php_struct_field_assignment.jinja",
                 crate::alef_context! {
@@ -159,19 +165,66 @@ pub(crate) fn gen_php_lossy_binding_to_core_fields(
     out
 }
 
+fn append_carried_restores(
+    mut out: String,
+    typ: &TypeDef,
+    carried_fields: &[&FieldDef],
+    context: PhpFieldExprContext,
+) -> String {
+    for field in carried_fields {
+        let carry_name = crate::codegen::skipped_fields::carried_field_name(&field.name);
+        let converted = gen_php_field_expr(field, context);
+        let converted = replace_self_field(&converted, &field.name, "__alef_carried_value");
+        out.push_str(&format!(
+            "\n        if let Some(__alef_carried_value) = self.{carry_name}.clone() {{ \
+             core_self.{} = {converted}; }}",
+            field.name
+        ));
+    }
+    out
+}
+
+/// Replace whole-identifier `<receiver>.<field_name>` references with `replacement`.
+pub(super) fn replace_binding_field(source: &str, receiver: &str, field_name: &str, replacement: &str) -> String {
+    let needle = format!("{receiver}.{field_name}");
+    let is_ident = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+    let bytes = source.as_bytes();
+    let mut out = String::with_capacity(source.len());
+    let mut cursor = 0;
+    while let Some(relative) = source[cursor..].find(&needle) {
+        let start = cursor + relative;
+        let end = start + needle.len();
+        out.push_str(&source[cursor..start]);
+        let boundary_after = end == source.len() || !is_ident(bytes[end]);
+        if boundary_after {
+            out.push_str(replacement);
+        } else {
+            out.push_str(&needle);
+        }
+        cursor = end;
+    }
+    out.push_str(&source[cursor..]);
+    out
+}
+
+fn replace_self_field(source: &str, field_name: &str, replacement: &str) -> String {
+    replace_binding_field(source, "self", field_name, replacement)
+}
+
 /// Compute the binding->core conversion expression for a single non-sanitized field.
 /// Extracted from `gen_php_lossy_binding_to_core_fields` to keep that function's
 /// complexity and nesting within limits; the resulting expression is unchanged.
-struct PhpFieldExprContext<'a> {
-    typ_has_default: bool,
-    core_path: &'a str,
-    enum_names: &'a AHashSet<String>,
-    untagged_data_enum_names: &'a AHashSet<String>,
-    enums: &'a [EnumDef],
-    core_import: &'a str,
+#[derive(Clone, Copy)]
+pub(super) struct PhpFieldExprContext<'a> {
+    pub(super) typ_has_default: bool,
+    pub(super) core_path: &'a str,
+    pub(super) enum_names: &'a AHashSet<String>,
+    pub(super) untagged_data_enum_names: &'a AHashSet<String>,
+    pub(super) enums: &'a [EnumDef],
+    pub(super) core_import: &'a str,
 }
 
-fn gen_php_field_expr(field: &FieldDef, context: PhpFieldExprContext) -> String {
+pub(super) fn gen_php_field_expr(field: &FieldDef, context: PhpFieldExprContext) -> String {
     let PhpFieldExprContext {
         typ_has_default,
         core_path,

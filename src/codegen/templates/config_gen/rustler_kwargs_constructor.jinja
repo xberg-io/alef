@@ -4,5 +4,8 @@ pub fn new(opts: std::collections::HashMap<String, rustler::Term>) -> Result<Sel
 {% for field in fields -%}
         {{ field.name }}: {{ field.assignment }},
 {% endfor -%}
+{% for init in extra_inits -%}
+        {{ init }},
+{% endfor -%}
     })
 }

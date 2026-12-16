@@ -11,6 +11,9 @@ impl From<{{ binding_name }}> for {{ core_path }} {
         {%- for statement in statements %}
         {{ statement }}
         {%- endfor %}
+        {%- for statement in post_statements %}
+        {{ statement }}
+        {%- endfor %}
         __result
         {%- endif %}
     }

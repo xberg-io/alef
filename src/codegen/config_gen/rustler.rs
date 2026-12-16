@@ -5,7 +5,7 @@ use heck::ToSnakeCase;
 
 use crate::core::ir::{DefaultValue, FieldDef, TypeDef, TypeRef};
 
-use super::shared::{constructor_fields, default_value_for_field_in_type, use_unwrap_or_default};
+use super::shared::{carried_field_inits, constructor_fields, default_value_for_field_in_type, use_unwrap_or_default};
 
 /// Whether this field's default must be left to `Default::default()` instead of being spelled
 /// as a literal in the generated `new(opts)` constructor.
@@ -102,6 +102,7 @@ pub fn gen_rustler_kwargs_constructor_with_exclude(
         crate::alef_context! {
             prelude => core_default_prelude(core_default),
             fields => fields,
+            extra_inits => carried_field_inits(typ),
         },
     )
 }
@@ -187,6 +188,7 @@ pub fn gen_rustler_term_decoder_with_markers(
         crate::alef_context! {
             prelude => prelude,
             fields => fields,
+            extra_inits => carried_field_inits(typ),
         },
     )
 }
@@ -264,6 +266,7 @@ pub fn gen_rustler_kwargs_constructor(typ: &TypeDef, type_mapper: &dyn Fn(&TypeR
         crate::alef_context! {
             prelude => "",
             fields => fields,
+            extra_inits => carried_field_inits(typ),
         },
     )
 }

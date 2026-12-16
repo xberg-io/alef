@@ -33,6 +33,8 @@ pub struct PrivateFieldImpl<'a> {
     pub has_default: bool,
     /// Public-field assignments to apply onto the seeded base.
     pub assignments: &'a [FieldAssign],
+    /// Extra statements run after the assignments, e.g. restoring carried skipped fields.
+    pub post_statements: &'a [String],
     /// Extra `#[allow(...)]` lint groups to emit on the impl (backend-specific).
     pub allow_attrs: &'a [&'a str],
 }
@@ -70,6 +72,7 @@ pub fn gen_private_field_from_impl(spec: &PrivateFieldImpl) -> String {
             allow_attrs => spec.allow_attrs,
             construct_error => construct_error,
             statements => statements,
+            post_statements => spec.post_statements,
         },
     )
 }

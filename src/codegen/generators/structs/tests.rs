@@ -326,6 +326,44 @@ fn derive_line(rendered: &str) -> &str {
 }
 
 #[test]
+fn gen_struct_emits_private_carry_storage_for_explicitly_skipped_fields() {
+    let typ = type_with_fields(
+        "ExtractionConfig",
+        vec![
+            plain_field("ocr_mode", TypeRef::Named("OcrMode".to_string())),
+            FieldDef {
+                name: "ocr_switches".to_string(),
+                ty: TypeRef::Named("OcrSwitches".to_string()),
+                optional: true,
+                binding_excluded: true,
+                binding_exclusion_reason: Some("alef(skip)".to_string()),
+                ..FieldDef::default()
+            },
+        ],
+        Default::default(),
+    );
+    let cfg = base_cfg();
+    let rendered = gen_struct(&typ, &IdentityMapper, &cfg);
+
+    assert!(
+        rendered.contains("    pub ocr_mode: OcrMode,"),
+        "visible field must stay public, got:\n{rendered}"
+    );
+    assert!(
+        rendered.contains("    __alef_carried_ocr_switches: Option<Option<OcrSwitches>>,"),
+        "skipped field must live in private non-exported storage, got:\n{rendered}"
+    );
+    assert!(
+        !rendered.contains("pub __alef_carried_ocr_switches"),
+        "private carry storage must not be public, got:\n{rendered}"
+    );
+    assert!(
+        !rendered.contains("pub ocr_switches"),
+        "skipped field must stay absent from the binding surface, got:\n{rendered}"
+    );
+}
+
+#[test]
 fn gen_struct_with_rename_delegates_for_sound_two_field_pair() {
     let typ = type_with_fields("Point", vec![f64_field("x"), f64_field("y")], container_conversion());
     let delegatable: AHashSet<String> = ["Point".to_string()].into_iter().collect();

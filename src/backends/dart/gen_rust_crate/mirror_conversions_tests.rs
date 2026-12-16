@@ -101,6 +101,29 @@ fn mirror_to_core_fully_mirrored_with_default_emits_spread() {
     );
 }
 
+#[test]
+fn mirror_round_trip_carries_explicitly_skipped_field() {
+    let mut internal = field("internal", true);
+    internal.binding_exclusion_reason = Some("alef(skip)".to_string());
+    let ty = typ("Carried", true, false, vec![field("name", false), internal]);
+
+    let mut from_core = String::new();
+    emit_from_impl_for_struct(&mut from_core, &ty, "source");
+    assert!(
+        from_core.contains("__alef_carried_internal: Some(v.internal.into())"),
+        "core-to-mirror must fill private skipped-field storage:\n{from_core}"
+    );
+
+    let mut to_core = String::new();
+    emit_from_mirror_to_core_struct(&mut to_core, &ty, "source");
+    assert!(
+        to_core.contains(
+            "if let Some(__alef_carried_value) = v.__alef_carried_internal { __result.internal = __alef_carried_value.into(); }"
+        ),
+        "mirror-to-core must restore the carried skipped field:\n{to_core}"
+    );
+}
+
 /// The regression this task fixes: a struct wholly gated behind a Cargo feature (e.g. a type
 /// nested in a `#[cfg(feature = "thumbnails")]` module) carries that gate on `TypeDef::cfg`.
 /// `emit_from_impl_for_struct`'s `impl From<core_ty> for Mirror` names `core_ty` -- the host

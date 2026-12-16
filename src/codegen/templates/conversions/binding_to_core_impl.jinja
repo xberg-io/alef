@@ -25,6 +25,20 @@ impl From<{% if by_ref %}&{% endif %}{{ binding_name }}> for {{ core_path }}{% i
         {%- endfor %}
         __result
         {%- else %}
+{%- if post_statements %}
+        let mut __result = Self {
+            {%- for field in fields %}
+            {{ field }},
+            {%- endfor %}
+            {%- if has_stripped_cfg_fields %}
+            ..Default::default()
+            {%- endif %}
+        };
+        {%- for statement in post_statements %}
+        {{ statement }}
+        {%- endfor %}
+        __result
+{%- else %}
         Self {
             {%- for field in fields %}
             {{ field }},
@@ -33,6 +47,7 @@ impl From<{% if by_ref %}&{% endif %}{{ binding_name }}> for {{ core_path }}{% i
             ..Default::default()
             {%- endif %}
         }
+{%- endif %}
         {%- endif %}
     }
 }

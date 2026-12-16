@@ -195,7 +195,7 @@ pub(super) fn replace_constructor_with_serde_rename(
 
     insert_constructor_keyword_only_marker(typ, &sorted_fields, &mut defaults);
 
-    let assignments: Vec<String> = typ
+    let mut assignments: Vec<String> = typ
         .fields
         .iter()
         .filter(|f| !f.binding_excluded && (bridge_field_name.is_none() || f.name != bridge_field_name.unwrap()))
@@ -230,6 +230,14 @@ pub(super) fn replace_constructor_with_serde_rename(
             }
         })
         .collect();
+    assignments.extend(
+        crate::codegen::skipped_fields::carried_skipped_fields(typ).map(|field| {
+            format!(
+                "{}: None",
+                crate::codegen::skipped_fields::carried_field_name(&field.name)
+            )
+        }),
+    );
 
     let mut all_defaults = defaults.clone();
     let mut all_params = params.clone();

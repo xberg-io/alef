@@ -796,6 +796,12 @@ fn gen_struct_methods_impl(
                             format!("{}: {}", f.name, php_param_name)
                         }
                     })
+                    .chain(crate::codegen::skipped_fields::carried_skipped_fields(typ).map(|f| {
+                        format!(
+                            "{}: ::core::default::Default::default()",
+                            crate::codegen::skipped_fields::carried_field_name(&f.name)
+                        )
+                    }))
                     .collect::<Vec<_>>()
                     .join(", ");
                 let constructor = format!(

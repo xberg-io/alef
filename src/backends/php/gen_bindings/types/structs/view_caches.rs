@@ -122,6 +122,13 @@ pub(crate) fn clone_impl(typ: &TypeDef, caches: &[ViewCache]) -> String {
     for field in crate::codegen::shared::binding_fields(&typ.fields) {
         fields.push_str(&format!("            {}: self.{}.clone(),\n", field.name, field.name));
     }
+    for field in crate::codegen::skipped_fields::carried_skipped_fields(typ) {
+        fields.push_str(&format!(
+            "            {}: self.{}.clone(),\n",
+            crate::codegen::skipped_fields::carried_field_name(&field.name),
+            crate::codegen::skipped_fields::carried_field_name(&field.name)
+        ));
+    }
     for cache in caches {
         fields.push_str(&format!(
             "            {}: ::core::default::Default::default(),\n",

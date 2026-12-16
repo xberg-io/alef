@@ -1,6 +1,6 @@
 use crate::core::ir::{DefaultValue, TypeDef, TypeRef};
 
-use super::shared::{constructor_fields, default_value_for_field_in_type, use_unwrap_or_default};
+use super::shared::{carried_field_inits, constructor_fields, default_value_for_field_in_type, use_unwrap_or_default};
 
 pub fn gen_php_kwargs_constructor(typ: &TypeDef, type_mapper: &dyn Fn(&TypeRef) -> String) -> String {
     gen_php_kwargs_constructor_with_rest(typ, type_mapper, false)
@@ -54,7 +54,7 @@ pub(crate) fn gen_php_kwargs_constructor_with_rest(
     crate::codegen::template_env::render(
         "config_gen/php_kwargs_constructor.jinja",
         crate::alef_context! {
-            fields => fields, default_rest => default_rest,
+            fields => fields, default_rest => default_rest, extra_inits => carried_field_inits(typ),
         },
     )
 }

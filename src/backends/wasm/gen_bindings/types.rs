@@ -101,6 +101,17 @@ pub(super) fn gen_struct(
         }
     }
 
+    for field in crate::codegen::skipped_fields::carried_skipped_fields(typ) {
+        if field_references_excluded_type(&field.ty, exclude_types) {
+            continue;
+        }
+        let field_type = crate::codegen::skipped_fields::carried_binding_type(field, mapper, None);
+        fields.push((
+            crate::codegen::skipped_fields::carried_field_name(&field.name),
+            format!("Option<{field_type}>"),
+        ));
+    }
+
     // When the type IS convertible, suppress #[derive(Default)] and emit the delegating
     let derives_default = !typ.has_default || !is_core_to_binding_convertible;
     let mut out = cow::render_storage(&emit_rustdoc(&typ.doc), &js_name, &value_type, &fields, derives_default);
@@ -460,6 +471,19 @@ fn gen_new_method(
         .filter(|field| crate::codegen::private_accessors::is_private_accessor_field(typ, field))
         .fold(assignments_camel, |assignments, field| {
             format!("{assignments}, {}: Default::default()", field.name)
+        });
+    let assignments_camel = crate::codegen::skipped_fields::carried_skipped_fields(typ)
+        .filter(|field| !field_references_excluded_type(&field.ty, exclude_types))
+        .fold(assignments_camel, |assignments, field| {
+            let init = format!(
+                "{}: None",
+                crate::codegen::skipped_fields::carried_field_name(&field.name)
+            );
+            if assignments.is_empty() {
+                init
+            } else {
+                format!("{assignments}, {init}")
+            }
         });
 
     let field_count = filtered_fields.iter().filter(|f| f.cfg.is_none()).count();

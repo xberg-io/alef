@@ -9,5 +9,8 @@
                 None => {{ field.fallback }},
             },
 {% endfor -%}
+{% for init in extra_inits -%}
+            {{ init }},
+{% endfor -%}
         })
     }

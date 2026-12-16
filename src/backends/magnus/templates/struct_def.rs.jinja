@@ -11,6 +11,11 @@
 {% endif %}{% if field.cfg %}    #[cfg({{ field.cfg }})]
 {% endif %}    {{ field.name }}: {{ field.field_type }},
 {% endfor %}
+{% for field in carried_fields %}
+    #[serde(skip)]
+    #[allow(dead_code)]
+    {{ field.name }}: Option<{{ field.field_type }}>,
+{% endfor %}
 {% for cache in cached_fields %}
     #[serde(skip)]
     {{ cache }}: AlefCachedValue,

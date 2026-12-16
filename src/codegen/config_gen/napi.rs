@@ -1,6 +1,6 @@
 use crate::core::ir::{TypeDef, TypeRef};
 
-use super::shared::{constructor_fields, default_value_for_field_in_type};
+use super::shared::{carried_field_inits, constructor_fields, default_value_for_field_in_type};
 
 pub fn gen_napi_defaults_constructor(typ: &TypeDef, type_mapper: &dyn Fn(&TypeRef) -> String) -> String {
     let fields: Vec<_> = constructor_fields(typ)
@@ -17,6 +17,7 @@ pub fn gen_napi_defaults_constructor(typ: &TypeDef, type_mapper: &dyn Fn(&TypeRe
         "config_gen/napi_defaults_constructor.jinja",
         crate::alef_context! {
             fields => fields,
+            extra_inits => carried_field_inits(typ),
         },
     )
     .trim_end_matches('\n')

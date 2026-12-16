@@ -1,6 +1,6 @@
 use crate::core::ir::{TypeDef, TypeRef};
 
-use super::shared::{constructor_fields, default_value_for_field};
+use super::shared::{carried_field_inits, constructor_fields, default_value_for_field};
 
 pub fn gen_pyo3_kwargs_constructor(typ: &TypeDef, type_mapper: &dyn Fn(&TypeRef) -> String) -> String {
     let signature_defaults = constructor_fields(typ)
@@ -21,6 +21,7 @@ pub fn gen_pyo3_kwargs_constructor(typ: &TypeDef, type_mapper: &dyn Fn(&TypeRef)
         crate::alef_context! {
             signature_defaults => signature_defaults,
             fields => fields,
+            extra_inits => carried_field_inits(typ),
         },
     )
     .trim_end_matches('\n')

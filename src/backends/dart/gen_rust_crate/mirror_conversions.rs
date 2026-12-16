@@ -203,6 +203,15 @@ pub(super) fn emit_from_impl_for_struct(out: &mut String, ty: &TypeDef, source_c
             emit_rust_struct_field(out, None, &field.name, &expr);
         }
     }
+    for field in crate::codegen::skipped_fields::carried_skipped_fields(ty) {
+        let expr = field_from_expr(field, source_crate_name);
+        emit_rust_struct_field(
+            out,
+            None,
+            &crate::codegen::skipped_fields::carried_field_name(&field.name),
+            &format!("Some({expr})"),
+        );
+    }
 
     out.push_str(&crate::backends::dart::template_env::render(
         "rust_from_impl_close.jinja",
@@ -425,6 +434,7 @@ pub(super) fn emit_from_mirror_to_core_struct(out: &mut String, ty: &TypeDef, so
         ty.rust_path.replace('-', "_")
     };
 
+    let carried_fields: Vec<&FieldDef> = crate::codegen::skipped_fields::carried_skipped_fields(ty).collect();
     if ty.has_private_fields {
         let mut assignments = Vec::new();
         for field in &ty.fields {
@@ -440,6 +450,10 @@ pub(super) fn emit_from_mirror_to_core_struct(out: &mut String, ty: &TypeDef, so
                 expr: field_from_expr_to_core(field, source_crate_name),
             });
         }
+        let post_statements: Vec<String> = carried_fields
+            .iter()
+            .map(|field| dart_carried_restore_statement(field, source_crate_name))
+            .collect();
         out.push_str(&crate::codegen::conversions::construction::gen_private_field_from_impl(
             &crate::codegen::conversions::construction::PrivateFieldImpl {
                 core_path: &core_ty,
@@ -447,6 +461,7 @@ pub(super) fn emit_from_mirror_to_core_struct(out: &mut String, ty: &TypeDef, so
                 param: "v",
                 has_default: ty.has_default,
                 assignments: &assignments,
+                post_statements: &post_statements,
                 allow_attrs: &[
                     "clippy::field_reassign_with_default, clippy::let_and_return, clippy::useless_conversion",
                 ],
@@ -456,17 +471,27 @@ pub(super) fn emit_from_mirror_to_core_struct(out: &mut String, ty: &TypeDef, so
     }
 
     let needs_default_spread = ty.has_default;
+    let use_result_binding = !carried_fields.is_empty();
     if needs_default_spread {
         out.push_str("#[allow(clippy::needless_update)]\n");
     }
-    out.push_str(&crate::backends::dart::template_env::render(
-        "rust_from_mirror_struct_open.jinja",
-        crate::alef_context! {
-            core_ty => core_ty.as_str(),
-            name => name.as_str(),
-            source_cfg => ty.cfg.as_deref().unwrap_or(""),
-        },
-    ));
+    if use_result_binding {
+        if let Some(source_cfg) = ty.cfg.as_deref().filter(|cfg| !cfg.is_empty()) {
+            out.push_str(&format!("#[cfg({source_cfg})]\n"));
+        }
+        out.push_str(&format!(
+            "impl From<{name}> for {core_ty} {{\n    fn from(v: {name}) -> Self {{\n        let mut __result = {core_ty} {{\n"
+        ));
+    } else {
+        out.push_str(&crate::backends::dart::template_env::render(
+            "rust_from_mirror_struct_open.jinja",
+            crate::alef_context! {
+                core_ty => core_ty.as_str(),
+                name => name.as_str(),
+                source_cfg => ty.cfg.as_deref().unwrap_or(""),
+            },
+        ));
+    }
 
     for field in &ty.fields {
         if field.binding_excluded {
@@ -490,10 +515,52 @@ pub(super) fn emit_from_mirror_to_core_struct(out: &mut String, ty: &TypeDef, so
     if needs_default_spread {
         out.push_str("            ..Default::default()\n");
     }
-    out.push_str(&crate::backends::dart::template_env::render(
-        "rust_from_impl_close.jinja",
-        crate::alef_context! {},
-    ));
+    if use_result_binding {
+        out.push_str("        };\n");
+        for field in &carried_fields {
+            out.push_str("        ");
+            out.push_str(&dart_carried_restore_statement(field, source_crate_name));
+            out.push('\n');
+        }
+        out.push_str("        __result\n    }\n}\n");
+    } else {
+        out.push_str(&crate::backends::dart::template_env::render(
+            "rust_from_impl_close.jinja",
+            crate::alef_context! {},
+        ));
+    }
+}
+
+fn dart_carried_restore_statement(field: &FieldDef, source_crate_name: &str) -> String {
+    let converted = field_from_expr_to_core(field, source_crate_name);
+    let converted = replace_v_field(&converted, &field.name, "__alef_carried_value");
+    format!(
+        "if let Some(__alef_carried_value) = v.{} {{ __result.{} = {converted}; }}",
+        crate::codegen::skipped_fields::carried_field_name(&field.name),
+        field.name
+    )
+}
+
+fn replace_v_field(source: &str, field_name: &str, replacement: &str) -> String {
+    let needle = format!("v.{field_name}");
+    let is_ident = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+    let bytes = source.as_bytes();
+    let mut out = String::with_capacity(source.len());
+    let mut cursor = 0;
+    while let Some(relative) = source[cursor..].find(&needle) {
+        let start = cursor + relative;
+        let end = start + needle.len();
+        out.push_str(&source[cursor..start]);
+        let boundary_after = end == source.len() || !is_ident(bytes[end]);
+        if boundary_after {
+            out.push_str(replacement);
+        } else {
+            out.push_str(&needle);
+        }
+        cursor = end;
+    }
+    out.push_str(&source[cursor..]);
+    out
 }
 
 /// Emit a `From<MirrorEnum> for SourceEnum` implementation.

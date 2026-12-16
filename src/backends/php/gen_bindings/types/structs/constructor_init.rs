@@ -14,18 +14,23 @@ pub(crate) fn php_binding_keeps_field(field: &FieldDef, never_skip_cfg_field_nam
     !field.binding_excluded && (field.cfg.is_none() || never_skip_cfg_field_names.contains(&field.name))
 }
 
+fn php_binding_keeps_carried_field(field: &FieldDef, never_skip_cfg_field_names: &[String]) -> bool {
+    php_binding_keeps_field(field, never_skip_cfg_field_names)
+        || crate::codegen::skipped_fields::is_carried_skipped_field(field)
+}
+
 pub(crate) fn php_binding_type<'a>(typ: &'a TypeDef, never_skip_cfg_field_names: &[String]) -> Cow<'a, TypeDef> {
     if typ
         .fields
         .iter()
-        .all(|field| php_binding_keeps_field(field, never_skip_cfg_field_names))
+        .all(|field| php_binding_keeps_carried_field(field, never_skip_cfg_field_names))
     {
         return Cow::Borrowed(typ);
     }
     let mut binding_type = typ.clone();
     binding_type
         .fields
-        .retain(|field| php_binding_keeps_field(field, never_skip_cfg_field_names));
+        .retain(|field| php_binding_keeps_carried_field(field, never_skip_cfg_field_names));
     Cow::Owned(binding_type)
 }
 
@@ -426,6 +431,8 @@ pub(crate) fn gen_constructor_field_inits(
         }
     }
 
+    field_inits.extend(carried_constructor_inits(typ));
+
     let prelude = if needs_core_defaults {
         crate::backends::php::template_env::render(
             "php_core_defaults_let_binding.jinja",
@@ -439,6 +446,18 @@ pub(crate) fn gen_constructor_field_inits(
         prelude,
         field_inits: field_inits.join(", "),
     })
+}
+
+/// Initializers for the private storage fields carrying skipped public core fields.
+fn carried_constructor_inits(typ: &TypeDef) -> Vec<String> {
+    crate::codegen::skipped_fields::carried_skipped_fields(typ)
+        .map(|field| {
+            format!(
+                "{}: ::core::default::Default::default()",
+                crate::codegen::skipped_fields::carried_field_name(&field.name)
+            )
+        })
+        .collect()
 }
 
 fn constructor_extension_init(

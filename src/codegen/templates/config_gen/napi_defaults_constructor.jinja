@@ -6,5 +6,8 @@ pub fn new(mut env: napi::Env, obj: napi::Object) -> napi::Result<Self> {
 {% for field in fields -%}
         {{ field.name }},
 {% endfor -%}
+{% for init in extra_inits -%}
+        {{ init }},
+{% endfor -%}
     })
 }
