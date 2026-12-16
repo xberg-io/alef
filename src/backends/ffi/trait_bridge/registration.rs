@@ -1,7 +1,8 @@
 //! Constructor generation and extern "C" registration/unregistration functions.
 
 use crate::codegen::generators::trait_bridge::{
-    TraitBridgeGenerator, TraitBridgeSpec, format_param_type_with_lifetimes,
+    TraitBridgeGenerator, TraitBridgeSpec, default_delegate_name, format_param_type_with_lifetimes,
+    forwarded_defaulted_methods, trait_method_signature,
 };
 use crate::core::ir::{MethodDef, TypeRef};
 
@@ -29,6 +30,23 @@ pub(crate) fn ffi_clear_symbol(prefix: &str, trait_name: &str) -> String {
 }
 
 impl FfiBridgeGenerator {
+    /// Own trait methods whose vtable slots must be non-null at registration:
+    /// required methods plus Rust-defaulted methods the shared default-delegate
+    /// machinery cannot forward (`&mut self`, borrowed returns). FFI emits no
+    /// default guard for those shapes, so the host must supply them like required
+    /// methods and their slice caches must be populated at construction.
+    pub(super) fn required_vtable_methods<'a>(&self, spec: &'a TraitBridgeSpec) -> Vec<&'a MethodDef> {
+        crate::codegen::generators::trait_bridge::own_vtable_methods(
+            spec.trait_def,
+            &spec.bridge_config.ffi_skip_methods,
+        )
+        .into_iter()
+        .filter(|method| {
+            !crate::codegen::generators::trait_bridge::is_delegate_forwardable_defaulted_method(spec.trait_def, method)
+        })
+        .collect()
+    }
+
     /// Generate the `impl {Bridge} { pub unsafe fn new(...) }` constructor block.
     ///
     /// For required methods that return `&[T]` (IR: `Vec(T)` + `returns_ref = true`), an
@@ -41,8 +59,8 @@ impl FfiBridgeGenerator {
         let bridge = self.bridge_name(spec);
         let vtable = self.vtable_name(spec);
 
-        let slice_cache_methods: Vec<&crate::core::ir::MethodDef> = spec
-            .required_methods()
+        let slice_cache_methods: Vec<&crate::core::ir::MethodDef> = self
+            .required_vtable_methods(spec)
             .into_iter()
             .filter(|m| m.returns_ref && matches!(&m.return_type, crate::core::ir::TypeRef::Vec(_)))
             .collect();
@@ -122,7 +140,7 @@ impl FfiBridgeGenerator {
             },
         ));
 
-        for method in spec.required_methods() {
+        for method in self.required_vtable_methods(spec) {
             out.push_str(&crate::backends::ffi::template_env::render(
                 "register_fn_vtable_check.jinja",
                 crate::alef_context! {
@@ -191,6 +209,10 @@ impl FfiBridgeGenerator {
         let async_trait_is_send = <Self as TraitBridgeGenerator>::async_trait_is_send(self);
 
         let skip_methods = &spec.bridge_config.ffi_skip_methods;
+        let forwarded_defaulted: Vec<String> = forwarded_defaulted_methods(spec, self)
+            .into_iter()
+            .map(|method| method.name.clone())
+            .collect();
         let mut methods_code = String::with_capacity(2048);
         for (i, method) in spec
             .trait_def
@@ -243,6 +265,26 @@ impl FfiBridgeGenerator {
                 self.gen_async_method_body(method, spec)
             } else {
                 self.gen_sync_method_body(method, spec)
+            };
+            let raw_body = match self
+                .gen_method_absence_check(method, spec)
+                .filter(|_| forwarded_defaulted.contains(&method.name))
+            {
+                Some(absence) => {
+                    let sig = trait_method_signature(method, spec);
+                    let guard = crate::codegen::template_env::render(
+                        "generators/trait_bridge/default_method_guard.jinja",
+                        crate::alef_context! {
+                            absence => absence,
+                            delegate_name => default_delegate_name(spec, method),
+                            method_name => &method.name,
+                            arg_names => &sig.arg_names,
+                            is_async => method.is_async,
+                        },
+                    );
+                    format!("{guard}{raw_body}")
+                }
+                None => raw_body,
             };
 
             let indented_body = raw_body
@@ -537,6 +579,40 @@ __alef_result?;
 
     fn gen_registration_fn(&self, spec: &TraitBridgeSpec) -> String {
         self.gen_registration_fn_impl(spec)
+    }
+
+    fn gen_method_presence_check(&self, method: &MethodDef, spec: &TraitBridgeSpec) -> Option<String> {
+        if spec
+            .bridge_config
+            .ffi_skip_methods
+            .iter()
+            .any(|skip| skip == &method.name)
+        {
+            return None;
+        }
+        Some(format!("self.vtable.{}.is_some()", method.name))
+    }
+
+    fn gen_method_absence_check(&self, method: &MethodDef, spec: &TraitBridgeSpec) -> Option<String> {
+        if spec
+            .bridge_config
+            .ffi_skip_methods
+            .iter()
+            .any(|skip| skip == &method.name)
+        {
+            return None;
+        }
+        Some(format!("self.vtable.{}.is_none()", method.name))
+    }
+
+    fn bridge_impl_implements_unforwarded_defaulted_method(&self, method: &MethodDef, spec: &TraitBridgeSpec) -> bool {
+        // `gen_ffi_trait_impl` emits every non-skipped own method, including
+        // non-forwardable defaulted ones, and registration requires their vtable slots.
+        !spec
+            .bridge_config
+            .ffi_skip_methods
+            .iter()
+            .any(|skip| skip == &method.name)
     }
 }
 

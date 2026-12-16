@@ -11,3 +11,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace {{ namespace }};
+
+/// <summary>Exposes the user implementation wrapped by a generated bridge adapter.</summary>
+internal interface IBridgeAdapterAccessor {
+    object InnerImplementation { get; }
+}

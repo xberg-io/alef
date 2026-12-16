@@ -93,8 +93,8 @@ impl FfiBridgeGenerator {
         let vtable = self.vtable_name(spec);
         let bridge = self.bridge_name(spec);
 
-        let slice_cache_fields: Vec<String> = spec
-            .required_methods()
+        let slice_cache_fields: Vec<String> = self
+            .required_vtable_methods(spec)
             .into_iter()
             .filter(|m| m.returns_ref && matches!(&m.return_type, crate::core::ir::TypeRef::Vec(_)))
             .map(|m| format!("    {}_strs: &'static [&'static str],\n", m.name))

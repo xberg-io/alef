@@ -8,15 +8,21 @@
 #endif
 // C inline function to construct the {{ c_vtable_struct }} vtable.
 // This allows direct assignment of function pointers with proper casting.
-static inline {{ c_vtable_struct }}* {{ vtable_constructor }}(void) {
+static inline {{ c_vtable_struct }}* {{ vtable_constructor }}({{ ctor_params }}) {
 	// Note: All function pointers are assigned with generic casts to suppress warnings.
 	// The actual function addresses are ABI-compatible despite signature differences.
 	{{ c_vtable_struct }}* vtable = ({{ c_vtable_struct }}*)malloc(sizeof({{ c_vtable_struct }}));
 	if (!vtable) return NULL;
 	memset(vtable, 0, sizeof({{ c_vtable_struct }}));
 
-{%- for field_name in method_field_names %}
-	vtable->{{ field_name }} = (void(*)(void))go{{ trait_pascal }}{{ method_pascal_names[loop.index0] }};
+{%- for slot in method_slots %}
+{% if slot.has_default %}
+	if (has_{{ slot.field_name }}) {
+		vtable->{{ slot.field_name }} = (void(*)(void))go{{ trait_pascal }}{{ slot.pascal_name }};
+	}
+{% else %}
+	vtable->{{ slot.field_name }} = (void(*)(void))go{{ trait_pascal }}{{ slot.pascal_name }};
+{% endif %}
 {%- endfor %}
 	vtable->free_string = (void(*)(void))go{{ trait_pascal }}FreeString;
 	vtable->free_user_data = (void(*)(void))go{{ trait_pascal }}FreeUserData;

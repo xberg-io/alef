@@ -7,6 +7,7 @@
 //! 4. Static registration helpers: `RegisterTextBackend(ITextBackend impl)`, `UnregisterTextBackend(string name)`
 
 use crate::backends::csharp::type_map::csharp_type;
+use crate::codegen::generators::trait_bridge::is_delegate_forwardable_defaulted_method;
 use crate::codegen::naming::{csharp_type_name, to_csharp_name};
 use crate::core::config::{BridgeBinding, TraitBridgeConfig};
 use crate::core::ir::{PrimitiveType, TypeDef, TypeRef};
@@ -289,6 +290,10 @@ pub fn gen_bridge_adapters_file(
         // `_impl`, so a method the interface does not declare would not compile. ~keep
         let own_methods =
             crate::codegen::generators::trait_bridge::own_vtable_methods(trait_def, &bridge_cfg.ffi_skip_methods);
+        let own_methods: Vec<_> = own_methods
+            .into_iter()
+            .filter(|method| !is_delegate_forwardable_defaulted_method(trait_def, method))
+            .collect();
 
         let methods: Vec<_> = own_methods
             .iter()
@@ -380,38 +385,42 @@ fn gen_single_trait_bridge(
         .flat_map(|m| m.params.iter())
         .any(|p| matches!(&p.ty, TypeRef::Bytes));
 
-    let methods: Vec<_> = own_methods
-        .iter()
-        .map(|method| {
-            let return_type = if method.is_async {
-                match &method.return_type {
-                    TypeRef::Unit => "void".to_string(),
-                    _ => csharp_type_visible(&method.return_type, visible_type_names),
-                }
-            } else {
-                csharp_type_visible(&method.return_type, visible_type_names)
-            };
-            let params = method
-                .params
-                .iter()
-                .map(|p| {
-                    format!(
-                        "{} {}",
-                        csharp_type_visible(&p.ty, visible_type_names),
-                        to_csharp_name(&p.name)
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            serde_json::json!({
-                "name": method.name,
-                "method_name": to_csharp_name(&method.name),
-                "return_type": return_type,
-                "params_sig": params,
-                "params_empty": method.params.is_empty(),
+    let mut methods: Vec<serde_json::Value> = Vec::new();
+    let mut optional_methods: Vec<serde_json::Value> = Vec::new();
+    for method in &own_methods {
+        let return_type = if method.is_async {
+            match &method.return_type {
+                TypeRef::Unit => "void".to_string(),
+                _ => csharp_type_visible(&method.return_type, visible_type_names),
+            }
+        } else {
+            csharp_type_visible(&method.return_type, visible_type_names)
+        };
+        let params = method
+            .params
+            .iter()
+            .map(|p| {
+                format!(
+                    "{} {}",
+                    csharp_type_visible(&p.ty, visible_type_names),
+                    to_csharp_name(&p.name)
+                )
             })
-        })
-        .collect();
+            .collect::<Vec<_>>()
+            .join(", ");
+        let entry = serde_json::json!({
+            "name": method.name,
+            "method_name": to_csharp_name(&method.name),
+            "return_type": return_type,
+            "params_sig": params,
+            "params_empty": method.params.is_empty(),
+        });
+        if is_delegate_forwardable_defaulted_method(trait_def, method) {
+            optional_methods.push(entry);
+        } else {
+            methods.push(entry);
+        }
+    }
 
     out.push_str(&render(
         "trait_interface.jinja",
@@ -419,6 +428,7 @@ fn gen_single_trait_bridge(
             "trait_pascal": trait_pascal,
             "has_super_trait": has_super_trait,
             "methods": methods,
+            "optional_methods": optional_methods,
         })),
     ));
     out.push('\n');
@@ -556,20 +566,16 @@ fn gen_single_trait_bridge(
         let slot_name = format!("{}_fn", method.name);
         slot_names.push(method.name.clone());
         vtable_slots.push_str(&render(
-            "vtable_slot_comment.jinja",
-            crate::alef_context! { slot_idx => offset, slot_name },
-        ));
-        vtable_slots.push_str(&render(
-            "vtable_method_fn_new.jinja",
-            crate::alef_context! { method_camel, method_pascal },
-        ));
-        vtable_slots.push_str(&render(
-            "vtable_slot_assign.jinja",
-            crate::alef_context! { slot_idx => offset, fn_var => &method_camel },
-        ));
-        vtable_slots.push_str(&render(
-            "vtable_write_intptr.jinja",
-            crate::alef_context! { byte_offset => offset * ptr_size, fn_var => &method_camel },
+            "vtable_method_slot.jinja",
+            crate::alef_context! {
+                slot_idx => offset,
+                slot_name => &slot_name,
+                method_camel => &method_camel,
+                method_pascal => &method_pascal,
+                byte_offset => offset * ptr_size,
+                is_optional_defaulted => is_delegate_forwardable_defaulted_method(trait_def, method),
+                provider_interface => format!("I{}{}Provider", trait_pascal, method_pascal),
+            },
         ));
         vtable_slots.push('\n');
         offset += 1;
@@ -657,6 +663,11 @@ fn gen_single_trait_bridge(
 
     for method in &own_methods {
         let method_pascal = to_csharp_name(&method.name);
+        let impl_receiver = if is_delegate_forwardable_defaulted_method(trait_def, method) {
+            format!("((I{}{}Provider)bridge._impl)", trait_pascal, method_pascal)
+        } else {
+            "bridge._impl".to_string()
+        };
 
         let is_primitive_return = matches!(&method.return_type, TypeRef::Primitive(_) | TypeRef::Unit);
 
@@ -800,7 +811,7 @@ fn gen_single_trait_bridge(
         if method.return_type == TypeRef::Unit {
             callbacks.push_str(&render(
                 "callback_void_call.jinja",
-                crate::alef_context! { method_pascal, param_call },
+                crate::alef_context! { method_pascal, param_call, impl_expr => &impl_receiver },
             ));
             if let Some(writeback) = writeback_param_name(method) {
                 let local = writeback.name.to_lower_camel_case();
@@ -822,9 +833,9 @@ fn gen_single_trait_bridge(
             callbacks.push_str("            return 0;\n");
         } else if is_primitive_return {
             let method_call_syntax = if method.params.is_empty() {
-                format!("bridge._impl.{}", method_pascal)
+                format!("{impl_receiver}.{method_pascal}")
             } else {
-                format!("bridge._impl.{}({})", method_pascal, param_call)
+                format!("{impl_receiver}.{method_pascal}({param_call})")
             };
             callbacks.push_str(&render(
                 "callback_primitive_call.jinja",
@@ -839,7 +850,13 @@ fn gen_single_trait_bridge(
             let is_property = method.params.is_empty();
             callbacks.push_str(&render(
                 "callback_result_call.jinja",
-                crate::alef_context! { method_pascal, param_call, result_var => "methodResult", is_property },
+                crate::alef_context! {
+                    method_pascal,
+                    param_call,
+                    result_var => "methodResult",
+                    is_property,
+                    impl_expr => &impl_receiver,
+                },
             ));
             let is_named_visible =
                 matches!(&method.return_type, TypeRef::Named(n) if visible_type_names.contains(n.as_str()));

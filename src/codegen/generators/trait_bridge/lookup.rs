@@ -445,6 +445,9 @@ pub fn method_signature_references_trait(method: &crate::core::ir::MethodDef, ap
 /// foreign bridge can marshal — the standard input to a backend's
 /// defaulted-method forwarding opt-in (`gen_method_presence_check`).
 pub fn forwardable_defaulted_method_names(trait_type: &TypeDef, api: &ApiSurface) -> std::collections::HashSet<String> {
+    if !super::delegates::trait_supports_default_delegates(trait_type) {
+        return std::collections::HashSet::new();
+    }
     trait_type
         .methods
         .iter()

@@ -308,6 +308,12 @@ pub fn gen_trait_bridge(
     out.push_str(&generator.gen_ffi_trait_impl(&spec));
     out.push('\n');
 
+    let delegates = crate::codegen::generators::trait_bridge::gen_bridge_default_delegates(&spec, &generator);
+    if !delegates.is_empty() {
+        out.push_str(&delegates);
+        out.push('\n');
+    }
+
     if spec.bridge_config.register_fn.is_some() {
         out.push('\n');
         out.push_str(&generator.gen_registration_fn_impl(&spec));

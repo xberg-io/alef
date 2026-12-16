@@ -279,6 +279,28 @@ pub(super) fn emit_test_backend_with_class_name(
         .unwrap_or(&fixture.id)
         .to_string();
 
+    let supports_default_delegates =
+        crate::codegen::generators::trait_bridge::methods_support_default_delegates(methods.iter().copied());
+    let optional_interfaces: Vec<String> = methods
+        .iter()
+        .filter(|method| {
+            supports_default_delegates
+                && crate::codegen::generators::trait_bridge::is_forwardable_defaulted_method(method)
+                && !trait_bridge.ffi_skip_methods.contains(&method.name)
+        })
+        .map(|method| format!("I{}{}Provider", trait_pascal, to_csharp_name(&method.name)))
+        .fold(Vec::new(), |mut acc, interface| {
+            if !acc.contains(&interface) {
+                acc.push(interface);
+            }
+            acc
+        });
+    let implements = if optional_interfaces.is_empty() {
+        iface_name.clone()
+    } else {
+        format!("{iface_name}, {}", optional_interfaces.join(", "))
+    };
+
     let mut setup = String::new();
 
     // Emit the class declaration. This block will be placed at class scope (not inside any
@@ -290,7 +312,7 @@ pub(super) fn emit_test_backend_with_class_name(
     // statements default to `internal` — an explicit `private` there is illegal (CS1527),
     // and a docs snippet emits this same block at exactly that scope. `build_csharp_visitor`
     // settled on the same spelling for the same reason. ~keep
-    let _ = writeln!(setup, "    class {stub_class} : {iface_name}");
+    let _ = writeln!(setup, "    class {stub_class} : {implements}");
     let _ = writeln!(setup, "    {{");
 
     // Track which super-trait methods we've already emitted to avoid duplication.

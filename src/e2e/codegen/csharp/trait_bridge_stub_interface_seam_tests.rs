@@ -111,6 +111,7 @@ fn method(name: &str, params: Vec<ParamDef>, return_type: TypeRef) -> MethodDef 
         name: name.to_string(),
         params,
         return_type,
+        receiver: Some(crate::core::ir::ReceiverKind::Ref),
         ..MethodDef::default()
     }
 }
@@ -189,4 +190,72 @@ fn stub_signatures_are_a_subset_of_the_production_interface_signatures() {
             "parameter types for {method_name}: stub emitted {stub_params:?}, interface declares {interface_params:?}"
         );
     }
+}
+
+#[test]
+fn defaulted_method_stub_implements_optional_provider_interface() {
+    let (mut trait_def, bridge) = fixture_trait_and_bridge();
+    trait_def.methods[1].has_default_impl = true;
+    let visible_type_names: HashSet<&str> = ["UuidPair"].into_iter().collect();
+
+    let interface_file = gen_trait_bridges_file(
+        "TestNamespace",
+        "test_prefix",
+        &[("XMLBackend".to_string(), &bridge, &trait_def)],
+        &visible_type_names,
+    );
+
+    assert!(
+        interface_file
+            .content
+            .contains("public interface IXMLBackendGetUUIDProvider"),
+        "production interface should expose an optional provider for the defaulted method:\n{}",
+        interface_file.content
+    );
+
+    let methods: Vec<&MethodDef> = trait_def.methods.iter().collect();
+    let emission = emit_test_backend(&bridge, &methods, &empty_fixture("xml_backend_defaulted"));
+    assert!(
+        emission
+            .setup_block
+            .contains(": IXMLBackend, IXMLBackendGetUUIDProvider"),
+        "stub must implement the optional provider so its override is visible:\n{}",
+        emission.setup_block
+    );
+}
+
+#[test]
+fn non_forwardable_defaulted_method_stays_on_main_interface_for_stub() {
+    let (mut trait_def, bridge) = fixture_trait_and_bridge();
+    trait_def.methods[1].has_default_impl = true;
+    trait_def.methods[1].receiver = Some(crate::core::ir::ReceiverKind::RefMut);
+    let visible_type_names: HashSet<&str> = ["UuidPair"].into_iter().collect();
+
+    let interface_file = gen_trait_bridges_file(
+        "TestNamespace",
+        "test_prefix",
+        &[("XMLBackend".to_string(), &bridge, &trait_def)],
+        &visible_type_names,
+    );
+    assert!(
+        interface_file.content.contains("GetUUID"),
+        "defaulted &mut self method must stay on the main interface:\n{}",
+        interface_file.content
+    );
+    assert!(
+        !interface_file.content.contains("IXMLBackendGetUUIDProvider"),
+        "non-forwardable defaulted method must not expose a provider interface:\n{}",
+        interface_file.content
+    );
+
+    let methods: Vec<&MethodDef> = trait_def.methods.iter().collect();
+    let emission = emit_test_backend(&bridge, &methods, &empty_fixture("xml_backend_refmut_default"));
+    assert!(
+        emission.setup_block.contains(": IXMLBackend")
+            && !emission
+                .setup_block
+                .contains(": IXMLBackend, IXMLBackendGetUUIDProvider"),
+        "stub must implement the main interface without an optional provider:\n{}",
+        emission.setup_block
+    );
 }

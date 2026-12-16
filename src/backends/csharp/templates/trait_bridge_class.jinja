@@ -71,7 +71,12 @@ public sealed class {{ trait_pascal }}Bridge : IDisposable {
     private delegate void FreeUserDataFn(IntPtr userData);
 
     public {{ trait_pascal }}Bridge(I{{ trait_pascal }} impl) {
-        _impl = impl ?? throw new ArgumentNullException(nameof(impl));
+        if (impl == null)
+            throw new ArgumentNullException(nameof(impl));
+        while (impl is IBridgeAdapterAccessor accessor && accessor.InnerImplementation is I{{ trait_pascal }} inner) {
+            impl = inner;
+        }
+        _impl = impl;
         // Keep impl alive via normal GCHandle (sufficient for callback rooting).
         // The impl instance itself is not pinned, just kept in the GC root set.
         _implHandle = GCHandle.Alloc(impl, GCHandleType.Normal);

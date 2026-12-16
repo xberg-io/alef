@@ -25,9 +25,11 @@ namespace {{ namespace }};
 /// Adapter bridge for {{ trait.pascal_name }} trait implementation.
 /// Wraps a user-provided I{{ trait.pascal_name }} implementation and delegates all method calls.
 /// </summary>
-public sealed class _{{ trait.pascal_name }}BridgeAdapter : I{{ trait.pascal_name }}
+public sealed class _{{ trait.pascal_name }}BridgeAdapter : I{{ trait.pascal_name }}, IBridgeAdapterAccessor
 {
     private readonly I{{ trait.pascal_name }} _impl;
+
+    object IBridgeAdapterAccessor.InnerImplementation => _impl;
 
     /// <summary>Create an adapter around a user-provided {{ trait.pascal_name }} implementation.</summary>
     public _{{ trait.pascal_name }}BridgeAdapter(I{{ trait.pascal_name }} impl)

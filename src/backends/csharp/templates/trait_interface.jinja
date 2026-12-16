@@ -26,3 +26,18 @@ public interface I{{ trait_pascal }} {
 {% endif %}
 {% endfor %}
 }
+{% for method in optional_methods %}
+
+/// <summary>
+/// Optional capability interface for a {{ trait_pascal }} implementation that overrides {{ method.name }}.
+/// </summary>
+public interface I{{ trait_pascal }}{{ method.method_name }}Provider {
+
+    /// <summary>{{ method.name }}</summary>
+{% if method.params_empty and method.return_type != "void" %}
+    {{ method.return_type }} {{ method.method_name }} { get; }
+{% else %}
+    {{ method.return_type }} {{ method.method_name }}({{ method.params_sig }});
+{% endif %}
+}
+{% endfor %}

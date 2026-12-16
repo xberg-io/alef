@@ -540,3 +540,256 @@ fn test_c_return_convention_string_infallible() {
     assert!(out_params.iter().any(|p| p.contains("out_error")));
     assert_eq!(ret, "i32");
 }
+
+/// A defaulted method's null vtable slot must route to the trait's Rust default body.
+#[test]
+fn defaulted_method_routes_null_vtable_slot_to_trait_default_delegate() {
+    use crate::backends::ffi::trait_bridge::gen_trait_bridge;
+
+    let required = make_method("render_result", TypeRef::String, true, false);
+    let optional = make_method(
+        "capabilities",
+        TypeRef::Named("RendererCapabilities".to_string()),
+        false,
+        true,
+    );
+    let trait_def = make_trait_def("Renderer", vec![required, optional]);
+    let bridge_cfg = sample_bridge_cfg("Renderer");
+    let api = sample_api();
+
+    let code = gen_trait_bridge(
+        &trait_def,
+        &bridge_cfg,
+        "ml",
+        "my_lib",
+        "MyError",
+        "MyError::from({msg})",
+        None,
+        &api,
+    );
+
+    assert!(
+        code.contains("if self.vtable.capabilities.is_none() {"),
+        "defaulted method must guard the null vtable slot before calling it:\n{code}"
+    );
+    assert!(
+        code.contains("return MlRendererBridgeDefaultCapabilities(self).capabilities();"),
+        "null vtable slot must delegate to the Rust default body:\n{code}"
+    );
+    assert!(
+        code.contains("struct MlRendererBridgeDefaultCapabilities<'a>(&'a MlRendererBridge);"),
+        "default delegate for the omitted method must be emitted:\n{code}"
+    );
+    assert!(
+        code.contains("impl my_lib::Renderer for MlRendererBridgeDefaultCapabilities<'_>"),
+        "default delegate must implement the trait:\n{code}"
+    );
+    assert!(
+        !code.contains("vtable_ref.capabilities.is_none()"),
+        "registration must not require a defaulted method's vtable slot:\n{code}"
+    );
+    assert!(
+        code.contains("fn render_result(&self) -> std::result::Result<String, my_lib::MyError>"),
+        "delegate trait impl must still forward required methods:\n{code}"
+    );
+}
+
+/// Non-forwardable defaulted methods (`&mut self`, borrowed returns) cannot use the
+/// shared guard-and-delegate path, so FFI must make them required vtable entries and
+/// populate any borrowed-slice cache instead of emitting a null-slot fallback.
+#[test]
+fn non_forwardable_defaulted_methods_stay_required_in_ffi_vtable_and_cache() {
+    use crate::backends::ffi::trait_bridge::gen_trait_bridge;
+
+    let required = make_method("render_result", TypeRef::String, true, false);
+    let optional = make_method(
+        "capabilities",
+        TypeRef::Named("RendererCapabilities".to_string()),
+        false,
+        true,
+    );
+    let mut ref_mut = make_method("mutate", TypeRef::Unit, false, true);
+    ref_mut.receiver = Some(ReceiverKind::RefMut);
+    let mut borrowed = make_method(
+        "supported_mime_types",
+        TypeRef::Vec(Box::new(TypeRef::String)),
+        false,
+        true,
+    );
+    borrowed.returns_ref = true;
+    let trait_def = make_trait_def("Renderer", vec![required, optional, ref_mut, borrowed]);
+    let mut bridge_cfg = sample_bridge_cfg("Renderer");
+    bridge_cfg.register_fn = Some("register_renderer".to_string());
+    bridge_cfg.registry_getter = Some("my_lib::get_registry".to_string());
+    let api = sample_api();
+
+    let code = gen_trait_bridge(
+        &trait_def,
+        &bridge_cfg,
+        "ml",
+        "my_lib",
+        "MyError",
+        "MyError::from({msg})",
+        None,
+        &api,
+    );
+
+    assert!(
+        code.contains("if self.vtable.capabilities.is_none() {"),
+        "delegate-safe defaulted method must keep its null-slot guard:\n{code}"
+    );
+    assert!(
+        !code.contains("if self.vtable.mutate.is_none() {") && !code.contains("MlRendererBridgeDefaultMutate"),
+        "defaulted &mut self method must not use the default-delegate guard:\n{code}"
+    );
+    assert!(
+        !code.contains("if self.vtable.supported_mime_types.is_none() {")
+            && !code.contains("MlRendererBridgeDefaultSupportedMimeTypes"),
+        "defaulted returns_ref method must not use the default-delegate guard:\n{code}"
+    );
+    assert!(
+        code.contains("vtable_ref.mutate.is_none()"),
+        "registration must require a defaulted &mut self vtable slot:\n{code}"
+    );
+    assert!(
+        code.contains("vtable_ref.supported_mime_types.is_none()"),
+        "registration must require a defaulted returns_ref vtable slot:\n{code}"
+    );
+    assert!(
+        !code.contains("vtable_ref.capabilities.is_none()"),
+        "registration must leave delegate-safe defaulted slot optional:\n{code}"
+    );
+    assert!(
+        code.contains("supported_mime_types_strs: &'static [&'static str]"),
+        "bridge struct must cache the required borrowed-slice result:\n{code}"
+    );
+    assert!(
+        code.contains("self.supported_mime_types_strs") && code.contains("Box::leak"),
+        "constructor must populate the borrowed-slice cache:\n{code}"
+    );
+    assert!(
+        code.contains("fn mutate(&mut self)"),
+        "FFI trait impl must keep the &mut self receiver signature:\n{code}"
+    );
+}
+
+/// A defaulted method forwarded through the guard path may call a
+/// non-forwardable defaulted `&self`/`returns_ref` method from its Rust default
+/// body. FFI emits that method in the bridge impl and requires its vtable slot,
+/// so the delegate must route it back through the bridge to reach host overrides
+/// just as a direct call does. A `&mut self` method cannot be forwarded from the
+/// delegate's `&'a Wrapper` and keeps the Rust default body.
+#[test]
+fn default_delegate_forwards_bridge_implemented_non_forwardable_defaulted_methods() {
+    use crate::backends::ffi::trait_bridge::gen_trait_bridge;
+
+    let optional = make_method(
+        "capabilities",
+        TypeRef::Named("RendererCapabilities".to_string()),
+        false,
+        true,
+    );
+    let mut borrowed = make_method(
+        "supported_mime_types",
+        TypeRef::Vec(Box::new(TypeRef::String)),
+        false,
+        true,
+    );
+    borrowed.returns_ref = true;
+    let mut ref_mut = make_method("mutate", TypeRef::Unit, false, true);
+    ref_mut.receiver = Some(ReceiverKind::RefMut);
+    let trait_def = make_trait_def("Renderer", vec![optional, borrowed, ref_mut]);
+    let bridge_cfg = sample_bridge_cfg("Renderer");
+    let api = sample_api();
+
+    let code = gen_trait_bridge(
+        &trait_def,
+        &bridge_cfg,
+        "ml",
+        "my_lib",
+        "MyError",
+        "MyError::from({msg})",
+        None,
+        &api,
+    );
+
+    let marker = "impl my_lib::Renderer for MlRendererBridgeDefaultCapabilities<'_>";
+    let start = code.find(marker).expect("default delegate trait impl missing");
+    let rest = &code[start..];
+    let end = rest.find("\n}\n").map_or(rest.len(), |i| i + 2);
+    let delegate = &rest[..end];
+
+    assert!(
+        delegate.contains("fn supported_mime_types(&self) -> &[&str]")
+            && delegate.contains("my_lib::Renderer::supported_mime_types(self.0)"),
+        "FFI default delegate must forward a non-forwardable defaulted returns_ref method:\n{delegate}"
+    );
+    assert!(
+        !delegate.contains("fn mutate") && !delegate.contains("my_lib::Renderer::mutate"),
+        "delegate must not forward a &mut self method from its shared &'a Wrapper:\n{delegate}"
+    );
+}
+
+/// A trait with any required own method outside `&self` cannot support a default
+/// delegate: the delegate holds `&'a Wrapper` and cannot forward `&mut self`, owned
+/// `self`, or an associated function. FFI must therefore keep its defaulted methods
+/// required and emit no guard or delegate for them.
+#[test]
+fn required_non_shared_ref_method_suppresses_ffi_default_delegates() {
+    use crate::backends::ffi::trait_bridge::gen_trait_bridge;
+
+    let required = make_method("render_result", TypeRef::String, true, false);
+    let mut mutate = make_method("mutate", TypeRef::Unit, false, false);
+    mutate.receiver = Some(ReceiverKind::RefMut);
+    let mut consume = make_method("consume", TypeRef::Unit, false, false);
+    consume.receiver = Some(ReceiverKind::Owned);
+    let mut associated = make_method("associated", TypeRef::Unit, false, false);
+    associated.receiver = None;
+    let optional = make_method(
+        "capabilities",
+        TypeRef::Named("RendererCapabilities".to_string()),
+        false,
+        true,
+    );
+    let trait_def = make_trait_def("Renderer", vec![required, mutate, consume, associated, optional]);
+    let mut bridge_cfg = sample_bridge_cfg("Renderer");
+    bridge_cfg.register_fn = Some("register_renderer".to_string());
+    bridge_cfg.registry_getter = Some("my_lib::get_registry".to_string());
+    let api = sample_api();
+
+    let code = gen_trait_bridge(
+        &trait_def,
+        &bridge_cfg,
+        "ml",
+        "my_lib",
+        "MyError",
+        "MyError::from({msg})",
+        None,
+        &api,
+    );
+
+    assert!(
+        !code.contains("MlRendererBridgeDefaultCapabilities"),
+        "delegate must not be emitted for a trait with a non-&self required method:\n{code}"
+    );
+    assert!(
+        !code.contains("if self.vtable.capabilities.is_none()"),
+        "defaulted method must not take the guard path without a delegate:\n{code}"
+    );
+    assert!(
+        code.contains("vtable_ref.capabilities.is_none()"),
+        "defaulted method must be required in registration when no delegate is available:\n{code}"
+    );
+    assert!(
+        code.contains("fn mutate(&mut self)"),
+        "required &mut self method must still be emitted in the bridge impl:\n{code}"
+    );
+    assert!(
+        code.contains("fn consume(self)"),
+        "required owned self method must still be emitted in the bridge impl:\n{code}"
+    );
+    assert!(
+        code.contains("fn associated()"),
+        "required receiverless method must still be emitted in the bridge impl:\n{code}"
+    );
+}
