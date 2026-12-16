@@ -100,6 +100,7 @@ pub(crate) struct FixtureKeyRefusal {
 enum RefusalKind {
     Field,
     EnumValue,
+    EnumPayload,
 }
 
 #[derive(Debug, Clone)]
@@ -124,6 +125,13 @@ pub(crate) fn record(type_name: &str, key: &str, site: RefusalSite) {
 
 pub(crate) fn record_enum_value(type_name: &str, value: &str) {
     record_value(type_name, value, RefusalSite::Argument, RefusalKind::EnumValue);
+}
+
+/// Record a flat-data-enum fixture payload that no declared variant shape can decode into.
+pub(crate) fn record_enum_payload(type_name: &str, value: &serde_json::Value) {
+    let rendered = value.to_string();
+    let summary: String = rendered.chars().take(80).collect();
+    record_value(type_name, &summary, RefusalSite::Argument, RefusalKind::EnumPayload);
 }
 
 fn record_value(type_name: &str, key: &str, site: RefusalSite, kind: RefusalKind) {
@@ -205,6 +213,10 @@ impl FixtureKeyRefusal {
         let problem = match self.kind {
             RefusalKind::Field => format!("key `{key}` is not declared as a field by `{type_name}`"),
             RefusalKind::EnumValue => format!("value `{key}` is not a declared wire variant of enum `{type_name}`"),
+            RefusalKind::EnumPayload => format!(
+                "payload `{key}` of flat data enum `{type_name}` cannot be resolved to a decodable variant \
+                 struct (no untagged variant shape matches, or its internal tagging does not flatten its payload)"
+            ),
         };
         let mut message = match self.attribution.as_ref() {
             Some(attribution) => format!(

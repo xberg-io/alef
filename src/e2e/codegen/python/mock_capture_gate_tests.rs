@@ -20,6 +20,7 @@ fn minimal_fixture(id: &str, assertions: Vec<crate::e2e::fixture::Assertion>) ->
         id: id.to_string(),
         description: "Mock capture smoke test".to_string(),
         input: serde_json::Value::Null,
+        config: None,
         http: None,
         asyncapi: None,
         websocket: None,

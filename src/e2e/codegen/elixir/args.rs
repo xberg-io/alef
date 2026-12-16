@@ -9,9 +9,8 @@ use super::stubs::emit_test_backend;
 use super::values::json_to_elixir;
 
 mod typed_struct;
-use typed_struct::{
-    OptionsDefaultTarget, TypedRenderContext, render_struct_field_value, render_typed_struct_fields, struct_enum_fields,
-};
+use typed_struct::{OptionsDefaultTarget, elixir_struct_field_key, render_struct_field_value, struct_enum_fields};
+pub(super) use typed_struct::{TypedRenderContext, render_typed_struct_fields};
 
 /// Grouped read-only inputs to [`build_args_and_setup`], mirroring the `JavaArgsContext` /
 /// `KotlinArgsContext` pattern used by the other e2e backends to keep the call-target
@@ -514,7 +513,7 @@ fn try_push_bytes_value(
         // bytes param, on either the positional or keyword-opts facade, so
         // the raw binary from `File.read!` is exactly what the NIF expects.
         // The byte-integer-list form belongs to the *nested struct field*
-        // path (`render_struct_fields` / `docs_file_read.jinja`, alef#308),
+        // path (`render_typed_struct_fields` / `docs_file_read.jinja`, alef#308),
         // which does cross `Jason.encode!` and is untouched by this
         // function. Passing a list here instead of a binary raises
         // `ArgumentError` in the NIF (alef#453). ~keep
@@ -621,7 +620,9 @@ fn push_options_via_default_fn(
 
     // For each field in the options object, add a struct update line.
     for (k, vv) in obj.iter() {
-        let snake_key = k.to_snake_case();
+        let Some(snake_key) = elixir_struct_field_key(Some(target.opts_type), k, ctx.type_defs) else {
+            continue;
+        };
         let pointer = format!("/{k}");
         let elixir_val = render_struct_field_value(k, vv, Some(target.opts_type), &enum_fields, &render_ctx, &pointer);
         setup_lines.push(format!(
@@ -740,34 +741,6 @@ fn push_arg_value(name: &str, value: String, as_keyword: bool, parts: &mut Vec<S
     } else {
         parts.push(value);
     }
-}
-
-pub(super) fn render_struct_fields(
-    obj: &serde_json::Map<String, serde_json::Value>,
-    enum_fields: &HashMap<String, String>,
-    mock_base_var: Option<&str>,
-    docs_files: &[crate::e2e::fixture::FixtureDocsFileInput],
-) -> String {
-    obj.iter()
-        .map(|(k, vv)| {
-            let snake_key = k.to_snake_case();
-            let pointer = format!("/{k}");
-            let elixir_val = if let Some(file) = docs_files.iter().find(|file| file.field == pointer) {
-                crate::e2e::template_env::render(
-                    "elixir/docs_file_read.jinja",
-                    crate::alef_context! { path => escape_elixir(&file.path) },
-                )
-                .trim_end()
-                .to_string()
-            } else if enum_fields.contains_key(k) {
-                render_enum_typed_value(vv, mock_base_var)
-            } else {
-                render_elixir_value(vv, mock_base_var)
-            };
-            format!("{snake_key}: {elixir_val}")
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
 }
 
 /// Render a field the call config declared as enum-typed.
