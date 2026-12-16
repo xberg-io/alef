@@ -1,6 +1,6 @@
         // Slot {{ slot_idx }}: {{ slot_name }}
 {% if is_optional_defaulted %}
-        if (TraitBridgeOptionalMembers.IsOverridden(_impl, typeof({{ provider_interface }}), "{{ provider_member }}")) {
+        if (TraitBridgeOptionalMembers.IsOverridden(_impl, typeof({{ trait_interface }}), typeof({{ provider_interface }}), "{{ provider_member }}")) {
             var {{ method_camel }}Fn = new {{ method_pascal }}Fn({{ method_pascal }}FnCallback);
             _delegateRoots.Add({{ method_camel }}Fn);
             global::System.Runtime.InteropServices.Marshal.WriteIntPtr(_vtable, {{ byte_offset }}, global::System.Runtime.InteropServices.Marshal.GetFunctionPointerForDelegate({{ method_camel }}Fn));

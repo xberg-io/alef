@@ -786,10 +786,20 @@ fn defaulted_method_is_optional_capability_interface_and_nil_vtable_slot_when_ab
         "capability interface must default the optional member so new hosts compile without it:\n{content}"
     );
     assert!(
+        main_interface
+            .contains("new RendererCapabilities Capabilities => ((IRendererCapabilitiesProvider)this).Capabilities;"),
+        "main interface must also declare the defaulted member so explicit implementations keep compiling:\n{main_interface}"
+    );
+    assert!(
         content.contains(
-            "if (TraitBridgeOptionalMembers.IsOverridden(_impl, typeof(IRendererCapabilitiesProvider), \"Capabilities\")) {"
+            "if (TraitBridgeOptionalMembers.IsOverridden(_impl, typeof(IRenderer), typeof(IRendererCapabilitiesProvider), \"Capabilities\")) {"
         ),
         "vtable setup must reflect whether the implementation overrides the optional member:\n{content}"
+    );
+    assert!(
+        content.contains("OverridesMember(implementation, traitInterface, memberName)")
+            && content.contains("OverridesMember(implementation, providerInterface, memberName)"),
+        "override detection must inspect both the main and provider interface maps:\n{content}"
     );
     assert!(
         content.contains("var capabilitiesFn = new CapabilitiesFn(CapabilitiesFnCallback);"),
@@ -803,8 +813,8 @@ fn defaulted_method_is_optional_capability_interface_and_nil_vtable_slot_when_ab
         "provider-absent branch must explicitly leave the vtable slot nil:\n{content}"
     );
     assert!(
-        content.contains("((IRendererCapabilitiesProvider)bridge._impl).Capabilities"),
-        "callback must dispatch through the optional capability interface:\n{content}"
+        content.contains("((IRenderer)bridge._impl).Capabilities"),
+        "callback must dispatch through the main interface so explicit implementations resolve:\n{content}"
     );
 
     let (_filename, adapters) =
@@ -816,6 +826,38 @@ fn defaulted_method_is_optional_capability_interface_and_nil_vtable_slot_when_ab
     assert!(
         !adapters.contains("Capabilities"),
         "adapter must not forward a defaulted method the main interface does not declare:\n{adapters}"
+    );
+}
+
+#[test]
+fn defaulted_ocr_backend_member_keeps_explicit_main_interface_implementation_shape() {
+    let mut trait_def = ocr_shaped_trait();
+    trait_def.methods[2].has_default_impl = true;
+    let bridge_cfg = make_bridge_cfg("OcrBackend", None);
+    let bridges = vec![("OcrBackend".to_string(), &bridge_cfg, &trait_def)];
+    let visible_types: HashSet<&str> = ["OcrBackend", "OcrBackendType"].into_iter().collect();
+    let content = gen_trait_bridges_file("SampleCrate", "sample_crate", &bridges, &visible_types).content;
+
+    assert!(
+        content.contains("public interface IOcrBackend : IOcrBackendSupportedLanguagesProvider {"),
+        "main interface must inherit the provider interface:\n{content}"
+    );
+    assert!(
+        content.contains(
+            "new List<string> SupportedLanguages => ((IOcrBackendSupportedLanguagesProvider)this).SupportedLanguages;"
+        ),
+        "main interface must declare the defaulted member so `IOcrBackend.SupportedLanguages` explicit implementations compile:\n{content}"
+    );
+    assert!(
+        content.contains(
+            "if (TraitBridgeOptionalMembers.IsOverridden(_impl, typeof(IOcrBackend), typeof(IOcrBackendSupportedLanguagesProvider), \"SupportedLanguages\")) {"
+        ),
+        "vtable slot must detect overrides through both interface maps:\n{content}"
+    );
+    assert!(
+        content.contains("((IOcrBackend)bridge._impl).SupportedLanguages")
+            && !content.contains("((IOcrBackendSupportedLanguagesProvider)bridge._impl)"),
+        "callback must dispatch through the main interface so old explicit implementations run:\n{content}"
     );
 }
 
@@ -849,8 +891,12 @@ fn defaulted_method_with_params_uses_provider_cast_in_method_callback() {
         "provider method must have a default implementation:\n{content}"
     );
     assert!(
-        content.contains("((IRendererRenderNoteProvider)bridge._impl).RenderNote("),
-        "callback for a defaulted method with params must cast to the provider:\n{content}"
+        content.contains("new string RenderNote(string Text) => ((IRendererRenderNoteProvider)this).RenderNote(Text);"),
+        "main interface must forward the defaulted method so explicit implementations keep compiling:\n{content}"
+    );
+    assert!(
+        content.contains("((IRenderer)bridge._impl).RenderNote("),
+        "callback for a defaulted method with params must cast to the main interface:\n{content}"
     );
 }
 
@@ -899,9 +945,7 @@ fn non_forwardable_defaulted_methods_stay_required_in_interface_vtable_and_adapt
         "non-forwardable defaulted methods must not get optional provider interfaces:\n{content}"
     );
     assert!(
-        !content.contains("TraitBridgeOptionalMembers.IsOverridden(_impl, typeof(IRendererMutateProvider)")
-            && !content
-                .contains("TraitBridgeOptionalMembers.IsOverridden(_impl, typeof(IRendererSupportedMimeTypesProvider)"),
+        !content.contains("IsOverridden(_impl"),
         "non-forwardable vtable slots must not be conditionally nil:\n{content}"
     );
     assert!(
@@ -953,12 +997,12 @@ fn bridge_adapter_unwraps_inner_impl_preserving_optional_provider_overrides() {
     );
     assert!(
         content.contains(
-            "if (TraitBridgeOptionalMembers.IsOverridden(_impl, typeof(IRendererCapabilitiesProvider), \"Capabilities\")) {"
+            "if (TraitBridgeOptionalMembers.IsOverridden(_impl, typeof(IRenderer), typeof(IRendererCapabilitiesProvider), \"Capabilities\")) {"
         ),
         "unwrapped implementation must be the provider probe target:\n{content}"
     );
     assert!(
-        content.contains("((IRendererCapabilitiesProvider)bridge._impl).Capabilities"),
+        content.contains("((IRenderer)bridge._impl).Capabilities"),
         "unwrapped implementation must be the callback cast target:\n{content}"
     );
 
@@ -1032,6 +1076,7 @@ fn required_non_shared_ref_method_keeps_defaulted_method_required() {
     );
     assert!(
         content.contains("bridge._impl.Capabilities")
+            && !content.contains("((IRenderer)bridge._impl)")
             && !content.contains("((IRendererCapabilitiesProvider)bridge._impl)"),
         "callback must invoke the method directly on the main interface:\n{content}"
     );

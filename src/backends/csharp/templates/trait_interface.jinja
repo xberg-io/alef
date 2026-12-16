@@ -25,6 +25,15 @@ public interface I{{ trait_pascal }}{% if optional_methods %} : {% for method in
     {{ method.return_type }} {{ method.method_name }}({{ method.params_sig }});
 {% endif %}
 {% endfor %}
+{% for method in optional_methods %}
+
+    /// <summary>{{ method.name }}</summary>
+{% if method.params_empty and method.return_type != "void" %}
+    new {{ method.return_type }} {{ method.method_name }} => ((I{{ trait_pascal }}{{ method.method_name }}Provider)this).{{ method.method_name }};
+{% else %}
+    new {{ method.return_type }} {{ method.method_name }}({{ method.params_sig }}) => ((I{{ trait_pascal }}{{ method.method_name }}Provider)this).{{ method.method_name }}({{ method.params_call }});
+{% endif %}
+{% endfor %}
 }
 {% for method in optional_methods %}
 

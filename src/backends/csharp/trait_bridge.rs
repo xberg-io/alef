@@ -396,23 +396,24 @@ fn gen_single_trait_bridge(
         } else {
             csharp_type_visible(&method.return_type, visible_type_names)
         };
+        let mut params_call_parts = Vec::with_capacity(method.params.len());
         let params = method
             .params
             .iter()
             .map(|p| {
-                format!(
-                    "{} {}",
-                    csharp_type_visible(&p.ty, visible_type_names),
-                    to_csharp_name(&p.name)
-                )
+                let name = to_csharp_name(&p.name);
+                params_call_parts.push(name.clone());
+                format!("{} {}", csharp_type_visible(&p.ty, visible_type_names), name)
             })
             .collect::<Vec<_>>()
             .join(", ");
+        let params_call = params_call_parts.join(", ");
         let entry = serde_json::json!({
             "name": method.name,
             "method_name": to_csharp_name(&method.name),
             "return_type": return_type,
             "params_sig": params,
+            "params_call": params_call,
             "params_empty": method.params.is_empty(),
         });
         if is_delegate_forwardable_defaulted_method(trait_def, method) {
@@ -574,6 +575,7 @@ fn gen_single_trait_bridge(
                 method_pascal => &method_pascal,
                 byte_offset => offset * ptr_size,
                 is_optional_defaulted => is_delegate_forwardable_defaulted_method(trait_def, method),
+                trait_interface => format!("I{}", trait_pascal),
                 provider_interface => format!("I{}{}Provider", trait_pascal, method_pascal),
                 provider_member => &method_pascal,
             },
@@ -665,7 +667,8 @@ fn gen_single_trait_bridge(
     for method in &own_methods {
         let method_pascal = to_csharp_name(&method.name);
         let impl_receiver = if is_delegate_forwardable_defaulted_method(trait_def, method) {
-            format!("((I{}{}Provider)bridge._impl)", trait_pascal, method_pascal)
+            // Main-interface dispatch reaches provider-explicit and old I<Trait> explicit implementations. ~keep
+            format!("((I{})bridge._impl)", trait_pascal)
         } else {
             "bridge._impl".to_string()
         };

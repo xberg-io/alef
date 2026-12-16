@@ -20,17 +20,22 @@ internal interface IBridgeAdapterAccessor {
 
 /// <summary>Detects whether a host implementation overrides a defaulted optional trait member.</summary>
 internal static class TraitBridgeOptionalMembers {
-    internal static bool IsOverridden(object implementation, Type providerInterface, string memberName) {
-        var interfaceMap = implementation.GetType().GetInterfaceMap(providerInterface);
-        var property = providerInterface.GetProperty(memberName, BindingFlags.Instance | BindingFlags.Public);
+    internal static bool IsOverridden(object implementation, Type traitInterface, Type providerInterface, string memberName) {
+        return OverridesMember(implementation, traitInterface, memberName)
+            || OverridesMember(implementation, providerInterface, memberName);
+    }
+
+    private static bool OverridesMember(object implementation, Type interfaceType, string memberName) {
+        var interfaceMap = implementation.GetType().GetInterfaceMap(interfaceType);
+        var property = interfaceType.GetProperty(memberName, BindingFlags.Instance | BindingFlags.Public);
         var interfaceMethod = property?.GetMethod
-            ?? providerInterface.GetMethod(memberName, BindingFlags.Instance | BindingFlags.Public);
+            ?? interfaceType.GetMethod(memberName, BindingFlags.Instance | BindingFlags.Public);
         if (interfaceMethod == null) {
             return false;
         }
         for (var i = 0; i < interfaceMap.InterfaceMethods.Length; i++) {
             if (interfaceMap.InterfaceMethods[i] == interfaceMethod) {
-                return interfaceMap.TargetMethods[i].DeclaringType != providerInterface;
+                return interfaceMap.TargetMethods[i].DeclaringType != interfaceType;
             }
         }
         return false;
