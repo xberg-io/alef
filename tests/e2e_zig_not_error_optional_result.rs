@@ -119,6 +119,7 @@ fn not_error_alone_does_not_emit_not_null_check() {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     };
 
     let rendered = render(fixture);
@@ -161,6 +162,7 @@ fn not_error_with_is_empty_does_not_contradict() {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     };
 
     let rendered = render(fixture);

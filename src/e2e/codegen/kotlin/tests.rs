@@ -199,10 +199,10 @@ fn handle_config_deserialization_uses_resolved_options_type() {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     };
 
     let (setup, args_str) = build_args_and_setup(
-        &fixture.input,
         &args,
         KotlinArgsContext {
             fixture: &fixture,
@@ -257,7 +257,6 @@ fn json_object_arg_with_mock_url_placeholder_binds_once_at_runtime() {
     };
 
     let (setup, args_str) = build_args_and_setup(
-        &fixture.input,
         &args,
         KotlinArgsContext {
             fixture: &fixture,
@@ -395,7 +394,6 @@ fn json_object_arg_without_default_constructor_falls_back_to_a_json_stub() {
     };
 
     let (setup, args_str) = build_args_and_setup(
-        &fixture.input,
         &args,
         KotlinArgsContext {
             fixture: &fixture,
@@ -1034,6 +1032,7 @@ fn make_not_error_fixture_test_file(id: &str, assertions: Vec<Assertion>) -> Str
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     };
     let e2e_config = E2eConfig::default();
     let config = ResolvedCrateConfig::default();

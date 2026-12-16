@@ -53,6 +53,7 @@ fn make_fixture_omit_config(id: &str) -> Fixture {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     }
 }
 

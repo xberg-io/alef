@@ -204,7 +204,6 @@ pub(crate) fn render_in_session(
         };
 
     let (setup_lines, mut args) = build_args_and_setup(
-        &fixture.input,
         &call_args,
         KotlinArgsContext {
             fixture,

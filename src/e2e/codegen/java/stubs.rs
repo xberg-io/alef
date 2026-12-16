@@ -512,6 +512,7 @@ mod test_backend_tests {
             visitor: None,
             args: vec![],
             assertion_recipes: vec![],
+            config: None,
         }
     }
 
@@ -643,6 +644,7 @@ mod test_backend_tests {
             visitor: None,
             args: vec![],
             assertion_recipes: vec![],
+            config: None,
         };
 
         let emission = emit_test_backend(&bridge, &methods, &fixture, "");
@@ -846,6 +848,7 @@ mod test_backend_tests {
             visitor: None,
             args: vec![],
             assertion_recipes: vec![],
+            config: None,
         };
         let excluded = std::collections::HashSet::new();
 

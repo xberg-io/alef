@@ -45,6 +45,7 @@ fn make_fixture(id: &str) -> Fixture {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     }
 }
 
@@ -184,6 +185,7 @@ args = [{ name = "name", field = "language", type = "string" }]
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     };
 
     let groups = vec![FixtureGroup {

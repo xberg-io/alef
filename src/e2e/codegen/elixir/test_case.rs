@@ -953,6 +953,7 @@ mod dropped_field_marker_tests {
             visitor: None,
             args: vec![],
             assertion_recipes: vec![],
+            config: None,
         }
     }
 

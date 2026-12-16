@@ -84,6 +84,7 @@ fn fields_array_binding_emitted_before_count_min_assertion_for_non_streaming_fix
         client_options: None,
         preserve_input_urls: false,
         category: None,
+        config: None,
     };
 
     let mut out = String::new();
@@ -183,6 +184,7 @@ fn dropped_field_assertion_carries_the_marker_that_arms_the_strict_mode() {
         client_options: None,
         preserve_input_urls: false,
         category: None,
+        config: None,
     };
 
     let mut out = String::new();
@@ -274,6 +276,7 @@ fn enum_typed_field_stringifies_via_debug_with_no_fields_enum_config_at_all() {
         client_options: None,
         preserve_input_urls: false,
         category: None,
+        config: None,
     };
 
     let functions = vec![FunctionDef {
@@ -470,6 +473,7 @@ fn result_is_simple_count_assertion_binds_to_result_variable() {
         client_options: None,
         preserve_input_urls: false,
         category: None,
+        config: None,
     };
 
     let mut out = String::new();
@@ -566,6 +570,7 @@ fn handle_config_import_uses_resolved_options_type() {
         client_options: None,
         preserve_input_urls: false,
         category: Some("sessions".to_string()),
+        config: None,
     };
     let cfg: crate::core::config::NewAlefConfig = toml::from_str(
         "[workspace]\nlanguages = [\"rust\"]\n[[crates]]\nname = \"my_crate\"\nsources = [\"src/lib.rs\"]\n",

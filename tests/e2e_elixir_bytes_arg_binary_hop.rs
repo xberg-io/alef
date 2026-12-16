@@ -95,6 +95,7 @@ fn fixture_with_input(input: serde_json::Value) -> FixtureGroup {
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }],
     }
 }
@@ -164,6 +165,7 @@ fn fixture_with_docs_file(input: serde_json::Value, doc_field: &str, doc_path: &
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }],
     }
 }

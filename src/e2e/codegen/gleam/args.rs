@@ -1,6 +1,7 @@
 use crate::core::config::GleamElementConstructor;
 use crate::core::ir::{EnumDef, TypeDef};
 use crate::e2e::codegen::call_ir::TargetParams;
+use crate::e2e::codegen::{resolve_field_opt_with_config, resolve_field_with_config, resolve_urls_field_with_config};
 use crate::e2e::escape::escape_gleam;
 use heck::ToSnakeCase;
 
@@ -41,6 +42,7 @@ pub(super) fn build_args_and_setup(
     target_params: TargetParams<'_>,
     type_defs: &[TypeDef],
     enums: &[EnumDef],
+    fixture_config: Option<&serde_json::Value>,
 ) -> Result<(Vec<String>, String), String> {
     if args.is_empty() && extra_args.is_empty() {
         return Ok((Vec::new(), String::new()));
@@ -49,8 +51,7 @@ pub(super) fn build_args_and_setup(
     // Pre-check: if any json_object arg has no recipe, wrapper, or from_json override,
     // the call cannot be expressed in Gleam. Signal the caller to skip.
     for (index, arg) in args.iter().enumerate() {
-        let arg_field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-        let arg_value = input.get(arg_field);
+        let arg_value = resolve_field_opt_with_config(input, fixture_config, &arg.field);
         if let Some(declared) = unrepresentable_named_param(arg, index, arg_value, target_params, type_defs, enums) {
             return Err(format!(
                 "arg `{}` fills a parameter the core IR declares as `{declared}`, but its `arg_type` \
@@ -64,12 +65,11 @@ pub(super) fn build_args_and_setup(
             let has_recipe =
                 !element_type.is_empty() && element_constructors.iter().any(|r| r.element_type == element_type);
             let has_wrapper = json_object_wrapper.is_some();
-            let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-            let val = input.get(field).unwrap_or(&serde_json::Value::Null);
+            let val = resolve_field_with_config(input, fixture_config, &arg.field);
             let has_from_json = options_via == "from_json"
                 && crate::e2e::codegen::recipe::json_object_constructor_type(arg, options_type, val).is_some();
             // An optional json_object with no value can safely emit option.None / [].
-            let val = input.get(field);
+            let val = resolve_field_opt_with_config(input, fixture_config, &arg.field);
             let is_null_optional = arg.optional && matches!(val, None | Some(serde_json::Value::Null));
             if !has_recipe && !has_wrapper && !has_from_json && !is_null_optional {
                 return Err(format!(
@@ -87,8 +87,7 @@ pub(super) fn build_args_and_setup(
     let mut bytes_var_counter = 0usize;
 
     for arg in args {
-        let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-        let val = input.get(field);
+        let val = resolve_field_opt_with_config(input, fixture_config, &arg.field);
 
         match arg.arg_type.as_str() {
             "handle" => {
@@ -120,7 +119,7 @@ pub(super) fn build_args_and_setup(
                 continue;
             }
             "mock_url_list" => {
-                let value = crate::e2e::codegen::resolve_urls_field(input, &arg.field);
+                let value = resolve_urls_field_with_config(input, fixture_config, &arg.field);
                 if let Some(urls) = crate::e2e::codegen::preserved_url_list(preserve_input_urls, value) {
                     let values = urls
                         .iter()

@@ -802,7 +802,7 @@ pub(super) fn render_test_function_impl(
                 let request_type_snake = request_type_pascal.to_snake_case();
                 let var_name = format!("{request_type_snake}_handle");
 
-                let json_val = crate::e2e::codegen::resolve_field(&fixture.input, &arg.field);
+                let json_val = fixture.resolve_field(&arg.field);
 
                 if !json_val.is_null() {
                     let val = json_val;
@@ -846,13 +846,12 @@ pub(super) fn render_test_function_impl(
                 || (arg.arg_type == "mock_url"
                     && crate::e2e::codegen::preserved_url_literal(
                         fixture.preserve_input_urls,
-                        crate::e2e::codegen::resolve_field(&fixture.input, &arg.field),
+                        fixture.resolve_field(&arg.field),
                     )
                     .is_some())
             {
                 // String arg: read fixture input, emit as a C string literal inline.
-                let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-                let val = fixture.input.get(field);
+                let val = fixture.resolve_field_opt(&arg.field);
                 match val {
                     Some(v) if v.is_string() => {
                         let s = v.as_str().unwrap_or_default();
@@ -1138,8 +1137,7 @@ pub(super) fn render_test_function_impl(
             };
             let mut parts: Vec<String> = Vec::new();
             for (index, arg) in args.iter().enumerate() {
-                let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-                let val = fixture.input.get(field);
+                let val = fixture.resolve_field_opt(&arg.field);
                 // ~keep A `bytes` arg fills TWO C parameters -- `(const uint8_t *ptr, uintptr_t
                 // len)` -- mirroring the FFI generator's own `TypeRef::Bytes` -> `{name},
                 // {name}_len` convention (`backends/ffi/gen_bindings/types.rs`). Every other
@@ -1700,7 +1698,7 @@ fn build_json_object_arg_handles(
         if arg.arg_type != "json_object" {
             continue;
         }
-        let val = crate::e2e::codegen::resolve_field(&fixture.input, &arg.field);
+        let val = fixture.resolve_field(&arg.field);
         if val.is_null() {
             continue;
         }

@@ -80,13 +80,13 @@ enum DeclaredValue {
 }
 
 fn scalar_declared_value(
-    input: &serde_json::Value,
+    fixture: &Fixture,
     field: &str,
     sample_base_url: DocsSampleBaseUrl<'_>,
     template: Option<&SampleUrlTemplate>,
     vars: &BTreeMap<String, String>,
 ) -> DeclaredValue {
-    let Some(value) = crate::e2e::codegen::resolve_field(input, field).as_str() else {
+    let Some(value) = fixture.resolve_field(field).as_str() else {
         return DeclaredValue::Undeclared;
     };
     if has_url_scheme(value) {
@@ -102,13 +102,13 @@ fn scalar_declared_value(
 }
 
 fn list_declared_value(
-    input: &serde_json::Value,
+    fixture: &Fixture,
     field: &str,
     sample_base_url: DocsSampleBaseUrl<'_>,
     template: Option<&SampleUrlTemplate>,
     vars: &BTreeMap<String, String>,
 ) -> DeclaredValue {
-    let Some(elements) = crate::e2e::codegen::resolve_urls_field(input, field).as_array() else {
+    let Some(elements) = fixture.resolve_urls_field(field).as_array() else {
         return DeclaredValue::Undeclared;
     };
     // A non-string element is a shape this module does not understand; leave it for the
@@ -176,9 +176,9 @@ pub(super) fn with_default_mock_url_literals(
     let mut injected_any = false;
     for (field, is_list) in candidates {
         let declared = if is_list {
-            list_declared_value(&fixture.input, &field, sample_base_url, template, &vars)
+            list_declared_value(&fixture, &field, sample_base_url, template, &vars)
         } else {
-            scalar_declared_value(&fixture.input, &field, sample_base_url, template, &vars)
+            scalar_declared_value(&fixture, &field, sample_base_url, template, &vars)
         };
         let value = match declared {
             DeclaredValue::Undeclared => {

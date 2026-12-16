@@ -1310,6 +1310,7 @@ fn render_json_body_test_file() -> String {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     };
 
     let fixtures = vec![&fixture];
@@ -1502,6 +1503,7 @@ fn multipart_param_with_json_object_body_does_not_emit_boundary_content_type() {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     };
 
     let mut out = String::new();
@@ -1579,6 +1581,7 @@ fn multipart_synthesized_body_emits_boundary_content_type() {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     };
 
     let mut out = String::new();

@@ -190,8 +190,8 @@ pub fn validate_fixtures_semantic_with_configured_languages(
             }
             let input_field = arg.field.strip_prefix("input.").expect("starts_with checked above");
             if !fixture.input.is_null()
-                && let Some(obj) = fixture.input.as_object()
-                && !obj.contains_key(input_field)
+                && fixture.input.as_object().is_some()
+                && fixture.resolve_field_opt(&arg.field).is_none()
             {
                 // Skip check for error-type assertions (they may intentionally omit fields)
                 let is_error_test = fixture.assertions.iter().any(|a| a.assertion_type == "error");
@@ -1022,6 +1022,7 @@ mod tests {
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }
     }
 
@@ -1263,6 +1264,7 @@ mod tests {
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         };
         let call = CallConfig {
             function: "extract_bytes".to_string(),
@@ -1340,6 +1342,7 @@ mod tests {
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         };
         let call = CallConfig {
             function: "chat".to_string(),
@@ -1405,6 +1408,7 @@ mod tests {
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         };
         let call = CallConfig {
             function: "extract_batch".to_string(),
@@ -1466,6 +1470,7 @@ mod tests {
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         };
         let mut config = make_e2e_config(vec![]);
         config.exclude_categories = HashSet::from(["budget".to_string()]);

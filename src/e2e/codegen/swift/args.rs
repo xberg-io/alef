@@ -21,7 +21,6 @@ use super::values::{escape_swift, from_json_helper_for_arg, is_scalar_element_ty
 ///   as `nil` whenever a later positional arg is present, otherwise Swift slots
 ///   subsequent values into the wrong parameter.
 pub(super) fn build_args_and_setup(
-    input: &serde_json::Value,
     args: &[crate::e2e::config::ArgMapping],
     fixture_id: &str,
     has_host_root_route: bool,
@@ -55,8 +54,7 @@ pub(super) fn build_args_and_setup(
     let later_emits: Vec<bool> = (0..args.len())
         .map(|i| {
             args.iter().skip(i + 1).any(|a| {
-                let f = a.field.strip_prefix("input.").unwrap_or(&a.field);
-                let v = input.get(f);
+                let v = fixture.resolve_field_opt(&a.field);
                 let has_value = matches!(v, Some(x) if !x.is_null());
                 has_value || !a.optional || (a.arg_type == "json_object" && a.name == "config")
             })
@@ -66,8 +64,7 @@ pub(super) fn build_args_and_setup(
     for (idx, arg) in args.iter().enumerate() {
         if arg.arg_type == "mock_url" {
             let env_key = format!("MOCK_SERVER_{}", fixture_id.to_ascii_uppercase().replace('-', "_"));
-            let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-            let value = input.get(field).unwrap_or(&serde_json::Value::Null);
+            let value = fixture.resolve_field(&arg.field);
             let url_expr = if let Some(url) =
                 crate::e2e::codegen::preserved_url_literal(fixture.preserve_input_urls, value)
             {
@@ -102,7 +99,7 @@ pub(super) fn build_args_and_setup(
         }
 
         if arg.arg_type == "mock_url_list" {
-            let value = crate::e2e::codegen::resolve_urls_field(input, &arg.field);
+            let value = fixture.resolve_urls_field(&arg.field);
             if let Some(urls) = crate::e2e::codegen::preserved_url_list(fixture.preserve_input_urls, value) {
                 let literals = urls
                     .into_iter()
@@ -117,8 +114,7 @@ pub(super) fn build_args_and_setup(
 
         if arg.arg_type == "handle" {
             let var_name = format!("{}Obj", arg.name.to_lower_camel_case());
-            let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-            let config_val = input.get(field);
+            let config_val = fixture.resolve_field_opt(&arg.field);
             let has_config = config_val
                 .is_some_and(|v| !(v.is_null() || v.is_object() && v.as_object().is_some_and(|o| o.is_empty())));
             // Swift binding's engine factory declares `createEngine(config: ConfigType?)`,
@@ -145,8 +141,7 @@ pub(super) fn build_args_and_setup(
         // e2e wrappers take [UInt8] bytes (not path strings). When the fixture provides a path string,
         // read the file to bytes. Regular bindings also emit [UInt8] arrays from path strings.
         if arg.arg_type == "bytes" {
-            let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-            let val = input.get(field);
+            let val = fixture.resolve_field_opt(&arg.field);
 
             match val {
                 None | Some(serde_json::Value::Null) if arg.optional => {
@@ -188,8 +183,7 @@ pub(super) fn build_args_and_setup(
 
         // file_path args: pass path strings directly (for extract_file, extract_file_sync, etc.)
         if arg.arg_type == "file_path" {
-            let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-            let val = input.get(field);
+            let val = fixture.resolve_field_opt(&arg.field);
 
             match val {
                 None | Some(serde_json::Value::Null) if arg.optional => {
@@ -245,8 +239,7 @@ pub(super) fn build_args_and_setup(
         // Regular bindings (config arg not unnamed) expect deserialized objects (via options_via or default helper).
         let is_config_arg = arg.name == "config" && arg.arg_type == "json_object";
         if is_config_arg {
-            let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-            let val = input.get(field);
+            let val = fixture.resolve_field_opt(&arg.field);
             let json_str = match val {
                 None | Some(serde_json::Value::Null) => "{}".to_string(),
                 Some(v) => serde_json::to_string(v).unwrap_or_else(|_| "{}".to_string()),
@@ -281,7 +274,7 @@ pub(super) fn build_args_and_setup(
             && arg.element_type.is_some()
             && !is_scalar_element_type(arg.element_type.as_deref())
         {
-            let val = super::super::resolve_field(input, &arg.field);
+            let val = fixture.resolve_field(&arg.field);
             let elem_type = arg.element_type.as_deref().unwrap_or("Unknown");
             // Convert element type to camelCase for the from-json helper name
             let from_json_fn = format!("{}FromJson", elem_type.to_lower_camel_case());
@@ -387,8 +380,7 @@ pub(super) fn build_args_and_setup(
         }
 
         if arg.arg_type == "json_object" && arg.element_type.as_deref() == Some("String") {
-            let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-            if let Some(serde_json::Value::Array(arr)) = input.get(field) {
+            if let Some(serde_json::Value::Array(arr)) = fixture.resolve_field_opt(&arg.field) {
                 let mock_base_var = if arr.iter().any(crate::e2e::codegen::value_contains_mock_url_placeholder) {
                     let env_key = crate::e2e::codegen::mock_url_env_key(fixture_id);
                     let base_var = format!("{}MockBaseUrl", arg.name.to_lower_camel_case());
@@ -431,7 +423,7 @@ pub(super) fn build_args_and_setup(
             && options_via == Some("from_json")
             && let Some(type_name) = options_type
         {
-            let resolved_val = super::super::resolve_field(input, &arg.field);
+            let resolved_val = fixture.resolve_field(&arg.field);
             let json_str = match resolved_val {
                 serde_json::Value::Null => "{}".to_string(),
                 v => serde_json::to_string(v).unwrap_or_else(|_| "{}".to_string()),
@@ -460,8 +452,7 @@ pub(super) fn build_args_and_setup(
             continue;
         }
 
-        let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-        let val = input.get(field);
+        let val = fixture.resolve_field_opt(&arg.field);
         match val {
             None | Some(serde_json::Value::Null) if arg.optional => {
                 // Optional arg with no fixture value: keep the slot with `nil`
@@ -700,7 +691,6 @@ mod tests {
             ..Fixture::default()
         };
         let (_setup, args_str) = build_args_and_setup(
-            &fixture.input,
             &args,
             &fixture.id,
             false,

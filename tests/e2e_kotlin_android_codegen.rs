@@ -58,6 +58,7 @@ fn make_chat_fixture(id: &str) -> Fixture {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     }
 }
 
@@ -105,6 +106,7 @@ fn make_chat_fixture_with_field_assertion(id: &str, field: &str, expected: &str)
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     }
 }
 
@@ -321,6 +323,7 @@ fn make_streaming_fixture(id: &str) -> Fixture {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     }
 }
 

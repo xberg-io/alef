@@ -418,12 +418,10 @@ impl E2eCodegen for ZigE2eCodegen {
                     // (function-call shape) and nested `input.config.language`
                     // (config-object shape used by smoke fixtures).
                     if let Some(ref zig_langs) = zig_languages {
-                        let fix_lang = f.input.get("language").and_then(|v| v.as_str()).or_else(|| {
-                            f.input
-                                .get("config")
-                                .and_then(|c| c.get("language"))
-                                .and_then(|v| v.as_str())
-                        });
+                        let fix_lang = f
+                            .resolve_field("input.language")
+                            .as_str()
+                            .or_else(|| f.resolve_field("input.config.language").as_str());
                         if let Some(fix_lang) = fix_lang
                             && !zig_langs.iter().any(|l| l == fix_lang)
                         {

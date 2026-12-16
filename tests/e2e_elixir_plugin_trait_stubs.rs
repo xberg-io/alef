@@ -63,6 +63,7 @@ fn make_fixture(id: &str, input: serde_json::Value) -> Fixture {
         visitor: None,
         args: vec![],
         assertion_recipes: Vec::new(),
+        config: None,
     }
 }
 

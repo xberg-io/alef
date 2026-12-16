@@ -89,7 +89,6 @@ pub(super) fn render_in_session(
     let mut visitor_declarations = Vec::new();
     let mut teardown_lines = Vec::new();
     let (mut setup_lines, mut args) = super::setup::build_args_and_setup(
-        &fixture.input,
         recipe.args,
         &class_name,
         options_type,

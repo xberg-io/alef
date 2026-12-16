@@ -29,6 +29,7 @@ fn make_fixture_with_input(id: &str, input: serde_json::Value) -> Fixture {
         visitor: None,
         args: vec![],
         assertion_recipes: vec![],
+        config: None,
     }
 }
 
@@ -101,7 +102,6 @@ fn handle_config_deserialization_uses_resolved_options_type() {
     let fixture = make_fixture_with_input("session_fixture", serde_json::json!({ "config": { "limit": 3 } }));
     let mut teardown = String::new();
     let (setup, args_str) = build_args_and_setup(
-        &fixture.input,
         &args,
         JavaArgsContext {
             class_name: "Sample",
@@ -251,7 +251,6 @@ fn java_trait_bridge_stub_marshals_a_configured_excluded_enum_as_string_but_keep
     let mut teardown = String::new();
 
     let (setup, _args_str) = build_args_and_setup(
-        &fixture.input,
         &args,
         JavaArgsContext {
             class_name: "Sample",
@@ -516,7 +515,6 @@ fn args_for(
     let mut teardown = String::new();
     let config = ResolvedCrateConfig::default();
     let (_setup, args_str) = build_args_and_setup(
-        &fixture.input,
         args,
         JavaArgsContext {
             class_name: "Sample",

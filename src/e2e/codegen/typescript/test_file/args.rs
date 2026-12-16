@@ -118,20 +118,25 @@ pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
 
     // Check if any later arg (after current) is a json_object that will get a default value
     // (needed to insert undefineds as placeholders for earlier missing optional args)
-    fn has_later_json_object_default(args: &[ArgMapping], from_idx: usize, input: &serde_json::Value) -> bool {
+    fn has_later_json_object_default(
+        args: &[ArgMapping],
+        from_idx: usize,
+        fixture: &crate::e2e::fixture::Fixture,
+    ) -> bool {
         args[from_idx..].iter().any(|arg| {
             if arg.arg_type != "json_object" || !arg.optional {
                 return false;
             }
-            let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-            input.get(field).is_none() || input.get(field).map(|v| v.is_null()).unwrap_or(true)
+            matches!(
+                fixture.resolve_field_opt(&arg.field),
+                None | Some(serde_json::Value::Null)
+            )
         })
     }
 
     for (idx, arg) in args.iter().enumerate() {
         if arg.arg_type == "mock_url" {
-            let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-            let value = input.get(field).unwrap_or(&serde_json::Value::Null);
+            let value = fixture.resolve_field(&arg.field);
             let url_expr =
                 if let Some(url) = crate::e2e::codegen::preserved_url_literal(fixture.preserve_input_urls, value) {
                     format!("\"{}\"", escape_js(url))
@@ -157,13 +162,8 @@ pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
             // HTTP client rejects them.
             let fixture_id = &fixture.id;
             let env_upper = fixture_id.to_uppercase();
-            let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
             // Try both the declared field and common aliases (batch_urls, urls, etc.)
-            let val = if let Some(v) = input.get(field).filter(|v| !v.is_null()) {
-                v.clone()
-            } else {
-                crate::e2e::codegen::resolve_urls_field(input, &arg.field).clone()
-            };
+            let val = fixture.resolve_urls_field(&arg.field).clone();
             let name = &arg.name;
             if let Some(urls) = crate::e2e::codegen::preserved_url_list(fixture.preserve_input_urls, &val) {
                 let literals = urls
@@ -248,8 +248,7 @@ pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
 
         if arg.arg_type == "handle" {
             let constructor_name = format!("create{}", arg.name.to_upper_camel_case());
-            let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-            let config_value = input.get(field).unwrap_or(&serde_json::Value::Null);
+            let config_value = fixture.resolve_field(&arg.field);
             let is_null_config = config_value.is_null()
                 || config_value.is_object() && config_value.as_object().is_some_and(|o| o.is_empty());
             // WASM: std::env::var is unavailable on wasm32, so a config field whose Rust default
@@ -368,7 +367,7 @@ pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
             runtime_input = strip_setup_metadata(input);
             Some(&runtime_input)
         } else {
-            input.get(field)
+            fixture.resolve_field_opt(&arg.field)
         };
         match val {
             None | Some(serde_json::Value::Null) if arg.optional => {
@@ -393,8 +392,8 @@ pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
                 let target_requires_argument =
                     target.declares_param_optional(lang, &arg.name, idx, type_defs) == Some(false);
                 if target_requires_argument
-                    || has_later_arg_value(args, idx + 1, input)
-                    || has_later_json_object_default(args, idx + 1, input)
+                    || has_later_arg_value(args, idx + 1, fixture)
+                    || has_later_json_object_default(args, idx + 1, fixture)
                 {
                     parts.push("undefined".to_string());
                 }
@@ -556,8 +555,8 @@ pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
                             // that fails the runtime class check) -- but only when a later
                             // argument needs the position held, exactly as the absent-value arm
                             // above. A trailing `{}` is the same nothing an omitted argument is. ~keep
-                            if has_later_arg_value(args, idx + 1, input)
-                                || has_later_json_object_default(args, idx + 1, input)
+                            if has_later_arg_value(args, idx + 1, fixture)
+                                || has_later_json_object_default(args, idx + 1, fixture)
                             {
                                 parts.push("undefined".to_string());
                             }

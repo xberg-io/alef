@@ -79,7 +79,6 @@ pub(super) fn render_in_session(
         .unwrap_or("array");
     let mut imports = Vec::new();
     let (mut setup_lines, mut args, _) = super::args::build_args_and_setup(
-        &fixture.input,
         recipe.args,
         &class_name,
         &HashMap::new(),

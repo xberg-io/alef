@@ -193,6 +193,7 @@ fn make_fixture(id: &str, assertion_type: &str, field: &str, value: serde_json::
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     }
 }
 

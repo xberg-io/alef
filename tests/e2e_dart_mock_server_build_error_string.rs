@@ -66,6 +66,7 @@ fn make_http_fixture(id: &str, description: &str) -> Fixture {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     }
 }
 

@@ -89,7 +89,8 @@ pub(super) fn build_args_string(
                 .and_then(|m| m.get(&arg.name).map(String::as_str))
                 .unwrap_or(&arg.name);
 
-            let val = crate::e2e::codegen::resolve_field(input, &arg.field);
+            let val =
+                crate::e2e::codegen::resolve_field_with_config(input, fixture.config.as_ref(), &arg.field);
             // R extendr-generated wrappers do not preserve Option<T> defaults from
             // the Rust signature — every parameter is positional and required at
             // the R level. To keep generated calls valid we must pass a placeholder

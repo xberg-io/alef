@@ -91,6 +91,7 @@ fn fixture_with_input(input: serde_json::Value) -> FixtureGroup {
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }],
     }
 }

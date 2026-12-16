@@ -6,7 +6,6 @@ use std::fmt::Write as FmtWrite;
 
 use super::test_function::{GoTestFunctionContext, fixture_has_go_callable, render_test_function_with_facts};
 use super::visitors::{emit_go_visitor_struct, resolve_go_visitor_binding, visitor_struct_name};
-use crate::e2e::codegen::resolve_field;
 
 fn deduplicate_shared_package_declaration(body: &mut String, declaration: &str) {
     let mut seen = false;
@@ -106,7 +105,7 @@ pub(super) fn render_test_file(category: &str, fixtures: &[&Fixture], context: G
         let call_args = recipe.args;
         let has_handle = call_args.iter().any(|a| a.arg_type == "handle") && {
             call_args.iter().filter(|a| a.arg_type == "handle").any(|a| {
-                let v = resolve_field(&f.input, &a.field);
+                let v = f.resolve_field(&a.field);
                 !(v.is_null() || v.is_object() && v.as_object().is_some_and(|o| o.is_empty()))
                     && super::resolve_handle_config_type(a, recipe.options_type, type_defs).is_some()
             })
@@ -123,12 +122,7 @@ pub(super) fn render_test_file(category: &str, fixtures: &[&Fixture], context: G
             if a.arg_type != "json_object" {
                 return false;
             }
-            let v = if a.field == "input" {
-                f.input.get("extract_input").unwrap_or(&f.input)
-            } else {
-                let field = a.field.strip_prefix("input.").unwrap_or(&a.field);
-                f.input.get(field).unwrap_or(&serde_json::Value::Null)
-            };
+            let v = f.resolve_field(&a.field);
             if v.is_array() {
                 return true;
             }

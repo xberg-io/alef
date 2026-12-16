@@ -67,6 +67,7 @@ fn error_fixture_with_mock() -> FixtureGroup {
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }],
     }
 }

@@ -112,6 +112,7 @@ fn build_function_call_fixture(id: &str) -> FixtureGroup {
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }],
     }
 }
@@ -210,6 +211,7 @@ result_is_simple = true
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }],
     }];
     let files = RustE2eCodegen
@@ -305,6 +307,7 @@ result_is_simple = true
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }],
     }];
     let files = RustE2eCodegen
@@ -398,6 +401,7 @@ result_is_simple = true
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }],
     }];
     let files = RustE2eCodegen
@@ -526,6 +530,7 @@ function = "process"
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }],
     };
 
@@ -658,6 +663,7 @@ result_is_simple = true
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }],
     };
 
@@ -879,6 +885,7 @@ args = [{{ name = "engine", field = "config", type = "handle" }}]
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }],
     };
 

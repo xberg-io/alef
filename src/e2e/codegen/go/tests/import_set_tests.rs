@@ -68,6 +68,7 @@ fn declared_api_key_var_without_mock_or_client_factory_still_imports_os() {
         visitor: None,
         args: vec![],
         assertion_recipes: vec![],
+        config: None,
     };
 
     let config = crate::core::config::ResolvedCrateConfig::default();

@@ -256,6 +256,7 @@ mod tests {
             source: String::new(),
             category: None,
             tags: Vec::new(),
+            config: None,
         }
     }
 

@@ -130,6 +130,7 @@ fn equals_fixture(id: &str, field: &str, value: &str) -> Fixture {
         visitor: None,
         args: vec![],
         assertion_recipes: vec![],
+        config: None,
     }
 }
 

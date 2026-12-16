@@ -48,6 +48,7 @@ fn void_not_error_fixture_binds_underscored_and_emits_no_failing_assertion() {
         visitor: None,
         args: vec![],
         assertion_recipes: vec![],
+        config: None,
     };
     let call = CallConfig {
         function: "prefetch_languages".to_string(),

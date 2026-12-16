@@ -1,7 +1,6 @@
 //! Dart ordinary function-call e2e test rendering.
 
 use crate::core::config::ResolvedCrateConfig;
-use crate::e2e::codegen::resolve_field;
 use crate::e2e::config::E2eConfig;
 use crate::e2e::fixture::Fixture;
 use std::fmt::Write as FmtWrite;
@@ -357,7 +356,7 @@ pub(super) fn render_test_case(out: &mut String, fixture: &Fixture, context: Dar
         .resolved_args(call_config)
         .iter()
         .find(|a| a.arg_type == "file_path")
-        .and_then(|a| resolve_field(&fixture.input, &a.field).as_str());
+        .and_then(|a| fixture.resolve_field(&a.field).as_str());
 
     // Detect whether this call converts a file_path arg to bytes at test-run time.
     // Most dart fixtures take the bytes path historically (`extractFile` →

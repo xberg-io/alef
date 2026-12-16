@@ -73,6 +73,7 @@ fn test_indexed_element_prefix_guard_uses_array_not_element() {
         visitor: None,
         args: vec![],
         assertion_recipes: vec![],
+        config: None,
     };
 
     let mut out = String::new();

@@ -64,9 +64,9 @@ fn load_fixtures_recursive(base: &Path, dir: &Path, fixtures: &mut Vec<Fixture>)
                 continue;
             }
 
-            // Try parsing as array first, then as single fixture. Normalize at the
-            // raw JSON level so fixture-level helper fields that are not stored on
-            // `Fixture` can still influence generated argument input.
+            // Try parsing as array first, then as single fixture. Parse at the raw
+            // JSON level so loader-only helper fields can be validated before
+            // deserialization.
             let parsed: Vec<Fixture> = if content.trim_start().starts_with('[') {
                 let values: Vec<serde_json::Value> = serde_json::from_str(&content)
                     .with_context(|| format!("failed to parse fixture array: {}", path.display()))?;
@@ -92,6 +92,9 @@ fn load_fixtures_recursive(base: &Path, dir: &Path, fixtures: &mut Vec<Fixture>)
                 // Expand template expressions (e.g. `{{ repeat 'x' 10000 times }}`)
                 // in all JSON string values so generators emit the expanded values.
                 expand_json_templates(&mut fixture.input);
+                if let Some(config) = fixture.config.as_mut() {
+                    expand_json_templates(config);
+                }
                 if let Some(ref mut http) = fixture.http {
                     expand_http_fixture_templates(http);
                 }
@@ -161,28 +164,29 @@ fn validate_docs_file_inputs(fixture: &Fixture) -> Result<()> {
         {
             bail!("docs file path must be relative and traversal-free: {}", file.path);
         }
-        if !file.field.starts_with('/') || input.pointer(&file.field).is_none() {
+        if !file.field.starts_with('/') || !docs_pointer_exists(input, fixture.config.as_ref(), &file.field) {
             bail!("docs file field must be an existing JSON pointer: {}", file.field);
         }
     }
     Ok(())
 }
 
-fn normalize_fixture_value(mut value: serde_json::Value) -> serde_json::Value {
-    let Some(object) = value.as_object_mut() else {
-        return value;
-    };
-
-    if let Some(config) = object.get("config").cloned() {
-        let input = object
-            .entry("input")
-            .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
-        if let Some(input_object) = input.as_object_mut() {
-            input_object.entry("config".to_string()).or_insert(config);
-        }
+fn docs_pointer_exists(input: &serde_json::Value, config: Option<&serde_json::Value>, field: &str) -> bool {
+    if input.pointer(field).is_some() {
+        return true;
     }
-
-    value
+    if input.get("config").is_some() {
+        return false;
+    }
+    let Some(config) = config else {
+        return false;
+    };
+    if field == "/config" {
+        return true;
+    }
+    field
+        .strip_prefix("/config/")
+        .is_some_and(|rest| config.pointer(&format!("/{rest}")).is_some())
 }
 
 fn deserialize_fixture_value(mut value: serde_json::Value) -> Result<Fixture> {
@@ -195,7 +199,7 @@ fn deserialize_fixture_value(mut value: serde_json::Value) -> Result<Fixture> {
     if test_timeout_ms.is_some() && carrier_timeout_ms.is_some() {
         bail!("test_timeout_ms conflicts with the reserved timeout carrier tag");
     }
-    let mut fixture: Fixture = serde_json::from_value(normalize_fixture_value(value))?;
+    let mut fixture: Fixture = serde_json::from_value(value)?;
     if let Some(test_timeout_ms) = test_timeout_ms {
         fixture
             .tags
@@ -277,7 +281,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn normalize_fixture_value_copies_top_level_config_into_input() {
+    fn top_level_config_stays_out_of_fixture_input() {
         let value = serde_json::json!({
             "id": "configured_call",
             "description": "Configured call",
@@ -285,15 +289,17 @@ mod tests {
             "config": {"output_format": "markdown"}
         });
 
-        let normalized = normalize_fixture_value(value);
-        assert_eq!(
-            normalized.pointer("/input/config/output_format"),
-            Some(&serde_json::json!("markdown"))
+        let fixture = deserialize_fixture_value(value).expect("fixture parses");
+        assert_eq!(fixture.config, Some(serde_json::json!({"output_format": "markdown"})));
+        assert!(
+            fixture.input.pointer("/config").is_none(),
+            "the fixture loader must not copy top-level config into input: {}",
+            fixture.input
         );
     }
 
     #[test]
-    fn normalize_fixture_value_preserves_explicit_input_config() {
+    fn explicit_input_config_is_kept_alongside_top_level_config() {
         let value = serde_json::json!({
             "id": "configured_call",
             "description": "Configured call",
@@ -305,11 +311,12 @@ mod tests {
             "config": {"output_format": "markdown"}
         });
 
-        let normalized = normalize_fixture_value(value);
+        let fixture = deserialize_fixture_value(value).expect("fixture parses");
         assert_eq!(
-            normalized.pointer("/input/config/output_format"),
+            fixture.input.pointer("/config/output_format"),
             Some(&serde_json::json!("html"))
         );
+        assert_eq!(fixture.config, Some(serde_json::json!({"output_format": "markdown"})));
     }
 
     #[test]

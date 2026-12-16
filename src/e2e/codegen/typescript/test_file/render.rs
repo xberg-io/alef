@@ -56,8 +56,7 @@ fn handle_config_classes(
         owner_type: Some(owner_type),
     };
     for arg in call_config.args.iter().filter(|arg| arg.arg_type == "handle") {
-        let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-        let Some(config_value) = fixture.input.get(field) else {
+        let Some(config_value) = fixture.resolve_field_opt(&arg.field) else {
             continue;
         };
         let Some(config_object) = config_value.as_object() else {
@@ -395,13 +394,7 @@ pub fn render_test_file(
                     &f.input,
                 );
                 cc.args.iter().any(|arg| {
-                    let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-                    let val = if field == "input" {
-                        Some(f.input.get("extract_input").unwrap_or(&f.input))
-                    } else {
-                        f.input.get(field)
-                    };
-                    arg.arg_type == "json_object" && val.is_some_and(|v| !v.is_null())
+                    arg.arg_type == "json_object" && f.resolve_field_opt(&arg.field).is_some_and(|v| !v.is_null())
                 })
             }));
 
@@ -563,12 +556,7 @@ pub fn render_test_file(
                     }
                 }
                 if lang == "node" && arg.arg_type == "json_object" {
-                    let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-                    let val = if field == "input" {
-                        Some(fixture.input.get("extract_input").unwrap_or(&fixture.input))
-                    } else {
-                        fixture.input.get(field)
-                    };
+                    let val = fixture.resolve_field_opt(&arg.field);
                     if val.is_some_and(|v| !v.is_null())
                         && let Some(override_type) = cc
                             .overrides

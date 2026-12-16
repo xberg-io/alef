@@ -94,6 +94,7 @@ fn trait_bridge_tests_are_async_and_await_calls() {
             return_type: None,
         }],
         source: "tests/e2e_typescript_trait_bridge_async_test.rs".to_string(),
+        config: None,
     };
 
     let fixtures = vec![FixtureGroup {

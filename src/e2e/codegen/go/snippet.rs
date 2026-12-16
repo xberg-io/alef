@@ -121,7 +121,6 @@ pub(super) fn render_in_session(
                     .is_some_and(|value| value.options_ptr)
         });
     let (mut package_decls, mut setup_lines, mut args) = build_args_and_setup(
-        &fixture.input,
         recipe.args,
         fixture,
         GoArgsContext {
@@ -500,6 +499,7 @@ mod tests {
             visitor: None,
             args: Vec::new(),
             assertion_recipes: Vec::new(),
+            config: None,
         }
     }
 

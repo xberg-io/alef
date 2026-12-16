@@ -199,7 +199,7 @@ pub fn render_test_function(
     // can wrap the main call in a match that propagates engine-creation failures as Err.
     let mut error_context_handle_name: Option<String> = None;
     for arg in fixture.resolved_args(call_config) {
-        let value = crate::e2e::codegen::resolve_field(&fixture.input, &arg.field);
+        let value = fixture.resolve_field(&arg.field);
         let var_name = &arg.name;
 
         // Handle test_backend args: generate trait stub struct and instance.

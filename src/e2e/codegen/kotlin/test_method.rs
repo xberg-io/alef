@@ -344,7 +344,6 @@ pub(super) fn render_test_method(
             args.to_vec()
         };
     let (mut setup_lines, mut args_str) = build_args_and_setup(
-        &fixture.input,
         &call_args,
         KotlinArgsContext {
             fixture,

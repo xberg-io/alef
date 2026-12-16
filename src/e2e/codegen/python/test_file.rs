@@ -36,7 +36,6 @@ use std::fmt::Write as FmtWrite;
 use heck::ToSnakeCase;
 
 use crate::core::hash::{self, CommentStyle};
-use crate::e2e::codegen::resolve_field;
 use crate::e2e::config::E2eConfig;
 use crate::e2e::fixture::Fixture;
 
@@ -203,7 +202,7 @@ pub(super) fn render_test_file(
             e2e_config.resolve_call_for_fixture(f.call.as_deref(), &f.id, &f.resolved_category(), &f.tags, &f.input);
         cc.args.iter().any(|arg| {
             arg.arg_type == "json_object"
-                && crate::e2e::codegen::value_contains_mock_url_placeholder(resolve_field(&f.input, &arg.field))
+                && crate::e2e::codegen::value_contains_mock_url_placeholder(f.resolve_field(&arg.field))
         })
     });
 
@@ -214,7 +213,7 @@ pub(super) fn render_test_file(
                     .call
                     .args
                     .iter()
-                    .any(|arg| arg.arg_type == "json_object" && !resolve_field(&f.input, &arg.field).is_null())
+                    .any(|arg| arg.arg_type == "json_object" && !f.resolve_field(&arg.field).is_null())
             });
 
     let needs_os_import = any_client
@@ -240,7 +239,7 @@ pub(super) fn render_test_file(
             if arg.arg_type != "bytes" {
                 return false;
             }
-            let val = resolve_field(&f.input, &arg.field);
+            let val = f.resolve_field(&arg.field);
             val.as_str()
                 .is_some_and(|s| matches!(classify_bytes_value(s), BytesKind::FilePath))
         })
@@ -252,7 +251,7 @@ pub(super) fn render_test_file(
             if arg.arg_type != "bytes" {
                 return false;
             }
-            let val = resolve_field(&f.input, &arg.field);
+            let val = f.resolve_field(&arg.field);
             val.as_str()
                 .is_some_and(|s| matches!(classify_bytes_value(s), BytesKind::Base64))
         })
@@ -265,7 +264,7 @@ pub(super) fn render_test_file(
                 .call
                 .args
                 .iter()
-                .any(|arg| arg.arg_type == "json_object" && !resolve_field(&f.input, &arg.field).is_null())
+                .any(|arg| arg.arg_type == "json_object" && !f.resolve_field(&arg.field).is_null())
         });
 
     let mut used_enum_types: BTreeSet<String> = BTreeSet::new();
@@ -298,7 +297,7 @@ pub(super) fn render_test_file(
             .or_else(|| effective_options_type.clone());
 
         for arg in &cc.args {
-            let value = resolve_field(&fixture.input, &arg.field);
+            let value = fixture.resolve_field(&arg.field);
 
             // For json_object args, collect both enum types and config types.
             if arg.arg_type == "json_object" && !value.is_null() {
@@ -714,7 +713,7 @@ fn build_thirdparty_imports(context: ThirdpartyImportContext<'_>, thirdparty_fro
     let needs_config_import = e2e_config.call.args.iter().any(|arg| {
         arg.arg_type == "handle"
             && fixtures.iter().any(|f| {
-                let val = resolve_field(&f.input, &arg.field);
+                let val = f.resolve_field(&arg.field);
                 !val.is_null() && val.as_object().is_some_and(|o| !o.is_empty())
             })
     });
@@ -733,7 +732,7 @@ fn build_thirdparty_imports(context: ThirdpartyImportContext<'_>, thirdparty_fro
         let mut used_types: BTreeSet<String> = BTreeSet::new();
         for fixture in fixtures.iter() {
             for arg in e2e_config.call.args.iter().filter(|arg| arg.arg_type == "handle") {
-                let config_value = resolve_field(&fixture.input, &arg.field);
+                let config_value = fixture.resolve_field(&arg.field);
                 for (key, value) in config_value.as_object().into_iter().flatten() {
                     collect_used_nested_types(key, value, handle_nested_types, handle_dict_types, &mut used_types);
                 }

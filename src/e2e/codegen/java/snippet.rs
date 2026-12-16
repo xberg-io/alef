@@ -106,7 +106,6 @@ pub(super) fn render_in_session(
 
     let mut teardown = String::new();
     let (mut setup_lines, mut args) = build_args_and_setup(
-        &fixture.input,
         &filtered_args,
         JavaArgsContext {
             class_name: &class_name,
@@ -268,7 +267,7 @@ fn render_json_object_setup(
             if arg.arg_type != "json_object" {
                 return None;
             }
-            let value = crate::e2e::codegen::resolve_field(&fixture.input, &arg.field);
+            let value = fixture.resolve_field(&arg.field);
             let type_name = crate::e2e::codegen::recipe::json_object_constructor_type(arg, options_type, value)?;
             if value.is_null() || value.is_array() {
                 return None;

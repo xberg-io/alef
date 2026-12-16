@@ -656,6 +656,7 @@ mod tests_trait_bridge {
             visitor: None,
             args: vec![],
             assertion_recipes: vec![],
+            config: None,
         };
 
         let methods = vec![&method];

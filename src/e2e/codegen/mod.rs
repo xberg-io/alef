@@ -95,7 +95,10 @@ mod zig_visitors;
 use crate::core::backend::GeneratedFile;
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::{EnumDef, MethodDef, TypeDef};
-pub(crate) use field_resolution::{resolve_field, resolve_urls_field, select_best_matching_call};
+pub(crate) use field_resolution::{
+    resolve_field, resolve_field_with_config, resolve_urls_field, resolve_urls_field_with_config,
+    select_best_matching_call,
+};
 
 use crate::e2e::config::E2eConfig;
 use crate::e2e::fixture::{Fixture, FixtureGroup};

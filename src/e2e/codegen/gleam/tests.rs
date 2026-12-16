@@ -117,6 +117,7 @@ fn build_args_with_json_object_wrapper_substitutes_placeholder() {
         crate::e2e::codegen::call_ir::TargetParams::IrAbsent,
         &[],
         &[],
+        None,
     ) else {
         panic!("expected Ok result from build_args_and_setup");
     };
@@ -160,6 +161,7 @@ fn build_args_without_json_object_wrapper_returns_a_skip_reason() {
         crate::e2e::codegen::call_ir::TargetParams::IrAbsent,
         &[],
         &[],
+        None,
     );
     let reason = result
         .expect_err("json_object without recipe/wrapper/from_json must skip")
@@ -214,6 +216,7 @@ fn a_string_arg_filling_an_ir_record_parameter_is_skipped_with_the_declared_type
         crate::e2e::codegen::call_ir::TargetParams::Known(&params),
         &type_defs,
         &[],
+        None,
     )
     .expect_err("a record-typed parameter cannot be filled from a bare Gleam literal");
     assert!(
@@ -256,6 +259,7 @@ fn the_same_string_arg_still_lowers_to_a_literal_when_the_ir_is_absent() {
         crate::e2e::codegen::call_ir::TargetParams::IrAbsent,
         &[],
         &[],
+        None,
     )
     .expect("an IR-less caller must keep rendering exactly as before");
     assert_eq!(args_str, "\"hi\"");
@@ -305,6 +309,7 @@ fn an_unset_optional_record_parameter_is_not_a_refusal() {
         crate::e2e::codegen::call_ir::TargetParams::Known(&params),
         &type_defs,
         &[],
+        None,
     )
     .expect("an unset optional parameter renders option.None and must not skip");
     assert_eq!(args_str, "option.None");
@@ -348,6 +353,7 @@ fn a_declared_type_absent_from_both_ir_registries_does_not_skip() {
         crate::e2e::codegen::call_ir::TargetParams::Known(&params),
         &[],
         &[],
+        None,
     )
     .expect("an IR-unknown named type must not be treated as unrepresentable");
     assert_eq!(args_str, "\"hi\"");

@@ -167,6 +167,7 @@ mod trait_bridge_tests {
             visitor: None,
             args: vec![],
             assertion_recipes: vec![],
+            config: None,
         }
     }
 
@@ -505,6 +506,7 @@ mod app_harness_tests {
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         };
 
         let groups = vec![FixtureGroup {

@@ -155,6 +155,7 @@ pub(super) fn render_test_case(
         crate::e2e::codegen::call_ir::TargetParams::resolve(call_config, lang, ir),
         ir.type_defs,
         enums,
+        fixture.config.as_ref(),
     );
 
     let _ = writeln!(out, "// {description}");

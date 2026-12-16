@@ -18,7 +18,6 @@ use std::collections::HashMap;
 /// Returns `(setup_lines, args_string, teardown_block)`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build_args_and_setup(
-    input: &serde_json::Value,
     args: &[crate::e2e::config::ArgMapping],
     class_name: &str,
     _enum_fields: &HashMap<String, String>,
@@ -38,7 +37,7 @@ pub(super) fn build_args_and_setup(
     if args.is_empty() {
         // No args configuration: pass the whole input only if it's non-empty.
         // Functions with no parameters (e.g. list_models) have empty input and get no args.
-        let is_empty_input = match input {
+        let is_empty_input = match &fixture.input {
             serde_json::Value::Null => true,
             serde_json::Value::Object(m) => m.is_empty(),
             _ => false,
@@ -46,7 +45,7 @@ pub(super) fn build_args_and_setup(
         if is_empty_input {
             return (Vec::new(), String::new(), String::new());
         }
-        return (Vec::new(), super::values::json_to_php(input), String::new());
+        return (Vec::new(), super::values::json_to_php(&fixture.input), String::new());
     }
 
     let mut setup_lines: Vec<String> = Vec::new();
@@ -58,12 +57,7 @@ pub(super) fn build_args_and_setup(
     // whether a missing optional middle arg must emit `null` to preserve the
     // positional argument layout, or can be safely dropped.
     let arg_has_emission = |arg: &crate::e2e::config::ArgMapping| -> bool {
-        let val = if arg.field == "input" {
-            Some(input.get("extract_input").unwrap_or(input))
-        } else {
-            let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-            input.get(field)
-        };
+        let val = fixture.resolve_field_opt(&arg.field);
         match val {
             None | Some(serde_json::Value::Null) => {
                 // A `json_object` arg named `config` always emits a value (a default
@@ -83,8 +77,7 @@ pub(super) fn build_args_and_setup(
 
     for (idx, arg) in args.iter().enumerate() {
         if arg.arg_type == "mock_url" {
-            let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-            let value = input.get(field).unwrap_or(&serde_json::Value::Null);
+            let value = fixture.resolve_field(&arg.field);
             if let Some(url) = crate::e2e::codegen::preserved_url_literal(fixture.preserve_input_urls, value) {
                 setup_lines.push(format!("${} = \"{}\";", arg.name, escape_php(url)));
             } else if fixture.has_host_root_route() {
@@ -115,13 +108,8 @@ pub(super) fn build_args_and_setup(
             // as-is. Mirrors `mock_url` resolution: `MOCK_SERVER_<FIXTURE_ID>` first,
             // then `MOCK_SERVER_URL/fixtures/<id>`.
             let env_key = format!("MOCK_SERVER_{}", fixture_id.to_uppercase());
-            let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
             // Try both the declared field and common aliases (batch_urls, urls, etc.)
-            let val = if let Some(v) = input.get(field).filter(|v| !v.is_null()) {
-                v.clone()
-            } else {
-                crate::e2e::codegen::resolve_urls_field(input, &arg.field).clone()
-            };
+            let val = fixture.resolve_urls_field(&arg.field).clone();
             let name = &arg.name;
             if let Some(urls) = crate::e2e::codegen::preserved_url_list(fixture.preserve_input_urls, &val) {
                 let literals: Vec<String> = urls.iter().map(|url| format!("\"{}\"", escape_php(url))).collect();
@@ -162,12 +150,7 @@ pub(super) fn build_args_and_setup(
         if arg.arg_type == "handle" {
             // Generate a createEngine (or equivalent) call and pass the variable.
             let constructor_name = format!("create{}", arg.name.to_upper_camel_case());
-            let config_value = if arg.field == "input" {
-                input
-            } else {
-                let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-                input.get(field).unwrap_or(&serde_json::Value::Null)
-            };
+            let config_value = fixture.resolve_field(&arg.field);
             if config_value.is_null()
                 || config_value.is_object() && config_value.as_object().is_some_and(|o| o.is_empty())
             {
@@ -274,12 +257,7 @@ pub(super) fn build_args_and_setup(
             );
         }
 
-        let val = if arg.field == "input" {
-            Some(input.get("extract_input").unwrap_or(input))
-        } else {
-            let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-            input.get(field)
-        };
+        let val = fixture.resolve_field_opt(&arg.field);
 
         // Bytes args: fixture stores either a fixture-relative path string (load
         // with file_get_contents at runtime, mirroring the go/python convention)

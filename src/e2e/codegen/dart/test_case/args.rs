@@ -12,7 +12,6 @@ use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::{EnumDef, TypeRef};
 use crate::e2e::codegen::call_ir::TargetParams;
 use crate::e2e::codegen::recipe::ResolvedE2eCallRecipe;
-use crate::e2e::codegen::resolve_field;
 use crate::e2e::config::ArgMapping;
 use crate::e2e::fixture::Fixture;
 
@@ -65,7 +64,7 @@ pub(super) fn build_args_and_setup(setup_lines: &mut Vec<String>, args: &mut Vec
             _ => {}
         }
 
-        let arg_value = resolve_field(&ctx.fixture.input, &arg_def.field);
+        let arg_value = ctx.fixture.resolve_field(&arg_def.field);
         match arg_def.arg_type.as_str() {
             "bytes" | "file_path" => render_bytes_or_file_path_arg(args, arg_def, arg_value, ctx),
             "int" | "integer" | "i64" | "u32" => render_int_arg(args, arg_def, arg_index, arg_value, ctx),
@@ -103,7 +102,7 @@ fn render_mock_url_arg(
 ) {
     let fixture = ctx.fixture;
     let name = arg_def.name.clone();
-    let value = resolve_field(&fixture.input, &arg_def.field);
+    let value = fixture.resolve_field(&arg_def.field);
     if let Some(url) = crate::e2e::codegen::preserved_url_literal(fixture.preserve_input_urls, value)
         .or_else(|| crate::e2e::codegen::snippet_url_literal(ctx.is_snippet, value))
     {
@@ -133,8 +132,10 @@ fn render_handle_arg(
     let fixture = ctx.fixture;
     let bridge_class = ctx.bridge_class;
     let name = arg_def.name.clone();
-    let field = arg_def.field.strip_prefix("input.").unwrap_or(&arg_def.field);
-    let config_value = fixture.input.get(field).cloned().unwrap_or(serde_json::Value::Null);
+    let config_value = fixture
+        .resolve_field_opt(&arg_def.field)
+        .cloned()
+        .unwrap_or(serde_json::Value::Null);
     // Derive the create-function name: "engine" → "createEngine".
     let create_fn = {
         let mut chars = name.chars();
@@ -178,7 +179,7 @@ fn render_mock_url_list_arg(
     let fixture = ctx.fixture;
     // List<String> of URLs: each element is either a bare path (`/seed1`) — prefixed
     // with the SUT URL at runtime — or an absolute URL kept as-is.
-    let val = crate::e2e::codegen::resolve_urls_field(&fixture.input, &arg_def.field);
+    let val = fixture.resolve_urls_field(&arg_def.field);
     let preserved_urls = crate::e2e::codegen::preserved_url_list(fixture.preserve_input_urls, val);
     let is_preserved = preserved_urls.is_some();
 

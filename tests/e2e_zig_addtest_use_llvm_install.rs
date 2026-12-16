@@ -128,6 +128,7 @@ fn fixture_for(category: &str, id: &str) -> Fixture {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     }
 }
 
@@ -165,6 +166,7 @@ fn fixture_for_file(category: &str, id: &str) -> Fixture {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     }
 }
 

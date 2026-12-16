@@ -47,7 +47,7 @@ pub(super) fn check_preserve_input_urls(
     }
 
     for arg in url_args {
-        let Some(literal) = discarded_literal(&fixture.input, arg) else {
+        let Some(literal) = discarded_literal(fixture, arg) else {
             continue;
         };
         errors.push(ValidationError {
@@ -73,15 +73,17 @@ pub(super) fn check_preserve_input_urls(
 /// discard. The same scheme test draws the same line in
 /// `crate::e2e::snippets::mock_url_defaults`, which rewrites bare paths for docs but
 /// leaves scheme-carrying literals to their author.
-fn discarded_literal<'a>(input: &'a serde_json::Value, arg: &ArgMapping) -> Option<&'a str> {
+fn discarded_literal<'a>(fixture: &'a Fixture, arg: &ArgMapping) -> Option<&'a str> {
     if arg.arg_type == "mock_url_list" {
-        return crate::e2e::codegen::resolve_urls_field(input, &arg.field)
+        return fixture
+            .resolve_urls_field(&arg.field)
             .as_array()?
             .iter()
             .filter_map(serde_json::Value::as_str)
             .find(|element| has_url_scheme(element));
     }
-    crate::e2e::codegen::resolve_field(input, &arg.field)
+    fixture
+        .resolve_field(&arg.field)
         .as_str()
         .filter(|value| has_url_scheme(value))
 }

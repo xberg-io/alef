@@ -43,6 +43,7 @@ fn make_fixture_with_assertions(id: &str, assertions: Vec<Assertion>) -> Fixture
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     }
 }
 

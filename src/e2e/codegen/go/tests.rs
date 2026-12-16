@@ -41,6 +41,7 @@ fn make_fixture(id: &str) -> Fixture {
         visitor: None,
         args: vec![],
         assertion_recipes: vec![],
+        config: None,
     }
 }
 
@@ -392,10 +393,10 @@ fn handle_config_deserialization_uses_resolved_options_type() {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     };
     let data_enum_names = std::collections::HashSet::new();
     let (package_decls, setup, args_str) = build_args_and_setup(
-        &fixture.input,
         &args,
         &fixture,
         GoArgsContext {
@@ -481,6 +482,7 @@ fn test_result_is_simple_contains_binds_result_and_emits_imports() {
         visitor: None,
         args: vec![],
         assertion_recipes: vec![],
+        config: None,
     };
 
     let config = crate::core::config::ResolvedCrateConfig::default();

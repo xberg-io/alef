@@ -52,6 +52,7 @@ fn fixture_without_config(id: &str) -> Fixture {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     }
 }
 

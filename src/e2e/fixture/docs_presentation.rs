@@ -65,9 +65,7 @@ impl Fixture {
                 fixture.input = input.clone();
             }
             for file in &presentation.files {
-                if let Some(value) = fixture.input.pointer_mut(&file.field) {
-                    *value = serde_json::Value::String(file.path.clone());
-                }
+                apply_docs_file(&mut fixture.input, &mut fixture.config, &file.field, &file.path);
             }
             if let Some(args) = &presentation.args {
                 fixture.args = args.clone();
@@ -82,7 +80,33 @@ impl Fixture {
         let body_file = self.docs.as_ref().and_then(|docs| docs.body_file.as_deref());
         let vars = merge_manifest_vars(manifest, body_file, fixture_vars);
         replace_docs_mock_urls(&mut fixture.input, sample_base_url, template, &vars);
+        if let Some(config) = fixture.config.as_mut() {
+            replace_docs_mock_urls(config, sample_base_url, template, &vars);
+        }
         fixture
+    }
+}
+
+fn apply_docs_file(input: &mut serde_json::Value, config: &mut Option<serde_json::Value>, field: &str, path: &str) {
+    if let Some(value) = input.pointer_mut(field) {
+        *value = serde_json::Value::String(path.to_string());
+        return;
+    }
+    if input.get("config").is_some() {
+        return;
+    }
+    let Some(config) = config.as_mut() else {
+        return;
+    };
+    if field == "/config" {
+        *config = serde_json::Value::String(path.to_string());
+        return;
+    }
+    let Some(rest) = field.strip_prefix("/config/") else {
+        return;
+    };
+    if let Some(value) = config.pointer_mut(&format!("/{rest}")) {
+        *value = serde_json::Value::String(path.to_string());
     }
 }
 
