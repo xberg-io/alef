@@ -1,12 +1,14 @@
 //! TypeScript declaration file (`.d.ts`) generation for NAPI-RS bindings.
 
 use super::enums;
-use super::types::{opaque_instance_method_is_dropped, opaque_static_method_is_dropped};
+use super::types::{
+    dto_method_is_free_fn, dto_method_js_name, opaque_instance_method_is_dropped, opaque_static_method_is_dropped,
+};
 use crate::codegen::naming::{node_type_name, to_node_name, wire_variant_value};
 use crate::codegen::shared::{binding_fields, substitute_excluded_types};
 use crate::core::config::NodeCapsuleTypeConfig;
 use crate::core::hash::{self, CommentStyle};
-use crate::core::ir::{ApiSurface, EnumDef, EnumVariant, FunctionDef, ParamDef, TypeDef, TypeRef};
+use crate::core::ir::{ApiSurface, EnumDef, EnumVariant, FunctionDef, MethodDef, ParamDef, TypeDef, TypeRef};
 use std::collections::HashMap;
 
 /// Generate the TypeScript declaration file for NAPI-RS bindings.
@@ -156,6 +158,10 @@ pub(super) fn gen_dts(
         VisitorInterface(&'a TypeDef),
         Enum(&'a EnumDef),
         Function(&'a FunctionDef),
+        DtoMethod {
+            typ: &'a TypeDef,
+            method: &'a MethodDef,
+        },
         TraitBridgeFunction {
             name: String,
             params: String,
@@ -183,6 +189,16 @@ pub(super) fn gen_dts(
     }
     for f in &sorted_fns {
         all_decls.push((to_node_name(&f.name), Decl::Function(f)));
+    }
+    for typ in &plain_types {
+        if capsule_types.contains_key(&typ.name) {
+            continue;
+        }
+        for method in &typ.methods {
+            if dto_method_is_free_fn(typ, method) {
+                all_decls.push((dto_method_js_name(typ, method), Decl::DtoMethod { typ, method }));
+            }
+        }
     }
     for (name, params, ret) in trait_bridge_fns {
         all_decls.push((
@@ -537,6 +553,25 @@ pub(super) fn gen_dts(
                     }
                     lines.push("}".to_string());
                 }
+            }
+            Decl::DtoMethod { typ, method } => {
+                let js_name = dto_method_js_name(typ, method);
+                let mut params = String::new();
+                if method.receiver.is_none() {
+                    params.push_str(&format!("cfg: {}", node_type_name(&typ.name)));
+                    if !method.params.is_empty() {
+                        params.push_str(", ");
+                    }
+                }
+                params.push_str(&dts_params_boundary(&method.params, default_types));
+                let ret = dts_return_type_boundary(
+                    &method.return_type,
+                    method.error_type.is_some(),
+                    method.is_async,
+                    capsule_types,
+                );
+                lines.extend(format_jsdoc(&method.doc, ""));
+                lines.push(format!("export declare function {js_name}({params}): {ret};"));
             }
             Decl::Function(func) => {
                 let js_name = to_node_name(&func.name);
