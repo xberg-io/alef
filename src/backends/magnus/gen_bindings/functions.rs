@@ -359,6 +359,20 @@ gem_name = "test_lib"
         }
     }
 
+    fn default_struct_api() -> crate::core::ir::ApiSurface {
+        crate::core::ir::ApiSurface {
+            crate_name: "test_lib".to_string(),
+            version: "0.1.0".to_string(),
+            types: vec![crate::core::ir::TypeDef {
+                name: "Table".to_string(),
+                rust_path: "test_lib::Table".to_string(),
+                has_default: true,
+                ..crate::core::ir::TypeDef::default()
+            }],
+            ..crate::core::ir::ApiSurface::default()
+        }
+    }
+
     /// A `&[u8]` parameter crosses as `magnus::RString`, so the wrapper must copy it into a
     /// `Vec<u8>` before the core call. A `&Named` parameter forces the serde let-binding path,
     /// which used to skip the byte conversion and pass `&pdf: &RString` straight to a function
@@ -513,6 +527,118 @@ gem_name = "test_lib"
         assert!(
             conversion_at < call_at,
             "the conversion must precede the call that borrows it:\n{code}"
+        );
+    }
+
+    /// Regression for #1129: a defaulted non-opaque struct makes the signature variadic via
+    /// `scan_args`, but `magnus_serde_recoverable` received a `has_error` that omitted the
+    /// variadic bit. The wrapper then fell through to the unimplemented stub instead of
+    /// deserializing the argument and calling the infallible core function.
+    #[test]
+    fn variadic_infallible_borrowed_default_struct_delegates_to_core() {
+        let func = FunctionDef {
+            name: "table_to_markdown".to_string(),
+            rust_path: "test_lib::table_to_markdown".to_string(),
+            params: vec![named_ref_param("table", "Table")],
+            return_type: TypeRef::String,
+            ..FunctionDef::default()
+        };
+        let code = gen_function(
+            &func,
+            &crate::backends::magnus::type_map::MagnusMapper,
+            &Default::default(),
+            &Default::default(),
+            "test_lib",
+            &default_struct_api(),
+        );
+        assert!(
+            code.contains("let table_core: test_lib::Table = match table {"),
+            "the defaulted borrowed struct must be deserialized into an owned core value:\n{code}"
+        );
+        assert!(
+            code.contains("Ok(alef_magnus_run_without_gvl(move || test_lib::table_to_markdown(&table_core)))"),
+            "the wrapper must call the core function with a borrow of the converted value:\n{code}"
+        );
+        assert!(
+            !code.contains("Not implemented"),
+            "a recoverable variadic borrowed-struct function must not emit a stub:\n{code}"
+        );
+    }
+
+    /// An explicit trailing optional parameter also makes the signature variadic; the same
+    /// borrowed struct parameter must still route through the serde let-binding path.
+    #[test]
+    fn variadic_infallible_borrowed_struct_with_optional_param_delegates_to_core() {
+        let func = FunctionDef {
+            name: "summarize_table".to_string(),
+            rust_path: "test_lib::summarize_table".to_string(),
+            params: vec![
+                named_ref_param("table", "Table"),
+                ParamDef {
+                    name: "limit".to_string(),
+                    ty: TypeRef::Primitive(PrimitiveType::U32),
+                    optional: true,
+                    ..ParamDef::default()
+                },
+            ],
+            return_type: TypeRef::String,
+            ..FunctionDef::default()
+        };
+        let code = gen_function(
+            &func,
+            &crate::backends::magnus::type_map::MagnusMapper,
+            &Default::default(),
+            &Default::default(),
+            "test_lib",
+            &default_struct_api(),
+        );
+        assert!(
+            code.contains("let table_core: test_lib::Table ="),
+            "the borrowed struct must be converted into an owned core value:\n{code}"
+        );
+        assert!(
+            code.contains("Ok(alef_magnus_run_without_gvl(move || test_lib::summarize_table(&table_core, limit)))"),
+            "the wrapper must forward both converted arguments to the core function:\n{code}"
+        );
+        assert!(
+            !code.contains("Not implemented"),
+            "a recoverable variadic borrowed-struct function must not emit a stub:\n{code}"
+        );
+    }
+
+    /// Negative control: a variadic function whose sanitized parameter is not recoverable by
+    /// serde still falls back to the unimplemented error body.
+    #[test]
+    fn variadic_non_recoverable_sanitized_param_still_emits_unimplemented_stub() {
+        let func = FunctionDef {
+            name: "unsupported_operation".to_string(),
+            rust_path: "test_lib::unsupported_operation".to_string(),
+            params: vec![ParamDef {
+                name: "secret".to_string(),
+                ty: TypeRef::String,
+                optional: true,
+                sanitized: true,
+                original_type: Some("Secret".to_string()),
+                ..ParamDef::default()
+            }],
+            return_type: TypeRef::String,
+            ..FunctionDef::default()
+        };
+        let code = gen_function(
+            &func,
+            &crate::backends::magnus::type_map::MagnusMapper,
+            &Default::default(),
+            &Default::default(),
+            "test_lib",
+            &default_struct_api(),
+        );
+        assert!(
+            code.contains("Not implemented: unsupported_operation"),
+            "a non-recoverable variadic function must keep the unimplemented error body:\n{code}"
+        );
+        assert!(
+            !code.contains("alef_magnus_run_without_gvl"),
+            "a non-recoverable variadic function must not emit a core call:\n{code}"
         );
     }
 
