@@ -17,7 +17,9 @@ pub use toml_merge::{read_toml_merge_provenance, write_toml_merge_provenance};
 /// replaces and why. Split into its own file for the same `file-modularization` reason
 /// [`ownership`] was; `pub(crate)`, not `pub` -- see that module's marker-fn doc. ~keep
 pub(crate) mod generation_record;
-pub use generation_record::{record_inputs_hash, recorded_inputs_hash, stale_crate_names};
+pub use generation_record::{
+    record_inputs_hash, recorded_inputs_hash, stale_crate_names, unreadable_generation_record,
+};
 
 pub(super) const CACHE_DIR: &str = crate::core::cache_dir::PROJECT_CACHE_DIR_NAME;
 const PER_FILE_CACHE_NAME: &str = "sources_hash.cache";
@@ -579,6 +581,10 @@ pub fn record_scaffold_owned_paths(base_dir: &Path, paths: &[&Path]) -> anyhow::
         return Ok(());
     }
     fs::create_dir_all(base_dir)?;
+    let keys: Vec<String> = paths
+        .iter()
+        .map(|path| scaffold_owned_path_key(base_dir, path))
+        .collect();
     let record = read_owned_paths_record(base_dir);
     let is_new_manifest = matches!(record, OwnedPathsRecord::Absent);
     let mut recorded: std::collections::BTreeSet<String> = match record {
@@ -598,11 +604,7 @@ pub fn record_scaffold_owned_paths(base_dir: &Path, paths: &[&Path]) -> anyhow::
             ownership_manifest_path(base_dir).display()
         ),
     };
-    let mut added = false;
-    for path in paths {
-        added |= recorded.insert(scaffold_owned_path_key(base_dir, path));
-    }
-    if !added {
+    if !ownership::reconcile_ownership_keys(base_dir, &mut recorded, &keys)? {
         return Ok(());
     }
     let ordered: Vec<String> = recorded.into_iter().collect();
@@ -734,7 +736,7 @@ pub fn untracked_required_records(base_dir: &Path) -> Vec<&'static str> {
 /// failure to spawn (or a repository git refuses to read) yields `None`. `git status`
 /// would answer the same question far more expensively and would also fold in staged and
 /// dirty state, which is not what is being asked here. ~keep
-fn git_tracks(base_dir: &Path, relative: &str) -> Option<bool> {
+pub(super) fn git_tracks(base_dir: &Path, relative: &str) -> Option<bool> {
     let output = std::process::Command::new("git")
         .arg("-C")
         .arg(base_dir)

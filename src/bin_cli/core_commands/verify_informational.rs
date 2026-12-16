@@ -132,6 +132,22 @@ pub(super) fn report_untracked_records(base_dir: &std::path::Path) -> Vec<&'stat
     untracked_records
 }
 
+/// Report the unparsable committed generation-inputs record, returning its reason for the gate.
+pub(super) fn report_unreadable_generation_record(base_dir: &std::path::Path) -> Option<String> {
+    let reason = cache::unreadable_generation_record(base_dir)?;
+    crate::bin_cli::output::line(
+        "The alef generation-inputs record exists but could not be parsed; crates are treated \
+         as having no recorded baseline until it is repaired:",
+    );
+    crate::bin_cli::output::line(format_args!("  {}", cache::generation_record::GENERATION_RECORD));
+    crate::bin_cli::output::line(format_args!("  {reason}"));
+    crate::bin_cli::output::line(
+        "  Fix: resolve any merge conflict or restore the file, then rerun `alef generate`/`alef all` \
+         to regenerate it",
+    );
+    Some(reason)
+}
+
 /// Report the drifted create-once seeds, returning `(unmarked seeds, drifted seeds)`.
 pub(super) fn report_drifted_seeds(frozen_generated_files: &[FrozenFile]) -> (Vec<&str>, Vec<&str>) {
     // Printed unconditionally, before the verdict and on every run including a clean one.

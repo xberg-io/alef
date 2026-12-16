@@ -14,7 +14,7 @@ pub(crate) mod snippet_migration;
 /// Public so `cargo test --lib` can exercise the same file `build.rs` compiles via `#[path]`. ~keep
 pub mod tree_state;
 mod verify_coverage;
-mod verify_gitignore;
+pub(crate) mod verify_gitignore;
 mod verify_orphans;
 mod verify_outcome;
 mod verify_scan;

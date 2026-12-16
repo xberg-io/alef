@@ -1,4 +1,4 @@
-use super::ensure_required_records_tracked;
+use super::{ensure_generation_record_parsed, ensure_required_records_tracked};
 use crate::bin_cli::args::Commands;
 use crate::bin_cli::dispatch::DispatchContext;
 use crate::cli::cache;
@@ -70,6 +70,28 @@ fn verify_passes_outside_a_git_work_tree() {
 
     ensure_required_records_tracked(&cache::untracked_required_records(base), false)
         .expect("no repository to ask means no fault to report");
+}
+
+#[test]
+fn unreadable_generation_record_fails_verification_naming_file_and_regenerate_remedy() {
+    let error = ensure_generation_record_parsed(Some("TOML parse error"), false)
+        .expect_err("an unreadable committed record must fail verify");
+    let message = error.to_string();
+    assert!(
+        message.contains(".alef-generation.toml"),
+        "the failure must name the file, got: {message}"
+    );
+    assert!(
+        message.contains("alef generate") && message.contains("alef all"),
+        "the failure must name the regenerate remedy, got: {message}"
+    );
+}
+
+#[test]
+fn absent_generation_record_and_report_only_do_not_fail_the_gate() {
+    ensure_generation_record_parsed(None, false).expect("a missing record keeps no-baseline behaviour");
+    ensure_generation_record_parsed(Some("TOML parse error"), true)
+        .expect("--report-only downgrades the failure to a report");
 }
 
 #[test]

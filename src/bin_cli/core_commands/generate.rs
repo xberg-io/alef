@@ -764,18 +764,13 @@ pub(crate) fn handle_generate(
         // so a language this run skipped or whose bookkeeping is broken is refused, not
         // scanned -- see that function's doc for the measured evidence behind the gate. ~keep
         pipeline::sweep_manifest_orphans(&previous_paths, &cleanup_keep_paths, &cleanup_roots, &cleanup_roots)?;
-        // A file the sweep (or an earlier e2e/docs run) deleted leaves its `owned_paths` entry
-        // behind, and nothing else prunes it: alef#885's `smoke_cylc.md` entries survived every
-        // generate and verify. Drop entries for paths that are gone under the roots this run
-        // judges, keeping ownership for anything still on disk. ~keep
-        let mut prune_roots: Vec<std::path::PathBuf> = cleanup_roots.clone();
-        if let Some(e2e) = &resolved_cfg.e2e {
-            prune_roots.push(base_dir.join(e2e.effective_output()));
-            prune_roots.push(base_dir.join(&e2e.registry.output));
-            if let Some(snippets) = &e2e.snippets {
-                prune_roots.push(base_dir.join(&snippets.output));
-            }
-        }
+        // A file the sweep deleted leaves its `owned_paths` entry behind, and nothing else prunes
+        // it: alef#885's `smoke_cylc.md` entries survived every generate and verify. Drop entries
+        // for paths that are gone under the roots this run judges, keeping ownership for anything
+        // still on disk. `alef generate` never writes e2e/test-app output, so it must not prune
+        // under those roots: an absent gitignored tree is the ordinary fresh-clone state there,
+        // not evidence that `alef all`'s entries are stale. ~keep
+        let prune_roots: Vec<std::path::PathBuf> = cleanup_roots.clone();
         let prune_root_refs: Vec<&std::path::Path> = prune_roots.iter().map(std::path::PathBuf::as_path).collect();
         let pruned = cache::prune_absent_owned_paths(&base_dir, &prune_root_refs)?;
         if pruned > 0 {
