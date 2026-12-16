@@ -167,23 +167,20 @@ fn sanitize_param(param: &mut ParamDef, known_types: &AHashSet<String>, known_en
 ///
 /// Mirrors [`sanitize_param`]: returns whether the rewrite was lossy so callers can fold it into
 /// their own `*_sanitized` flag, and records `original_return_type` on both the lossy path and a
-/// lossless fixed-array lowering. ~keep
+/// lossless fixed-array lowering. Unlike params, returns have no separate `optional` flag, and the
+/// Rust reference renders `original_return_type` verbatim, so provenance always keeps the full
+/// pre-sanitization display -- never the tuple-only helper that drops an outer `Option`. ~keep
 fn sanitize_return_type(
     return_type: &mut TypeRef,
     original_return_type: &mut Option<String>,
     known_types: &AHashSet<String>,
     known_enums: &AHashSet<String>,
 ) -> bool {
-    let tuple_original = extract_tuple_vec_original_type(return_type);
     let lowered_fixed_array = lowers_a_fixed_array(return_type, known_types, known_enums);
     let pre_sanitization = return_type.rust_source_display();
     let is_lossy = sanitize_type_ref(return_type, known_types, known_enums).is_lossy();
     if is_lossy {
-        if let Some(orig) = tuple_original
-            && original_return_type.is_none()
-        {
-            *original_return_type = Some(orig);
-        } else if original_return_type.is_none() {
+        if original_return_type.is_none() {
             *original_return_type = Some(pre_sanitization);
         }
     } else if lowered_fixed_array && original_return_type.is_none() {

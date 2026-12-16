@@ -5,6 +5,12 @@
 use crate::cli::pipeline::extract::sanitizer::sanitize_unknown_types;
 use crate::core::ir::{ApiSurface, FunctionDef, MethodDef, TypeDef, TypeRef};
 
+fn optional_tuple_vec() -> TypeRef {
+    TypeRef::Optional(Box::new(TypeRef::Vec(Box::new(TypeRef::Named(
+        "(String, String)".to_string(),
+    )))))
+}
+
 fn surface_with_method_return(return_type: TypeRef) -> ApiSurface {
     ApiSurface {
         crate_name: "sample".to_string(),
@@ -78,5 +84,41 @@ fn a_function_return_rewritten_to_a_placeholder_records_its_original_type() {
         function.original_return_type.as_deref(),
         Some("Vec<SplitSegment>"),
         "the Rust reference page needs the declared return type, not the String placeholder"
+    );
+}
+
+#[test]
+fn an_optional_tuple_vec_method_return_keeps_the_outer_option_in_provenance() {
+    let mut api = surface_with_method_return(optional_tuple_vec());
+
+    sanitize_unknown_types(&mut api);
+
+    let method = &api.types[0].methods[0];
+    assert!(
+        method.sanitized,
+        "the tuple-Vec rewrite must remain flagged as sanitized"
+    );
+    assert_eq!(
+        method.original_return_type.as_deref(),
+        Some("Option<Vec<(String, String)>>"),
+        "return provenance must keep the full declared type, including the Option wrapper"
+    );
+}
+
+#[test]
+fn an_optional_tuple_vec_function_return_keeps_the_outer_option_in_provenance() {
+    let mut api = surface_with_function_return(optional_tuple_vec());
+
+    sanitize_unknown_types(&mut api);
+
+    let function = &api.functions[0];
+    assert!(
+        function.sanitized && function.return_sanitized,
+        "the tuple-Vec rewrite must remain flagged as sanitized"
+    );
+    assert_eq!(
+        function.original_return_type.as_deref(),
+        Some("Option<Vec<(String, String)>>"),
+        "return provenance must keep the full declared type, including the Option wrapper"
     );
 }

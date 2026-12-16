@@ -166,6 +166,7 @@ fn test_go_super_trait_methods_driven_from_ir_not_hardcoded() {
             name: name.to_string(),
             params: vec![],
             return_type: ret,
+            original_return_type: None,
             is_async: false,
             is_static: false,
             error_type: None,

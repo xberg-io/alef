@@ -509,3 +509,86 @@ fn rust_reference_restores_a_sanitized_method_return_type() {
         "binding docs must keep rendering the sanitized method return type; got:\n{python}"
     );
 }
+
+fn api_with_sanitized_optional_tuple_vec_return() -> ApiSurface {
+    let mut api = make_minimal_api("1.0.0");
+    let mut function = make_function(
+        "pair_entries",
+        vec![],
+        TypeRef::Optional(Box::new(TypeRef::Vec(Box::new(TypeRef::String)))),
+        false,
+        None,
+    );
+    function.sanitized = true;
+    function.return_sanitized = true;
+    function.original_return_type = Some("Option<Vec<(String, String)>>".to_string());
+    api.functions = vec![function];
+    api
+}
+
+#[test]
+fn rust_reference_restores_an_optional_tuple_vec_return_with_its_option_wrapper() {
+    let (rust, _) = rust_and_python_pages(&api_with_sanitized_optional_tuple_vec_return());
+
+    assert!(
+        rust.contains("pub fn pair_entries() -> Option<Vec<(String, String)>>"),
+        "the Rust signature must keep the declared Option wrapper around the tuple Vec; got:\n{rust}"
+    );
+    assert!(
+        rust.contains("**Returns:** `Option<Vec<(String, String)>>`"),
+        "the Returns line must keep the declared Option wrapper around the tuple Vec; got:\n{rust}"
+    );
+    assert!(
+        !rust.contains("**Returns:** `Vec<(String, String)>`"),
+        "the Returns line must not drop the outer Option; got:\n{rust}"
+    );
+}
+
+fn api_with_lossless_fixed_array_returns() -> ApiSurface {
+    let mut api = make_minimal_api("1.0.0");
+    api.types = vec![empty_type("Point")];
+    let mut fixed = make_function(
+        "unit_corners",
+        vec![],
+        TypeRef::Vec(Box::new(TypeRef::Named("Point".to_string()))),
+        false,
+        None,
+    );
+    fixed.original_return_type = Some("[Point ; 4]".to_string());
+    let mut optional = make_function(
+        "optional_corners",
+        vec![],
+        TypeRef::Optional(Box::new(TypeRef::Vec(Box::new(TypeRef::Named("Point".to_string()))))),
+        false,
+        None,
+    );
+    optional.original_return_type = Some("Option<[Point ; 4]>".to_string());
+    api.functions = vec![fixed, optional];
+    api
+}
+
+#[test]
+fn rust_reference_renders_lossless_fixed_array_return_declarations() {
+    let (rust, _) = rust_and_python_pages(&api_with_lossless_fixed_array_returns());
+
+    assert!(
+        rust.contains("pub fn unit_corners() -> [Point ; 4]"),
+        "the Rust signature must render the declared fixed-array length; got:\n{rust}"
+    );
+    assert!(
+        rust.contains("**Returns:** `[Point ; 4]`"),
+        "the Returns line must render the declared fixed-array length; got:\n{rust}"
+    );
+    assert!(
+        rust.contains("pub fn optional_corners() -> Option<[Point ; 4]>"),
+        "the Rust signature must render the declared optional fixed-array length; got:\n{rust}"
+    );
+    assert!(
+        rust.contains("**Returns:** `Option<[Point ; 4]>`"),
+        "the Returns line must render the declared optional fixed-array length; got:\n{rust}"
+    );
+    assert!(
+        !rust.contains("**Returns:** `Vec<Point>`") && !rust.contains("**Returns:** `Option<Vec<Point>>`"),
+        "the lowered binding shape must not replace the declared array on the Rust reference; got:\n{rust}"
+    );
+}
