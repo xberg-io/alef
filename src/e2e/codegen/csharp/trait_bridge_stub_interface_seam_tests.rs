@@ -226,6 +226,13 @@ fn defaulted_method_stub_implements_optional_provider_interface() {
         "provider member should have a default implementation for new hosts:\n{}",
         interface_file.content
     );
+    assert!(
+        interface_file
+            .content
+            .contains("new UUIDPair GetUUID => ((IXMLBackendGetUUIDProvider)this).GetUUID;"),
+        "main interface must also declare the defaulted member for explicit implementations:\n{}",
+        interface_file.content
+    );
 
     let methods: Vec<&MethodDef> = trait_def.methods.iter().collect();
     let emission = emit_test_backend(&bridge, &methods, &empty_fixture("xml_backend_defaulted"));
@@ -300,6 +307,12 @@ fn non_forwardable_defaulted_method_stays_on_main_interface_for_stub() {
     assert!(
         interface_file.content.contains("GetUUID"),
         "defaulted &mut self method must stay on the main interface:\n{}",
+        interface_file.content
+    );
+    assert!(
+        interface_file.content.contains("UUIDPair GetUUID { get; }")
+            && !interface_file.content.contains("new UUIDPair GetUUID =>"),
+        "non-forwardable defaulted method must stay a required abstract member without a default body:\n{}",
         interface_file.content
     );
     assert!(
