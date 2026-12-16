@@ -872,6 +872,148 @@ fn lib_rs_emits_frb_trait_bridge_for_sync_method_trait() {
     );
 }
 
+/// A Rust-defaulted trait method must be optional on the Dart side: the callback is
+/// nullable in the factory, and an omitted callback reaches the trait's Rust default body.
+#[test]
+fn lib_rs_trait_bridge_makes_defaulted_method_optional_and_delegates_to_default() {
+    let mut capabilities = make_method(
+        "capabilities",
+        vec![],
+        TypeRef::Named("RendererCapabilities".to_string()),
+        false,
+    );
+    capabilities.has_default_impl = true;
+    let render_result = make_method(
+        "render_result",
+        vec![make_param("result", TypeRef::String)],
+        TypeRef::String,
+        false,
+    );
+    let trait_def = make_trait("Renderer", "demo_crate::Renderer", vec![render_result, capabilities]);
+    let api = ApiSurface {
+        unresolved_modules: Vec::new(),
+        crate_name: "demo-crate".into(),
+        version: "0.1.0".into(),
+        types: vec![trait_def],
+        functions: vec![],
+        enums: vec![],
+        errors: vec![],
+        excluded_type_paths: ::std::collections::BTreeMap::new(),
+        excluded_trait_names: ::std::collections::HashSet::new(),
+        services: vec![],
+        handler_contracts: vec![],
+        unsupported_public_items: Vec::new(),
+    };
+    let config = make_config_with_bridge("Renderer");
+    let files = DartBackend.generate_bindings(&api, &config).unwrap();
+    let lib = find_file(&files, "packages/dart/rust/src/lib.rs").expect("lib.rs not found");
+
+    assert!(
+        lib.contains("capabilities: Option<Box<dyn Fn() -> DartFnFuture<RendererCapabilities> + Send + Sync>>,"),
+        "defaulted callback field must be optional: {lib}"
+    );
+    assert!(
+        lib.contains("capabilities: Option<impl Fn() -> DartFnFuture<RendererCapabilities> + Send + Sync + 'static>,"),
+        "defaulted factory callback must be an optional named callback: {lib}"
+    );
+    assert!(
+        lib.contains("capabilities: capabilities.map(|__cb| Box::new(__cb) as Box<dyn Fn() -> DartFnFuture<RendererCapabilities> + Send + Sync>),"),
+        "optional callback must be boxed only when supplied: {lib}"
+    );
+    assert!(
+        lib.contains("render_result: Box<dyn Fn(String) -> DartFnFuture<String> + Send + Sync>,"),
+        "required callback field must stay required: {lib}"
+    );
+    assert!(
+        lib.contains("render_result: impl Fn(String) -> DartFnFuture<String> + Send + Sync + 'static,"),
+        "required factory callback must stay required: {lib}"
+    );
+    assert!(
+        lib.contains("let Some(__callback) = self.capabilities.as_ref() else {"),
+        "bridge impl must guard the missing optional callback: {lib}"
+    );
+    assert!(
+        lib.contains("return RendererDartCallbacksDefaultCapabilities(self).capabilities();"),
+        "missing callback must reach the trait's Rust default body through the delegate: {lib}"
+    );
+    assert!(
+        lib.contains("struct RendererDartCallbacksDefaultCapabilities<'a>(&'a RendererDartCallbacks);"),
+        "default delegate struct missing: {lib}"
+    );
+    let delegate_impl_start = lib
+        .find("impl demo_crate::Renderer for RendererDartCallbacksDefaultCapabilities<'_>")
+        .expect("default delegate trait impl missing");
+    let delegate_impl = &lib[delegate_impl_start..];
+    assert!(
+        delegate_impl.contains("fn render_result("),
+        "delegate must forward required methods through the bridge: {delegate_impl}"
+    );
+    assert!(
+        !delegate_impl.contains("fn capabilities("),
+        "delegate must omit the defaulted method so the Rust default body runs: {delegate_impl}"
+    );
+}
+
+/// Sync trait methods wait on Dart callback futures runtime-safely instead of calling
+/// `Runtime::block_on` inside whichever Tokio runtime invoked the core.
+#[test]
+fn lib_rs_trait_bridge_waits_on_callbacks_runtime_safely() {
+    let trait_def = make_trait(
+        "Validator",
+        "demo_crate::Validator",
+        vec![make_method(
+            "validate",
+            vec![make_param("input", TypeRef::String)],
+            TypeRef::Primitive(PrimitiveType::Bool),
+            false,
+        )],
+    );
+    let api = ApiSurface {
+        unresolved_modules: Vec::new(),
+        crate_name: "demo-crate".into(),
+        version: "0.1.0".into(),
+        types: vec![trait_def],
+        functions: vec![],
+        enums: vec![],
+        errors: vec![],
+        excluded_type_paths: ::std::collections::BTreeMap::new(),
+        excluded_trait_names: ::std::collections::HashSet::new(),
+        services: vec![],
+        handler_contracts: vec![],
+        unsupported_public_items: Vec::new(),
+    };
+    let config = make_config_with_bridge("Validator");
+    let files = DartBackend.generate_bindings(&api, &config).unwrap();
+    let lib = find_file(&files, "packages/dart/rust/src/lib.rs").expect("lib.rs not found");
+
+    assert!(
+        lib.contains("fn alef_dart_block_on<F>(future: F) -> F::Output"),
+        "runtime-safe wait helper missing: {lib}"
+    );
+    assert!(
+        lib.contains("tokio::runtime::Handle::try_current()")
+            && lib.contains("handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread"),
+        "helper must detect the current runtime flavor: {lib}"
+    );
+    assert!(
+        lib.contains("tokio::task::block_in_place(|| alef_dart_runtime().block_on(future))"),
+        "multi-thread runtime wait must use block_in_place: {lib}"
+    );
+    assert!(
+        lib.contains("std::thread::scope(|scope|")
+            && lib.contains(".spawn(move || alef_dart_runtime().block_on(future))"),
+        "current-thread runtime wait must run on a dedicated thread: {lib}"
+    );
+    assert!(
+        lib.contains("alef_dart_block_on(__fut)"),
+        "generated sync trait method must call the runtime-safe wait: {lib}"
+    );
+    assert!(
+        !lib.contains("alef_dart_runtime().block_on(__fut)"),
+        "generated sync trait method must not call Runtime::block_on directly: {lib}"
+    );
+}
+
 /// A trait with an async method should still produce the same structure (async-to-sync via block_on).
 #[test]
 fn lib_rs_emits_frb_trait_bridge_for_async_method_trait() {

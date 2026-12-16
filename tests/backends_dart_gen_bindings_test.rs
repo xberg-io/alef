@@ -1435,6 +1435,95 @@ fn single_trait_bridge_emits_traits_dart_with_abstract_class() {
 }
 
 #[test]
+fn traits_dart_emits_rust_defaulted_method_as_non_abstract_member() {
+    let mut defaulted = make_method(
+        "capabilities",
+        vec![],
+        TypeRef::Named("RendererCapabilities".to_string()),
+        false,
+    );
+    defaulted.has_default_impl = true;
+    let required = make_method(
+        "render_result",
+        vec![make_param("result", TypeRef::String)],
+        TypeRef::String,
+        false,
+    );
+    let trait_def = make_trait("Renderer", "demo_crate::Renderer", vec![required, defaulted]);
+    let api = ApiSurface {
+        unresolved_modules: Vec::new(),
+        crate_name: "demo-crate".into(),
+        version: "0.1.0".into(),
+        types: vec![trait_def],
+        functions: vec![],
+        enums: vec![],
+        errors: vec![],
+        excluded_type_paths: ::std::collections::BTreeMap::new(),
+        excluded_trait_names: ::std::collections::HashSet::new(),
+        services: vec![],
+        handler_contracts: vec![],
+        unsupported_public_items: Vec::new(),
+    };
+    let files = DartBackend
+        .generate_bindings(&api, &make_config_with_bridge("Renderer"))
+        .unwrap();
+    let content = find_traits_dart(&files).expect("traits.dart should be emitted");
+
+    assert!(
+        content.contains("Future<String> renderResult(String result);"),
+        "required method must stay abstract: {content}"
+    );
+    assert!(
+        content.contains("Future<RendererCapabilities> capabilities() {"),
+        "defaulted method must be a concrete (non-abstract) member: {content}"
+    );
+    assert!(
+        !content.contains("Future<RendererCapabilities> capabilities();"),
+        "defaulted method must not be emitted as an abstract member: {content}"
+    );
+}
+
+#[test]
+fn traits_dart_method_docs_clean_intradoc_links_to_dart_member_names() {
+    let mut method = make_method("capabilities", vec![], TypeRef::String, false);
+    method.doc = concat!(
+        "A renderer that writes page content must also set ",
+        "[`page_content`](RendererCapabilities::page_content) and call ",
+        "[`paragraph_text`](RendererCapabilities::paragraph_text).",
+    )
+    .to_string();
+    let trait_def = make_trait("Renderer", "demo_crate::Renderer", vec![method]);
+    let api = ApiSurface {
+        unresolved_modules: Vec::new(),
+        crate_name: "demo-crate".into(),
+        version: "0.1.0".into(),
+        types: vec![trait_def],
+        functions: vec![],
+        enums: vec![],
+        errors: vec![],
+        excluded_type_paths: ::std::collections::BTreeMap::new(),
+        excluded_trait_names: ::std::collections::HashSet::new(),
+        services: vec![],
+        handler_contracts: vec![],
+        unsupported_public_items: Vec::new(),
+    };
+    let files = DartBackend
+        .generate_bindings(&api, &make_config_with_bridge("Renderer"))
+        .unwrap();
+    let content = find_traits_dart(&files).expect("traits.dart should be emitted");
+
+    assert!(
+        content
+            .contains("/// A renderer that writes page content must also set `pageContent` and call `paragraphText`."),
+        "trait docs must clean Rust intra-doc member links to Dart member names: {content}"
+    );
+    assert!(
+        !content.contains("[`page_content`]") && !content.contains("[`paragraph_text`]"),
+        "raw Rust intra-doc links must not remain in traits.dart: {content}"
+    );
+}
+
+#[test]
 fn traits_dart_path_is_under_lib_src() {
     let trait_def = make_trait(
         "Validator",

@@ -35,6 +35,39 @@ fn test_clean_doc_bare_rust_links() {
 }
 
 #[test]
+fn test_clean_doc_renames_intradoc_field_links_per_language() {
+    let doc = "Must also set [`page_content`](RendererCapabilities::page_content).";
+    assert_eq!(clean_doc(doc, Language::Node), "Must also set `pageContent`.");
+    assert_eq!(clean_doc(doc, Language::Go), "Must also set `PageContent`.");
+    assert_eq!(clean_doc(doc, Language::Java), "Must also set `pageContent`.");
+    assert_eq!(clean_doc(doc, Language::Dart), "Must also set `pageContent`.");
+}
+
+#[test]
+fn test_clean_doc_renames_intradoc_method_links_per_language() {
+    let doc = "Call [`paragraph_text`](RendererCapabilities::paragraph_text) to read it.";
+    assert_eq!(clean_doc(doc, Language::Dart), "Call `paragraphText` to read it.");
+    assert_eq!(clean_doc(doc, Language::Go), "Call `ParagraphText` to read it.");
+    assert_eq!(clean_doc(doc, Language::Swift), "Call `paragraphText` to read it.");
+}
+
+#[test]
+fn test_clean_doc_renames_plain_text_intradoc_member_link() {
+    let doc = "See [page_content](RendererCapabilities::page_content) for the setting.";
+    assert_eq!(clean_doc(doc, Language::Node), "See pageContent for the setting.");
+}
+
+#[test]
+fn test_clean_doc_leaves_type_and_custom_label_intradoc_links_unchanged() {
+    let type_link = "See [`RendererCapabilities`](RendererCapabilities::page_content);";
+    assert_eq!(clean_doc(type_link, Language::Node), "See `RendererCapabilities`;");
+    let custom_label = "See [`the field`](RendererCapabilities::page_content).";
+    assert_eq!(clean_doc(custom_label, Language::Node), "See `the field`.");
+    let rust_doc = "See [`page_content`](RendererCapabilities::page_content).";
+    assert_eq!(clean_doc(rust_doc, Language::Rust), "See `page_content`.");
+}
+
+#[test]
 fn test_rust_links_to_plain_degrades_plain_text_intradoc_link() {
     let doc = "Returns the configured [timeout](Self::set_timeout), or a default.";
     assert_eq!(

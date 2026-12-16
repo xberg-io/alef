@@ -14,3 +14,28 @@ fn alef_dart_runtime() -> &'static tokio::runtime::Runtime {
             .expect("failed to build the shared Dart runtime")
     })
 }
+
+/// Drive a Dart callback future on the shared runtime without nesting runtimes.
+///
+/// `Runtime::block_on` panics when the calling thread is already inside a Tokio runtime. On a
+/// multi-thread runtime, `block_in_place` hands the worker's core back so the wait can run; a
+/// current-thread runtime has no spare worker, so the wait runs on a dedicated std thread.
+/// Outside any runtime the shared runtime can be driven directly. ~keep
+fn alef_dart_block_on<F>(future: F) -> F::Output
+where
+    F: std::future::Future + Send,
+    F::Output: Send,
+{
+    match tokio::runtime::Handle::try_current() {
+        Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+            tokio::task::block_in_place(|| alef_dart_runtime().block_on(future))
+        }
+        Ok(_) => std::thread::scope(|scope| {
+            scope
+                .spawn(move || alef_dart_runtime().block_on(future))
+                .join()
+                .unwrap_or_else(std::panic::resume_unwind)
+        }),
+        Err(_) => alef_dart_runtime().block_on(future),
+    }
+}

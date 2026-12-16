@@ -1,4 +1,6 @@
+use crate::core::config::Language;
 use crate::core::ir::{ApiSurface, MethodDef, TypeDef, TypeRef};
+use crate::docs::clean_doc;
 use heck::ToLowerCamelCase;
 use std::collections::BTreeSet;
 
@@ -50,9 +52,9 @@ pub(super) fn emit_dart_traits(api: &ApiSurface, trait_names: &[&str]) -> (Strin
 
 /// Emit a single `abstract class {TraitName}` for `trait_def`.
 ///
-/// The class contains one abstract `Future<{Ret}> {method}(...)` per own method
-/// (methods without a `trait_source`). A doc comment shows the registration
-/// pattern using `create_{snake}_dart_impl(...)`.
+/// The class contains one `Future<{Ret}> {method}(...)` per own method (methods
+/// without a `trait_source`): abstract for required methods, concrete for
+/// Rust-defaulted methods. A doc comment shows the `create_{snake}_dart_impl(...)` pattern.
 fn emit_trait_abstract_class(
     trait_def: &TypeDef,
     excluded_type_paths: &std::collections::BTreeMap<String, String>,
@@ -137,14 +139,17 @@ fn emit_abstract_method(
     imports: &mut BTreeSet<String>,
 ) {
     if !method.doc.is_empty() {
-        let doc_lines: Vec<String> = method.doc.lines().map(ToString::to_string).collect();
-        out.push_str(&template_env::render(
-            "doc_comment.jinja",
-            crate::alef_context! {
-                indent => "  ",
-                lines => doc_lines,
-            },
-        ));
+        let cleaned = clean_doc(&method.doc, Language::Dart);
+        if !cleaned.is_empty() {
+            let doc_lines: Vec<String> = cleaned.lines().map(ToString::to_string).collect();
+            out.push_str(&template_env::render(
+                "doc_comment.jinja",
+                crate::alef_context! {
+                    indent => "  ",
+                    lines => doc_lines,
+                },
+            ));
+        }
     }
     if let Some(ref error_ty) = method.error_type {
         out.push_str(&template_env::render(
@@ -176,8 +181,13 @@ fn emit_abstract_method(
         })
         .collect();
 
+    let template = if method.has_default_impl {
+        "abstract_default_method_declaration.jinja"
+    } else {
+        "abstract_method_declaration.jinja"
+    };
     out.push_str(&template_env::render(
-        "abstract_method_declaration.jinja",
+        template,
         crate::alef_context! {
             return_ty => return_ty,
             method_camel => method_camel.as_str(),

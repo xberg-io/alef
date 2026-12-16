@@ -1,9 +1,63 @@
 use crate::core::ir::{MethodDef, ReceiverKind, TypeRef};
 
+use super::callbacks::is_optional_callback_method;
+use super::defaults::default_delegate_name;
 use super::excluded::{excluded_carrier_name, excluded_type_core_path};
 use crate::backends::dart::gen_rust_crate::trait_types::{
     trait_impl_param_conversion, trait_impl_param_type, trait_impl_return_conversion, trait_impl_return_type,
 };
+
+fn bridge_method_self_receiver(method: &MethodDef) -> &'static str {
+    match method.receiver {
+        Some(ReceiverKind::RefMut) => "&mut self",
+        Some(ReceiverKind::Owned) => "self",
+        _ => "&self",
+    }
+}
+
+pub(super) fn bridge_method_params_sig(
+    method: &MethodDef,
+    source_crate_name: &str,
+    type_paths: &std::collections::HashMap<String, String>,
+    lifetime_type_names: &std::collections::HashSet<String>,
+) -> String {
+    std::iter::once(bridge_method_self_receiver(method).to_string())
+        .chain(method.params.iter().map(|p| {
+            let orig_ty = trait_impl_param_type(p, source_crate_name, type_paths, lifetime_type_names);
+            format!("{}: {orig_ty}", p.name)
+        }))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+pub(super) fn bridge_method_is_ref_slice_of_str(method: &MethodDef) -> bool {
+    method.returns_ref
+        && matches!(
+            &method.return_type,
+            TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::String)
+        )
+}
+
+pub(super) fn bridge_method_return_sig(
+    method: &MethodDef,
+    source_crate_name: &str,
+    type_paths: &std::collections::HashMap<String, String>,
+) -> String {
+    let ret = if bridge_method_is_ref_slice_of_str(method) {
+        "&[&str]".to_string()
+    } else {
+        trait_impl_return_type(&method.return_type, source_crate_name, type_paths)
+    };
+    if method.error_type.is_some() {
+        if matches!(method.return_type, TypeRef::Unit) {
+            format!("{source_crate_name}::Result<()>")
+        } else {
+            format!("{source_crate_name}::Result<{ret}>")
+        }
+    } else {
+        ret
+    }
+}
 
 /// Emit one method implementation on the bridge struct.
 ///
@@ -26,37 +80,9 @@ pub(super) fn emit_trait_bridge_method(
 ) {
     let method_name = &method.name;
 
-    let self_receiver = match method.receiver {
-        Some(ReceiverKind::RefMut) => "&mut self",
-        Some(ReceiverKind::Owned) => "self",
-        _ => "&self",
-    };
-    let params_sig: Vec<String> = std::iter::once(self_receiver.to_string())
-        .chain(method.params.iter().map(|p| {
-            let orig_ty = trait_impl_param_type(p, source_crate_name, type_paths, lifetime_type_names);
-            format!("{}: {orig_ty}", p.name)
-        }))
-        .collect();
-
-    let is_ref_slice_of_str = method.returns_ref
-        && matches!(
-            &method.return_type,
-            TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::String)
-        );
-    let ret = if is_ref_slice_of_str {
-        "&[&str]".to_string()
-    } else {
-        trait_impl_return_type(&method.return_type, source_crate_name, type_paths)
-    };
-    let return_sig = if method.error_type.is_some() {
-        if matches!(method.return_type, TypeRef::Unit) {
-            format!("{source_crate_name}::Result<()>")
-        } else {
-            format!("{source_crate_name}::Result<{ret}>")
-        }
-    } else {
-        ret.clone()
-    };
+    let params_sig = bridge_method_params_sig(method, source_crate_name, type_paths, lifetime_type_names);
+    let return_sig = bridge_method_return_sig(method, source_crate_name, type_paths);
+    let is_ref_slice_of_str = bridge_method_is_ref_slice_of_str(method);
 
     let async_kw = if method.is_async { "async " } else { "" };
     out.push_str(&crate::backends::dart::template_env::render(
@@ -64,10 +90,28 @@ pub(super) fn emit_trait_bridge_method(
         crate::alef_context! {
             async_kw => async_kw,
             method_name => method_name.as_str(),
-            params => params_sig.join(", "),
+            params => params_sig.as_str(),
             return_sig => return_sig.as_str(),
         },
     ));
+
+    let optional_callback = is_optional_callback_method(method);
+    if optional_callback {
+        let delegate_name = default_delegate_name(bridge_name, method);
+        let fallback_args = method
+            .params
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let await_suffix = if method.is_async { ".await" } else { "" };
+        let _ = std::fmt::Write::write_fmt(
+            out,
+            format_args!(
+                "        let Some(__callback) = self.{method_name}.as_ref() else {{\n            return {delegate_name}(self).{method_name}({fallback_args}){await_suffix};\n        }};\n"
+            ),
+        );
+    }
 
     for p in &method.params {
         let conv = trait_impl_param_conversion(p, excluded_type_paths);
@@ -132,7 +176,11 @@ pub(super) fn emit_trait_bridge_method(
     if !pre_bindings.is_empty() {
         out.push_str(&pre_bindings);
     }
-    let call_expr = format!("(self.{method_name})({})", call_args.join(", "));
+    let call_expr = if optional_callback {
+        format!("(__callback)({})", call_args.join(", "))
+    } else {
+        format!("(self.{method_name})({})", call_args.join(", "))
+    };
 
     let ret_conv = trait_impl_return_conversion(&method.return_type, source_crate_name);
 

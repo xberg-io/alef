@@ -286,6 +286,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/abstract_method_declaration.jinja"),
     ),
     (
+        "abstract_default_method_declaration.jinja",
+        include_str!("templates/abstract_default_method_declaration.jinja"),
+    ),
+    (
         "frb_pub_async_fn.jinja",
         include_str!("templates/frb_pub_async_fn.jinja"),
     ),
@@ -724,6 +728,10 @@ static TEMPLATES: &[(&str, &str)] = &[
     (
         "rust_trait_impl_open.jinja",
         include_str!("templates/rust_trait_impl_open.jinja"),
+    ),
+    (
+        "rust_trait_default_delegate.rs.jinja",
+        include_str!("templates/rust_trait_default_delegate.rs.jinja"),
     ),
     (
         "rust_trait_struct_init_open.jinja",

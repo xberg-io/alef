@@ -101,7 +101,7 @@ pub fn clean_doc(doc: &str, lang: Language) -> String {
 
     let doc = strip_rust_sections(doc);
 
-    let doc = rust_links_to_plain(&doc);
+    let doc = rust_links_to_plain_for_lang(&doc, lang);
 
     let doc = collapse_adjacent_code_spans(&doc);
 
@@ -801,19 +801,28 @@ pub(crate) fn extract_param_docs(doc: &str) -> std::collections::HashMap<String,
 /// otherwise idiom-translates `::` inside the link target and leaves a
 /// relative link that resolves nowhere in the emitted doc. ~keep
 pub(crate) fn rust_links_to_plain(doc: &str) -> String {
+    rust_links_to_plain_for_lang(doc, Language::Python)
+}
+
+fn rust_links_to_plain_for_lang(doc: &str, lang: Language) -> String {
     let mut result = String::with_capacity(doc.len());
     let chars: Vec<char> = doc.chars().collect();
     let mut i = 0;
     while i < chars.len() {
         if chars[i] == '[' {
             if i + 1 < chars.len() && chars[i + 1] == '`' {
-                if let Some((text, next)) = parse_backticked_bracket_link(&chars, i) {
-                    result.push_str(&text);
+                if let Some((text, target, next)) = parse_backticked_bracket_link(&chars, i) {
+                    let rendered = target
+                        .as_deref()
+                        .and_then(|target| renamed_member_link_text(&text, target, lang))
+                        .unwrap_or(text);
+                    result.push_str(&rendered);
                     i = next;
                     continue;
                 }
-            } else if let Some((text, next)) = parse_plain_rust_path_link(&chars, i) {
-                result.push_str(&text);
+            } else if let Some((text, target, next)) = parse_plain_rust_path_link(&chars, i) {
+                let rendered = renamed_member_link_text(&text, &target, lang).unwrap_or(text);
+                result.push_str(&rendered);
                 i = next;
                 continue;
             }
@@ -824,9 +833,58 @@ pub(crate) fn rust_links_to_plain(doc: &str) -> String {
     result
 }
 
+/// Rename a backticked Rust field/method link's text to the target language's
+/// member name. Only links whose text is the target member name itself are
+/// rewritten; custom link labels and non-member targets keep their text.
+fn renamed_member_link_text(text: &str, target: &str, lang: Language) -> Option<String> {
+    if lang == Language::Rust {
+        return None;
+    }
+    let member = rust_doc_target_member(target)?;
+    let plain = text
+        .strip_prefix('`')
+        .and_then(|inner| inner.strip_suffix('`'))
+        .unwrap_or(text);
+    let with_call = format!("{member}()");
+    let suffix = if plain == member {
+        ""
+    } else if plain == with_call {
+        "()"
+    } else {
+        return None;
+    };
+    let renamed = crate::docs::naming::field_name(member, lang);
+    if renamed == member {
+        return None;
+    }
+    if text.starts_with('`') && text.ends_with('`') {
+        Some(format!("`{renamed}{suffix}`"))
+    } else {
+        Some(format!("{renamed}{suffix}"))
+    }
+}
+
+/// Extract the member name from a rustdoc intra-doc link target such as
+/// `RendererCapabilities::page_content`, `Self::paragraph_text()`, or a bare
+/// member identifier. Type targets (PascalCase final segments) are not members.
+fn rust_doc_target_member(target: &str) -> Option<&str> {
+    let target = target.trim();
+    let target = target.strip_suffix("()").unwrap_or(target);
+    let member = target.rsplit("::").next()?;
+    if member.is_empty() || !member.chars().all(|c| c.is_alphanumeric() || c == '_') {
+        return None;
+    }
+    let first = member.chars().next()?;
+    if !(first.is_lowercase() || first == '_') {
+        return None;
+    }
+    Some(member)
+}
+
 /// Parse `` [`text`](target) `` or bare `` [`text`] `` starting at the `[` at index
-/// `i`. Returns the backticked text and the index following the whole match.
-fn parse_backticked_bracket_link(chars: &[char], i: usize) -> Option<(String, usize)> {
+/// `i`. Returns the backticked text, optional link target, and the index
+/// following the whole match.
+fn parse_backticked_bracket_link(chars: &[char], i: usize) -> Option<(String, Option<String>, usize)> {
     let start = i + 1;
     let mut j = start;
     while j < chars.len() && chars[j] != ']' {
@@ -842,18 +900,19 @@ fn parse_backticked_bracket_link(chars: &[char], i: usize) -> Option<(String, us
             k += 1;
         }
         if k < chars.len() {
-            return Some((text, k + 1));
+            let target: String = chars[j + 2..k].iter().collect();
+            return Some((text, Some(target), k + 1));
         }
         return None;
     }
-    Some((text, j + 1))
+    Some((text, None, j + 1))
 }
 
 /// Parse `[text](target)` (no backticks in `text`) starting at the `[` at index
-/// `i`. Returns `(text, index-after-match)` only when `target` looks like a
-/// rustdoc intra-doc path rather than a genuine Markdown link, so real relative
-/// links, anchors, and URLs are left for the caller to emit untouched.
-fn parse_plain_rust_path_link(chars: &[char], i: usize) -> Option<(String, usize)> {
+/// `i`. Returns `(text, target, index-after-match)` only when `target` looks
+/// like a rustdoc intra-doc path rather than a genuine Markdown link, so real
+/// relative links, anchors, and URLs are left for the caller to emit untouched.
+fn parse_plain_rust_path_link(chars: &[char], i: usize) -> Option<(String, String, usize)> {
     let start = i + 1;
     let mut j = start;
     while j < chars.len() && chars[j] != ']' && chars[j] != '[' {
@@ -875,7 +934,7 @@ fn parse_plain_rust_path_link(chars: &[char], i: usize) -> Option<(String, usize
         return None;
     }
     let text: String = chars[start..j].iter().collect();
-    Some((text, k + 1))
+    Some((text, target, k + 1))
 }
 
 /// Return `true` when a `[text](target)` link `target` looks like a rustdoc
