@@ -468,6 +468,10 @@ fn core_defaulted_struct_fields_use_a_scoped_marker_that_the_decoder_maps_to_the
         "the Jason encoder must drop only marker fields carrying the private marker:\n{module}"
     );
     assert!(
+        !reject_line.contains("v == nil"),
+        "an explicit nil is a real None and must stay as a null-valued key:\n{module}"
+    );
+    assert!(
         !reject_line.contains("v == :default"),
         "the Jason encoder must never drop a legitimate `:default` value:\n{module}"
     );
@@ -499,8 +503,39 @@ fn generated_struct_and_jason_encoder_keep_legitimate_enum_default_values() {
         "the legitimate enum field key must not be marker-scoped:\n{module}"
     );
     assert!(
+        !reject_line.contains("v == nil"),
+        "an explicit nil is a real None and must stay as a null-valued key:\n{module}"
+    );
+    assert!(
         !reject_line.contains("v == :default"),
         "a legitimate enum field valued `:default` must survive JSON encoding:\n{module}"
+    );
+}
+
+#[test]
+fn generated_jason_encoder_rejects_only_marker_sentinels_and_keeps_explicit_nil() {
+    let mut api = optional_core_default_api_surface();
+    let mut required_count = field("required_count", TypeRef::Primitive(PrimitiveType::U64));
+    required_count.typed_default = Some(DefaultValue::IntLiteral(7));
+    api.types[0].fields.push(required_count);
+    let module = generated_public_file(&api, "config.ex");
+
+    let reject_line = module
+        .lines()
+        .find(|line| line.contains("Enum.reject"))
+        .expect("Jason encoder must reject marker sentinels");
+    assert_eq!(
+        reject_line.trim(),
+        "|> Enum.reject(fn {k, v} -> k in [:timeout_secs, :maybe_name] and v == :\"$alef_default\" end)",
+        "the encoder must reject only the sentinel on marker keys:\n{module}"
+    );
+    assert!(
+        !module.contains("v == nil"),
+        "an explicit nil on any field must stay in the encoded map as null:\n{module}"
+    );
+    assert!(
+        !reject_line.contains(":required_count"),
+        "a non-marker required field must not be dropped by the encoder:\n{module}"
     );
 }
 

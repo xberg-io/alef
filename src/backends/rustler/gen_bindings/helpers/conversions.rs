@@ -121,12 +121,10 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_struct_module(
         out.push_str("    def encode(value, opts) do\n");
         out.push_str("      value\n");
         out.push_str("      |> Map.from_struct()\n");
-        if marker_keys.is_empty() {
-            out.push_str("      |> Enum.reject(fn {_k, v} -> v == nil end)\n");
-        } else {
+        if !marker_keys.is_empty() {
             let keys = marker_keys.join(", ");
             out.push_str(&format!(
-                "      |> Enum.reject(fn {{k, v}} -> v == nil or (k in [{keys}] and v == {ELIXIR_DEFAULT_MARKER_LITERAL}) end)\n"
+                "      |> Enum.reject(fn {{k, v}} -> k in [{keys}] and v == {ELIXIR_DEFAULT_MARKER_LITERAL} end)\n"
             ));
         }
         let byte_keys: Vec<_> = fields
