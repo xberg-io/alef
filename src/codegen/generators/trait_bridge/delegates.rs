@@ -94,9 +94,20 @@ pub fn gen_bridge_default_delegates(spec: &TraitBridgeSpec, generator: &dyn Trai
             out.push_str("\n\n");
         }
 
+        // A delegate holds `&'a Wrapper`, so it can forward `&self` methods but not
+        // `&mut self` ones. Include a non-forwardable defaulted method only when the
+        // backend's bridge impl implements it directly (FFI requires those vtable slots
+        // and emits host calls). `&mut self` methods cannot be reborrowed mutably from
+        // the shared wrapper ref, so they keep the trait's Rust default body.
         let bridge_emitted: Vec<&&MethodDef> = own_methods
             .iter()
-            .filter(|m| m.name != defaulted.name && (!m.has_default_impl || forwarded.iter().any(|f| f.name == m.name)))
+            .filter(|m| {
+                m.name != defaulted.name
+                    && (!m.has_default_impl
+                        || forwarded.iter().any(|f| f.name == m.name)
+                        || (matches!(m.receiver, Some(ReceiverKind::Ref))
+                            && generator.bridge_impl_implements_unforwarded_defaulted_method(m, spec)))
+            })
             .collect();
 
         let methods: Vec<minijinja::Value> = bridge_emitted

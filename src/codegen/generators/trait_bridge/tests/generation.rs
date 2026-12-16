@@ -679,6 +679,116 @@ fn lifecycle_methods_noop_when_host_lacks_them() {
     );
 }
 
+/// Mock generator whose bridge impl also handles non-forwarded defaulted methods.
+struct MockBridgeHandlingGenerator;
+
+impl TraitBridgeGenerator for MockBridgeHandlingGenerator {
+    fn foreign_object_type(&self) -> &str {
+        MockForwardingGenerator.foreign_object_type()
+    }
+
+    fn bridge_imports(&self) -> Vec<String> {
+        MockForwardingGenerator.bridge_imports()
+    }
+
+    fn gen_sync_method_body(&self, method: &MethodDef, spec: &TraitBridgeSpec) -> String {
+        MockForwardingGenerator.gen_sync_method_body(method, spec)
+    }
+
+    fn gen_async_method_body(&self, method: &MethodDef, spec: &TraitBridgeSpec) -> String {
+        MockForwardingGenerator.gen_async_method_body(method, spec)
+    }
+
+    fn gen_constructor(&self, spec: &TraitBridgeSpec) -> String {
+        MockForwardingGenerator.gen_constructor(spec)
+    }
+
+    fn gen_registration_fn(&self, spec: &TraitBridgeSpec) -> String {
+        MockForwardingGenerator.gen_registration_fn(spec)
+    }
+
+    fn gen_method_presence_check(&self, method: &MethodDef, spec: &TraitBridgeSpec) -> Option<String> {
+        MockForwardingGenerator.gen_method_presence_check(method, spec)
+    }
+
+    fn bridge_impl_implements_unforwarded_defaulted_method(
+        &self,
+        _method: &MethodDef,
+        _spec: &TraitBridgeSpec,
+    ) -> bool {
+        true
+    }
+}
+
+fn delegate_trait_impl<'a>(code: &'a str, delegate_name: &str) -> &'a str {
+    let marker = format!("impl mylib::OcrBackend for {delegate_name}<'_>");
+    let start = code.find(&marker).expect("delegate trait impl missing");
+    let rest = &code[start..];
+    let end = rest.find("\n}\n").map_or(rest.len(), |i| i + 2);
+    &rest[..end]
+}
+
+#[test]
+fn default_delegates_follow_bridge_impl_for_non_forwardable_defaulted_methods() {
+    let optional = make_method(
+        "capabilities",
+        MakeMethodOptions {
+            params: vec![],
+            return_type: TypeRef::Named("RendererCapabilities".to_string()),
+            is_async: false,
+            has_default_impl: true,
+            trait_source: None,
+            error_type: None,
+        },
+    );
+    let mut borrowed = make_method(
+        "supported_mime_types",
+        MakeMethodOptions {
+            params: vec![],
+            return_type: TypeRef::Vec(Box::new(TypeRef::String)),
+            is_async: false,
+            has_default_impl: true,
+            trait_source: None,
+            error_type: None,
+        },
+    );
+    borrowed.returns_ref = true;
+    let mut mutate = make_method(
+        "mutate",
+        MakeMethodOptions {
+            params: vec![],
+            return_type: TypeRef::Unit,
+            is_async: false,
+            has_default_impl: true,
+            trait_source: None,
+            error_type: None,
+        },
+    );
+    mutate.receiver = Some(ReceiverKind::RefMut);
+    let trait_def = make_type_def("OcrBackend", "mylib::OcrBackend", vec![optional, borrowed, mutate]);
+    let config = make_trait_bridge_config(None, None);
+    let spec = make_spec(&trait_def, &config, "Py", HashMap::new());
+
+    let default_code = gen_bridge_all(&spec, &MockForwardingGenerator).code;
+    let default_delegate = delegate_trait_impl(&default_code, "PyOcrBackendBridgeDefaultCapabilities");
+    assert!(
+        !default_delegate.contains("supported_mime_types"),
+        "default hook must keep omitting unforwarded defaulted methods:\n{default_delegate}"
+    );
+
+    let handling_code = gen_bridge_all(&spec, &MockBridgeHandlingGenerator).code;
+    let delegate = delegate_trait_impl(&handling_code, "PyOcrBackendBridgeDefaultCapabilities");
+    assert!(
+        delegate.contains("fn supported_mime_types(&self) -> &[&str]")
+            && delegate.contains("mylib::OcrBackend::supported_mime_types(self.0)"),
+        "delegate must forward a bridge-implemented defaulted &self returns_ref method:\n{delegate}"
+    );
+    assert!(
+        !delegate.contains("fn mutate") && !delegate.contains("mylib::OcrBackend::mutate"),
+        "delegate cannot forward a &mut self method from its shared &'a Wrapper:\n{delegate}"
+    );
+}
+
 #[test]
 fn lifecycle_methods_unguarded_without_hook() {
     let trait_def = ocr_like_trait();

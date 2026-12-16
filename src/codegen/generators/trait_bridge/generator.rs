@@ -84,6 +84,24 @@ pub trait TraitBridgeGenerator {
         None
     }
 
+    /// Whether this generator's emitted bridge trait impl calls the host for a
+    /// Rust-defaulted method that [`Self::gen_method_presence_check`] does not opt in
+    /// (a non-forwardable shape such as `&mut self` or a borrowed return).
+    ///
+    /// When `true`, default delegates route `self.*` calls to that method back through
+    /// the bridge so host overrides are observed, matching direct calls. Delegates hold
+    /// `&'a Wrapper` and can only forward `&self` methods; `&mut self` methods cannot be
+    /// reborrowed mutably and keep the trait's Rust default body. The default `false`
+    /// preserves omitting non-forwarded defaulted methods from the bridge impl and
+    /// delegates.
+    fn bridge_impl_implements_unforwarded_defaulted_method(
+        &self,
+        _method: &MethodDef,
+        _spec: &TraitBridgeSpec,
+    ) -> bool {
+        false
+    }
+
     /// Whether this backend's emitted body for `method` exits via `return` rather than
     /// evaluating to its value.
     ///

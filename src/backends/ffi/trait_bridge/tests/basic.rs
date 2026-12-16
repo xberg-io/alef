@@ -669,3 +669,60 @@ fn non_forwardable_defaulted_methods_stay_required_in_ffi_vtable_and_cache() {
         "FFI trait impl must keep the &mut self receiver signature:\n{code}"
     );
 }
+
+/// A defaulted method forwarded through the guard path may call a
+/// non-forwardable defaulted `&self`/`returns_ref` method from its Rust default
+/// body. FFI emits that method in the bridge impl and requires its vtable slot,
+/// so the delegate must route it back through the bridge to reach host overrides
+/// just as a direct call does. A `&mut self` method cannot be forwarded from the
+/// delegate's `&'a Wrapper` and keeps the Rust default body.
+#[test]
+fn default_delegate_forwards_bridge_implemented_non_forwardable_defaulted_methods() {
+    use crate::backends::ffi::trait_bridge::gen_trait_bridge;
+
+    let optional = make_method(
+        "capabilities",
+        TypeRef::Named("RendererCapabilities".to_string()),
+        false,
+        true,
+    );
+    let mut borrowed = make_method(
+        "supported_mime_types",
+        TypeRef::Vec(Box::new(TypeRef::String)),
+        false,
+        true,
+    );
+    borrowed.returns_ref = true;
+    let mut ref_mut = make_method("mutate", TypeRef::Unit, false, true);
+    ref_mut.receiver = Some(ReceiverKind::RefMut);
+    let trait_def = make_trait_def("Renderer", vec![optional, borrowed, ref_mut]);
+    let bridge_cfg = sample_bridge_cfg("Renderer");
+    let api = sample_api();
+
+    let code = gen_trait_bridge(
+        &trait_def,
+        &bridge_cfg,
+        "ml",
+        "my_lib",
+        "MyError",
+        "MyError::from({msg})",
+        None,
+        &api,
+    );
+
+    let marker = "impl my_lib::Renderer for MlRendererBridgeDefaultCapabilities<'_>";
+    let start = code.find(marker).expect("default delegate trait impl missing");
+    let rest = &code[start..];
+    let end = rest.find("\n}\n").map_or(rest.len(), |i| i + 2);
+    let delegate = &rest[..end];
+
+    assert!(
+        delegate.contains("fn supported_mime_types(&self) -> &[&str]")
+            && delegate.contains("my_lib::Renderer::supported_mime_types(self.0)"),
+        "FFI default delegate must forward a non-forwardable defaulted returns_ref method:\n{delegate}"
+    );
+    assert!(
+        !delegate.contains("fn mutate") && !delegate.contains("my_lib::Renderer::mutate"),
+        "delegate must not forward a &mut self method from its shared &'a Wrapper:\n{delegate}"
+    );
+}

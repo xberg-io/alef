@@ -602,6 +602,16 @@ __alef_result?;
         }
         Some(format!("self.vtable.{}.is_none()", method.name))
     }
+
+    fn bridge_impl_implements_unforwarded_defaulted_method(&self, method: &MethodDef, spec: &TraitBridgeSpec) -> bool {
+        // `gen_ffi_trait_impl` emits every non-skipped own method, including
+        // non-forwardable defaulted ones, and registration requires their vtable slots.
+        !spec
+            .bridge_config
+            .ffi_skip_methods
+            .iter()
+            .any(|skip| skip == &method.name)
+    }
 }
 
 #[cfg(test)]
