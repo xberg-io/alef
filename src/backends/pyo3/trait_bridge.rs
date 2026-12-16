@@ -609,10 +609,8 @@ mod tests {
                 "the JSON/mapping fallback must remain (is_async={is_async}):\n{body}"
             );
             assert!(
-                body.contains("__dataclass_fields__")
-                    && body.contains("py.import(\"dataclasses\")")
-                    && body.contains("call_method1(\"asdict\""),
-                "a returned dataclass must convert via dataclasses.asdict (is_async={is_async}):\n{body}"
+                body.contains("__alef_py_to_json_ready(py, value)"),
+                "a returned dataclass, mapping, or native enum must go through the recursive JSON helper (is_async={is_async}):\n{body}"
             );
             assert!(
                 body.contains("py.import(\"json\")")
@@ -723,6 +721,240 @@ mod tests {
                 .count()
                 >= 2,
             "both DTO return paths must deserialize the remapped JSON value:\n{}",
+            output.code
+        );
+        assert_eq!(
+            output.code.matches("fn __alef_py_to_json_ready").count(),
+            1,
+            "standalone bridge output must emit the recursive Python-to-JSON helper once:\n{}",
+            output.code
+        );
+        assert!(
+            output.code.contains("__dataclass_fields__")
+                && output.code.contains("py.import(\"dataclasses\")")
+                && output.code.contains("call_method1(\"fields\"")
+                && output.code.contains("value.hasattr(\"to_json\")")
+                && output.code.contains("call_method0(\"to_json\")"),
+            "the helper must walk dataclasses and native enum objects through to_json:\n{}",
+            output.code
+        );
+    }
+
+    /// Regression (#1124): a callback returning a data-enum pyclass directly (e.g.
+    /// `ConfidenceSemantics.legibility(scale_max=100.0)`) previously went through
+    /// `extract::<String>()` then `json.dumps`, both of which reject a pyclass, so an infallible
+    /// method silently fell back to `Default::default()`. The conversion helper must serialize
+    /// native enum objects through their `to_json` wire form in both sync and async paths.
+    #[test]
+    fn trait_callback_direct_data_enum_return_accepts_native_enum_via_to_json() {
+        use crate::core::config::TraitBridgeConfig;
+        use crate::core::ir::{ApiSurface, EnumDef, EnumVariant, FieldDef, MethodDef, ReceiverKind, TypeDef, TypeRef};
+
+        let semantics = EnumDef {
+            name: "ConfidenceSemantics".to_owned(),
+            rust_path: "sample_core::ConfidenceSemantics".to_owned(),
+            has_serde: true,
+            variants: vec![
+                EnumVariant {
+                    name: "Legibility".to_owned(),
+                    fields: vec![FieldDef {
+                        name: "scale_max".to_owned(),
+                        ty: TypeRef::Primitive(crate::core::ir::PrimitiveType::F64),
+                        ..FieldDef::default()
+                    }],
+                    ..EnumVariant::default()
+                },
+                EnumVariant {
+                    name: "Uncalibrated".to_owned(),
+                    ..EnumVariant::default()
+                },
+            ],
+            ..EnumDef::default()
+        };
+        let make_method = |name: &str, is_async: bool| MethodDef {
+            name: name.to_owned(),
+            params: vec![],
+            return_type: TypeRef::Named("ConfidenceSemantics".to_owned()),
+            is_async,
+            error_type: None,
+            receiver: Some(ReceiverKind::Ref),
+            ..MethodDef::default()
+        };
+        let trait_def = TypeDef {
+            name: "OcrBackend".to_owned(),
+            rust_path: "sample_core::OcrBackend".to_owned(),
+            is_trait: true,
+            is_opaque: true,
+            methods: vec![
+                make_method("confidence_semantics", false),
+                make_method("confidence_semantics_async", true),
+            ],
+            ..TypeDef::default()
+        };
+        let api = ApiSurface {
+            types: vec![trait_def.clone()],
+            enums: vec![semantics],
+            ..ApiSurface::default()
+        };
+        let bridge_cfg = TraitBridgeConfig {
+            trait_name: "OcrBackend".to_owned(),
+            register_fn: Some("register_ocr".to_owned()),
+            registry_getter: Some("sample_core::registry::get".to_owned()),
+            ..TraitBridgeConfig::default()
+        };
+
+        let output = super::gen_trait_bridge(
+            &trait_def,
+            &bridge_cfg,
+            "sample_core",
+            "SampleError",
+            "SampleError::Message { message: {msg} }",
+            &api,
+            &[],
+        )
+        .expect("generate trait bridge");
+        syn::parse_file(&output.code).expect("generated trait bridge must parse as Rust");
+        assert_eq!(
+            output.code.matches("__alef_py_to_json_ready(py, value)").count(),
+            2,
+            "sync and async direct data-enum returns must convert through the recursive helper:\n{}",
+            output.code
+        );
+        assert!(
+            output.code.contains("value.hasattr(\"to_json\")") && output.code.contains("call_method0(\"to_json\")"),
+            "the helper must serialize native enum pyclasses through to_json:\n{}",
+            output.code
+        );
+        assert_eq!(
+            output
+                .code
+                .matches("serde_json::from_str::<sample_core::ConfidenceSemantics>")
+                .count(),
+            2,
+            "both data-enum paths must deserialize the wire JSON into the core enum:\n{}",
+            output.code
+        );
+    }
+
+    /// Regression (#1124): a DTO return carrying a data-enum field must serialize the nested
+    /// enum regardless of whether the DTO arrives as a public options dataclass, a plain dict, a
+    /// native binding object, or a data-enum pyclass value, while still remapping the DTO's Python
+    /// attribute names to serde wire names before deserialization.
+    #[test]
+    fn trait_callback_dto_return_with_data_enum_field_serializes_all_forms() {
+        use crate::core::config::TraitBridgeConfig;
+        use crate::core::ir::{ApiSurface, EnumDef, EnumVariant, FieldDef, MethodDef, ReceiverKind, TypeDef, TypeRef};
+
+        let semantics = EnumDef {
+            name: "ConfidenceSemantics".to_owned(),
+            rust_path: "sample_core::ConfidenceSemantics".to_owned(),
+            has_serde: true,
+            variants: vec![EnumVariant {
+                name: "Legibility".to_owned(),
+                fields: vec![FieldDef {
+                    name: "scale_max".to_owned(),
+                    ty: TypeRef::Primitive(crate::core::ir::PrimitiveType::F64),
+                    ..FieldDef::default()
+                }],
+                ..EnumVariant::default()
+            }],
+            ..EnumDef::default()
+        };
+        let capabilities = TypeDef {
+            name: "OcrBackendCapabilities".to_owned(),
+            rust_path: "sample_core::OcrBackendCapabilities".to_owned(),
+            has_serde: true,
+            serde_rename_all: Some("camelCase".to_owned()),
+            fields: vec![
+                FieldDef {
+                    name: "semantics".to_owned(),
+                    ty: TypeRef::Named("ConfidenceSemantics".to_owned()),
+                    ..FieldDef::default()
+                },
+                FieldDef {
+                    name: "model_id".to_owned(),
+                    ty: TypeRef::String,
+                    ..FieldDef::default()
+                },
+            ],
+            ..TypeDef::default()
+        };
+        let make_method = |name: &str, is_async: bool| MethodDef {
+            name: name.to_owned(),
+            params: vec![],
+            return_type: TypeRef::Named("OcrBackendCapabilities".to_owned()),
+            is_async,
+            error_type: Some("SampleError".to_owned()),
+            receiver: Some(ReceiverKind::Ref),
+            ..MethodDef::default()
+        };
+        let trait_def = TypeDef {
+            name: "OcrBackend".to_owned(),
+            rust_path: "sample_core::OcrBackend".to_owned(),
+            is_trait: true,
+            is_opaque: true,
+            methods: vec![
+                make_method("capabilities", false),
+                make_method("capabilities_async", true),
+            ],
+            ..TypeDef::default()
+        };
+        let api = ApiSurface {
+            types: vec![trait_def.clone(), capabilities],
+            enums: vec![semantics],
+            ..ApiSurface::default()
+        };
+        let bridge_cfg = TraitBridgeConfig {
+            trait_name: "OcrBackend".to_owned(),
+            register_fn: Some("register_ocr".to_owned()),
+            registry_getter: Some("sample_core::registry::get".to_owned()),
+            ..TraitBridgeConfig::default()
+        };
+
+        let output = super::gen_trait_bridge(
+            &trait_def,
+            &bridge_cfg,
+            "sample_core",
+            "SampleError",
+            "SampleError::Message { message: {msg} }",
+            &api,
+            &[],
+        )
+        .expect("generate trait bridge");
+        syn::parse_file(&output.code).expect("generated trait bridge must parse as Rust");
+        assert_eq!(
+            output.code.matches("extract::<OcrBackendCapabilities>()").count(),
+            2,
+            "sync and async DTO returns must keep the native pyclass fast path:\n{}",
+            output.code
+        );
+        assert!(
+            output.code.contains("value.hasattr(\"__dataclass_fields__\")")
+                && output.code.contains("value.hasattr(\"to_json\")")
+                && output.code.contains("value.cast::<pyo3::types::PyDict>()")
+                && output.code.contains("value.cast::<pyo3::types::PyList>()"),
+            "the helper must accept public dataclasses, dicts, sequences, and native enum objects:\n{}",
+            output.code
+        );
+        assert_eq!(
+            output
+                .code
+                .matches("__alef_apply_aliases(&mut json_value, __ALEF_WIRE_OCR_BACKEND_CAPABILITIES);")
+                .count(),
+            2,
+            "sync and async DTO returns must still apply the wire schema:\n{}",
+            output.code
+        );
+        assert!(
+            output.code.contains("const __ALEF_WIRE_OCR_BACKEND_CAPABILITIES:"),
+            "the wire schema const for the DTO must be emitted:\n{}",
+            output.code
+        );
+        assert!(
+            output
+                .code
+                .contains(r#"__AlefAlias { rust: "model_id", wire: "modelId", kind: __AlefKind::Leaf, nested: &[] }"#),
+            "renamed DTO fields must still be remapped:\n{}",
             output.code
         );
     }

@@ -35,20 +35,17 @@ tokio::task::spawn_blocking(move || {
             .map_err(|e| {{ deserialize_error_expr }})
 {%- else %}
         let json_val: String = (|| -> pyo3::PyResult<String> {
-            // Accept the public dataclass, a dict/mapping, or a JSON string: dataclasses are
-            // converted with `dataclasses.asdict` before JSON serialization so nested fields and
-            // defaults come through; plain mappings serialize directly.
+            // Accept the public dataclass, a dict/mapping, a native binding object exposing
+            // `to_json` (such as a data-enum pyclass), or a JSON string. The helper walks
+            // dataclasses/mappings/sequences recursively and serializes native enum objects via
+            // `to_json` to their serde wire form, so nested data enums survive the round-trip.
             let value = &py_result;
             if let Ok(text) = value.extract::<String>() {
                 return Ok(text);
             }
             let json = py.import("json")?;
-            if value.hasattr("__dataclass_fields__")? {
-                let as_dict = py.import("dataclasses")?.call_method1("asdict", (value,))?;
-                json.call_method1("dumps", (as_dict,))?.extract::<String>()
-            } else {
-                json.call_method1("dumps", (value,))?.extract::<String>()
-            }
+            let ready = __alef_py_to_json_ready(py, value)?;
+            json.call_method1("dumps", (ready,))?.extract::<String>()
         })()
         .map_err(|e| {{ json_error_expr }})?;
 {%- if has_wire_schema %}

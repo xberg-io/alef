@@ -15,3 +15,8 @@
     fn __repr__(&self) -> PyResult<String> {
         self.__str__()
     }
+
+    fn to_json(&self) -> PyResult<String> {
+        serde_json::to_string({{ value_expr }})
+            .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(format!("Failed to serialize {{ name }}: {e}")))
+    }

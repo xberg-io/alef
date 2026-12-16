@@ -147,8 +147,9 @@ pub(in crate::backends::pyo3) fn emit_trait_wire_schema_support(
     api: &ApiSurface,
     trait_return_dtos: &AHashSet<String>,
 ) -> String {
+    let py_to_json = crate::codegen::generators::dto_coercion::PYO3_PY_TO_JSON_HELPER;
     if trait_return_dtos.is_empty() {
-        return String::new();
+        return py_to_json.to_string();
     }
     let schema_coercible = dto_struct_type_names(api);
     let mut roots: Vec<String> = trait_return_dtos.iter().cloned().collect();
@@ -156,10 +157,13 @@ pub(in crate::backends::pyo3) fn emit_trait_wire_schema_support(
     roots.dedup();
     let schema_consts = gen_wire_schema_consts_for_seeds(api, &roots, &schema_coercible);
     if schema_consts.is_empty() {
-        return String::new();
+        return format!(
+            "{py_to_json}\n\n{}",
+            crate::codegen::generators::dto_coercion::pyo3_wire_alias_helper()
+        );
     }
     format!(
-        "{}\n\n{schema_consts}",
+        "{py_to_json}\n\n{}\n\n{schema_consts}",
         crate::codegen::generators::dto_coercion::pyo3_wire_alias_helper()
     )
 }
@@ -306,7 +310,7 @@ fn build_type(
     let mut entries: Vec<AliasEntry> = Vec::new();
     for field in binding_fields(&typ.fields) {
         let wire = wire_field_name(&field.name, field.serde_rename.as_deref(), rename_all);
-        // `rust` is looked up against the dict `dataclasses.asdict(value)` returns, so it has to be
+        // `rust` is looked up against the dict the dataclass field walk produces, so it has to be
         // the *emitted* attribute name, not the Rust one — the dataclass field for `global` is
         // `global_` (`types.rs`, via `python_ident`). This is also what decides whether a field
         // needs an alias entry at all: a keyword field's attribute name differs from its wire name
