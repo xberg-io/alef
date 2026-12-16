@@ -144,11 +144,14 @@ fn emit_trait_class_doc(
     }
     for method in optional_methods {
         let method_camel = dart_trait_ident(&method.name);
+        // Optional methods are documented in this usage block but not declared on the
+        // abstract class, so their return-type imports must not leak into the file.
+        let mut doc_imports = BTreeSet::new();
         out.push_str(&template_env::render(
             "abstract_optional_method_doc_line.jinja",
             crate::alef_context! {
                 return_type => substitute_excluded_named_types(
-                    &dart_return_type_str(&method.return_type, imports),
+                    &dart_return_type_str(&method.return_type, &mut doc_imports),
                     excluded_type_paths,
                 ),
                 method_camel => method_camel.as_str(),
@@ -420,5 +423,33 @@ mod tests {
             body.contains("Future<bool> processImage(String mimeType);"),
             "non-colliding names must pass through unchanged:\n{body}"
         );
+    }
+
+    #[test]
+    fn optional_method_doc_types_do_not_add_unused_imports() {
+        for return_type in [
+            TypeRef::Bytes,
+            TypeRef::Vec(Box::new(TypeRef::Primitive(PrimitiveType::F64))),
+            TypeRef::Vec(Box::new(TypeRef::Primitive(PrimitiveType::U64))),
+        ] {
+            let mut optional = method("optional_payload", vec![]);
+            optional.has_default_impl = true;
+            optional.return_type = return_type;
+            let trait_def = trait_with_method(optional);
+            let mut api = ApiSurface::default();
+            api.types.push(trait_def);
+            let (body, imports) = emit_dart_traits(&api, &["SampleBackend"]);
+            assert!(
+                body.contains("optionalPayload"),
+                "optional method must still be documented:\n{body}"
+            );
+            assert!(
+                !imports
+                    .iter()
+                    .any(|import| import.contains("dart:typed_data")
+                        || import.contains("flutter_rust_bridge_for_generated")),
+                "optional method doc-only types must not add imports: {imports:?}\n{body}"
+            );
+        }
     }
 }

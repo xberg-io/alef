@@ -315,13 +315,18 @@ fn append_type_fields(out: &mut String, ty: &TypeDef, api: &ApiSurface, lang: La
         out.push_str("| Field | Type | Default | Description |\n");
         out.push_str("|-------|------|---------|-------------|\n");
         for field in fields {
-            out.push_str(&render_shared_field(field, lang, api));
+            out.push_str(&render_shared_field(field, lang, api, &ty.name));
         }
         out.push('\n');
     }
 }
 
-fn render_shared_field(field: &crate::core::ir::FieldDef, lang: Language, api: &ApiSurface) -> String {
+fn render_shared_field(
+    field: &crate::core::ir::FieldDef,
+    lang: Language,
+    api: &ApiSurface,
+    owner_type: &str,
+) -> String {
     let fty = if lang == Language::Rust {
         format_type_ref_rust(&field.ty, field.optional)
     } else {
@@ -329,7 +334,7 @@ fn render_shared_field(field: &crate::core::ir::FieldDef, lang: Language, api: &
     };
     let fdefault = format_field_default(field, lang, api, "");
     let fdoc = {
-        let raw = clean_doc_inline_in_api(&field.doc, lang, api, None, "");
+        let raw = clean_doc_inline_in_api(&field.doc, lang, api, Some(owner_type), "");
         if raw.is_empty() {
             generate_field_description(&field.name, &field.ty)
         } else {
@@ -515,5 +520,40 @@ mod optional_collection_tests {
         assert_eq!(format_type_ref_rust(&map, true), "Option<HashMap<String, String>>");
         let nested = TypeRef::Optional(Box::new(list));
         assert_eq!(format_type_ref_rust(&nested, true), "Option<Vec<String>>");
+    }
+}
+
+#[cfg(test)]
+mod field_doc_tests {
+    use super::render_shared_field;
+    use crate::core::config::Language;
+    use crate::core::ir::{ApiSurface, FieldDef, MethodDef, TypeDef};
+
+    #[test]
+    fn shared_field_doc_self_method_links_use_method_naming_policy() {
+        let field = FieldDef {
+            name: "value".to_string(),
+            doc: "See [`get`](Self::get) for details.".to_string(),
+            ..Default::default()
+        };
+        let owner = TypeDef {
+            name: "Settings".to_string(),
+            methods: vec![MethodDef {
+                name: "get".to_string(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let api = ApiSurface {
+            types: vec![owner],
+            ..Default::default()
+        };
+
+        let rendered = render_shared_field(&field, Language::Dart, &api, "Settings");
+
+        assert!(
+            rendered.contains("`get_`"),
+            "field doc must resolve Self::get through the owning type's method policy:\n{rendered}"
+        );
     }
 }

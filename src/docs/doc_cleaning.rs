@@ -972,20 +972,29 @@ fn rust_doc_target_member(target: &str) -> Option<RustDocMember<'_>> {
 
 fn resolve_member_name(member: RustDocMember<'_>, lang: Language, context: DocLinkContext<'_>) -> String {
     if let Some(api) = context.api {
-        let owner_type = resolve_owner_type(api, member.owner, context.owner_type).or_else(|| {
+        let owner = resolve_owner_type(api, member.owner, context.owner_type).or_else(|| {
             if member.owner.is_some() {
                 return None;
             }
-            api.types.iter().find(|ty| {
-                ty.methods.iter().any(|method| method.name == member.name)
-                    || ty.fields.iter().any(|field| field.name == member.name)
-            })
+            api.types
+                .iter()
+                .find(|ty| {
+                    ty.methods.iter().any(|method| method.name == member.name)
+                        || ty.fields.iter().any(|field| field.name == member.name)
+                })
+                .map(ResolvedOwner::from_type)
+                .or_else(|| {
+                    api.errors
+                        .iter()
+                        .find(|err| err.methods.iter().any(|method| method.name == member.name))
+                        .map(ResolvedOwner::from_error)
+                })
         });
-        if let Some(ty) = owner_type {
-            if let Some(method) = ty.methods.iter().find(|method| method.name == member.name) {
-                return renamed_method_name(&ty.name, method, lang, context);
+        if let Some(owner) = owner {
+            if let Some(method) = owner.methods.iter().find(|method| method.name == member.name) {
+                return renamed_method_name(owner.name, method, lang, context);
             }
-            if ty.fields.iter().any(|field| field.name == member.name) {
+            if owner.fields.iter().any(|field| field.name == member.name) {
                 return crate::docs::naming::field_name(member.name, lang);
             }
         }
@@ -1002,19 +1011,51 @@ fn resolve_member_name(member: RustDocMember<'_>, lang: Language, context: DocLi
     crate::docs::naming::field_name(member.name, lang)
 }
 
+struct ResolvedOwner<'a> {
+    name: &'a str,
+    methods: &'a [MethodDef],
+    fields: &'a [crate::core::ir::FieldDef],
+}
+
+impl<'a> ResolvedOwner<'a> {
+    fn from_type(ty: &'a TypeDef) -> Self {
+        Self {
+            name: &ty.name,
+            methods: &ty.methods,
+            fields: &ty.fields,
+        }
+    }
+
+    fn from_error(err: &'a crate::core::ir::ErrorDef) -> Self {
+        Self {
+            name: &err.name,
+            methods: &err.methods,
+            fields: &[],
+        }
+    }
+}
+
 fn resolve_owner_type<'a>(
     api: &'a ApiSurface,
     owner: Option<&str>,
     context_owner: Option<&str>,
-) -> Option<&'a TypeDef> {
+) -> Option<ResolvedOwner<'a>> {
     let owner_name = match owner {
         Some("Self") => context_owner?,
         Some(owner) => owner.rsplit("::").next().unwrap_or(owner),
         None => context_owner?,
     };
-    api.types
+    if let Some(ty) = api
+        .types
         .iter()
         .find(|ty| ty.name == owner_name || ty.rust_path.rsplit("::").next() == Some(owner_name))
+    {
+        return Some(ResolvedOwner::from_type(ty));
+    }
+    api.errors
+        .iter()
+        .find(|err| err.name == owner_name || err.rust_path.rsplit("::").next() == Some(owner_name))
+        .map(ResolvedOwner::from_error)
 }
 
 fn renamed_method_name(owner_type: &str, method: &MethodDef, lang: Language, context: DocLinkContext<'_>) -> String {
