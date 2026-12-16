@@ -557,7 +557,7 @@ pub(super) fn gen_dts(
             Decl::DtoMethod { typ, method } => {
                 let js_name = dto_method_js_name(typ, method);
                 let mut params = String::new();
-                if method.receiver.is_none() {
+                if method.receiver.is_some() {
                     params.push_str(&format!("cfg: {}", node_type_name(&typ.name)));
                     if !method.params.is_empty() {
                         params.push_str(", ");
