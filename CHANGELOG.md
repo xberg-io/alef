@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- PyO3 trait callbacks: sync and async DTO returns remap Python field names (including keyword
+  escapes) to serde wire names before deserializing, and async unit-enum returns accept a bare
+  variant-name string again.
+
 ## [0.135.24] - 2026-12-15
 
 ### Fixed

@@ -142,7 +142,7 @@ pub(crate) fn gen_trait_bridge_with_absent_types(
     pyclass_absent_types: &ahash::AHashSet<String>,
     core_to_binding_convertible_types: &ahash::AHashSet<String>,
 ) -> anyhow::Result<BridgeOutput> {
-    gen_trait_bridge_with_host_aliases(
+    let mut output = gen_trait_bridge_with_host_aliases(
         trait_type,
         bridge_cfg,
         core_import,
@@ -154,7 +154,17 @@ pub(crate) fn gen_trait_bridge_with_absent_types(
         core_to_binding_convertible_types,
         &std::collections::BTreeMap::new(),
         None,
-    )
+        true,
+    )?;
+    if !is_visitor_bridge(trait_type, bridge_cfg) {
+        let roots = crate::backends::pyo3::gen_bindings::wire_schema::trait_return_dto_type_names(trait_type, api);
+        let support = crate::backends::pyo3::gen_bindings::wire_schema::emit_trait_wire_schema_support(api, &roots);
+        if !support.is_empty() {
+            output.code.push_str("\n\n");
+            output.code.push_str(&support);
+        }
+    }
+    Ok(output)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -170,6 +180,7 @@ pub(crate) fn gen_trait_bridge_with_host_aliases(
     core_to_binding_convertible_types: &ahash::AHashSet<String>,
     host_aliases: &std::collections::BTreeMap<String, String>,
     scoped_context: Option<&scoped_context::ScopedContextAccessor>,
+    wire_schema_enabled: bool,
 ) -> anyhow::Result<BridgeOutput> {
     let type_paths: HashMap<String, String> = api
         .types
@@ -233,6 +244,11 @@ pub(crate) fn gen_trait_bridge_with_host_aliases(
                 .filter(|name| !pyclass_absent_types.contains(name))
                 .collect(),
             struct_return_types,
+            wire_schema_return_types: if wire_schema_enabled {
+                crate::backends::pyo3::gen_bindings::wire_schema::trait_return_dto_type_names(trait_type, api)
+            } else {
+                HashSet::new()
+            },
             forwardable_defaulted,
             options_dataclass_types,
             unit_enum_return_types,
@@ -315,6 +331,7 @@ mod tests {
             opaque_param_types: HashSet::new(),
             struct_param_types: HashSet::new(),
             struct_return_types: HashSet::new(),
+            wire_schema_return_types: HashSet::new(),
             forwardable_defaulted: HashSet::new(),
             options_dataclass_types: HashSet::new(),
             unit_enum_return_types: HashSet::new(),
@@ -401,6 +418,7 @@ mod tests {
             opaque_param_types: HashSet::new(),
             struct_param_types: HashSet::new(),
             struct_return_types: HashSet::new(),
+            wire_schema_return_types: HashSet::new(),
             forwardable_defaulted: HashSet::from(["should_process".to_owned()]),
             options_dataclass_types: HashSet::new(),
             unit_enum_return_types: HashSet::new(),
@@ -434,9 +452,9 @@ mod tests {
 
     /// When a host returns a value that does not match a struct return type, the bridge
     /// deserializes it via `serde_json::from_str::<ReturnType>(...)`. The failure message must
-    /// name the expected return TYPE and hint that the value must be a mapping matching the
-    /// type's fields, so the host can fix their return value. The serde error (`{e}`) already
-    /// carries the offending field/path. Regression test for issue #138.
+    /// name the expected return TYPE and list the accepted shapes (native object, dataclass,
+    /// mapping or JSON string), so the host can fix their return value. The serde error (`{e}`)
+    /// already carries the offending field/path. Regression test for issue #138.
     #[test]
     fn trait_callback_deserialize_error_names_return_type() {
         use crate::codegen::generators::trait_bridge::{TraitBridgeGenerator, TraitBridgeSpec};
@@ -474,6 +492,7 @@ mod tests {
             opaque_param_types: HashSet::new(),
             struct_param_types: HashSet::new(),
             struct_return_types: HashSet::new(),
+            wire_schema_return_types: HashSet::new(),
             forwardable_defaulted: HashSet::new(),
             options_dataclass_types: HashSet::new(),
             unit_enum_return_types: HashSet::new(),
@@ -503,8 +522,8 @@ mod tests {
                 "deserialize error must name the expected return type `Doc` (is_async={is_async}):\n{body}"
             );
             assert!(
-                body.contains("must be a mapping"),
-                "deserialize error must hint the value must be a mapping matching the type's fields (is_async={is_async}):\n{body}"
+                body.contains("native object, a dataclass or mapping matching the fields of `Doc`, or a JSON string"),
+                "deserialize error must list the accepted return shapes (is_async={is_async}):\n{body}"
             );
         }
     }
@@ -549,6 +568,7 @@ mod tests {
             opaque_param_types: HashSet::new(),
             struct_param_types: HashSet::new(),
             struct_return_types: HashSet::from(["Doc".to_owned()]),
+            wire_schema_return_types: HashSet::new(),
             forwardable_defaulted: HashSet::new(),
             options_dataclass_types: HashSet::new(),
             unit_enum_return_types: HashSet::new(),
@@ -585,7 +605,124 @@ mod tests {
                 body.contains("serde_json::from_str"),
                 "the JSON/mapping fallback must remain (is_async={is_async}):\n{body}"
             );
+            assert!(
+                body.contains("__dataclass_fields__")
+                    && body.contains("py.import(\"dataclasses\")")
+                    && body.contains("call_method1(\"asdict\""),
+                "a returned dataclass must convert via dataclasses.asdict (is_async={is_async}):\n{body}"
+            );
+            assert!(
+                body.contains("py.import(\"json\")")
+                    && body.contains("call_method1(\"dumps\"")
+                    && body.contains("extract::<String>()"),
+                "a returned mapping/dict or JSON string must serialize through json (is_async={is_async}):\n{body}"
+            );
         }
+    }
+
+    /// Regression: a trait DTO return is parsed from a dataclass/mapping whose keys are Python
+    /// attribute names (`model_id`, keyword-escaped `global_`) while serde expects the wire names
+    /// (`modelId`, `global`). The bridge must consult the module's `__ALEF_WIRE_<TYPE>` schema
+    /// before deserializing in both sync and async callbacks.
+    #[test]
+    fn trait_callback_dto_return_applies_wire_schema_before_deserialization() {
+        use crate::codegen::generators::trait_bridge::TraitBridgeGenerator;
+        use crate::core::config::TraitBridgeConfig;
+        use crate::core::ir::{ApiSurface, FieldDef, MethodDef, ReceiverKind, TypeDef, TypeRef};
+
+        let doc = TypeDef {
+            name: "Doc".to_owned(),
+            rust_path: "sample_core::Doc".to_owned(),
+            has_serde: true,
+            serde_rename_all: Some("camelCase".to_owned()),
+            fields: vec![
+                FieldDef {
+                    name: "model_id".to_owned(),
+                    ty: TypeRef::String,
+                    ..FieldDef::default()
+                },
+                FieldDef {
+                    name: "global".to_owned(),
+                    ty: TypeRef::String,
+                    ..FieldDef::default()
+                },
+            ],
+            ..TypeDef::default()
+        };
+        let make_method = |name: &str, is_async: bool| MethodDef {
+            name: name.to_owned(),
+            params: vec![],
+            return_type: TypeRef::Named("Doc".to_owned()),
+            is_async,
+            error_type: Some("SampleError".to_owned()),
+            receiver: Some(ReceiverKind::Ref),
+            ..MethodDef::default()
+        };
+        let trait_def = TypeDef {
+            name: "SampleService".to_owned(),
+            rust_path: "sample_core::SampleService".to_owned(),
+            is_trait: true,
+            is_opaque: true,
+            methods: vec![make_method("build", false), make_method("build_async", true)],
+            ..TypeDef::default()
+        };
+        let api = ApiSurface {
+            types: vec![trait_def.clone(), doc],
+            ..ApiSurface::default()
+        };
+        let bridge_cfg = TraitBridgeConfig {
+            trait_name: "SampleService".to_owned(),
+            register_fn: Some("register_sample".to_owned()),
+            registry_getter: Some("sample_core::registry::get".to_owned()),
+            ..TraitBridgeConfig::default()
+        };
+
+        let output = super::gen_trait_bridge(
+            &trait_def,
+            &bridge_cfg,
+            "sample_core",
+            "SampleError",
+            "SampleError::Message { message: {msg} }",
+            &api,
+            &[],
+        )
+        .expect("generate trait bridge");
+        syn::parse_file(&output.code).expect("generated trait bridge must parse as Rust");
+        assert_eq!(
+            output
+                .code
+                .matches("__alef_apply_aliases(&mut json_value, __ALEF_WIRE_DOC);")
+                .count(),
+            2,
+            "sync and async DTO returns must both apply the emitted wire schema:\n{}",
+            output.code
+        );
+        assert_eq!(
+            output.code.matches("const __ALEF_WIRE_DOC:").count(),
+            1,
+            "standalone bridge output must emit the schema const it references:\n{}",
+            output.code
+        );
+        assert_eq!(
+            output.code.matches("fn __alef_apply_aliases(").count(),
+            1,
+            "standalone bridge output must emit the alias helper it references:\n{}",
+            output.code
+        );
+        assert!(
+            output.code.contains("struct __AlefAlias") && output.code.contains("enum __AlefKind"),
+            "the alias helper definitions must be part of the standalone output:\n{}",
+            output.code
+        );
+        assert!(
+            output
+                .code
+                .matches("serde_json::from_value::<sample_core::Doc>")
+                .count()
+                >= 2,
+            "both DTO return paths must deserialize the remapped JSON value:\n{}",
+            output.code
+        );
     }
 
     /// Regression: an owned (by-value) native-struct callback param — e.g. the URI-based
@@ -630,6 +767,7 @@ mod tests {
             opaque_param_types: HashSet::new(),
             struct_param_types: HashSet::from(["Input".to_owned()]),
             struct_return_types: HashSet::new(),
+            wire_schema_return_types: HashSet::new(),
             forwardable_defaulted: HashSet::new(),
             options_dataclass_types: HashSet::new(),
             unit_enum_return_types: HashSet::new(),
@@ -715,6 +853,7 @@ mod tests {
             opaque_param_types: HashSet::new(),
             struct_param_types: HashSet::new(),
             struct_return_types: HashSet::new(),
+            wire_schema_return_types: HashSet::new(),
             forwardable_defaulted: HashSet::new(),
             options_dataclass_types: HashSet::new(),
             unit_enum_return_types: HashSet::from(["ProcessingStage".to_owned()]),
@@ -748,9 +887,84 @@ mod tests {
         );
     }
 
-    /// Regression: a struct return (as opposed to a unit-only enum) must keep the strict
-    /// mapping-only deserialization and error wording — a bare string can't represent a
-    /// struct's fields, so the fallback added for unit enums must not apply here.
+    /// Regression: async callbacks returning a named value go through the same named-return
+    /// template as DTOs. Extracting a raw Python `str` directly here broke unit enums, whose bare
+    /// variant name ("Early") is not valid JSON on its own; the async path must retry the raw text
+    /// as a JSON string value (while still accepting an already JSON-quoted string via `from_str`).
+    #[test]
+    fn async_unit_enum_return_accepts_bare_variant_name() {
+        use crate::codegen::generators::trait_bridge::{TraitBridgeGenerator, TraitBridgeSpec};
+        use crate::core::config::TraitBridgeConfig;
+        use crate::core::ir::{MethodDef, ReceiverKind, TypeDef, TypeRef};
+        use std::collections::{HashMap, HashSet};
+
+        let trait_def = TypeDef {
+            name: "SamplePostProcessor".to_owned(),
+            rust_path: "sample_core::SamplePostProcessor".to_owned(),
+            is_trait: true,
+            is_opaque: true,
+            ..TypeDef::default()
+        };
+        let bridge_cfg = TraitBridgeConfig {
+            trait_name: "SamplePostProcessor".to_owned(),
+            register_fn: Some("register_sample".to_owned()),
+            registry_getter: Some("sample_core::registry::get".to_owned()),
+            ..TraitBridgeConfig::default()
+        };
+        let spec = TraitBridgeSpec {
+            trait_def: &trait_def,
+            bridge_config: &bridge_cfg,
+            core_import: "sample_core",
+            wrapper_prefix: "Py",
+            type_paths: HashMap::new(),
+            lifetime_type_names: HashSet::new(),
+            error_type: "SampleError".to_owned(),
+            error_constructor: "SampleError::Message { message: {msg} }".to_owned(),
+        };
+        let generator = super::Pyo3BridgeGenerator {
+            core_import: "sample_core".to_owned(),
+            type_paths: HashMap::new(),
+            error_type: "SampleError".to_owned(),
+            opaque_param_types: HashSet::new(),
+            struct_param_types: HashSet::new(),
+            struct_return_types: HashSet::new(),
+            wire_schema_return_types: HashSet::new(),
+            forwardable_defaulted: HashSet::new(),
+            options_dataclass_types: HashSet::new(),
+            unit_enum_return_types: HashSet::from(["ProcessingStage".to_owned()]),
+            swap_writeback_types: Default::default(),
+            host_param_helpers: Default::default(),
+        };
+
+        let method = MethodDef {
+            name: "processing_stage".to_owned(),
+            params: vec![],
+            return_type: TypeRef::Named("ProcessingStage".to_owned()),
+            is_async: true,
+            error_type: Some("SampleError".to_owned()),
+            receiver: Some(ReceiverKind::Ref),
+            cfg: None,
+            ..MethodDef::default()
+        };
+
+        let body = generator.gen_async_method_body(&method, &spec);
+        assert!(
+            body.contains("serde_json::from_str::<ProcessingStage>"),
+            "typed JSON-quoted unit-enum strings must still deserialize through from_str:\n{body}"
+        );
+        assert!(
+            body.contains("serde_json::from_value(serde_json::Value::String("),
+            "async unit-enum return must fall back to treating the string as a bare variant name:\n{body}"
+        );
+        assert!(
+            body.contains("variant names") && !body.contains("dataclass or mapping matching the fields"),
+            "async unit-enum deserialize error must mention variant names, not mapping fields:\n{body}"
+        );
+    }
+
+    /// Regression: a struct return (as opposed to a unit-only enum) must keep strict mapping
+    /// deserialization and error wording — a bare string can't represent a struct's fields, so
+    /// the fallback added for unit enums must not apply here.
     #[test]
     fn sync_struct_return_keeps_strict_mapping_error() {
         use crate::codegen::generators::trait_bridge::{TraitBridgeGenerator, TraitBridgeSpec};
@@ -788,6 +1002,7 @@ mod tests {
             opaque_param_types: HashSet::new(),
             struct_param_types: HashSet::new(),
             struct_return_types: HashSet::new(),
+            wire_schema_return_types: HashSet::new(),
             forwardable_defaulted: HashSet::new(),
             options_dataclass_types: HashSet::new(),
             unit_enum_return_types: HashSet::new(),
@@ -808,7 +1023,7 @@ mod tests {
 
         let body = generator.gen_sync_method_body(&method, &spec);
         assert!(
-            body.contains("must be a mapping"),
+            body.contains("mapping matching the fields of `Doc`"),
             "struct deserialize error must keep the mapping-fields wording:\n{body}"
         );
         assert!(
@@ -857,6 +1072,7 @@ mod tests {
             opaque_param_types: HashSet::new(),
             struct_param_types: HashSet::from(["Doc".to_owned()]),
             struct_return_types: HashSet::new(),
+            wire_schema_return_types: HashSet::new(),
             forwardable_defaulted: HashSet::new(),
             options_dataclass_types: HashSet::new(),
             unit_enum_return_types: HashSet::new(),

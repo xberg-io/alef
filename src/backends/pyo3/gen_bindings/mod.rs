@@ -694,8 +694,26 @@ impl Backend for ConfiguredPyo3Backend {
 
         // `@dataclass`/`dict`, not the compiled `#[pyclass]`) so enum-variant payloads of those
         let coercible_dto_names = wire_schema::coercible_dto_names(api, config);
-        let coercion_section =
-            wire_schema::emit_dto_coercion_section(api, has_serde, &coercible_dto_names, &core_import);
+        let trait_return_dtos: AHashSet<String> = if has_serde {
+            active_trait_bridges
+                .iter()
+                .filter_map(|bridge_cfg| {
+                    let trait_type = crate::backends::pyo3::trait_bridge::active_bridge_trait(bridge_cfg, api)?;
+                    (!crate::backends::pyo3::trait_bridge::is_visitor_bridge(trait_type, bridge_cfg))
+                        .then(|| wire_schema::trait_return_dto_type_names(trait_type, api))
+                })
+                .flatten()
+                .collect()
+        } else {
+            AHashSet::new()
+        };
+        let coercion_section = wire_schema::emit_dto_coercion_section(
+            api,
+            has_serde,
+            &coercible_dto_names,
+            &trait_return_dtos,
+            &core_import,
+        );
         if !coercion_section.is_empty() {
             builder.add_item(&coercion_section);
         }
@@ -852,6 +870,7 @@ impl Backend for ConfiguredPyo3Backend {
                             .context_type
                             .as_ref()
                             .and_then(|name| scoped_contexts.get(name)),
+                        has_serde,
                     )?;
                     for imp in &bridge.imports {
                         builder.add_import(imp);

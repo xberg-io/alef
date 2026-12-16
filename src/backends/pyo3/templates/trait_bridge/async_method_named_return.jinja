@@ -26,12 +26,44 @@ tokio::task::spawn_blocking(move || {
             return Ok(<{{ return_type }}>::from(native));
         }
 {%- endif %}
-        let json_val: String = py
-            .import("json")
-            .and_then(|m| m.call_method1("dumps", (py_result,)))
-            .and_then(|v| v.extract())
-            .map_err(|e| {{ json_error_expr }})?;
+{%- if is_unit_enum %}
+        // Accept either the bare variant name (e.g. "Early", the natural thing for a host to
+        // return from a plain Python string) or the JSON-quoted form (e.g. "\"Early\"").
+        let __alef_text = py_result.extract::<String>().map_err(|e| {{ error_expr }})?;
+        serde_json::from_str::<{{ return_type }}>(&__alef_text)
+            .or_else(|_| serde_json::from_value(serde_json::Value::String(__alef_text.clone())))
+            .map_err(|e| {{ deserialize_error_expr }})
+{%- else %}
+        let json_val: String = (|| -> pyo3::PyResult<String> {
+            // Accept the public dataclass, a dict/mapping, or a JSON string: dataclasses are
+            // converted with `dataclasses.asdict` before JSON serialization so nested fields and
+            // defaults come through; plain mappings serialize directly.
+            let value = &py_result;
+            if let Ok(text) = value.extract::<String>() {
+                return Ok(text);
+            }
+            let json = py.import("json")?;
+            if value.hasattr("__dataclass_fields__")? {
+                let as_dict = py.import("dataclasses")?.call_method1("asdict", (value,))?;
+                json.call_method1("dumps", (as_dict,))?.extract::<String>()
+            } else {
+                json.call_method1("dumps", (value,))?.extract::<String>()
+            }
+        })()
+        .map_err(|e| {{ json_error_expr }})?;
+{%- if has_wire_schema %}
+        // A dataclass/mapping carries Python attribute names (including keyword escapes such as
+        // `global_`) while serde deserializes by wire name; rewrite keys with this DTO's rename
+        // schema before deserializing. A JSON string using wire names is unchanged by the no-op
+        // aliases.
+        let mut json_value: serde_json::Value =
+            serde_json::from_str(&json_val).map_err(|e| {{ deserialize_error_expr }})?;
+        __alef_apply_aliases(&mut json_value, {{ wire_schema_const }});
+        serde_json::from_value::<{{ return_type }}>(json_value).map_err(|e| {{ deserialize_error_expr }})
+{%- else %}
         serde_json::from_str::<{{ return_type }}>(&json_val).map_err(|e| {{ deserialize_error_expr }})
+{%- endif %}
+{%- endif %}
     })
 })
 .await

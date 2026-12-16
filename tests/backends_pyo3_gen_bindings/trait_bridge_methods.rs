@@ -385,6 +385,7 @@ fn make_struct_aware_generator(core_import: &str, struct_params: &[&str]) -> Pyo
         struct_param_types: struct_params.iter().map(|s| s.to_string()).collect(),
         opaque_param_types: std::collections::HashSet::new(),
         struct_return_types: std::collections::HashSet::new(),
+        wire_schema_return_types: std::collections::HashSet::new(),
         forwardable_defaulted: std::collections::HashSet::new(),
         options_dataclass_types: std::collections::HashSet::new(),
         unit_enum_return_types: std::collections::HashSet::new(),
@@ -462,6 +463,72 @@ fn test_async_struct_param_passed_as_native_object_not_json_string() {
         !body.contains("serde_json::to_string(opts)") && !body.contains("opts_json"),
         "async struct param must NOT be serialized to a JSON string:\n{body}"
     );
+}
+
+/// #1124: a named DTO return from a host callback is accepted as its native pyclass (when one
+/// exists), the public `options.py` dataclass, a dict/mapping, or a JSON string, for both sync
+/// and async methods. Before the fix only the native pyclass and a JSON string worked on sync
+/// and only the native pyclass and a dict on async.
+#[test]
+fn test_named_dto_return_accepts_native_dataclass_mapping_and_json() {
+    for has_native_binding in [true, false] {
+        let mut generator = make_struct_aware_generator("my_lib", &[]);
+        if has_native_binding {
+            generator.struct_return_types.insert("Doc".to_string());
+        } else {
+            generator.options_dataclass_types.insert("Doc".to_string());
+        }
+        let trait_def = make_trait_def("Renderer", "my_lib::Renderer", vec![]);
+        let bridge_cfg = make_bridge_cfg("Renderer");
+        let spec = struct_param_spec(&trait_def, &bridge_cfg);
+
+        for is_async in [false, true] {
+            let method = make_method_def(
+                "capabilities",
+                vec![],
+                TypeRef::Named("Doc".to_string()),
+                is_async,
+                true,
+                false,
+            );
+            let body = if is_async {
+                generator.gen_async_method_body(&method, &spec)
+            } else {
+                generator.gen_sync_method_body(&method, &spec)
+            };
+            if has_native_binding {
+                assert!(
+                    body.contains("extract::<Doc>()"),
+                    "native binding fast path must stay (has_native={has_native_binding}, is_async={is_async}):\n{body}"
+                );
+            } else {
+                assert!(
+                    !body.contains("extract::<Doc>()"),
+                    "a DTO without a native binding must not try extracting one (is_async={is_async}):\n{body}"
+                );
+            }
+            assert!(
+                body.contains("__dataclass_fields__")
+                    && body.contains("import(\"dataclasses\")")
+                    && body.contains("call_method1(\"asdict\""),
+                "the public dataclass must convert via dataclasses.asdict (has_native={has_native_binding}, is_async={is_async}):\n{body}"
+            );
+            assert!(
+                body.contains("import(\"json\")")
+                    && body.contains("call_method1(\"dumps\"")
+                    && body.contains("extract::<String>()"),
+                "mapping and JSON string returns must serialize through json (has_native={has_native_binding}, is_async={is_async}):\n{body}"
+            );
+            assert!(
+                body.contains("serde_json::from_str::<Doc>"),
+                "all accepted forms must deserialize into the core return type (has_native={has_native_binding}, is_async={is_async}):\n{body}"
+            );
+            assert!(
+                body.contains("native object, a dataclass or mapping matching the fields of `Doc`, or a JSON string"),
+                "deserialize error must document the accepted shapes (has_native={has_native_binding}, is_async={is_async}):\n{body}"
+            );
+        }
+    }
 }
 
 #[test]

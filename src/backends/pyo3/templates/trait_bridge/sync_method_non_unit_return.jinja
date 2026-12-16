@@ -22,18 +22,7 @@ crate::alef_run_off_worker(|| Python::attach(|py| {
 {% endif %}
             ctx.call_method1("run", ({{ run_args }}))
         })
-{% if native_return_binding %}
-        .and_then(|v| {
-            // Native fast-path: the host returned the binding's result object — extract it and
-            // convert via `From<{{ native_return_binding }}>`, skipping the JSON round-trip. Fall back
-            // to the mapping path (a JSON string) when the host returned a plain mapping instead.
-            if let Ok(native) = v.extract::<{{ native_return_binding }}>() {
-                return Ok(<{{ extract_ty }}>::from(native));
-            }
-            let s = v.extract::<String>()?;
-            serde_json::from_str::<{{ extract_ty }}>(&s).map_err(|e| {{ deserialize_error_expr }})
-        })
-{% elif is_unit_enum %}
+{% if is_unit_enum %}
         .and_then(|v| v.extract::<String>())
         .and_then(|s| {
             // Accept either the bare variant name (e.g. "Early", the natural thing for a host
@@ -42,9 +31,44 @@ crate::alef_run_off_worker(|| Python::attach(|py| {
                 .or_else(|_| serde_json::from_value(serde_json::Value::String(s.clone())))
                 .map_err(|e| {{ deserialize_error_expr }})
         })
-{% elif is_named %}
-        .and_then(|v| v.extract::<String>())
-        .and_then(|s| serde_json::from_str::<{{ extract_ty }}>(&s).map_err(|e| {{ deserialize_error_expr }}))
+{% elif native_return_binding or is_named %}
+        .and_then(|v| {
+{% if native_return_binding %}
+            // Native fast-path: the host returned the binding's result object — extract it and
+            // convert via `From<{{ native_return_binding }}>`, skipping the JSON round-trip.
+            if let Ok(native) = v.extract::<{{ native_return_binding }}>() {
+                return Ok(<{{ extract_ty }}>::from(native));
+            }
+{% endif %}
+            // Accept the public dataclass, a dict/mapping, or a JSON string: dataclasses are
+            // converted with `dataclasses.asdict` before JSON serialization so nested fields and
+            // defaults come through; plain mappings serialize directly.
+            let value = &v;
+            let json_text = if let Ok(text) = value.extract::<String>() {
+                text
+            } else {
+                let json = py.import("json")?;
+                if value.hasattr("__dataclass_fields__")? {
+                    let as_dict = py.import("dataclasses")?.call_method1("asdict", (value,))?;
+                    json.call_method1("dumps", (as_dict,))?.extract::<String>()?
+                } else {
+                    json.call_method1("dumps", (value,))?.extract::<String>()?
+                }
+            };
+{% if has_wire_schema %}
+            // A dataclass/mapping carries Python attribute names (including keyword escapes such
+            // as `global_`) while serde deserializes by wire name; rewrite keys with this DTO's
+            // rename schema before deserializing. A JSON string using wire names is unchanged by
+            // the no-op aliases.
+            let mut json_value: serde_json::Value =
+                serde_json::from_str(&json_text).map_err(|e| {{ deserialize_error_expr }})?;
+            __alef_apply_aliases(&mut json_value, {{ wire_schema_const }});
+            serde_json::from_value::<{{ extract_ty }}>(json_value)
+                .map_err(|e| {{ deserialize_error_expr }})
+{% else %}
+            serde_json::from_str::<{{ extract_ty }}>(&json_text).map_err(|e| {{ deserialize_error_expr }})
+{% endif %}
+        })
 {% else %}
         .and_then(|v| v.extract::<{{ extract_ty }}>())
 {% endif %}
