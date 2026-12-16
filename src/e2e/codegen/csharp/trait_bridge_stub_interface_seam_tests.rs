@@ -110,6 +110,7 @@ fn method(name: &str, params: Vec<ParamDef>, return_type: TypeRef) -> MethodDef 
         name: name.to_string(),
         params,
         return_type,
+        receiver: Some(crate::core::ir::ReceiverKind::Ref),
         ..MethodDef::default()
     }
 }

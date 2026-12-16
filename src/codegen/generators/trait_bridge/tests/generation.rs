@@ -803,7 +803,7 @@ fn default_delegates_disabled_when_required_method_is_not_shared_ref() {
                 error_type: None,
             },
         );
-        required.receiver = receiver;
+        required.receiver = receiver.clone();
         let optional = make_method(
             "capabilities",
             MakeMethodOptions {

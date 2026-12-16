@@ -763,7 +763,7 @@ fn defaulted_method_is_optional_capability_interface_and_nil_vtable_slot_when_ab
     let main_end = content[main_start..].find("\n}").expect("interface end") + main_start;
     let main_interface = &content[main_start..main_end];
     assert!(
-        main_interface.contains("string RenderResult(ExtractedDocument result);"),
+        main_interface.contains("string RenderResult(Result result);"),
         "required method must stay on the main interface:\n{main_interface}"
     );
     assert!(

@@ -617,7 +617,9 @@ fn non_forwardable_defaulted_methods_stay_required_in_ffi_vtable_and_cache() {
     );
     borrowed.returns_ref = true;
     let trait_def = make_trait_def("Renderer", vec![required, optional, ref_mut, borrowed]);
-    let bridge_cfg = sample_bridge_cfg("Renderer");
+    let mut bridge_cfg = sample_bridge_cfg("Renderer");
+    bridge_cfg.register_fn = Some("register_renderer".to_string());
+    bridge_cfg.registry_getter = Some("my_lib::get_registry".to_string());
     let api = sample_api();
 
     let code = gen_trait_bridge(
@@ -749,7 +751,9 @@ fn required_non_shared_ref_method_suppresses_ffi_default_delegates() {
         true,
     );
     let trait_def = make_trait_def("Renderer", vec![required, mutate, consume, associated, optional]);
-    let bridge_cfg = sample_bridge_cfg("Renderer");
+    let mut bridge_cfg = sample_bridge_cfg("Renderer");
+    bridge_cfg.register_fn = Some("register_renderer".to_string());
+    bridge_cfg.registry_getter = Some("my_lib::get_registry".to_string());
     let api = sample_api();
 
     let code = gen_trait_bridge(
