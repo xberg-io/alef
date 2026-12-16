@@ -90,6 +90,16 @@ impl TypeRef {
             _ => false,
         }
     }
+
+    /// Returns true if this type reference contains any `Named` leaf.
+    pub fn contains_named(&self) -> bool {
+        match self {
+            Self::Named(_) => true,
+            Self::Optional(inner) | Self::Vec(inner) => inner.contains_named(),
+            Self::Map(k, v) => k.contains_named() || v.contains_named(),
+            _ => false,
+        }
+    }
 }
 
 /// Rust primitive types.

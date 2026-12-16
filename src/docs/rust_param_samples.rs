@@ -1,6 +1,13 @@
 use crate::core::config::Language;
 use crate::core::ir::{ApiSurface, ParamDef, TypeRef};
 
+pub(crate) fn rust_param_sample(param: &ParamDef, ffi_prefix: &str, api: &ApiSurface) -> String {
+    let signature = crate::docs::rust_types::rust_param_type(param, ffi_prefix);
+    syn::parse_str::<syn::Type>(&signature)
+        .map(|ty| sample_syn_type(&ty, api))
+        .unwrap_or_else(|_| "todo!()".to_string())
+}
+
 pub(crate) fn rust_original_param_sample(param: &ParamDef, lang: Language, api: &ApiSurface) -> Option<String> {
     if lang != Language::Rust {
         return None;
@@ -9,20 +16,23 @@ pub(crate) fn rust_original_param_sample(param: &ParamDef, lang: Language, api: 
         TypeRef::Named(name) => Some(name.as_str()),
         _ => None,
     };
+    let has_original = param.original_type.is_some();
     // A resolved primitive/container already has a language-native sample; `original_type` only
     // identifies a named type to construct when the binding lowered it to `String`/`Named`.
-    if !param.sanitized && !type_contains_named(&param.ty) {
+    if !has_original && !param.sanitized && !param.ty.contains_named() {
         return None;
     }
     // `original_type` keeps the source borrow shape (`&T`, `&mut T`, `Option<&T>`); the caller
     // re-applies the borrow, so resolve the path behind it.
-    if let Some(original) = param
-        .original_type
-        .as_deref()
-        .map(|original| borrowed_path(original).unwrap_or(original))
-        && let Some(sample) = sample_for_original(original, api)
-    {
-        return Some(sample);
+    if let Some(original) = param.original_type.as_deref() {
+        if let Some(path) = borrowed_path(original)
+            && let Some(sample) = sample_for_original(path, api)
+        {
+            return Some(sample);
+        }
+        if let Ok(source_type) = syn::parse_str::<syn::Type>(original) {
+            return Some(sample_syn_type(&source_type, api));
+        }
     }
     if let Some(named) = named
         && let Some(sample) = sample_for_original(named, api)
@@ -32,12 +42,141 @@ pub(crate) fn rust_original_param_sample(param: &ParamDef, lang: Language, api: 
     Some("todo!()".to_string())
 }
 
-fn type_contains_named(ty: &TypeRef) -> bool {
+fn sample_syn_type(ty: &syn::Type, api: &ApiSurface) -> String {
     match ty {
-        TypeRef::Named(_) => true,
-        TypeRef::Optional(inner) | TypeRef::Vec(inner) => type_contains_named(inner),
-        TypeRef::Map(key, value) => type_contains_named(key) || type_contains_named(value),
+        syn::Type::Reference(reference) => sample_reference(reference, api),
+        syn::Type::Path(type_path) => sample_path_type(&type_path.path, api),
+        syn::Type::Paren(paren) => sample_syn_type(&paren.elem, api),
+        syn::Type::Group(group) => sample_syn_type(&group.elem, api),
+        syn::Type::Tuple(tuple) if tuple.elems.is_empty() => "()".to_string(),
+        _ => "todo!()".to_string(),
+    }
+}
+
+fn sample_reference(reference: &syn::TypeReference, api: &ApiSurface) -> String {
+    match peel_grouped_type(&reference.elem) {
+        syn::Type::Path(type_path) => {
+            if let Some(last) = type_path.path.segments.last() {
+                match last.ident.to_string().as_str() {
+                    "str" => return "\"value\"".to_string(),
+                    "Path" if matches!(&last.arguments, syn::PathArguments::None) => {
+                        return format!("{}::new(\"value\")", path_text(&type_path.path));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        syn::Type::Slice(slice) if is_u8_type(&slice.elem) => return "b\"data\"".to_string(),
+        syn::Type::Slice(_) => return "todo!()".to_string(),
+        _ => {}
+    }
+    let mut_keyword = if reference.mutability.is_some() { "mut " } else { "" };
+    format!("&{mut_keyword}{}", sample_syn_type(&reference.elem, api))
+}
+
+fn sample_path_type(path: &syn::Path, api: &ApiSurface) -> String {
+    let Some(last) = path.segments.last() else {
+        return "todo!()".to_string();
+    };
+    let ident = last.ident.to_string();
+    let path = path_text(path);
+    let argument = first_type_argument(last);
+    match ident.as_str() {
+        "Arc" | "Rc" | "Box" | "Mutex" | "RwLock" | "RefCell" | "Cell" => {
+            let Some(inner) = argument else {
+                return "todo!()".to_string();
+            };
+            if is_unsized_type(inner) {
+                return "todo!()".to_string();
+            }
+            format!("{path}::new({})", sample_syn_type(inner, api))
+        }
+        "Option" => match argument {
+            Some(inner) if !is_unsized_type(inner) => format!("Some({})", sample_syn_type(inner, api)),
+            _ => "todo!()".to_string(),
+        },
+        "Vec" => match argument {
+            Some(inner) if is_u8_type(inner) => "vec![100, 97, 116, 97]".to_string(),
+            Some(_) => "vec![]".to_string(),
+            None => "todo!()".to_string(),
+        },
+        "Bytes" if matches!(&last.arguments, syn::PathArguments::None) => {
+            format!("{path}::from(vec![100, 97, 116, 97])")
+        }
+        "PathBuf" if matches!(&last.arguments, syn::PathArguments::None) => format!("{path}::from(\"value\")"),
+        "Path" if matches!(&last.arguments, syn::PathArguments::None) => "todo!()".to_string(),
+        "String" => format!("{path}::from(\"value\")"),
+        "str" => "\"value\"".to_string(),
+        "Duration" if matches!(&last.arguments, syn::PathArguments::None) => format!("{path}::from_secs(1)"),
+        "HashMap" | "BTreeMap" | "AHashMap" | "IndexMap" | "FxHashMap" | "HashSet" | "BTreeSet" | "AHashSet"
+        | "IndexSet" | "FxHashSet" => format!("{path}::new()"),
+        _ => {
+            if let Some(sample) = primitive_sample(&ident) {
+                sample.to_string()
+            } else if matches!(&last.arguments, syn::PathArguments::None) {
+                sample_for_original(&path, api).unwrap_or_else(|| "todo!()".to_string())
+            } else {
+                "todo!()".to_string()
+            }
+        }
+    }
+}
+
+fn first_type_argument(segment: &syn::PathSegment) -> Option<&syn::Type> {
+    let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
+        return None;
+    };
+    arguments.args.iter().find_map(|argument| match argument {
+        syn::GenericArgument::Type(ty) => Some(ty),
+        _ => None,
+    })
+}
+
+fn path_text(path: &syn::Path) -> String {
+    path.segments
+        .iter()
+        .map(|segment| segment.ident.to_string())
+        .collect::<Vec<_>>()
+        .join("::")
+}
+
+fn peel_grouped_type(ty: &syn::Type) -> &syn::Type {
+    match ty {
+        syn::Type::Paren(paren) => peel_grouped_type(&paren.elem),
+        syn::Type::Group(group) => peel_grouped_type(&group.elem),
+        _ => ty,
+    }
+}
+
+fn is_u8_type(ty: &syn::Type) -> bool {
+    match peel_grouped_type(ty) {
+        syn::Type::Path(type_path) => type_path
+            .path
+            .segments
+            .last()
+            .is_some_and(|segment| segment.ident == "u8"),
         _ => false,
+    }
+}
+
+fn is_unsized_type(ty: &syn::Type) -> bool {
+    match peel_grouped_type(ty) {
+        syn::Type::TraitObject(_) | syn::Type::ImplTrait(_) | syn::Type::Slice(_) => true,
+        syn::Type::Path(type_path) => type_path
+            .path
+            .segments
+            .last()
+            .is_some_and(|segment| matches!(segment.ident.to_string().as_str(), "str" | "Path" | "OsStr" | "CStr")),
+        _ => false,
+    }
+}
+
+fn primitive_sample(ident: &str) -> Option<&'static str> {
+    match ident {
+        "bool" => Some("true"),
+        "f32" | "f64" => Some("0.5"),
+        "u8" | "u16" | "u32" | "u64" | "usize" | "i8" | "i16" | "i32" | "i64" | "isize" => Some("42"),
+        _ => None,
     }
 }
 

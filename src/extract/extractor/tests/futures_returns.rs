@@ -120,7 +120,7 @@ fn test_generic_trait_and_impl_method_return_provenance_keeps_source_type() {
         assert_eq!(call.return_type, TypeRef::Named("Future".into()));
         assert_eq!(
             call.original_return_type.as_deref(),
-            Some("impl Future<Output = Result<Response, ReactorError>> + Send"),
+            Some("impl Future<Output = Result<Response,ReactorError>> + Send"),
             "impl-Trait return bounds must survive extraction from `{}`",
             owner.name
         );

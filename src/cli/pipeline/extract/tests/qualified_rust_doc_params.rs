@@ -299,7 +299,7 @@ fn generic_trait_and_impl_method_returns_render_full_source_types_on_rust_docs()
             .expect("call method");
         assert_eq!(
             call.original_return_type.as_deref(),
-            Some("impl Future<Output = Result<Response, ReactorError>> + Send"),
+            Some("impl Future<Output = Result<Response,ReactorError>> + Send"),
             "{owner}::call must retain its impl-Trait return type"
         );
     }
@@ -339,14 +339,14 @@ fn generic_trait_and_impl_method_returns_render_full_source_types_on_rust_docs()
     );
     assert!(
         rust.content.contains(
-            "pub fn call(&mut self, req: Request) -> impl Future<Output = Result<Response, ReactorError>> + Send"
+            "pub fn call(&mut self, req: Request) -> impl Future<Output = Result<Response,ReactorError>> + Send"
         ),
         "Rust method signatures must restore the full impl-Future return type; got:\n{}",
         rust.content
     );
     assert!(
         rust.content
-            .contains("**Returns:** `impl Future<Output = Result<Response, ReactorError>> + Send`"),
+            .contains("**Returns:** `impl Future<Output = Result<Response,ReactorError>> + Send`"),
         "Rust Returns lines must restore the full impl-Future return type; got:\n{}",
         rust.content
     );
@@ -503,6 +503,21 @@ fn impl_trait_and_bytes_parameter_source_types_render_on_rust_docs_only() {
             && !rust.content.contains("| `image_bytes` | `Vec<u8>` |")
             && !rust.content.contains("| `shared` | `Vec<u8>` |"),
         "lowered IR parameter types must not reach the Rust reference; got:\n{}",
+        rust.content
+    );
+    assert!(
+        rust.content.contains("encode_shared(Arc::new(vec![100, 97, 116, 97]))"),
+        "the Arc<Vec<u8>> example must construct the wrapper, not emit a byte literal; got:\n{}",
+        rust.content
+    );
+    assert!(
+        rust.content.contains("bytes::Bytes::from(vec![100, 97, 116, 97])"),
+        "the bytes::Bytes example must construct Bytes, not emit a byte literal; got:\n{}",
+        rust.content
+    );
+    assert!(
+        !rust.content.contains("encode_shared(b\"data\")") && !rust.content.contains("process_image_owned(b\"data\""),
+        "wrapper-authored examples must not pass inner byte literals to wrapped signatures; got:\n{}",
         rust.content
     );
     assert!(

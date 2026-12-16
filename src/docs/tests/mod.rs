@@ -68,6 +68,7 @@ mod markdown_canonical;
 mod markdown_quality;
 mod mut_param_writeback;
 mod optional_enum_default;
+mod rust_param_samples;
 mod rust_reference;
 mod rustdoc_fence_attributes;
 mod scoped_catalog;
