@@ -1,1 +1,1 @@
-    {{ param_name }}: impl Fn({{ params_str }}) -> DartFnFuture<{{ return_type }}> + Send + Sync + 'static,
+    {{ param_name }}: {% if optional %}Option<{% endif %}impl Fn({{ params_str }}) -> DartFnFuture<{{ return_type }}> + Send + Sync + 'static{% if optional %}>{% endif %},

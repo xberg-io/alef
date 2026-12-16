@@ -2,6 +2,7 @@ use crate::core::ir::MethodDef;
 
 use super::excluded::substitute_excluded_carriers_in_rust_type;
 use crate::backends::dart::gen_rust_crate::conversions::frb_rust_type_excluded_aware;
+use crate::backends::dart::trait_methods::is_optional_callback_method;
 
 /// Build the callback closure type stored in the bridge struct field.
 ///
@@ -18,6 +19,21 @@ pub(super) fn dart_fn_future_callback_type(
     method: &MethodDef,
     source_crate_name: &str,
     _type_paths: &std::collections::HashMap<String, String>,
+    excluded_type_paths: &std::collections::BTreeMap<String, String>,
+) -> String {
+    let boxed = dart_fn_future_boxed_callback_type(method, source_crate_name, excluded_type_paths);
+    if is_optional_callback_method(method) {
+        format!("Option<{boxed}>")
+    } else {
+        boxed
+    }
+}
+
+/// The plain boxed closure type stored for a method, without the `Option` wrapper
+/// applied to Rust-defaulted optional callbacks.
+pub(super) fn dart_fn_future_boxed_callback_type(
+    method: &MethodDef,
+    source_crate_name: &str,
     excluded_type_paths: &std::collections::BTreeMap<String, String>,
 ) -> String {
     let (params_str, dart_fn_ret) = dart_fn_future_params_and_ret(method, source_crate_name, excluded_type_paths);
@@ -41,7 +57,12 @@ pub(super) fn dart_fn_future_factory_param_type(
     excluded_type_paths: &std::collections::BTreeMap<String, String>,
 ) -> String {
     let (params_str, dart_fn_ret) = dart_fn_future_params_and_ret(method, source_crate_name, excluded_type_paths);
-    format!("impl Fn({params_str}) -> {dart_fn_ret} + Send + Sync + 'static")
+    let inner = format!("impl Fn({params_str}) -> {dart_fn_ret} + Send + Sync + 'static");
+    if is_optional_callback_method(method) {
+        format!("Option<{inner}>")
+    } else {
+        inner
+    }
 }
 
 fn dart_fn_future_params_and_ret(

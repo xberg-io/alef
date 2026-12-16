@@ -1,10 +1,13 @@
+use crate::core::config::Language;
 use crate::core::ir::{ApiSurface, MethodDef, TypeDef, TypeRef};
+use crate::docs::doc_cleaning::clean_doc_in_api;
 use heck::ToLowerCamelCase;
 use std::collections::BTreeSet;
 
 use super::render_type::render_type;
 use crate::backends::dart::ident::dart_safe_ident;
 use crate::backends::dart::template_env;
+use crate::backends::dart::trait_methods::{is_bridged_method, is_optional_callback_method};
 
 /// Dart name for a trait method or one of its parameters, renamed when the camel-cased Rust
 /// name collides with the language.
@@ -37,7 +40,7 @@ pub(super) fn emit_dart_traits(api: &ApiSurface, trait_names: &[&str]) -> (Strin
 
     for &trait_name in trait_names {
         if let Some(trait_def) = api.types.iter().find(|t| t.name == trait_name && t.is_trait) {
-            emit_trait_abstract_class(trait_def, &api.excluded_type_paths, &mut body, &mut imports);
+            emit_trait_abstract_class(trait_def, api, &api.excluded_type_paths, &mut body, &mut imports);
             body.push('\n');
         }
     }
@@ -50,11 +53,16 @@ pub(super) fn emit_dart_traits(api: &ApiSurface, trait_names: &[&str]) -> (Strin
 
 /// Emit a single `abstract class {TraitName}` for `trait_def`.
 ///
-/// The class contains one abstract `Future<{Ret}> {method}(...)` per own method
-/// (methods without a `trait_source`). A doc comment shows the registration
-/// pattern using `create_{snake}_dart_impl(...)`.
+/// The class declares only required methods (`has_default_impl == false`), so a
+/// host written against an older surface (`class R implements Renderer` that omits
+/// Rust-defaulted methods) keeps compiling. Rust-defaulted methods are exposed as
+/// optional callbacks on the factory and documented as optional overrides; omitting
+/// them runs the trait's genuine Rust default body. Methods that cannot be bridged
+/// (non-`&self` receivers, borrowed returns, static methods) stay out of both the
+/// class and the factory so they also fall through to the Rust default.
 fn emit_trait_abstract_class(
     trait_def: &TypeDef,
+    api: &ApiSurface,
     excluded_type_paths: &std::collections::BTreeMap<String, String>,
     out: &mut String,
     imports: &mut BTreeSet<String>,
@@ -62,11 +70,52 @@ fn emit_trait_abstract_class(
     let trait_name = &trait_def.name;
 
     let own_methods: Vec<&MethodDef> = trait_def.methods.iter().filter(|m| m.trait_source.is_none()).collect();
+    let required_methods: Vec<&MethodDef> = own_methods
+        .iter()
+        .copied()
+        .filter(|method| is_bridged_method(method) && !method.has_default_impl)
+        .collect();
+    let optional_methods: Vec<&MethodDef> = own_methods
+        .iter()
+        .copied()
+        .filter(|method| is_optional_callback_method(method))
+        .collect();
 
+    emit_trait_class_doc(
+        trait_name,
+        &required_methods,
+        &optional_methods,
+        excluded_type_paths,
+        out,
+        imports,
+    );
+
+    out.push_str(&template_env::render(
+        "abstract_class_header.jinja",
+        crate::alef_context! {
+            trait_name => trait_name.as_str(),
+        },
+    ));
+
+    for method in &required_methods {
+        emit_abstract_method(method, api, trait_def, excluded_type_paths, out, imports);
+    }
+
+    out.push_str("}\n");
+}
+
+fn emit_trait_class_doc(
+    trait_name: &str,
+    required_methods: &[&MethodDef],
+    optional_methods: &[&MethodDef],
+    excluded_type_paths: &std::collections::BTreeMap<String, String>,
+    out: &mut String,
+    imports: &mut BTreeSet<String>,
+) {
     out.push_str(&template_env::render(
         "abstract_class_doc_comment.jinja",
         crate::alef_context! {
-            trait_name => trait_name.as_str(),
+            trait_name => trait_name,
         },
     ));
     out.push_str(&template_env::render(
@@ -76,10 +125,10 @@ fn emit_trait_abstract_class(
     out.push_str(&template_env::render(
         "abstract_class_doc_code_impl.jinja",
         crate::alef_context! {
-            trait_name => trait_name.as_str(),
+            trait_name => trait_name,
         },
     ));
-    for method in &own_methods {
+    for method in required_methods {
         let method_camel = dart_trait_ident(&method.name);
         out.push_str("///   @override\n");
         out.push_str(&template_env::render(
@@ -93,58 +142,71 @@ fn emit_trait_abstract_class(
             },
         ));
     }
-    out.push_str("/// }\n");
-    out.push_str("///\n");
+    for method in optional_methods {
+        let method_camel = dart_trait_ident(&method.name);
+        // Optional methods are documented in this usage block but not declared on the
+        // abstract class, so their return-type imports must not leak into the file.
+        let mut doc_imports = BTreeSet::new();
+        out.push_str(&template_env::render(
+            "abstract_optional_method_doc_line.jinja",
+            crate::alef_context! {
+                return_type => substitute_excluded_named_types(
+                    &dart_return_type_str(&method.return_type, &mut doc_imports),
+                    excluded_type_paths,
+                ),
+                method_camel => method_camel.as_str(),
+            },
+        ));
+    }
+    out.push_str("/// }\n///\n");
     out.push_str(&template_env::render(
         "abstract_class_doc_code_create.jinja",
         crate::alef_context! {
-            trait_name => trait_name.as_str(),
+            trait_name => trait_name,
         },
     ));
-    for method in &own_methods {
+    emit_trait_factory_doc(required_methods, false, out);
+    emit_trait_factory_doc(optional_methods, true, out);
+    out.push_str(&template_env::render(
+        "abstract_class_doc_code_end.jinja",
+        crate::alef_context! {},
+    ));
+}
+
+fn emit_trait_factory_doc(methods: &[&MethodDef], optional: bool, out: &mut String) {
+    for method in methods {
         let method_camel = dart_trait_ident(&method.name);
         out.push_str(&template_env::render(
             "trait_method_doc_field.jinja",
             crate::alef_context! {
                 method_camel => method_camel.as_str(),
+                optional => optional,
             },
         ));
     }
-    out.push_str(&template_env::render(
-        "abstract_class_doc_code_end.jinja",
-        crate::alef_context! {},
-    ));
-
-    out.push_str(&template_env::render(
-        "abstract_class_header.jinja",
-        crate::alef_context! {
-            trait_name => trait_name.as_str(),
-        },
-    ));
-
-    for method in &own_methods {
-        emit_abstract_method(method, excluded_type_paths, out, imports);
-    }
-
-    out.push_str("}\n");
 }
 
-/// Emit one abstract method declaration inside an abstract class.
+/// Emit one required method declaration inside an abstract class.
 fn emit_abstract_method(
     method: &MethodDef,
+    api: &ApiSurface,
+    trait_def: &TypeDef,
     excluded_type_paths: &std::collections::BTreeMap<String, String>,
     out: &mut String,
     imports: &mut BTreeSet<String>,
 ) {
     if !method.doc.is_empty() {
-        let doc_lines: Vec<String> = method.doc.lines().map(ToString::to_string).collect();
-        out.push_str(&template_env::render(
-            "doc_comment.jinja",
-            crate::alef_context! {
-                indent => "  ",
-                lines => doc_lines,
-            },
-        ));
+        let cleaned = clean_doc_in_api(&method.doc, Language::Dart, api, Some(&trait_def.name), "");
+        if !cleaned.is_empty() {
+            let doc_lines: Vec<String> = cleaned.lines().map(ToString::to_string).collect();
+            out.push_str(&template_env::render(
+                "doc_comment.jinja",
+                crate::alef_context! {
+                    indent => "  ",
+                    lines => doc_lines,
+                },
+            ));
+        }
     }
     if let Some(ref error_ty) = method.error_type {
         out.push_str(&template_env::render(
@@ -267,9 +329,11 @@ mod tests {
     }
 
     fn emit(trait_def: &TypeDef) -> String {
+        let mut api = ApiSurface::default();
+        api.types.push(trait_def.clone());
         let mut out = String::new();
         let mut imports = BTreeSet::new();
-        emit_trait_abstract_class(trait_def, &BTreeMap::new(), &mut out, &mut imports);
+        emit_trait_abstract_class(trait_def, &api, &BTreeMap::new(), &mut out, &mut imports);
         out
     }
 
@@ -359,5 +423,33 @@ mod tests {
             body.contains("Future<bool> processImage(String mimeType);"),
             "non-colliding names must pass through unchanged:\n{body}"
         );
+    }
+
+    #[test]
+    fn optional_method_doc_types_do_not_add_unused_imports() {
+        for return_type in [
+            TypeRef::Bytes,
+            TypeRef::Vec(Box::new(TypeRef::Primitive(PrimitiveType::F64))),
+            TypeRef::Vec(Box::new(TypeRef::Primitive(PrimitiveType::U64))),
+        ] {
+            let mut optional = method("optional_payload", vec![]);
+            optional.has_default_impl = true;
+            optional.return_type = return_type;
+            let trait_def = trait_with_method(optional);
+            let mut api = ApiSurface::default();
+            api.types.push(trait_def);
+            let (body, imports) = emit_dart_traits(&api, &["SampleBackend"]);
+            assert!(
+                body.contains("optionalPayload"),
+                "optional method must still be documented:\n{body}"
+            );
+            assert!(
+                !imports
+                    .iter()
+                    .any(|import| import.contains("dart:typed_data")
+                        || import.contains("flutter_rust_bridge_for_generated")),
+                "optional method doc-only types must not add imports: {imports:?}\n{body}"
+            );
+        }
     }
 }

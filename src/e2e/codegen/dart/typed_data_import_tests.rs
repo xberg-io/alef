@@ -117,3 +117,59 @@ fn a_stub_with_no_typed_data_class_does_not_import_the_library() {
         "no typed-data class is spelled, so the import must be absent:\n{body}"
     );
 }
+
+fn register_fixture() -> Fixture {
+    serde_json::from_value(serde_json::json!({
+        "id": "register_backend", "description": "register: trait bridge", "input": null
+    }))
+    .expect("fixture")
+}
+
+fn stub_emission(methods: &[&MethodDef]) -> crate::e2e::codegen::TestBackendEmission {
+    let mut config = crate::core::config::ResolvedCrateConfig::default();
+    config.trait_bridges.push(trait_bridge("SampleBackend"));
+    super::stubs::emit_test_backend(&config.trait_bridges[0], methods, &register_fixture(), &[])
+}
+
+/// A defaulted method that cannot be forwarded is omitted from both the stub class and
+/// the factory, so its typed-list return type must not force a `dart:typed_data` import.
+#[test]
+fn omitted_non_forwardable_method_does_not_require_dart_typed_data() {
+    let mut omitted = method_returning(
+        "legacy_payload",
+        TypeRef::Vec(Box::new(TypeRef::Primitive(PrimitiveType::F64))),
+    );
+    omitted.has_default_impl = true;
+    omitted.receiver = Some(ReceiverKind::RefMut);
+    let required = method_returning("supported", TypeRef::Primitive(PrimitiveType::Bool));
+
+    let emission = stub_emission(&[&required, &omitted]);
+
+    assert!(
+        emission.setup_block.contains("supported") && !emission.setup_block.contains("legacyPayload"),
+        "the non-forwardable method must be omitted from the stub:\n{}",
+        emission.setup_block
+    );
+    assert!(
+        !emission.type_imports.iter().any(|import| import == "dart:typed_data"),
+        "omitted method types must not contribute imports: {:?}",
+        emission.type_imports
+    );
+}
+
+/// Positive control: a bridged method's typed-list return still requires the import.
+#[test]
+fn bridged_typed_list_method_still_requires_dart_typed_data() {
+    let bridged = method_returning(
+        "payload",
+        TypeRef::Vec(Box::new(TypeRef::Primitive(PrimitiveType::F64))),
+    );
+
+    let emission = stub_emission(&[&bridged]);
+
+    assert!(
+        emission.type_imports.iter().any(|import| import == "dart:typed_data"),
+        "a bridged Float64List signature must keep the import: {:?}",
+        emission.type_imports
+    );
+}

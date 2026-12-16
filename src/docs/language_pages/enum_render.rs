@@ -5,11 +5,11 @@ use crate::codegen::shared::binding_fields;
 use crate::core::config::{Language, ResolvedCrateConfig};
 use crate::core::ir::{ApiSurface, EnumDef, EnumVariant};
 use crate::docs::descriptions::generate_enum_variant_description;
-use crate::docs::doc_cleaning::{clean_doc_inline, demote_headings_to_start_at};
+use crate::docs::doc_cleaning::{clean_doc_in_api, clean_doc_inline_in_api, demote_headings_to_start_at};
 use crate::docs::enum_payload_fields::variant_field_descriptions;
 use crate::docs::formatting::escape_table_cell;
 use crate::docs::naming::{enum_variant_name, field_name, lang_code_fence, type_name};
-use crate::docs::{clean_doc, doc_type, template_env, version_labels};
+use crate::docs::{doc_type, template_env, version_labels};
 
 use super::function_render::push_version_annotation;
 
@@ -98,7 +98,7 @@ pub(super) fn render_enum(
 
     push_version_annotation(&mut out, &en.version);
 
-    let doc = clean_doc(&en.doc, lang);
+    let doc = clean_doc_in_api(&en.doc, lang, api, Some(&en.name), ffi_prefix);
     // Nest under the `####` heading emitted just above, rather than shifting by a fixed
     // number of levels. A fixed `+2` assumes the doc comment starts at `#`, and a section that
     // starts anywhere else lands ABOVE its own parent: a rustdoc `# Observability` surfaced as
@@ -122,7 +122,7 @@ pub(super) fn render_enum(
     for variant in &en.variants {
         let vname = enum_value_label(en, variant, lang, api, ffi_prefix);
         let mut vdoc = if !variant.doc.is_empty() {
-            clean_doc_inline(&variant.doc, lang)
+            clean_doc_inline_in_api(&variant.doc, lang, api, Some(&en.name), ffi_prefix)
         } else {
             generate_enum_variant_description(&variant.name)
         };

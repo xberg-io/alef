@@ -19,6 +19,7 @@ pub(crate) mod gen_rust_crate;
 pub(crate) mod ident;
 pub mod naming;
 pub(crate) mod template_env;
+pub(crate) mod trait_methods;
 pub(crate) mod type_map;
 
 #[cfg(test)]

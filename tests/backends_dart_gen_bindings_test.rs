@@ -5,6 +5,7 @@ use alef::core::ir::{
     ApiSurface, CoreWrapper, DefaultValue, EnumDef, EnumVariant, ErrorDef, ErrorVariant, FieldDef, FunctionDef,
     MethodDef, ParamDef, PrimitiveType, ReceiverKind, TypeDef, TypeRef,
 };
+use std::process::Command;
 
 fn make_field(name: &str, ty: TypeRef, optional: bool) -> FieldDef {
     FieldDef {
@@ -1441,6 +1442,269 @@ fn single_trait_bridge_emits_traits_dart_with_abstract_class() {
     assert!(
         !content.contains("SyncExtractor"),
         "traits.dart must not emit production-only fallback trait stubs: {content}"
+    );
+}
+
+#[test]
+fn traits_dart_omits_defaulted_method_from_interface_so_old_implementers_compile() {
+    let mut defaulted = make_method(
+        "capabilities",
+        vec![],
+        TypeRef::Named("RendererCapabilities".to_string()),
+        false,
+    );
+    defaulted.has_default_impl = true;
+    let required = make_method(
+        "render_result",
+        vec![make_param("result", TypeRef::String)],
+        TypeRef::String,
+        false,
+    );
+    let trait_def = make_trait("Renderer", "demo_crate::Renderer", vec![required, defaulted]);
+    let api = ApiSurface {
+        unresolved_modules: Vec::new(),
+        crate_name: "demo-crate".into(),
+        version: "0.1.0".into(),
+        types: vec![trait_def],
+        functions: vec![],
+        enums: vec![],
+        errors: vec![],
+        excluded_type_paths: ::std::collections::BTreeMap::new(),
+        excluded_trait_names: ::std::collections::HashSet::new(),
+        services: vec![],
+        handler_contracts: vec![],
+        unsupported_public_items: Vec::new(),
+    };
+    let files = DartBackend
+        .generate_bindings(&api, &make_config_with_bridge("Renderer"))
+        .unwrap();
+    let content = find_traits_dart(&files).expect("traits.dart should be emitted");
+
+    assert!(
+        content.contains("Future<String> renderResult(String result);"),
+        "required method must stay abstract: {content}"
+    );
+    assert!(
+        !content.contains("Future<RendererCapabilities> capabilities();")
+            && !content.contains("Future<RendererCapabilities> capabilities() {"),
+        "defaulted method must not be a required or throwing concrete interface member: {content}"
+    );
+    assert!(
+        content.contains("Optional override (not required)") && content.contains("capabilities("),
+        "defaulted method must remain documented as an optional override: {content}"
+    );
+    assert!(
+        content.contains("// Optional (omit to use the Rust default):")
+            && content.contains("// capabilities: (...) => myInstance.capabilities(...),"),
+        "factory example must show the defaulted callback as optional: {content}"
+    );
+    assert!(
+        !content.contains("UnimplementedError"),
+        "no concrete throwing defaulted member may be emitted: {content}"
+    );
+    assert!(
+        content.contains("class MyRenderer implements Renderer {")
+            && content.contains("///   Future<String> renderResult(...) async { ... }"),
+        "example class must show the required override: {content}"
+    );
+}
+
+#[test]
+fn traits_dart_old_implements_host_compiles_without_defaulted_method() {
+    let mut defaulted = make_method("capabilities", vec![], TypeRef::String, false);
+    defaulted.has_default_impl = true;
+    let required = make_method(
+        "render_result",
+        vec![make_param("result", TypeRef::String)],
+        TypeRef::String,
+        false,
+    );
+    let trait_def = make_trait("Renderer", "demo_crate::Renderer", vec![required, defaulted]);
+    let api = ApiSurface {
+        unresolved_modules: Vec::new(),
+        crate_name: "demo-crate".into(),
+        version: "0.1.0".into(),
+        types: vec![trait_def],
+        functions: vec![],
+        enums: vec![],
+        errors: vec![],
+        excluded_type_paths: ::std::collections::BTreeMap::new(),
+        excluded_trait_names: ::std::collections::HashSet::new(),
+        services: vec![],
+        handler_contracts: vec![],
+        unsupported_public_items: Vec::new(),
+    };
+    let files = DartBackend
+        .generate_bindings(&api, &make_config_with_bridge("Renderer"))
+        .unwrap();
+    let content = find_traits_dart(&files).expect("traits.dart should be emitted");
+    let class_start = content
+        .find("abstract class Renderer {")
+        .expect("abstract class Renderer missing");
+    let class_end = content[class_start..]
+        .match_indices('}')
+        .map(|(index, _)| class_start + index + 1)
+        .next()
+        .expect("abstract class closing brace missing");
+    let abstract_class = &content[class_start..class_end];
+    assert!(
+        abstract_class.contains("Future<String> renderResult(String result);")
+            && !abstract_class.contains("capabilities"),
+        "interface must expose required methods only: {abstract_class}"
+    );
+
+    let dart = Command::new("dart").arg("--version").output();
+    let Ok(version) = dart else {
+        eprintln!("SKIP Dart implements compatibility: dart is unavailable");
+        return;
+    };
+    assert!(version.status.success(), "dart --version failed");
+
+    let dir = tempfile::tempdir().unwrap();
+    let good = dir.path().join("good.dart");
+    std::fs::write(
+        &good,
+        format!(
+            "{abstract_class}\n\
+             class OldRenderer implements Renderer {{\n\
+               @override\n\
+               Future<String> renderResult(String result) async => result;\n\
+             }}\n\
+             void main() {{ final Renderer r = OldRenderer(); print(r); }}\n"
+        ),
+    )
+    .unwrap();
+    let analyze_good = Command::new("dart")
+        .args(["analyze", "--fatal-infos"])
+        .arg(dir.path())
+        .output()
+        .expect("run dart analyze on old implements host");
+    assert!(
+        analyze_good.status.success(),
+        "old implements host must compile against the generated interface:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&analyze_good.stdout),
+        String::from_utf8_lossy(&analyze_good.stderr)
+    );
+
+    let bad_dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        bad_dir.path().join("bad.dart"),
+        format!("{abstract_class}\nclass BadRenderer implements Renderer {{}}\n"),
+    )
+    .unwrap();
+    let analyze_bad = Command::new("dart")
+        .args(["analyze", "--fatal-infos"])
+        .arg(bad_dir.path())
+        .output()
+        .expect("run dart analyze negative control");
+    assert!(
+        !analyze_bad.status.success(),
+        "negative control missing a required method must fail dart analyze:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&analyze_bad.stdout),
+        String::from_utf8_lossy(&analyze_bad.stderr)
+    );
+}
+
+#[test]
+fn traits_dart_treats_non_forwardable_defaulted_methods_as_rust_defaults_only() {
+    let mut mut_default = make_method("mut_default", vec![], TypeRef::String, false);
+    mut_default.has_default_impl = true;
+    mut_default.receiver = Some(ReceiverKind::RefMut);
+    let mut owned_default = make_method("owned_default", vec![], TypeRef::String, false);
+    owned_default.has_default_impl = true;
+    owned_default.receiver = Some(ReceiverKind::Owned);
+    let mut static_default = make_method("static_default", vec![], TypeRef::String, false);
+    static_default.has_default_impl = true;
+    static_default.is_static = true;
+    static_default.receiver = None;
+    let mut ref_return = make_method("ref_default", vec![], TypeRef::Vec(Box::new(TypeRef::String)), false);
+    ref_return.has_default_impl = true;
+    ref_return.returns_ref = true;
+
+    let trait_def = make_trait(
+        "Renderer",
+        "demo_crate::Renderer",
+        vec![
+            make_method(
+                "render_result",
+                vec![make_param("result", TypeRef::String)],
+                TypeRef::String,
+                false,
+            ),
+            mut_default,
+            owned_default,
+            static_default,
+            ref_return,
+        ],
+    );
+    let api = ApiSurface {
+        unresolved_modules: Vec::new(),
+        crate_name: "demo-crate".into(),
+        version: "0.1.0".into(),
+        types: vec![trait_def],
+        functions: vec![],
+        enums: vec![],
+        errors: vec![],
+        excluded_type_paths: ::std::collections::BTreeMap::new(),
+        excluded_trait_names: ::std::collections::HashSet::new(),
+        services: vec![],
+        handler_contracts: vec![],
+        unsupported_public_items: Vec::new(),
+    };
+    let files = DartBackend
+        .generate_bindings(&api, &make_config_with_bridge("Renderer"))
+        .unwrap();
+    let content = find_traits_dart(&files).expect("traits.dart should be emitted");
+
+    for name in ["mutDefault", "ownedDefault", "staticDefault", "refDefault"] {
+        assert!(
+            !content.contains(&format!(" {name}(")),
+            "non-forwardable defaulted method `{name}` must stay out of the Dart class/docs: {content}"
+        );
+    }
+    assert!(
+        content.contains("Future<String> renderResult(String result);"),
+        "required method must remain: {content}"
+    );
+}
+
+#[test]
+fn traits_dart_method_docs_clean_intradoc_links_to_dart_member_names() {
+    let mut method = make_method("capabilities", vec![], TypeRef::String, false);
+    method.doc = concat!(
+        "A renderer that writes page content must also set ",
+        "[`page_content`](RendererCapabilities::page_content) and call ",
+        "[`paragraph_text`](RendererCapabilities::paragraph_text).",
+    )
+    .to_string();
+    let trait_def = make_trait("Renderer", "demo_crate::Renderer", vec![method]);
+    let api = ApiSurface {
+        unresolved_modules: Vec::new(),
+        crate_name: "demo-crate".into(),
+        version: "0.1.0".into(),
+        types: vec![trait_def],
+        functions: vec![],
+        enums: vec![],
+        errors: vec![],
+        excluded_type_paths: ::std::collections::BTreeMap::new(),
+        excluded_trait_names: ::std::collections::HashSet::new(),
+        services: vec![],
+        handler_contracts: vec![],
+        unsupported_public_items: Vec::new(),
+    };
+    let files = DartBackend
+        .generate_bindings(&api, &make_config_with_bridge("Renderer"))
+        .unwrap();
+    let content = find_traits_dart(&files).expect("traits.dart should be emitted");
+
+    assert!(
+        content
+            .contains("/// A renderer that writes page content must also set `pageContent` and call `paragraphText`."),
+        "trait docs must clean Rust intra-doc member links to Dart member names: {content}"
+    );
+    assert!(
+        !content.contains("[`page_content`]") && !content.contains("[`paragraph_text`]"),
+        "raw Rust intra-doc links must not remain in traits.dart: {content}"
     );
 }
 

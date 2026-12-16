@@ -1,12 +1,12 @@
 use crate::codegen::error_gen::{go_error_sentinel_name, python_exception_name};
 use crate::codegen::naming::{PublicIdentifierKind, public_host_identifier};
 use crate::core::config::Language;
-use crate::core::ir::ErrorDef;
+use crate::core::ir::{ApiSurface, ErrorDef};
 use crate::docs::descriptions::generate_error_variant_description;
-use crate::docs::doc_cleaning::{clean_doc_inline, demote_headings_to_start_at};
+use crate::docs::doc_cleaning::{clean_doc_in_api, clean_doc_inline_in_api, demote_headings_to_start_at};
 use crate::docs::formatting::escape_table_cell;
 use crate::docs::naming::{enum_variant_name, type_name};
-use crate::docs::{clean_doc, template_env};
+use crate::docs::template_env;
 
 /// ~keep The identifier a target language's own error-binding codegen actually produces for a
 /// Rust error variant, when that identifier differs from `naming::enum_variant_name`'s generic
@@ -79,7 +79,7 @@ fn family_interface_note(family: &str, lang: Language) -> Option<String> {
     ))
 }
 
-pub(super) fn render_error(err: &ErrorDef, all_errors: &[ErrorDef], lang: Language, ffi_prefix: &str) -> String {
+pub(super) fn render_error(err: &ErrorDef, api: &ApiSurface, lang: Language, ffi_prefix: &str) -> String {
     let mut out = String::new();
     let ename = type_name(&err.name, lang, ffi_prefix);
 
@@ -88,7 +88,7 @@ pub(super) fn render_error(err: &ErrorDef, all_errors: &[ErrorDef], lang: Langua
         crate::alef_context! { marker => "####", title => &ename },
     ));
 
-    let doc = clean_doc(&err.doc, lang);
+    let doc = clean_doc_in_api(&err.doc, lang, api, Some(&err.name), ffi_prefix);
     // Nest under the `####` heading emitted just above, rather than shifting by a fixed
     // number of levels. A fixed `+2` assumes the doc comment starts at `#`, and a section that
     // starts anywhere else lands ABOVE its own parent: a rustdoc `# Observability` surfaced as
@@ -121,9 +121,9 @@ pub(super) fn render_error(err: &ErrorDef, all_errors: &[ErrorDef], lang: Langua
         for variant in &err.variants {
             let vname = python_exception_name(&variant.name, &err.name);
             let vdoc = if !variant.doc.is_empty() {
-                clean_doc_inline(&variant.doc, lang)
+                clean_doc_inline_in_api(&variant.doc, lang, api, Some(&err.name), ffi_prefix)
             } else if let Some(tmpl) = &variant.message_template {
-                clean_doc_inline(tmpl, lang)
+                clean_doc_inline_in_api(tmpl, lang, api, Some(&err.name), ffi_prefix)
             } else {
                 generate_error_variant_description(&variant.name)
             };
@@ -141,11 +141,11 @@ pub(super) fn render_error(err: &ErrorDef, all_errors: &[ErrorDef], lang: Langua
         out.push_str("| Variant | Description |\n");
         out.push_str("|---------|-------------|\n");
         for variant in &err.variants {
-            let vname = error_variant_identifier(&variant.name, &err.name, all_errors, lang, ffi_prefix);
+            let vname = error_variant_identifier(&variant.name, &err.name, &api.errors, lang, ffi_prefix);
             let vdoc = if !variant.doc.is_empty() {
-                clean_doc_inline(&variant.doc, lang)
+                clean_doc_inline_in_api(&variant.doc, lang, api, Some(&err.name), ffi_prefix)
             } else if let Some(tmpl) = &variant.message_template {
-                clean_doc_inline(tmpl, lang)
+                clean_doc_inline_in_api(tmpl, lang, api, Some(&err.name), ffi_prefix)
             } else {
                 generate_error_variant_description(&variant.name)
             };
@@ -163,7 +163,7 @@ pub(super) fn render_error(err: &ErrorDef, all_errors: &[ErrorDef], lang: Langua
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::ir::ErrorVariant;
+    use crate::core::ir::{ErrorVariant, MethodDef};
     use crate::docs::test_helpers::TEST_PREFIX;
 
     fn make_error(name: &str, variant_names: &[&str]) -> ErrorDef {
@@ -187,10 +187,22 @@ mod tests {
         }
     }
 
+    fn api_with_errors(errors: &[ErrorDef]) -> ApiSurface {
+        ApiSurface {
+            errors: errors.to_vec(),
+            ..Default::default()
+        }
+    }
+
+    fn render_one(err: &ErrorDef, lang: Language) -> String {
+        let api = api_with_errors(std::slice::from_ref(err));
+        render_error(err, &api, lang, TEST_PREFIX)
+    }
+
     #[test]
     fn test_csharp_error_variant_gets_real_exception_class_name() {
         let err = make_error("MyError", &["LanguageNotFound"]);
-        let rendered = render_error(&err, std::slice::from_ref(&err), Language::Csharp, TEST_PREFIX);
+        let rendered = render_one(&err, Language::Csharp);
         assert!(
             rendered.contains("LanguageNotFoundException"),
             "C# binds one exception subclass per variant, named `{{Variant}}Exception` \
@@ -201,7 +213,7 @@ mod tests {
     #[test]
     fn test_java_error_variant_gets_real_exception_class_name() {
         let err = make_error("MyError", &["DynamicLoad"]);
-        let rendered = render_error(&err, std::slice::from_ref(&err), Language::Java, TEST_PREFIX);
+        let rendered = render_one(&err, Language::Java);
         assert!(
             rendered.contains("DynamicLoadException"),
             "Java follows the same `{{Variant}}Exception` convention as C# \
@@ -212,7 +224,7 @@ mod tests {
     #[test]
     fn test_go_error_variant_gets_real_sentinel_name() {
         let err = make_error("MyError", &["LanguageNotFound"]);
-        let rendered = render_error(&err, std::slice::from_ref(&err), Language::Go, TEST_PREFIX);
+        let rendered = render_one(&err, Language::Go);
         assert!(
             rendered.contains("ErrLanguageNotFound"),
             "Go binds a package-level `Err{{Variant}}` sentinel, not the bare variant name \
@@ -227,7 +239,7 @@ mod tests {
     #[test]
     fn test_swift_error_variant_uses_lower_camel_case_not_pascal_case() {
         let err = make_error("MyError", &["LanguageNotFound"]);
-        let rendered = render_error(&err, std::slice::from_ref(&err), Language::Swift, TEST_PREFIX);
+        let rendered = render_one(&err, Language::Swift);
         assert!(
             rendered.contains("languageNotFound"),
             "Swift emits a lowerCamelCase `case`, not a PascalCase one \
@@ -244,7 +256,7 @@ mod tests {
     #[test]
     fn test_python_error_variant_without_error_suffix_gets_one() {
         let err = make_error("MyError", &["InvalidInput"]);
-        let rendered = render_error(&err, std::slice::from_ref(&err), Language::Python, TEST_PREFIX);
+        let rendered = render_one(&err, Language::Python);
         assert!(
             rendered.contains("InvalidInputError"),
             "pyo3's `create_exception!` macro appends `Error` when the variant name lacks it \
@@ -255,7 +267,7 @@ mod tests {
     #[test]
     fn test_python_error_variant_already_ending_in_error_is_unchanged() {
         let err = make_error("MyError", &["IoError"]);
-        let rendered = render_error(&err, std::slice::from_ref(&err), Language::Python, TEST_PREFIX);
+        let rendered = render_one(&err, Language::Python);
         assert!(rendered.contains("IoError"), "got:\n{rendered}");
         assert!(
             !rendered.contains("IoErrorError"),
@@ -269,7 +281,7 @@ mod tests {
     #[test]
     fn test_kotlin_error_variant_keeps_bare_pascal_case() {
         let err = make_error("MyError", &["LanguageNotFound"]);
-        let rendered = render_error(&err, std::slice::from_ref(&err), Language::Kotlin, TEST_PREFIX);
+        let rendered = render_one(&err, Language::Kotlin);
         assert!(
             rendered.contains("`LanguageNotFound`"),
             "Kotlin's real `data class` name is the bare variant name, unlike C#/Java/Go/Swift; \
@@ -280,7 +292,7 @@ mod tests {
     #[test]
     fn family_pages_name_the_type_that_covers_every_class_of_the_family() {
         let error = make_error("SchemaError", &["Invalid"]);
-        let errors = std::slice::from_ref(&error);
+        let api = api_with_errors(std::slice::from_ref(&error));
         for (lang, expected) in [
             (
                 Language::Ruby,
@@ -305,10 +317,36 @@ mod tests {
                 "is `null` when it adds the value, or the type's default when its base family declares it.",
             ),
         ] {
-            let rendered = render_error(&error, errors, lang, TEST_PREFIX);
+            let rendered = render_error(&error, &api, lang, TEST_PREFIX);
             assert!(rendered.contains(expected), "{lang:?}:\n{rendered}");
         }
-        let python = render_error(&error, errors, Language::Python, TEST_PREFIX);
+        let python = render_error(&error, &api, Language::Python, TEST_PREFIX);
         assert!(!python.contains("Family") && !python.contains("Interface"), "{python}");
+    }
+
+    #[test]
+    fn error_member_links_use_method_naming_policy() {
+        let mut error = make_error("SchemaError", &["Invalid"]);
+        error.doc = "Call [`get`](Self::get) before reading.".to_string();
+        error.methods = vec![MethodDef {
+            name: "get".to_string(),
+            ..Default::default()
+        }];
+        error.variants[0].doc = "Raised by [`new`](Self::new).".to_string();
+        error.methods.push(MethodDef {
+            name: "new".to_string(),
+            ..Default::default()
+        });
+
+        let rendered = render_one(&error, Language::Dart);
+
+        assert!(
+            rendered.contains("Call `get_` before reading."),
+            "error doc must route Self::get through Dart's method naming policy:\n{rendered}"
+        );
+        assert!(
+            rendered.contains("Raised by `create`."),
+            "error variant doc must route Self::new through Dart's method naming policy:\n{rendered}"
+        );
     }
 }

@@ -2,12 +2,12 @@ use crate::codegen::shared::binding_fields;
 use crate::core::config::{Language, ResolvedCrateConfig};
 use crate::core::ir::{ApiSurface, MethodDef, ReceiverKind, TypeDef, TypeRef};
 use crate::docs::descriptions::generate_field_description;
-use crate::docs::doc_cleaning::{clean_doc_inline, demote_headings_to_start_at};
+use crate::docs::doc_cleaning::{clean_doc_in_api, clean_doc_inline_in_api, demote_headings_to_start_at};
 use crate::docs::formatting::{doc_type_with_optional, escape_table_cell, format_field_default};
 use crate::docs::naming::{field_name, type_name};
 use crate::docs::rust_types::rust_field_type;
+use crate::docs::template_env;
 use crate::docs::type_mapping::{FFI_HANDLE_TYPE_NAME, node_field_type};
-use crate::docs::{clean_doc, template_env};
 
 use super::function_render::push_version_annotation;
 use super::streaming::{method_visible_in_lang, render_method};
@@ -131,7 +131,7 @@ pub(super) fn render_type(
     push_version_annotation(&mut out, &ty.version);
     push_ffi_handle_note(&mut out, &tname, lang, ffi_prefix);
 
-    let doc = clean_doc(&ty.doc, lang);
+    let doc = clean_doc_in_api(&ty.doc, lang, api, Some(&ty.name), ffi_prefix);
     let doc = demote_headings_to_start_at(&doc, TYPE_DOC_FIRST_HEADING_LEVEL);
     if !doc.is_empty() {
         out.push_str(&doc);
@@ -165,7 +165,7 @@ pub(super) fn render_type(
             };
             let fdefault = format_field_default(field, lang, api, ffi_prefix);
             let fdoc = {
-                let raw = clean_doc_inline(&field.doc, lang);
+                let raw = clean_doc_inline_in_api(&field.doc, lang, api, Some(&ty.name), ffi_prefix);
                 if raw.is_empty() {
                     generate_field_description(&field.name, &field.ty)
                 } else {

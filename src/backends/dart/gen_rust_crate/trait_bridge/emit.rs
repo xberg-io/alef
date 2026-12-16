@@ -3,10 +3,14 @@ use crate::core::ir::{ApiSurface, MethodDef, TypeDef};
 use heck::ToSnakeCase;
 
 use super::analysis::return_type_references_trait;
-use super::callbacks::{dart_fn_future_callback_type, dart_fn_future_factory_param_type};
+use super::callbacks::{
+    dart_fn_future_boxed_callback_type, dart_fn_future_callback_type, dart_fn_future_factory_param_type,
+};
+use super::defaults::{DefaultDelegateContext, emit_default_delegates};
 use super::forwarders::{emit_clear_forwarder, emit_register_forwarder, emit_unregister_forwarder};
-use super::methods::emit_trait_bridge_method;
+use super::methods::{emit_static_trait_method_stub, emit_trait_bridge_method};
 use crate::backends::dart::gen_rust_crate::conversions::frb_rust_type_excluded_aware;
+use crate::backends::dart::trait_methods::{is_bridged_method, is_optional_callback_method, is_static_trait_method};
 
 /// Emit a FRB trait bridge for one configured trait.
 ///
@@ -47,11 +51,27 @@ pub(crate) fn emit_trait_bridge(
         .iter()
         .filter(|m| m.trait_source.is_none() && !return_type_references_trait(&m.return_type, api))
         .collect();
+    let bridged_methods: Vec<&MethodDef> = own_methods
+        .iter()
+        .copied()
+        .filter(|method| is_bridged_method(method))
+        .collect();
 
     let has_plugin_super = trait_def
         .super_traits
         .iter()
         .any(|s| s == "Plugin" || s.ends_with("::Plugin"));
+    let plugin_path = has_plugin_super.then(|| {
+        api.types
+            .iter()
+            .find(|t| t.is_trait && (t.name == "Plugin" || t.name.ends_with("::Plugin")))
+            .map(|t| t.rust_path.replace('-', "_"))
+            .unwrap_or_else(|| format!("{source_crate_name}::plugins::Plugin"))
+    });
+    let method_fields = bridged_methods
+        .iter()
+        .map(|method| callback_field_init(method, source_crate_name, &api.excluded_type_paths))
+        .collect::<String>();
 
     //   - The impl struct is PRIVATE (no `pub`, no `#[frb(opaque)]`) so FRB never sees
     // factory shape: a `#[frb(opaque)] pub struct TraitDartImpl { Box<dyn Fn(...)> }`
@@ -91,7 +111,7 @@ pub(crate) fn emit_trait_bridge(
         out.push_str("    /// Plugin version used by the Plugin super-trait impl.\n");
         out.push_str("    plugin_version: String,\n");
     }
-    for method in &own_methods {
+    for method in &bridged_methods {
         let field_name = &method.name;
         let callback_ty = dart_fn_future_callback_type(method, source_crate_name, type_paths, &api.excluded_type_paths);
         out.push_str(&crate::backends::dart::template_env::render(
@@ -115,17 +135,13 @@ pub(crate) fn emit_trait_bridge(
     out.push('\n');
 
     if has_plugin_super {
-        let plugin_path = api
-            .types
-            .iter()
-            .find(|t| t.is_trait && (t.name == "Plugin" || t.name.ends_with("::Plugin")))
-            .map(|t| t.rust_path.replace('-', "_"))
-            .unwrap_or_else(|| format!("{source_crate_name}::plugins::Plugin"));
-
+        let plugin_path = plugin_path
+            .as_deref()
+            .expect("plugin_path is set with a Plugin super-trait");
         out.push_str(&crate::backends::dart::template_env::render(
             "rust_plugin_impl_open.jinja",
             crate::alef_context! {
-                plugin_path => plugin_path.as_str(),
+                plugin_path => plugin_path,
                 struct_name => callbacks_struct_name.as_str(),
             },
         ));
@@ -158,7 +174,9 @@ pub(crate) fn emit_trait_bridge(
         out.push('\n');
     }
 
-    let has_async = own_methods.iter().any(|m| m.is_async);
+    let has_async = own_methods
+        .iter()
+        .any(|m| (is_bridged_method(m) || (is_static_trait_method(m) && !m.has_default_impl)) && m.is_async);
     if has_async {
         out.push_str("#[async_trait::async_trait]\n");
     }
@@ -170,19 +188,39 @@ pub(crate) fn emit_trait_bridge(
         },
     ));
     for method in &own_methods {
-        emit_trait_bridge_method(
-            out,
-            method,
-            callbacks_struct_name.as_str(),
-            source_crate_name,
-            type_paths,
-            &api.excluded_type_paths,
-            lifetime_type_names,
-        );
-        out.push('\n');
+        if is_bridged_method(method) {
+            emit_trait_bridge_method(
+                out,
+                method,
+                callbacks_struct_name.as_str(),
+                source_crate_name,
+                type_paths,
+                &api.excluded_type_paths,
+                lifetime_type_names,
+            );
+            out.push('\n');
+        } else if is_static_trait_method(method) && !method.has_default_impl {
+            emit_static_trait_method_stub(out, method, source_crate_name, type_paths, lifetime_type_names);
+            out.push('\n');
+        }
     }
     out.push_str("}\n");
     out.push('\n');
+
+    emit_default_delegates(
+        out,
+        &DefaultDelegateContext {
+            own_methods: &own_methods,
+            callbacks_struct_name: callbacks_struct_name.as_str(),
+            trait_path: trait_path.as_str(),
+            has_async_methods: has_async,
+            super_trait_path: plugin_path.as_deref(),
+            source_crate_name,
+            type_paths,
+            excluded_type_paths: &api.excluded_type_paths,
+            lifetime_type_names,
+        },
+    );
 
     if !uses_type_alias {
         out.push_str(&crate::backends::dart::template_env::render(
@@ -219,7 +257,7 @@ pub(crate) fn emit_trait_bridge(
                 has_plugin_super => has_plugin_super,
             },
         ));
-        for method in &own_methods {
+        for method in &bridged_methods {
             let param_name = &method.name;
             let params: Vec<String> = method
                 .params
@@ -228,23 +266,24 @@ pub(crate) fn emit_trait_bridge(
                 .collect();
             let ret = frb_rust_type_excluded_aware(&method.return_type, false, &api.excluded_type_paths);
             let params_str = params.join(", ");
+            let optional = is_optional_callback_method(method);
             out.push_str(&crate::backends::dart::template_env::render(
                 "rust_trait_type_alias_factory_param.jinja",
                 crate::alef_context! {
                     param_name => param_name,
                     params_str => &params_str,
                     return_type => &ret,
+                    optional => optional,
                 },
             ));
         }
-        let method_names: Vec<&str> = own_methods.iter().map(|method| method.name.as_str()).collect();
         out.push_str(&crate::backends::dart::template_env::render(
             "rust_trait_type_alias_factory_body.jinja",
             crate::alef_context! {
                 type_alias => type_alias,
                 struct_name => &struct_name,
                 has_plugin_super => has_plugin_super,
-                method_names => method_names,
+                method_fields => &method_fields,
                 inner_path => &inner_path,
             },
         ));
@@ -295,7 +334,7 @@ pub(crate) fn emit_trait_bridge(
             out.push_str("    plugin_name: String,\n");
             out.push_str("    plugin_version: String,\n");
         }
-        for method in &own_methods {
+        for method in &bridged_methods {
             let param_name = &method.name;
             let callback_ty =
                 dart_fn_future_factory_param_type(method, source_crate_name, type_paths, &api.excluded_type_paths);
@@ -312,10 +351,6 @@ pub(crate) fn emit_trait_bridge(
         } else {
             String::new()
         };
-        let method_fields = own_methods
-            .iter()
-            .map(|method| format!("        {name}: Box::new({name}),\n", name = method.name))
-            .collect::<String>();
         out.push_str(&crate::backends::dart::template_env::render(
             "rust_trait_plugin_factory_body.rs.jinja",
             crate::alef_context! {
@@ -330,4 +365,18 @@ pub(crate) fn emit_trait_bridge(
     emit_register_forwarder(out, bridge_config, &struct_name, source_crate_name);
     emit_unregister_forwarder(out, bridge_config, source_crate_name);
     emit_clear_forwarder(out, bridge_config, source_crate_name);
+}
+
+fn callback_field_init(
+    method: &MethodDef,
+    source_crate_name: &str,
+    excluded_type_paths: &std::collections::BTreeMap<String, String>,
+) -> String {
+    let name = &method.name;
+    if is_optional_callback_method(method) {
+        let boxed = dart_fn_future_boxed_callback_type(method, source_crate_name, excluded_type_paths);
+        format!("        {name}: {name}.map(|__cb| Box::new(__cb) as {boxed}),\n")
+    } else {
+        format!("        {name}: Box::new({name}),\n")
+    }
 }

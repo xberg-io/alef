@@ -1,12 +1,13 @@
         let __fut = {{ call_expr }};
         // One process-wide runtime with the 16 MiB worker stack replaces the per-callback
-        // 32 MiB thread and runtime. `block_on` drives the callback future on this thread;
-        // futures it spawns run on the widened workers. ~keep
+        // 32 MiB thread and runtime. The runtime-aware wait keeps the callback safe when the
+        // core calls it from inside its own Tokio runtime; nested waits run on a scoped thread
+        // with the same 16 MiB stack budget. ~keep
 {% if has_error %}
-        let {{ result_var }} = alef_dart_runtime().block_on(__fut);
+        let {{ result_var }} = alef_dart_block_on(__fut);
 {% else %}
         let {{ result_var }} = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
-            alef_dart_runtime().block_on(__fut)
+            alef_dart_block_on(__fut)
         })) {
             Ok(v) => v,
             Err(e) => {

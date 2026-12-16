@@ -35,6 +35,160 @@ fn test_clean_doc_bare_rust_links() {
 }
 
 #[test]
+fn test_clean_doc_renames_intradoc_field_links_per_language() {
+    let doc = "Must also set [`page_content`](RendererCapabilities::page_content).";
+    assert_eq!(clean_doc(doc, Language::Node), "Must also set `pageContent`.");
+    assert_eq!(clean_doc(doc, Language::Go), "Must also set `PageContent`.");
+    assert_eq!(clean_doc(doc, Language::Java), "Must also set `pageContent`.");
+    assert_eq!(clean_doc(doc, Language::Dart), "Must also set `pageContent`.");
+}
+
+#[test]
+fn test_clean_doc_renames_intradoc_method_links_per_language() {
+    let doc = "Call [`paragraph_text`](RendererCapabilities::paragraph_text) to read it.";
+    assert_eq!(clean_doc(doc, Language::Dart), "Call `paragraphText` to read it.");
+    assert_eq!(clean_doc(doc, Language::Go), "Call `ParagraphText` to read it.");
+    assert_eq!(clean_doc(doc, Language::Swift), "Call `paragraphText` to read it.");
+}
+
+#[test]
+fn test_clean_doc_renames_plain_text_intradoc_member_link() {
+    let doc = "See [page_content](RendererCapabilities::page_content) for the setting.";
+    assert_eq!(clean_doc(doc, Language::Node), "See pageContent for the setting.");
+}
+
+#[test]
+fn test_clean_doc_balanced_parens_in_intradoc_method_links() {
+    for (doc, expected) in [
+        (
+            "Call [`paragraph_text()`](RendererCapabilities::paragraph_text()) now.",
+            "Call `paragraphText()` now.",
+        ),
+        (
+            "Call [`paragraph_text`](RendererCapabilities::paragraph_text()) now.",
+            "Call `paragraphText` now.",
+        ),
+        (
+            "Call [paragraph_text()](RendererCapabilities::paragraph_text()) now.",
+            "Call paragraphText() now.",
+        ),
+    ] {
+        assert_eq!(clean_doc(doc, Language::Dart), expected, "input: {doc}");
+    }
+}
+
+#[test]
+fn test_clean_doc_preserves_backticked_markdown_links_to_non_rust_targets() {
+    for doc in [
+        "See [`the guide`](https://example.com/guide).",
+        "Jump to [`errors`](#errors).",
+        "See [`the config`](configuration.md).",
+        "See [`the local page`](./local.md).",
+        "See [`the unresolved page`](not a rust path).",
+        "See [`the ADR`](ADR-0001).",
+    ] {
+        assert_eq!(clean_doc(doc, Language::Dart), doc, "Markdown link must survive: {doc}");
+    }
+}
+
+fn member_naming_api() -> ApiSurface {
+    let widget = TypeDef {
+        name: "Widget".to_string(),
+        methods: vec![
+            MethodDef {
+                name: "new".to_string(),
+                ..Default::default()
+            },
+            MethodDef {
+                name: "get".to_string(),
+                ..Default::default()
+            },
+            MethodDef {
+                name: "fetch_text".to_string(),
+                is_async: true,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    let settings = TypeDef {
+        name: "Settings".to_string(),
+        fields: vec![crate::core::ir::FieldDef {
+            name: "get".to_string(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    ApiSurface {
+        types: vec![widget, settings],
+        ..Default::default()
+    }
+}
+
+fn clean_with_api(doc: &str, lang: Language) -> String {
+    clean_doc_in_api(doc, lang, &member_naming_api(), Some("Widget"), "")
+}
+
+#[test]
+fn test_clean_doc_method_links_use_method_naming_policy() {
+    let new_link = "Call [`new`](Widget::new) to build one.";
+    assert_eq!(clean_with_api(new_link, Language::Java), "Call `create` to build one.");
+    assert_eq!(clean_with_api(new_link, Language::Dart), "Call `create` to build one.");
+    assert_eq!(
+        clean_with_api("Call [`new()`](Widget::new()).", Language::Java),
+        "Call `create()`."
+    );
+
+    let get_link = "Read [`get`](Widget::get) for the value.";
+    assert_eq!(clean_with_api(get_link, Language::Dart), "Read `get_` for the value.");
+    assert_eq!(clean_with_api(get_link, Language::Kotlin), "Read `get_` for the value.");
+    assert_eq!(
+        clean_with_api(get_link, Language::Java),
+        "Read `get` for the value.",
+        "Java does not reserve `get`"
+    );
+}
+
+#[test]
+fn test_clean_doc_csharp_async_method_link_appends_async_suffix() {
+    assert_eq!(
+        clean_with_api("Call [`fetch_text`](Widget::fetch_text).", Language::Csharp),
+        "Call `FetchTextAsync`."
+    );
+    assert_eq!(
+        clean_with_api("Call [`fetch_text()`](Widget::fetch_text()).", Language::Csharp),
+        "Call `FetchTextAsync()`."
+    );
+}
+
+#[test]
+fn test_clean_doc_distinguishes_field_links_from_method_links() {
+    assert_eq!(
+        clean_with_api("Read [`get`](Settings::get).", Language::Dart),
+        "Read `get`.",
+        "a field named get keeps the field naming policy"
+    );
+    assert_eq!(
+        clean_with_api("Call [`get`](Widget::get).", Language::Dart),
+        "Call `get_`."
+    );
+    assert_eq!(
+        clean_with_api("Call [`get`](Self::get).", Language::Dart),
+        "Call `get_`."
+    );
+}
+
+#[test]
+fn test_clean_doc_leaves_type_and_custom_label_intradoc_links_unchanged() {
+    let type_link = "See [`RendererCapabilities`](RendererCapabilities::page_content);";
+    assert_eq!(clean_doc(type_link, Language::Node), "See `RendererCapabilities`;");
+    let custom_label = "See [`the field`](RendererCapabilities::page_content).";
+    assert_eq!(clean_doc(custom_label, Language::Node), "See `the field`.");
+    let rust_doc = "See [`page_content`](RendererCapabilities::page_content).";
+    assert_eq!(clean_doc(rust_doc, Language::Rust), "See `page_content`.");
+}
+
+#[test]
 fn test_rust_links_to_plain_degrades_plain_text_intradoc_link() {
     let doc = "Returns the configured [timeout](Self::set_timeout), or a default.";
     assert_eq!(

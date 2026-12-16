@@ -1,5 +1,6 @@
 use super::markdown_canonical::{FenceEvent, apply_fence_event, fence_event};
 use crate::core::config::Language;
+use crate::core::ir::{ApiSurface, MethodDef, TypeDef};
 
 mod heading_levels;
 mod terminology;
@@ -95,13 +96,37 @@ pub(crate) fn wrap_bare_urls(text: &str) -> String {
 /// - Converts `Foo::bar()` Rust path syntax to `Foo.bar()` in prose
 /// - Inserts a blank line before lists that follow prose (satisfies MD032)
 pub fn clean_doc(doc: &str, lang: Language) -> String {
+    clean_doc_with_context(doc, lang, DocLinkContext::default())
+}
+
+/// Clean a doc comment while resolving Rust intra-doc member links against the
+/// API surface and owning type.
+pub(crate) fn clean_doc_in_api(
+    doc: &str,
+    lang: Language,
+    api: &ApiSurface,
+    owner_type: Option<&str>,
+    ffi_prefix: &str,
+) -> String {
+    clean_doc_with_context(
+        doc,
+        lang,
+        DocLinkContext {
+            api: Some(api),
+            owner_type,
+            ffi_prefix,
+        },
+    )
+}
+
+fn clean_doc_with_context(doc: &str, lang: Language, context: DocLinkContext<'_>) -> String {
     if doc.is_empty() {
         return String::new();
     }
 
     let doc = strip_rust_sections(doc);
 
-    let doc = rust_links_to_plain(&doc);
+    let doc = rust_links_to_plain_with_context(&doc, lang, context);
 
     let doc = collapse_adjacent_code_spans(&doc);
 
@@ -601,10 +626,32 @@ pub(crate) fn rust_paths_to_dot_notation(doc: &str, lang: Language) -> String {
 /// as well would double-escape `||` into `\\|\\|`, causing CommonMark parsers to
 /// see an extra cell separator and trigger MD056 violations. ~keep
 pub(crate) fn clean_doc_inline(doc: &str, lang: Language) -> String {
+    clean_doc_inline_with_context(doc, lang, DocLinkContext::default())
+}
+
+pub(crate) fn clean_doc_inline_in_api(
+    doc: &str,
+    lang: Language,
+    api: &ApiSurface,
+    owner_type: Option<&str>,
+    ffi_prefix: &str,
+) -> String {
+    clean_doc_inline_with_context(
+        doc,
+        lang,
+        DocLinkContext {
+            api: Some(api),
+            owner_type,
+            ffi_prefix,
+        },
+    )
+}
+
+fn clean_doc_inline_with_context(doc: &str, lang: Language, context: DocLinkContext<'_>) -> String {
     if doc.is_empty() {
         return String::new();
     }
-    let cleaned = clean_doc(doc, lang);
+    let cleaned = clean_doc_with_context(doc, lang, context);
     super::markdown_canonical::markdown_to_table_cell_inline(&cleaned)
 }
 
@@ -793,6 +840,17 @@ pub(crate) fn extract_param_docs(doc: &str) -> std::collections::HashMap<String,
     map
 }
 
+/// Optional API context used when cleaning intra-doc member links.
+///
+/// `owner_type` supplies the type for `Self::member` targets; `ffi_prefix` is
+/// forwarded to [`crate::docs::naming::method_name`] for C/FFI symbol folding.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct DocLinkContext<'a> {
+    pub(crate) api: Option<&'a ApiSurface>,
+    pub(crate) owner_type: Option<&'a str>,
+    pub(crate) ffi_prefix: &'a str,
+}
+
 /// Convert `` [`text`](path) `` and bare `` [`text`] `` patterns to `` `text` ``.
 ///
 /// Also degrades a plain-text intra-doc link — `[text](Self::method)`, with no
@@ -801,22 +859,24 @@ pub(crate) fn extract_param_docs(doc: &str) -> std::collections::HashMap<String,
 /// otherwise idiom-translates `::` inside the link target and leaves a
 /// relative link that resolves nowhere in the emitted doc. ~keep
 pub(crate) fn rust_links_to_plain(doc: &str) -> String {
+    rust_links_to_plain_for_lang(doc, Language::Python)
+}
+
+fn rust_links_to_plain_for_lang(doc: &str, lang: Language) -> String {
+    rust_links_to_plain_with_context(doc, lang, DocLinkContext::default())
+}
+
+fn rust_links_to_plain_with_context(doc: &str, lang: Language, context: DocLinkContext<'_>) -> String {
     let mut result = String::with_capacity(doc.len());
     let chars: Vec<char> = doc.chars().collect();
     let mut i = 0;
     while i < chars.len() {
-        if chars[i] == '[' {
-            if i + 1 < chars.len() && chars[i + 1] == '`' {
-                if let Some((text, next)) = parse_backticked_bracket_link(&chars, i) {
-                    result.push_str(&text);
-                    i = next;
-                    continue;
-                }
-            } else if let Some((text, next)) = parse_plain_rust_path_link(&chars, i) {
-                result.push_str(&text);
-                i = next;
-                continue;
-            }
+        if chars[i] == '['
+            && let Some((replacement, next)) = rewrite_bracket_link(&chars, i, lang, context)
+        {
+            result.push_str(&replacement);
+            i = next;
+            continue;
         }
         result.push(chars[i]);
         i += 1;
@@ -824,9 +884,193 @@ pub(crate) fn rust_links_to_plain(doc: &str) -> String {
     result
 }
 
+fn rewrite_bracket_link(
+    chars: &[char],
+    i: usize,
+    lang: Language,
+    context: DocLinkContext<'_>,
+) -> Option<(String, usize)> {
+    if chars.get(i + 1) == Some(&'`') {
+        let (text, target, next) = parse_backticked_bracket_link(chars, i)?;
+        let replacement = match target {
+            Some(target) if looks_like_rust_doc_path(&target) => {
+                renamed_member_link_text(&text, &target, lang, context).unwrap_or(text)
+            }
+            Some(_) => chars[i..next].iter().collect(),
+            None => text,
+        };
+        return Some((replacement, next));
+    }
+    let (text, target, next) = parse_plain_rust_path_link(chars, i)?;
+    Some((
+        renamed_member_link_text(&text, &target, lang, context).unwrap_or(text),
+        next,
+    ))
+}
+
+/// Rename a Rust field/method link's text to the target language's member name.
+/// Only links whose text is the target member name itself are rewritten; custom
+/// link labels and non-member targets keep their text.
+fn renamed_member_link_text(text: &str, target: &str, lang: Language, context: DocLinkContext<'_>) -> Option<String> {
+    if lang == Language::Rust {
+        return None;
+    }
+    let member = rust_doc_target_member(target)?;
+    let plain = text
+        .strip_prefix('`')
+        .and_then(|inner| inner.strip_suffix('`'))
+        .unwrap_or(text);
+    let with_call = format!("{}()", member.name);
+    let suffix = if plain == member.name {
+        ""
+    } else if plain == with_call {
+        "()"
+    } else {
+        return None;
+    };
+    let renamed = resolve_member_name(member, lang, context);
+    if renamed == member.name {
+        return None;
+    }
+    if text.starts_with('`') && text.ends_with('`') {
+        Some(format!("`{renamed}{suffix}`"))
+    } else {
+        Some(format!("{renamed}{suffix}"))
+    }
+}
+
+struct RustDocMember<'a> {
+    owner: Option<&'a str>,
+    name: &'a str,
+    has_call_parens: bool,
+}
+
+/// Extract the owner/member from a rustdoc intra-doc link target such as
+/// `RendererCapabilities::page_content`, `Self::paragraph_text()`, or a bare
+/// member identifier. Type targets (PascalCase final segments) are not members.
+fn rust_doc_target_member(target: &str) -> Option<RustDocMember<'_>> {
+    let target = target.trim();
+    let (path, has_call_parens) = match target.strip_suffix("()") {
+        Some(path) => (path, true),
+        None => (target, false),
+    };
+    let mut segments = path.split("::").collect::<Vec<_>>();
+    let member = segments.pop()?;
+    if member.is_empty() || !member.chars().all(|c| c.is_alphanumeric() || c == '_') {
+        return None;
+    }
+    let first = member.chars().next()?;
+    if !(first.is_lowercase() || first == '_') {
+        return None;
+    }
+    Some(RustDocMember {
+        owner: segments.last().copied(),
+        name: member,
+        has_call_parens,
+    })
+}
+
+fn resolve_member_name(member: RustDocMember<'_>, lang: Language, context: DocLinkContext<'_>) -> String {
+    if let Some(api) = context.api {
+        let owner = resolve_owner_type(api, member.owner, context.owner_type).or_else(|| {
+            if member.owner.is_some() {
+                return None;
+            }
+            api.types
+                .iter()
+                .find(|ty| {
+                    ty.methods.iter().any(|method| method.name == member.name)
+                        || ty.fields.iter().any(|field| field.name == member.name)
+                })
+                .map(ResolvedOwner::from_type)
+                .or_else(|| {
+                    api.errors
+                        .iter()
+                        .find(|err| err.methods.iter().any(|method| method.name == member.name))
+                        .map(ResolvedOwner::from_error)
+                })
+        });
+        if let Some(owner) = owner {
+            if let Some(method) = owner.methods.iter().find(|method| method.name == member.name) {
+                return renamed_method_name(owner.name, method, lang, context);
+            }
+            if owner.fields.iter().any(|field| field.name == member.name) {
+                return crate::docs::naming::field_name(member.name, lang);
+            }
+        }
+        if member.has_call_parens {
+            let owner = member.owner.unwrap_or(context.owner_type.unwrap_or(""));
+            return crate::docs::naming::method_name(owner, member.name, lang, context.ffi_prefix);
+        }
+        return crate::docs::naming::field_name(member.name, lang);
+    }
+    if member.has_call_parens {
+        let owner = member.owner.unwrap_or(context.owner_type.unwrap_or(""));
+        return crate::docs::naming::method_name(owner, member.name, lang, context.ffi_prefix);
+    }
+    crate::docs::naming::field_name(member.name, lang)
+}
+
+struct ResolvedOwner<'a> {
+    name: &'a str,
+    methods: &'a [MethodDef],
+    fields: &'a [crate::core::ir::FieldDef],
+}
+
+impl<'a> ResolvedOwner<'a> {
+    fn from_type(ty: &'a TypeDef) -> Self {
+        Self {
+            name: &ty.name,
+            methods: &ty.methods,
+            fields: &ty.fields,
+        }
+    }
+
+    fn from_error(err: &'a crate::core::ir::ErrorDef) -> Self {
+        Self {
+            name: &err.name,
+            methods: &err.methods,
+            fields: &[],
+        }
+    }
+}
+
+fn resolve_owner_type<'a>(
+    api: &'a ApiSurface,
+    owner: Option<&str>,
+    context_owner: Option<&str>,
+) -> Option<ResolvedOwner<'a>> {
+    let owner_name = match owner {
+        Some("Self") => context_owner?,
+        Some(owner) => owner.rsplit("::").next().unwrap_or(owner),
+        None => context_owner?,
+    };
+    if let Some(ty) = api
+        .types
+        .iter()
+        .find(|ty| ty.name == owner_name || ty.rust_path.rsplit("::").next() == Some(owner_name))
+    {
+        return Some(ResolvedOwner::from_type(ty));
+    }
+    api.errors
+        .iter()
+        .find(|err| err.name == owner_name || err.rust_path.rsplit("::").next() == Some(owner_name))
+        .map(ResolvedOwner::from_error)
+}
+
+fn renamed_method_name(owner_type: &str, method: &MethodDef, lang: Language, context: DocLinkContext<'_>) -> String {
+    let name = crate::docs::naming::method_name(owner_type, &method.name, lang, context.ffi_prefix);
+    if lang == Language::Csharp {
+        crate::docs::naming::csharp_async_member_name(&name, method.is_async)
+    } else {
+        name
+    }
+}
+
 /// Parse `` [`text`](target) `` or bare `` [`text`] `` starting at the `[` at index
-/// `i`. Returns the backticked text and the index following the whole match.
-fn parse_backticked_bracket_link(chars: &[char], i: usize) -> Option<(String, usize)> {
+/// `i`. Returns the backticked text, optional link target, and the index
+/// following the whole match.
+fn parse_backticked_bracket_link(chars: &[char], i: usize) -> Option<(String, Option<String>, usize)> {
     let start = i + 1;
     let mut j = start;
     while j < chars.len() && chars[j] != ']' {
@@ -837,23 +1081,43 @@ fn parse_backticked_bracket_link(chars: &[char], i: usize) -> Option<(String, us
     }
     let text: String = chars[start..j].iter().collect();
     if j + 1 < chars.len() && chars[j + 1] == '(' {
-        let mut k = j + 2;
-        while k < chars.len() && chars[k] != ')' {
-            k += 1;
-        }
-        if k < chars.len() {
-            return Some((text, k + 1));
-        }
+        let (target, next) = parse_balanced_parenthesized_target(chars, j + 1)?;
+        return Some((text, Some(target), next));
+    }
+    Some((text, None, j + 1))
+}
+
+/// Parse the Markdown link target starting at the `(` at index `open`. Nested
+/// balanced parentheses stay inside the target, so a rustdoc path ending in
+/// `()` (e.g. `Renderer::paragraph_text()`) is consumed whole.
+fn parse_balanced_parenthesized_target(chars: &[char], open: usize) -> Option<(String, usize)> {
+    if chars.get(open) != Some(&'(') {
         return None;
     }
-    Some((text, j + 1))
+    let mut depth = 0usize;
+    let mut k = open;
+    while k < chars.len() {
+        match chars[k] {
+            '(' => depth += 1,
+            ')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    let target: String = chars[open + 1..k].iter().collect();
+                    return Some((target, k + 1));
+                }
+            }
+            _ => {}
+        }
+        k += 1;
+    }
+    None
 }
 
 /// Parse `[text](target)` (no backticks in `text`) starting at the `[` at index
-/// `i`. Returns `(text, index-after-match)` only when `target` looks like a
-/// rustdoc intra-doc path rather than a genuine Markdown link, so real relative
-/// links, anchors, and URLs are left for the caller to emit untouched.
-fn parse_plain_rust_path_link(chars: &[char], i: usize) -> Option<(String, usize)> {
+/// `i`. Returns `(text, target, index-after-match)` only when `target` looks
+/// like a rustdoc intra-doc path rather than a genuine Markdown link, so real
+/// relative links, anchors, and URLs are left for the caller to emit untouched.
+fn parse_plain_rust_path_link(chars: &[char], i: usize) -> Option<(String, String, usize)> {
     let start = i + 1;
     let mut j = start;
     while j < chars.len() && chars[j] != ']' && chars[j] != '[' {
@@ -862,20 +1126,12 @@ fn parse_plain_rust_path_link(chars: &[char], i: usize) -> Option<(String, usize
     if j >= chars.len() || chars[j] != ']' || j + 1 >= chars.len() || chars[j + 1] != '(' {
         return None;
     }
-    let target_start = j + 2;
-    let mut k = target_start;
-    while k < chars.len() && chars[k] != ')' {
-        k += 1;
-    }
-    if k >= chars.len() {
-        return None;
-    }
-    let target: String = chars[target_start..k].iter().collect();
+    let (target, next) = parse_balanced_parenthesized_target(chars, j + 1)?;
     if !looks_like_rust_doc_path(&target) {
         return None;
     }
     let text: String = chars[start..j].iter().collect();
-    Some((text, k + 1))
+    Some((text, target, next))
 }
 
 /// Return `true` when a `[text](target)` link `target` looks like a rustdoc
@@ -886,15 +1142,15 @@ fn looks_like_rust_doc_path(target: &str) -> bool {
     if target.is_empty() || is_document_link_target(target) {
         return false;
     }
-    let Some(first) = target.chars().next() else {
-        return false;
-    };
-    if !(first.is_alphabetic() || first == '_') {
+    let path = target.strip_suffix("()").unwrap_or(target);
+    if path.is_empty() {
         return false;
     }
-    target
-        .chars()
-        .all(|c| c.is_alphanumeric() || c == '_' || c == ':' || c == '(' || c == ')')
+    path.split("::").all(|segment| {
+        let mut chars = segment.chars();
+        matches!(chars.next(), Some(first) if first.is_alphabetic() || first == '_')
+            && chars.all(|c| c.is_alphanumeric() || c == '_')
+    })
 }
 
 /// Return `true` when `target` looks like a genuine Markdown document link,

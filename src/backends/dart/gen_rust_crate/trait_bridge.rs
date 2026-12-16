@@ -1,5 +1,6 @@
 mod analysis;
 mod callbacks;
+mod defaults;
 mod emit;
 mod excluded;
 mod forwarders;

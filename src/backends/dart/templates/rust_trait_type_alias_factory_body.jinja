@@ -4,10 +4,7 @@
         plugin_name,
         plugin_version,
 {% endif -%}
-{% for method_name in method_names -%}
-        {{ method_name }}: Box::new({{ method_name }}),
-{% endfor -%}
-    };
+{{ method_fields }}    };
     let __inner: {{ inner_path }} = std::sync::Arc::new(std::sync::Mutex::new(__impl));
     {{ type_alias }}::from(__inner)
 }
