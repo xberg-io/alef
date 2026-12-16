@@ -81,6 +81,8 @@ fn should_key_a_flat_data_enum_variants_typespec_by_its_snake_cased_variant_name
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    core_field_wrapper_modeled: false,
+                    carried_core_eligible: None,
                 }],
                 is_tuple: true,
                 doc: String::new(),
@@ -121,6 +123,8 @@ fn should_key_a_flat_data_enum_variants_typespec_by_its_snake_cased_variant_name
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    core_field_wrapper_modeled: false,
+                    carried_core_eligible: None,
                 }],
                 is_tuple: true,
                 doc: String::new(),
@@ -148,6 +152,7 @@ fn should_key_a_flat_data_enum_variants_typespec_by_its_snake_cased_variant_name
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        is_clone: false,
     };
 
     let result = gen_elixir_enum_module(&format_enum, "SampleCrate");
@@ -254,6 +259,7 @@ fn test_gen_elixir_enum_module_with_serde_rename_special_chars() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        is_clone: false,
     };
 
     let result = gen_elixir_enum_module(&image_source_enum, "SampleFixture");
@@ -345,6 +351,8 @@ fn test_gen_elixir_enum_module_resolves_known_payload_types() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    core_field_wrapper_modeled: false,
+                    carried_core_eligible: None,
                 }],
                 is_tuple: true,
                 doc: String::new(),
@@ -385,6 +393,8 @@ fn test_gen_elixir_enum_module_resolves_known_payload_types() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    core_field_wrapper_modeled: false,
+                    carried_core_eligible: None,
                 }],
                 is_tuple: true,
                 doc: String::new(),
@@ -412,6 +422,7 @@ fn test_gen_elixir_enum_module_resolves_known_payload_types() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        is_clone: false,
     };
 
     let mut known_types = AHashSet::new();

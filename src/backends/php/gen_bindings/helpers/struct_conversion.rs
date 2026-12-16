@@ -102,7 +102,7 @@ pub(crate) fn gen_php_lossy_binding_to_core_fields(
         core_import,
     };
     let out = render_php_lossy_binding_fields(typ, context, !carried_fields.is_empty());
-    append_carried_restores(out, typ, &carried_fields, context)
+    append_carried_restores(out, &carried_fields)
 }
 
 fn render_php_lossy_binding_fields(typ: &TypeDef, context: PhpFieldExprContext, mutable_core_self: bool) -> String {
@@ -165,50 +165,16 @@ fn render_php_lossy_binding_fields(typ: &TypeDef, context: PhpFieldExprContext, 
     out
 }
 
-fn append_carried_restores(
-    mut out: String,
-    typ: &TypeDef,
-    carried_fields: &[&FieldDef],
-    context: PhpFieldExprContext,
-) -> String {
+fn append_carried_restores(mut out: String, carried_fields: &[&FieldDef]) -> String {
     for field in carried_fields {
         let carry_name = crate::codegen::skipped_fields::carried_field_name(&field.name);
-        let converted = gen_php_field_expr(field, context);
-        let converted = replace_self_field(&converted, &field.name, "__alef_carried_value");
         out.push_str(&format!(
             "\n        if let Some(__alef_carried_value) = self.{carry_name}.clone() {{ \
-             core_self.{} = {converted}; }}",
+             core_self.{} = __alef_carried_value; }}",
             field.name
         ));
     }
     out
-}
-
-/// Replace whole-identifier `<receiver>.<field_name>` references with `replacement`.
-pub(super) fn replace_binding_field(source: &str, receiver: &str, field_name: &str, replacement: &str) -> String {
-    let needle = format!("{receiver}.{field_name}");
-    let is_ident = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
-    let bytes = source.as_bytes();
-    let mut out = String::with_capacity(source.len());
-    let mut cursor = 0;
-    while let Some(relative) = source[cursor..].find(&needle) {
-        let start = cursor + relative;
-        let end = start + needle.len();
-        out.push_str(&source[cursor..start]);
-        let boundary_after = end == source.len() || !is_ident(bytes[end]);
-        if boundary_after {
-            out.push_str(replacement);
-        } else {
-            out.push_str(&needle);
-        }
-        cursor = end;
-    }
-    out.push_str(&source[cursor..]);
-    out
-}
-
-fn replace_self_field(source: &str, field_name: &str, replacement: &str) -> String {
-    replace_binding_field(source, "self", field_name, replacement)
 }
 
 /// Compute the binding->core conversion expression for a single non-sanitized field.
@@ -527,6 +493,30 @@ mod tests {
             !out.contains("..Default::default()"),
             "spread must NOT be emitted when has_default is false even with stripped cfg fields; got:\n{out}"
         );
+    }
+
+    #[test]
+    fn carried_skipped_field_restores_core_value_directly_in_php_lossy_conversion() {
+        let mut internal = field("internal", true);
+        internal.binding_exclusion_reason = Some("alef(skip)".to_string());
+        internal.carried_core_eligible = Some(true);
+        let typ = typ("CarriedConfig", false, vec![field("name", false), internal]);
+        let out = gen_php_lossy_binding_to_core_fields(&typ, "crate", &AHashSet::new(), &AHashSet::new(), &[]);
+        assert!(
+            out.contains(
+                "if let Some(__alef_carried_value) = self.__alef_carried_internal.clone() { core_self.internal = __alef_carried_value; }"
+            ),
+            "carried core storage must be cloned and restored directly:\n{out}"
+        );
+        assert!(
+            !out.contains("self.internal.clone().into()"),
+            "carried field must not be converted through the binding expression:\n{out}"
+        );
+        assert!(out.contains("internal: Default::default()"), "{out}");
+        syn::parse_file(&format!(
+            "impl CarriedConfig {{ fn build(&self) -> crate::CarriedConfig {{ {out} core_self }} }}"
+        ))
+        .expect("PHP lossy struct literal must be valid Rust");
     }
 
     #[test]

@@ -446,6 +446,7 @@ pub(super) fn gen_struct(
     generates_default: bool,
     trait_bridges: &[TraitBridgeConfig],
     delegate_deserialize: bool,
+    type_paths: &std::collections::HashMap<String, String>,
 ) -> String {
     let class_path = format!("{}::{}", module_name, typ.name);
 
@@ -493,7 +494,8 @@ pub(super) fn gen_struct(
     let typ_cfg = typ.cfg.as_deref();
     let carried_fields: Vec<minijinja::Value> = crate::codegen::skipped_fields::carried_skipped_fields(typ)
         .map(|field| {
-            let field_type = crate::codegen::skipped_fields::carried_binding_type(field, mapper, None);
+            let field_type =
+                crate::codegen::skipped_fields::carried_core_type(field, core_import, Some(type_paths), &[]);
             crate::alef_context! {
                 name => crate::codegen::skipped_fields::carried_field_name(&field.name),
                 field_type => field_type,
@@ -519,11 +521,19 @@ pub(super) fn gen_struct(
             cfg => typ_cfg,
         },
     );
-    rendered.push_str(&generators::gen_redacted_struct_debug_impl(
-        &typ.name,
-        typ_cfg,
-        filtered_fields.iter(),
-    ));
+    if carried_fields.is_empty() {
+        rendered.push_str(&generators::gen_redacted_struct_debug_impl(
+            &typ.name,
+            typ_cfg,
+            filtered_fields.iter(),
+        ));
+    } else {
+        rendered.push_str(&generators::gen_struct_debug_impl(
+            &typ.name,
+            typ_cfg,
+            filtered_fields.iter(),
+        ));
+    }
     if delegate_deserialize {
         let deserialize_impl = generators::gen_delegating_deserialize_impl(typ, core_import, "", &[]);
         rendered.push_str(&super::prepend_cfg(typ_cfg, deserialize_impl));

@@ -40,6 +40,7 @@ pub(super) fn make_simple_enum(name: &str, variants: &[&str]) -> EnumDef {
         excluded_variants: vec![],
         version: Default::default(),
         has_default: false,
+        is_clone: false,
     }
 }
 
@@ -115,6 +116,8 @@ fn gen_tagged_enum_unit_variant_uses_kind_discriminant() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    core_field_wrapper_modeled: false,
+                    carried_core_eligible: None,
                 }],
                 is_tuple: true,
                 doc: String::new(),
@@ -142,6 +145,7 @@ fn gen_tagged_enum_unit_variant_uses_kind_discriminant() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        is_clone: false,
     };
 
     let result = gen_enum(&e, "Js", true, "", None, &[]);
@@ -192,6 +196,8 @@ fn gen_tagged_enum_tuple_variant_uses_camel_case_value() {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                core_field_wrapper_modeled: false,
+                carried_core_eligible: None,
             }],
             is_tuple: true,
             doc: String::new(),
@@ -218,6 +224,7 @@ fn gen_tagged_enum_tuple_variant_uses_camel_case_value() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        is_clone: false,
     };
 
     let result = gen_enum(&e, "Js", true, "", None, &[]);
@@ -267,6 +274,8 @@ fn gen_tagged_enum_struct_variant_emits_field_names() {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                core_field_wrapper_modeled: false,
+                carried_core_eligible: None,
             }],
             doc: String::new(),
             is_default: false,
@@ -294,6 +303,7 @@ fn gen_tagged_enum_struct_variant_emits_field_names() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        is_clone: false,
     };
 
     let result = gen_enum(&e, "Js", true, "", None, &[]);

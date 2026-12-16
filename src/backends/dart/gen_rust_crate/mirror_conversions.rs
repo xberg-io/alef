@@ -88,7 +88,7 @@ pub(super) fn compute_types_needing_from_impl(
 
     while let Some(type_name) = worklist.pop() {
         if let Some(ty) = struct_by_name.get(type_name.as_str()) {
-            for field in binding_fields(&ty.fields) {
+            for field in binding_fields(&ty.fields).chain(crate::codegen::skipped_fields::carried_skipped_fields(ty)) {
                 if field.sanitized {
                     continue;
                 }
@@ -204,12 +204,11 @@ pub(super) fn emit_from_impl_for_struct(out: &mut String, ty: &TypeDef, source_c
         }
     }
     for field in crate::codegen::skipped_fields::carried_skipped_fields(ty) {
-        let expr = field_from_expr(field, source_crate_name);
         emit_rust_struct_field(
             out,
             None,
             &crate::codegen::skipped_fields::carried_field_name(&field.name),
-            &format!("Some({expr})"),
+            &format!("Some(v.{}.clone())", field.name),
         );
     }
 
@@ -452,7 +451,7 @@ pub(super) fn emit_from_mirror_to_core_struct(out: &mut String, ty: &TypeDef, so
         }
         let post_statements: Vec<String> = carried_fields
             .iter()
-            .map(|field| dart_carried_restore_statement(field, source_crate_name))
+            .map(|field| dart_carried_restore_statement(field))
             .collect();
         out.push_str(&crate::codegen::conversions::construction::gen_private_field_from_impl(
             &crate::codegen::conversions::construction::PrivateFieldImpl {
@@ -519,7 +518,7 @@ pub(super) fn emit_from_mirror_to_core_struct(out: &mut String, ty: &TypeDef, so
         out.push_str("        };\n");
         for field in &carried_fields {
             out.push_str("        ");
-            out.push_str(&dart_carried_restore_statement(field, source_crate_name));
+            out.push_str(&dart_carried_restore_statement(field));
             out.push('\n');
         }
         out.push_str("        __result\n    }\n}\n");
@@ -531,36 +530,12 @@ pub(super) fn emit_from_mirror_to_core_struct(out: &mut String, ty: &TypeDef, so
     }
 }
 
-fn dart_carried_restore_statement(field: &FieldDef, source_crate_name: &str) -> String {
-    let converted = field_from_expr_to_core(field, source_crate_name);
-    let converted = replace_v_field(&converted, &field.name, "__alef_carried_value");
+fn dart_carried_restore_statement(field: &FieldDef) -> String {
     format!(
-        "if let Some(__alef_carried_value) = v.{} {{ __result.{} = {converted}; }}",
+        "if let Some(__alef_carried_value) = v.{} {{ __result.{} = __alef_carried_value; }}",
         crate::codegen::skipped_fields::carried_field_name(&field.name),
         field.name
     )
-}
-
-fn replace_v_field(source: &str, field_name: &str, replacement: &str) -> String {
-    let needle = format!("v.{field_name}");
-    let is_ident = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
-    let bytes = source.as_bytes();
-    let mut out = String::with_capacity(source.len());
-    let mut cursor = 0;
-    while let Some(relative) = source[cursor..].find(&needle) {
-        let start = cursor + relative;
-        let end = start + needle.len();
-        out.push_str(&source[cursor..start]);
-        let boundary_after = end == source.len() || !is_ident(bytes[end]);
-        if boundary_after {
-            out.push_str(replacement);
-        } else {
-            out.push_str(&needle);
-        }
-        cursor = end;
-    }
-    out.push_str(&source[cursor..]);
-    out
 }
 
 /// Emit a `From<MirrorEnum> for SourceEnum` implementation.

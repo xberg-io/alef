@@ -105,20 +105,21 @@ fn mirror_to_core_fully_mirrored_with_default_emits_spread() {
 fn mirror_round_trip_carries_explicitly_skipped_field() {
     let mut internal = field("internal", true);
     internal.binding_exclusion_reason = Some("alef(skip)".to_string());
+    internal.carried_core_eligible = Some(true);
     let ty = typ("Carried", true, false, vec![field("name", false), internal]);
 
     let mut from_core = String::new();
     emit_from_impl_for_struct(&mut from_core, &ty, "source");
     assert!(
-        from_core.contains("__alef_carried_internal: Some(v.internal.into())"),
-        "core-to-mirror must fill private skipped-field storage:\n{from_core}"
+        from_core.contains("__alef_carried_internal: Some(v.internal.clone())"),
+        "core-to-mirror must fill private skipped-field storage with the core value:\n{from_core}"
     );
 
     let mut to_core = String::new();
     emit_from_mirror_to_core_struct(&mut to_core, &ty, "source");
     assert!(
         to_core.contains(
-            "if let Some(__alef_carried_value) = v.__alef_carried_internal { __result.internal = __alef_carried_value.into(); }"
+            "if let Some(__alef_carried_value) = v.__alef_carried_internal { __result.internal = __alef_carried_value; }"
         ),
         "mirror-to-core must restore the carried skipped field:\n{to_core}"
     );
@@ -396,4 +397,62 @@ fn mirror_to_core_vec_of_unwidened_primitives_moves_without_element_cast() {
     for same in ["as u64", "as f64", "as i64"] {
         assert!(!out.contains(same), "no-op `{same}` cast emitted; got:\n{out}");
     }
+}
+
+/// A nested struct referenced ONLY by a skipped field must still be part of the Dart
+/// conversion-eligibility traversal, and the carried storage/conversions must use the core
+/// type directly without requiring a mirror `From` conversion call in the generated impl.
+#[test]
+fn nested_type_only_in_carried_skipped_field_is_eligible_and_moved_directly() {
+    use super::mirror_conversions::compute_types_needing_from_impl;
+    use crate::core::ir::ApiSurface;
+    use std::collections::HashSet;
+
+    let nested = typ("Nested", true, false, vec![field("label", false)]);
+    let mut hidden = field("nested", true);
+    hidden.ty = TypeRef::Named("Nested".to_string());
+    hidden.binding_exclusion_reason = Some("alef(skip)".to_string());
+    hidden.carried_core_eligible = Some(true);
+    hidden.core_field_wrapper_modeled = true;
+    let parent = typ("Parent", true, false, vec![field("name", false), hidden]);
+    let api = ApiSurface {
+        types: vec![nested, parent.clone()],
+        ..Default::default()
+    };
+    let seed: HashSet<String> = HashSet::from(["Parent".to_string()]);
+    let needing = compute_types_needing_from_impl(&api, &seed, &HashSet::new());
+    assert!(
+        needing.contains("Nested"),
+        "nested type referenced only by a skipped field must be traversed: {needing:?}"
+    );
+
+    let mut from_core = String::new();
+    emit_from_impl_for_struct(&mut from_core, &parent, "source");
+    assert!(
+        from_core.contains("__alef_carried_nested: Some(v.nested.clone())"),
+        "core-to-mirror must move the core nested value directly:\n{from_core}"
+    );
+    assert!(
+        !from_core.contains("v.nested.into()"),
+        "carried core storage must not call a mirror conversion:\n{from_core}"
+    );
+
+    let mut to_core = String::new();
+    emit_from_mirror_to_core_struct(&mut to_core, &parent, "source");
+    assert!(
+        to_core.contains(
+            "if let Some(__alef_carried_value) = v.__alef_carried_nested { __result.nested = __alef_carried_value; }"
+        ),
+        "mirror-to-core must restore direct core storage:\n{to_core}"
+    );
+
+    let paths = crate::codegen::generators::type_paths::build_type_path_lookup(&api);
+    let mut mirror = String::new();
+    super::mirror::emit_mirror_struct(&mut mirror, &parent, "source", &paths);
+    assert!(
+        mirror.contains("__alef_carried_nested: Option<source::Nested>,"),
+        "mirror storage must use the core nested type:\n{mirror}"
+    );
+    syn::parse_file(&format!("{mirror}\n{from_core}\n{to_core}"))
+        .expect("generated mirror and conversions must be valid Rust");
 }

@@ -396,27 +396,27 @@ pub(super) fn gen_struct(
         }
     }
 
+    let carried_type_paths: std::collections::HashMap<String, String> = types
+        .iter()
+        .filter(|type_def| !type_def.rust_path.is_empty())
+        .map(|type_def| (type_def.name.clone(), type_def.rust_path.replace('-', "_")))
+        .chain(
+            enums
+                .iter()
+                .filter(|enum_def| !enum_def.rust_path.is_empty())
+                .map(|enum_def| (enum_def.name.clone(), enum_def.rust_path.replace('-', "_"))),
+        )
+        .collect();
     for field in &carried_fields {
-        let base_type = match &field.ty {
-            TypeRef::Named(name) if opaque_types.contains(name) => "napi::bindgen_prelude::Object<'static>".to_string(),
-            TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Named(name) if opaque_types.contains(name)) => {
-                "Option<napi::bindgen_prelude::Object<'static>>".to_string()
-            }
-            _ => map_bytes_field_type(&field.ty),
-        };
-        let field_type =
-            if field.optional && !matches!(field.ty, TypeRef::Optional(_)) && !base_type.starts_with("Option<") {
-                format!("Option<{base_type}>")
-            } else {
-                base_type
-            };
+        let core_type =
+            crate::codegen::skipped_fields::carried_core_type(field, core_import, Some(&carried_type_paths), &[]);
         let mut attrs = vec!["allow(dead_code)".to_string()];
         if has_serde {
             attrs.push("serde(skip)".to_string());
         }
         struct_builder.add_private_field_with_doc(
             &crate::codegen::skipped_fields::carried_field_name(&field.name),
-            &format!("Option<{field_type}>"),
+            &format!("Option<{core_type}>"),
             attrs,
             "",
         );

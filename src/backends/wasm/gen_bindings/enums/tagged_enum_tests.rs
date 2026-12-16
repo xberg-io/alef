@@ -60,6 +60,8 @@ fn gen_tagged_enum_struct_variant_preserves_optional_fields() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
     let e = EnumDef {
         is_non_exhaustive: false,
@@ -99,6 +101,7 @@ fn gen_tagged_enum_struct_variant_preserves_optional_fields() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        is_clone: false,
     };
 
     let binding_to_core = gen_tagged_enum_binding_to_core(&e, "test_lib", "Wasm");

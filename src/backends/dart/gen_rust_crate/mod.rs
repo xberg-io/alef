@@ -305,13 +305,15 @@ fn emit_lib_rs(
     let types_needing_from_conversion: HashSet<String> =
         mirror_conversions::compute_types_containing_sanitized(api, &types_with_direct_sanitized_fields, exclude_types);
 
+    let type_paths_for_impls = build_type_path_lookup_for_source(api, source_crate_name);
+
     for ty in api
         .types
         .iter()
         .filter(|t| !exclude_types.contains(&t.name) && !t.is_trait && !t.binding_excluded)
     {
         content.push('\n');
-        emit_mirror_struct(&mut content, ty, source_crate_name);
+        emit_mirror_struct(&mut content, ty, source_crate_name, &type_paths_for_impls);
     }
 
     let streaming_adapters: std::collections::HashMap<String, &AdapterConfig> = config
@@ -326,8 +328,6 @@ fn emit_lib_rs(
             })
         })
         .collect();
-
-    let type_paths_for_impls = build_type_path_lookup_for_source(api, source_crate_name);
 
     // receive a `#[frb(mirror(TypeName))]` declaration above. These types are already
     let mirror_type_names: HashSet<String> = api

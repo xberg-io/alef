@@ -57,6 +57,8 @@ fn make_config_type_def() -> TypeDef {
             binding_excluded: false,
             binding_exclusion_reason: None,
             original_type: None,
+            core_field_wrapper_modeled: false,
+            carried_core_eligible: None,
         }],
         methods: vec![],
         is_opaque: false,
@@ -255,6 +257,7 @@ fn make_status_enum_def() -> EnumDef {
         excluded_variants: vec![],
         cfg: None,
         version: Default::default(),
+        is_clone: false,
     }
 }
 

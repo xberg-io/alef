@@ -31,7 +31,18 @@ pub fn gen_redacted_struct_debug_impl<'a>(
     if !fields.iter().any(|field| field.sensitive) {
         return String::new();
     }
+    gen_struct_debug_impl(type_name, cfg, fields)
+}
 
+/// Emit a field-by-field `Debug` impl for a struct that needs a hand-written implementation
+/// (sensitive fields and/or carried skipped-field storage whose core type may not implement
+/// `Debug`). Sensitive fields are redacted.
+pub fn gen_struct_debug_impl<'a>(
+    type_name: &str,
+    cfg: Option<&str>,
+    fields: impl IntoIterator<Item = &'a crate::core::ir::FieldDef>,
+) -> String {
+    let fields: Vec<&crate::core::ir::FieldDef> = fields.into_iter().collect();
     let mut out = String::new();
     if let Some(cfg) = cfg {
         out.push_str(&format!("#[cfg({cfg})]\n"));

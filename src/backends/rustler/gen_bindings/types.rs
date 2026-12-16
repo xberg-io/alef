@@ -71,6 +71,7 @@ pub(super) fn gen_struct(
     core_import: &str,
     opaque_type_names: &[String],
     delegatable_deserialize_types: &AHashSet<String>,
+    type_paths: &std::collections::HashMap<String, String>,
 ) -> String {
     let mut out = String::with_capacity(512);
     let delegate_deserialize = delegatable_deserialize_types.contains(&typ.name)
@@ -97,15 +98,14 @@ pub(super) fn gen_struct(
             },
         ));
     } else {
-        let debug = if has_sensitive { "" } else { "Debug, " };
         let deserialize = if delegate_deserialize {
             ""
         } else {
             ", serde::Deserialize"
         };
-        out.push_str(&format!(
-            "#[derive({debug}Clone, Default, serde::Serialize{deserialize})]\n"
-        ));
+        // A hand-written Debug impl follows so the private carried storage need not implement
+        // Debug, and sensitive visible fields still stay redacted. ~keep
+        out.push_str(&format!("#[derive(Clone, Default, serde::Serialize{deserialize})]\n"));
     }
     if !typ.has_default && carried_fields.is_empty() {
         out.push_str(&template_env::render(
@@ -138,7 +138,7 @@ pub(super) fn gen_struct(
         ));
     }
     for field in &carried_fields {
-        let field_type = crate::codegen::skipped_fields::carried_binding_type(field, mapper, None);
+        let field_type = crate::codegen::skipped_fields::carried_core_type(field, core_import, Some(type_paths), &[]);
         out.push_str(&format!(
             "    #[serde(skip)]\n    #[allow(dead_code)]\n    {}: Option<{field_type}>,\n",
             crate::codegen::skipped_fields::carried_field_name(&field.name)
@@ -154,11 +154,19 @@ pub(super) fn gen_struct(
             module_prefix,
         ));
     }
-    out.push_str(&crate::codegen::generators::gen_redacted_struct_debug_impl(
-        &typ.name,
-        None,
-        visible_fields.iter().copied(),
-    ));
+    if carried_fields.is_empty() {
+        out.push_str(&crate::codegen::generators::gen_redacted_struct_debug_impl(
+            &typ.name,
+            None,
+            visible_fields.iter().copied(),
+        ));
+    } else {
+        out.push_str(&crate::codegen::generators::gen_struct_debug_impl(
+            &typ.name,
+            None,
+            visible_fields.iter().copied(),
+        ));
+    }
     if delegate_deserialize {
         out.push_str(&crate::codegen::generators::gen_delegating_deserialize_impl(
             typ,

@@ -153,6 +153,8 @@ fn test_gen_magnus_kwargs_constructor_hash_path_for_many_fields() {
             binding_excluded: false,
             binding_exclusion_reason: None,
             original_type: None,
+            core_field_wrapper_modeled: false,
+            carried_core_eligible: None,
         })
         .collect();
     fields[0].ty = TypeRef::Optional(Box::new(TypeRef::Primitive(PrimitiveType::U32)));
@@ -410,6 +412,8 @@ fn test_gen_php_kwargs_constructor_optional_field_passthrough() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     });
     let output = gen_php_kwargs_constructor(&typ, &simple_type_mapper);
     // Anchored on the whole initializer line: `output.contains("tag,")` also matches
@@ -454,6 +458,8 @@ fn test_gen_php_kwargs_constructor_unwrap_or_default_for_primitive() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     });
     let output = gen_php_kwargs_constructor(&typ, &simple_type_mapper);
     assert!(
@@ -510,6 +516,8 @@ fn test_gen_rustler_kwargs_constructor_optional_field() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     });
     let output = gen_rustler_kwargs_constructor(&typ, &simple_type_mapper);
     assert!(
@@ -546,6 +554,8 @@ fn test_gen_rustler_kwargs_constructor_skips_binding_excluded_fields() {
         binding_excluded: true,
         binding_exclusion_reason: Some("internal implementation detail".to_string()),
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     });
 
     let output = gen_rustler_kwargs_constructor(&typ, &simple_type_mapper);
@@ -584,6 +594,8 @@ fn test_gen_rustler_kwargs_constructor_named_type_uses_unwrap_or_default() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     });
     let output = gen_rustler_kwargs_constructor(&typ, &simple_type_mapper);
     assert!(
@@ -635,6 +647,8 @@ fn test_gen_rustler_kwargs_constructor_string_field_keeps_its_literal_default() 
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     });
     let output2 = gen_rustler_kwargs_constructor(&typ, &simple_type_mapper);
     assert!(

@@ -254,6 +254,7 @@ pub(crate) fn extract_enum(item: &syn::ItemEnum, crate_name: &str, module_path: 
     let serde_rename_all = extract_serde_rename_all(&item.attrs);
     let rename_all_fields = extract_serde_rename_all_fields(&item.attrs);
     let is_copy = has_derive(item.attrs.as_slice(), "Copy");
+    let is_clone = is_copy || has_derive(item.attrs.as_slice(), "Clone");
     let has_serde = has_derive(item.attrs.as_slice(), "Serialize") && has_derive(item.attrs.as_slice(), "Deserialize");
     let has_default = has_derive(item.attrs.as_slice(), "Default");
     let is_non_exhaustive = item.attrs.iter().any(|attr| attr.path().is_ident("non_exhaustive"));
@@ -278,6 +279,7 @@ pub(crate) fn extract_enum(item: &syn::ItemEnum, crate_name: &str, module_path: 
         is_non_exhaustive,
         binding_excluded,
         binding_exclusion_reason,
+        is_clone,
         version: extract_version_annotation(&item.attrs),
     })
 }
@@ -377,6 +379,8 @@ pub(crate) fn extract_error_enum(item: &syn::ItemEnum, crate_name: &str, module_
                                 binding_excluded,
                                 binding_exclusion_reason,
                                 original_type: None,
+                                core_field_wrapper_modeled: false,
+                                carried_core_eligible: None,
                                 version: extract_version_annotation(&f.attrs),
                             }
                         })

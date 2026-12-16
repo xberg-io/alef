@@ -76,16 +76,6 @@ pub(crate) fn gen_enum_tainted_from_binding_to_core(
         return code;
     }
 
-    let untagged = config.untagged_data_enum_names;
-    let no_untagged = AHashSet::new();
-    let expr_context = super::struct_conversion::PhpFieldExprContext {
-        typ_has_default: typ.has_default,
-        core_path: &core_path,
-        enum_names,
-        untagged_data_enum_names: untagged.unwrap_or(&no_untagged),
-        enums,
-        core_import,
-    };
     let mut post_statements: Vec<String> = Vec::new();
     let mut fields: Vec<(&str, String)> = Vec::new();
     for field in &typ.fields {
@@ -97,11 +87,8 @@ pub(crate) fn gen_enum_tainted_from_binding_to_core(
                 if !typ.has_default && !typ.has_private_fields {
                     fields.push((field.name.as_str(), "Default::default()".to_string()));
                 }
-                let expr = super::struct_conversion::gen_php_field_expr(field, expr_context);
-                let expr =
-                    super::struct_conversion::replace_binding_field(&expr, "self", &field.name, "__alef_carried_value");
                 post_statements.push(format!(
-                    "if let Some(__alef_carried_value) = val.{}.clone() {{ __result.{} = {expr}; }}",
+                    "if let Some(__alef_carried_value) = val.{} {{ __result.{} = __alef_carried_value; }}",
                     crate::codegen::skipped_fields::carried_field_name(&field.name),
                     field.name
                 ));

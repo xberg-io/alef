@@ -337,6 +337,7 @@ fn gen_struct_emits_private_carry_storage_for_explicitly_skipped_fields() {
                 optional: true,
                 binding_excluded: true,
                 binding_exclusion_reason: Some("alef(skip)".to_string()),
+                carried_core_eligible: Some(true),
                 ..FieldDef::default()
             },
         ],
@@ -346,11 +347,11 @@ fn gen_struct_emits_private_carry_storage_for_explicitly_skipped_fields() {
     let rendered = gen_struct(&typ, &IdentityMapper, &cfg);
 
     assert!(
-        rendered.contains("    pub ocr_mode: OcrMode,"),
+        rendered.contains("pub ocr_mode: OcrMode,"),
         "visible field must stay public, got:\n{rendered}"
     );
     assert!(
-        rendered.contains("    __alef_carried_ocr_switches: Option<Option<OcrSwitches>>,"),
+        rendered.contains("__alef_carried_ocr_switches: Option<Option<sample_core::OcrSwitches>>,"),
         "skipped field must live in private non-exported storage, got:\n{rendered}"
     );
     assert!(
@@ -840,3 +841,47 @@ fn gen_struct_with_rename_keeps_derive_when_no_unreproducible_serde_attrs() {
 
 #[path = "tests/php_wire_rename.rs"]
 mod php_wire_rename;
+
+/// Shared struct generators always derive serde; the private carry field must therefore carry
+/// `#[serde(skip)]` even when the backend reports `has_serde = false` (PHP's non-serde branch),
+/// or serialization would expose hidden state under `__alef_carried_*` and impose trait bounds.
+#[test]
+fn carried_field_is_serde_skipped_even_when_has_serde_is_false() {
+    let typ = type_with_fields(
+        "Settings",
+        vec![
+            plain_field("label", TypeRef::String),
+            FieldDef {
+                name: "internal".to_string(),
+                ty: TypeRef::String,
+                binding_excluded: true,
+                binding_exclusion_reason: Some("alef(skip)".to_string()),
+                carried_core_eligible: Some(true),
+                ..FieldDef::default()
+            },
+        ],
+        Default::default(),
+    );
+    let mut cfg = base_cfg();
+    cfg.has_serde = false;
+    let rendered = gen_struct_with_per_field_attrs(&typ, &IdentityMapper, &cfg, |_| vec![]);
+
+    let lines: Vec<&str> = rendered.lines().collect();
+    let field_at = lines
+        .iter()
+        .position(|line| line.trim() == "__alef_carried_internal: Option<String>,")
+        .unwrap_or_else(|| panic!("carry field missing:\n{rendered}"));
+    assert!(
+        lines[..field_at]
+            .iter()
+            .rev()
+            .take_while(|line| line.trim_start().starts_with("#["))
+            .any(|line| line.trim() == "#[serde(skip)]"),
+        "carry field must be serde-skipped even when cfg.has_serde is false:\n{rendered}"
+    );
+    assert!(
+        !rendered.contains("pub __alef_carried_internal"),
+        "carry storage must stay private:\n{rendered}"
+    );
+    syn::parse_file(&rendered).expect("struct with serde-skipped carry field must parse");
+}

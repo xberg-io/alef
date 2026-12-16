@@ -29,6 +29,8 @@ fn simple_field(name: &str, ty: TypeRef) -> FieldDef {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     }
 }
 
@@ -148,6 +150,7 @@ fn test_gen_unit_enum_type_produces_type_string_and_const_block() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        is_clone: false,
     };
     let out = gen_unit_enum_type(&enum_def);
     assert!(out.contains("type Status string"));
@@ -255,6 +258,7 @@ fn test_gen_data_enum_sealed_interface() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        is_clone: false,
     };
     let out = gen_data_enum_type(&enum_def);
     assert!(out.contains("type AuthConfig interface"));
@@ -558,6 +562,7 @@ fn make_passthrough_enum() -> EnumDef {
         excluded_variants: vec![],
         version: Default::default(),
         has_default: false,
+        is_clone: false,
     }
 }
 
@@ -641,6 +646,7 @@ fn make_unit_enum(name: &str, rename_all: Option<&str>, variants: Vec<EnumVarian
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        is_clone: false,
     }
 }
 
@@ -716,6 +722,8 @@ fn make_tuple_variant(name: &str, serde_rename: Option<&str>) -> EnumVariant {
             binding_excluded: false,
             binding_exclusion_reason: None,
             original_type: None,
+            core_field_wrapper_modeled: false,
+            carried_core_eligible: None,
         }],
         is_default: false,
         serde_rename: serde_rename.map(str::to_string),
@@ -751,6 +759,7 @@ fn make_newtype_tuple_enum(name: &str, rename_all: Option<&str>, variants: Vec<E
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        is_clone: false,
     }
 }
 
@@ -1247,6 +1256,7 @@ fn gen_data_enum_sealed_interface_doc_lists_all_variants_with_go_casing() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        is_clone: false,
     };
     let out = gen_data_enum_type(&enum_def);
     assert!(
@@ -1716,6 +1726,7 @@ fn gen_data_enum_type_externally_tagged_round_trip_matches_serde_wire_shape() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        is_clone: false,
     };
 
     let out = gen_data_enum_type(&enum_def);

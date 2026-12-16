@@ -99,6 +99,7 @@ pub(super) fn sanitize_unknown_types(api: &mut ApiSurface) {
             }
         }
     }
+    crate::codegen::skipped_fields::mark_carried_core_eligibility(api);
 }
 
 /// Sanitize `field.ty` in place, keeping a record of the Rust type it had beforehand.

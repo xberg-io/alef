@@ -161,6 +161,8 @@ pub(super) fn make_field(name: &str, ty: TypeRef, optional: bool) -> FieldDef {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     }
 }
 
@@ -378,6 +380,7 @@ fn gen_enum_unit_variants_emit_ruby_symbols() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        is_clone: false,
     };
     let code = gen_enum(&enum_def, "test_lib", None, &[]);
     assert!(code.contains("enum Status"), "must emit enum definition");
@@ -484,6 +487,7 @@ pub(super) fn make_data_enum(name: &str, serde_tag: Option<&str>) -> EnumDef {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        is_clone: false,
     }
 }
 
@@ -586,4 +590,45 @@ fn byte_field_getters_use_the_non_deprecated_str_from_slice() {
         assert!(!body.starts_with("unsafe"), "{code}");
         syn::parse_str::<syn::ImplItemFn>(&code).unwrap_or_else(|e| panic!("getter must parse: {e}\n{code}"));
     }
+}
+
+/// A delegated instance method rebuilds the core struct from `&self`; the carried skipped
+/// field must be cloned from private storage and restored onto the rebuilt core value before
+/// the core call, or the method sees `Default::default()` instead of the round-tripped value.
+#[test]
+fn instance_method_restores_carried_skipped_field_before_core_call() {
+    let mut internal = make_field(
+        "internal",
+        TypeRef::Primitive(crate::core::ir::PrimitiveType::U64),
+        false,
+    );
+    internal.binding_excluded = true;
+    internal.binding_exclusion_reason = Some("alef(skip)".to_string());
+    internal.carried_core_eligible = Some(true);
+    let typ = make_typedef(
+        "CarriedConfig",
+        vec![make_field("label", TypeRef::String, false), internal],
+    );
+    let method = MethodDef {
+        name: "run".to_string(),
+        params: vec![],
+        return_type: TypeRef::Unit,
+        receiver: Some(ReceiverKind::Ref),
+        ..MethodDef::default()
+    };
+
+    let code = gen_instance_method(&method, &MagnusMapper, &typ, &Default::default(), "test_lib");
+    let restore = "if let Some(__alef_carried_value) = self.__alef_carried_internal.clone() { __alef_core_self.internal = __alef_carried_value; }";
+    let restore_at = code
+        .find(restore)
+        .unwrap_or_else(|| panic!("method must restore the carried skipped field:\n{code}"));
+    let call_at = code
+        .find("core_self.run()")
+        .unwrap_or_else(|| panic!("expected the core method call:\n{code}"));
+    assert!(
+        restore_at < call_at,
+        "the carried value must be restored before the core call:\n{code}"
+    );
+    syn::parse_file(&format!("impl CarriedConfig {{ {code} }}"))
+        .expect("method with carried restore must be valid Rust");
 }

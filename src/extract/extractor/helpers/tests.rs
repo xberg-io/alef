@@ -695,3 +695,37 @@ fn is_static_str_ref_matches_only_a_static_borrow_of_str() {
         );
     }
 }
+
+#[test]
+fn core_field_type_is_modeled_accepts_only_reconstructable_shapes() {
+    use super::field_types::core_field_type_is_modeled;
+    for accepted in [
+        "String",
+        "u64",
+        "bool",
+        "Option<OcrSwitches>",
+        "Option<Vec<String>>",
+        "std::path::PathBuf",
+        "std::time::Duration",
+    ] {
+        assert!(
+            core_field_type_is_modeled(&parse_type(accepted)),
+            "`{accepted}` must be modeled for core-typed carry storage"
+        );
+    }
+    for rejected in [
+        "Mutex<Foo>",
+        "Rc<String>",
+        "Cursor<Bytes>",
+        "&'static str",
+        "[Foo; 4]",
+        "Foo<Bar>",
+        "Vec<OcrSwitches>",
+        "Option<tokio::sync::Mutex<Foo>>",
+    ] {
+        assert!(
+            !core_field_type_is_modeled(&parse_type(rejected)),
+            "`{rejected}` must not be modeled for core-typed carry storage"
+        );
+    }
+}

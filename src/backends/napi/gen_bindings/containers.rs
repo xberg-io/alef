@@ -125,6 +125,9 @@ impl ContainerContext {
     pub(super) fn binding_type(&self, typ: &TypeDef) -> TypeDef {
         let mut binding = typ.clone();
         for field in &mut binding.fields {
+            if field.binding_excluded {
+                continue;
+            }
             field.ty = self.binding_type_ref(&field.ty);
         }
         binding

@@ -134,6 +134,8 @@ fn flatten_json_field_forces_builder_emission_below_auto_threshold() {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                core_field_wrapper_modeled: false,
+                carried_core_eligible: None,
             },
             FieldDef {
                 version: Default::default(),
@@ -160,6 +162,8 @@ fn flatten_json_field_forces_builder_emission_below_auto_threshold() {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                core_field_wrapper_modeled: false,
+                carried_core_eligible: None,
             },
         ],
         methods: vec![],

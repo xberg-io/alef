@@ -633,3 +633,17 @@ fn should_keep_the_php_casing_for_a_named_field() {
         "named fields keep the casing every other stub property already uses"
     );
 }
+
+#[test]
+fn carried_constructor_initializes_private_storage_to_none() {
+    let mut internal = field("internal", TypeRef::String, None);
+    internal.binding_excluded = true;
+    internal.binding_exclusion_reason = Some("alef(skip)".to_string());
+    internal.carried_core_eligible = Some(true);
+    let typ = policy(true, vec![field("label", TypeRef::String, None), internal]);
+    let inits = carried_constructor_inits(&typ);
+    assert_eq!(
+        inits,
+        vec!["__alef_carried_internal: ::core::default::Default::default()".to_string()]
+    );
+}

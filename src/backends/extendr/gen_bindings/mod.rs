@@ -86,6 +86,7 @@ impl Backend for ExtendrBackend {
             .collect();
         json_passthrough_enum_names_vec.sort();
         let mut cfg = Self::binding_config(&core_import, &flat_data_enum_names_vec);
+        cfg.type_paths = Some(&type_paths);
         // Computed early (depends only on `api`) so the delegating-`Deserialize` decision below
         // can reuse the exact set that later gates `gen_from_core_to_binding_cfg` (`core_to_binding`
         // further down) -- guaranteeing the `From<core::Type>` a delegating `Deserialize` needs is

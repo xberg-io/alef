@@ -27,6 +27,8 @@ fn test_default_value_bool_true_python() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
     assert_eq!(default_value_for_field(&field, "python"), "True");
 }
@@ -58,6 +60,8 @@ fn test_default_value_bool_false_go() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
     assert_eq!(default_value_for_field(&field, "go"), "false");
 }
@@ -89,6 +93,8 @@ fn test_default_value_string_literal() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
     assert_eq!(default_value_for_field(&field, "python"), "\"hello\"");
     assert_eq!(default_value_for_field(&field, "java"), "\"hello\"");
@@ -121,6 +127,8 @@ fn test_default_value_int_literal() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
     let result = default_value_for_field(&field, "python");
     assert_eq!(result, "42");
@@ -153,6 +161,8 @@ fn test_default_value_none() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
     assert_eq!(default_value_for_field(&field, "python"), "None");
     assert_eq!(default_value_for_field(&field, "go"), "nil");
@@ -187,6 +197,8 @@ fn test_default_value_fallback_string() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
     assert_eq!(default_value_for_field(&field, "python"), "\"custom\"");
 }
@@ -218,6 +230,8 @@ fn test_default_value_float_literal() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
     let result = default_value_for_field(&field, "python");
     assert!(result.contains("1.5"));
@@ -250,6 +264,8 @@ fn test_default_value_no_typed_no_default() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
     assert_eq!(default_value_for_field(&field, "python"), "0");
     assert_eq!(default_value_for_field(&field, "go"), "0");
@@ -281,6 +297,8 @@ fn test_default_value_bool_literal_ruby() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
     assert_eq!(default_value_for_field(&field, "ruby"), "true");
     assert_eq!(default_value_for_field(&field, "php"), "true");
@@ -316,6 +334,8 @@ fn test_default_value_bool_literal_r() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
     assert_eq!(default_value_for_field(&field, "r"), "FALSE");
 }
@@ -347,6 +367,8 @@ fn test_default_value_string_literal_rust() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
     assert_eq!(default_value_for_field(&field, "rust"), "\"hello\".to_string()");
 }
@@ -378,6 +400,8 @@ fn test_default_value_string_literal_escapes_quotes() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
     assert_eq!(default_value_for_field(&field, "python"), "\"say \\\"hi\\\"\"");
 }
@@ -409,6 +433,8 @@ fn test_default_value_float_literal_whole_number() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
     let result = default_value_for_field(&field, "python");
     assert!(result.contains('.'), "whole-number float should contain '.': {result}");
@@ -441,6 +467,8 @@ fn test_default_value_enum_variant_per_language() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
     assert_eq!(default_value_for_field(&field, "python"), "OutputFormat.JSON_OUTPUT");
     assert_eq!(default_value_for_field(&field, "ruby"), "OutputFormat::JsonOutput");
@@ -479,6 +507,8 @@ fn test_default_value_empty_vec_per_language() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
     assert_eq!(default_value_for_field(&field, "python"), "[]");
     assert_eq!(default_value_for_field(&field, "ruby"), "[]");
@@ -517,6 +547,8 @@ fn test_default_value_empty_map_per_language() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
     assert_eq!(default_value_for_field(&field, "python"), "{}");
     assert_eq!(default_value_for_field(&field, "go"), "nil");
@@ -551,6 +583,8 @@ fn test_default_value_empty_bool_primitive() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
     assert_eq!(default_value_for_field(&field, "python"), "False");
     assert_eq!(default_value_for_field(&field, "ruby"), "false");
@@ -584,6 +618,8 @@ fn test_default_value_empty_float_primitive() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
     assert_eq!(default_value_for_field(&field, "python"), "0.0");
 }
@@ -615,6 +651,8 @@ fn test_default_value_empty_string_type() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
     assert_eq!(default_value_for_field(&field, "rust"), "String::new()");
     assert_eq!(default_value_for_field(&field, "python"), "\"\"");
@@ -647,6 +685,8 @@ fn test_default_value_empty_bytes_type() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
     assert_eq!(default_value_for_field(&field, "python"), "b\"\"");
     assert_eq!(default_value_for_field(&field, "go"), "[]byte{}");
@@ -680,6 +720,8 @@ fn test_default_value_empty_json_type() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
     assert_eq!(default_value_for_field(&field, "python"), "{}");
     assert_eq!(default_value_for_field(&field, "ruby"), "{}");
@@ -715,6 +757,8 @@ fn test_default_value_none_ruby_php_r() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
     assert_eq!(default_value_for_field(&field, "ruby"), "nil");
     assert_eq!(default_value_for_field(&field, "php"), "null");
@@ -913,6 +957,8 @@ fn serde_default_function_is_never_emitted_as_a_callable_in_generated_rust() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
 
     // A caller with no `TypeDef` cannot recover the real value, so it must FAIL rather than

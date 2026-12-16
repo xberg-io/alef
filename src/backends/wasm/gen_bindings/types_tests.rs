@@ -89,6 +89,7 @@ fn nested_optional_jsvalue_constructor_matches_storage_without_core_default() {
         &[],
         true,
         "AlefTestData",
+        &ahash::AHashMap::new(),
     );
     let constructor = gen_new_method(
         &typ,
@@ -247,6 +248,7 @@ fn complex_wrapper_does_not_change_ordinary_sibling_with_same_type() {
         &[],
         true,
         "AlefTestData",
+        &ahash::AHashMap::new(),
     );
     let constructor = gen_new_method(
         &typ,
@@ -321,6 +323,7 @@ fn excluded_complex_wrapper_does_not_change_included_sibling_with_same_type() {
         &[],
         true,
         "AlefTestData",
+        &ahash::AHashMap::new(),
     );
     let constructor = gen_new_method(
         &typ,
@@ -893,6 +896,7 @@ fn gen_struct_never_derives_serde_even_with_container_conversion() {
         &[],
         true,
         "AlefTestData",
+        &ahash::AHashMap::new(),
     );
     assert!(
         !out.contains("Serialize"),
@@ -1071,6 +1075,7 @@ fn a_text_projected_union_field_keeps_a_lossless_companion() {
         &[],
         true,
         "AlefTestData",
+        &ahash::AHashMap::new(),
     );
     assert!(declaration.contains("content: Option<String>,"), "{declaration}");
     assert!(declaration.contains("content_value: Option<JsValue>,"), "{declaration}");
@@ -1117,6 +1122,7 @@ fn a_union_without_the_text_opt_in_gets_no_companion() {
         &[],
         true,
         "AlefTestData",
+        &ahash::AHashMap::new(),
     );
     let methods = text_union_methods(&typ, &mapper);
     assert!(!declaration.contains("content_value"), "{declaration}");
@@ -1185,6 +1191,7 @@ fn gen_struct_emits_a_copy_on_write_handle_with_a_hidden_mirror() {
         &[],
         true,
         "AlefPaletteData",
+        &ahash::AHashMap::new(),
     );
 
     for expected in [
@@ -1241,6 +1248,7 @@ fn gen_struct_leaves_default_to_the_delegating_impl_for_a_convertible_default_ty
         &[],
         true,
         "AlefPaletteData",
+        &ahash::AHashMap::new(),
     );
 
     assert!(
@@ -1251,4 +1259,145 @@ fn gen_struct_leaves_default_to_the_delegating_impl_for_a_convertible_default_ty
         !out.contains("impl ::core::default::Default for WasmPalette"),
         "the delegating Default impl is emitted by gen_struct, not the mirror wrapper;\n{out}"
     );
+}
+
+/// WASM stores tagged-data-enum fields as `JsValue` and complex transparent-newtype fields as
+/// `JsValue` for JS callers, but a carried skipped field must keep the core type directly so its
+/// private storage, constructor init (`None`), and both conversions agree with no serde bridge.
+#[test]
+fn carried_skipped_tagged_enum_and_newtype_fields_use_core_types() {
+    use crate::codegen::conversions::{ConversionConfig, gen_from_binding_to_core_cfg, gen_from_core_to_binding_cfg};
+    use crate::core::ir::{NewtypeWrapper, NewtypeWrapperMetadata};
+
+    let typ = TypeDef {
+        name: "Options".to_string(),
+        rust_path: "fixture::Options".to_string(),
+        fields: vec![
+            FieldDef {
+                name: "label".to_string(),
+                ty: TypeRef::String,
+                ..Default::default()
+            },
+            FieldDef {
+                name: "mode".to_string(),
+                ty: TypeRef::Named("Mode".to_string()),
+                binding_excluded: true,
+                binding_exclusion_reason: Some("alef(skip)".to_string()),
+                carried_core_eligible: Some(true),
+                core_field_wrapper_modeled: true,
+                ..Default::default()
+            },
+            FieldDef {
+                name: "secret".to_string(),
+                ty: TypeRef::String,
+                binding_excluded: true,
+                binding_exclusion_reason: Some("alef(skip)".to_string()),
+                carried_core_eligible: Some(true),
+                core_field_wrapper_modeled: true,
+                newtype_wrapper: Some(NewtypeWrapper::encode_explicit(&[
+                    NewtypeWrapperMetadata::transparent_string(
+                        "fixture::SecretString",
+                        "from_secret",
+                        "expose_secret",
+                        Vec::new(),
+                    ),
+                ])),
+                ..Default::default()
+            },
+            FieldDef {
+                name: "maybe_mode".to_string(),
+                ty: TypeRef::Optional(Box::new(TypeRef::Named("Mode".to_string()))),
+                binding_excluded: true,
+                binding_exclusion_reason: Some("doc(hidden)".to_string()),
+                carried_core_eligible: Some(true),
+                core_field_wrapper_modeled: true,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    let tagged = enum_names(&["Mode"]);
+    let mut core_paths = ahash::AHashMap::new();
+    core_paths.insert("Mode".to_string(), "fixture::Mode".to_string());
+
+    let declaration = gen_struct(
+        &typ,
+        &mapper(),
+        &[],
+        "fixture",
+        "Wasm",
+        &tagged,
+        &[],
+        true,
+        "AlefOptionsData",
+        &core_paths,
+    );
+    assert!(
+        declaration.contains("__alef_carried_mode: Option<fixture::Mode>,"),
+        "tagged enum storage must be the core enum, not JsValue: {declaration}"
+    );
+    assert!(
+        declaration.contains("__alef_carried_secret: Option<fixture::SecretString>,"),
+        "newtype storage must be the core newtype, not JsValue: {declaration}"
+    );
+    assert!(
+        declaration.contains("__alef_carried_maybe_mode: Option<Option<fixture::Mode>>,"),
+        "optional tagged enum storage must be Option<core Option<enum>>: {declaration}"
+    );
+    assert!(
+        !declaration.contains("__alef_carried_mode: Option<JsValue>"),
+        "{declaration}"
+    );
+    syn::parse_file(&declaration).expect("WASM mirror with carried core fields must parse");
+
+    let constructor = gen_new_method(
+        &typ,
+        &mapper(),
+        &[],
+        "Wasm",
+        &tagged,
+        &AHashSet::new(),
+        "AlefOptionsData",
+    );
+    assert!(constructor.contains("__alef_carried_mode: None"), "{constructor}");
+    assert!(constructor.contains("__alef_carried_secret: None"), "{constructor}");
+    assert!(constructor.contains("__alef_carried_maybe_mode: None"), "{constructor}");
+
+    let config = ConversionConfig {
+        type_name_prefix: "Wasm",
+        map_uses_jsvalue: true,
+        tagged_data_enum_names: Some(&tagged),
+        core_type_paths: Some(&core_paths),
+        ..Default::default()
+    };
+    let opaque = AHashSet::new();
+    let from_core = gen_from_core_to_binding_cfg(&typ, "fixture", &opaque, &config);
+    assert!(
+        from_core.contains("__alef_carried_mode: Some(val.mode.clone())"),
+        "{from_core}"
+    );
+    assert!(
+        from_core.contains("__alef_carried_secret: Some(val.secret.clone())"),
+        "{from_core}"
+    );
+    assert!(
+        from_core.contains("__alef_carried_maybe_mode: Some(val.maybe_mode.clone())"),
+        "{from_core}"
+    );
+    assert!(!from_core.contains("serde_wasm_bindgen"), "{from_core}");
+
+    let to_core = gen_from_binding_to_core_cfg(&typ, "fixture", &config);
+    assert!(
+        to_core.contains(
+            "if let Some(__alef_carried_value) = val.__alef_carried_mode { __result.mode = __alef_carried_value; }"
+        ),
+        "{to_core}"
+    );
+    assert!(
+        to_core.contains(
+            "if let Some(__alef_carried_value) = val.__alef_carried_secret { __result.secret = __alef_carried_value; }"
+        ),
+        "{to_core}"
+    );
+    assert!(!to_core.contains("serde_wasm_bindgen"), "{to_core}");
 }

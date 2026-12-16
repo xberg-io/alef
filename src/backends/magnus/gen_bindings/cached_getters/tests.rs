@@ -94,6 +94,7 @@ fn scalar_shapes_keep_their_plain_getter_and_gain_no_cache_field() {
         true,
         &[],
         false,
+        &std::collections::HashMap::new(),
     );
     assert!(!struct_code.contains("AlefCachedValue"), "{struct_code}");
     assert!(!struct_code.contains("__alef_cached_"), "{struct_code}");
@@ -145,6 +146,7 @@ fn struct_declaration_adds_a_marked_cache_field_for_every_mirrored_field() {
         true,
         &[],
         false,
+        &std::collections::HashMap::new(),
     );
     assert!(
         code.contains("#[derive(magnus::TypedData)]\n#[magnus(class = \"TestLib::ExtractionResult\", mark)]"),

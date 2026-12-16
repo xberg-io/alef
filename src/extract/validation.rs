@@ -315,6 +315,8 @@ mod tests {
             binding_exclusion_reason: None,
             original_type: Some(original_type.to_string()),
             version: Default::default(),
+            core_field_wrapper_modeled: false,
+            carried_core_eligible: None,
         }
     }
 
@@ -646,6 +648,7 @@ mod tests {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 excluded_variants: vec![],
+                is_clone: false,
                 version: Default::default(),
             }],
             errors: vec![ErrorDef {
@@ -721,6 +724,7 @@ mod tests {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 excluded_variants: vec![],
+                is_clone: false,
                 version: Default::default(),
             }],
             ..ApiSurface::default()

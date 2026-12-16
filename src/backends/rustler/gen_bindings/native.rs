@@ -117,6 +117,7 @@ pub(super) fn term_decoded_type_names(
 pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
     let mapper = RustlerMapper;
     let core_import = config.core_import_name();
+    let rustler_type_paths = crate::codegen::generators::type_paths::build_type_path_lookup(api);
     // This binding's own configured feature set (already expanded through the core crate's
     // `[features]` graph), used to decide whether a FOREIGN-owned cfg-gated enum variant is
     // provably unreachable for this binding -- see
@@ -319,6 +320,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
                 &core_import,
                 &opaque_type_names_vec,
                 &core_to_binding_for_deserialize,
+                &rustler_type_paths,
             ));
             if typ.has_default && !typ.fields.is_empty() {
                 let core_default = core_to_binding_for_deserialize

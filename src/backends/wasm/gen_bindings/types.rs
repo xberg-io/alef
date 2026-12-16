@@ -56,6 +56,7 @@ pub(super) fn gen_struct(
     source_crate_remaps: &[(&str, &str)],
     is_core_to_binding_convertible: bool,
     value_name: &str,
+    core_type_paths: &ahash::AHashMap<String, String>,
 ) -> String {
     use super::field_references_excluded_type;
 
@@ -101,14 +102,23 @@ pub(super) fn gen_struct(
         }
     }
 
+    let carried_type_paths: std::collections::HashMap<String, String> = core_type_paths
+        .iter()
+        .map(|(name, path)| (name.clone(), path.clone()))
+        .collect();
     for field in crate::codegen::skipped_fields::carried_skipped_fields(typ) {
         if field_references_excluded_type(&field.ty, exclude_types) {
             continue;
         }
-        let field_type = crate::codegen::skipped_fields::carried_binding_type(field, mapper, None);
+        let core_type = crate::codegen::skipped_fields::carried_core_type(
+            field,
+            core_import,
+            Some(&carried_type_paths),
+            source_crate_remaps,
+        );
         fields.push((
             crate::codegen::skipped_fields::carried_field_name(&field.name),
-            format!("Option<{field_type}>"),
+            format!("Option<{core_type}>"),
         ));
     }
 

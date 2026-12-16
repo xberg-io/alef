@@ -54,6 +54,7 @@ fn unit_enum() -> EnumDef {
         excluded_variants: vec![],
         version: Default::default(),
         has_default: false,
+        is_clone: false,
     }
 }
 
@@ -93,6 +94,8 @@ fn data_enum() -> EnumDef {
                         binding_excluded: false,
                         binding_exclusion_reason: None,
                         original_type: None,
+                        core_field_wrapper_modeled: false,
+                        carried_core_eligible: None,
                     },
                     FieldDef {
                         version: Default::default(),
@@ -119,6 +122,8 @@ fn data_enum() -> EnumDef {
                         binding_excluded: false,
                         binding_exclusion_reason: None,
                         original_type: None,
+                        core_field_wrapper_modeled: false,
+                        carried_core_eligible: None,
                     },
                 ],
                 doc: String::new(),
@@ -161,6 +166,8 @@ fn data_enum() -> EnumDef {
                         binding_excluded: false,
                         binding_exclusion_reason: None,
                         original_type: None,
+                        core_field_wrapper_modeled: false,
+                        carried_core_eligible: None,
                     },
                     FieldDef {
                         version: Default::default(),
@@ -187,6 +194,8 @@ fn data_enum() -> EnumDef {
                         binding_excluded: false,
                         binding_exclusion_reason: None,
                         original_type: None,
+                        core_field_wrapper_modeled: false,
+                        carried_core_eligible: None,
                     },
                 ],
                 doc: String::new(),
@@ -216,6 +225,7 @@ fn data_enum() -> EnumDef {
         excluded_variants: vec![],
         version: Default::default(),
         has_default: false,
+        is_clone: false,
     }
 }
 
@@ -301,6 +311,7 @@ fn sensitive_struct_uses_redacted_debug_impl() {
         "my_crate",
         &[],
         &AHashSet::new(),
+        &std::collections::HashMap::new(),
     );
 
     assert!(!derive_line(&rendered).contains("Debug"), "{rendered}");
@@ -533,6 +544,8 @@ fn test_gen_enum_tuple_named_uses_nif_struct() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    core_field_wrapper_modeled: false,
+                    carried_core_eligible: None,
                 }],
                 is_tuple: true,
                 doc: String::new(),
@@ -573,6 +586,8 @@ fn test_gen_enum_tuple_named_uses_nif_struct() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    core_field_wrapper_modeled: false,
+                    carried_core_eligible: None,
                 }],
                 is_tuple: true,
                 doc: String::new(),
@@ -600,6 +615,7 @@ fn test_gen_enum_tuple_named_uses_nif_struct() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        is_clone: false,
     };
 
     let result = gen_enum(&format_enum, "SampleCrate", &ApiSurface::default(), "mylib", None);
@@ -716,6 +732,8 @@ fn test_flat_data_enum_from_core_uses_full_rust_path() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    core_field_wrapper_modeled: false,
+                    carried_core_eligible: None,
                 }],
                 is_tuple: true,
                 doc: String::new(),
@@ -743,6 +761,7 @@ fn test_flat_data_enum_from_core_uses_full_rust_path() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        is_clone: false,
     };
 
     let from_core = gen_rustler_flat_data_enum_from_core(&enum_def, "sample_crate", None);
@@ -794,6 +813,8 @@ fn test_field_type_for_rustler_primitives() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
     assert_eq!(field_type_for_rustler(&bool_field), "bool");
     let str_field = FieldDef {
@@ -862,6 +883,7 @@ fn gen_struct_delegates_for_sound_two_field_pair() {
         "my_crate",
         &[],
         &delegatable,
+        &std::collections::HashMap::new(),
     );
 
     assert!(
@@ -895,6 +917,7 @@ fn gen_struct_keeps_derive_when_not_in_delegatable_set() {
         "my_crate",
         &[],
         &AHashSet::new(),
+        &std::collections::HashMap::new(),
     );
 
     assert!(derive_line(rendered.as_str()).contains("serde::Deserialize"));
@@ -919,6 +942,7 @@ fn gen_struct_keeps_derive_when_unsound_opaque_field() {
         "my_crate",
         &opaque_names,
         &delegatable,
+        &std::collections::HashMap::new(),
     );
 
     // Falls back to the derived, field-by-field Deserialize -- the existing
@@ -939,6 +963,7 @@ fn gen_struct_never_delegates_without_container_conversion() {
         "my_crate",
         &[],
         &delegatable,
+        &std::collections::HashMap::new(),
     );
 
     assert!(derive_line(rendered.as_str()).contains("serde::Deserialize"));
@@ -1042,4 +1067,66 @@ fn flat_data_enum_arc_payloads_are_unwrapped_and_wrapped() {
         to_core.contains("val.batch.unwrap_or_default().into_iter().map(|v| std::sync::Arc::new(v.into())).collect()"),
         "binding→core must re-wrap each Vec<Arc<T>> element, got:\n{to_core}"
     );
+}
+
+/// A carried skipped field must not become an Elixir struct key: the manual Encoder/Decoder
+/// emit only visible fields, decode initializes the private core storage to `None`, and the
+/// generated Rust still parses with the serde skip on the private field.
+#[test]
+fn carried_skipped_field_is_encoded_absent_and_decoded_none() {
+    let mut internal = string_field("internal");
+    internal.binding_excluded = true;
+    internal.binding_exclusion_reason = Some("alef(skip)".to_string());
+    internal.carried_core_eligible = Some(true);
+    internal.core_field_wrapper_modeled = true;
+    let typ = TypeDef {
+        name: "CarriedConfig".to_string(),
+        rust_path: "my_crate::CarriedConfig".to_string(),
+        is_clone: true,
+        has_default: true,
+        fields: vec![string_field("label"), internal],
+        ..Default::default()
+    };
+    let rendered = gen_struct(
+        &typ,
+        &crate::backends::rustler::type_map::RustlerMapper,
+        "MyApp.Native",
+        &AHashSet::new(),
+        "my_crate",
+        &[],
+        &AHashSet::new(),
+        &std::collections::HashMap::new(),
+    );
+
+    assert!(
+        rendered.contains("__alef_carried_internal: Option<String>,"),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains("impl ::rustler::Encoder for CarriedConfig"),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains(
+            "impl<'__rustler_decode_lifetime> ::rustler::Decoder<'__rustler_decode_lifetime> for CarriedConfig"
+        ),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains("__alef_carried_internal: None,"),
+        "decoder must start private storage empty:\n{rendered}"
+    );
+    assert!(
+        !rendered.contains("atom_internal"),
+        "carried field must not become an Elixir atom/key:\n{rendered}"
+    );
+    assert!(
+        !derive_line(&rendered).contains("Debug"),
+        "carried struct uses the manual field-by-field Debug impl:\n{rendered}"
+    );
+    assert!(
+        rendered.contains("impl std::fmt::Debug for CarriedConfig"),
+        "{rendered}"
+    );
+    syn::parse_file(&rendered).expect("Rustler manual codec output must parse");
 }

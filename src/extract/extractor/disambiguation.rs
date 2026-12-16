@@ -287,6 +287,7 @@ mod tests {
             excluded_variants: vec![],
             version: Default::default(),
             has_default: false,
+            is_clone: false,
         }
     }
 

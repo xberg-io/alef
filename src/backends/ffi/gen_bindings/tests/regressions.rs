@@ -1340,6 +1340,8 @@ fn test_optional_bytes_field_accessor_emits_out_len_and_length_writes() {
         original_type: None,
         binding_excluded: false,
         binding_exclusion_reason: None,
+        core_field_wrapper_modeled: false,
+        carried_core_eligible: None,
     };
 
     let typ = TypeDef {
