@@ -64,6 +64,7 @@ pub(super) fn gen_opaque_resource(typ: &TypeDef, core_import: &str, _opaque_type
 /// it here guarantees the `From<core::Type>` a delegating `Deserialize` needs is always emitted
 /// for any type it names. See `struct_wants_deserialize_delegation`'s doc comment. ~keep
 #[cfg(test)]
+#[allow(clippy::too_many_arguments)]
 pub(super) fn gen_struct(
     typ: &TypeDef,
     mapper: &crate::backends::rustler::type_map::RustlerMapper,
