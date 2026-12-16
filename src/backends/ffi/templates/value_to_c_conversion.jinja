@@ -5,16 +5,22 @@
 {%- elif type_class == "string" %}
   {{ indent }}match CString::new({{ expr }}.to_string()) {
   {{ indent }} Ok(cs) => cs.into_raw(),
-  {{ indent }} Err(_) => {
-  {{ indent }}  set_last_error(ALEF_FFI_CONVERSION_ERROR, "FFI field value contains an interior NUL byte");
+  {{ indent }} Err(error) => {
+  {{ indent }}  set_last_error(
+  {{ indent }}   ALEF_FFI_CONVERSION_ERROR,
+  {{ indent }}   &format!("{{ context_label }}: return value contains an interior NUL byte at position {}", error.nul_position()),
+  {{ indent }}  );
   {{ indent }}  std::ptr::null_mut()
   {{ indent }} },
   {{ indent }}}
 {%- elif type_class == "path" %}
   {{ indent }}match CString::new({{ expr }}.to_string_lossy().to_string()) {
   {{ indent }} Ok(cs) => cs.into_raw(),
-  {{ indent }} Err(_) => {
-  {{ indent }}  set_last_error(ALEF_FFI_CONVERSION_ERROR, "FFI path value contains an interior NUL byte");
+  {{ indent }} Err(error) => {
+  {{ indent }}  set_last_error(
+  {{ indent }}   ALEF_FFI_CONVERSION_ERROR,
+  {{ indent }}   &format!("{{ context_label }}: return value contains an interior NUL byte at position {}", error.nul_position()),
+  {{ indent }}  );
   {{ indent }}  std::ptr::null_mut()
   {{ indent }} },
   {{ indent }}}
@@ -22,13 +28,19 @@
   {{ indent }}match serde_json::to_string(&{{ expr }}) {
   {{ indent }} Ok(s) => match CString::new(s) {
   {{ indent }} Ok(cs) => cs.into_raw(),
-  {{ indent }} Err(_) => {
-  {{ indent }}  set_last_error(ALEF_FFI_CONVERSION_ERROR, "FFI JSON value contains an interior NUL byte");
+  {{ indent }} Err(error) => {
+  {{ indent }}  set_last_error(
+  {{ indent }}   ALEF_FFI_CONVERSION_ERROR,
+  {{ indent }}   &format!("{{ context_label }}: return value contains an interior NUL byte at position {}", error.nul_position()),
+  {{ indent }}  );
   {{ indent }}  std::ptr::null_mut()
   {{ indent }} },
   {{ indent }} },
-  {{ indent }} Err(_) => {
-  {{ indent }}  set_last_error(ALEF_FFI_CONVERSION_ERROR, "failed to serialize FFI field value");
+  {{ indent }} Err(error) => {
+  {{ indent }}  set_last_error(
+  {{ indent }}   ALEF_FFI_CONVERSION_ERROR,
+  {{ indent }}   &format!("{{ context_label }}: failed to serialize return value as JSON: {}", error),
+  {{ indent }}  );
   {{ indent }}  std::ptr::null_mut()
   {{ indent }} },
   {{ indent }}}

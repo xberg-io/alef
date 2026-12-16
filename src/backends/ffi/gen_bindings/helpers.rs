@@ -60,6 +60,7 @@ pub(super) fn gen_value_to_c(
     indent: &str,
     enum_names: &AHashSet<String>,
     clone_names: &AHashSet<String>,
+    context_label: &str,
 ) -> String {
     match ty {
         TypeRef::Primitive(p) => {
@@ -74,6 +75,7 @@ pub(super) fn gen_value_to_c(
                     type_class => type_class,
                     expr => expr,
                     indent => indent,
+                    context_label => context_label,
                 },
             )
         }
@@ -83,6 +85,7 @@ pub(super) fn gen_value_to_c(
                 type_class => "string",
                 expr => expr,
                 indent => indent,
+                context_label => context_label,
             },
         ),
         TypeRef::Path => crate::backends::ffi::template_env::render(
@@ -91,6 +94,7 @@ pub(super) fn gen_value_to_c(
                 type_class => "path",
                 expr => expr,
                 indent => indent,
+                context_label => context_label,
             },
         ),
         TypeRef::Json => crate::backends::ffi::template_env::render(
@@ -99,6 +103,7 @@ pub(super) fn gen_value_to_c(
                 type_class => "json_or_vec_or_map",
                 expr => expr,
                 indent => indent,
+                context_label => context_label,
             },
         ),
         TypeRef::Named(name) => {
@@ -112,6 +117,7 @@ pub(super) fn gen_value_to_c(
                         expr => expr,
                         copy_expr => &copy,
                         indent => indent,
+                        context_label => context_label,
                     },
                 )
             } else if clone_names.contains(name.as_str()) {
@@ -121,6 +127,7 @@ pub(super) fn gen_value_to_c(
                         type_class => "named_clone",
                         expr => expr,
                         indent => indent,
+                        context_label => context_label,
                     },
                 )
             } else {
@@ -130,6 +137,7 @@ pub(super) fn gen_value_to_c(
                         type_class => "named_non_clone",
                         expr => expr,
                         indent => indent,
+                        context_label => context_label,
                     },
                 )
             }
@@ -140,6 +148,7 @@ pub(super) fn gen_value_to_c(
                 type_class => "json_or_vec_or_map",
                 expr => expr,
                 indent => indent,
+                context_label => context_label,
             },
         ),
         TypeRef::Bytes => crate::backends::ffi::template_env::render(
@@ -148,6 +157,7 @@ pub(super) fn gen_value_to_c(
                 type_class => "bytes",
                 expr => expr,
                 indent => indent,
+                context_label => context_label,
             },
         ),
         TypeRef::Duration => crate::backends::ffi::template_env::render(
@@ -156,11 +166,19 @@ pub(super) fn gen_value_to_c(
                 type_class => "duration",
                 expr => expr,
                 indent => indent,
+                context_label => context_label,
             },
         ),
         TypeRef::Unit => String::new(),
         TypeRef::Optional(inner) => {
-            let inner_conversion = gen_value_to_c("val", inner, &format!("{indent}        "), enum_names, clone_names);
+            let inner_conversion = gen_value_to_c(
+                "val",
+                inner,
+                &format!("{indent}        "),
+                enum_names,
+                clone_names,
+                context_label,
+            );
             let null_value = null_return_value(&TypeRef::Optional(inner.clone()));
             crate::backends::ffi::template_env::render(
                 "value_to_c_conversion.jinja",
@@ -170,6 +188,7 @@ pub(super) fn gen_value_to_c(
                     indent => indent,
                     inner_conversion => &inner_conversion,
                     null_value => null_value,
+                    context_label => context_label,
                 },
             )
         }
@@ -233,7 +252,13 @@ pub(super) fn ffi_null_return_value<'a>(ty: &TypeRef, ffi_return_type: Option<&'
     }
 }
 
-pub(super) fn gen_owned_value_to_c(expr: &str, ty: &TypeRef, indent: &str, _enum_names: &AHashSet<String>) -> String {
+pub(super) fn gen_owned_value_to_c(
+    expr: &str,
+    ty: &TypeRef,
+    indent: &str,
+    _enum_names: &AHashSet<String>,
+    context_label: &str,
+) -> String {
     match ty {
         TypeRef::Primitive(prim) => match prim {
             crate::core::ir::PrimitiveType::Bool => crate::backends::ffi::template_env::render(
@@ -249,6 +274,7 @@ pub(super) fn gen_owned_value_to_c(expr: &str, ty: &TypeRef, indent: &str, _enum
                     type_class => "primitive_other",
                     expr => expr,
                     indent => indent,
+                    context_label => context_label,
                 },
             ),
         },
@@ -258,6 +284,7 @@ pub(super) fn gen_owned_value_to_c(expr: &str, ty: &TypeRef, indent: &str, _enum
                 type_class => "string",
                 expr => expr,
                 indent => indent,
+                context_label => context_label,
             },
         ),
         TypeRef::Json => crate::backends::ffi::template_env::render(
@@ -266,6 +293,7 @@ pub(super) fn gen_owned_value_to_c(expr: &str, ty: &TypeRef, indent: &str, _enum
                 type_class => "json_or_vec_or_map",
                 expr => expr,
                 indent => indent,
+                context_label => context_label,
             },
         ),
         TypeRef::Path => crate::backends::ffi::template_env::render(
@@ -274,6 +302,7 @@ pub(super) fn gen_owned_value_to_c(expr: &str, ty: &TypeRef, indent: &str, _enum
                 type_class => "path",
                 expr => expr,
                 indent => indent,
+                context_label => context_label,
             },
         ),
         TypeRef::Named(_) => crate::backends::ffi::template_env::render(
@@ -282,6 +311,7 @@ pub(super) fn gen_owned_value_to_c(expr: &str, ty: &TypeRef, indent: &str, _enum
                 type_class => "named_owned",
                 expr => expr,
                 indent => indent,
+                context_label => context_label,
             },
         ),
         TypeRef::Vec(_) | TypeRef::Map(_, _) => crate::backends::ffi::template_env::render(
@@ -290,6 +320,7 @@ pub(super) fn gen_owned_value_to_c(expr: &str, ty: &TypeRef, indent: &str, _enum
                 type_class => "json_or_vec_or_map",
                 expr => expr,
                 indent => indent,
+                context_label => context_label,
             },
         ),
         TypeRef::Bytes => crate::backends::ffi::template_env::render(
@@ -298,6 +329,7 @@ pub(super) fn gen_owned_value_to_c(expr: &str, ty: &TypeRef, indent: &str, _enum
                 type_class => "bytes",
                 expr => expr,
                 indent => indent,
+                context_label => context_label,
             },
         ),
         TypeRef::Optional(inner) => {
@@ -308,7 +340,8 @@ pub(super) fn gen_owned_value_to_c(expr: &str, ty: &TypeRef, indent: &str, _enum
                 let null_value = null_return_value(&TypeRef::Optional(inner.clone()));
                 return format!("{indent}{expr}.unwrap_or({null_value})");
             }
-            let inner_conversion = gen_owned_value_to_c("val", inner, &format!("{indent}        "), _enum_names);
+            let inner_conversion =
+                gen_owned_value_to_c("val", inner, &format!("{indent}        "), _enum_names, context_label);
             let null_value = null_return_value(&TypeRef::Optional(inner.clone()));
             crate::backends::ffi::template_env::render(
                 "value_to_c_conversion.jinja",
@@ -318,6 +351,7 @@ pub(super) fn gen_owned_value_to_c(expr: &str, ty: &TypeRef, indent: &str, _enum
                     indent => indent,
                     inner_conversion => &inner_conversion,
                     null_value => null_value,
+                    context_label => context_label,
                 },
             )
         }
@@ -327,6 +361,7 @@ pub(super) fn gen_owned_value_to_c(expr: &str, ty: &TypeRef, indent: &str, _enum
                 type_class => "duration",
                 expr => expr,
                 indent => indent,
+                context_label => context_label,
             },
         ),
         TypeRef::Unit => String::new(),

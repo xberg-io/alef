@@ -169,6 +169,6 @@ pub(super) fn gen_owned_c_char_to_c_with_len(expr: &str, ty: &TypeRef, indent: &
                  {indent}}}"
             )
         }
-        _ => gen_owned_value_to_c(expr, ty, indent, &AHashSet::new()),
+        _ => gen_owned_value_to_c(expr, ty, indent, &AHashSet::new(), return_len_key),
     }
 }

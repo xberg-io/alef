@@ -218,6 +218,7 @@ pub(super) fn gen_field_accessor(
         );
     }
 
+    let accessor_symbol = crate::codegen::naming::ffi_field_accessor_symbol(prefix, type_name, field_name);
     let body = gen_field_access_body(
         field,
         needs_len_out,
@@ -225,6 +226,7 @@ pub(super) fn gen_field_accessor(
         clone_names,
         override_is_opaque_handle,
         override_type_name.as_deref(),
+        &accessor_symbol,
     );
     let ownership_lines = field_accessor_ownership_lines(
         &effective_ty,
@@ -510,6 +512,7 @@ fn gen_field_access_body(
     clone_names: &AHashSet<String>,
     override_is_opaque_handle: bool,
     override_type_name: Option<&str>,
+    accessor_symbol: &str,
 ) -> String {
     let field_name = &field.name;
     let mut out = String::with_capacity(2048);
@@ -570,7 +573,7 @@ fn gen_field_access_body(
             out.push_str(&crate::backends::ffi::template_env::render(
                 "emitted_code_block.jinja",
                 crate::alef_context! {
-                    content => gen_value_to_c(&inner_val_expr, inner, "            ", enum_names, clone_names),
+                    content => gen_value_to_c(&inner_val_expr, inner, "            ", enum_names, clone_names, accessor_symbol),
                 },
             ));
             out.push_str("        }\n");
@@ -613,7 +616,7 @@ fn gen_field_access_body(
             out.push_str(&crate::backends::ffi::template_env::render(
                 "emitted_code_block.jinja",
                 crate::alef_context! {
-                    content => gen_value_to_c(&val_expr, &field.ty, "            ", enum_names, clone_names),
+                    content => gen_value_to_c(&val_expr, &field.ty, "            ", enum_names, clone_names, accessor_symbol),
                 },
             ));
             out.push_str("        }\n");
@@ -653,7 +656,7 @@ fn gen_field_access_body(
         out.push_str(&crate::backends::ffi::template_env::render(
             "emitted_code_block.jinja",
             crate::alef_context! {
-                content => gen_value_to_c(&access_expr, &field.ty, "    ", enum_names, clone_names),
+                content => gen_value_to_c(&access_expr, &field.ty, "    ", enum_names, clone_names, accessor_symbol),
             },
         ));
     }
