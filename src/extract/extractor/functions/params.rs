@@ -183,40 +183,6 @@ fn is_tuple_type(ty: &TypeRef) -> bool {
     }
 }
 
-fn has_named_leaf(ty: &TypeRef) -> bool {
-    match ty {
-        TypeRef::Named(_) => true,
-        TypeRef::Optional(inner) | TypeRef::Vec(inner) => has_named_leaf(inner),
-        TypeRef::Map(key, value) => has_named_leaf(key) || has_named_leaf(value),
-        _ => false,
-    }
-}
-
-fn has_qualified_named_type(ty: &syn::Type) -> bool {
-    match ty {
-        syn::Type::Reference(reference) => has_qualified_named_type(&reference.elem),
-        syn::Type::Slice(slice) => has_qualified_named_type(&slice.elem),
-        syn::Type::Array(array) => has_qualified_named_type(&array.elem),
-        syn::Type::Tuple(tuple) => tuple.elems.iter().any(has_qualified_named_type),
-        syn::Type::Paren(paren) => has_qualified_named_type(&paren.elem),
-        syn::Type::Group(group) => has_qualified_named_type(&group.elem),
-        syn::Type::Path(type_path) => {
-            let path_is_named =
-                type_path.path.segments.len() > 1 && matches!(type_resolver::resolve_type(ty), TypeRef::Named(_));
-            path_is_named
-                || type_path.path.segments.iter().any(|segment| {
-                    let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
-                        return false;
-                    };
-                    arguments.args.iter().any(|argument| {
-                        matches!(argument, syn::GenericArgument::Type(inner) if has_qualified_named_type(inner))
-                    })
-                })
-        }
-        _ => false,
-    }
-}
-
 /// True if `ty` is `&[&T]`, `Vec<&T>`, `Option<&[&T]>`, `Option<Vec<&T>>`, or `&Vec<&T>`.
 /// FFI codegen uses this to emit a `Vec<&T>` intermediate when calling the core function
 /// (since `&Vec<T>` coerces to `&[T]`, not `&[&T]`). ~keep
@@ -266,17 +232,38 @@ fn vec_inner_is_ref(ty: &syn::Type) -> bool {
     }
 }
 
-fn has_reference_syntax(ty: &syn::Type) -> bool {
+fn contains_impl_trait(ty: &syn::Type) -> bool {
     use syn::visit::Visit;
-    struct References(bool);
-    impl<'ast> Visit<'ast> for References {
-        fn visit_type_reference(&mut self, _: &'ast syn::TypeReference) {
+    struct ImplTraits(bool);
+    impl<'ast> Visit<'ast> for ImplTraits {
+        fn visit_type_impl_trait(&mut self, _: &'ast syn::TypeImplTrait) {
             self.0 = true;
         }
     }
-    let mut visitor = References(false);
+    let mut visitor = ImplTraits(false);
     visitor.visit_type(ty);
     visitor.0
+}
+
+fn compact_type_text(text: &str) -> String {
+    text.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+/// Whether resolving `source` to `resolved` dropped source spelling the Rust reference page needs.
+///
+/// `impl Trait` loses its bounds and generic arguments, while wrappers such as `bytes::Bytes`
+/// and `Arc<Vec<u8>>` lower to the same IR `TypeRef` as `Vec<u8>`. Comparing the source spelling
+/// against the resolved IR display catches every such lowering without needing a source-to-IR
+/// round trip; `Path` is excluded because its qualified form predates this provenance and is
+/// covered by the existing standard-type test. ~keep
+fn resolution_is_lossy(source: &syn::Type, resolved: &TypeRef) -> bool {
+    if contains_impl_trait(source) {
+        return true;
+    }
+    if matches!(resolved, TypeRef::Path) {
+        return false;
+    }
+    compact_type_text(&type_resolver::type_to_string(source)) != compact_type_text(&resolved.rust_source_display())
 }
 
 /// Extract function/method parameters, skipping `self` receivers.
@@ -303,10 +290,7 @@ pub(crate) fn extract_params(inputs: &syn::punctuated::Punctuated<syn::FnArg, sy
 
                 let sanitized = is_tuple_type(&resolved);
 
-                let original_type = if sanitized
-                    || (has_named_leaf(&resolved)
-                        && (has_qualified_named_type(&pat_type.ty) || has_reference_syntax(&pat_type.ty)))
-                {
+                let original_type = if sanitized || resolution_is_lossy(&pat_type.ty, &resolved) {
                     Some(type_resolver::type_to_string(&pat_type.ty))
                 } else {
                     None
@@ -340,7 +324,7 @@ pub(crate) fn extract_params(inputs: &syn::punctuated::Punctuated<syn::FnArg, sy
 #[cfg(test)]
 mod tests {
     use super::extract_params;
-    use crate::core::ir::CoreWrapper;
+    use crate::core::ir::{CoreWrapper, TypeRef};
 
     #[test]
     fn preserves_qualified_paths_for_required_optional_and_borrowed_named_parameters() {
@@ -399,6 +383,43 @@ mod tests {
         assert_eq!(params[2].original_type.as_deref(), Some("Vec<Option<&Wide>>"));
         assert!(params[0].is_ref && params[0].optional);
         assert!(params[1].is_ref && params[1].optional);
+    }
+
+    #[test]
+    fn preserves_source_types_for_lossy_impl_trait_and_bytes_parameter_resolution() {
+        let item: syn::ItemFn = syn::parse_quote! {
+            fn process(
+                on_item: impl FnMut(ExtractionResult) + Send + 'static,
+                image_bytes: bytes::Bytes,
+                shared: Arc<Vec<u8>>,
+                raw: Vec<u8>,
+            ) {}
+        };
+
+        let params = extract_params(&item.sig.inputs);
+        assert_eq!(params[0].ty, TypeRef::Named("FnMut".into()));
+        assert_eq!(
+            params[0].original_type.as_deref(),
+            Some("impl FnMut(ExtractionResult) + Send + 'static"),
+            "impl Trait lowers to its first bound, so the source spelling must be recorded"
+        );
+        assert_eq!(params[1].ty, TypeRef::Bytes);
+        assert_eq!(
+            params[1].original_type.as_deref(),
+            Some("bytes::Bytes"),
+            "bytes::Bytes lowers to TypeRef::Bytes just like Vec<u8>"
+        );
+        assert_eq!(params[2].ty, TypeRef::Bytes);
+        assert_eq!(
+            params[2].original_type.as_deref(),
+            Some("Arc<Vec<u8>>"),
+            "a pointer wrapper around Vec<u8> lowers to TypeRef::Bytes and loses Arc"
+        );
+        assert_eq!(params[3].ty, TypeRef::Bytes);
+        assert_eq!(
+            params[3].original_type, None,
+            "canonical Vec<u8> already renders faithfully and carries no lossy provenance"
+        );
     }
 
     #[test]

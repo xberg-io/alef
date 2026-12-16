@@ -63,6 +63,71 @@ fn test_returns_ref_detection() {
 }
 
 #[test]
+fn test_generic_trait_and_impl_method_return_provenance_keeps_source_type() {
+    let source = r#"
+        pub struct Loop;
+        pub struct Request;
+        pub struct Response;
+        pub struct ReactorError;
+
+        pub trait Reactor {
+            fn poll_ready(&mut self) -> Poll<Result<(), ReactorError>>;
+            fn call(&mut self, req: Request) -> impl Future<Output = Result<Response, ReactorError>> + Send;
+        }
+
+        impl Reactor for Loop {
+            fn poll_ready(&mut self) -> Poll<Result<(), ReactorError>> {
+                unimplemented!()
+            }
+
+            fn call(&mut self, req: Request) -> impl Future<Output = Result<Response, ReactorError>> + Send {
+                unimplemented!()
+            }
+        }
+    "#;
+
+    let surface = extract_from_source(source);
+    let reactor = surface
+        .types
+        .iter()
+        .find(|typ| typ.name == "Reactor")
+        .expect("Reactor trait not found");
+    let loop_type = surface
+        .types
+        .iter()
+        .find(|typ| typ.name == "Loop")
+        .expect("Loop type not found");
+
+    for owner in [reactor, loop_type] {
+        let poll_ready = owner
+            .methods
+            .iter()
+            .find(|method| method.name == "poll_ready")
+            .expect("poll_ready method not found");
+        assert_eq!(poll_ready.return_type, TypeRef::Named("Poll".into()));
+        assert_eq!(
+            poll_ready.original_return_type.as_deref(),
+            Some("Poll<Result<(),ReactorError>>"),
+            "generic return arguments must survive extraction from `{}`",
+            owner.name
+        );
+
+        let call = owner
+            .methods
+            .iter()
+            .find(|method| method.name == "call")
+            .expect("call method not found");
+        assert_eq!(call.return_type, TypeRef::Named("Future".into()));
+        assert_eq!(
+            call.original_return_type.as_deref(),
+            Some("impl Future<Output = Result<Response, ReactorError>> + Send"),
+            "impl-Trait return bounds must survive extraction from `{}`",
+            owner.name
+        );
+    }
+}
+
+#[test]
 fn test_boxfuture_wrapping_result_is_async_with_error_type() {
     let source = r#"
         use std::future::Future;

@@ -23,14 +23,16 @@ pub(crate) fn extract_function(item: &syn::ItemFn, crate_name: &str, module_path
     let doc = extract_doc_comments(&item.attrs);
     let mut is_async = item.sig.asyncness.is_some();
 
-    let (mut return_type, mut error_type, returns_ref) = resolve_return_type(&item.sig.output);
+    let (mut return_type, mut error_type, returns_ref, mut original_return_type) =
+        resolve_return_type(&item.sig.output);
     let returns_cow = detect_cow_return(&item.sig.output);
 
     if !is_async {
         let empty = ahash::AHashSet::new();
-        if let Some((inner, future_error_type)) = unwrap_future_return(&item.sig.output, &empty) {
+        if let Some((inner, future_error_type, original)) = unwrap_future_return(&item.sig.output, &empty) {
             is_async = true;
             return_type = inner;
+            original_return_type = original;
             if future_error_type.is_some() {
                 error_type = future_error_type;
             }
@@ -47,7 +49,7 @@ pub(crate) fn extract_function(item: &syn::ItemFn, crate_name: &str, module_path
         name,
         params,
         return_type,
-        original_return_type: None,
+        original_return_type,
         is_async,
         error_type,
         doc,

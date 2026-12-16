@@ -9,13 +9,39 @@ pub(crate) fn rust_original_param_sample(param: &ParamDef, lang: Language, api: 
         TypeRef::Named(name) => Some(name.as_str()),
         _ => None,
     };
+    // A resolved primitive/container already has a language-native sample; `original_type` only
+    // identifies a named type to construct when the binding lowered it to `String`/`Named`.
+    if !param.sanitized && !type_contains_named(&param.ty) {
+        return None;
+    }
     // `original_type` keeps the source borrow shape (`&T`, `&mut T`, `Option<&T>`); the caller
     // re-applies the borrow, so resolve the path behind it.
-    let original = param
+    if let Some(original) = param
         .original_type
         .as_deref()
         .map(|original| borrowed_path(original).unwrap_or(original))
-        .or(named)?;
+        && let Some(sample) = sample_for_original(original, api)
+    {
+        return Some(sample);
+    }
+    if let Some(named) = named
+        && let Some(sample) = sample_for_original(named, api)
+    {
+        return Some(sample);
+    }
+    Some("todo!()".to_string())
+}
+
+fn type_contains_named(ty: &TypeRef) -> bool {
+    match ty {
+        TypeRef::Named(_) => true,
+        TypeRef::Optional(inner) | TypeRef::Vec(inner) => type_contains_named(inner),
+        TypeRef::Map(key, value) => type_contains_named(key) || type_contains_named(value),
+        _ => false,
+    }
+}
+
+fn sample_for_original(original: &str, api: &ApiSurface) -> Option<String> {
     let short_name = original.rsplit("::").next().unwrap_or(original);
 
     if let Some(enum_def) = uniquely_qualified_match(&api.enums, original, &api.crate_name, |item| &item.rust_path) {
@@ -35,15 +61,14 @@ pub(crate) fn rust_original_param_sample(param: &ParamDef, lang: Language, api: 
         .filter(|type_def| type_def.name == short_name)
         .collect();
     if live_enums.len() + live_types.len() != 1 {
-        return Some("todo!()".to_string());
+        return (live_enums.len() + live_types.len() > 1).then(|| "todo!()".to_string());
     }
     if let Some(enum_def) = live_enums.first() {
         return Some(enum_sample(enum_def, original));
     }
-    if let Some(type_def) = live_types.first() {
-        return Some(default_or_placeholder(original, type_def.has_default));
-    }
-    Some("todo!()".to_string())
+    live_types
+        .first()
+        .map(|type_def| default_or_placeholder(original, type_def.has_default))
 }
 
 fn borrowed_path(original: &str) -> Option<&str> {

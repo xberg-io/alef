@@ -281,7 +281,7 @@ fn sample_param_value(param: &ParamDef, lang: Language, ffi_prefix: &str, api: &
     // String/Char/Path/Bytes are excluded because their samples are already borrow-shaped
     // literals (`"value"` is a `&str`, `b"data"` a `&[u8; N]`). For `Option<&T>`, borrow the
     // inner sample before wrapping it in `Some`, matching `rust_param_type`'s source shape.
-    let is_borrow_shaped_literal = param.original_type.is_none()
+    let is_borrow_shaped_literal = !param.sanitized
         && matches!(
             &param.ty,
             TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Bytes
