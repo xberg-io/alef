@@ -1,17 +1,20 @@
 use crate::core::ir::{MethodDef, ReceiverKind, TypeRef};
 
-use super::callbacks::is_optional_callback_method;
 use super::defaults::default_delegate_name;
 use super::excluded::{excluded_carrier_name, excluded_type_core_path};
 use crate::backends::dart::gen_rust_crate::trait_types::{
     trait_impl_param_conversion, trait_impl_param_type, trait_impl_return_conversion, trait_impl_return_type,
 };
+use crate::backends::dart::trait_methods::{is_optional_callback_method, is_static_trait_method};
 
-fn bridge_method_self_receiver(method: &MethodDef) -> &'static str {
+pub(super) fn bridge_method_self_receiver(method: &MethodDef) -> Option<&'static str> {
+    if is_static_trait_method(method) {
+        return None;
+    }
     match method.receiver {
-        Some(ReceiverKind::RefMut) => "&mut self",
-        Some(ReceiverKind::Owned) => "self",
-        _ => "&self",
+        Some(ReceiverKind::RefMut) => Some("&mut self"),
+        Some(ReceiverKind::Owned) => Some("self"),
+        _ => Some("&self"),
     }
 }
 
@@ -21,13 +24,15 @@ pub(super) fn bridge_method_params_sig(
     type_paths: &std::collections::HashMap<String, String>,
     lifetime_type_names: &std::collections::HashSet<String>,
 ) -> String {
-    std::iter::once(bridge_method_self_receiver(method).to_string())
-        .chain(method.params.iter().map(|p| {
-            let orig_ty = trait_impl_param_type(p, source_crate_name, type_paths, lifetime_type_names);
-            format!("{}: {orig_ty}", p.name)
-        }))
-        .collect::<Vec<_>>()
-        .join(", ")
+    let mut parts = Vec::new();
+    if let Some(receiver) = bridge_method_self_receiver(method) {
+        parts.push(receiver.to_string());
+    }
+    parts.extend(method.params.iter().map(|p| {
+        let orig_ty = trait_impl_param_type(p, source_crate_name, type_paths, lifetime_type_names);
+        format!("{}: {orig_ty}", p.name)
+    }));
+    parts.join(", ")
 }
 
 pub(super) fn bridge_method_is_ref_slice_of_str(method: &MethodDef) -> bool {
@@ -78,6 +83,32 @@ pub(super) fn emit_trait_bridge_method(
     excluded_type_paths: &std::collections::BTreeMap<String, String>,
     lifetime_type_names: &std::collections::HashSet<String>,
 ) {
+    emit_trait_bridge_method_with_receiver(
+        out,
+        method,
+        bridge_name,
+        source_crate_name,
+        type_paths,
+        excluded_type_paths,
+        lifetime_type_names,
+        "self",
+    );
+}
+
+/// Emit the method body with a chosen receiver expression (normally `self`, or
+/// `self.0` when the same callback dispatch is reused by a default delegate that
+/// only holds a shared reference to the callback struct).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn emit_trait_bridge_method_with_receiver(
+    out: &mut String,
+    method: &MethodDef,
+    bridge_name: &str,
+    source_crate_name: &str,
+    type_paths: &std::collections::HashMap<String, String>,
+    excluded_type_paths: &std::collections::BTreeMap<String, String>,
+    lifetime_type_names: &std::collections::HashSet<String>,
+    receiver_expr: &str,
+) {
     let method_name = &method.name;
 
     let params_sig = bridge_method_params_sig(method, source_crate_name, type_paths, lifetime_type_names);
@@ -108,7 +139,7 @@ pub(super) fn emit_trait_bridge_method(
         let _ = std::fmt::Write::write_fmt(
             out,
             format_args!(
-                "        let Some(__callback) = self.{method_name}.as_ref() else {{\n            return {delegate_name}(self).{method_name}({fallback_args}){await_suffix};\n        }};\n"
+                "        let Some(__callback) = {receiver_expr}.{method_name}.as_ref() else {{\n            return {delegate_name}({receiver_expr}).{method_name}({fallback_args}){await_suffix};\n        }};\n"
             ),
         );
     }
@@ -179,7 +210,7 @@ pub(super) fn emit_trait_bridge_method(
     let call_expr = if optional_callback {
         format!("(__callback)({})", call_args.join(", "))
     } else {
-        format!("(self.{method_name})({})", call_args.join(", "))
+        format!("({receiver_expr}.{method_name})({})", call_args.join(", "))
     };
 
     let ret_conv = trait_impl_return_conversion(&method.return_type, source_crate_name);
@@ -365,4 +396,34 @@ pub(super) fn emit_trait_bridge_method(
         }
     }
     out.push_str("    }\n");
+}
+
+/// Emit a required static trait function on the wrapper.
+///
+/// A static associated function has no `self`, so it cannot read the per-instance
+/// callback fields stored in the wrapper. It still has to exist in the trait impl to
+/// satisfy the trait contract; make the unsupported runtime boundary explicit.
+pub(super) fn emit_static_trait_method_stub(
+    out: &mut String,
+    method: &MethodDef,
+    source_crate_name: &str,
+    type_paths: &std::collections::HashMap<String, String>,
+    lifetime_type_names: &std::collections::HashSet<String>,
+) {
+    let params_sig = bridge_method_params_sig(method, source_crate_name, type_paths, lifetime_type_names);
+    let return_sig = bridge_method_return_sig(method, source_crate_name, type_paths);
+    let async_kw = if method.is_async { "async " } else { "" };
+    out.push_str(&crate::backends::dart::template_env::render(
+        "rust_method_signature.jinja",
+        crate::alef_context! {
+            async_kw => async_kw,
+            method_name => method.name.as_str(),
+            params => params_sig.as_str(),
+            return_sig => return_sig.as_str(),
+        },
+    ));
+    out.push_str(&format!(
+        "        unimplemented!(\"static trait method `{}` cannot be dispatched through the Dart instance trait bridge\")\n    }}\n",
+        method.name
+    ));
 }

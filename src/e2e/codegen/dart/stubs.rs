@@ -57,6 +57,12 @@ pub fn emit_test_backend(
             .any(|rendered| crate::backends::dart::type_map::needs_dart_typed_data(&rendered))
     });
 
+    let bridged_methods: Vec<&crate::core::ir::MethodDef> = methods
+        .iter()
+        .copied()
+        .filter(|method| crate::backends::dart::trait_methods::is_bridged_method(method))
+        .collect();
+
     let mut setup = String::new();
     let _ = writeln!(setup, "class {class_name} extends {trait_class} {{");
 
@@ -66,9 +72,10 @@ pub fn emit_test_backend(
         let _ = writeln!(setup, "  String get name => '{escaped_name}';");
     }
 
-    // Emit all methods (both required and optional with defaults) so the factory wrapper
-    // can invoke them all. Optional methods return default values.
-    for method in methods {
+    // Emit all bridged methods (both required and optional with defaults) so the factory
+    // wrapper can invoke them all. Optional methods not supported by the bridge are omitted
+    // consistently with traits.dart and the factory signature.
+    for method in &bridged_methods {
         let method_name = method.name.to_lower_camel_case();
 
         // Build typed parameter list using DartMapper for concrete type names.
@@ -129,7 +136,11 @@ pub fn emit_test_backend(
     // Closure parameters are emitted with explicit Dart types so they satisfy the
     // typed `BoxFn…` parameter of the FRB-generated factory; bare `(a, b) => …`
     // closures infer `dynamic` and fail Dart strong-mode type checks.
-    let emitted_methods: Vec<_> = methods.iter().filter(|m| !m.binding_excluded).collect();
+    let emitted_methods: Vec<_> = bridged_methods
+        .iter()
+        .copied()
+        .filter(|m| !m.binding_excluded)
+        .collect();
     for (i, method) in emitted_methods.iter().enumerate() {
         let method_name = method.name.to_lower_camel_case();
         let typed_params: Vec<String> = method

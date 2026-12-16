@@ -1,1 +1,6 @@
+{% if optional -%}
+///   // Optional (omit to use the Rust default):
+///   // {{ method_camel }}: (...) => myInstance.{{ method_camel }}(...),
+{% else -%}
 ///   {{ method_camel }}: (...) => myInstance.{{ method_camel }}(...),
+{% endif -%}

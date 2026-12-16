@@ -1,12 +1,18 @@
+/// Process-wide stack budget for code that drives Dart callback futures.
+///
+/// Both the shared runtime's worker threads and the scoped wait thread used when
+/// the calling thread is already inside a Tokio runtime get this stack size, so a
+/// deep extraction future cannot overflow into a SIGBUS. ~keep
+const DART_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
+
 /// The single Tokio runtime every generated Dart callback drives.
 ///
-/// Building a runtime per callback (and, for the synchronous bridge, a 32 MiB OS thread just to
-/// hold it) is slow. One process-wide runtime keeps the 16 MiB worker stack so a deep extraction
-/// future cannot overflow into a SIGBUS. ~keep
+/// Building a runtime per callback (and, for the synchronous bridge, an OS thread
+/// just to hold it) is slow. One process-wide runtime keeps the widened worker
+/// stack so futures spawned on it cannot overflow. ~keep
 fn alef_dart_runtime() -> &'static tokio::runtime::Runtime {
     static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
     RUNTIME.get_or_init(|| {
-        const DART_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
         tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .thread_stack_size(DART_RUNTIME_STACK_SIZE_BYTES)
@@ -15,12 +21,36 @@ fn alef_dart_runtime() -> &'static tokio::runtime::Runtime {
     })
 }
 
+/// Run a blocking wait on a scoped thread with the widened callback stack.
+fn alef_dart_wait_on_widened_stack<F, T>(f: F) -> T
+where
+    F: FnOnce() -> T + Send,
+    T: Send,
+{
+    std::thread::scope(|scope| {
+        let handle = std::thread::Builder::new()
+            .stack_size(DART_RUNTIME_STACK_SIZE_BYTES)
+            .spawn_scoped(scope, f)
+            .expect("failed to spawn Dart runtime wait thread");
+        match handle.join() {
+            Ok(value) => value,
+            Err(payload) => std::panic::resume_unwind(payload),
+        }
+    })
+}
+
 /// Drive a Dart callback future on the shared runtime without nesting runtimes.
 ///
-/// `Runtime::block_on` panics when the calling thread is already inside a Tokio runtime. On a
-/// multi-thread runtime, `block_in_place` hands the worker's core back so the wait can run; a
-/// current-thread runtime has no spare worker, so the wait runs on a dedicated std thread.
-/// Outside any runtime the shared runtime can be driven directly. ~keep
+/// `Runtime::block_on` panics when the calling thread is already inside a Tokio
+/// runtime. On a multi-thread runtime, `block_in_place` hands the worker's core back
+/// and the wait runs on a widened scoped thread (the host worker's own stack is not
+/// guaranteed to be widened). A current-thread runtime has no spare worker, so it
+/// also runs the wait on a widened scoped thread. Outside any runtime the shared
+/// runtime is driven directly.
+///
+/// The scoped-thread paths require `Send` on the future and its output. Every
+/// generated sync callback drives a `DartFnFuture<R>` (which is `Send` by type) and
+/// converts its `R` FRB mirror output, so generated call sites satisfy these bounds. ~keep
 fn alef_dart_block_on<F>(future: F) -> F::Output
 where
     F: std::future::Future + Send,
@@ -28,14 +58,11 @@ where
 {
     match tokio::runtime::Handle::try_current() {
         Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
-            tokio::task::block_in_place(|| alef_dart_runtime().block_on(future))
+            tokio::task::block_in_place(|| {
+                alef_dart_wait_on_widened_stack(move || alef_dart_runtime().block_on(future))
+            })
         }
-        Ok(_) => std::thread::scope(|scope| {
-            scope
-                .spawn(move || alef_dart_runtime().block_on(future))
-                .join()
-                .unwrap_or_else(std::panic::resume_unwind)
-        }),
+        Ok(_) => alef_dart_wait_on_widened_stack(move || alef_dart_runtime().block_on(future)),
         Err(_) => alef_dart_runtime().block_on(future),
     }
 }

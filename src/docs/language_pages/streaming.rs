@@ -1,12 +1,12 @@
 use crate::core::config::{AdapterConfig, AdapterPattern, Language, ResolvedCrateConfig};
 use crate::core::ir::{ApiSurface, MethodDef, TypeRef};
-use crate::docs::doc_cleaning::{demote_headings_to_start_at, extract_param_docs};
+use crate::docs::doc_cleaning::{clean_doc_in_api, demote_headings_to_start_at, extract_param_docs};
 use crate::docs::examples::MethodExampleOverride;
 use crate::docs::examples::render_method_example_with_override;
 use crate::docs::naming::{func_name, lang_code_fence, method_name, to_camel_case, type_name};
 use crate::docs::signatures::{MethodSignatureOverride, render_method_signature_with_override};
 use crate::docs::type_mapping::FFI_HANDLE_TYPE_NAME;
-use crate::docs::{clean_doc, doc_type, template_env};
+use crate::docs::{doc_type, template_env};
 use heck::{ToPascalCase, ToSnakeCase};
 
 use super::function_render::{
@@ -592,7 +592,7 @@ pub(super) fn render_method(
 
     let param_docs = extract_param_docs(&method.doc);
 
-    let doc = clean_doc(&method.doc, lang);
+    let doc = clean_doc_in_api(&method.doc, lang, api, Some(type_name_str), ffi_prefix);
     // Nest under the `######` heading emitted just above, rather than shifting by a fixed
     // number of levels. A fixed `+2` assumes the doc comment starts at `#`, and a section that
     // starts anywhere else lands ABOVE its own parent: a rustdoc `# Observability` surfaced as

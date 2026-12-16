@@ -286,8 +286,8 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/abstract_method_declaration.jinja"),
     ),
     (
-        "abstract_default_method_declaration.jinja",
-        include_str!("templates/abstract_default_method_declaration.jinja"),
+        "abstract_optional_method_doc_line.jinja",
+        include_str!("templates/abstract_optional_method_doc_line.jinja"),
     ),
     (
         "frb_pub_async_fn.jinja",

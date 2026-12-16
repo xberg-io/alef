@@ -1,7 +1,8 @@
-use crate::core::ir::{MethodDef, ReceiverKind};
+use crate::core::ir::MethodDef;
 
 use super::excluded::substitute_excluded_carriers_in_rust_type;
 use crate::backends::dart::gen_rust_crate::conversions::frb_rust_type_excluded_aware;
+use crate::backends::dart::trait_methods::is_optional_callback_method;
 
 /// Build the callback closure type stored in the bridge struct field.
 ///
@@ -37,12 +38,6 @@ pub(super) fn dart_fn_future_boxed_callback_type(
 ) -> String {
     let (params_str, dart_fn_ret) = dart_fn_future_params_and_ret(method, source_crate_name, excluded_type_paths);
     format!("Box<dyn Fn({params_str}) -> {dart_fn_ret} + Send + Sync>")
-}
-
-/// A Rust-defaulted method whose `&self` implementation can be delegated to the
-/// trait's default body when the Dart side omits its callback.
-pub(super) fn is_optional_callback_method(method: &MethodDef) -> bool {
-    method.has_default_impl && matches!(method.receiver, Some(ReceiverKind::Ref)) && !method.returns_ref
 }
 
 /// Build the factory-parameter closure type for a non-`type_alias` trait bridge.

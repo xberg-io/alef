@@ -1,7 +1,9 @@
 use crate::core::config::{Language, ResolvedCrateConfig};
 use crate::core::ir::{ApiSurface, FunctionDef, ParamDef, TypeRef, VersionAnnotation};
 use crate::docs::descriptions::generate_param_description;
-use crate::docs::doc_cleaning::{clean_doc_inline, demote_headings_to_start_at, extract_param_docs};
+use crate::docs::doc_cleaning::{
+    clean_doc_in_api, clean_doc_inline_in_api, demote_headings_to_start_at, extract_param_docs,
+};
 #[cfg(test)]
 use crate::docs::examples::render_function_example;
 use crate::docs::examples::render_function_example_with_api;
@@ -9,7 +11,7 @@ use crate::docs::formatting::{doc_type_with_optional, escape_table_cell, format_
 use crate::docs::naming::{field_name, func_name, lang_code_fence};
 use crate::docs::rust_types::rust_param_type;
 use crate::docs::signatures::render_function_signature;
-use crate::docs::{clean_doc, doc_type, template_env, version_labels};
+use crate::docs::{doc_type, template_env, version_labels};
 
 pub(super) fn push_version_annotation(out: &mut String, version: &VersionAnnotation) {
     if let Some(ref since) = version.since {
@@ -84,7 +86,7 @@ pub(super) fn render_function(
     let param_docs = extract_param_docs(&func.doc);
 
     if !func.doc.is_empty() {
-        let doc = clean_doc(&func.doc, lang);
+        let doc = clean_doc_in_api(&func.doc, lang, api, None, ffi_prefix);
         // Nest under the `####` heading emitted just above, rather than shifting by a fixed
         // number of levels. A fixed `+2` assumes the doc comment starts at `#`, and a section that
         // starts anywhere else lands ABOVE its own parent: a rustdoc `# Observability` surfaced as
@@ -163,7 +165,7 @@ pub(super) fn push_parameters_table(
         let required = if param.optional { "No" } else { "Yes" };
         let pdoc = param_docs
             .get(param.name.as_str())
-            .map(|s| clean_doc_inline(s, lang))
+            .map(|s| clean_doc_inline_in_api(s, lang, api, None, ffi_prefix))
             .unwrap_or_else(|| generate_param_description(&param.name, &param.ty));
         out.push_str(&template_env::render(
             "param_row.jinja",
@@ -286,6 +288,7 @@ pub(super) fn push_errors(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::docs::clean_doc;
     use crate::docs::test_helpers::{TEST_CRATE_NAME, TEST_PREFIX, make_function, make_param};
 
     /// ~keep Reproduces alef #192: a `# Note` section that follows a `# Examples` section in a

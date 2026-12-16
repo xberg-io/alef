@@ -7,11 +7,11 @@ use std::path::PathBuf;
 use super::descriptions::{
     generate_enum_variant_description, generate_error_variant_description, generate_field_description,
 };
-use super::doc_cleaning::{clean_doc_inline, demote_headings_to_start_at};
+use super::doc_cleaning::{clean_doc_in_api, clean_doc_inline_in_api, demote_headings_to_start_at};
 use super::enum_payload_fields::variant_field_descriptions;
 use super::formatting::{doc_type_with_optional, escape_table_cell, format_field_default};
 use super::sorting::is_update_type;
-use super::{clean_doc, template_env, version_labels};
+use super::{template_env, version_labels};
 
 /// The link target for a cross-page reference to `page_stem` (e.g. `"configuration"`),
 /// honoring `[docs].reference_link_style`.
@@ -135,7 +135,7 @@ pub(super) fn render_enum_for_shared_doc(en: &EnumDef, lang: Language, api: &Api
 
     append_enum_version(&mut out, en);
 
-    let doc = clean_doc(&en.doc, lang);
+    let doc = clean_doc_in_api(&en.doc, lang, api, Some(&en.name), "");
     let doc = demote_headings_to_start_at(&doc, 5);
     if !doc.is_empty() {
         out.push_str(&doc);
@@ -207,7 +207,7 @@ pub(super) fn generate_errors_doc(api: &ApiSurface, output_dir: &str) -> anyhow:
     out.push_str("All error types thrown by the library across all languages.\n\n");
 
     for err in &api.errors {
-        append_error_type(&mut out, err);
+        append_error_type(&mut out, err, api);
     }
 
     Ok(GeneratedFile {
@@ -222,7 +222,7 @@ fn append_configuration_type(out: &mut String, ty: &TypeDef, api: &ApiSurface) {
         "heading.jinja",
         crate::alef_context! { marker => "###", title => &ty.name },
     ));
-    let doc = clean_doc(&ty.doc, Language::Python);
+    let doc = clean_doc_in_api(&ty.doc, Language::Python, api, Some(&ty.name), "");
     // Pin to the level below the `###` heading emitted just above, rather than shifting by a
     // fixed amount: a fixed shift assumes the doc opens at `#`, and any doc that does not
     // lands its headings above their own parent. ~keep
@@ -293,7 +293,7 @@ fn append_canonical_type(out: &mut String, ty: &TypeDef, api: &ApiSurface) {
         crate::alef_context! { marker => "####", title => &ty.name },
     ));
 
-    let doc = clean_doc(&ty.doc, Language::Python);
+    let doc = clean_doc_in_api(&ty.doc, Language::Python, api, Some(&ty.name), "");
     let doc = demote_headings_to_start_at(&doc, 5);
     if !doc.is_empty() {
         out.push_str(&doc);
@@ -329,7 +329,7 @@ fn render_shared_field(field: &crate::core::ir::FieldDef, lang: Language, api: &
     };
     let fdefault = format_field_default(field, lang, api, "");
     let fdoc = {
-        let raw = clean_doc_inline(&field.doc, lang);
+        let raw = clean_doc_inline_in_api(&field.doc, lang, api, None, "");
         if raw.is_empty() {
             generate_field_description(&field.name, &field.ty)
         } else {
@@ -382,7 +382,7 @@ fn shared_variant_description(
     api: &ApiSurface,
 ) -> String {
     let mut vdoc = if !variant.doc.is_empty() {
-        clean_doc_inline(&variant.doc, lang)
+        clean_doc_inline_in_api(&variant.doc, lang, api, Some(&en.name), "")
     } else {
         generate_enum_variant_description(&variant.name)
     };
@@ -464,13 +464,13 @@ fn canonical_primitive(p: &PrimitiveType) -> String {
     }
 }
 
-fn append_error_type(out: &mut String, err: &crate::core::ir::ErrorDef) {
+fn append_error_type(out: &mut String, err: &crate::core::ir::ErrorDef, api: &ApiSurface) {
     out.push_str(&template_env::render(
         "heading.jinja",
         crate::alef_context! { marker => "###", title => &err.name },
     ));
 
-    let doc = clean_doc(&err.doc, Language::Python);
+    let doc = clean_doc_in_api(&err.doc, Language::Python, api, Some(&err.name), "");
     let doc = demote_headings_to_start_at(&doc, 4);
     if !doc.is_empty() {
         out.push_str(&doc);
@@ -484,7 +484,7 @@ fn append_error_type(out: &mut String, err: &crate::core::ir::ErrorDef) {
     for variant in &err.variants {
         let tmpl = variant.message_template.as_deref().unwrap_or("");
         let vdoc = if !variant.doc.is_empty() {
-            clean_doc_inline(&variant.doc, Language::Python)
+            clean_doc_inline_in_api(&variant.doc, Language::Python, api, Some(&err.name), "")
         } else {
             generate_error_variant_description(&variant.name)
         };

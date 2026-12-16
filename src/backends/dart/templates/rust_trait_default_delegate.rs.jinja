@@ -26,9 +26,4 @@ impl {{ super_trait_path }} for {{ delegate_name }}<'_> {
 #[async_trait::async_trait]
 {% endif %}
 impl {{ trait_path }} for {{ delegate_name }}<'_> {
-{% for m in methods %}
-    {{ m.async_kw }}fn {{ m.name }}({{ m.params }}) -> {{ m.ret }} {
-        {{ m.forward_call }}
-    }
-{% endfor %}
-}
+{{ methods }}}

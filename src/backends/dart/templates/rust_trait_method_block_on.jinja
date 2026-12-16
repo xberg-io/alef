@@ -1,7 +1,8 @@
         let __fut = {{ call_expr }};
         // One process-wide runtime with the 16 MiB worker stack replaces the per-callback
         // 32 MiB thread and runtime. The runtime-aware wait keeps the callback safe when the
-        // core calls it from inside its own Tokio runtime. ~keep
+        // core calls it from inside its own Tokio runtime; nested waits run on a scoped thread
+        // with the same 16 MiB stack budget. ~keep
 {% if has_error %}
         let {{ result_var }} = alef_dart_block_on(__fut);
 {% else %}
