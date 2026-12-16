@@ -97,6 +97,7 @@ fn make_method_def(
         name: name.to_string(),
         params,
         return_type,
+        original_return_type: None,
         is_async,
         is_static: false,
         error_type: if has_error {

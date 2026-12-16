@@ -458,6 +458,7 @@ fn extract_items(
                                 name: method_name,
                                 params,
                                 return_type,
+                                original_return_type: None,
                                 is_async,
                                 is_static,
                                 error_type,

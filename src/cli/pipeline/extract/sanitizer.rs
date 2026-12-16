@@ -50,7 +50,14 @@ pub(super) fn sanitize_unknown_types(api: &mut ApiSurface) {
                 }
             }
             let is_self_return = matches!(&method.return_type, TypeRef::Named(n) if n == &type_name);
-            if !is_self_return && sanitize_type_ref(&mut method.return_type, &known_types, &known_enums).is_lossy() {
+            if !is_self_return
+                && sanitize_return_type(
+                    &mut method.return_type,
+                    &mut method.original_return_type,
+                    &known_types,
+                    &known_enums,
+                )
+            {
                 method_sanitized = true;
             }
             if method_sanitized {
@@ -65,7 +72,12 @@ pub(super) fn sanitize_unknown_types(api: &mut ApiSurface) {
                 func_sanitized = true;
             }
         }
-        if sanitize_type_ref(&mut func.return_type, &known_types, &known_enums).is_lossy() {
+        if sanitize_return_type(
+            &mut func.return_type,
+            &mut func.original_return_type,
+            &known_types,
+            &known_enums,
+        ) {
             func_sanitized = true;
             func.return_sanitized = true;
         }
@@ -147,6 +159,32 @@ fn sanitize_param(param: &mut ParamDef, known_types: &AHashSet<String>, known_en
         // declared length, so it is recorded here too -- without setting `sanitized`, which
         // stays reserved for lossy rewrites. ~keep
         param.original_type = Some(pre_sanitization);
+    }
+    is_lossy
+}
+
+/// Sanitize `return_type` in place, keeping a record of the Rust type it had beforehand.
+///
+/// Mirrors [`sanitize_param`]: returns whether the rewrite was lossy so callers can fold it into
+/// their own `*_sanitized` flag, and records `original_return_type` on both the lossy path and a
+/// lossless fixed-array lowering. Unlike params, returns have no separate `optional` flag, and the
+/// Rust reference renders `original_return_type` verbatim, so provenance always keeps the full
+/// pre-sanitization display -- never the tuple-only helper that drops an outer `Option`. ~keep
+fn sanitize_return_type(
+    return_type: &mut TypeRef,
+    original_return_type: &mut Option<String>,
+    known_types: &AHashSet<String>,
+    known_enums: &AHashSet<String>,
+) -> bool {
+    let lowered_fixed_array = lowers_a_fixed_array(return_type, known_types, known_enums);
+    let pre_sanitization = return_type.rust_source_display();
+    let is_lossy = sanitize_type_ref(return_type, known_types, known_enums).is_lossy();
+    if is_lossy {
+        if original_return_type.is_none() {
+            *original_return_type = Some(pre_sanitization);
+        }
+    } else if lowered_fixed_array && original_return_type.is_none() {
+        *original_return_type = Some(pre_sanitization);
     }
     is_lossy
 }

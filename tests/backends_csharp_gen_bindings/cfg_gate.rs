@@ -13,6 +13,7 @@ fn gate_function(name: &str, cfg: Option<&str>) -> FunctionDef {
         original_rust_path: String::new(),
         params: vec![],
         return_type: TypeRef::Primitive(PrimitiveType::U32),
+        original_return_type: None,
         is_async: false,
         error_type: None,
         doc: String::new(),

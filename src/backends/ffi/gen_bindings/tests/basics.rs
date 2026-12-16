@@ -46,6 +46,7 @@ fn enum_return_api() -> ApiSurface {
             original_rust_path: String::new(),
             params: vec![],
             return_type: TypeRef::Named("Color".to_string()),
+            original_return_type: None,
             is_async: false,
             error_type: None,
             doc: "Currently selected color.".to_string(),

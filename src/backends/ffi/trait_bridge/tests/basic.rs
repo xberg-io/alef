@@ -472,6 +472,7 @@ fn test_string_param_marshalled_to_c_char() {
                 core_wrapper: crate::core::ir::CoreWrapper::None,
             }],
             return_type: TypeRef::Unit,
+            original_return_type: None,
             is_async: false,
             is_static: false,
             error_type: None,

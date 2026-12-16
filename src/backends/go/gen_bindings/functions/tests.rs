@@ -81,6 +81,7 @@ pub(super) fn make_bytes_result_func(name: &str, with_bytes_param: bool) -> Func
         original_rust_path: String::new(),
         params,
         return_type: TypeRef::Bytes,
+        original_return_type: None,
         is_async: false,
         error_type: Some("SampleCrateError".to_string()),
         doc: String::new(),
@@ -118,6 +119,7 @@ pub(super) fn make_bytes_result_method(name: &str) -> MethodDef {
             core_wrapper: crate::core::ir::CoreWrapper::None,
         }],
         return_type: TypeRef::Bytes,
+        original_return_type: None,
         is_static: false,
         is_async: false,
         error_type: Some("SampleCrateError".to_string()),
@@ -179,6 +181,7 @@ fn test_is_bytes_result_func_false_for_string_with_error() {
         original_rust_path: String::new(),
         params: vec![],
         return_type: TypeRef::String,
+        original_return_type: None,
         is_async: false,
         error_type: Some("SampleCrateError".to_string()),
         doc: String::new(),
@@ -305,6 +308,7 @@ pub(super) fn make_capsule_func(name: &str, fallible: bool) -> FunctionDef {
         original_rust_path: String::new(),
         params: vec![make_param("name", TypeRef::String)],
         return_type: TypeRef::Named("Language".to_string()),
+        original_return_type: None,
         is_async: false,
         error_type: if fallible {
             Some("SampleCrateError".to_string())

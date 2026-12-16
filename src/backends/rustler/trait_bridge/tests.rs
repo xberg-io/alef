@@ -94,6 +94,7 @@ fn options_field_bridge_renders_visitor_setup_template() {
             },
         ],
         return_type: TypeRef::String,
+        original_return_type: None,
         is_async: false,
         error_type: Some("RenderError".to_string()),
         doc: String::new(),

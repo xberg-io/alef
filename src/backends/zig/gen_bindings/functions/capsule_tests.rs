@@ -25,6 +25,7 @@ fn get_language_fn() -> FunctionDef {
             core_wrapper: crate::core::ir::CoreWrapper::None,
         }],
         return_type: TypeRef::Named("Language".to_string()),
+        original_return_type: None,
         is_async: false,
         error_type: None,
         doc: String::new(),

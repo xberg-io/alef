@@ -107,6 +107,7 @@ fn make_basic_api() -> ApiSurface {
                 make_param("count", TypeRef::Primitive(PrimitiveType::U32)),
             ],
             return_type: TypeRef::String,
+            original_return_type: None,
             is_async: false,
             error_type: Some("DemoError".to_string()),
             doc: "Process input and return a result.".to_string(),

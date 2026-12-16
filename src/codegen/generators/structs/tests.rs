@@ -16,6 +16,7 @@ fn method(name: &str, receiver: Option<ReceiverKind>, is_async: bool) -> MethodD
         name: name.into(),
         params: vec![],
         return_type: TypeRef::Unit,
+        original_return_type: None,
         is_async,
         is_static: false,
         error_type: None,

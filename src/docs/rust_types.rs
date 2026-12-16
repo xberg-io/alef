@@ -169,6 +169,18 @@ pub(crate) fn rust_receiver(method: &MethodDef) -> Option<&'static str> {
     })
 }
 
+/// Render `return_type` as the Rust source type a function or method declares.
+///
+/// A return type the sanitizer rewrote (for example an excluded named type collapsed to
+/// `String`) is recorded in `original_return_type`, which restores the declared Rust type on the
+/// Rust reference page; every binding language keeps using the sanitized `return_type`. ~keep
+pub(crate) fn rust_return_type(return_type: &TypeRef, original_return_type: Option<&str>, ffi_prefix: &str) -> String {
+    match original_return_type {
+        Some(original) => original.to_string(),
+        None => doc_type(return_type, Language::Rust, ffi_prefix),
+    }
+}
+
 /// Render `ty` as Rust source, applying `&`/`&mut` when the source borrowed it.
 ///
 /// A borrowed `String`/`Char` is `&str` and a borrowed `Bytes` is `&[u8]` — the unsized borrow
@@ -270,6 +282,26 @@ mod tests {
         let mut param = make_param("policy", TypeRef::String, false);
         param.original_type = Some("two::Policy".to_string());
         assert_eq!(rust_param_type(&param, TEST_PREFIX), "two::Policy");
+    }
+
+    #[test]
+    fn rust_return_type_prefers_original_type_when_present() {
+        assert_eq!(
+            rust_return_type(
+                &TypeRef::Vec(Box::new(TypeRef::String)),
+                Some("Vec<SplitSegment>"),
+                TEST_PREFIX
+            ),
+            "Vec<SplitSegment>"
+        );
+    }
+
+    #[test]
+    fn rust_return_type_falls_back_to_doc_type_when_original_type_is_absent() {
+        assert_eq!(
+            rust_return_type(&TypeRef::Vec(Box::new(TypeRef::String)), None, TEST_PREFIX),
+            "Vec<String>"
+        );
     }
 
     /// ~keep Reproduces the lossless fixed-size-array lowering the extract sanitizer performs

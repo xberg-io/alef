@@ -88,6 +88,7 @@ fn test_vec_of_mutable_refs_in_closure_preserves_mutability() {
             vec_inner_is_ref: false,
         }],
         return_type: TypeRef::Primitive(alef::core::ir::PrimitiveType::Bool),
+        original_return_type: None,
         returns_ref: false,
         returns_cow: false,
         return_newtype_wrapper: None,

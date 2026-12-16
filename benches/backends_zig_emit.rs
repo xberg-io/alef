@@ -205,6 +205,7 @@ fn make_synthetic_api() -> ApiSurface {
             original_rust_path: String::new(),
             params,
             return_type,
+            original_return_type: None,
             is_async: i % 7 == 0,
             error_type: if i % 10 == 0 { Some("Error".to_string()) } else { None },
             doc: String::new(),

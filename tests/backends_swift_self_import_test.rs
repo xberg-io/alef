@@ -46,6 +46,7 @@ fn make_method(name: &str, params: Vec<ParamDef>, return_type: TypeRef, fallible
         name: name.to_string(),
         params,
         return_type,
+        original_return_type: None,
         is_async: false,
         is_static: false,
         error_type: if fallible {

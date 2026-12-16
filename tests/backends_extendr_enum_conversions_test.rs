@@ -134,6 +134,7 @@ fn make_enum_param_function(enum_name: &str) -> FunctionDef {
             core_wrapper: CoreWrapper::None,
         }],
         return_type: TypeRef::Unit,
+        original_return_type: None,
         is_async: false,
         error_type: None,
         doc: String::new(),

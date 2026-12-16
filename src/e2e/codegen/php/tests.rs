@@ -116,6 +116,7 @@ mod trait_bridge_tests {
             name: name.to_string(),
             params: params.into_iter().map(|(n, ty)| make_param(n, ty)).collect(),
             return_type: ret,
+            original_return_type: None,
             is_async,
             is_static: false,
             error_type: None,

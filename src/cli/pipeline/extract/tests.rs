@@ -359,6 +359,7 @@ fn validate_extracted_api_does_not_suppress_critical_codes() {
                 ..crate::core::ir::ParamDef::default()
             }],
             return_type: TypeRef::String,
+            original_return_type: None,
             error_type: None,
             doc: String::new(),
             is_async: false,
@@ -469,6 +470,7 @@ fn make_funcdef(name: &str, return_type: TypeRef, param_types: Vec<TypeRef>) -> 
             })
             .collect(),
         return_type,
+        original_return_type: None,
         is_async: false,
         error_type: None,
         doc: String::new(),
@@ -508,6 +510,7 @@ mod ir_cache_version_salt;
 mod param_provenance;
 mod qualified_rust_doc_params;
 mod redundant_exclude_entries;
+mod return_provenance;
 mod unrepresentable_fields;
 
 fn make_unsupported_method(type_name: &str, method_name: &str) -> crate::core::ir::UnsupportedPublicItem {
@@ -665,6 +668,7 @@ fn configurator_survives_exclude_methods_post_service_pass() {
         name: "setup".to_string(),
         params: vec![],
         return_type: TypeRef::Named("Foo".to_string()),
+        original_return_type: None,
         is_async: false,
         is_static: false,
         error_type: None,
@@ -685,6 +689,7 @@ fn configurator_survives_exclude_methods_post_service_pass() {
         name: "new".to_string(),
         params: vec![],
         return_type: TypeRef::Named("Foo".to_string()),
+        original_return_type: None,
         is_async: false,
         is_static: true,
         error_type: None,

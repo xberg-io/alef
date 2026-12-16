@@ -25,6 +25,7 @@ fn method_returning(name: &str, return_type: TypeRef) -> MethodDef {
         name: name.to_string(),
         params: vec![],
         return_type,
+        original_return_type: None,
         is_async: true,
         is_static: false,
         error_type: None,

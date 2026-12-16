@@ -2,7 +2,7 @@ use crate::core::config::Language;
 use crate::core::ir::{ApiSurface, FunctionDef, TypeRef};
 use crate::docs::formatting::{IdentifierPosition, report_identifier_violation};
 use crate::docs::naming::{func_name, to_camel_case, type_name};
-use crate::docs::rust_types::rust_param_type;
+use crate::docs::rust_types::{rust_param_type, rust_return_type};
 use crate::docs::type_mapping::doc_type;
 use heck::ToSnakeCase;
 
@@ -304,7 +304,7 @@ pub(crate) fn render_rust_fn_sig(func: &FunctionDef, ffi_prefix: &str) -> String
         .iter()
         .map(|p| format!("{}: {}", p.name.to_snake_case(), rust_param_type(p, ffi_prefix)))
         .collect();
-    let ret = doc_type(&func.return_type, Language::Rust, ffi_prefix);
+    let ret = rust_return_type(&func.return_type, func.original_return_type.as_deref(), ffi_prefix);
     let error_part = if let Some(err) = &func.error_type {
         let err_ty = type_name(err, Language::Rust, ffi_prefix);
         if ret == "()" {

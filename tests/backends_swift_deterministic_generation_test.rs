@@ -26,6 +26,7 @@ fn async_vec_function(name: &str, element_name: &str) -> FunctionDef {
         rust_path: format!("sample_core::{name}"),
         params: Vec::new(),
         return_type: TypeRef::Vec(Box::new(TypeRef::Named(element_name.to_string()))),
+        original_return_type: None,
         is_async: true,
         doc: String::new(),
         error_type: None,

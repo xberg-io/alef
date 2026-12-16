@@ -48,6 +48,7 @@ fn make_method(name: &str, return_type: TypeRef) -> MethodDef {
         name: name.to_string(),
         params: Vec::<ParamDef>::new(),
         return_type,
+        original_return_type: None,
         is_async: false,
         is_static: false,
         error_type: None,

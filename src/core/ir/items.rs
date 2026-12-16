@@ -182,6 +182,11 @@ pub struct MethodDef {
     pub name: String,
     pub params: Vec<ParamDef>,
     pub return_type: TypeRef,
+    /// Original Rust return type before sanitization (e.g. `"Vec<SplitSegment>"`).
+    /// Populated by `sanitize_unknown_types()` when a return type is rewritten so the Rust
+    /// reference page can name the declared type.
+    #[serde(default)]
+    pub original_return_type: Option<String>,
     pub is_async: bool,
     pub is_static: bool,
     pub error_type: Option<String>,
@@ -313,6 +318,11 @@ pub struct FunctionDef {
     pub original_rust_path: String,
     pub params: Vec<ParamDef>,
     pub return_type: TypeRef,
+    /// Original Rust return type before sanitization (e.g. `"Vec<SplitSegment>"`).
+    /// Populated by `sanitize_unknown_types()` when a return type is rewritten so the Rust
+    /// reference page can name the declared type.
+    #[serde(default)]
+    pub original_return_type: Option<String>,
     pub is_async: bool,
     pub error_type: Option<String>,
     pub doc: String,
@@ -816,6 +826,7 @@ mod tests {
             name: _,                     // identifier; every backend reads it directly
             params: _,                   // drives parameter-list codegen
             return_type: _,              // drives return-type codegen
+            original_return_type: _,     // reconstructs pre-sanitize return type in Rust docs
             is_async: _,                 // selects sync vs. async call-site codegen
             is_static: _,                // selects associated-function vs. instance-method form
             error_type: _,               // fallible-call error-mapping codegen
@@ -843,6 +854,7 @@ mod tests {
             original_rust_path: _,       // From-impl target when core_import re-exports
             params: _,                   // drives parameter-list codegen
             return_type: _,              // drives return-type codegen
+            original_return_type: _,     // reconstructs pre-sanitize return type in Rust docs
             is_async: _,                 // selects sync vs. async call-site codegen
             error_type: _,               // fallible-call error-mapping codegen
             doc: _,                      // doc-comment emission

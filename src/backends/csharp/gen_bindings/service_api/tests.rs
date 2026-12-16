@@ -24,6 +24,7 @@ fn make_fixture_surface() -> ApiSurface {
         name: "new".to_owned(),
         params: vec![],
         return_type: TypeRef::Unit,
+        original_return_type: None,
         is_async: false,
         is_static: true,
         error_type: None,
@@ -120,6 +121,7 @@ fn make_fixture_surface() -> ApiSurface {
                 ..ParamDef::default()
             }],
             return_type: TypeRef::Named("Response".to_owned()),
+            original_return_type: None,
             is_async: true,
             is_static: false,
             error_type: None,

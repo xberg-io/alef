@@ -18,6 +18,7 @@ fn make_fn(name: &str, rust_path: &str, cfg: Option<&str>, param_names: &[&str])
         original_rust_path: String::new(),
         params: param_names.iter().map(|n| make_param(n)).collect(),
         return_type: TypeRef::String,
+        original_return_type: None,
         is_async: false,
         error_type: None,
         doc: String::new(),

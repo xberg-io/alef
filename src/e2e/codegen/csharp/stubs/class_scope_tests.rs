@@ -17,6 +17,7 @@ fn initialize_method() -> MethodDef {
         name: "initialize".to_string(),
         params: vec![],
         return_type: TypeRef::Unit,
+        original_return_type: None,
         is_async: false,
         is_static: false,
         error_type: None,

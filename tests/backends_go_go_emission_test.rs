@@ -149,6 +149,7 @@ fn test_unmarshal_bytes_returns_slice_not_pointer() {
                 is_static: false,
                 params: vec![],
                 return_type: TypeRef::Bytes,
+                original_return_type: None,
                 is_async: false,
                 doc: String::new(),
                 error_type: None,

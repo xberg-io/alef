@@ -50,6 +50,7 @@ fn path_returning_method() -> MethodDef {
             ..ParamDef::default()
         }],
         return_type: TypeRef::Path,
+        original_return_type: None,
         is_async: false,
         is_static: false,
         error_type: None,

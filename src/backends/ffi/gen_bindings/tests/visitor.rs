@@ -354,6 +354,7 @@ result_type = "WalkOutcome"
                 },
             ],
             return_type: TypeRef::Named("WalkOutcome".to_string()),
+            original_return_type: None,
             receiver: Some(ReceiverKind::RefMut),
             cfg: None,
             doc: "Visit parser tokens.".to_string(),

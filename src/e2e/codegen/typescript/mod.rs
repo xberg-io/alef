@@ -639,6 +639,7 @@ fn test_method(
         name: name.to_string(),
         params: Vec::new(),
         return_type,
+        original_return_type: None,
         is_async,
         is_static: false,
         error_type: None,

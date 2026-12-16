@@ -416,6 +416,7 @@ pub(crate) mod test_support {
                     },
                 ],
                 return_type: TypeRef::Named("WalkOutcome".to_string()),
+                original_return_type: None,
                 is_async: false,
                 is_static: false,
                 error_type: None,

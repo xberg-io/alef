@@ -36,6 +36,7 @@ fn make_function(name: &str, params: Vec<ParamDef>, return_type: TypeRef) -> Fun
         original_rust_path: String::new(),
         params,
         return_type,
+        original_return_type: None,
         error_type: None,
         is_async: false,
         doc: String::new(),

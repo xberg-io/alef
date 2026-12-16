@@ -180,6 +180,7 @@ fn test_async_function() {
                 core_wrapper: alef::core::ir::CoreWrapper::None,
             }],
             return_type: TypeRef::String,
+            original_return_type: None,
             is_async: true,
             error_type: Some("Error".to_string()),
             doc: "Process data asynchronously".to_string(),

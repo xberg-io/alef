@@ -91,6 +91,7 @@ fn make_api_with_binding_excluded_error() -> ApiSurface {
                 name: "message".to_string(),
                 params: vec![],
                 return_type: TypeRef::String,
+                original_return_type: None,
                 is_async: false,
                 is_static: false,
                 error_type: None,

@@ -47,6 +47,7 @@ pub(crate) fn extract_function(item: &syn::ItemFn, crate_name: &str, module_path
         name,
         params,
         return_type,
+        original_return_type: None,
         is_async,
         error_type,
         doc,

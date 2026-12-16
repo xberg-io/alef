@@ -248,6 +248,7 @@ mod test_backend_tests {
             name: name.to_string(),
             params: vec![],
             return_type: TypeRef::Primitive(PrimitiveType::Bool),
+            original_return_type: None,
             is_async: false,
             is_static: false,
             error_type: None,

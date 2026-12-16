@@ -318,6 +318,7 @@ mod tests {
             name: "new".to_owned(),
             params: vec![],
             return_type: TypeRef::Unit,
+            original_return_type: None,
             is_async: false,
             is_static: true,
             error_type: None,
@@ -383,6 +384,7 @@ mod tests {
                     ..ParamDef::default()
                 }],
                 return_type: TypeRef::Named("Response".to_owned()),
+                original_return_type: None,
                 is_async: true,
                 is_static: false,
                 error_type: None,

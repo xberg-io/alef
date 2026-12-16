@@ -60,6 +60,7 @@ fn doxygen_sample_api() -> ApiSurface {
                 core_wrapper: crate::core::ir::CoreWrapper::None,
             }],
             return_type: TypeRef::Primitive(PrimitiveType::U32),
+            original_return_type: None,
             is_async: false,
             error_type: Some("MyError".to_string()),
             doc: "Look up the registry index for a name.\n\n\
@@ -262,6 +263,7 @@ fn test_error_type_with_methods_gets_opaque_typedef_in_cbindgen_toml() {
             name: "status_code".to_string(),
             params: vec![],
             return_type: TypeRef::Primitive(crate::core::ir::PrimitiveType::U16),
+            original_return_type: None,
             is_async: false,
             is_static: false,
             error_type: None,

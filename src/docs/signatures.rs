@@ -2,7 +2,7 @@ use crate::core::config::Language;
 use crate::core::ir::{ApiSurface, FunctionDef, MethodDef, TypeRef};
 use crate::docs::formatting::{IdentifierPosition, report_identifier_violation};
 use crate::docs::naming::{field_name, method_name, to_camel_case, type_name};
-use crate::docs::rust_types::{rust_param_type, rust_receiver};
+use crate::docs::rust_types::{rust_param_type, rust_receiver, rust_return_type};
 use crate::docs::type_mapping::{FFI_HANDLE_TYPE_NAME, doc_type};
 use heck::ToSnakeCase;
 
@@ -169,6 +169,8 @@ pub(crate) fn render_method_signature_with_override(
     let ret = overridden_ret.map(str::to_string).unwrap_or_else(|| {
         if lang == Language::Zig {
             crate::backends::zig::zig_boundary_return_type(&method.return_type, api)
+        } else if lang == Language::Rust {
+            rust_return_type(&method.return_type, method.original_return_type.as_deref(), ffi_prefix)
         } else {
             doc_type(&method.return_type, lang, ffi_prefix)
         }

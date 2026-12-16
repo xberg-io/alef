@@ -208,6 +208,7 @@ fn conftest_and_test_file_survive_a_realistic_ruff_lint_pass() {
             name: "status_code".to_string(),
             params: Vec::new(),
             return_type: crate::core::ir::TypeRef::Primitive(crate::core::ir::PrimitiveType::U16),
+            original_return_type: None,
             is_async: false,
             is_static: false,
             error_type: None,

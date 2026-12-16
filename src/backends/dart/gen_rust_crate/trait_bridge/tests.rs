@@ -90,6 +90,7 @@ fn excluded_named_result_return_deserializes_with_error_mapping() {
         name: "extract".to_string(),
         params: vec![],
         return_type: TypeRef::Named("HiddenDocument".to_string()),
+        original_return_type: None,
         is_async: true,
         is_static: false,
         error_type: Some("Error".to_string()),
@@ -146,6 +147,7 @@ fn excluded_named_result_param_serializes_with_error_mapping() {
             ..Default::default()
         }],
         return_type: TypeRef::String,
+        original_return_type: None,
         is_async: true,
         is_static: false,
         error_type: Some("Error".to_string()),

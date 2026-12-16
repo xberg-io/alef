@@ -183,6 +183,7 @@ fn test_public_api_sanitizes_rust_syntax_from_docstrings() {
                     core_wrapper: alef::core::ir::CoreWrapper::None,
             }],
             return_type: TypeRef::String,
+            original_return_type: None,
             error_type: None,
             is_async: false,
             doc: "Convert markup conversion, returning a result.\n\n# Arguments\n\n* `html` - The HTML string to convert.\n\n# Example\n\n```rust\nuse test_lib::convert;\nlet result = convert(html, None).unwrap();\n```"

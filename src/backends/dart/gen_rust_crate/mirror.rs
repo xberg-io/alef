@@ -637,6 +637,7 @@ mod tests {
                 name: "retry_after".to_string(),
                 params: vec![],
                 return_type,
+                original_return_type: None,
                 is_async: false,
                 is_static: false,
                 error_type: None,

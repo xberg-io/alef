@@ -187,6 +187,7 @@ mod tests {
                 core_wrapper: crate::core::ir::CoreWrapper::None,
             }],
             return_type: TypeRef::String,
+            original_return_type: None,
             is_async: false,
             is_static: false,
             error_type: None,

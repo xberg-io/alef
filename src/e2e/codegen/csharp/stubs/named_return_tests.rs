@@ -64,6 +64,7 @@ fn record_returning_method() -> MethodDef {
             ..ParamDef::default()
         }],
         return_type: TypeRef::Named("SampleRecord".to_string()),
+        original_return_type: None,
         is_async: false,
         is_static: false,
         error_type: None,

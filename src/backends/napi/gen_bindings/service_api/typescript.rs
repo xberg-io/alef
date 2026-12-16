@@ -688,6 +688,7 @@ mod classify_service_imports_tests {
             name: name.to_owned(),
             params: Vec::new(),
             return_type: TypeRef::Unit,
+            original_return_type: None,
             is_async: false,
             is_static: false,
             error_type: None,

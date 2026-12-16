@@ -42,6 +42,7 @@ fn from_json_params_check_null_and_defer_handle_cleanup() {
             original_rust_path: String::new(),
             params: vec![make_param("config", TypeRef::Named("Config".into()))],
             return_type: TypeRef::String,
+            original_return_type: None,
             is_async: false,
             error_type: None,
             doc: String::new(),

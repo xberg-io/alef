@@ -9,7 +9,7 @@ use crate::backends::go::type_map::go_type;
 use crate::backends::java::gen_bindings::test_only_gen_record_type;
 use crate::cli::pipeline::extract::sanitizer::{TypeSanitization, sanitize_type_ref, sanitize_unknown_types};
 use crate::core::config::JavaBuilderMode;
-use crate::core::ir::{ApiSurface, FieldDef, MethodDef, ParamDef, TypeDef, TypeRef};
+use crate::core::ir::{ApiSurface, FieldDef, FunctionDef, MethodDef, ParamDef, TypeDef, TypeRef};
 use crate::core::validation::{ValidationCode, validate_api_surface_with_bridged_traits};
 use crate::extract::type_resolver::resolve_type;
 use ahash::AHashSet;
@@ -146,6 +146,37 @@ fn a_fixed_size_array_of_a_known_type_lowers_in_a_method_signature() {
         method.params[0].original_type.as_deref(),
         Some(RESOLVED_POINT_ARRAY),
         "a param's declared length is erased by Vec<Point> exactly like a field's, so it must be recorded too"
+    );
+    assert_eq!(
+        method.original_return_type.as_deref(),
+        Some(RESOLVED_POINT_ARRAY),
+        "a return's declared length is erased by Vec<Point> too, so it must be recorded"
+    );
+}
+
+#[test]
+fn an_optional_fixed_size_array_return_records_the_option_wrapper() {
+    let mut api = surface_with_point_and_field(TypeRef::String);
+    api.functions = vec![FunctionDef {
+        name: "corners".to_string(),
+        rust_path: "sample::corners".to_string(),
+        return_type: TypeRef::Optional(Box::new(TypeRef::Named(RESOLVED_POINT_ARRAY.to_string()))),
+        ..FunctionDef::default()
+    }];
+
+    sanitize_unknown_types(&mut api);
+
+    let function = &api.functions[0];
+    assert_eq!(
+        function.return_type,
+        TypeRef::Optional(Box::new(TypeRef::Vec(Box::new(TypeRef::Named("Point".to_string())))))
+    );
+    assert!(!function.sanitized);
+    assert!(!function.return_sanitized);
+    assert_eq!(
+        function.original_return_type.as_deref(),
+        Some("Option<[Point ; 4]>"),
+        "the declared array length and its Option wrapper must both survive in return provenance"
     );
 }
 

@@ -386,6 +386,7 @@ fn gen_dts_includes_service_entrypoint_bridge_functions() {
                 name: "new".to_string(),
                 params: vec![],
                 return_type: TypeRef::Named("App".to_string()),
+                original_return_type: None,
                 is_async: false,
                 is_static: false,
                 error_type: None,

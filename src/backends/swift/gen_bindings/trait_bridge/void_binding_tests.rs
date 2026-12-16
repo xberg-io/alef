@@ -44,6 +44,7 @@ fn method(name: &str, return_type: TypeRef, error_type: Option<&str>) -> MethodD
         name: name.to_string(),
         params: vec![],
         return_type,
+        original_return_type: None,
         is_async: false,
         is_static: false,
         error_type: error_type.map(str::to_string),
