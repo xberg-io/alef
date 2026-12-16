@@ -67,11 +67,27 @@ pub(crate) fn gitignored_dirs(base_dir: &Path) -> HashSet<PathBuf> {
 /// cannot answer (exit code 128, e.g. "not a git repository"). Exit code 1 ("ran fine, none of
 /// the given paths are ignored") is not a failure and is handled the same as exit code 0.
 /// Callers must read an empty result as "unknown" when git is unanswerable, not "confirmed
-/// clean" -- today's only caller only downgrades a report's wording, never anything
-/// destructive. ~keep
+/// clean": `alef verify` only downgrades a report's wording, while the ownership manifest uses
+/// [`gitignored_paths_literal`] for its committed-record mutations and local-cache migrations so
+/// an unanswerable probe leaves ownership in the committed record instead of moving or dropping
+/// it on an assumption about the ignore rules. ~keep
 pub(crate) fn gitignored_paths(base_dir: &Path, paths: &[PathBuf]) -> HashSet<PathBuf> {
+    query_gitignored_paths(base_dir, paths, false).unwrap_or_default()
+}
+
+/// Literal, index-independent variant of [`gitignored_paths`] for callers that combine it with
+/// their own exact tracked-path set (the ownership manifest). `--no-index` stops the index from
+/// shadowing a path that looks like a glob: without it a candidate such as `weird/[id]/a.txt`
+/// can be matched as a pathspec against a tracked `weird/i/a.txt` and vanish from the answer.
+/// Returns `None` when git cannot answer so callers degrade explicitly instead of treating every
+/// path as confirmed non-ignored. ~keep
+pub(crate) fn gitignored_paths_literal(base_dir: &Path, paths: &[PathBuf]) -> Option<HashSet<PathBuf>> {
+    query_gitignored_paths(base_dir, paths, true)
+}
+
+fn query_gitignored_paths(base_dir: &Path, paths: &[PathBuf], no_index: bool) -> Option<HashSet<PathBuf>> {
     if paths.is_empty() {
-        return HashSet::new();
+        return Some(HashSet::new());
     }
     let relative: Vec<(String, &PathBuf)> = paths
         .iter()
@@ -85,19 +101,23 @@ pub(crate) fn gitignored_paths(base_dir: &Path, paths: &[PathBuf]) -> HashSet<Pa
         })
         .collect();
 
-    let Ok(mut child) = std::process::Command::new("git")
-        .arg("-C")
-        .arg(base_dir)
-        .args(["check-ignore", "--stdin", "-z"])
+    let mut command = std::process::Command::new("git");
+    command.arg("-C").arg(base_dir).arg("check-ignore");
+    if no_index {
+        command.arg("--no-index");
+    }
+    let Ok(mut child) = command
+        .args(["--stdin", "-z"])
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .spawn()
     else {
-        return HashSet::new();
+        return None;
     };
     let Some(mut stdin) = child.stdin.take() else {
-        return HashSet::new();
+        let _ = child.wait();
+        return None;
     };
     let input: Vec<u8> = relative
         .iter()
@@ -109,22 +129,24 @@ pub(crate) fn gitignored_paths(base_dir: &Path, paths: &[PathBuf]) -> HashSet<Pa
     });
     let Ok(output) = child.wait_with_output() else {
         let _ = writer.join();
-        return HashSet::new();
+        return None;
     };
     let _ = writer.join();
     if !output.status.success() && output.status.code() != Some(1) {
-        return HashSet::new();
+        return None;
     }
 
     let by_relative: std::collections::HashMap<&str, &PathBuf> =
         relative.iter().map(|(rel, abs)| (rel.as_str(), *abs)).collect();
-    output
-        .stdout
-        .split(|&byte| byte == 0)
-        .filter(|chunk| !chunk.is_empty())
-        .filter_map(|chunk| std::str::from_utf8(chunk).ok())
-        .filter_map(|rel| by_relative.get(rel).map(|abs| (*abs).clone()))
-        .collect()
+    Some(
+        output
+            .stdout
+            .split(|&byte| byte == 0)
+            .filter(|chunk| !chunk.is_empty())
+            .filter_map(|chunk| std::str::from_utf8(chunk).ok())
+            .filter_map(|rel| by_relative.get(rel).map(|abs| (*abs).clone()))
+            .collect(),
+    )
 }
 
 /// Split `missing` -- absolute display paths of alef-managed files absent from disk, as

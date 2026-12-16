@@ -1,6 +1,14 @@
 use super::*;
 use crate::cli::cache::{CACHE_DIR, LEGACY_SCAFFOLD_OWNED_PATHS_MANIFEST, OWNERSHIP_MANIFEST};
 
+fn init_git_work_tree(base: &Path) {
+    let status = crate::test_support::git_command(base)
+        .args(["init", "--quiet"])
+        .status()
+        .expect("git init");
+    assert!(status.success(), "git init must succeed");
+}
+
 /// THE DEFECT: a path whose ownership predates #80 and has never been rewritten since
 /// lives only under the gitignored `.alef/` cache -- see
 /// [`LEGACY_SCAFFOLD_OWNED_PATHS_MANIFEST`]'s doc. A consumer that clears `.alef` (a
@@ -90,6 +98,49 @@ fn legacy_gitignored_record_is_still_honoured_for_reads() {
 
     assert!(!base.join(OWNERSHIP_MANIFEST).exists(), "no committed record yet");
     assert!(is_scaffold_owned_path(base, &base.join(relative)));
+}
+
+/// A gitignored legacy entry now migrates into the local ignored cache rather than the committed
+/// record. Once it is there, later queries must treat it as migrated instead of re-probing git on
+/// every call, and removing the legacy file must leave the local cache answering for it.
+#[test]
+fn legacy_gitignored_ownership_promotes_into_local_cache_once() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let base = dir.path();
+    init_git_work_tree(base);
+    std::fs::write(base.join(".gitignore"), "test_apps/\n").expect("write .gitignore");
+    let relative = "test_apps/go/go.mod";
+    std::fs::create_dir_all(base.join(CACHE_DIR)).expect("create legacy cache dir");
+    std::fs::write(
+        base.join(CACHE_DIR).join(LEGACY_SCAFFOLD_OWNED_PATHS_MANIFEST),
+        format!("{relative}\n"),
+    )
+    .expect("seed legacy record");
+
+    assert!(is_scaffold_owned_path(base, &base.join(relative)));
+    assert!(
+        !base.join(OWNERSHIP_MANIFEST).exists(),
+        "a gitignored legacy entry must not create a committed record"
+    );
+    let local = read_local_ignored_owned_paths(base);
+    assert!(local.iter().any(|key| key == relative));
+
+    let pending = legacy_paths_pending_migration(&[relative.to_owned()], &[], &local);
+    assert!(
+        pending.is_empty(),
+        "a legacy key already in the local ignored cache is migrated and must not be re-checked"
+    );
+    assert_eq!(
+        legacy_paths_pending_migration(&[relative.to_owned()], &[], &[]),
+        vec![relative.to_owned()],
+        "a legacy key absent from both records still awaits migration"
+    );
+
+    std::fs::remove_file(base.join(CACHE_DIR).join(LEGACY_SCAFFOLD_OWNED_PATHS_MANIFEST)).expect("remove legacy file");
+    assert!(
+        is_scaffold_owned_path(base, &base.join(relative)),
+        "the local ignored cache must preserve the promoted ownership"
+    );
 }
 
 /// Content verification may rely only on the committed ownership record: a legacy cache entry
