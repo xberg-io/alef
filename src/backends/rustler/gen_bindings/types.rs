@@ -63,6 +63,7 @@ pub(super) fn gen_opaque_resource(typ: &TypeDef, core_import: &str, _opaque_type
 /// `gen_from_core_to_binding_cfg` in `native.rs` (`core_to_binding_for_deserialize`) -- reusing
 /// it here guarantees the `From<core::Type>` a delegating `Deserialize` needs is always emitted
 /// for any type it names. See `struct_wants_deserialize_delegation`'s doc comment. ~keep
+#[cfg(test)]
 pub(super) fn gen_struct(
     typ: &TypeDef,
     mapper: &crate::backends::rustler::type_map::RustlerMapper,
