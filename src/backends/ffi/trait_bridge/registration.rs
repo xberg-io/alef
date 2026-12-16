@@ -30,6 +30,21 @@ pub(crate) fn ffi_clear_symbol(prefix: &str, trait_name: &str) -> String {
 }
 
 impl FfiBridgeGenerator {
+    /// Own trait methods whose vtable slots must be non-null at registration:
+    /// required methods plus Rust-defaulted methods the shared default-delegate
+    /// machinery cannot forward (`&mut self`, borrowed returns). FFI emits no
+    /// default guard for those shapes, so the host must supply them like required
+    /// methods and their slice caches must be populated at construction.
+    pub(super) fn required_vtable_methods<'a>(&self, spec: &'a TraitBridgeSpec) -> Vec<&'a MethodDef> {
+        crate::codegen::generators::trait_bridge::own_vtable_methods(
+            spec.trait_def,
+            &spec.bridge_config.ffi_skip_methods,
+        )
+        .into_iter()
+        .filter(|method| !crate::codegen::generators::trait_bridge::is_forwardable_defaulted_method(method))
+        .collect()
+    }
+
     /// Generate the `impl {Bridge} { pub unsafe fn new(...) }` constructor block.
     ///
     /// For required methods that return `&[T]` (IR: `Vec(T)` + `returns_ref = true`), an
@@ -42,8 +57,8 @@ impl FfiBridgeGenerator {
         let bridge = self.bridge_name(spec);
         let vtable = self.vtable_name(spec);
 
-        let slice_cache_methods: Vec<&crate::core::ir::MethodDef> = spec
-            .required_methods()
+        let slice_cache_methods: Vec<&crate::core::ir::MethodDef> = self
+            .required_vtable_methods(spec)
             .into_iter()
             .filter(|m| m.returns_ref && matches!(&m.return_type, crate::core::ir::TypeRef::Vec(_)))
             .collect();
@@ -123,7 +138,7 @@ impl FfiBridgeGenerator {
             },
         ));
 
-        for method in spec.required_methods() {
+        for method in self.required_vtable_methods(spec) {
             out.push_str(&crate::backends::ffi::template_env::render(
                 "register_fn_vtable_check.jinja",
                 crate::alef_context! {

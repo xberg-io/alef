@@ -9,6 +9,18 @@ pub fn default_delegate_name(spec: &TraitBridgeSpec, method: &MethodDef) -> Stri
     format!("{}Default{}", spec.wrapper_name(), method.name.to_pascal_case())
 }
 
+/// Whether a Rust-defaulted own trait method has the shape the shared
+/// guard-and-delegate machinery can forward: a `&self` receiver and an owned
+/// return. `&mut self` receivers and borrowed returns (`returns_ref`) are not
+/// delegate-safe, so FFI, Go, and C# must keep them required even though the trait
+/// carries a default body.
+pub fn is_forwardable_defaulted_method(method: &MethodDef) -> bool {
+    method.trait_source.is_none()
+        && method.has_default_impl
+        && !method.returns_ref
+        && matches!(method.receiver, Some(ReceiverKind::Ref))
+}
+
 /// The Rust-defaulted own methods this bridge forwards to the host: the generator
 /// opted the method in via [`TraitBridgeGenerator::gen_method_presence_check`] and
 /// the method's shape supports guard-and-delegate emission (`&self` receiver, owned
@@ -22,10 +34,7 @@ pub fn forwarded_defaulted_methods<'a>(
         .methods
         .iter()
         .filter(|m| {
-            m.trait_source.is_none()
-                && m.has_default_impl
-                && !m.returns_ref
-                && matches!(m.receiver, Some(ReceiverKind::Ref))
+            is_forwardable_defaulted_method(m)
                 && !spec.bridge_config.ffi_skip_methods.iter().any(|s| s == &m.name)
                 && generator.gen_method_presence_check(m, spec).is_some()
         })

@@ -879,3 +879,119 @@ fn defaulted_method_is_optional_provider_interface_and_nil_vtable_slot_when_abse
         "C vtable helper must leave the defaulted slot nil when the provider is absent:\n{out}"
     );
 }
+
+/// Fixture for a trait carrying one eligible defaulted method plus a defaulted
+/// `&mut self` method and a defaulted `returns_ref` method.
+fn renderer_with_non_forwardable_defaulted_methods() -> String {
+    let trait_def = TypeDef {
+        name: "Renderer".to_string(),
+        rust_path: "sample_crate::Renderer".to_string(),
+        is_trait: true,
+        methods: vec![
+            crate::core::ir::MethodDef {
+                name: "render_result".to_string(),
+                return_type: TypeRef::String,
+                receiver: Some(crate::core::ir::ReceiverKind::Ref),
+                ..Default::default()
+            },
+            crate::core::ir::MethodDef {
+                name: "capabilities".to_string(),
+                return_type: TypeRef::Named("RendererCapabilities".to_string()),
+                receiver: Some(crate::core::ir::ReceiverKind::Ref),
+                has_default_impl: true,
+                ..Default::default()
+            },
+            crate::core::ir::MethodDef {
+                name: "mutate".to_string(),
+                return_type: TypeRef::Unit,
+                receiver: Some(crate::core::ir::ReceiverKind::RefMut),
+                has_default_impl: true,
+                ..Default::default()
+            },
+            crate::core::ir::MethodDef {
+                name: "supported_mime_types".to_string(),
+                return_type: TypeRef::Vec(Box::new(TypeRef::String)),
+                receiver: Some(crate::core::ir::ReceiverKind::Ref),
+                returns_ref: true,
+                has_default_impl: true,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    let bridge_cfg = TraitBridgeConfig {
+        trait_name: "Renderer".to_string(),
+        register_fn: Some("register_renderer".to_string()),
+        ..Default::default()
+    };
+    let api = ApiSurface {
+        types: vec![trait_def],
+        ..Default::default()
+    };
+    let config = ResolvedCrateConfig {
+        name: "sample_crate".to_string(),
+        trait_bridges: vec![bridge_cfg],
+        ..Default::default()
+    };
+    gen_trait_bridges_file(&api, &config, "sample_crate", "sc", "sc.h", "../ffi", "../..")
+}
+
+/// A defaulted method outside the shared delegate-safe shape (`&mut self`, borrowed
+/// return) cannot be guarded through the FFI default-delegate path, so Go must keep it
+/// required on the main interface and populate its vtable slot unconditionally.
+#[test]
+fn non_forwardable_defaulted_methods_stay_required_in_interface_and_vtable() {
+    let out = renderer_with_non_forwardable_defaulted_methods();
+    let iface_start = out.find("type Renderer interface {").expect("main interface");
+    let iface_end = out[iface_start..].find("\n}\n").expect("interface end") + iface_start;
+    let main_interface = &out[iface_start..iface_end];
+    assert!(
+        main_interface.contains("Mutate()"),
+        "defaulted &mut self must stay required:\n{main_interface}"
+    );
+    assert!(
+        main_interface.contains("SupportedMimeTypes()"),
+        "defaulted returns_ref method must stay required:\n{main_interface}"
+    );
+    assert!(
+        !main_interface.contains("Capabilities()"),
+        "delegate-safe defaulted method must remain optional:\n{main_interface}"
+    );
+    assert!(
+        out.contains("type RendererCapabilitiesProvider interface"),
+        "eligible defaulted method must retain its optional provider:\n{out}"
+    );
+    assert!(
+        !out.contains("RendererMutateProvider") && !out.contains("RendererSupportedMimeTypesProvider"),
+        "non-forwardable defaulted methods must not get optional provider interfaces:\n{out}"
+    );
+    assert!(
+        !out.contains("has_mutate") && !out.contains("has_supported_mime_types"),
+        "vtable constructor must not accept optional flags for non-forwardable methods:\n{out}"
+    );
+    assert!(
+        out.contains("vtable->mutate = (void(*)(void))goRendererMutate;"),
+        "defaulted &mut self slot must be assigned unconditionally:\n{out}"
+    );
+    assert!(
+        out.contains("vtable->supported_mime_types = (void(*)(void))goRendererSupportedMimeTypes;"),
+        "defaulted returns_ref slot must be assigned unconditionally:\n{out}"
+    );
+    assert!(
+        out.contains("vtable := C.sc_renderer_vtable_new(C.int(hasCapabilities))"),
+        "only eligible defaulted methods pass an optional flag:\n{out}"
+    );
+    assert!(
+        out.contains("return b.impl.Mutate()") && out.contains("return b.impl.SupportedMimeTypes()"),
+        "bridge wrapper must call non-forwardable defaulted methods directly:\n{out}"
+    );
+    assert!(
+        out.contains("impl, ok := handle.Value().(Renderer)"),
+        "trampolines for required methods must assert the main interface:\n{out}"
+    );
+    assert!(
+        !out.contains("handle.Value().(RendererMutateProvider)")
+            && !out.contains("handle.Value().(RendererSupportedMimeTypesProvider)"),
+        "trampolines must not assert optional provider interfaces for non-forwardable methods:\n{out}"
+    );
+}

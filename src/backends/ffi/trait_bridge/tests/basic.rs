@@ -592,3 +592,80 @@ fn defaulted_method_routes_null_vtable_slot_to_trait_default_delegate() {
         "delegate trait impl must still forward required methods:\n{code}"
     );
 }
+
+/// Non-forwardable defaulted methods (`&mut self`, borrowed returns) cannot use the
+/// shared guard-and-delegate path, so FFI must make them required vtable entries and
+/// populate any borrowed-slice cache instead of emitting a null-slot fallback.
+#[test]
+fn non_forwardable_defaulted_methods_stay_required_in_ffi_vtable_and_cache() {
+    use crate::backends::ffi::trait_bridge::gen_trait_bridge;
+
+    let required = make_method("render_result", TypeRef::String, true, false);
+    let optional = make_method(
+        "capabilities",
+        TypeRef::Named("RendererCapabilities".to_string()),
+        false,
+        true,
+    );
+    let mut ref_mut = make_method("mutate", TypeRef::Unit, false, true);
+    ref_mut.receiver = Some(ReceiverKind::RefMut);
+    let mut borrowed = make_method(
+        "supported_mime_types",
+        TypeRef::Vec(Box::new(TypeRef::String)),
+        false,
+        true,
+    );
+    borrowed.returns_ref = true;
+    let trait_def = make_trait_def("Renderer", vec![required, optional, ref_mut, borrowed]);
+    let bridge_cfg = sample_bridge_cfg("Renderer");
+    let api = sample_api();
+
+    let code = gen_trait_bridge(
+        &trait_def,
+        &bridge_cfg,
+        "ml",
+        "my_lib",
+        "MyError",
+        "MyError::from({msg})",
+        None,
+        &api,
+    );
+
+    assert!(
+        code.contains("if self.vtable.capabilities.is_none() {"),
+        "delegate-safe defaulted method must keep its null-slot guard:\n{code}"
+    );
+    assert!(
+        !code.contains("if self.vtable.mutate.is_none() {") && !code.contains("MlRendererBridgeDefaultMutate"),
+        "defaulted &mut self method must not use the default-delegate guard:\n{code}"
+    );
+    assert!(
+        !code.contains("if self.vtable.supported_mime_types.is_none() {")
+            && !code.contains("MlRendererBridgeDefaultSupportedMimeTypes"),
+        "defaulted returns_ref method must not use the default-delegate guard:\n{code}"
+    );
+    assert!(
+        code.contains("vtable_ref.mutate.is_none()"),
+        "registration must require a defaulted &mut self vtable slot:\n{code}"
+    );
+    assert!(
+        code.contains("vtable_ref.supported_mime_types.is_none()"),
+        "registration must require a defaulted returns_ref vtable slot:\n{code}"
+    );
+    assert!(
+        !code.contains("vtable_ref.capabilities.is_none()"),
+        "registration must leave delegate-safe defaulted slot optional:\n{code}"
+    );
+    assert!(
+        code.contains("supported_mime_types_strs: &'static [&'static str]"),
+        "bridge struct must cache the required borrowed-slice result:\n{code}"
+    );
+    assert!(
+        code.contains("self.supported_mime_types_strs") && code.contains("Box::leak"),
+        "constructor must populate the borrowed-slice cache:\n{code}"
+    );
+    assert!(
+        code.contains("fn mutate(&mut self)"),
+        "FFI trait impl must keep the &mut self receiver signature:\n{code}"
+    );
+}

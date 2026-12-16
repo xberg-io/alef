@@ -836,3 +836,120 @@ fn defaulted_method_with_params_uses_provider_cast_in_method_callback() {
         "callback for a defaulted method with params must cast to the provider:\n{content}"
     );
 }
+
+/// A defaulted `&mut self` or borrowed-return method cannot use the shared
+/// default-delegate machinery, so C# must keep it on the required interface and
+/// populate its vtable slot unconditionally.
+#[test]
+fn non_forwardable_defaulted_methods_stay_required_in_interface_vtable_and_adapter() {
+    let mut mutate = make_method("mutate", TypeRef::Unit);
+    mutate.receiver = Some(crate::core::ir::ReceiverKind::RefMut);
+    mutate.has_default_impl = true;
+    let mut supported = make_method("supported_mime_types", TypeRef::Vec(Box::new(TypeRef::String)));
+    supported.returns_ref = true;
+    supported.has_default_impl = true;
+    let mut optional = make_method("capabilities", TypeRef::Named("RendererCapabilities".to_string()));
+    optional.has_default_impl = true;
+
+    let mut trait_def = make_trait_def("Renderer");
+    trait_def.methods = vec![mutate, supported, optional];
+    let bridge_cfg = make_bridge_cfg("Renderer", None);
+    let bridges = vec![("Renderer".to_string(), &bridge_cfg, &trait_def)];
+    let visible_types: HashSet<&str> = ["Renderer", "RendererCapabilities"].into_iter().collect();
+    let content = gen_trait_bridges_file("SampleCrate", "sample_crate", &bridges, &visible_types).content;
+
+    let main_start = content.find("public interface IRenderer {").expect("main interface");
+    let main_end = content[main_start..].find("\n}").expect("interface end") + main_start;
+    let main_interface = &content[main_start..main_end];
+    assert!(
+        main_interface.contains("void Mutate();"),
+        "defaulted &mut self must stay required on the main interface:\n{main_interface}"
+    );
+    assert!(
+        main_interface.contains("List<string> SupportedMimeTypes { get; }"),
+        "defaulted returns_ref method must stay required on the main interface:\n{main_interface}"
+    );
+    assert!(
+        !main_interface.contains("Capabilities"),
+        "delegate-safe defaulted method must remain optional:\n{main_interface}"
+    );
+    assert!(
+        content.contains("public interface IRendererCapabilitiesProvider {"),
+        "eligible defaulted method must retain its optional provider interface:\n{content}"
+    );
+    assert!(
+        !content.contains("IRendererMutateProvider") && !content.contains("IRendererSupportedMimeTypesProvider"),
+        "non-forwardable defaulted methods must not get optional provider interfaces:\n{content}"
+    );
+    assert!(
+        !content.contains("if (_impl is IRendererMutateProvider)")
+            && !content.contains("if (_impl is IRendererSupportedMimeTypesProvider)"),
+        "non-forwardable vtable slots must not be conditionally nil:\n{content}"
+    );
+    assert!(
+        content.contains("var mutateFn = new MutateFn(MutateFnCallback);")
+            && content.contains("var supportedMimeTypesFn = new SupportedMimeTypesFn(SupportedMimeTypesFnCallback);"),
+        "non-forwardable vtable slots must be assigned unconditionally:\n{content}"
+    );
+    assert!(
+        content.contains("bridge._impl.Mutate();")
+            && content.contains("var methodResult = bridge._impl.SupportedMimeTypes;"),
+        "callbacks must invoke non-forwardable defaulted methods directly:\n{content}"
+    );
+    assert!(
+        !content.contains("((IRendererMutateProvider)bridge._impl)")
+            && !content.contains("((IRendererSupportedMimeTypesProvider)bridge._impl)"),
+        "callbacks must not cast non-forwardable methods to provider interfaces:\n{content}"
+    );
+
+    let (_filename, adapters) =
+        gen_bridge_adapters_file("SampleCrate", &bridges, &visible_types).expect("adapter file");
+    assert!(
+        adapters.contains("_impl.Mutate()") && adapters.contains("_impl.SupportedMimeTypes"),
+        "adapter must forward non-forwardable defaulted methods that stay on the main interface:\n{adapters}"
+    );
+}
+
+/// The generated adapter wraps a user implementation; the bridge must unwrap it before
+/// probing/casting optional provider interfaces so adapter-wrapped overrides survive.
+#[test]
+fn bridge_adapter_unwraps_inner_impl_preserving_optional_provider_overrides() {
+    let mut optional = make_method("capabilities", TypeRef::Named("RendererCapabilities".to_string()));
+    optional.has_default_impl = true;
+    let mut trait_def = make_trait_def("Renderer");
+    trait_def.methods = vec![optional];
+    let bridge_cfg = make_bridge_cfg("Renderer", None);
+    let bridges = vec![("Renderer".to_string(), &bridge_cfg, &trait_def)];
+    let visible_types: HashSet<&str> = ["Renderer", "RendererCapabilities"].into_iter().collect();
+
+    let content = gen_trait_bridges_file("SampleCrate", "sample_crate", &bridges, &visible_types).content;
+    assert!(
+        content.contains("internal interface IBridgeAdapterAccessor {"),
+        "shared adapter accessor interface must be declared:\n{content}"
+    );
+    assert!(
+        content.contains(
+            "while (impl is IBridgeAdapterAccessor accessor && accessor.InnerImplementation is IRenderer inner)"
+        ),
+        "bridge constructor must unwrap the adapter before provider probing/casting:\n{content}"
+    );
+    assert!(
+        content.contains("if (_impl is IRendererCapabilitiesProvider) {"),
+        "unwrapped implementation must be the provider probe target:\n{content}"
+    );
+    assert!(
+        content.contains("((IRendererCapabilitiesProvider)bridge._impl).Capabilities"),
+        "unwrapped implementation must be the callback cast target:\n{content}"
+    );
+
+    let (_filename, adapters) =
+        gen_bridge_adapters_file("SampleCrate", &bridges, &visible_types).expect("adapter file");
+    assert!(
+        adapters.contains("public sealed class _RendererBridgeAdapter : IRenderer, IBridgeAdapterAccessor"),
+        "adapter must expose the accessor interface:\n{adapters}"
+    );
+    assert!(
+        adapters.contains("object IBridgeAdapterAccessor.InnerImplementation => _impl;"),
+        "adapter must expose its wrapped implementation:\n{adapters}"
+    );
+}

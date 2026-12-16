@@ -282,8 +282,7 @@ pub(super) fn emit_test_backend_with_class_name(
     let optional_interfaces: Vec<String> = methods
         .iter()
         .filter(|method| {
-            method.trait_source.is_none()
-                && method.has_default_impl
+            crate::codegen::generators::trait_bridge::is_forwardable_defaulted_method(method)
                 && !trait_bridge.ffi_skip_methods.contains(&method.name)
         })
         .map(|method| format!("I{}{}Provider", trait_pascal, to_csharp_name(&method.name)))

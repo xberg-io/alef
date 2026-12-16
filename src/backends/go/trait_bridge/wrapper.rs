@@ -107,7 +107,7 @@ fn gen_bridge_trait_method(
     excluded_named_types: &std::collections::HashSet<&str>,
 ) {
     let method_pascal = method.name.to_pascal_case();
-    let impl_receiver = if method.has_default_impl {
+    let impl_receiver = if crate::codegen::generators::trait_bridge::is_forwardable_defaulted_method(method) {
         format!("b.impl.({})", optional_provider_name(trait_pascal, method))
     } else {
         "b.impl".to_string()

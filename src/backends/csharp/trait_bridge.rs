@@ -7,6 +7,7 @@
 //! 4. Static registration helpers: `RegisterTextBackend(ITextBackend impl)`, `UnregisterTextBackend(string name)`
 
 use crate::backends::csharp::type_map::csharp_type;
+use crate::codegen::generators::trait_bridge::is_forwardable_defaulted_method;
 use crate::codegen::naming::{csharp_type_name, to_csharp_name};
 use crate::core::config::{BridgeBinding, TraitBridgeConfig};
 use crate::core::ir::{PrimitiveType, TypeDef, TypeRef};
@@ -291,7 +292,7 @@ pub fn gen_bridge_adapters_file(
             crate::codegen::generators::trait_bridge::own_vtable_methods(trait_def, &bridge_cfg.ffi_skip_methods);
         let own_methods: Vec<_> = own_methods
             .into_iter()
-            .filter(|method| !method.has_default_impl)
+            .filter(|method| !is_forwardable_defaulted_method(method))
             .collect();
 
         let methods: Vec<_> = own_methods
@@ -414,7 +415,7 @@ fn gen_single_trait_bridge(
             "params_sig": params,
             "params_empty": method.params.is_empty(),
         });
-        if method.has_default_impl {
+        if is_forwardable_defaulted_method(method) {
             optional_methods.push(entry);
         } else {
             methods.push(entry);
@@ -572,7 +573,7 @@ fn gen_single_trait_bridge(
                 method_camel => &method_camel,
                 method_pascal => &method_pascal,
                 byte_offset => offset * ptr_size,
-                has_default_impl => method.has_default_impl,
+                is_optional_defaulted => is_forwardable_defaulted_method(method),
                 provider_interface => format!("I{}{}Provider", trait_pascal, method_pascal),
             },
         ));
@@ -662,7 +663,7 @@ fn gen_single_trait_bridge(
 
     for method in &own_methods {
         let method_pascal = to_csharp_name(&method.name);
-        let impl_receiver = if method.has_default_impl {
+        let impl_receiver = if is_forwardable_defaulted_method(method) {
             format!("((I{}{}Provider)bridge._impl)", trait_pascal, method_pascal)
         } else {
             "bridge._impl".to_string()

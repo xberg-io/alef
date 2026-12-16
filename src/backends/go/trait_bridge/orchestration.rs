@@ -5,6 +5,7 @@ use super::helpers::{
 use super::registration::{gen_clear_fn, gen_unregistration_fn};
 use super::wrapper::{gen_bridge_wrapper, gen_interface_method};
 use crate::backends::go::c_symbols;
+use crate::codegen::generators::trait_bridge::is_forwardable_defaulted_method;
 use crate::core::config::{Language, ResolvedCrateConfig, TraitBridgeConfig};
 use crate::core::hash::{self, CommentStyle};
 use crate::core::ir::{ApiSurface, TypeDef};
@@ -165,13 +166,13 @@ pub fn gen_trait_bridges_file(
                     crate::alef_context! {
                         field_name,
                         pascal_name,
-                        has_default => method.has_default_impl,
+                        has_default => is_forwardable_defaulted_method(method),
                     }
                 })
                 .collect();
             let optional_params: Vec<String> = vtable_methods
                 .iter()
-                .filter(|method| method.has_default_impl)
+                .filter(|method| is_forwardable_defaulted_method(method))
                 .map(|method| format!("int has_{}", heck::AsSnakeCase(&method.name)))
                 .collect();
             let ctor_params = if optional_params.is_empty() {
@@ -362,7 +363,7 @@ pub(super) fn gen_trait_bridge(
     for method in trait_def
         .methods
         .iter()
-        .filter(|m| !bridge_cfg.ffi_skip_methods.contains(&m.name) && !m.has_default_impl)
+        .filter(|m| !bridge_cfg.ffi_skip_methods.contains(&m.name) && !is_forwardable_defaulted_method(m))
     {
         let method_substituted = method_with_excluded_substituted(method, excluded_named_types);
         let writeback =
@@ -376,7 +377,7 @@ pub(super) fn gen_trait_bridge(
     for method in trait_def
         .methods
         .iter()
-        .filter(|m| !bridge_cfg.ffi_skip_methods.contains(&m.name) && m.has_default_impl)
+        .filter(|m| !bridge_cfg.ffi_skip_methods.contains(&m.name) && is_forwardable_defaulted_method(m))
     {
         let method_substituted = method_with_excluded_substituted(method, excluded_named_types);
         let writeback =
@@ -448,7 +449,7 @@ pub(super) fn gen_trait_bridge(
     for method in trait_def
         .methods
         .iter()
-        .filter(|m| !bridge_cfg.ffi_skip_methods.contains(&m.name) && m.has_default_impl)
+        .filter(|m| !bridge_cfg.ffi_skip_methods.contains(&m.name) && is_forwardable_defaulted_method(m))
     {
         let go_flag = format!("has{}", method.name.to_pascal_case());
         let provider = optional_provider_name(&trait_pascal, method);
