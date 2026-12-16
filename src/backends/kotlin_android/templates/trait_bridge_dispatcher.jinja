@@ -35,11 +35,22 @@ class {{ trait_name }}JniDispatcher(private val impl: I{{ trait_name }}) {
             },
         )
 {% if has_defaulted_methods %}
-    /** True when the implementation class overrides an optional interface method. */
-    private fun overrides(methodName: String): Boolean =
-        impl.javaClass.methods.any { method ->
-            method.name == methodName && !method.isDefault && !method.isBridge
+    /**
+     * True when the implementation class overrides the optional interface method rather than
+     * inheriting its default body. Matching parameter types ignores an overloaded host method
+     * with the same name but a different parameter list.
+     */
+    private fun overrides(methodName: String): Boolean {
+        val interfaceMethod = I{{ trait_name }}::class.java.methods.firstOrNull { method ->
+            method.name == methodName && !method.isBridge
+        } ?: return false
+        return impl.javaClass.methods.any { method ->
+            method.name == methodName &&
+                !method.isDefault &&
+                !method.isBridge &&
+                method.parameterTypes.contentEquals(interfaceMethod.parameterTypes)
         }
+    }
 {% endif %}
 
     @Suppress("UNUSED_PARAMETER", "CyclomaticComplexMethod")

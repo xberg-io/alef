@@ -2666,6 +2666,196 @@ fn trait_interface_makes_rust_defaulted_methods_optional() {
     );
 }
 
+fn kotlinc_is_runnable() -> bool {
+    std::process::Command::new("kotlinc")
+        .arg("-version")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+fn java_is_runnable() -> bool {
+    std::process::Command::new("java")
+        .arg("-version")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+fn minimal_trait_bridge_config() -> ResolvedCrateConfig {
+    resolved_one(
+        r#"
+[workspace]
+languages = ["kotlin_android", "java", "ffi"]
+
+[[crates]]
+name = "demo"
+sources = ["src/lib.rs"]
+
+[crates.ffi]
+prefix = "demo"
+
+[crates.java]
+package = "dev.sample_crate"
+
+[crates.kotlin_android]
+package = "dev.sample_crate"
+namespace = "dev.sample_crate"
+artifact_id = "demo-android"
+group_id = "dev.sample_crate"
+
+[[crates.trait_bridges]]
+trait_name = "TextBackend"
+register_fn = "register_text_backend"
+unregister_fn = "unregister_text_backend"
+clear_fn = "clear_text_backends"
+"#,
+    )
+}
+
+/// #1121: an overloaded host method sharing a defaulted method's name but not its parameter
+/// list must not count as an override, or the dispatcher advertises it and the Rust bridge
+/// calls the Kotlin interface default body, which throws UnsupportedOperationException.
+#[test]
+fn dispatcher_override_check_ignores_overloaded_host_method_with_same_name() {
+    let mut api = make_trait_api();
+    api.types[0].methods = vec![
+        MethodDef {
+            name: "render".into(),
+            return_type: TypeRef::String,
+            ..Default::default()
+        },
+        MethodDef {
+            name: "capabilities".into(),
+            return_type: TypeRef::String,
+            has_default_impl: true,
+            ..Default::default()
+        },
+    ];
+    let config = minimal_trait_bridge_config();
+    let files = KotlinAndroidBackend.generate_bindings(&api, &config).unwrap();
+    let dispatcher = files
+        .iter()
+        .find(|f| f.path.file_name().and_then(|n| n.to_str()) == Some("TextBackendJniDispatcher.kt"))
+        .expect("TextBackendJniDispatcher.kt must be emitted");
+    assert!(
+        dispatcher.content.contains("interfaceMethod.parameterTypes"),
+        "generated helper must inspect the interface method's parameter types: {}",
+        dispatcher.content
+    );
+
+    if !kotlinc_is_runnable() || !java_is_runnable() {
+        eprintln!("SKIPPED: kotlinc or java is not runnable; Kotlin override check was not executed");
+        return;
+    }
+
+    let host_source = r#"package dev.sample_crate
+
+interface ITextBackend {
+    fun render(): String
+    fun capabilities(): String {
+        throw UnsupportedOperationException("ITextBackend.capabilities is not overridden")
+    }
+}
+
+class OverloadedHost : ITextBackend {
+    override fun render(): String = "ok"
+    fun capabilities(extra: Int): String = "overloaded"
+}
+
+class OverridingHost : ITextBackend {
+    override fun render(): String = "ok"
+    override fun capabilities(): String = "custom"
+}
+
+fun main() {
+    val overloaded = TextBackendJniDispatcher(OverloadedHost()).implementedMethods()
+    check(overloaded == "[\"render\"]") {
+        "overloaded host method of the same name must not be reported implemented: $overloaded"
+    }
+    val overriding = TextBackendJniDispatcher(OverridingHost()).implementedMethods()
+    check(overriding == "[\"render\",\"capabilities\"]") {
+        "overridden defaulted method must still be reported implemented: $overriding"
+    }
+    println("ok")
+}
+"#;
+    let jackson_module_source = r#"package com.fasterxml.jackson.module.kotlin
+
+import com.fasterxml.jackson.databind.StubJsonNode
+
+class StubJsonMapper {
+    fun setPropertyNamingStrategy(strategy: Any?): StubJsonMapper = this
+    fun readTree(json: String): StubJsonNode = StubJsonNode()
+    fun writeValueAsString(value: Any?): String = when (value) {
+        is List<*> -> value.joinToString(prefix = "[", postfix = "]", separator = ",") { "\"$it\"" }
+        else -> value.toString()
+    }
+}
+
+fun jacksonObjectMapper(): StubJsonMapper = StubJsonMapper()
+"#;
+    let jackson_databind_source = r#"package com.fasterxml.jackson.databind
+
+class StubJsonNode {
+    fun get(name: String): Any? = null
+}
+
+object PropertyNamingStrategies {
+    val SNAKE_CASE: Any? = null
+}
+"#;
+
+    let directory = tempfile::tempdir().expect("temporary Kotlin project");
+    let host_path = directory.path().join("Host.kt");
+    let dispatcher_path = directory.path().join("TextBackendJniDispatcher.kt");
+    let jackson_module_path = directory.path().join("JacksonModuleStubs.kt");
+    let jackson_databind_path = directory.path().join("JacksonDatabindStubs.kt");
+    std::fs::write(&host_path, host_source).expect("write host fixture");
+    std::fs::write(&dispatcher_path, &dispatcher.content).expect("write generated dispatcher");
+    std::fs::write(&jackson_module_path, jackson_module_source).expect("write jackson module stubs");
+    std::fs::write(&jackson_databind_path, jackson_databind_source).expect("write jackson databind stubs");
+
+    let jar = directory.path().join("probe.jar");
+    let compile = std::process::Command::new("kotlinc")
+        .arg(&host_path)
+        .arg(&dispatcher_path)
+        .arg(&jackson_module_path)
+        .arg(&jackson_databind_path)
+        .arg("-include-runtime")
+        .arg("-d")
+        .arg(&jar)
+        .output()
+        .expect("run kotlinc");
+    assert!(
+        compile.status.success(),
+        "generated Kotlin dispatcher must compile:\n{}",
+        String::from_utf8_lossy(&compile.stderr)
+    );
+
+    let run = std::process::Command::new("java")
+        .arg("-cp")
+        .arg(&jar)
+        .arg("dev.sample_crate.HostKt")
+        .output()
+        .expect("run compiled Kotlin probe");
+    assert!(
+        run.status.success(),
+        "Kotlin probe failed:\n{}\n{}",
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout).trim(),
+        "ok",
+        "Kotlin probe must confirm overloaded methods are ignored and real overrides reported"
+    );
+}
+
 /// Trait bridges that list `kotlin_android` in `exclude_languages` must not
 /// produce any of the three native funs nor the I<Trait>.kt interface file.
 #[test]

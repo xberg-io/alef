@@ -268,7 +268,6 @@ pub fn emit(config: &ResolvedCrateConfig) -> anyhow::Result<String> {
         r#"{marker}
 
 import com.vanniktech.maven.publish.AndroidSingleVariantLibrary
-import org.jetbrains.kotlin.gradle.dsl.JvmDefaultMode
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 buildscript {{
@@ -307,7 +306,6 @@ android {{
 kotlin {{
     compilerOptions {{
         jvmTarget.set(JvmTarget.JVM_{android_jvm_target})
-        jvmDefault = JvmDefaultMode.NO_COMPATIBILITY
     }}
 }}
 
@@ -812,22 +810,6 @@ description = "Test library"
         assert!(
             !gradle.contains("project.properties["),
             "no task may read a Gradle property via the deprecated project.properties map: {gradle}"
-        );
-    }
-
-    /// #1121: Kotlin interface methods with bodies must be JVM default methods without subclass
-    /// compatibility bridges, so reflection can tell an omitted optional method from an override.
-    #[test]
-    fn kotlin_compiler_options_emit_default_methods_without_compatibility_bridges() {
-        let gradle = emit_android_gradle("");
-
-        assert!(
-            gradle.contains("import org.jetbrains.kotlin.gradle.dsl.JvmDefaultMode"),
-            "build.gradle.kts must import JvmDefaultMode: {gradle}"
-        );
-        assert!(
-            gradle.contains("jvmDefault = JvmDefaultMode.NO_COMPATIBILITY"),
-            "interface default bodies must compile as JVM default methods without compatibility bridges: {gradle}"
         );
     }
 

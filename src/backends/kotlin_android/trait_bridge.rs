@@ -717,8 +717,12 @@ mod dispatcher_tests {
             "required methods must be listed unconditionally:\n{dispatcher}"
         );
         assert!(
-            dispatcher.contains("method.name == methodName && !method.isDefault && !method.isBridge"),
+            dispatcher.contains("!method.isDefault") && dispatcher.contains("!method.isBridge"),
             "override check must ignore JVM default methods and Kotlin compatibility bridges:\n{dispatcher}"
+        );
+        assert!(
+            dispatcher.contains("method.parameterTypes.contentEquals(interfaceMethod.parameterTypes)"),
+            "override check must match interface parameter types rather than only the method name:\n{dispatcher}"
         );
     }
 
