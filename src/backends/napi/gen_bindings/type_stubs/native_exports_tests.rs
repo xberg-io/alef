@@ -59,6 +59,88 @@ fn type_stub_generation_exports_actual_dto_method_helpers() {
             .contains("export const settingsDefault = binding.settingsDefault;")
     );
     assert!(!esm.content.contains("export const JsSettings"));
+    let declarations = generated.iter().find(|file| file.path.ends_with("index.d.ts")).unwrap();
+    assert!(
+        declarations
+            .content
+            .lines()
+            .any(|line| line == "export declare function settingsDefault(): Settings;"),
+        "every ESM export must have a matching TypeScript declaration:\n{}",
+        declarations.content
+    );
+}
+
+#[test]
+fn dto_static_method_and_wither_declarations_match_runtime_exports() {
+    use crate::backends::napi::gen_bindings::NapiBackend;
+    use crate::core::backend::Backend;
+    use crate::core::config::NewAlefConfig;
+    use crate::core::validation::ValidatedApiSurface;
+
+    let directory = tempfile::tempdir().expect("DTO static method fixture");
+    let source = directory.path().join("lib.rs");
+    std::fs::write(
+        &source,
+        r#"
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Table { pub cells: Vec<Vec<String>>, pub markdown: String }
+impl Default for Table {
+    fn default() -> Self { Self { cells: Vec::new(), markdown: String::new() } }
+}
+impl Table {
+    pub fn from_markdown(markdown: String) -> Self {
+        Self { cells: Vec::new(), markdown }
+    }
+    pub fn with_markdown(&self, markdown: String) -> Self {
+        Self { cells: self.cells.clone(), markdown }
+    }
+}
+pub fn table_text(table: Table) -> String { table.markdown }
+"#,
+    )
+    .unwrap();
+    let api = crate::extract::extractor::extract(&[source.as_path()], "dto_static_core", "0.1.0", None)
+        .expect("extract DTO static methods");
+    let table = api.types.iter().find(|typ| typ.name == "Table").expect("Table type");
+    assert!(!table.is_opaque, "Table must be a non-opaque #[napi(object)] DTO");
+    ValidatedApiSurface::new(&api, &[]).expect("fixture validation");
+    let raw: NewAlefConfig =
+        toml::from_str("[workspace]\nlanguages=['node']\n[[crates]]\nname='dto_static_core'\nsources=['lib.rs']\n")
+            .unwrap();
+    let config = raw.resolve().unwrap().remove(0);
+    let outputs = NapiBackend.generate_type_stubs(&api, &config).unwrap();
+    let declarations = outputs
+        .iter()
+        .find(|file| file.path.to_string_lossy().ends_with("index.d.ts"))
+        .expect("index.d.ts");
+    for expected in [
+        "export declare function tableDefault(): Table;",
+        "export declare function tableFromMarkdown(markdown: string): Table;",
+        "export declare function tableWithMarkdown(cfg: Table, markdown: string): Table;",
+    ] {
+        assert!(
+            declarations.content.lines().any(|line| line == expected),
+            "missing declaration {expected:?} in:\n{}",
+            declarations.content
+        );
+    }
+    let esm = outputs
+        .iter()
+        .find(|file| file.path.to_string_lossy().ends_with("index.mjs"))
+        .expect("index.mjs");
+    for name in ["tableDefault", "tableFromMarkdown", "tableWithMarkdown"] {
+        assert!(
+            esm.content.contains(&format!("export const {name} = binding.{name};")),
+            "missing ESM export {name} in:\n{}",
+            esm.content
+        );
+    }
+    let bindings = NapiBackend.generate_bindings(&api, &config).unwrap();
+    assert!(
+        bindings[0].content.contains("#[napi(js_name = \"tableDefault\")]"),
+        "runtime binding must export tableDefault:\n{}",
+        bindings[0].content
+    );
 }
 
 #[test]

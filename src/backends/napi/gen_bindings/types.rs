@@ -560,13 +560,33 @@ pub(super) fn gen_static_method(
     )
 }
 
+/// Whether `gen_dto_method_fns` surfaces `method` on `typ` as a standalone `#[napi]` free
+/// function: a DTO method returning its own type, i.e. a static constructor or instance wither.
+pub(super) fn dto_method_is_free_fn(typ: &TypeDef, method: &MethodDef) -> bool {
+    !method.binding_excluded
+        && !method.sanitized
+        && matches!(&method.return_type, TypeRef::Named(name) if name == &typ.name)
+}
+
+/// JS name of the standalone `#[napi]` free function `gen_dto_method_fns` emits for a DTO
+/// method. The camelCased method name has its first letter uppercased and is appended to the
+/// camelCased type name: `Table::default` becomes `tableDefault`.
+pub(super) fn dto_method_js_name(typ: &TypeDef, method: &MethodDef) -> String {
+    let mut method_js = to_node_name(&method.name);
+    if let Some(first) = method_js.get_mut(0..1) {
+        first.make_ascii_uppercase();
+    }
+    format!("{}{method_js}", to_node_name(&typ.name))
+}
+
 /// Generate standalone `#[napi]` free functions for DTO (non-opaque) impl methods.
 ///
 /// `#[napi(object)]` structs cannot have `#[napi]` impl blocks — NAPI-RS enforces this.
 /// The idiomatic workaround is to surface the methods as module-level free functions
-/// whose `js_name` encodes the type name as a namespace prefix.  NAPI-RS emits them in
-/// `index.d.ts` as top-level exports; callers group them via a TypeScript value-namespace
-/// declaration (`export const ProcessConfig = { all, minimal, default: defaultConfig, … }`).
+/// whose `js_name` encodes the type name as a namespace prefix. `errors.rs` declares each
+/// one as a top-level export in `index.d.ts`; callers group them via a TypeScript
+/// value-namespace declaration (`export const ProcessConfig = { all, minimal, default:
+/// defaultConfig, … }`).
 ///
 /// Naming convention:
 /// - static (no receiver): `{type_name}_{method_name}` → camelCase JS `{typeName}{MethodName}`
@@ -581,38 +601,24 @@ pub(super) fn gen_dto_method_fns(
     mutex_types: &ahash::AHashSet<String>,
     api: &crate::core::ir::ApiSurface,
 ) -> String {
-    let methods: Vec<&crate::core::ir::MethodDef> = typ
+    let methods: Vec<&MethodDef> = typ
         .methods
         .iter()
-        .filter(|m| !m.binding_excluded && !m.sanitized)
+        .filter(|method| dto_method_is_free_fn(typ, method))
         .collect();
     if methods.is_empty() {
         return String::new();
     }
 
     let core_type_path = typ.rust_path.replace('-', "_");
-    let type_js_name = to_node_name(&typ.name);
     let input_context = super::containers::ContainerContext::new(api, cfg.core_import);
     let inputs = Some(&input_context);
     let mut out = String::new();
 
     for method in methods {
-        let returns_self = matches!(&method.return_type, TypeRef::Named(n) if n == &typ.name);
-        if !returns_self {
-            continue;
-        }
-
         let is_static = method.receiver.is_none();
         let fallible_inputs = super::inputs::has_inputs(inputs, &method.params);
-        let method_js = to_node_name(&method.name);
-        let js_name_upper = {
-            let mut s = method_js.clone();
-            if let Some(first) = s.get_mut(0..1) {
-                first.make_ascii_uppercase();
-            }
-            s
-        };
-        let full_js_name = format!("{type_js_name}{js_name_upper}");
+        let full_js_name = dto_method_js_name(typ, method);
         let full_rust_name = format!("{}_{}", typ.name.to_snake_case(), method.name.to_snake_case());
 
         let binding_type = format!("{prefix}{}", typ.name);
