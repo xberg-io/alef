@@ -227,6 +227,7 @@ fn needs_type_space(previous: Option<char>, next: char) -> bool {
 /// both, one from `syn::Type::Reference` and one from `option_inner_is_ref`. This resolves the
 /// ambiguity toward `Option<&T>`, the shape `option_inner_is_ref` exists to detect and by far
 /// the more common Rust API. ~keep
+#[cfg(test)]
 pub(crate) fn rust_param_type(param: &ParamDef, ffi_prefix: &str) -> String {
     rust_param_type_with(param, ffi_prefix, None)
 }
@@ -361,6 +362,7 @@ fn debug_variant_inner<'a>(original: &'a str, variant: &str) -> Option<&'a str> 
 /// Gating on `sanitized` hid the second population, so a lossless array lowering rendered the Rust
 /// reference page as `Vec<Point>` instead of `[Point; 4]`, the same "shows the binding shape, not
 /// canonical Rust" defect this module exists to avoid everywhere else. ~keep
+#[cfg(test)]
 pub(crate) fn rust_field_type(field: &FieldDef, ffi_prefix: &str) -> String {
     rust_field_type_with(field, ffi_prefix, None)
 }
@@ -403,6 +405,7 @@ pub(crate) fn rust_receiver(method: &MethodDef) -> Option<&'static str> {
 /// `original_return_type` holds the declared source spelling recorded by extraction (preserving
 /// generic arguments and wrappers the IR lowers) or by the sanitizer when a return type is
 /// rewritten; every binding language keeps using the sanitized `return_type`. ~keep
+#[cfg(test)]
 pub(crate) fn rust_return_type(return_type: &TypeRef, original_return_type: Option<&str>, ffi_prefix: &str) -> String {
     rust_return_type_with(return_type, original_return_type, ffi_prefix, None)
 }
