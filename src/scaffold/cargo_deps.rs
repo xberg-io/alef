@@ -49,42 +49,68 @@ pub(crate) fn render_core_dep_with_overrides(
     version: &str,
     overrides: &[crate::core::config::FfiTargetDepOverride],
 ) -> (String, String) {
-    if overrides.is_empty() {
-        return (
-            render_core_dep(crate_name, rel_path, default_features, version),
-            String::new(),
-        );
-    }
+    render_core_dep_with_overrides_and_extra_target_blocks(
+        crate_name,
+        rel_path,
+        default_features,
+        version,
+        overrides,
+        Vec::new(),
+    )
+}
 
-    let combined_cfg = if overrides.len() == 1 {
-        overrides[0].cfg.clone()
+/// Like [`render_core_dep_with_overrides`], additionally merging `extra_target_blocks`
+/// into the `[target.'cfg(...)'.dependencies]` table sequence so every target table is
+/// emitted in cargo-sort's alphabetical cfg-predicate order.
+///
+/// `extra_target_blocks` holds `(cfg_predicate, table_body)` pairs. The table body is
+/// emitted verbatim under `[target.'cfg(<predicate>)'.dependencies]`. The core dependency
+/// line is still returned in `[dependencies]` form when `overrides` is empty; extra target
+/// blocks are emitted alongside it.
+pub(crate) fn render_core_dep_with_overrides_and_extra_target_blocks(
+    crate_name: &str,
+    rel_path: &str,
+    default_features: &str,
+    version: &str,
+    overrides: &[crate::core::config::FfiTargetDepOverride],
+    extra_target_blocks: Vec<(String, String)>,
+) -> (String, String) {
+    let mut entries: Vec<(String, String)> = Vec::new();
+    let core_dep_line = if overrides.is_empty() {
+        render_core_dep(crate_name, rel_path, default_features, version)
     } else {
-        let cfgs: Vec<String> = overrides.iter().map(|o| o.cfg.clone()).collect();
-        format!("any({})", cfgs.join(", "))
-    };
+        let combined_cfg = if overrides.len() == 1 {
+            overrides[0].cfg.clone()
+        } else {
+            let cfgs: Vec<String> = overrides.iter().map(|o| o.cfg.clone()).collect();
+            format!("any({})", cfgs.join(", "))
+        };
 
-    let mut entries: Vec<(String, String)> = vec![(
-        format!("not({combined_cfg})"),
-        render_core_dep(crate_name, rel_path, default_features, version),
-    )];
-    for override_ in overrides {
-        let default_block = if override_.default_features {
-            String::new()
-        } else {
-            ", default-features = false".to_string()
-        };
-        let feats = if override_.features.is_empty() {
-            String::new()
-        } else {
-            let quoted: Vec<String> = override_.features.iter().map(|f| format!("\"{f}\"")).collect();
-            format!(", features = [{}]", quoted.join(", "))
-        };
         entries.push((
-            override_.cfg.clone(),
-            render_core_dep(crate_name, rel_path, &format!("{default_block}{feats}"), version),
+            format!("not({combined_cfg})"),
+            render_core_dep(crate_name, rel_path, default_features, version),
         ));
-    }
-    (String::new(), join_sorted_target_dep_blocks(entries))
+        for override_ in overrides {
+            let default_block = if override_.default_features {
+                String::new()
+            } else {
+                ", default-features = false".to_string()
+            };
+            let feats = if override_.features.is_empty() {
+                String::new()
+            } else {
+                let quoted: Vec<String> = override_.features.iter().map(|f| format!("\"{f}\"")).collect();
+                format!(", features = [{}]", quoted.join(", "))
+            };
+            entries.push((
+                override_.cfg.clone(),
+                render_core_dep(crate_name, rel_path, &format!("{default_block}{feats}"), version),
+            ));
+        }
+        String::new()
+    };
+    entries.extend(extra_target_blocks);
+    (core_dep_line, join_sorted_target_dep_blocks(entries))
 }
 
 /// Assemble a sequence of `[target.'cfg(...)'.dependencies]` blocks in the

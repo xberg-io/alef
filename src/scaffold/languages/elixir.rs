@@ -109,18 +109,26 @@ pub(crate) fn scaffold_elixir_cargo(
         .as_ref()
         .map(|c| c.target_dep_overrides.as_slice())
         .unwrap_or(&[]);
-    let (core_dep_line, core_target_blocks) = crate::scaffold::render_core_dep_with_overrides(
+    // ~keep Exact defaults constrain Brotli's allocator dependencies without an invalid
+    // version-only `[patch.crates-io]` entry. Explicit Cargo requirement overrides opt out
+    // of that exact constraint; bare full versions retain the existing pin semantics.
+    let resolution_pin_block = format!(
+        "alloc-no-stdlib = \"{}\"\nalloc-stdlib = \"{}\"\nbrotli-decompressor = \"{}\"",
+        exact_cargo_version_or_requirement(versions.get("cargo:alloc-no-stdlib")),
+        exact_cargo_version_or_requirement(versions.get("cargo:alloc-stdlib")),
+        exact_cargo_version_or_requirement(versions.get("cargo:brotli-decompressor")),
+    );
+    // Merge the cfg(false) resolution pins with any core target override blocks so every
+    // `[target.'cfg(...)'.dependencies]` table is emitted in cargo-sort's alphabetical
+    // predicate order on every path that writes the manifest. ~keep
+    let (core_dep_line, core_target_blocks) = crate::scaffold::render_core_dep_with_overrides_and_extra_target_blocks(
         &config.name,
         &format!("../../../../crates/{core_crate_dir}"),
         &features_str,
         version,
         core_overrides,
+        vec![("false".to_string(), resolution_pin_block)],
     );
-    let core_target_blocks_section = if core_target_blocks.is_empty() {
-        String::new()
-    } else {
-        format!("\n{core_target_blocks}")
-    };
     let mut dep_lines: Vec<String> = vec![
         format!("rustler = \"{}\"", versions.get("cargo:rustler")),
         format!(
@@ -173,20 +181,18 @@ pub(crate) fn scaffold_elixir_cargo(
             dep_lines.push(trimmed.to_owned());
         }
     }
-    // ~keep Exact defaults constrain Brotli's allocator dependencies without an invalid
-    // version-only `[patch.crates-io]` entry. Explicit Cargo requirement overrides opt out
-    // of that exact constraint; bare full versions retain the existing pin semantics.
-    let resolution_pins = format!(
-        "[target.'cfg(false)'.dependencies]\nalloc-no-stdlib = \"{}\"\nalloc-stdlib = \"{}\"\nbrotli-decompressor = \"{}\"\n",
-        exact_cargo_version_or_requirement(versions.get("cargo:alloc-no-stdlib")),
-        exact_cargo_version_or_requirement(versions.get("cargo:alloc-stdlib")),
-        exact_cargo_version_or_requirement(versions.get("cargo:brotli-decompressor")),
-    );
     if !core_dep_line.is_empty() {
         dep_lines.push(core_dep_line);
     }
     crate::scaffold::sort_dependency_lines(&mut dep_lines);
     let deps_section = dep_lines.join("\n");
+    let core_target_blocks_section = if core_target_blocks.is_empty() {
+        String::new()
+    } else if deps_section.is_empty() {
+        format!("\n{core_target_blocks}")
+    } else {
+        format!("\n\n{core_target_blocks}")
+    };
 
     let mut machete_ignored: Vec<&str> = Vec::new();
     if has_async || has_trait_bridges || has_streaming {
@@ -289,9 +295,7 @@ name = "{nif_name}"
 crate-type = ["cdylib"]
 
 {features_table}[dependencies]
-{deps_section}{core_target_blocks_section}
-
-{resolution_pins}{check_cfg_block}
+{deps_section}{core_target_blocks_section}{check_cfg_block}
 "#,
         pkg_header = pkg_header,
         machete_section = machete_section,

@@ -478,6 +478,59 @@ fn core_defaulted_struct_fields_use_a_scoped_marker_that_the_decoder_maps_to_the
 }
 
 #[test]
+fn struct_typespec_declares_the_default_marker_for_marker_fields() {
+    let api = optional_core_default_api_surface();
+    let module = generated_public_file(&api, "config.ex");
+
+    assert!(
+        module.contains("timeout_secs: non_neg_integer() | nil | :\"$alef_default\","),
+        "an optional marker field's typespec must include the marker atom:\n{module}"
+    );
+    assert!(
+        module.contains("maybe_name: String.t() | nil | :\"$alef_default\""),
+        "a String marker field's typespec must include the marker atom:\n{module}"
+    );
+    assert!(
+        module.contains("selects the core Rust default") && module.contains("`timeout_secs`, `maybe_name`"),
+        "the struct typedoc must explain the marker and name the marker fields:\n{module}"
+    );
+}
+
+#[test]
+fn struct_typespec_leaves_non_marker_optional_fields_unchanged() {
+    let mut api = test_api();
+    api.types.push(TypeDef {
+        name: "Plain".to_string(),
+        rust_path: "my_lib::Plain".to_string(),
+        original_rust_path: "my_lib::Plain".to_string(),
+        has_default: false,
+        has_serde: true,
+        fields: vec![
+            field(
+                "optional_count",
+                TypeRef::Optional(Box::new(TypeRef::Primitive(PrimitiveType::U64))),
+            ),
+            field("label", TypeRef::String),
+        ],
+        ..Default::default()
+    });
+    let module = generated_public_file(&api, "plain.ex");
+
+    assert!(
+        module.contains("optional_count: non_neg_integer() | nil,"),
+        "a struct without a core default must keep the plain optional field typespec:\n{module}"
+    );
+    assert!(
+        module.contains("label: String.t() | nil"),
+        "a plain String field must keep its existing typespec:\n{module}"
+    );
+    assert!(
+        !module.contains("$alef_default"),
+        "no marker may appear when the struct has no core default:\n{module}"
+    );
+}
+
+#[test]
 fn generated_struct_and_jason_encoder_keep_legitimate_enum_default_values() {
     let api = enum_default_core_config_api_surface();
     let module = generated_public_file(&api, "config.ex");
