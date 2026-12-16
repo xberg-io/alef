@@ -285,6 +285,7 @@ pub(super) fn emit_test_backend_with_class_name(
         .iter()
         .filter(|method| {
             supports_default_delegates
+                && method.trait_source.is_none()
                 && crate::codegen::generators::trait_bridge::is_forwardable_defaulted_method(method)
                 && !trait_bridge.ffi_skip_methods.contains(&method.name)
         })
@@ -335,6 +336,9 @@ pub(super) fn emit_test_backend_with_class_name(
             .iter()
             .filter(|m| m.trait_source.as_deref() == Some(super_trait))
         {
+            if emitted_methods.contains(&method.name) {
+                continue;
+            }
             let method_cs = to_csharp_name(&method.name);
             emit_csharp_stub_method(&mut setup, &method_cs, method, &*defaults, &visible_type_names, fixture);
             emitted_methods.insert(method.name.clone());

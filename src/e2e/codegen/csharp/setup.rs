@@ -245,6 +245,7 @@ pub(super) fn build_args_and_setup(
                     .unwrap_or_default();
 
                 // If there's a super-trait, also collect its methods.
+                let mut inherited_methods: Vec<crate::core::ir::MethodDef> = Vec::new();
                 if let Some(super_trait) = &trait_bridge.super_trait {
                     // Extract the simple name from the full path (e.g., "Plugin" from "crate::plugins::Plugin").
                     let super_trait_simple = super_trait.rsplit("::").next().unwrap_or(super_trait.as_str());
@@ -252,10 +253,15 @@ pub(super) fn build_args_and_setup(
                         for method in &super_type.methods {
                             // Only add if not already present (avoid duplicates).
                             if !methods.iter().any(|m| m.name == method.name) {
-                                methods.push(method);
+                                let mut inherited = method.clone();
+                                inherited.trait_source = Some(super_trait.clone());
+                                inherited_methods.push(inherited);
                             }
                         }
                     }
+                }
+                for method in &inherited_methods {
+                    methods.push(method);
                 }
 
                 let enum_names: std::collections::HashSet<&str> = enums.iter().map(|e| e.name.as_str()).collect();

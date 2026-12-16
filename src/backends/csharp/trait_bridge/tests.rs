@@ -762,7 +762,7 @@ fn defaulted_method_is_optional_capability_interface_and_nil_vtable_slot_when_ab
 
     let content = gen_trait_bridges_file("SampleCrate", "sample_crate", &bridges, &visible_types).content;
 
-    let main_start = content.find("public interface IRenderer {").expect("main interface");
+    let main_start = content.find("public interface IRenderer").expect("main interface");
     let main_end = content[main_start..].find("\n}").expect("interface end") + main_start;
     let main_interface = &content[main_start..main_end];
     assert!(
@@ -770,20 +770,26 @@ fn defaulted_method_is_optional_capability_interface_and_nil_vtable_slot_when_ab
         "required method must stay on the main interface:\n{main_interface}"
     );
     assert!(
-        !main_interface.contains("Capabilities"),
+        !main_interface.contains("RendererCapabilities Capabilities"),
         "defaulted method must not be required on the main interface:\n{main_interface}"
+    );
+    assert!(
+        content.contains("public interface IRenderer : IRendererCapabilitiesProvider {"),
+        "main interface must extend the optional capability interface so old implementations keep compiling:\n{content}"
     );
     assert!(
         content.contains("public interface IRendererCapabilitiesProvider {"),
         "defaulted method must be exposed through an optional capability interface:\n{content}"
     );
     assert!(
-        content.contains("RendererCapabilities Capabilities { get; }"),
-        "capability interface must declare the defaulted member:\n{content}"
+        content.contains("RendererCapabilities Capabilities => throw new global::System.NotSupportedException"),
+        "capability interface must default the optional member so new hosts compile without it:\n{content}"
     );
     assert!(
-        content.contains("if (_impl is IRendererCapabilitiesProvider) {"),
-        "vtable setup must type-check whether the implementation provides the capability:\n{content}"
+        content.contains(
+            "if (TraitBridgeOptionalMembers.IsOverridden(_impl, typeof(IRendererCapabilitiesProvider), \"Capabilities\")) {"
+        ),
+        "vtable setup must reflect whether the implementation overrides the optional member:\n{content}"
     );
     assert!(
         content.contains("var capabilitiesFn = new CapabilitiesFn(CapabilitiesFnCallback);"),
@@ -835,6 +841,14 @@ fn defaulted_method_with_params_uses_provider_cast_in_method_callback() {
         "defaulted method provider interface missing:\n{content}"
     );
     assert!(
+        content.contains("public interface IRenderer : IRendererRenderNoteProvider {"),
+        "main interface must extend the provider interface:\n{content}"
+    );
+    assert!(
+        content.contains("string RenderNote(string Text) => throw new global::System.NotSupportedException"),
+        "provider method must have a default implementation:\n{content}"
+    );
+    assert!(
         content.contains("((IRendererRenderNoteProvider)bridge._impl).RenderNote("),
         "callback for a defaulted method with params must cast to the provider:\n{content}"
     );
@@ -861,7 +875,7 @@ fn non_forwardable_defaulted_methods_stay_required_in_interface_vtable_and_adapt
     let visible_types: HashSet<&str> = ["Renderer", "RendererCapabilities"].into_iter().collect();
     let content = gen_trait_bridges_file("SampleCrate", "sample_crate", &bridges, &visible_types).content;
 
-    let main_start = content.find("public interface IRenderer {").expect("main interface");
+    let main_start = content.find("public interface IRenderer").expect("main interface");
     let main_end = content[main_start..].find("\n}").expect("interface end") + main_start;
     let main_interface = &content[main_start..main_end];
     assert!(
@@ -873,7 +887,7 @@ fn non_forwardable_defaulted_methods_stay_required_in_interface_vtable_and_adapt
         "defaulted returns_ref method must stay required on the main interface:\n{main_interface}"
     );
     assert!(
-        !main_interface.contains("Capabilities"),
+        !main_interface.contains("RendererCapabilities Capabilities"),
         "delegate-safe defaulted method must remain optional:\n{main_interface}"
     );
     assert!(
@@ -885,8 +899,9 @@ fn non_forwardable_defaulted_methods_stay_required_in_interface_vtable_and_adapt
         "non-forwardable defaulted methods must not get optional provider interfaces:\n{content}"
     );
     assert!(
-        !content.contains("if (_impl is IRendererMutateProvider)")
-            && !content.contains("if (_impl is IRendererSupportedMimeTypesProvider)"),
+        !content.contains("TraitBridgeOptionalMembers.IsOverridden(_impl, typeof(IRendererMutateProvider)")
+            && !content
+                .contains("TraitBridgeOptionalMembers.IsOverridden(_impl, typeof(IRendererSupportedMimeTypesProvider)"),
         "non-forwardable vtable slots must not be conditionally nil:\n{content}"
     );
     assert!(
@@ -937,7 +952,9 @@ fn bridge_adapter_unwraps_inner_impl_preserving_optional_provider_overrides() {
         "bridge constructor must unwrap the adapter before provider probing/casting:\n{content}"
     );
     assert!(
-        content.contains("if (_impl is IRendererCapabilitiesProvider) {"),
+        content.contains(
+            "if (TraitBridgeOptionalMembers.IsOverridden(_impl, typeof(IRendererCapabilitiesProvider), \"Capabilities\")) {"
+        ),
         "unwrapped implementation must be the provider probe target:\n{content}"
     );
     assert!(
@@ -1006,7 +1023,7 @@ fn required_non_shared_ref_method_keeps_defaulted_method_required() {
         "no optional provider interface may be emitted for a delegate-incapable trait:\n{content}"
     );
     assert!(
-        !content.contains("if (_impl is IRendererCapabilitiesProvider)"),
+        !content.contains("IsOverridden(_impl"),
         "vtable slot must be assigned unconditionally:\n{content}"
     );
     assert!(
