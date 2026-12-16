@@ -98,6 +98,30 @@ fn field_local_carry_shape_is_safe(field: &FieldDef) -> bool {
     modeled(&field.ty)
 }
 
+/// Whether every carried skipped field of `typ` can round-trip through a JSON string via
+/// `serde_json` without assuming `Serialize`/`Deserialize` on an arbitrary named core type.
+#[must_use]
+pub fn carried_fields_are_json_roundtrippable(typ: &TypeDef) -> bool {
+    let mut fields = carried_skipped_fields(typ).peekable();
+    fields.peek().is_some()
+        && fields.all(|field| field.newtype_wrapper.is_none() && type_ref_is_json_roundtrippable(&field.ty))
+}
+
+fn type_ref_is_json_roundtrippable(ty: &TypeRef) -> bool {
+    match ty {
+        TypeRef::Primitive(_)
+        | TypeRef::String
+        | TypeRef::Char
+        | TypeRef::Bytes
+        | TypeRef::Path
+        | TypeRef::Unit
+        | TypeRef::Json
+        | TypeRef::Duration => true,
+        TypeRef::Optional(inner) | TypeRef::Vec(inner) => type_ref_is_json_roundtrippable(inner),
+        TypeRef::Map(_, _) | TypeRef::Named(_) => false,
+    }
+}
+
 /// The carried skipped fields of `typ`. A single-field tuple newtype has no mirror struct to hold
 /// private storage, and a lifetime-carrying owner could need a borrowed core field type, so both
 /// keep their previous behavior.

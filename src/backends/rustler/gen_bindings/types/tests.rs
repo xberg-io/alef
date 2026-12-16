@@ -1113,12 +1113,16 @@ fn carried_skipped_field_is_encoded_absent_and_decoded_none() {
         "{rendered}"
     );
     assert!(
-        rendered.contains("__alef_carried_internal: None,"),
-        "decoder must start private storage empty:\n{rendered}"
+        rendered.contains("atom_alef_carried_state = \"__alef_carried_state\"")
+            && rendered.contains(
+                "let __alef_carried_json = ::serde_json::to_string(&(self.__alef_carried_internal.clone(),))"
+            )
+            && rendered.contains("__alef_carried_internal: __alef_carried.0,"),
+        "carried state must travel through the hidden JSON array key and restore on decode:\n{rendered}"
     );
     assert!(
         !rendered.contains("atom_internal"),
-        "carried field must not become an Elixir atom/key:\n{rendered}"
+        "carried field must not become an Elixir field atom/key:\n{rendered}"
     );
     assert!(
         rendered.contains(r#"format!("Could not decode field :{:?} on %CarriedConfig{{}}", field)"#),

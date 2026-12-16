@@ -153,6 +153,9 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_struct_module(
                 "      |> Enum.reject(fn {{k, v}} -> k in [{keys}] and v == {ELIXIR_DEFAULT_MARKER_LITERAL} end)\n"
             ));
         }
+        if crate::codegen::skipped_fields::carried_fields_are_json_roundtrippable(typ) {
+            out.push_str("      |> Map.delete(:__alef_carried_state)\n");
+        }
         let byte_keys: Vec<_> = fields
             .iter()
             .filter(|field| match &field.ty {

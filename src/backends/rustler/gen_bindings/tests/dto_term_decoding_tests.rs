@@ -423,6 +423,40 @@ fn generated_public_file(api: &ApiSurface, suffix: &str) -> String {
 }
 
 #[test]
+fn carried_skipped_field_travels_through_hidden_term_key_and_is_stripped_from_json() {
+    let mut api = optional_core_default_api_surface();
+    let mut internal = field("internal", TypeRef::Optional(Box::new(TypeRef::String)));
+    internal.optional = true;
+    internal.binding_excluded = true;
+    internal.binding_exclusion_reason = Some("alef(skip)".to_string());
+    internal.carried_core_eligible = Some(true);
+    internal.core_field_wrapper_modeled = true;
+    api.types[0].fields.push(internal);
+
+    let native = generated_native(&api);
+    assert!(
+        native.contains("alef_term_map_field(term, \"__alef_carried_state\")?")
+            && native.contains("__alef_carried_internal: __alef_carried.0,")
+            && native.contains("::rustler::atoms! {")
+            && native.contains("atom_alef_carried_state = \"__alef_carried_state\""),
+        "the from_term decoder must restore carried state from the hidden key:\n{native}"
+    );
+
+    let module = generated_public_file(&api, "config.ex");
+    assert!(
+        module.contains("|> Map.delete(:__alef_carried_state)"),
+        "the Elixir Jason encoder must strip the hidden carry key:\n{module}"
+    );
+    assert!(
+        !module.contains("defstruct")
+            || !module
+                .lines()
+                .any(|line| line.trim_start().starts_with("defstruct") && line.contains("__alef_carried")),
+        "carried storage must not become a public struct field:\n{module}"
+    );
+}
+
+#[test]
 fn generated_decoder_marks_only_core_defaulted_fields_and_preserves_explicit_nil() {
     let api = optional_core_default_api_surface();
     let content = generated_native(&api);

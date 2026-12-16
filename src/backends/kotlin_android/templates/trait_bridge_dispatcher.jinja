@@ -41,15 +41,35 @@ class {{ trait_name }}JniDispatcher(private val impl: I{{ trait_name }}) {
      * with the same name but a different parameter list.
      */
     private fun overrides(methodName: String): Boolean {
-        val interfaceMethod = I{{ trait_name }}::class.java.methods.firstOrNull { method ->
+        val interfaceType = I{{ trait_name }}::class.java
+        val interfaceMethod = interfaceType.methods.firstOrNull { method ->
             method.name == methodName && !method.isBridge
         } ?: return false
         return impl.javaClass.methods.any { method ->
             method.name == methodName &&
+                method.declaringClass != interfaceType &&
                 !method.isDefault &&
                 !method.isBridge &&
-                method.parameterTypes.contentEquals(interfaceMethod.parameterTypes)
+                !method.isSynthetic &&
+                method.parameterTypes.contentEquals(interfaceMethod.parameterTypes) &&
+                declaresKotlinMember(method.declaringClass, methodName)
         }
+    }
+
+    /**
+     * Kotlin before 2.2 emits a plain delegating method in an implementing class for every
+     * inherited interface default, which otherwise looks like an explicit override. Those
+     * compiler-generated methods are absent from the class's Kotlin metadata, while an explicit
+     * override is listed there; Java classes carry no Kotlin metadata and are always explicit.
+     */
+    private fun declaresKotlinMember(declaringClass: Class<*>, methodName: String): Boolean {
+        val metadata = declaringClass.annotations.firstOrNull {
+            it.annotationClass.java.name == "kotlin.Metadata"
+        } ?: return true
+        val names = runCatching {
+            metadata.annotationClass.java.getMethod("d2").invoke(metadata) as? Array<*>
+        }.getOrNull() ?: return true
+        return names.any { it == methodName }
     }
 {% endif %}
 

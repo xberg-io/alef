@@ -182,15 +182,64 @@ pub fn gen_rustler_term_decoder_with_markers(
         );
     }
     let prelude = prelude_lines.join("\n        ");
+    let (carried_restore, extra_inits) = rustler_carried_json_restore(typ);
 
     crate::codegen::template_env::render(
         "config_gen/rustler_term_decoder.jinja",
         crate::alef_context! {
             prelude => prelude,
             fields => fields,
-            extra_inits => carried_field_inits(typ),
+            carried_restore => carried_restore,
+            extra_inits => extra_inits,
         },
     )
+}
+
+fn rustler_carried_json_restore(typ: &TypeDef) -> (String, Vec<String>) {
+    if !crate::codegen::skipped_fields::carried_fields_are_json_roundtrippable(typ) {
+        return (String::new(), carried_field_inits(typ));
+    }
+    let fields: Vec<&FieldDef> = crate::codegen::skipped_fields::carried_skipped_fields(typ).collect();
+    let tuple_types: Vec<String> = fields
+        .iter()
+        .map(|field| {
+            let core = crate::codegen::skipped_fields::carried_core_type(field, "", None, &[]);
+            format!("Option<{core}>")
+        })
+        .collect();
+    let tuple_type = if tuple_types.len() == 1 {
+        format!("({},)", tuple_types[0])
+    } else {
+        format!("({})", tuple_types.join(", "))
+    };
+    let defaults = std::iter::repeat_n("None", fields.len()).collect::<Vec<_>>().join(", ");
+    let defaults = if fields.len() == 1 {
+        format!("({defaults},)")
+    } else {
+        format!("({defaults})")
+    };
+    let restore = format!(
+        "let __alef_carried: {tuple_type} = match alef_term_map_field(term, \"__alef_carried_state\")? {{\n            \
+         Some(value) => {{\n                \
+         let __alef_carried_json: String = value\n                    \
+         .decode()\n                    \
+         .map_err(|_| \"__alef_carried_state: expected a string\".to_string())?;\n                \
+         serde_json::from_str::<{tuple_type}>(&__alef_carried_json)\n                    \
+         .map_err(|error| format!(\"could not decode carried state: {{error}}\"))?\n            \
+         }}\n            \
+         None => {defaults},\n        }};"
+    );
+    let extra_inits = fields
+        .iter()
+        .enumerate()
+        .map(|(index, field)| {
+            format!(
+                "{}: __alef_carried.{index}",
+                crate::codegen::skipped_fields::carried_field_name(&field.name)
+            )
+        })
+        .collect();
+    (restore, extra_inits)
 }
 
 fn field_type_for_term(field: &FieldDef, type_mapper: &dyn Fn(&TypeRef) -> String) -> String {

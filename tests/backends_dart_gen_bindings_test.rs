@@ -1450,7 +1450,7 @@ fn single_trait_bridge_emits_traits_dart_with_abstract_class() {
 }
 
 #[test]
-fn traits_dart_omits_defaulted_method_from_interface_so_old_implementers_compile() {
+fn traits_dart_declares_defaulted_method_as_concrete_override() {
     let mut defaulted = make_method(
         "capabilities",
         vec![],
@@ -1489,9 +1489,13 @@ fn traits_dart_omits_defaulted_method_from_interface_so_old_implementers_compile
         "required method must stay abstract: {content}"
     );
     assert!(
-        !content.contains("Future<RendererCapabilities> capabilities();")
-            && !content.contains("Future<RendererCapabilities> capabilities() {"),
-        "defaulted method must not be a required or throwing concrete interface member: {content}"
+        content.contains("Future<RendererCapabilities> capabilities() async {")
+            && !content.contains("Future<RendererCapabilities> capabilities();"),
+        "defaulted method must be a concrete overridable member, not abstract: {content}"
+    );
+    assert!(
+        content.contains("throw UnsupportedError(\"Renderer.capabilities is a Rust default"),
+        "a directly called unoverridden default member must fail clearly: {content}"
     );
     assert!(
         content.contains("Optional override (not required)") && content.contains("capabilities("),
@@ -1503,13 +1507,9 @@ fn traits_dart_omits_defaulted_method_from_interface_so_old_implementers_compile
         "factory example must show the defaulted callback as optional: {content}"
     );
     assert!(
-        !content.contains("UnimplementedError"),
-        "no concrete throwing defaulted member may be emitted: {content}"
-    );
-    assert!(
-        content.contains("class MyRenderer implements Renderer {")
+        content.contains("class MyRenderer extends Renderer {")
             && content.contains("///   Future<String> renderResult(...) async { ... }"),
-        "example class must show the required override: {content}"
+        "example class must extend the abstract class so optional overrides compile: {content}"
     );
 }
 
@@ -1518,7 +1518,7 @@ fn traits_dart_omits_defaulted_method_from_interface_so_old_implementers_compile
     clippy::print_stderr,
     reason = "report toolchain-dependent skipped compatibility probe"
 )]
-fn traits_dart_old_implements_host_compiles_without_defaulted_method() {
+fn traits_dart_extending_host_compiles_without_overriding_defaulted_method() {
     let mut defaulted = make_method("capabilities", vec![], TypeRef::String, false);
     defaulted.has_default_impl = true;
     let required = make_method(
@@ -1550,20 +1550,19 @@ fn traits_dart_old_implements_host_compiles_without_defaulted_method() {
         .find("abstract class Renderer {")
         .expect("abstract class Renderer missing");
     let class_end = content[class_start..]
-        .match_indices('}')
-        .map(|(index, _)| class_start + index + 1)
-        .next()
+        .find("\n}\n")
+        .map(|index| class_start + index + 3)
         .expect("abstract class closing brace missing");
     let abstract_class = &content[class_start..class_end];
     assert!(
         abstract_class.contains("Future<String> renderResult(String result);")
-            && !abstract_class.contains("capabilities"),
-        "interface must expose required methods only: {abstract_class}"
+            && abstract_class.contains("Future<String> capabilities() async {"),
+        "abstract class must expose required and concrete defaulted members: {abstract_class}"
     );
 
     let dart = Command::new("dart").arg("--version").output();
     let Ok(version) = dart else {
-        eprintln!("SKIP Dart implements compatibility: dart is unavailable");
+        eprintln!("SKIP Dart extends compatibility: dart is unavailable");
         return;
     };
     assert!(version.status.success(), "dart --version failed");
@@ -1574,7 +1573,7 @@ fn traits_dart_old_implements_host_compiles_without_defaulted_method() {
         &good,
         format!(
             "{abstract_class}\n\
-             class OldRenderer implements Renderer {{\n\
+             class OldRenderer extends Renderer {{\n\
                @override\n\
                Future<String> renderResult(String result) async => result;\n\
              }}\n\
@@ -1586,10 +1585,10 @@ fn traits_dart_old_implements_host_compiles_without_defaulted_method() {
         .args(["analyze", "--fatal-infos"])
         .arg(dir.path())
         .output()
-        .expect("run dart analyze on old implements host");
+        .expect("run dart analyze on extending host");
     assert!(
         analyze_good.status.success(),
-        "old implements host must compile against the generated interface:\nstdout:\n{}\nstderr:\n{}",
+        "host extending the abstract class must compile without overriding the defaulted method:\nstdout:\n{}\nstderr:\n{}",
         String::from_utf8_lossy(&analyze_good.stdout),
         String::from_utf8_lossy(&analyze_good.stderr)
     );
@@ -1597,7 +1596,7 @@ fn traits_dart_old_implements_host_compiles_without_defaulted_method() {
     let bad_dir = tempfile::tempdir().unwrap();
     std::fs::write(
         bad_dir.path().join("bad.dart"),
-        format!("{abstract_class}\nclass BadRenderer implements Renderer {{}}\n"),
+        format!("{abstract_class}\nclass BadRenderer extends Renderer {{}}\n"),
     )
     .unwrap();
     let analyze_bad = Command::new("dart")
@@ -2003,7 +2002,7 @@ fn traits_dart_doc_comment_shows_registration_pattern() {
         "doc comment should show createOcrBackendDartImpl factory: {content}"
     );
     assert!(
-        content.contains("class MyOcrBackend implements OcrBackend"),
+        content.contains("class MyOcrBackend extends OcrBackend"),
         "doc comment should show example class: {content}"
     );
 }

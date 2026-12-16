@@ -30,7 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unit-enum returns accept a bare variant-name string again, and write-back DTO fallbacks apply
   the same wire schema with a recursion guard (#1124).
 - Bindings: explicit `alef(skip)` / `doc(hidden)` fields are carried through core-typed private
-  binding storage across conversions, methods, constructors and serialization (#1127).
+  binding storage across conversions, methods, constructors and serialization, including Node
+  hidden external properties and an Elixir hidden map key stripped from JSON (#1127).
 - Ruby/Magnus: variadic infallible functions with borrowed struct parameters delegate to the
   core implementation, and optional borrowed named parameters are bound as references (#1129).
 - Node/NAPI: `index.d.ts` declares the DTO static-method and wither free functions exported by
@@ -58,8 +59,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   DTOs/enums as typed literals with container `serde(rename_all)` (#1120).
 - Trait bridges: Rust-defaulted trait methods are optional on host surfaces in Java, Kotlin
   Android, Go, C#, Dart and Swift, with omitted methods reaching the Rust trait default body;
-  FFI default delegates keep non-`&self` required methods required, and Dart/Swift trait waits
-  are runtime-safe (#1121, #1122).
+  Dart `traits.dart` declares concrete overridable members, Java interfaces format default
+  methods cleanly, Kotlin pre-2.2 default delegates are not mistaken for overrides, FFI default
+  delegates keep non-`&self` required methods required, and Dart/Swift trait waits are
+  runtime-safe (#1121, #1122).
 - Swift: an infallible trait method whose JSON reply cannot be decoded warns and returns the
   default instead of panicking, and an invalid write-back reply leaves the caller's value
   unchanged (#1125).

@@ -177,6 +177,7 @@ pub(super) fn gen_struct_with_term_decoder(
         out.push_str(&manual_codec::gen_rustler_from_term_codec(
             typ,
             &visible_fields,
+            &carried_fields,
             module_prefix,
         ));
     } else if !carried_fields.is_empty() {

@@ -11,9 +11,10 @@ pub(super) fn gen_rustler_manual_codec(
 ) -> String {
     let struct_name = &typ.name;
     let atoms_module = format!("rustler_atoms_{}", struct_name.to_snake_case());
-    let atoms = rustler_manual_atoms(typ, visible_fields, module_prefix);
-    let encoder = rustler_manual_encoder(typ, visible_fields, &atoms_module);
-    let decoder = rustler_manual_decoder(typ, visible_fields, carried_fields, &atoms_module);
+    let include_carry = crate::codegen::skipped_fields::carried_fields_are_json_roundtrippable(typ);
+    let atoms = rustler_manual_atoms(typ, visible_fields, module_prefix, include_carry);
+    let encoder = rustler_manual_encoder(typ, visible_fields, carried_fields, &atoms_module, include_carry);
+    let decoder = rustler_manual_decoder(typ, visible_fields, carried_fields, &atoms_module, include_carry);
     format!(
         "\n#[allow(non_snake_case)]\nmod {atoms_module} {{\n    ::rustler::atoms! {{\n{atoms}    }}\n}}\n{encoder}{decoder}"
     )
@@ -23,11 +24,17 @@ pub(super) fn gen_rustler_manual_codec(
 ///
 /// A derived `NifMap` decoder cannot understand the private `$alef_default` sentinel, so every
 /// defaulted mirror struct uses this codec and nested/defaulted decoders go through `from_term`.
-pub(super) fn gen_rustler_from_term_codec(typ: &TypeDef, visible_fields: &[&FieldDef], module_prefix: &str) -> String {
+pub(super) fn gen_rustler_from_term_codec(
+    typ: &TypeDef,
+    visible_fields: &[&FieldDef],
+    carried_fields: &[&FieldDef],
+    module_prefix: &str,
+) -> String {
     let struct_name = &typ.name;
     let atoms_module = format!("rustler_atoms_{}", struct_name.to_snake_case());
-    let atoms = rustler_manual_atoms(typ, visible_fields, module_prefix);
-    let encoder = rustler_manual_encoder(typ, visible_fields, &atoms_module);
+    let include_carry = crate::codegen::skipped_fields::carried_fields_are_json_roundtrippable(typ);
+    let atoms = rustler_manual_atoms(typ, visible_fields, module_prefix, include_carry);
+    let encoder = rustler_manual_encoder(typ, visible_fields, carried_fields, &atoms_module, include_carry);
     let decoder = format!(
         "impl<'__rustler_decode_lifetime> ::rustler::Decoder<'__rustler_decode_lifetime> for {struct_name} {{\n    \
          fn decode(term: ::rustler::Term<'__rustler_decode_lifetime>) -> ::rustler::NifResult<Self> {{\n        \
@@ -39,7 +46,38 @@ pub(super) fn gen_rustler_from_term_codec(typ: &TypeDef, visible_fields: &[&Fiel
     )
 }
 
-fn rustler_manual_atoms(typ: &TypeDef, visible_fields: &[&FieldDef], module_prefix: &str) -> String {
+fn carried_tuple_type(carried_fields: &[&FieldDef]) -> String {
+    let types: Vec<String> = carried_fields
+        .iter()
+        .map(|field| {
+            let core = crate::codegen::skipped_fields::carried_core_type(field, "", None, &[]);
+            format!("Option<{core}>")
+        })
+        .collect();
+    if types.len() == 1 {
+        format!("({},)", types[0])
+    } else {
+        format!("({})", types.join(", "))
+    }
+}
+
+fn carried_default_tuple(carried_fields: &[&FieldDef]) -> String {
+    let defaults = std::iter::repeat_n("None", carried_fields.len())
+        .collect::<Vec<_>>()
+        .join(", ");
+    if carried_fields.len() == 1 {
+        format!("({defaults},)")
+    } else {
+        format!("({defaults})")
+    }
+}
+
+fn rustler_manual_atoms(
+    typ: &TypeDef,
+    visible_fields: &[&FieldDef],
+    module_prefix: &str,
+    include_carry: bool,
+) -> String {
     let struct_name = &typ.name;
     let mut atoms = String::new();
     if !typ.has_default {
@@ -52,16 +90,48 @@ fn rustler_manual_atoms(typ: &TypeDef, visible_fields: &[&FieldDef], module_pref
         let wire = field.name.trim_start_matches("r#");
         atoms.push_str(&format!("        atom_{} = \"{wire}\",\n", wire.to_snake_case()));
     }
+    if include_carry {
+        atoms.push_str("        atom_alef_carried_state = \"__alef_carried_state\",\n");
+    }
     atoms
 }
 
-fn rustler_manual_encoder(typ: &TypeDef, visible_fields: &[&FieldDef], atoms_module: &str) -> String {
+fn rustler_manual_encoder(
+    typ: &TypeDef,
+    visible_fields: &[&FieldDef],
+    carried_fields: &[&FieldDef],
+    atoms_module: &str,
+    include_carry: bool,
+) -> String {
     let struct_name = &typ.name;
     let mut keys: Vec<String> = Vec::new();
     let mut values: Vec<String> = Vec::new();
+    let mut carry_json = String::new();
     if !typ.has_default {
         keys.push("::rustler::Encoder::encode(&atom_struct(), env)".to_string());
         values.push("::rustler::Encoder::encode(&atom_module(), env)".to_string());
+    }
+    if include_carry {
+        let fields = carried_fields
+            .iter()
+            .map(|field| {
+                format!(
+                    "self.{}.clone()",
+                    crate::codegen::skipped_fields::carried_field_name(&field.name)
+                )
+            })
+            .collect::<Vec<_>>();
+        let tuple = if fields.len() == 1 {
+            format!("({},)", fields[0])
+        } else {
+            format!("({})", fields.join(", "))
+        };
+        carry_json = format!(
+            "        let __alef_carried_json = ::serde_json::to_string(&{tuple})\n            \
+             .unwrap_or_else(|_| \"null\".to_string());\n"
+        );
+        keys.push("::rustler::Encoder::encode(&atom_alef_carried_state(), env)".to_string());
+        values.push("::rustler::Encoder::encode(&__alef_carried_json, env)".to_string());
     }
     for field in visible_fields {
         let wire = field.name.trim_start_matches("r#");
@@ -74,7 +144,7 @@ fn rustler_manual_encoder(typ: &TypeDef, visible_fields: &[&FieldDef], atoms_mod
         "impl ::rustler::Encoder for {struct_name} {{\n    \
          fn encode<'__rustler__encode_lifetime>(&self, env: ::rustler::Env<'__rustler__encode_lifetime>) \
          -> ::rustler::Term<'__rustler__encode_lifetime> {{\n        \
-         use {atoms_module}::*;\n        \
+         use {atoms_module}::*;\n{carry_json}        \
          let keys: ::std::vec::Vec<::rustler::Term<'_>> = vec![{keys}];\n        \
          let values: ::std::vec::Vec<::rustler::Term<'_>> = vec![{values}];\n        \
          ::rustler::Term::map_from_term_arrays(env, &keys, &values).unwrap()\n    \
@@ -89,6 +159,7 @@ fn rustler_manual_decoder(
     visible_fields: &[&FieldDef],
     carried_fields: &[&FieldDef],
     atoms_module: &str,
+    include_carry: bool,
 ) -> String {
     let struct_name = &typ.name;
     let mut decode_stmts = String::new();
@@ -104,11 +175,31 @@ fn rustler_manual_decoder(
         let ident = crate::codegen::naming::internal_rust_identifier(&field.name);
         decoded_fields.push_str(&format!("                {ident}: __alef_field_{index},\n"));
     }
-    for field in carried_fields {
-        decoded_fields.push_str(&format!(
-            "                {}: None,\n",
-            crate::codegen::skipped_fields::carried_field_name(&field.name)
-        ));
+    let mut carried_decode = String::new();
+    if include_carry {
+        let tuple_type = carried_tuple_type(carried_fields);
+        let default = carried_default_tuple(carried_fields);
+        carried_decode = format!(
+            "            let __alef_carried: {tuple_type} = match term.map_get(atom_alef_carried_state()) {{\n                \
+             Err(_) => {default},\n                \
+             Ok(value) => {{\n                    \
+             let __alef_carried_json: String = ::rustler::Decoder::decode(value)?;\n                    \
+             ::serde_json::from_str::<{tuple_type}>(&__alef_carried_json).map_err(|error| ::rustler::Error::RaiseTerm(Box::new(format!(\"Could not decode carried fields on %{struct_name}: {{error}}\"))))?\n                \
+             }}\n            }};\n"
+        );
+        for (index, field) in carried_fields.iter().enumerate() {
+            decoded_fields.push_str(&format!(
+                "                {}: __alef_carried.{index},\n",
+                crate::codegen::skipped_fields::carried_field_name(&field.name)
+            ));
+        }
+    } else {
+        for field in carried_fields {
+            decoded_fields.push_str(&format!(
+                "                {}: None,\n",
+                crate::codegen::skipped_fields::carried_field_name(&field.name)
+            ));
+        }
     }
     let module_check = if typ.has_default {
         ""
@@ -128,7 +219,7 @@ fn rustler_manual_decoder(
          Err(_) => Err(::rustler::Error::RaiseTerm(Box::new(format!(\"Could not decode field :{{:?}} on %{struct_name}{{{{}}}}\", field)))),\n                \
          Ok(value) => Ok(value),\n            \
          }}\n        \
-         }}\n{module_check}{decode_stmts}        \
+         }}\n{module_check}{carried_decode}{decode_stmts}        \
          Ok(Self {{\n{decoded_fields}        }})\n    \
          }}\n}}\n"
     )

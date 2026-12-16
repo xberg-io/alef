@@ -2789,6 +2789,10 @@ class OverloadedHost : ITextBackend {
     fun capabilities(extra: Int): String = "overloaded"
 }
 
+class DefaultHost : ITextBackend {
+    override fun render(): String = "ok"
+}
+
 class OverridingHost : ITextBackend {
     override fun render(): String = "ok"
     override fun capabilities(): String = "custom"
@@ -2798,6 +2802,10 @@ fun main() {
     val overloaded = TextBackendJniDispatcher(OverloadedHost()).implementedMethods()
     check(overloaded == "[\"render\"]") {
         "overloaded host method of the same name must not be reported implemented: $overloaded"
+    }
+    val defaulted = TextBackendJniDispatcher(DefaultHost()).implementedMethods()
+    check(defaulted == "[\"render\"]") {
+        "host inheriting the interface default must not be reported as overriding it: $defaulted"
     }
     val overriding = TextBackendJniDispatcher(OverridingHost()).implementedMethods()
     check(overriding == "[\"render\",\"capabilities\"]") {

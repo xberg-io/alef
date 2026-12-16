@@ -717,8 +717,13 @@ mod dispatcher_tests {
             "required methods must be listed unconditionally:\n{dispatcher}"
         );
         assert!(
-            dispatcher.contains("!method.isDefault") && dispatcher.contains("!method.isBridge"),
-            "override check must ignore JVM default methods and Kotlin compatibility bridges:\n{dispatcher}"
+            dispatcher.contains("!method.isDefault")
+                && dispatcher.contains("!method.isBridge")
+                && dispatcher.contains("!method.isSynthetic")
+                && dispatcher.contains("method.declaringClass != interfaceType")
+                && dispatcher.contains("declaresKotlinMember(method.declaringClass, methodName)")
+                && dispatcher.contains("\"kotlin.Metadata\""),
+            "override check must ignore JVM default methods, interface declarations, Kotlin compatibility bridges and old-Kotlin default delegates:\n{dispatcher}"
         );
         assert!(
             dispatcher.contains("method.parameterTypes.contentEquals(interfaceMethod.parameterTypes)"),

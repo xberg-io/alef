@@ -29,9 +29,11 @@ public interface I{{ trait_pascal }} {
     default void shutdown() throws Exception {}
 {% endif %}
 {% for method in methods %}
-
-{{ method.javadoc }}    {% if method.is_default %}default {% endif %}{{ method.signature }}{% if method.is_default %} {
+    {{ method.javadoc }}
+{% if method.is_default %}    default {{ method.signature }} {
         throw new UnsupportedOperationException("I{{ trait_pascal }}.{{ method.method_name }} is not overridden");
-    }{% else %};{% endif %}
+    }
+{% else %}    {{ method.signature }};
+{% endif %}
 {% endfor %}
 }

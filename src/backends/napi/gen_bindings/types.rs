@@ -407,6 +407,7 @@ pub(super) fn gen_struct(
                 .map(|enum_def| (enum_def.name.clone(), enum_def.rust_path.replace('-', "_"))),
         )
         .collect();
+    let mut carried_specs: Vec<(String, String)> = Vec::with_capacity(carried_fields.len());
     for field in &carried_fields {
         let core_type =
             crate::codegen::skipped_fields::carried_core_type(field, core_import, Some(&carried_type_paths), &[]);
@@ -414,12 +415,10 @@ pub(super) fn gen_struct(
         if has_serde {
             attrs.push("serde(skip)".to_string());
         }
-        struct_builder.add_private_field_with_doc(
-            &crate::codegen::skipped_fields::carried_field_name(&field.name),
-            &format!("Option<{core_type}>"),
-            attrs,
-            "",
-        );
+        let carry_name = crate::codegen::skipped_fields::carried_field_name(&field.name);
+        let storage_type = format!("Option<{core_type}>");
+        struct_builder.add_private_field_with_doc(&carry_name, &storage_type, attrs, "");
+        carried_specs.push((carry_name, storage_type));
     }
 
     let body = struct_builder.build();
@@ -436,7 +435,7 @@ pub(super) fn gen_struct(
             prefix,
             &dto_name,
             &visible_fields,
-            &carried_fields,
+            &carried_specs,
         ));
     }
     if has_float32_field {
@@ -490,22 +489,28 @@ fn gen_napi_manual_object_impls(
     prefix: &str,
     dto_name: &str,
     visible_fields: &[&FieldDef],
-    carried_fields: &[&FieldDef],
+    carried_specs: &[(String, String)],
 ) -> String {
     let binding_name = format!("{prefix}{}", typ.name);
-    let destruct_pattern = if visible_fields.is_empty() {
-        "..".to_string()
-    } else {
-        let names: Vec<String> = visible_fields
-            .iter()
-            .map(|field| crate::codegen::naming::internal_rust_identifier(&field.name))
-            .collect();
-        format!("{}, ..", names.join(", "))
-    };
+    let carry_struct = format!("__AlefCarried{binding_name}");
+    let hidden_property = format!("__alef_carried_state_{binding_name}");
+    let hidden_property_bytes = format!("{hidden_property}\\0");
+    let mut destruct_names: Vec<String> = visible_fields
+        .iter()
+        .map(|field| crate::codegen::naming::internal_rust_identifier(&field.name))
+        .collect();
+    destruct_names.extend(carried_specs.iter().map(|(name, _)| name.clone()));
+    let destruct_pattern = format!("{}, ..", destruct_names.join(", "));
     let dto_inits: Vec<String> = visible_fields
         .iter()
         .map(|field| crate::codegen::naming::internal_rust_identifier(&field.name))
         .collect();
+    let carry_inits: Vec<String> = carried_specs.iter().map(|(name, _)| format!("{name}: None")).collect();
+    let carry_struct_body: String = carried_specs
+        .iter()
+        .map(|(name, ty)| format!("    {name}: {ty},\n"))
+        .collect();
+    let carry_shorthand: Vec<String> = carried_specs.iter().map(|(name, _)| name.clone()).collect();
     let mut from_inits: Vec<String> = visible_fields
         .iter()
         .map(|field| {
@@ -513,24 +518,54 @@ fn gen_napi_manual_object_impls(
             format!("{ident}: dto.{ident}")
         })
         .collect();
-    for field in carried_fields {
-        from_inits.push(format!(
-            "{}: None",
-            crate::codegen::skipped_fields::carried_field_name(&field.name)
-        ));
-    }
+    from_inits.extend(
+        carried_specs
+            .iter()
+            .map(|(name, _)| format!("{name}: __alef_carried.{name}")),
+    );
     format!(
-        "\nimpl napi::bindgen_prelude::ToNapiValue for {binding_name} {{\n    \
+        "\n#[derive(Clone)]\nstruct {carry_struct} {{\n{carry_struct_body}}}\n\
+         impl napi::bindgen_prelude::ToNapiValue for {binding_name} {{\n    \
          unsafe fn to_napi_value(env: napi::bindgen_prelude::sys::napi_env, val: {binding_name}) \
          -> napi::bindgen_prelude::Result<napi::bindgen_prelude::sys::napi_value> {{\n        \
          let {binding_name} {{ {destruct_pattern} }} = val;\n        \
          let dto = {dto_name} {{ {dto_inits} }};\n        \
-         unsafe {{ <{dto_name} as napi::bindgen_prelude::ToNapiValue>::to_napi_value(env, dto) }}\n    \
+         let __alef_js_obj = unsafe {{ <{dto_name} as napi::bindgen_prelude::ToNapiValue>::to_napi_value(env, dto)? }};\n        \
+         let __alef_carry = {carry_struct} {{ {carry_shorthand} }};\n        \
+         let __alef_external = unsafe {{\n            \
+         <napi::bindgen_prelude::External<{carry_struct}> as napi::bindgen_prelude::ToNapiValue>::to_napi_value(\n                \
+         env,\n                napi::bindgen_prelude::External::new(__alef_carry),\n            \n)?\n        }};\n        \
+         let __alef_descriptor = napi::sys::napi_property_descriptor {{\n            \
+         utf8name: b\"{hidden_property_bytes}\".as_ptr() as *const std::ffi::c_char,\n            \
+         name: std::ptr::null_mut(),\n            method: None,\n            getter: None,\n            setter: None,\n            \
+         value: __alef_external,\n            attributes: napi::sys::PropertyAttributes::default,\n            \
+         data: std::ptr::null_mut(),\n        }};\n        \
+         let __alef_status = unsafe {{ napi::sys::napi_define_properties(env, __alef_js_obj, 1, &__alef_descriptor) }};\n        \
+         if __alef_status != napi::sys::Status::napi_ok {{\n            \
+         return Err(napi::Error::new(\n                napi::Status::GenericFailure,\n                \
+         format!(\"napi_define_properties failed for carried state: {{__alef_status}}\"),\n            ));\n        \
+         }}\n        \
+         Ok(__alef_js_obj)\n    \
          }}\n}}\n\
          impl napi::bindgen_prelude::FromNapiValue for {binding_name} {{\n    \
          unsafe fn from_napi_value(env: napi::bindgen_prelude::sys::napi_env, napi_val: \
          napi::bindgen_prelude::sys::napi_value) -> napi::bindgen_prelude::Result<Self> {{\n        \
          let dto = unsafe {{ <{dto_name} as napi::bindgen_prelude::FromNapiValue>::from_napi_value(env, napi_val)? }};\n        \
+         let __alef_hidden_name = b\"{hidden_property_bytes}\".as_ptr() as *const std::ffi::c_char;\n        \
+         let mut __alef_has_carried = false;\n        \
+         let __alef_has_status = unsafe {{ napi::sys::napi_has_named_property(env, napi_val, __alef_hidden_name, &mut __alef_has_carried) }};\n        \
+         let __alef_carried = if __alef_has_status == napi::sys::Status::napi_ok && __alef_has_carried {{\n            \
+         let mut __alef_hidden = std::ptr::null_mut();\n            \
+         let __alef_get_status = unsafe {{ napi::sys::napi_get_named_property(env, napi_val, __alef_hidden_name, &mut __alef_hidden) }};\n            \
+         if __alef_get_status == napi::sys::Status::napi_ok {{\n                \
+         let __alef_external = unsafe {{ <napi::bindgen_prelude::ExternalRef<{carry_struct}> as napi::bindgen_prelude::FromNapiValue>::from_napi_value(env, __alef_hidden)? }};\n                \
+         (*__alef_external).clone()\n            \
+         }} else {{\n                \
+         {carry_struct} {{ {carry_inits} }}\n            \
+         }}\n        \
+         }} else {{\n            \
+         {carry_struct} {{ {carry_inits} }}\n        \
+         }};\n        \
          Ok(Self {{ {from_inits} }})\n    \
          }}\n}}\n\
          impl napi::bindgen_prelude::ValidateNapiValue for {binding_name} {{}}\n\
@@ -539,6 +574,8 @@ fn gen_napi_manual_object_impls(
          fn value_type() -> napi::ValueType {{ napi::ValueType::Object }}\n}}\n",
         destruct_pattern = destruct_pattern,
         dto_inits = dto_inits.join(", "),
+        carry_shorthand = carry_shorthand.join(", "),
+        carry_inits = carry_inits.join(", "),
         from_inits = from_inits.join(", "),
     )
 }

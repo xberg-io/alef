@@ -26,7 +26,7 @@ use crate::backends::dart::trait_methods::{is_bridged_method, is_optional_callba
 /// 3. `impl {Trait} for {Trait}DartImpl` — delegates each method to its closure.
 /// 4. `pub fn create_{trait_snake}_dart_impl(...)` — factory function.
 ///
-/// Dart-side wiring (`class MyOcrBackend implements OcrBackend { ... }`) is
+/// Dart-side wiring (`class MyOcrBackend extends OcrBackend { ... }`) is
 /// post-FRB-codegen-runtime work and is NOT generated here.
 pub(crate) fn emit_trait_bridge(
     out: &mut String,

@@ -978,6 +978,17 @@ fn carried_skipped_fields_use_core_types_not_napi_boundary_rewrites() {
         rendered.contains("__alef_carried_limit: None,"),
         "JS-constructed bindings must initialize private carry storage to None:\n{rendered}"
     );
+    assert!(
+        rendered.contains("__alef_carried_state_JsOptions")
+            && rendered.contains(
+                "<napi::bindgen_prelude::External<__AlefCarriedJsOptions> as napi::bindgen_prelude::ToNapiValue>"
+            )
+            && rendered.contains("napi::sys::napi_define_properties")
+            && rendered.contains(
+                "<napi::bindgen_prelude::ExternalRef<__AlefCarriedJsOptions> as napi::bindgen_prelude::FromNapiValue>"
+            ),
+        "carried state must travel through a hidden external property keyed by binding identity:\n{rendered}"
+    );
     syn::parse_file(&rendered).expect("NAPI struct with carried fields must be valid Rust");
 
     let config = ConversionConfig {

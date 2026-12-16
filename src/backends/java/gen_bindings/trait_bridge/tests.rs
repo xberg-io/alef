@@ -1177,8 +1177,13 @@ fn defaulted_trait_method_is_optional_and_skipped_in_vtable_until_overridden() {
 
     let interface = files.interface_content.as_str();
     assert!(
-        interface.contains("default RendererCapabilities capabilities() throws Exception {"),
-        "defaulted method must have a default body:\n{interface}"
+        interface
+            .contains("    /** capabilities. */\n    default RendererCapabilities capabilities() throws Exception {"),
+        "defaulted method must have a default body with normal Java indentation:\n{interface}"
+    );
+    assert!(
+        interface.contains("    }\n}") && !interface.contains("}}"),
+        "the interface must close each method on its own line and end with a single brace:\n{interface}"
     );
     assert!(
         interface.contains("throw new UnsupportedOperationException(\"IRenderer.capabilities is not overridden\");"),
