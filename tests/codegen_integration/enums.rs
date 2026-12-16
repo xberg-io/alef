@@ -47,6 +47,7 @@ fn test_enum_has_data_variants_true_when_fields_present() {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                ..Default::default()
             }],
             doc: String::new(),
             is_default: false,
@@ -74,6 +75,7 @@ fn test_enum_has_data_variants_true_when_fields_present() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        ..Default::default()
     };
     assert!(
         enum_has_data_variants(&enum_def),
@@ -118,6 +120,7 @@ fn test_gen_enum_with_single_variant_uses_discriminant_zero() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        ..Default::default()
     };
     let cfg = default_cfg();
 
@@ -248,6 +251,7 @@ fn test_gen_enum_discriminant_increments_correctly() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        ..Default::default()
     };
     let cfg = default_cfg();
 
@@ -331,6 +335,7 @@ fn test_gen_enum_with_pyo3_pyclass_attr_emits_upper_snake_case_for_all_variants(
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        ..Default::default()
     };
     let mut cfg = default_cfg();
     let attrs = ["pyclass(eq, eq_int)"];
@@ -390,6 +395,7 @@ fn test_gen_enum_without_pyclass_does_not_rename_python_keywords() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        ..Default::default()
     };
     let cfg = default_cfg();
 

@@ -967,11 +967,11 @@ fn carried_skipped_fields_use_core_types_not_napi_boundary_rewrites() {
     assert!(!rendered.contains("AlefNapiInt64"), "{rendered}");
     assert!(!rendered.contains("JsMode"), "{rendered}");
     assert!(
-        rendered.contains("impl napi::bindgen_prelude::ToNapiValue for Options"),
+        rendered.contains("impl napi::bindgen_prelude::ToNapiValue for JsOptions"),
         "carried struct must use the manual NAPI object bridge:\n{rendered}"
     );
     assert!(
-        rendered.contains("impl napi::bindgen_prelude::FromNapiValue for Options"),
+        rendered.contains("impl napi::bindgen_prelude::FromNapiValue for JsOptions"),
         "{rendered}"
     );
     assert!(

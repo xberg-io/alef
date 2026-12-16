@@ -34,6 +34,7 @@ fn make_field_with_doc(name: &str, ty: TypeRef, optional: bool, doc: &str) -> Fi
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     }
 }
 
@@ -220,6 +221,7 @@ fn test_basic_generation() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -641,6 +643,7 @@ fn test_enum_generation() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -1616,6 +1619,7 @@ fn test_tagged_enum_different_named_types_per_variant_uses_into_not_serde_json()
             binding_excluded: false,
             binding_exclusion_reason: None,
             original_type: None,
+            ..Default::default()
         }],
         doc: String::new(),
         is_default: false,
@@ -1707,6 +1711,7 @@ fn test_tagged_enum_different_named_types_per_variant_uses_into_not_serde_json()
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -1917,6 +1922,7 @@ fn make_api_napi() -> ApiSurface {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -3292,6 +3298,7 @@ fn test_napi_js_name_on_string_enum() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -3631,6 +3638,7 @@ fn enum_and_variant_docs_emitted_as_rustdoc() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -4024,6 +4032,7 @@ fn test_trait_bridge_function_uses_alias_rust_path_outside_visitor_module() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),

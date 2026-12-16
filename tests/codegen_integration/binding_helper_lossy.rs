@@ -73,6 +73,7 @@ fn test_gen_lossy_binding_to_core_fields_named_field() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     });
 
     let result = binding_helpers::gen_lossy_binding_to_core_fields(
@@ -119,6 +120,7 @@ fn test_gen_lossy_binding_to_core_fields_path_field() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     });
 
     let result = binding_helpers::gen_lossy_binding_to_core_fields(
@@ -165,6 +167,7 @@ fn test_gen_lossy_binding_to_core_fields_path_optional() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     });
 
     let result = binding_helpers::gen_lossy_binding_to_core_fields(
@@ -211,6 +214,7 @@ fn test_gen_lossy_binding_to_core_fields_json_field() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     });
 
     let result = binding_helpers::gen_lossy_binding_to_core_fields(
@@ -257,6 +261,7 @@ fn test_gen_lossy_binding_to_core_fields_json_optional() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     });
 
     let result = binding_helpers::gen_lossy_binding_to_core_fields(
@@ -303,6 +308,7 @@ fn test_gen_lossy_binding_to_core_fields_vec_named() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     });
 
     let result = binding_helpers::gen_lossy_binding_to_core_fields(
@@ -349,6 +355,7 @@ fn test_gen_lossy_binding_to_core_fields_vec_named_optional() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     });
 
     let result = binding_helpers::gen_lossy_binding_to_core_fields(
@@ -440,6 +447,7 @@ fn test_gen_lossy_binding_to_core_fields_char_field() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     });
 
     let result = binding_helpers::gen_lossy_binding_to_core_fields(
@@ -486,6 +494,7 @@ fn test_gen_lossy_binding_to_core_fields_char_optional() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     });
 
     let result = binding_helpers::gen_lossy_binding_to_core_fields(
@@ -533,6 +542,7 @@ fn test_gen_lossy_binding_to_core_fields_duration_option_on_defaults() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     });
 
     let result = binding_helpers::gen_lossy_binding_to_core_fields(
@@ -690,6 +700,7 @@ fn test_gen_lossy_binding_to_core_fields_binding_excluded_no_default_per_field_f
         binding_excluded: true,
         binding_exclusion_reason: Some("internal read cursor".to_string()),
         original_type: None,
+        ..Default::default()
     });
 
     let result = binding_helpers::gen_lossy_binding_to_core_fields(
@@ -743,6 +754,7 @@ fn test_gen_lossy_binding_to_core_fields_binding_excluded_with_default_uses_spre
         binding_excluded: true,
         binding_exclusion_reason: Some("derived from env".to_string()),
         original_type: None,
+        ..Default::default()
     });
 
     let result = binding_helpers::gen_lossy_binding_to_core_fields(

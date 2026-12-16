@@ -32,6 +32,7 @@ fn make_field(name: &str, ty: TypeRef) -> FieldDef {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     }
 }
 
@@ -128,6 +129,7 @@ fn make_enum(name: &str, variants: Vec<&str>) -> EnumDef {
         excluded_variants: vec![],
         version: Default::default(),
         has_default: false,
+        ..Default::default()
     }
 }
 
@@ -916,6 +918,7 @@ fn lib_rs_struct_with_tagged_enum_field_serializes_to_json() {
         excluded_variants: vec![],
         version: Default::default(),
         has_default: false,
+        ..Default::default()
     };
     let api = ApiSurface {
         unresolved_modules: Vec::new(),
@@ -1596,6 +1599,7 @@ fn cargo_toml_serde_json_dep_present_when_has_serde_type_with_vec_field() {
             binding_excluded: false,
             binding_exclusion_reason: None,
             original_type: None,
+            ..Default::default()
         }],
         methods: vec![],
         is_opaque: false,
@@ -2909,6 +2913,7 @@ fn make_tagged_enum(name: &str, variants: Vec<(&str, Vec<&str>)>) -> EnumDef {
                         binding_excluded: false,
                         binding_exclusion_reason: None,
                         original_type: None,
+                        ..Default::default()
                     })
                     .collect(),
                 doc: String::new(),
@@ -2938,6 +2943,7 @@ fn make_tagged_enum(name: &str, variants: Vec<(&str, Vec<&str>)>) -> EnumDef {
         excluded_variants: vec![],
         version: Default::default(),
         has_default: false,
+        ..Default::default()
     }
 }
 

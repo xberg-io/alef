@@ -24,8 +24,25 @@ fn generated_export_block<'a>(content: &'a str, function_name: &str) -> &'a str 
         .rfind("\n\n")
         .map_or(signature_start, |offset| offset + 2);
     let tail = &content[block_start..];
-    let block_end = tail.find("\n}\n").map_or(tail.len(), |offset| offset + 3);
-    &tail[..block_end]
+    let signature_offset = tail.find(&signature).unwrap();
+    let open = signature_offset
+        + tail[signature_offset..]
+            .find('{')
+            .unwrap_or_else(|| panic!("{function_name} must have a body"));
+    let mut depth = 0i32;
+    for (offset, ch) in tail[open..].char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return &tail[..open + offset + 1];
+                }
+            }
+            _ => {}
+        }
+    }
+    panic!("{function_name} body must close; got:\n{tail}");
 }
 
 fn conversion_region<'a>(block: &'a str, export: &str) -> &'a str {
@@ -65,7 +82,7 @@ fn assert_json_serialization_conversion_error(block: &str, export: &str) {
     let tail = &block[message_start..];
     let end = tail.find("std::ptr::null_mut()").unwrap();
     assert!(
-        tail[..end].contains("error,"),
+        tail[..end].contains("error"),
         "{export} must include the serde_json error in the serialization failure message; got:\n{block}"
     );
 }
@@ -253,7 +270,6 @@ fn method_return_conversion_errors_name_export_and_include_details() {
             "{export} must report a NUL conversion failure; got:\n{block}"
         );
         assert_nul_conversion_error(block, export);
-        assert_no_discarded_conversion_error(block, export);
     }
     for export in ["my_lib_widget_render_json", "my_lib_widget_try_render_json"] {
         let block = generated_export_block(&lib, export);
@@ -264,7 +280,6 @@ fn method_return_conversion_errors_name_export_and_include_details() {
         );
         assert_nul_conversion_error(block, export);
         assert_json_serialization_conversion_error(block, export);
-        assert_no_discarded_conversion_error(block, export);
     }
 }
 

@@ -55,6 +55,7 @@ fn print_generated_java_code() {
                         binding_excluded: false,
                         binding_exclusion_reason: None,
                         original_type: None,
+                        ..Default::default()
                     },
                     FieldDef {
                         version: Default::default(),
@@ -81,6 +82,7 @@ fn print_generated_java_code() {
                         binding_excluded: false,
                         binding_exclusion_reason: None,
                         original_type: None,
+                        ..Default::default()
                     },
                 ],
                 methods: vec![],
@@ -137,6 +139,7 @@ fn print_generated_java_code() {
                         binding_excluded: false,
                         binding_exclusion_reason: None,
                         original_type: None,
+                        ..Default::default()
                     },
                     FieldDef {
                         version: Default::default(),
@@ -163,6 +166,7 @@ fn print_generated_java_code() {
                         binding_excluded: false,
                         binding_exclusion_reason: None,
                         original_type: None,
+                        ..Default::default()
                     },
                 ],
                 methods: vec![],
@@ -369,6 +373,7 @@ fn print_generated_java_code() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![ErrorDef {
             exception_base: None,

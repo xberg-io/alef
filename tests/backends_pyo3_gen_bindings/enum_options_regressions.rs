@@ -43,6 +43,7 @@ fn make_unit_enum_def(name: &str, variants: &[&str]) -> EnumDef {
         excluded_variants: vec![],
         version: Default::default(),
         has_default: false,
+        ..Default::default()
     }
 }
 
@@ -666,6 +667,7 @@ fn test_internally_tagged_enum_constructor_wraps_bare_string() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -750,6 +752,7 @@ fn test_internally_tagged_unit_variant_wraps_bare_string() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),

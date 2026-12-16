@@ -67,6 +67,7 @@ fn record_type() -> TypeDef {
             binding_excluded: false,
             binding_exclusion_reason: None,
             original_type: None,
+            ..Default::default()
         }],
         methods: vec![],
         is_opaque: false,

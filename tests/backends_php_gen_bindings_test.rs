@@ -49,6 +49,7 @@ fn make_field(name: &str, ty: TypeRef, optional: bool) -> FieldDef {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     }
 }
 
@@ -256,6 +257,7 @@ fn make_visit_result_php() -> EnumDef {
         excluded_variants: vec![],
         version: Default::default(),
         has_default: false,
+        ..Default::default()
     }
 }
 
@@ -346,6 +348,7 @@ fn make_field_with_doc(name: &str, ty: TypeRef, optional: bool, doc: &str) -> Fi
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     }
 }
 

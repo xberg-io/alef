@@ -129,13 +129,13 @@ fn pyo3_carries_the_accessor_value_and_keeps_the_method() {
         .lines()
         .position(|line| line.trim() == "pub attributes: HashMap<String, String>,")
         .unwrap_or_else(|| panic!("the binding carries the value as a field:\n{content}"));
+    let lines: Vec<&str> = content.lines().collect();
+    let preceding_attrs = lines[..field_line]
+        .iter()
+        .rev()
+        .take_while(|line| line.trim_start().starts_with("#["));
     assert!(
-        !content
-            .lines()
-            .take(field_line)
-            .rev()
-            .take_while(|line| line.trim_start().starts_with("#["))
-            .any(|line| line.contains("pyo3(get)")),
+        !preceding_attrs.into_iter().any(|line| line.contains("pyo3(get)")),
         "the binding carries the value without a getter that would shadow the method:\n{content}"
     );
     assert!(

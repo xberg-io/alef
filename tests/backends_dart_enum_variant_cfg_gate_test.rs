@@ -36,6 +36,7 @@ fn make_field(name: &str, ty: TypeRef, optional: bool) -> FieldDef {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     }
 }
 
@@ -126,6 +127,7 @@ fn make_image_output_format_enum() -> EnumDef {
         binding_exclusion_reason: None,
         version: Default::default(),
         has_default: false,
+        ..Default::default()
     }
 }
 

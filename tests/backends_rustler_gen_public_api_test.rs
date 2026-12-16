@@ -53,6 +53,7 @@ fn make_field(name: &str, ty: TypeRef, optional: bool) -> FieldDef {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     }
 }
 
@@ -83,6 +84,7 @@ fn make_field_with_default(name: &str, ty: TypeRef, default: DefaultValue) -> Fi
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     }
 }
 
@@ -287,6 +289,7 @@ fn test_generate_public_api_creates_all_files() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -575,6 +578,7 @@ fn test_struct_module_has_defstruct() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -831,6 +835,7 @@ fn test_simple_enum_module_has_type_and_accessors() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -1013,6 +1018,7 @@ fn test_builtin_type_function_variant_uses_safe_type_name() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -1154,6 +1160,7 @@ fn test_reserved_attr_doc_variant_uses_safe_name() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),

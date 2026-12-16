@@ -148,6 +148,7 @@ fn make_unit_enum(name: &str, variants: &[&str]) -> EnumDef {
         excluded_variants: vec![],
         version: Default::default(),
         has_default: false,
+        ..Default::default()
     }
 }
 
@@ -279,6 +280,7 @@ fn test_basic_generation() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -571,6 +573,7 @@ fn test_enum_generation() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -858,6 +861,7 @@ fn test_emits_lossy_from_impls_for_data_variant_enums() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),

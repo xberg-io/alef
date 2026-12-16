@@ -97,6 +97,7 @@ fn enum_variant_with_reserved_word_end_escapes_in_module() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        ..Default::default()
     };
 
     let dummy_type = TypeDef {
@@ -267,6 +268,7 @@ fn enum_variant_with_multiple_reserved_words() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        ..Default::default()
     };
 
     let dummy_type = TypeDef {

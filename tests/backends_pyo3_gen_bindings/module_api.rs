@@ -130,6 +130,7 @@ fn test_module_registration() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),

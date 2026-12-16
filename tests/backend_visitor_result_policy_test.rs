@@ -27,6 +27,7 @@ fn field(name: &str, ty: TypeRef) -> FieldDef {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     }
 }
 
@@ -147,6 +148,7 @@ fn result_enum() -> EnumDef {
         excluded_variants: vec![],
         version: Default::default(),
         has_default: false,
+        ..Default::default()
     }
 }
 
@@ -477,6 +479,7 @@ fn walk_outcome_enum() -> EnumDef {
         excluded_variants: vec![],
         version: Default::default(),
         has_default: false,
+        ..Default::default()
     }
 }
 

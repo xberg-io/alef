@@ -58,6 +58,7 @@ fn java_builder_uses_correct_default_variant_for_serde_default_enum_field() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        ..Default::default()
     };
 
     let api = ApiSurface {
@@ -112,6 +113,7 @@ fn java_builder_uses_correct_default_variant_for_serde_default_enum_field() {
             binding_excluded: false,
             binding_exclusion_reason: None,
             original_type: None,
+            ..Default::default()
         }],
         methods: vec![],
         is_opaque: false,
@@ -206,6 +208,7 @@ fn enum_default_variants_map_extracts_default_variants() {
             excluded_variants: vec![],
             version: Default::default(),
             has_default: false,
+            ..Default::default()
         },
         EnumDef {
             is_non_exhaustive: false,
@@ -259,6 +262,7 @@ fn enum_default_variants_map_extracts_default_variants() {
             excluded_variants: vec![],
             version: Default::default(),
             has_default: false,
+            ..Default::default()
         },
     ];
 

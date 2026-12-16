@@ -48,6 +48,7 @@ fn make_field(name: &str, ty: TypeRef, optional: bool) -> FieldDef {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     }
 }
 
@@ -239,6 +240,7 @@ fn test_basic_rbs_stubs() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -392,6 +394,7 @@ fn test_tagged_enum_stubs_mirror_module_and_variants() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         functions: vec![],
         errors: vec![],
@@ -687,6 +690,7 @@ fn test_enum_stubs() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -1142,6 +1146,7 @@ fn test_multiline_doc_comment_is_valid_rbs() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),

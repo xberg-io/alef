@@ -9,8 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Rust reference docs restore the pre-sanitization return type for excluded named types in both
-  signatures and Returns lines, for free functions and methods (#1117).
+- Rust reference docs restore full source return types for free functions, traits and inherent
+  and trait-impl methods (including excluded generic `Poll`/`Future` returns), and preserve
+  source parameter types for lossy `impl Trait` / `bytes::Bytes` / wrapper resolutions, with
+  matching Rust parameter samples (#1117, #1128).
 - Intra-doc links to struct fields and methods render the target language's member name,
   including Dart trait docs, and backticked Markdown links to non-rustdoc targets stay intact
   (#1126).
@@ -21,9 +23,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Python: `bytes` field coercion rejects bare integers with `TypeError` instead of allocating a
   zero-filled buffer (#1119).
 - PyO3 trait callbacks: sync and async DTO returns accept the native pyclass, public dataclass,
-  mapping or JSON string and remap Python field names (including keyword escapes) to serde wire
-  names before deserializing; async unit-enum returns accept a bare variant-name string again
-  (#1124).
+  mapping or JSON string, including nested/native data and unit enum pyclasses, and remap Python
+  field names (including keyword escapes) to serde wire names before deserializing; async
+  unit-enum returns accept a bare variant-name string again, and write-back DTO fallbacks apply
+  the same wire schema with a recursion guard (#1124).
+- Bindings: explicit `alef(skip)` / `doc(hidden)` fields are carried through core-typed private
+  binding storage across conversions, methods, constructors and serialization (#1127).
+- Ruby/Magnus: variadic infallible functions with borrowed struct parameters delegate to the
+  core implementation, and optional borrowed named parameters are bound as references (#1129).
+- Node/NAPI: `index.d.ts` declares the DTO static-method and wither free functions exported by
+  `index.mjs` (#1130).
+- FFI: string/JSON return conversion failures set the last error with the export or field name,
+  NUL position or serialization error instead of returning NULL silently (#1131).
+- CLI ownership/verify: gitignored owned paths stay in an uncommitted local cache so the
+  committed `.alef-ownership.toml` is stable across commands, and `alef verify` fails on an
+  unreadable or conflict-marked `.alef-generation.toml` (#1132, #1134).
+- Elixir: NIF manifest target tables use one canonical order across scaffold/generate paths, and
+  struct typespecs include the `:"$alef_default"` marker for marker-defaulted fields (#1133,
+  #1136).
+- C#: defaulted trait members stay optional through provider interfaces while existing implicit
+  and explicit interface implementations keep overriding; e2e stubs list only own provider
+  interfaces (#1135, #1138).
+- Dart: the FRB post-processor repairs optional `DartFn` callback decoders so generated crates
+  compile (#1137).
 - E2E: fixture top-level `config` stays out of whole-input DTOs, explicit `input.config` takes
   precedence, config-path mock URL rewrites preserve sibling fields, and Elixir renders nested
   DTOs/enums as typed literals with container `serde(rename_all)` (#1120).

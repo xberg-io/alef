@@ -730,6 +730,7 @@ pub(super) mod tests {
                 binding_exclusion_reason: None,
                 excluded_variants: vec![],
                 version: Default::default(),
+                ..Default::default()
             }],
             errors: vec![],
             excluded_type_paths: Default::default(),

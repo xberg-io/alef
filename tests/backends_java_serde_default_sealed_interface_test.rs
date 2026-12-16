@@ -34,6 +34,7 @@ fn make_field(name: &str, ty: TypeRef, optional: bool, default: Option<String>) 
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     }
 }
 
@@ -91,6 +92,7 @@ fn make_enum(name: &str, variants: Vec<EnumVariant>, serde_tag: Option<String>) 
         excluded_variants: vec![],
         version: Default::default(),
         has_default: false,
+        ..Default::default()
     }
 }
 
@@ -131,6 +133,7 @@ fn test_java_serde_default_sealed_interface_with_fields_uses_null() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 }],
                 doc: "Use a preset model configuration (recommended)".to_string(),
                 is_default: true,
@@ -172,6 +175,7 @@ fn test_java_serde_default_sealed_interface_with_fields_uses_null() {
                         binding_excluded: false,
                         binding_exclusion_reason: None,
                         original_type: None,
+                        ..Default::default()
                     },
                     FieldDef {
                         version: Default::default(),
@@ -198,6 +202,7 @@ fn test_java_serde_default_sealed_interface_with_fields_uses_null() {
                         binding_excluded: false,
                         binding_exclusion_reason: None,
                         original_type: None,
+                        ..Default::default()
                     },
                 ],
                 doc: "Use a custom ONNX model from HuggingFace".to_string(),

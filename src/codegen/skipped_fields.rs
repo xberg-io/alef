@@ -25,7 +25,7 @@
 use std::collections::HashMap;
 
 use crate::core::ir::{
-    ApiSurface, CoreWrapper, EnumDef, FieldDef, NewtypeContainer, NewtypeConversion, NewtypeWrapper, TypeDef, TypeRef,
+    ApiSurface, CoreWrapper, FieldDef, NewtypeContainer, NewtypeConversion, NewtypeWrapper, TypeDef, TypeRef,
 };
 
 /// Explicit user-facing skips whose value is carried through the binding type.

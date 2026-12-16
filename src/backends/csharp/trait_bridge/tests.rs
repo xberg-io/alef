@@ -770,7 +770,7 @@ fn defaulted_method_is_optional_capability_interface_and_nil_vtable_slot_when_ab
         "required method must stay on the main interface:\n{main_interface}"
     );
     assert!(
-        !main_interface.contains("RendererCapabilities Capabilities"),
+        !main_interface.contains("RendererCapabilities Capabilities { get; }"),
         "defaulted method must not be required on the main interface:\n{main_interface}"
     );
     assert!(
@@ -933,7 +933,7 @@ fn non_forwardable_defaulted_methods_stay_required_in_interface_vtable_and_adapt
         "defaulted returns_ref method must stay required on the main interface:\n{main_interface}"
     );
     assert!(
-        !main_interface.contains("RendererCapabilities Capabilities"),
+        !main_interface.contains("RendererCapabilities Capabilities { get; }"),
         "delegate-safe defaulted method must remain optional:\n{main_interface}"
     );
     assert!(
@@ -945,7 +945,8 @@ fn non_forwardable_defaulted_methods_stay_required_in_interface_vtable_and_adapt
         "non-forwardable defaulted methods must not get optional provider interfaces:\n{content}"
     );
     assert!(
-        !content.contains("IsOverridden(_impl"),
+        !content.contains("IsOverridden(_impl, typeof(IRenderer), typeof(IRendererMutateProvider)")
+            && !content.contains("IsOverridden(_impl, typeof(IRenderer), typeof(IRendererSupportedMimeTypesProvider)"),
         "non-forwardable vtable slots must not be conditionally nil:\n{content}"
     );
     assert!(

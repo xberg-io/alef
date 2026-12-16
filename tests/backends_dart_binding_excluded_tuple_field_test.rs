@@ -29,6 +29,7 @@ fn make_binding_excluded_field(name: &str, ty: TypeRef) -> FieldDef {
         binding_excluded: true,
         binding_exclusion_reason: Some("type does not support bindings".to_string()),
         original_type: None,
+        ..Default::default()
     }
 }
 

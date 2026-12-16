@@ -52,6 +52,7 @@ fn make_field(name: &str, ty: TypeRef, optional: bool, doc: &str) -> FieldDef {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     }
 }
 
@@ -260,6 +261,7 @@ fn test_unit_enum_module_emits_doc_on_each_variant_accessor() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        ..Default::default()
     };
     let config = make_config("test_app");
     let api = ApiSurface {
@@ -345,6 +347,7 @@ fn test_data_enum_module_emits_typedoc_on_each_variant_alias() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 }],
                 doc: "Hard failure diagnostic.".into(),
                 is_default: false,
@@ -385,6 +388,7 @@ fn test_data_enum_module_emits_typedoc_on_each_variant_alias() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 }],
                 doc: "Soft warning diagnostic.".into(),
                 is_default: false,
@@ -413,6 +417,7 @@ fn test_data_enum_module_emits_typedoc_on_each_variant_alias() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        ..Default::default()
     };
     let config = make_config("test_app");
     let api = ApiSurface {

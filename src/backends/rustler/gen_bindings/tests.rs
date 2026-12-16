@@ -185,6 +185,7 @@ fn tagged_enum_api_surface() -> ApiSurface {
 
     let page_action = EnumDef {
         is_non_exhaustive: false,
+        is_clone: false,
         name: "PageAction".to_string(),
         rust_path: "demo_crawler::PageAction".to_string(),
         original_rust_path: "demo_crawler::PageAction".to_string(),

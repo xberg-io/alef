@@ -55,6 +55,7 @@ fn request_type() -> TypeDef {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     };
     TypeDef {
         name: "Request".to_string(),

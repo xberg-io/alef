@@ -101,6 +101,7 @@ fn make_newtype_field(ty: TypeRef) -> FieldDef {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     }
 }
 
@@ -493,6 +494,7 @@ fn named_param_from_json_is_checked_before_primary_call() {
             binding_excluded: false,
             binding_exclusion_reason: None,
             original_type: None,
+            ..Default::default()
         }],
         methods: vec![],
         is_opaque: false,
@@ -629,6 +631,7 @@ fn test_basic_generation() {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                ..Default::default()
             }],
             methods: vec![],
             is_opaque: false,
@@ -742,6 +745,7 @@ fn test_basic_generation() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -1111,6 +1115,7 @@ fn test_optional_field_defaults_in_builder() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 },
                 FieldDef {
                     version: Default::default(),
@@ -1137,6 +1142,7 @@ fn test_optional_field_defaults_in_builder() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 },
                 FieldDef {
                     version: Default::default(),
@@ -1163,6 +1169,7 @@ fn test_optional_field_defaults_in_builder() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 },
                 FieldDef {
                     version: Default::default(),
@@ -1189,6 +1196,7 @@ fn test_optional_field_defaults_in_builder() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 },
                 FieldDef {
                     version: Default::default(),
@@ -1215,6 +1223,7 @@ fn test_optional_field_defaults_in_builder() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 },
                 FieldDef {
                     version: Default::default(),
@@ -1241,6 +1250,7 @@ fn test_optional_field_defaults_in_builder() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 },
                 FieldDef {
                     version: Default::default(),
@@ -1267,6 +1277,7 @@ fn test_optional_field_defaults_in_builder() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 },
                 FieldDef {
                     version: Default::default(),
@@ -1293,6 +1304,7 @@ fn test_optional_field_defaults_in_builder() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 },
             ],
             methods: vec![],
@@ -1452,6 +1464,7 @@ fn test_no_standalone_builder_java_file_emitted() {
             binding_excluded: false,
             binding_exclusion_reason: None,
             original_type: None,
+            ..Default::default()
         });
     }
 
@@ -1566,6 +1579,7 @@ fn test_serde_default_boxed_boolean_true_restored_in_compact_ctor() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     }];
 
     let api = ApiSurface {
@@ -1704,6 +1718,7 @@ fn test_tagged_union_newtype_variants_produce_valid_java() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![ErrorDef {
             exception_base: None,
@@ -2192,6 +2207,7 @@ fn test_dto_emits_as_record_with_fields_only() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 },
                 FieldDef {
                     version: Default::default(),
@@ -2218,6 +2234,7 @@ fn test_dto_emits_as_record_with_fields_only() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 },
             ],
             methods: vec![],
@@ -2453,6 +2470,7 @@ fn test_sum_type_sealed_interface_with_record_variants() {
                             binding_excluded: false,
                             binding_exclusion_reason: None,
                             original_type: None,
+                            ..Default::default()
                         },
                         FieldDef {
                             version: Default::default(),
@@ -2479,6 +2497,7 @@ fn test_sum_type_sealed_interface_with_record_variants() {
                             binding_excluded: false,
                             binding_exclusion_reason: None,
                             original_type: None,
+                            ..Default::default()
                         },
                     ],
                     doc: "Basic auth".to_string(),
@@ -2520,6 +2539,7 @@ fn test_sum_type_sealed_interface_with_record_variants() {
                         binding_excluded: false,
                         binding_exclusion_reason: None,
                         original_type: None,
+                        ..Default::default()
                     }],
                     doc: "Bearer token auth".to_string(),
                     is_default: false,
@@ -2548,6 +2568,7 @@ fn test_sum_type_sealed_interface_with_record_variants() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -2779,6 +2800,7 @@ fn test_tagged_enum_emits_sealed_interface_with_record_variants() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     };
 
     let api = ApiSurface {
@@ -2842,6 +2864,7 @@ fn test_tagged_enum_emits_sealed_interface_with_record_variants() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -2924,6 +2947,7 @@ fn test_plain_dto_emits_as_record_not_sealed_class() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 },
                 FieldDef {
                     version: Default::default(),
@@ -2950,6 +2974,7 @@ fn test_plain_dto_emits_as_record_not_sealed_class() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 },
             ],
             methods: vec![],
@@ -3045,6 +3070,7 @@ fn test_option_params_and_returns_emit_nullable_annotations() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 }],
                 methods: vec![],
                 is_opaque: false,
@@ -3672,6 +3698,7 @@ fn builder_optional_fields_use_nullable_not_optional_in_setters() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 },
                 FieldDef {
                     version: Default::default(),
@@ -3698,6 +3725,7 @@ fn builder_optional_fields_use_nullable_not_optional_in_setters() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 },
             ],
             methods: vec![],
@@ -3793,6 +3821,7 @@ fn json_util_centralizes_from_json_deserialization() {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                ..Default::default()
             }],
             methods: vec![],
             is_opaque: false,
@@ -4136,6 +4165,7 @@ fn options_field_visitor_uses_trait_bridge_config_not_convert_literals() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     };
     let record = |name: &str, fields: Vec<FieldDef>| TypeDef {
         name: name.to_string(),
@@ -4358,6 +4388,7 @@ fn options_field_visitor_uses_trait_bridge_config_not_convert_literals() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -4475,6 +4506,7 @@ fn options_field_visitor_context_type_with_lifetime_params_is_still_bound() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     };
     let record = |name: &str, fields: Vec<FieldDef>, has_lifetime_params: bool| TypeDef {
         name: name.to_string(),
@@ -4700,6 +4732,7 @@ fn options_field_visitor_context_type_with_lifetime_params_is_still_bound() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -4815,6 +4848,7 @@ fn test_facade_no_java_lang_imports() {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                ..Default::default()
             }],
             methods: vec![],
             is_opaque: false,
@@ -5115,6 +5149,7 @@ fn make_assistant_content_enum() -> alef::core::ir::EnumDef {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        ..Default::default()
     }
 }
 
@@ -5419,6 +5454,7 @@ fn generate_plain_enum_content(serde_rename_all: Option<&str>, serde_rename: Opt
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),

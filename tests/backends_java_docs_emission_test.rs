@@ -63,6 +63,7 @@ fn field_with_doc(name: &str, ty: TypeRef, doc: &str) -> FieldDef {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     }
 }
 
@@ -329,6 +330,7 @@ fn plain_enum_variants_carry_summary_javadoc() {
         functions: vec![],
         enums: vec![EnumDef {
             is_non_exhaustive: false,
+            is_clone: false,
             name: "Mode".into(),
             rust_path: "demo::Mode".into(),
             original_rust_path: String::new(),
@@ -414,6 +416,7 @@ fn plain_enum_variant_multiline_summary_preserves_every_line() {
         functions: vec![],
         enums: vec![EnumDef {
             is_non_exhaustive: false,
+            is_clone: false,
             name: "Region".into(),
             rust_path: "demo::Region".into(),
             original_rust_path: String::new(),
@@ -478,6 +481,7 @@ fn sealed_interface_variant_multiline_summary_preserves_every_line() {
         functions: vec![],
         enums: vec![EnumDef {
             is_non_exhaustive: false,
+            is_clone: false,
             name: "FallbackPolicy".into(),
             rust_path: "demo::FallbackPolicy".into(),
             original_rust_path: String::new(),

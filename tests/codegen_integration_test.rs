@@ -116,6 +116,7 @@ fn simple_type_def() -> TypeDef {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                ..Default::default()
             },
             FieldDef {
                 version: Default::default(),
@@ -142,6 +143,7 @@ fn simple_type_def() -> TypeDef {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                ..Default::default()
             },
         ],
         methods: vec![],
@@ -277,6 +279,7 @@ fn simple_enum_def() -> EnumDef {
         excluded_variants: vec![],
         version: Default::default(),
         has_default: false,
+        ..Default::default()
     }
 }
 #[path = "codegen_integration/async_unimplemented_lossy.rs"]

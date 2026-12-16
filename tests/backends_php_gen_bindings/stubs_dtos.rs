@@ -597,6 +597,7 @@ fn test_unit_enums_emit_constants_class_with_wire_values() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),

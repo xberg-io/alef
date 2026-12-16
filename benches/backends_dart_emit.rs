@@ -34,6 +34,7 @@ fn make_field(name: &str, ty: TypeRef, optional: bool) -> FieldDef {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     }
 }
 
@@ -131,6 +132,7 @@ fn make_enum(name: &str, variant_count: usize) -> EnumDef {
         excluded_variants: Vec::new(),
         version: Default::default(),
         has_default: false,
+        ..Default::default()
     }
 }
 

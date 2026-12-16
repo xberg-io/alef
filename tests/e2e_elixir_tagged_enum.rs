@@ -136,6 +136,7 @@ fn build_test_enums() -> Vec<EnumDef> {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        ..Default::default()
     };
 
     let my_action = EnumDef {
@@ -172,6 +173,7 @@ fn build_test_enums() -> Vec<EnumDef> {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 }],
                 doc: String::new(),
                 is_default: false,
@@ -212,6 +214,7 @@ fn build_test_enums() -> Vec<EnumDef> {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 }],
                 doc: String::new(),
                 is_default: false,
@@ -255,6 +258,7 @@ fn build_test_enums() -> Vec<EnumDef> {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        ..Default::default()
     };
 
     vec![scroll_direction, my_action]

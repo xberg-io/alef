@@ -57,6 +57,7 @@ fn test_basic_generation() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 },
                 FieldDef {
                     version: Default::default(),
@@ -83,6 +84,7 @@ fn test_basic_generation() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 },
             ],
             methods: vec![],
@@ -216,6 +218,7 @@ fn test_basic_generation() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -385,6 +388,7 @@ fn test_enum_doc_summary_emits_separate_lines_for_class_and_variants() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -1067,6 +1071,7 @@ fn test_type_mapping() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 },
                 FieldDef {
                     version: Default::default(),
@@ -1093,6 +1098,7 @@ fn test_type_mapping() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 },
                 FieldDef {
                     version: Default::default(),
@@ -1119,6 +1125,7 @@ fn test_type_mapping() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 },
                 FieldDef {
                     version: Default::default(),
@@ -1145,6 +1152,7 @@ fn test_type_mapping() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 },
             ],
             methods: vec![],
@@ -1243,6 +1251,7 @@ fn test_tuple_struct_fields_skipped() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 },
                 FieldDef {
                     version: Default::default(),
@@ -1269,6 +1278,7 @@ fn test_tuple_struct_fields_skipped() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 },
             ],
             methods: vec![],
@@ -1359,6 +1369,7 @@ fn test_mixed_struct_skips_tuple_fields_only() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 },
                 FieldDef {
                     version: Default::default(),
@@ -1385,6 +1396,7 @@ fn test_mixed_struct_skips_tuple_fields_only() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 },
             ],
             methods: vec![],
@@ -1892,6 +1904,7 @@ fn test_duration_field_emits_required_ulong_not_double_nullable() {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                ..Default::default()
             }],
             methods: vec![],
             is_opaque: false,
@@ -1996,6 +2009,7 @@ fn test_duration_millis_converter_file_emitted_when_duration_field_exists() {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                ..Default::default()
             }],
             methods: vec![],
             is_opaque: false,
@@ -2086,6 +2100,7 @@ fn test_duration_millis_converter_file_omitted_without_duration_field() {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                ..Default::default()
             }],
             methods: vec![],
             is_opaque: false,
@@ -2173,6 +2188,7 @@ fn test_optional_ulong_field_emits_single_nullable() {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                ..Default::default()
             }],
             methods: vec![],
             is_opaque: false,
@@ -2273,6 +2289,7 @@ fn test_plain_enum_without_field_default_stays_required() {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                ..Default::default()
             }],
             methods: vec![],
             is_opaque: false,
@@ -2333,6 +2350,7 @@ fn test_plain_enum_without_field_default_stays_required() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -2536,6 +2554,7 @@ fn test_non_nullable_string_field_emits_required() {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                ..Default::default()
             }],
             methods: vec![],
             is_opaque: false,
@@ -2631,6 +2650,7 @@ fn test_nullable_field_does_not_emit_required() {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                ..Default::default()
             }],
             methods: vec![],
             is_opaque: false,
@@ -2726,6 +2746,7 @@ fn test_collection_field_does_not_emit_required() {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                ..Default::default()
             }],
             methods: vec![],
             is_opaque: false,
@@ -2821,6 +2842,7 @@ fn test_field_with_default_does_not_emit_required() {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                ..Default::default()
             }],
             methods: vec![],
             is_opaque: false,
@@ -3201,6 +3223,7 @@ fn test_required_config_param_stays_required() {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                ..Default::default()
             }],
             is_clone: true,
             has_serde: true,
@@ -3317,6 +3340,7 @@ fn test_bytes_field_default_uses_collection_expression() {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                ..Default::default()
             }],
             methods: vec![],
             is_opaque: false,
@@ -3714,6 +3738,7 @@ fn test_receiver_selfhandle_freed_on_named_param_failure() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 }],
                 methods: vec![],
                 is_opaque: false,

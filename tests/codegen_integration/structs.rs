@@ -259,6 +259,7 @@ fn test_gen_struct_default_impl_optional_field_uses_none() {
             binding_excluded: false,
             binding_exclusion_reason: None,
             original_type: None,
+            ..Default::default()
         }],
         methods: vec![],
         is_opaque: false,
@@ -334,6 +335,7 @@ fn test_can_generate_default_impl_named_not_in_known_set() {
             binding_excluded: false,
             binding_exclusion_reason: None,
             original_type: None,
+            ..Default::default()
         }],
         methods: vec![],
         is_opaque: false,
@@ -397,6 +399,7 @@ fn test_can_generate_default_impl_named_in_known_set() {
             binding_excluded: false,
             binding_exclusion_reason: None,
             original_type: None,
+            ..Default::default()
         }],
         methods: vec![],
         is_opaque: false,
@@ -465,6 +468,7 @@ fn test_gen_struct_with_opaque_field_skips_serde_derives() {
             binding_excluded: false,
             binding_exclusion_reason: None,
             original_type: None,
+            ..Default::default()
         }],
         methods: vec![],
         is_opaque: false,
@@ -688,6 +692,7 @@ fn delegating_default_suppressed_when_type_not_in_convertible_set() {
             binding_excluded: false,
             binding_exclusion_reason: None,
             original_type: None,
+            ..Default::default()
         }],
         methods: vec![],
         is_opaque: false,
@@ -768,6 +773,7 @@ fn delegating_default_emitted_when_type_in_convertible_set() {
             binding_excluded: false,
             binding_exclusion_reason: None,
             original_type: None,
+            ..Default::default()
         }],
         methods: vec![],
         is_opaque: false,
@@ -858,6 +864,7 @@ fn core_to_binding_convertible_excludes_excluded_type_fields() {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                ..Default::default()
             },
             FieldDef {
                 version: Default::default(),
@@ -884,6 +891,7 @@ fn core_to_binding_convertible_excludes_excluded_type_fields() {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                ..Default::default()
             },
         ],
         methods: vec![],

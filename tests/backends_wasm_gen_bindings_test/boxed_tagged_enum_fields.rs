@@ -39,6 +39,7 @@ fn tagged_enum_with_single_field(field: FieldDef) -> EnumDef {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        ..Default::default()
     }
 }
 

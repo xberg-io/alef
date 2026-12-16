@@ -90,6 +90,7 @@ fn gen_enum_produces_wasm_bindgen_attribute() {
 fn default_tagged_data_enum_preserves_custom_string_variant_payload_round_trip() {
     let e = EnumDef {
         is_non_exhaustive: false,
+        is_clone: false,
         name: "FormatMetadata".to_string(),
         rust_path: "demo::FormatMetadata".to_string(),
         original_rust_path: String::new(),

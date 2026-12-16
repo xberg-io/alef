@@ -64,6 +64,7 @@ fn field_with_doc(name: &str, ty: TypeRef, doc: &str) -> FieldDef {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     }
 }
 
@@ -200,6 +201,7 @@ fn enum_variants_carry_kdoc() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),

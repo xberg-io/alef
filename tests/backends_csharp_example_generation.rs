@@ -60,6 +60,7 @@ fn test_generated_code_example() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 },
                 FieldDef {
                     version: Default::default(),
@@ -86,6 +87,7 @@ fn test_generated_code_example() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 },
             ],
             methods: vec![],
@@ -219,6 +221,7 @@ fn test_generated_code_example() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -334,6 +337,7 @@ fn make_untagged_enum(name: &str) -> EnumDef {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 }],
                 is_default: false,
                 serde_rename: None,
@@ -374,6 +378,7 @@ fn make_untagged_enum(name: &str) -> EnumDef {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 }],
                 is_default: false,
                 serde_rename: None,
@@ -391,6 +396,7 @@ fn make_untagged_enum(name: &str) -> EnumDef {
         excluded_variants: vec![],
         version: Default::default(),
         has_default: false,
+        ..Default::default()
     }
 }
 

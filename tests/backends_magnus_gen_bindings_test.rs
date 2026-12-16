@@ -248,6 +248,7 @@ fn test_basic_generation() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -453,6 +454,7 @@ fn test_enum_generation() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -560,6 +562,7 @@ fn test_internally_tagged_enum_constructor_wraps_bare_string() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -1593,6 +1596,7 @@ mod trait_bridge {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 }],
                 methods: vec![],
                 is_opaque: false,
@@ -1654,6 +1658,7 @@ mod trait_bridge {
                 binding_exclusion_reason: None,
                 excluded_variants: vec![],
                 version: Default::default(),
+                ..Default::default()
             }],
             errors: vec![],
             excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -2326,6 +2331,7 @@ fn test_tagged_union_enum_vec_field_serde_marshalling() {
                         binding_excluded: false,
                         binding_exclusion_reason: None,
                         original_type: None,
+                        ..Default::default()
                     }],
                     doc: "Success with items".to_string(),
                     is_default: false,
@@ -2366,6 +2372,7 @@ fn test_tagged_union_enum_vec_field_serde_marshalling() {
                         binding_excluded: false,
                         binding_exclusion_reason: None,
                         original_type: None,
+                        ..Default::default()
                     }],
                     doc: "Error with message".to_string(),
                     is_default: false,
@@ -2394,6 +2401,7 @@ fn test_tagged_union_enum_vec_field_serde_marshalling() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -2498,6 +2506,7 @@ fn test_tuple_variant_vec_primitive_stays_as_vec() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 }],
                 is_tuple: true,
                 sensitive: false,
@@ -2525,6 +2534,7 @@ fn test_tuple_variant_vec_primitive_stays_as_vec() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -2601,6 +2611,7 @@ fn test_tuple_variant_bytes_stays_as_vec() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -2903,6 +2914,7 @@ fn test_tuple_variant_vec_named_stays_as_vec_and_uses_into() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 }],
                 is_tuple: true,
                 sensitive: false,
@@ -2930,6 +2942,7 @@ fn test_tuple_variant_vec_named_stays_as_vec_and_uses_into() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -3004,6 +3017,7 @@ fn test_field_accessor_no_double_option_when_ty_is_optional() {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                ..Default::default()
             }],
             methods: vec![],
             is_opaque: false,
@@ -3186,6 +3200,7 @@ fn test_visitor_bridge_debug_not_duplicated() {
                 binding_excluded: false,
                 binding_exclusion_reason: None,
                 original_type: None,
+                ..Default::default()
             }],
             methods: vec![],
             is_opaque: false,
@@ -3247,6 +3262,7 @@ fn test_visitor_bridge_debug_not_duplicated() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -3428,6 +3444,7 @@ fn tagged_enum_public_api_does_not_emit_method_missing() {
                         binding_excluded: false,
                         binding_exclusion_reason: None,
                         original_type: None,
+                        ..Default::default()
                     }],
                     doc: String::new(),
                     is_default: true,
@@ -3468,6 +3485,7 @@ fn tagged_enum_public_api_does_not_emit_method_missing() {
                         binding_excluded: false,
                         binding_exclusion_reason: None,
                         original_type: None,
+                        ..Default::default()
                     }],
                     doc: String::new(),
                     is_default: false,
@@ -3496,6 +3514,7 @@ fn tagged_enum_public_api_does_not_emit_method_missing() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -3565,6 +3584,7 @@ fn tagged_enum_public_api_emits_sorbet_sig_blocks() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 }],
                 doc: String::new(),
                 is_default: true,
@@ -3592,6 +3612,7 @@ fn tagged_enum_public_api_emits_sorbet_sig_blocks() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -3666,6 +3687,7 @@ fn tagged_enum_dispatcher_emits_rubocop_clean_ruby() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 }],
                 doc: String::new(),
                 is_default: true,
@@ -3693,6 +3715,7 @@ fn tagged_enum_dispatcher_emits_rubocop_clean_ruby() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -3806,6 +3829,7 @@ fn tagged_enum_dispatcher_uses_serde_wire_names() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -3881,6 +3905,7 @@ fn tagged_enum_public_api_emits_class_hierarchy() {
                         binding_excluded: false,
                         binding_exclusion_reason: None,
                         original_type: None,
+                        ..Default::default()
                     }],
                     doc: String::new(),
                     is_default: true,
@@ -3921,6 +3946,7 @@ fn tagged_enum_public_api_emits_class_hierarchy() {
                         binding_excluded: false,
                         binding_exclusion_reason: None,
                         original_type: None,
+                        ..Default::default()
                     }],
                     doc: String::new(),
                     is_default: false,
@@ -3949,6 +3975,7 @@ fn tagged_enum_public_api_emits_class_hierarchy() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -4051,6 +4078,7 @@ fn test_enum_yard_doc_emission() {
                         binding_excluded: false,
                         binding_exclusion_reason: None,
                         original_type: None,
+                        ..Default::default()
                     }],
                     doc: "Represents an active status.\n\n# Returns\n\nBoolean indicating activity.".to_string(),
                     is_default: false,
@@ -4094,6 +4122,7 @@ fn test_enum_yard_doc_emission() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -4177,6 +4206,7 @@ fn test_enum_variant_method_yard_docs() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 }],
                 doc: "A successful result.".to_string(),
                 is_default: false,
@@ -4204,6 +4234,7 @@ fn test_enum_variant_method_yard_docs() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -4396,6 +4427,7 @@ fn test_explicit_re_export_list_filters_internal_types() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -4646,6 +4678,7 @@ fn test_async_function_with_vec_named_params() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         functions: vec![FunctionDef {
             name: "detect_async".to_string(),
@@ -4910,6 +4943,7 @@ fn test_opaque_async_method_with_vec_named_ref_param() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         functions: vec![],
         errors: vec![ErrorDef {
@@ -5117,6 +5151,7 @@ fn test_internally_tagged_unit_variant_wraps_bare_string() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),

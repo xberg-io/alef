@@ -1321,6 +1321,7 @@ fn make_sealed_field(name: &str, ty: TypeRef) -> FieldDef {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     }
 }
 
@@ -1380,6 +1381,7 @@ fn make_sealed_variants_api() -> ApiSurface {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        ..Default::default()
     };
 
     ApiSurface {
@@ -1494,6 +1496,7 @@ fn make_tuple_error_api() -> ApiSurface {
                         binding_excluded: false,
                         binding_exclusion_reason: None,
                         original_type: None,
+                        ..Default::default()
                     }],
                     has_source: false,
                     has_from: false,
@@ -1531,6 +1534,7 @@ fn make_tuple_error_api() -> ApiSurface {
                             binding_excluded: false,
                             binding_exclusion_reason: None,
                             original_type: None,
+                            ..Default::default()
                         },
                         FieldDef {
                             version: Default::default(),
@@ -1557,6 +1561,7 @@ fn make_tuple_error_api() -> ApiSurface {
                             binding_excluded: false,
                             binding_exclusion_reason: None,
                             original_type: None,
+                            ..Default::default()
                         },
                     ],
                     has_source: false,
@@ -2360,6 +2365,7 @@ fn make_exclude_types_api() -> ApiSurface {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![ErrorDef {
             exception_base: None,
@@ -2395,6 +2401,7 @@ fn make_exclude_types_api() -> ApiSurface {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 }],
                 has_source: false,
                 has_from: false,
@@ -2984,6 +2991,7 @@ fn skipped_types_and_enums_are_not_emitted_as_kt_files() {
             binding_excluded: false,
             binding_exclusion_reason: None,
             original_type: None,
+            ..Default::default()
         }],
         methods: vec![],
         is_opaque: false,
@@ -3038,6 +3046,7 @@ fn skipped_types_and_enums_are_not_emitted_as_kt_files() {
             binding_excluded: false,
             binding_exclusion_reason: None,
             original_type: None,
+            ..Default::default()
         }],
         methods: vec![],
         is_opaque: false,
@@ -3098,6 +3107,7 @@ fn skipped_types_and_enums_are_not_emitted_as_kt_files() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        ..Default::default()
     };
     let skipped_enum = EnumDef {
         is_non_exhaustive: false,
@@ -3134,6 +3144,7 @@ fn skipped_types_and_enums_are_not_emitted_as_kt_files() {
         binding_exclusion_reason: Some("alef(skip)".into()),
         excluded_variants: vec![],
         version: Default::default(),
+        ..Default::default()
     };
 
     let api = ApiSurface {

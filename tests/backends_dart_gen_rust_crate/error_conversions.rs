@@ -125,6 +125,7 @@ fn mirror_error_from_impl_handles_optional_string_duration_and_sanitized_fields(
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     };
 
     let status_code_method = MethodDef {
@@ -283,6 +284,7 @@ fn mirror_error_from_impl_uses_tuple_syntax_for_tuple_variants() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     };
 
     let make_named_field = |name: &str, ty: TypeRef| FieldDef {
@@ -310,6 +312,7 @@ fn mirror_error_from_impl_uses_tuple_syntax_for_tuple_variants() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     };
 
     let error = ErrorDef {

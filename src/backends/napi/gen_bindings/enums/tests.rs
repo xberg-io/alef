@@ -326,6 +326,7 @@ fn gen_tagged_enum_struct_variant_emits_field_names() {
 fn gen_enum_escapes_jsdoc_block_close_in_variant_docs() {
     let e = EnumDef {
         is_non_exhaustive: false,
+        is_clone: false,
         name: "CommentType".to_string(),
         rust_path: "test::CommentType".to_string(),
         original_rust_path: String::new(),
@@ -508,6 +509,7 @@ fn adjacent_tagged_enum_omits_spread_only_when_all_fields_are_set() {
 fn data_enum_with_a_bytes_payload_emits_a_compilable_buffer_round_trip() {
     let e = EnumDef {
         is_non_exhaustive: false,
+        is_clone: false,
         name: "WsMessage".to_string(),
         rust_path: "demo::WsMessage".to_string(),
         original_rust_path: String::new(),

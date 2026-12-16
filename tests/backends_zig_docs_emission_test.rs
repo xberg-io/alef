@@ -58,6 +58,7 @@ fn field_with_doc(name: &str, ty: TypeRef, doc: &str) -> FieldDef {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     }
 }
 
@@ -205,6 +206,7 @@ fn unit_enum_variants_emit_zig_doc_comments_above_tag() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: ::std::collections::BTreeMap::new(),
@@ -281,6 +283,7 @@ fn tagged_enum_variants_emit_zig_doc_comments() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![ErrorDef {
             exception_base: None,

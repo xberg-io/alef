@@ -35,6 +35,7 @@ fn make_field(name: &str, ty: TypeRef, optional: bool) -> FieldDef {
         binding_excluded: false,
         binding_exclusion_reason: None,
         original_type: None,
+        ..Default::default()
     }
 }
 
@@ -382,6 +383,7 @@ fn test_untagged_enum_unmarshal_does_not_access_wire_type() {
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: std::collections::BTreeMap::new(),
@@ -496,6 +498,7 @@ fn test_untagged_enum_with_object_variants_uses_shape_discriminated_unmarshal() 
             binding_exclusion_reason: None,
             excluded_variants: vec![],
             version: Default::default(),
+            ..Default::default()
         }],
         errors: vec![],
         excluded_type_paths: std::collections::BTreeMap::new(),
@@ -600,6 +603,7 @@ fn test_parent_struct_with_required_data_enum_field_emits_custom_unmarshal_json(
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        ..Default::default()
     };
 
     let ocr_request_type = TypeDef {
@@ -752,6 +756,7 @@ fn test_parent_struct_with_optional_data_enum_field_emits_custom_unmarshal_json(
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        ..Default::default()
     };
 
     let chat_request_type = TypeDef {

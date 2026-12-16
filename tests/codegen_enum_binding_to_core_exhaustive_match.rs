@@ -85,6 +85,7 @@ fn make_color_enum() -> EnumDef {
         binding_exclusion_reason: None,
         version: Default::default(),
         has_default: false,
+        ..Default::default()
     }
 }
 

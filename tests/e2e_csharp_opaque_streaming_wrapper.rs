@@ -42,6 +42,7 @@ fn test_opaque_streaming_static_wrapper() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 }],
                 methods: vec![],
                 is_opaque: false,
@@ -141,6 +142,7 @@ fn test_opaque_streaming_static_wrapper() {
                     binding_excluded: false,
                     binding_exclusion_reason: None,
                     original_type: None,
+                    ..Default::default()
                 }],
                 methods: vec![],
                 is_opaque: false,

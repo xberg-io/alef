@@ -77,6 +77,7 @@ fn test_tagged_data_enum_tuple_variants_get_distinct_fields() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        ..Default::default()
     };
 
     let api = ApiSurface {
@@ -233,6 +234,7 @@ fn test_tagged_data_enum_generates_flat_class_not_string_constants() {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
+        ..Default::default()
     };
 
     let config_type = TypeDef {
