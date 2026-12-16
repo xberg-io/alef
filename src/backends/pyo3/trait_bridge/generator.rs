@@ -31,6 +31,10 @@ pub struct Pyo3BridgeGenerator {
     /// return the bridge first tries to extract the host's native Python object and convert it via
     /// `From<Binding>` for the core type, falling back to the JSON/mapping path otherwise.
     pub struct_return_types: std::collections::HashSet<String>,
+    /// Names of bare `Named` callback return types whose public dataclass/dict uses Python field
+    /// names that must be remapped to serde wire names via the module's `__ALEF_WIRE_*` schema
+    /// before deserialization. Empty keeps the plain JSON round-trip.
+    pub wire_schema_return_types: std::collections::HashSet<String>,
     /// Rust-defaulted trait methods the bridge forwards to the host when the Python
     /// object defines them (per the shared `forwardable_defaulted_method_names` rule).
     /// Methods absent here keep the trait's Rust default unconditionally.
@@ -102,6 +106,7 @@ impl Pyo3BridgeGenerator {
             let is_named = matches!(method.return_type, TypeRef::Named(_));
             let is_unit_enum = self.is_unit_enum_return(&method.return_type);
             let return_type_name = self.return_type_display_name(&method.return_type);
+            let wire_schema_const = self.wire_schema_return_const(&method.return_type);
             let deserialize_error_expr = if is_unit_enum {
                 format!(
                     "pyo3::exceptions::PyRuntimeError::new_err(format!(\"method '{name}' returned a value that does not match the expected return type `{return_type_name}`: {{}}. The returned value must be one of `{return_type_name}`'s variant names (e.g. \\\"Early\\\") or its JSON-quoted form.\", e))"
@@ -122,6 +127,8 @@ impl Pyo3BridgeGenerator {
                     is_unit_enum => is_unit_enum,
                     extract_ty => ext,
                     native_return_binding => self.native_struct_return(&method.return_type),
+                    has_wire_schema => wire_schema_const.is_some(),
+                    wire_schema_const => wire_schema_const.unwrap_or_default(),
                     has_error => has_error,
                     error_expr => error_expr,
                     deserialize_error_expr => deserialize_error_expr,
@@ -250,14 +257,22 @@ impl TraitBridgeGenerator for Pyo3BridgeGenerator {
         let json_error_expr =
             spec.make_error("format!(\"Plugin '{}': JSON serialization failed: {}\", cached_name, e)");
         let return_type_name = self.return_type_display_name(&method.return_type);
-        let deserialize_error_expr = spec.make_error(&format!(
-            "format!(\"Plugin '{{}}' method '{name}' returned a value that does not match the expected return type `{return_type_name}`: {{}}. The returned value must be the native object, a dataclass or mapping matching the fields of `{return_type_name}`, or a JSON string.\", cached_name, e)"
-        ));
+        let is_unit_enum = self.is_unit_enum_return(&method.return_type);
+        let deserialize_error_expr = if is_unit_enum {
+            spec.make_error(&format!(
+                "format!(\"Plugin '{{}}' method '{name}' returned a value that does not match the expected return type `{return_type_name}`: {{}}. The returned value must be one of `{return_type_name}`'s variant names (e.g. \\\"Early\\\") or its JSON-quoted form.\", cached_name, e)"
+            ))
+        } else {
+            spec.make_error(&format!(
+                "format!(\"Plugin '{{}}' method '{name}' returned a value that does not match the expected return type `{return_type_name}`: {{}}. The returned value must be the native object, a dataclass or mapping matching the fields of `{return_type_name}`, or a JSON string.\", cached_name, e)"
+            ))
+        };
         let spawn_error_expr = spec.make_error("format!(\"spawn_blocking failed: {}\", e)");
 
         if self.is_named(&method.return_type) {
             let return_type =
                 crate::codegen::generators::trait_bridge::format_type_ref(&method.return_type, &spec.type_paths);
+            let wire_schema_const = self.wire_schema_return_const(&method.return_type);
             crate::backends::pyo3::template_env::render(
                 "trait_bridge/async_method_named_return.jinja",
                 crate::alef_context! {
@@ -267,6 +282,9 @@ impl TraitBridgeGenerator for Pyo3BridgeGenerator {
                     param_cloning => param_cloning,
                     return_type => return_type,
                     native_return_binding => self.native_struct_return(&method.return_type),
+                    is_unit_enum => is_unit_enum,
+                    has_wire_schema => wire_schema_const.is_some(),
+                    wire_schema_const => wire_schema_const.unwrap_or_default(),
                     error_expr => error_expr,
                     json_error_expr => json_error_expr,
                     deserialize_error_expr => deserialize_error_expr,
@@ -620,6 +638,17 @@ impl Pyo3BridgeGenerator {
         matches!(ty, TypeRef::Named(_))
     }
 
+    /// Name of the `__ALEF_WIRE_*` schema const to apply to a bare `Named` return DTO, when the
+    /// type is known to require Python-attribute-to-wire-name remapping.
+    fn wire_schema_return_const(&self, ty: &TypeRef) -> Option<String> {
+        match ty {
+            TypeRef::Named(name) if self.wire_schema_return_types.contains(name) => {
+                Some(crate::codegen::generators::pyo3_wire_schema_const_name(name))
+            }
+            _ => None,
+        }
+    }
+
     /// Binding pyclass type name to extract for a native-object return, when the return is a bare
     /// `Named` struct on the native-marshalled return allowlist. The bridge tries
     /// `py_result.extract::<Binding>()` and converts via `From<Binding>` for the core type, falling
@@ -644,6 +673,7 @@ mod opaque_tests {
             error_type: "Error".into(),
             struct_param_types: Default::default(),
             struct_return_types: Default::default(),
+            wire_schema_return_types: Default::default(),
             opaque_param_types: std::collections::HashSet::from(["Control".into()]),
             forwardable_defaulted: Default::default(),
             options_dataclass_types: Default::default(),

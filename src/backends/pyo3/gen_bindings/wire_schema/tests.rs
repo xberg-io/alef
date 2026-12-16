@@ -1,4 +1,4 @@
-use super::gen_wire_schema_consts;
+use super::{emit_dto_coercion_section, gen_wire_schema_consts, gen_wire_schema_consts_with_roots};
 use crate::core::ir::{ApiSurface, EnumDef, EnumVariant, FieldDef, TypeDef, TypeRef};
 use ahash::AHashSet;
 
@@ -233,4 +233,55 @@ fn keeps_schema_const_for_host_owned_cfg_gated_consumer() {
     let generated = gen_wire_schema_consts(&api, &coercible, "crate");
 
     assert!(!generated.is_empty(), "{generated}");
+}
+
+/// Regression: a trait callback returning a renamed DTO must get its `__ALEF_WIRE_*` const emitted
+/// even when no data-enum variant constructor needs DTO coercion. Without the trait-return root
+/// seed, the callback's `dataclasses.asdict` output uses Python/Rust field names while serde
+/// expects the `rename_all` wire names, so deserialization fails on renamed fields.
+#[test]
+fn trait_return_root_emits_renamed_field_schema_without_data_enum() {
+    let cfg = config_type(
+        "Doc",
+        Some("camelCase"),
+        vec![string_field("model_id", None), string_field("max_tokens", None)],
+    );
+    let api = surface(vec![cfg], vec![]);
+    let roots: AHashSet<String> = ["Doc".to_string()].into_iter().collect();
+    let coercible: AHashSet<&str> = AHashSet::new();
+
+    let section = emit_dto_coercion_section(&api, true, &coercible, &roots, "crate");
+
+    assert!(section.contains("fn __alef_apply_aliases"), "{section}");
+    assert!(
+        section.contains("const __ALEF_WIRE_DOC: &[__AlefAlias] = &["),
+        "{section}"
+    );
+    assert!(
+        section.contains(r#"__AlefAlias { rust: "model_id", wire: "modelId", kind: __AlefKind::Leaf, nested: &[] }"#),
+        "{section}"
+    );
+    assert!(
+        section
+            .contains(r#"__AlefAlias { rust: "max_tokens", wire: "maxTokens", kind: __AlefKind::Leaf, nested: &[] }"#),
+        "{section}"
+    );
+}
+
+/// Regression: a keyword-escaped field is exposed on the Python dataclass as `global_`, while
+/// serde's wire name stays `global`. The emitted schema must map the Python attribute name to the
+/// wire name even when no serde rename is involved.
+#[test]
+fn keyword_escaped_field_maps_python_attr_to_wire_name() {
+    let cfg = config_type("Doc", None, vec![string_field("global", None)]);
+    let api = surface(vec![cfg], vec![]);
+    let coercible: AHashSet<&str> = ["Doc"].into_iter().collect();
+    let roots = vec!["Doc".to_string()];
+
+    let generated = gen_wire_schema_consts_with_roots(&api, &coercible, &roots, "crate");
+
+    assert!(
+        generated.contains(r#"__AlefAlias { rust: "global_", wire: "global", kind: __AlefKind::Leaf, nested: &[] }"#),
+        "{generated}"
+    );
 }

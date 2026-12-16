@@ -21,6 +21,7 @@ fn struct_aware_generator(core_import: &str, struct_params: &[&str]) -> Pyo3Brid
         struct_param_types: struct_params.iter().map(|s| s.to_string()).collect(),
         opaque_param_types: std::collections::HashSet::new(),
         struct_return_types: std::collections::HashSet::new(),
+        wire_schema_return_types: std::collections::HashSet::new(),
         forwardable_defaulted: std::collections::HashSet::new(),
         options_dataclass_types: std::collections::HashSet::new(),
         unit_enum_return_types: std::collections::HashSet::new(),

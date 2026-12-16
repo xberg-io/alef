@@ -1,10 +1,11 @@
-//! Generation of `__ALEF_WIRE_*` rename-schema consts for data-enum payload DTO coercion.
+//! Generation of `__ALEF_WIRE_*` rename-schema consts for DTO coercion.
 //!
 //! A data-enum per-variant constructor accepts a public payload (a `@dataclass` or a `dict`) for a
 //! config-DTO field and coerces it into the core type via the `__alef_coerce_dto` runtime helper
 //! (see [`crate::codegen::generators::PYO3_DTO_COERCE_HELPER`]). A `@dataclass` carries Rust field
 //! names, while serde deserializes by wire name, so the helper rewrites the keys using a per-DTO
-//! `&[__AlefAlias]` schema emitted here. The schema honors both `#[serde(rename)]` and
+//! `&[__AlefAlias]` schema emitted here. The same schema applies to trait-bridge callback DTO
+//! returns before their JSON fallback deserializes. The schema honors both `#[serde(rename)]` and
 //! `#[serde(rename_all)]` (sourced from the centralized [`crate::codegen::naming`] transforms — the
 //! same single source of truth the Python `_to_rust_*` converters use) and recurses through nested
 //! DTOs, sequences, maps, and optionals so renamed fields at any depth survive the round-trip.
@@ -18,8 +19,49 @@ use crate::codegen::generators::{
 use crate::codegen::naming::wire_field_name;
 use crate::codegen::shared::binding_fields;
 use crate::core::config::ResolvedCrateConfig;
-use crate::core::ir::{ApiSurface, TypeDef};
+use crate::core::ir::{ApiSurface, TypeDef, TypeRef};
 use ahash::{AHashMap, AHashSet};
+
+/// Whether `typ` is a DTO whose Python attributes / mapping keys may differ from its serde wire
+/// names: a non-trait, non-opaque struct with at least one public field. Unit enums live in
+/// `api.enums`, so they are not selected here.
+fn is_dto_struct_type(typ: &TypeDef) -> bool {
+    !typ.is_trait && !typ.is_opaque && binding_fields(&typ.fields).next().is_some()
+}
+
+/// All DTO struct type names in `api`, used to recurse into nested structs when building a trait
+/// return type's rename schema (a callback return DTO can nest another DTO whose field names also
+/// differ from its wire names).
+pub(super) fn dto_struct_type_names(api: &ApiSurface) -> AHashSet<&str> {
+    api.types
+        .iter()
+        .filter(|typ| is_dto_struct_type(typ))
+        .map(|typ| typ.name.as_str())
+        .collect()
+}
+
+/// Names of bare `Named` return types of `trait_type`'s methods that resolve to a DTO struct in
+/// `api`. Their trait-bridge JSON fallback must apply the DTO's `__ALEF_WIRE_*` rename schema
+/// before serde deserialization, mirroring the data-enum `__alef_coerce_dto` contract.
+pub(in crate::backends::pyo3) fn trait_return_dto_type_names(
+    trait_type: &TypeDef,
+    api: &ApiSurface,
+) -> std::collections::HashSet<String> {
+    let dto_types: AHashSet<&str> = api
+        .types
+        .iter()
+        .filter(|typ| is_dto_struct_type(typ))
+        .map(|typ| typ.name.as_str())
+        .collect();
+    trait_type
+        .methods
+        .iter()
+        .filter_map(|method| match &method.return_type {
+            TypeRef::Named(name) if dto_types.contains(name.as_str()) => Some(name.clone()),
+            _ => None,
+        })
+        .collect()
+}
 
 /// Classify the dataclass-backed config-DTO type names: their public name resolves to a
 /// `@dataclass` (via `options.py`), not the compiled `#[pyclass]`. Enum-variant payload fields of
@@ -50,27 +92,43 @@ pub(in crate::backends::pyo3) fn coercible_dto_names<'a>(
         .collect()
 }
 
-/// Emit the data-enum DTO-coercion section for the generated pyo3 module: the runtime coercion
-/// helper ([`PYO3_DTO_COERCE_HELPER`]) followed by the per-DTO `__ALEF_WIRE_*` rename-schema consts.
-/// Returns an empty string when no data-enum variant constructor needs coercion (or `serde` is
-/// unavailable — the helper deserializes the coerced JSON into the core type). The helper and the
-/// schema consts are joined the same way `RustFileBuilder` joins items (`"\n\n"`), so emitting this
-/// as a single item is byte-identical to emitting them separately.
-pub(super) fn emit_dto_coercion_section(
-    api: &ApiSurface,
+/// Emit the module-level DTO-wire-renaming section for the generated pyo3 module: the runtime
+/// coercion helper ([`PYO3_DTO_COERCE_HELPER`]) followed by the per-DTO `__ALEF_WIRE_*`
+/// rename-schema consts. Needed when a data-enum variant constructor coerces a DTO payload or a
+/// trait-bridge callback returns a DTO that must have Python field names remapped to serde wire
+/// names. Returns an empty string when neither applies (or `serde` is unavailable — the helper
+/// deserializes the coerced JSON into the core type). The helper and the schema consts are joined
+/// the same way `RustFileBuilder` joins items (`"\n\n"`), so emitting this as a single item is
+/// byte-identical to emitting them separately.
+pub(super) fn emit_dto_coercion_section<'a>(
+    api: &'a ApiSurface,
     has_serde: bool,
-    coercible: &AHashSet<&str>,
+    coercible: &AHashSet<&'a str>,
+    trait_return_dtos: &AHashSet<String>,
     core_import: &str,
 ) -> String {
-    let needed = has_serde
+    let needs_data_enum_coercion = has_serde
         && api.enums.iter().any(|e| {
             let is_host_enum = is_host_owned_rust_path(core_import, &e.rust_path);
             data_enum_needs_dto_coercion(e, coercible, is_host_enum)
         });
-    if !needed {
+    let needs_trait_return_schema = has_serde && !trait_return_dtos.is_empty();
+    if !needs_data_enum_coercion && !needs_trait_return_schema {
         return String::new();
     }
-    let schema_consts = gen_wire_schema_consts(api, coercible, core_import);
+    let schema_consts = if needs_trait_return_schema {
+        let mut schema_coercible: AHashSet<&str> = coercible.clone();
+        schema_coercible.extend(dto_struct_type_names(api));
+        let mut seeds = data_enum_schema_seeds(api, coercible, core_import);
+        for root in trait_return_dtos {
+            if !seeds.iter().any(|s| s == root) {
+                seeds.push(root.clone());
+            }
+        }
+        gen_wire_schema_consts_for_seeds(api, &seeds, &schema_coercible)
+    } else {
+        gen_wire_schema_consts(api, coercible, core_import)
+    };
     if schema_consts.is_empty() {
         PYO3_DTO_COERCE_HELPER.to_string()
     } else {
@@ -96,11 +154,31 @@ pub(super) fn gen_wire_schema_consts(
     coercible_dto_names: &AHashSet<&str>,
     core_import: &str,
 ) -> String {
-    if coercible_dto_names.is_empty() {
-        return String::new();
-    }
-    let types: AHashMap<&str, &TypeDef> = api.types.iter().map(|t| (t.name.as_str(), t)).collect();
+    let seeds = data_enum_schema_seeds(api, coercible_dto_names, core_import);
+    gen_wire_schema_consts_for_seeds(api, &seeds, coercible_dto_names)
+}
 
+/// Like [`gen_wire_schema_consts`], also seeding schema consts from `extra_roots` (e.g. trait
+/// callback return DTOs). Data-enum payload seeds and extra roots share one memoized graph so a
+/// type both kinds reference is emitted once.
+pub(super) fn gen_wire_schema_consts_with_roots(
+    api: &ApiSurface,
+    coercible_dto_names: &AHashSet<&str>,
+    extra_roots: &[String],
+    core_import: &str,
+) -> String {
+    let mut seeds = data_enum_schema_seeds(api, coercible_dto_names, core_import);
+    for root in extra_roots {
+        if !seeds.iter().any(|s| s == root) {
+            seeds.push(root.clone());
+        }
+    }
+    gen_wire_schema_consts_for_seeds(api, &seeds, coercible_dto_names)
+}
+
+/// Collect the DTO type names seeded by reachable data-enum variant constructors whose payload
+/// field is coercible per `coercible_dto_names`.
+fn data_enum_schema_seeds(api: &ApiSurface, coercible_dto_names: &AHashSet<&str>, core_import: &str) -> Vec<String> {
     let mut seeds: Vec<String> = Vec::new();
     for e in &api.enums {
         if !enum_has_data_variants(e) {
@@ -123,21 +201,22 @@ pub(super) fn gen_wire_schema_consts(
             }
         }
     }
+    seeds
+}
+
+/// Build and render the schema consts for `seeds`, recursing through nested DTO fields whose types
+/// are in `schema_coercible`. Cyclic type graphs are broken at back-edges (the deeper occurrence
+/// references `&[]`) so the emitted consts never form a const-evaluation cycle.
+fn gen_wire_schema_consts_for_seeds(api: &ApiSurface, seeds: &[String], schema_coercible: &AHashSet<&str>) -> String {
     if seeds.is_empty() {
         return String::new();
     }
+    let types: AHashMap<&str, &TypeDef> = api.types.iter().map(|t| (t.name.as_str(), t)).collect();
 
     let mut built: Vec<(String, Vec<AliasEntry>)> = Vec::new();
     let mut done: AHashSet<String> = AHashSet::new();
-    for seed in &seeds {
-        build_type(
-            seed,
-            &types,
-            coercible_dto_names,
-            &mut Vec::new(),
-            &mut done,
-            &mut built,
-        );
+    for seed in seeds {
+        build_type(seed, &types, schema_coercible, &mut Vec::new(), &mut done, &mut built);
     }
 
     built.sort_by(|a, b| a.0.cmp(&b.0));

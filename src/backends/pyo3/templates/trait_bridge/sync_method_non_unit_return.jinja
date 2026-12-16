@@ -55,7 +55,19 @@ crate::alef_run_off_worker(|| Python::attach(|py| {
                     json.call_method1("dumps", (value,))?.extract::<String>()?
                 }
             };
+{% if has_wire_schema %}
+            // A dataclass/mapping carries Python attribute names (including keyword escapes such
+            // as `global_`) while serde deserializes by wire name; rewrite keys with this DTO's
+            // rename schema before deserializing. A JSON string using wire names is unchanged by
+            // the no-op aliases.
+            let mut json_value: serde_json::Value =
+                serde_json::from_str(&json_text).map_err(|e| {{ deserialize_error_expr }})?;
+            __alef_apply_aliases(&mut json_value, {{ wire_schema_const }});
+            serde_json::from_value::<{{ extract_ty }}>(json_value)
+                .map_err(|e| {{ deserialize_error_expr }})
+{% else %}
             serde_json::from_str::<{{ extract_ty }}>(&json_text).map_err(|e| {{ deserialize_error_expr }})
+{% endif %}
         })
 {% else %}
         .and_then(|v| v.extract::<{{ extract_ty }}>())
