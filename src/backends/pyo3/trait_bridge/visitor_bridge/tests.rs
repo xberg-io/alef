@@ -456,6 +456,7 @@ fn opted_in_visitor_getter_reads_the_borrowed_context_only_inside_dispatch() {
         &convertible,
         &BTreeMap::new(),
         resolved.get("TraversalState"),
+        true,
     )
     .unwrap()
     .code;

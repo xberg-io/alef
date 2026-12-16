@@ -120,9 +120,11 @@ pub(super) fn emit_dto_coercion_section<'a>(
         let mut schema_coercible: AHashSet<&str> = coercible.clone();
         schema_coercible.extend(dto_struct_type_names(api));
         let mut seeds = data_enum_schema_seeds(api, coercible, core_import);
-        for root in trait_return_dtos {
-            if !seeds.iter().any(|s| s == root) {
-                seeds.push(root.clone());
+        let mut roots: Vec<String> = trait_return_dtos.iter().cloned().collect();
+        roots.sort();
+        for root in roots {
+            if !seeds.iter().any(|s| s == &root) {
+                seeds.push(root);
             }
         }
         gen_wire_schema_consts_for_seeds(api, &seeds, &schema_coercible)
@@ -134,6 +136,32 @@ pub(super) fn emit_dto_coercion_section<'a>(
     } else {
         format!("{PYO3_DTO_COERCE_HELPER}\n\n{schema_consts}")
     }
+}
+
+/// Self-contained rename-schema support for a standalone trait-bridge output: the bounded alias
+/// helper (`__AlefAlias`, `__AlefKind`, `__alef_apply_aliases`) plus the `__ALEF_WIRE_*` consts for
+/// every trait-return DTO root and its nested DTOs. The module-level pipeline emits the same consts
+/// through [`emit_dto_coercion_section`]; standalone callers get their own copy here so their
+/// output never references unemitted symbols.
+pub(in crate::backends::pyo3) fn emit_trait_wire_schema_support(
+    api: &ApiSurface,
+    trait_return_dtos: &AHashSet<String>,
+) -> String {
+    if trait_return_dtos.is_empty() {
+        return String::new();
+    }
+    let schema_coercible = dto_struct_type_names(api);
+    let mut roots: Vec<String> = trait_return_dtos.iter().cloned().collect();
+    roots.sort();
+    roots.dedup();
+    let schema_consts = gen_wire_schema_consts_for_seeds(api, &roots, &schema_coercible);
+    if schema_consts.is_empty() {
+        return String::new();
+    }
+    format!(
+        "{}\n\n{schema_consts}",
+        crate::codegen::generators::dto_coercion::pyo3_wire_alias_helper()
+    )
 }
 
 /// One emitted `__AlefAlias` row.
@@ -168,9 +196,11 @@ pub(super) fn gen_wire_schema_consts_with_roots(
     core_import: &str,
 ) -> String {
     let mut seeds = data_enum_schema_seeds(api, coercible_dto_names, core_import);
-    for root in extra_roots {
-        if !seeds.iter().any(|s| s == root) {
-            seeds.push(root.clone());
+    let mut roots: Vec<String> = extra_roots.to_vec();
+    roots.sort();
+    for root in roots {
+        if !seeds.iter().any(|s| s == &root) {
+            seeds.push(root);
         }
     }
     gen_wire_schema_consts_for_seeds(api, &seeds, coercible_dto_names)
@@ -213,9 +243,13 @@ fn gen_wire_schema_consts_for_seeds(api: &ApiSurface, seeds: &[String], schema_c
     }
     let types: AHashMap<&str, &TypeDef> = api.types.iter().map(|t| (t.name.as_str(), t)).collect();
 
+    let mut sorted_seeds: Vec<&str> = seeds.iter().map(String::as_str).collect();
+    sorted_seeds.sort_unstable();
+    sorted_seeds.dedup();
+
     let mut built: Vec<(String, Vec<AliasEntry>)> = Vec::new();
     let mut done: AHashSet<String> = AHashSet::new();
-    for seed in seeds {
+    for seed in sorted_seeds {
         build_type(seed, &types, schema_coercible, &mut Vec::new(), &mut done, &mut built);
     }
 

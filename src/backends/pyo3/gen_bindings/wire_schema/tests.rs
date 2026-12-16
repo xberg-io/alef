@@ -1,4 +1,7 @@
-use super::{emit_dto_coercion_section, gen_wire_schema_consts, gen_wire_schema_consts_with_roots};
+use super::{
+    emit_dto_coercion_section, emit_trait_wire_schema_support, gen_wire_schema_consts,
+    gen_wire_schema_consts_with_roots,
+};
 use crate::core::ir::{ApiSurface, EnumDef, EnumVariant, FieldDef, TypeDef, TypeRef};
 use ahash::AHashSet;
 
@@ -283,5 +286,66 @@ fn keyword_escaped_field_maps_python_attr_to_wire_name() {
     assert!(
         generated.contains(r#"__AlefAlias { rust: "global_", wire: "global", kind: __AlefKind::Leaf, nested: &[] }"#),
         "{generated}"
+    );
+}
+
+/// Standalone bridge output carries its own bounded alias helper and schema consts, without the
+/// data-enum coercion functions, so it never references unemitted symbols and stays free of
+/// unused coercer definitions.
+#[test]
+fn standalone_trait_wire_schema_support_is_self_contained_and_bounded() {
+    let cfg = config_type("Doc", Some("camelCase"), vec![string_field("model_id", None)]);
+    let api = surface(vec![cfg], vec![]);
+    let roots: AHashSet<String> = ["Doc".to_string()].into_iter().collect();
+
+    let support = emit_trait_wire_schema_support(&api, &roots);
+
+    assert!(support.contains("struct __AlefAlias"), "{support}");
+    assert!(support.contains("enum __AlefKind"), "{support}");
+    assert!(support.contains("fn __alef_apply_aliases("), "{support}");
+    assert!(support.contains("const __ALEF_WIRE_DOC:"), "{support}");
+    assert!(
+        !support.contains("__alef_coerce_dto"),
+        "a bridge-only support section must not carry the data-enum coercers:\n{support}"
+    );
+}
+
+/// Cyclic DTO roots are seeded in sorted order, so the back-edge broken with `&[]` does not depend
+/// on the caller's root ordering (previously an `AHashSet` iteration order).
+#[test]
+fn cyclic_root_schema_is_deterministic_across_root_order() {
+    let a = config_type(
+        "AConfig",
+        None,
+        vec![named_field("b", "BConfig"), string_field("a_name", Some("aName"))],
+    );
+    let b = config_type(
+        "BConfig",
+        None,
+        vec![named_field("a", "AConfig"), string_field("b_name", Some("bName"))],
+    );
+    let api = surface(vec![a, b], vec![]);
+    let coercible: AHashSet<&str> = ["AConfig", "BConfig"].into_iter().collect();
+    let forward = gen_wire_schema_consts_with_roots(
+        &api,
+        &coercible,
+        &["AConfig".to_string(), "BConfig".to_string()],
+        "crate",
+    );
+    let reverse = gen_wire_schema_consts_with_roots(
+        &api,
+        &coercible,
+        &["BConfig".to_string(), "AConfig".to_string()],
+        "crate",
+    );
+
+    assert_eq!(forward, reverse);
+    assert!(
+        forward.contains(r#"rust: "b", wire: "b", kind: __AlefKind::Object, nested: __ALEF_WIRE_B_CONFIG"#),
+        "{forward}"
+    );
+    assert!(
+        forward.contains(r#"rust: "a", wire: "a", kind: __AlefKind::Object, nested: &[]"#),
+        "{forward}"
     );
 }

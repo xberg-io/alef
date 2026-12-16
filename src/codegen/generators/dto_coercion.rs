@@ -124,6 +124,17 @@ fn __alef_coerce_dto_map<T: serde::de::DeserializeOwned>(
         .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))
 }"#;
 
+/// The alias-schema half of [`PYO3_DTO_COERCE_HELPER`] — the `__AlefAlias`/`__AlefKind` types and
+/// `__alef_apply_aliases` — for standalone trait bridges that apply a rename schema without any
+/// data-enum DTO coercion call sites. Sliced from the full helper so the two cannot drift.
+pub(crate) fn pyo3_wire_alias_helper() -> &'static str {
+    const COERCION_FNS_MARKER: &str = "\n\nfn __alef_coerce_dto<";
+    let end = PYO3_DTO_COERCE_HELPER
+        .find(COERCION_FNS_MARKER)
+        .expect("PYO3_DTO_COERCE_HELPER must keep the alias helper before the coercion functions");
+    &PYO3_DTO_COERCE_HELPER[..end]
+}
+
 /// The module-const identifier holding the `&[__AlefAlias]` rename schema for a coercible DTO
 /// (`LlmConfig` → `__ALEF_WIRE_LLM_CONFIG`). Shared between the pyo3 backend (which emits the const)
 /// and the variant-constructor call site (which references it) so there is a single naming path.

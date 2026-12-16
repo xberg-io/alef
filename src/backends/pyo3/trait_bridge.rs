@@ -142,7 +142,7 @@ pub(crate) fn gen_trait_bridge_with_absent_types(
     pyclass_absent_types: &ahash::AHashSet<String>,
     core_to_binding_convertible_types: &ahash::AHashSet<String>,
 ) -> anyhow::Result<BridgeOutput> {
-    gen_trait_bridge_with_host_aliases(
+    let mut output = gen_trait_bridge_with_host_aliases(
         trait_type,
         bridge_cfg,
         core_import,
@@ -154,7 +154,17 @@ pub(crate) fn gen_trait_bridge_with_absent_types(
         core_to_binding_convertible_types,
         &std::collections::BTreeMap::new(),
         None,
-    )
+        true,
+    )?;
+    if !is_visitor_bridge(trait_type, bridge_cfg) {
+        let roots = crate::backends::pyo3::gen_bindings::wire_schema::trait_return_dto_type_names(trait_type, api);
+        let support = crate::backends::pyo3::gen_bindings::wire_schema::emit_trait_wire_schema_support(api, &roots);
+        if !support.is_empty() {
+            output.code.push_str("\n\n");
+            output.code.push_str(&support);
+        }
+    }
+    Ok(output)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -170,6 +180,7 @@ pub(crate) fn gen_trait_bridge_with_host_aliases(
     core_to_binding_convertible_types: &ahash::AHashSet<String>,
     host_aliases: &std::collections::BTreeMap<String, String>,
     scoped_context: Option<&scoped_context::ScopedContextAccessor>,
+    wire_schema_enabled: bool,
 ) -> anyhow::Result<BridgeOutput> {
     let type_paths: HashMap<String, String> = api
         .types
@@ -233,9 +244,11 @@ pub(crate) fn gen_trait_bridge_with_host_aliases(
                 .filter(|name| !pyclass_absent_types.contains(name))
                 .collect(),
             struct_return_types,
-            wire_schema_return_types: crate::backends::pyo3::gen_bindings::wire_schema::trait_return_dto_type_names(
-                trait_type, api,
-            ),
+            wire_schema_return_types: if wire_schema_enabled {
+                crate::backends::pyo3::gen_bindings::wire_schema::trait_return_dto_type_names(trait_type, api)
+            } else {
+                HashSet::new()
+            },
             forwardable_defaulted,
             options_dataclass_types,
             unit_enum_return_types,
@@ -682,6 +695,23 @@ mod tests {
                 .count(),
             2,
             "sync and async DTO returns must both apply the emitted wire schema:\n{}",
+            output.code
+        );
+        assert_eq!(
+            output.code.matches("const __ALEF_WIRE_DOC:").count(),
+            1,
+            "standalone bridge output must emit the schema const it references:\n{}",
+            output.code
+        );
+        assert_eq!(
+            output.code.matches("fn __alef_apply_aliases(").count(),
+            1,
+            "standalone bridge output must emit the alias helper it references:\n{}",
+            output.code
+        );
+        assert!(
+            output.code.contains("struct __AlefAlias") && output.code.contains("enum __AlefKind"),
+            "the alias helper definitions must be part of the standalone output:\n{}",
             output.code
         );
         assert!(

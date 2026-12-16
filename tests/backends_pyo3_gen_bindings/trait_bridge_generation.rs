@@ -297,3 +297,123 @@ fn pyo3_bridge_reaches_nested_bulk_bytes_when_rebuilding_a_host_config() {
         "the nested payload must not be cloned:\n{code}"
     );
 }
+
+fn wire_schema_bridge_api() -> ApiSurface {
+    let doc = TypeDef {
+        name: "Doc".to_string(),
+        rust_path: "my_lib::Doc".to_string(),
+        has_serde: true,
+        has_default: true,
+        serde_rename_all: Some("camelCase".to_string()),
+        fields: vec![
+            FieldDef {
+                name: "model_id".to_string(),
+                ty: TypeRef::String,
+                ..Default::default()
+            },
+            FieldDef {
+                name: "global".to_string(),
+                ty: TypeRef::String,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    let trait_def = make_trait_def(
+        "DocService",
+        "my_lib::DocService",
+        vec![
+            make_method_def("build", vec![], TypeRef::Named("Doc".to_string()), false, true, false),
+            make_method_def(
+                "build_async",
+                vec![],
+                TypeRef::Named("Doc".to_string()),
+                true,
+                true,
+                false,
+            ),
+        ],
+    );
+    let mut api = make_api_surface();
+    api.types.push(trait_def);
+    api.types.push(doc);
+    api
+}
+
+fn wire_schema_bridge_config(output_dir: &std::path::Path) -> ResolvedCrateConfig {
+    let mut config = make_config();
+    config.replace_trait_bridges(vec![make_bridge_cfg("DocService")]);
+    config
+        .output_paths
+        .insert("python".to_string(), output_dir.to_path_buf());
+    config
+}
+
+fn generated_lib(api: &ApiSurface, config: &ResolvedCrateConfig) -> String {
+    Pyo3Backend
+        .generate_bindings(api, config)
+        .expect("generate pyo3 bindings")
+        .into_iter()
+        .find(|file| file.path.ends_with("lib.rs"))
+        .expect("generated pyo3 lib.rs")
+        .content
+}
+
+#[test]
+fn dto_returning_bridge_uses_self_contained_module_wire_schema_symbols() {
+    let temporary_directory = tempfile::tempdir().expect("tempdir");
+    let binding_directory = temporary_directory.path().join("test-lib-py");
+    std::fs::create_dir_all(binding_directory.join("src")).expect("create binding src");
+    std::fs::write(
+        binding_directory.join("Cargo.toml"),
+        "[dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\nserde_json = \"1\"\n",
+    )
+    .expect("write binding Cargo.toml");
+    let config = wire_schema_bridge_config(&binding_directory.join("src"));
+    let lib = generated_lib(&wire_schema_bridge_api(), &config);
+
+    syn::parse_file(&lib).expect("generated bindings must parse as Rust");
+    assert!(lib.contains("PyDocServiceBridge"), "{lib}");
+    assert_eq!(
+        lib.matches("struct __AlefAlias").count(),
+        1,
+        "the alias helper must be emitted exactly once:\n{lib}"
+    );
+    assert_eq!(
+        lib.matches("fn __alef_apply_aliases(").count(),
+        1,
+        "the alias helper function must be emitted exactly once:\n{lib}"
+    );
+    assert_eq!(
+        lib.matches("const __ALEF_WIRE_DOC:").count(),
+        1,
+        "the DTO wire schema const must be emitted exactly once:\n{lib}"
+    );
+    assert_eq!(
+        lib.matches("__alef_apply_aliases(&mut json_value, __ALEF_WIRE_DOC);")
+            .count(),
+        2,
+        "sync and async DTO returns must both call the emitted schema helper:\n{lib}"
+    );
+}
+
+#[test]
+fn dto_returning_bridge_without_crate_serde_emits_no_dangling_wire_schema_symbols() {
+    let temporary_directory = tempfile::tempdir().expect("tempdir");
+    let binding_directory = temporary_directory.path().join("test-lib-py");
+    std::fs::create_dir_all(binding_directory.join("src")).expect("create binding src");
+    std::fs::write(
+        binding_directory.join("Cargo.toml"),
+        "[dependencies]\npyo3 = \"0.29\"\n",
+    )
+    .expect("write binding Cargo.toml");
+    let config = wire_schema_bridge_config(&binding_directory.join("src"));
+    let lib = generated_lib(&wire_schema_bridge_api(), &config);
+
+    syn::parse_file(&lib).expect("generated bindings must parse as Rust");
+    assert!(lib.contains("PyDocServiceBridge"), "control: {lib}");
+    assert!(
+        !lib.contains("__ALEF_WIRE_DOC") && !lib.contains("__alef_apply_aliases"),
+        "a crate without serde must not reference unemitted wire-schema symbols:\n{lib}"
+    );
+}
