@@ -975,3 +975,86 @@ default_features = false
          explicit features = [...] line, not just the wrapper's default array:\n{default_block_dep_line}"
     );
 }
+
+/// The Elixir NIF manifest's `[target.'cfg(...)'.dependencies]` tables must be emitted in
+/// cargo-sort's alphabetical cfg-predicate order from the scaffold itself, not only after a
+/// full-run cargo-sort pass. Previously scaffold/`--lang elixir` put the `cfg(false)` Brotli
+/// resolution pins after the core target blocks (`not(...)` / `target_os = "windows"`), while
+/// a full generate's cargo-sort pass moved `cfg(false)` first, making the manifest bytes flip
+/// between commands.
+#[test]
+fn elixir_nif_manifest_target_tables_match_cargo_sort_order_on_both_paths() {
+    let config = test_config_from_toml(
+        r#"
+[[crates.elixir.target_dep_overrides]]
+cfg = 'target_os = "windows"'
+features = ["windows-target"]
+"#,
+    );
+    let api = test_api();
+    let direct = scaffold(&api, &config, &[Language::Elixir]).unwrap();
+    let pipeline = crate::cli::pipeline::scaffold(&api, &config, &[Language::Elixir], Path::new("alef.toml")).unwrap();
+
+    for (label, files) in [("scaffold", direct), ("generate/pipeline", pipeline)] {
+        let cargo_toml = files
+            .iter()
+            .find(|file| file.path.ends_with("Cargo.toml"))
+            .unwrap_or_else(|| panic!("{label}: Elixir Cargo.toml must be emitted"));
+        let content = &cargo_toml.content;
+        let target_headers: Vec<&str> = content
+            .lines()
+            .filter_map(|line| {
+                let trimmed = line.trim();
+                (trimmed.starts_with("[target.") && trimmed.ends_with(".dependencies]")).then_some(trimmed)
+            })
+            .collect();
+        assert_eq!(
+            target_headers,
+            vec![
+                "[target.'cfg(false)'.dependencies]",
+                "[target.'cfg(not(target_os = \"windows\"))'.dependencies]",
+                "[target.'cfg(target_os = \"windows\")'.dependencies]",
+            ],
+            "{label}: target dependency tables must already be in cargo-sort order:\n{content}"
+        );
+        crate::test_support::cargo_sort_order::assert_canonical_table_order(
+            &format!("{label} elixir Cargo.toml"),
+            content,
+        );
+    }
+}
+
+#[test]
+fn elixir_nif_manifest_sorts_all_override_before_false_pins() {
+    let config = test_config_from_toml(
+        r#"
+[[crates.elixir.target_dep_overrides]]
+cfg = 'all(target_os = "macos", target_arch = "x86_64")'
+features = ["macos-intel-target"]
+"#,
+    );
+    let api = test_api();
+    let files = scaffold(&api, &config, &[Language::Elixir]).unwrap();
+    let cargo_toml = files
+        .iter()
+        .find(|file| file.path.ends_with("Cargo.toml"))
+        .expect("Elixir Cargo.toml must be emitted");
+
+    let all_pos = cargo_toml
+        .content
+        .find("[target.'cfg(all(target_os = \"macos\", target_arch = \"x86_64\"))'.dependencies]")
+        .expect("all(...) override block present");
+    let pins_pos = cargo_toml
+        .content
+        .find("[target.'cfg(false)'.dependencies]")
+        .expect("cfg(false) resolution pin block present");
+    let not_pos = cargo_toml
+        .content
+        .find("[target.'cfg(not(all(target_os = \"macos\", target_arch = \"x86_64\")))'.dependencies]")
+        .expect("default not(...) core dependency block present");
+    assert!(
+        all_pos < pins_pos && pins_pos < not_pos,
+        "cargo-sort orders cfg predicates alphabetically, so all(...) precedes false which precedes not(...):\n{}",
+        cargo_toml.content
+    );
+}

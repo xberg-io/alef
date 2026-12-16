@@ -43,13 +43,36 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_struct_module(
     out.push('\n');
 
     let default_types: AHashSet<String> = enum_defaults.keys().cloned().collect();
+    let fields: Vec<_> = binding_fields(&typ.fields).collect();
+    let marker_fields: Vec<String> = fields
+        .iter()
+        .filter(|field| elixir_field_default_with_marker(typ, field, app_module, enum_defaults, opaque_types).1)
+        .map(|field| field.name.to_snake_case())
+        .collect();
+
+    let mut typedoc = String::new();
     if !typ.doc.is_empty() {
-        let first_para = doc_first_paragraph_joined(&typ.doc);
-        emit_elixir_doc_attr(&mut out, "typedoc", &first_para, "  ");
+        typedoc.push_str(&doc_first_paragraph_joined(&typ.doc));
+    }
+    if !marker_fields.is_empty() {
+        if !typedoc.is_empty() {
+            typedoc.push_str("\n\n");
+        }
+        let names = marker_fields
+            .iter()
+            .map(|name| format!("`{name}`"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        typedoc.push_str(&format!(
+            "Fields {names} default to {ELIXIR_DEFAULT_MARKER_LITERAL}, which selects the core Rust default; \
+             the decoder maps it to the Rust default and the JSON encoder omits it."
+        ));
+    }
+    if !typedoc.is_empty() {
+        emit_elixir_doc_attr(&mut out, "typedoc", &typedoc, "  ");
     }
     out.push_str("  @type t :: %__MODULE__{\n");
 
-    let fields: Vec<_> = binding_fields(&typ.fields).collect();
     if !fields.is_empty() {
         for (i, field) in fields.iter().enumerate() {
             let field_name = field.name.to_snake_case();
@@ -59,12 +82,15 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_struct_module(
                 field.ty,
                 TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Json
             );
-            let field_type_with_optional =
+            let mut field_type_with_optional =
                 if (field.optional || field_defaults_to_nil) && !matches!(field.ty, TypeRef::Optional(_)) {
                     format!("{field_type} | nil")
                 } else {
                     field_type
                 };
+            if marker_fields.contains(&field_name) {
+                field_type_with_optional = format!("{field_type_with_optional} | {ELIXIR_DEFAULT_MARKER_LITERAL}");
+            }
 
             out.push_str(&template_env::render(
                 "elixir_struct_type_field.ex.jinja",
