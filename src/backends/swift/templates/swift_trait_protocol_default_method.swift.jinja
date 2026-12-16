@@ -1,4 +1,4 @@
     func {{ method_name }}({{ params }}){{ throws_clause }} -> {{ return_type }} {
-        alefMarkTraitDefault("{{ method_name }}")
+        alefMarkTraitDefault("{{ method_name }}", self as AnyObject)
         return {{ default_expr }}
     }

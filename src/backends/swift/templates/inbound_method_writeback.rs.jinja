@@ -5,7 +5,18 @@
 {% else %}
         let json = {{ call_expr }};
         let __updated: Option<{{ native_ty }}> =
-            ::serde_json::from_str(&json).expect("swift {{ trait_snake }}.{{ method_snake }} returned invalid updated JSON");
+            match ::serde_json::from_str::<Option<{{ native_ty }}>>(&json) {
+                Ok(__updated) => __updated,
+                Err(e) => {
+                    tracing::warn!(
+                        wrapper = "{{ wrapper }}",
+                        method = "{{ method_snake }}",
+                        error = %e,
+                        "swift {{ trait_snake }}.{{ method_snake }} returned invalid updated JSON; leaving the original unchanged"
+                    );
+                    None
+                }
+            };
 {% endif %}
         if let Some(__updated) = __updated {
             *{{ param }} = __updated;

@@ -114,6 +114,46 @@ fn serialized_inbound_params_do_not_shadow_a_writeback_parameter() {
     );
 }
 
+/// #1125 follow-up: an infallible write-back method must not panic when Swift returns an
+/// updated value the core type rejects; it logs and leaves the caller's value unchanged,
+/// matching the JNI bridge.
+#[test]
+fn infallible_writeback_invalid_json_warns_and_leaves_caller_value_unchanged() {
+    let api = document_api();
+    let method = post_processor(false, false);
+    let mut out = String::new();
+    emit_inbound_method_impl(
+        &mut out,
+        &method,
+        "post_processor",
+        "",
+        "PostProcessor",
+        "fixture_core",
+        &std::collections::HashMap::new(),
+        "SinkError",
+        false,
+        &std::collections::HashSet::new(),
+        &api,
+        &std::collections::HashSet::new(),
+        "SwiftFixtureWrapper",
+    );
+
+    assert!(
+        out.contains("tracing::warn!") && out.contains("returned invalid updated JSON; leaving the original unchanged"),
+        "invalid infallible write-back JSON must warn and leave the original unchanged:\n{out}"
+    );
+    assert!(
+        out.contains("None")
+            && out.contains("if let Some(__updated) = __updated")
+            && out.contains("*document = __updated"),
+        "an invalid reply must decode to None and skip the write-back:\n{out}"
+    );
+    assert!(
+        !out.contains(".expect(\"swift post_processor.process returned invalid updated JSON\")"),
+        "an invalid write-back reply must not panic:\n{out}"
+    );
+}
+
 /// #1052: the extern "Swift" shim is synchronous; an async trait method must run it on the
 /// blocking pool instead of parking an async runtime worker.
 #[test]

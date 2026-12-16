@@ -187,17 +187,57 @@ fn defaulted_methods_get_protocol_extension_sentinel_defaults() {
         "defaulted methods need a protocol extension so conformers may omit them, got:\n{source}"
     );
     assert!(
-        source.contains("func pageLayout() -> String {") && source.contains("alefMarkTraitDefault(\"pageLayout\")"),
+        source.contains("func pageLayout() -> String {")
+            && source.contains("alefMarkTraitDefault(\"pageLayout\", self as AnyObject)"),
         "a defaulted DTO method's extension must mark and return a sentinel, got:\n{source}"
     );
     assert!(
         source.contains("func describe(layout: String) -> String {")
-            && source.contains("alefMarkTraitDefault(\"describe\")"),
+            && source.contains("alefMarkTraitDefault(\"describe\", self as AnyObject)"),
         "a defaulted parameterized method's extension must mark and return a sentinel, got:\n{source}"
     );
     assert!(
-        source.contains("func isReady() -> Bool {") && source.contains("alefMarkTraitDefault(\"isReady\")"),
+        source.contains("func isReady() -> Bool {")
+            && source.contains("alefMarkTraitDefault(\"isReady\", self as AnyObject)"),
         "a defaulted primitive method's extension must mark and return a sentinel, got:\n{source}"
+    );
+}
+
+/// #1121 compatibility follow-up: a defaulted method whose shape Swift cannot forward
+/// (`&mut self`, borrowed return) must stay required on the protocol, with no extension
+/// default, so an existing Swift override keeps being dispatched.
+#[test]
+fn non_forwardable_defaulted_methods_stay_required_in_protocol() {
+    let mut mutate = method("mutate", vec![], TypeRef::Unit, None);
+    mutate.receiver = Some(crate::core::ir::ReceiverKind::RefMut);
+    mutate.has_default_impl = true;
+    let mut borrowed = method("borrowed_slice", vec![], TypeRef::String, None);
+    borrowed.returns_ref = true;
+    borrowed.has_default_impl = true;
+    let mut forwardable = method("capabilities", vec![], TypeRef::String, None);
+    forwardable.has_default_impl = true;
+
+    let source = bridge_source(&make_trait("Renderer", vec![mutate, borrowed, forwardable]));
+
+    assert!(
+        source.contains("func mutate(") && !source.contains("alefMarkTraitDefault(\"mutate\""),
+        "a defaulted &mut self method must stay required, got:\n{source}"
+    );
+    assert!(
+        source.contains("func borrowedSlice() -> String") && !source.contains("alefMarkTraitDefault(\"borrowedSlice\""),
+        "a borrowed-return defaulted method must stay required, got:\n{source}"
+    );
+    assert!(
+        source.contains("func capabilities() -> String {")
+            && source.contains("alefMarkTraitDefault(\"capabilities\", self as AnyObject)"),
+        "a forwardable defaulted method still gets its optional extension, got:\n{source}"
+    );
+    let required_marker = "/// The Rust trait declares a default body for this method. Implementing it is optional:";
+    // The note appears for the forwardable method only; the two required methods must not claim it.
+    assert_eq!(
+        source.matches(required_marker).count(),
+        1,
+        "only forwardable defaulted methods may be documented as optional, got:\n{source}"
     );
 }
 

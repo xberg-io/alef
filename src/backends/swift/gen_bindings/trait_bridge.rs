@@ -159,10 +159,15 @@ fn swift_default_return_expr(ty: &TypeRef, exclude_types: &HashSet<String>) -> S
 /// `exclude_types` contains type names that are not visible in the Swift binding surface.
 /// These types are marshalled as JSON strings at trait boundaries.
 ///
-/// Rust-defaulted trait methods stay optional on the Swift protocol: a protocol extension
-/// default marks the call as not overridden and returns a placeholder sentinel. The Rust
-/// wrapper detects that sentinel and runs the trait's genuine Rust default body through the
-/// shared default-delegate machinery, so the default body never needs to be reproduced here. ~keep
+/// Rust-defaulted trait methods whose shape Swift can forward stay optional on the Swift
+/// protocol: a protocol extension default marks the call as not overridden and returns a
+/// placeholder sentinel. The Rust wrapper detects that sentinel and runs the trait's genuine
+/// Rust default body through the shared default-delegate machinery, so the default body never
+/// needs to be reproduced here.
+///
+/// Compatibility gap: a defaulted method Swift cannot forward through that machinery
+/// (`&mut self`, borrowed returns) remains a required protocol requirement and the wrapper
+/// keeps dispatching it to Swift unconditionally, so existing overrides keep working. ~keep
 fn gen_single_trait_bridge_file(
     trait_name: &str,
     _bridge_cfg: &TraitBridgeConfig,
@@ -196,13 +201,17 @@ fn gen_single_trait_bridge_file(
                 params => &params_sig,
                 throws_clause => throws,
                 return_type => &return_type,
-                has_rust_default => method.has_default_impl,
+                has_rust_default => crate::backends::swift::is_forwardable_defaulted_method(method),
             },
         ));
     }
 
     let mut protocol_extensions = String::new();
-    let defaulted_methods: Vec<_> = trait_def.methods.iter().filter(|m| m.has_default_impl).collect();
+    let defaulted_methods: Vec<_> = trait_def
+        .methods
+        .iter()
+        .filter(|m| crate::backends::swift::is_forwardable_defaulted_method(m))
+        .collect();
     if !defaulted_methods.is_empty() {
         let mut extension_body = String::new();
         for method in defaulted_methods {

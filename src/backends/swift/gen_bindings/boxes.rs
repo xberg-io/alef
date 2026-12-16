@@ -162,25 +162,40 @@ func decodeJson<T: Decodable>(_ json: String, as type: T.Type) throws -> T {
 private let alefTraitDefaultMethodKey = "alef.trait.defaultMethod"
 private let alefTraitDefaultResultKey = "alef.trait.defaultResult"
 
+/// Identity of the conformer that invoked a protocol extension default. Matching both
+/// the method and the conformer keeps a nested direct call on another conformer (which
+/// marks its own default) from masking an outer override's reply.
+private final class AlefTraitDefaultMarker: NSObject {
+  let method: String
+  let conformer: ObjectIdentifier
+
+  init(method: String, conformer: AnyObject) {
+    self.method = method
+    self.conformer = ObjectIdentifier(conformer)
+  }
+}
+
 /// Called by a protocol extension default body to mark the method as not overridden.
-func alefMarkTraitDefault(_ method: String) {
-  Thread.current.threadDictionary.setObject(method, forKey: alefTraitDefaultMethodKey as NSString)
+func alefMarkTraitDefault(_ method: String, _ conformer: AnyObject) {
+  Thread.current.threadDictionary.setObject(
+    AlefTraitDefaultMarker(method: method, conformer: conformer),
+    forKey: alefTraitDefaultMethodKey as NSString)
 }
 
 /// Run a non-throwing trait call and record whether its protocol extension default ran.
-func alefTraitCall<T>(_ method: String, _ call: () -> T) -> T {
+func alefTraitCall<T>(_ method: String, _ conformer: AnyObject, _ call: () -> T) -> T {
   alefClearTraitDefault()
   let result = call()
-  alefRecordTraitDefaultResult(alefTraitDefaultWasCalled(method))
+  alefRecordTraitDefaultResult(alefTraitDefaultWasCalled(method, conformer))
   return result
 }
 
 /// Run a throwing trait call and record whether its protocol extension default ran.
-func alefTraitCallThrowing<T>(_ method: String, _ call: () throws -> T) rethrows -> T {
+func alefTraitCallThrowing<T>(_ method: String, _ conformer: AnyObject, _ call: () throws -> T) rethrows -> T {
   alefClearTraitDefault()
   do {
     let result = try call()
-    alefRecordTraitDefaultResult(alefTraitDefaultWasCalled(method))
+    alefRecordTraitDefaultResult(alefTraitDefaultWasCalled(method, conformer))
     return result
   } catch {
     alefRecordTraitDefaultResult(false)
@@ -199,10 +214,11 @@ private func alefClearTraitDefault() {
   Thread.current.threadDictionary.removeObject(forKey: alefTraitDefaultMethodKey as NSString)
 }
 
-private func alefTraitDefaultWasCalled(_ method: String) -> Bool {
-  let value = Thread.current.threadDictionary.object(forKey: alefTraitDefaultMethodKey as NSString) as? String
+private func alefTraitDefaultWasCalled(_ method: String, _ conformer: AnyObject) -> Bool {
+  let value = Thread.current.threadDictionary.object(forKey: alefTraitDefaultMethodKey as NSString) as? AlefTraitDefaultMarker
   alefClearTraitDefault()
-  return value == method
+  guard let value else { return false }
+  return value.method == method && value.conformer == ObjectIdentifier(conformer)
 }
 
 private func alefRecordTraitDefaultResult(_ value: Bool) {
@@ -408,13 +424,13 @@ fn function_param_box_bridge_call(
     call_args_str: &str,
 ) -> String {
     let call = format!("bridge.{method_camel}({call_args_str})");
-    if !method.has_default_impl {
+    if !crate::backends::swift::is_forwardable_defaulted_method(method) {
         return call;
     }
     if method.error_type.is_some() {
-        format!("alefTraitCallThrowing(\"{method_camel}\") {{ try {call} }}")
+        format!("alefTraitCallThrowing(\"{method_camel}\", bridge as AnyObject) {{ try {call} }}")
     } else {
-        format!("alefTraitCall(\"{method_camel}\") {{ {call} }}")
+        format!("alefTraitCall(\"{method_camel}\", bridge as AnyObject) {{ {call} }}")
     }
 }
 
@@ -556,7 +572,150 @@ pub(super) fn swift_box_delegate_call_args(method: &crate::core::ir::MethodDef) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::ir::{MethodDef, ParamDef};
+    use crate::core::config::{BridgeBinding, ResolvedCrateConfig, TraitBridgeConfig};
+    use crate::core::ir::{ApiSurface, MethodDef, ParamDef, ReceiverKind, TypeDef};
+
+    fn function_param_helpers_source() -> String {
+        let trait_def = TypeDef {
+            name: "Demo".to_string(),
+            rust_path: "fixture::Demo".to_string(),
+            is_trait: true,
+            methods: vec![MethodDef {
+                name: "score".to_string(),
+                return_type: TypeRef::String,
+                receiver: Some(ReceiverKind::Ref),
+                has_default_impl: true,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let api = ApiSurface {
+            crate_name: "fixture".to_string(),
+            types: vec![trait_def],
+            ..Default::default()
+        };
+        let config = ResolvedCrateConfig {
+            name: "fixture".to_string(),
+            trait_bridges: vec![TraitBridgeConfig {
+                trait_name: "Demo".to_string(),
+                bind_via: BridgeBinding::FunctionParam,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        emit_function_param_box_files(
+            &api,
+            &config,
+            std::path::Path::new("/tmp/alef-box-test"),
+            &HashSet::new(),
+        )
+        .into_iter()
+        .find(|file| file.path.ends_with("ZSwiftPluginHelpers.swift"))
+        .expect("function-param helpers file")
+        .content
+    }
+
+    #[test]
+    fn defaulted_box_shim_tags_sentinel_call_with_bridge_identity() {
+        let method = MethodDef {
+            name: "score".to_string(),
+            return_type: TypeRef::String,
+            receiver: Some(ReceiverKind::Ref),
+            has_default_impl: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            function_param_box_bridge_call(&method, "score", ""),
+            "alefTraitCall(\"score\", bridge as AnyObject) { bridge.score() }"
+        );
+        let throwing = MethodDef {
+            error_type: Some("Error".to_string()),
+            ..method
+        };
+        assert_eq!(
+            function_param_box_bridge_call(&throwing, "score", ""),
+            "alefTraitCallThrowing(\"score\", bridge as AnyObject) { try bridge.score() }"
+        );
+    }
+
+    #[test]
+    fn non_forwardable_defaulted_box_shim_does_not_wrap_sentinel_call() {
+        let method = MethodDef {
+            name: "mutate".to_string(),
+            return_type: TypeRef::Unit,
+            receiver: Some(ReceiverKind::RefMut),
+            has_default_impl: true,
+            ..Default::default()
+        };
+        assert_eq!(function_param_box_bridge_call(&method, "mutate", ""), "bridge.mutate()");
+    }
+
+    /// Nested direct Swift call to the same-named default extension on another conformer
+    /// must not make the outer box shim think its override was a default.
+    #[test]
+    fn nested_default_call_on_other_conformer_does_not_mask_outer_override() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let Ok(swiftc) = which::which_in("swiftc", std::env::var_os("PATH"), directory.path()) else {
+            assert!(std::env::var_os("ALEF_REQUIRE_SWIFT").is_none(), "swiftc required");
+            return;
+        };
+        let mut source = function_param_helpers_source().replace("import RustBridge\n", "");
+        source.push_str(
+            r#"
+protocol DemoBridge: AnyObject {}
+extension DemoBridge {
+  func score() -> String {
+    alefMarkTraitDefault("score", self as AnyObject)
+    return "default"
+  }
+}
+final class Inner: DemoBridge {}
+final class Outer: DemoBridge {
+  private let inner: Inner
+  init(_ inner: Inner) { self.inner = inner }
+  func score() -> String {
+    _ = inner.score()
+    return "outer"
+  }
+}
+let inner = Inner()
+let outer = Outer(inner)
+let outerResult = alefTraitCall("score", outer) { outer.score() }
+let outerWasDefault = alefConsumeTraitDefaultResult()
+precondition(outerResult == "outer", "outer override reply was lost")
+precondition(!outerWasDefault, "nested default call masked outer override")
+let innerResult = alefTraitCall("score", inner) { inner.score() }
+let innerWasDefault = alefConsumeTraitDefaultResult()
+precondition(innerResult == "default")
+precondition(innerWasDefault, "actual default extension must still be detected")
+print("nested default sentinel ok")
+"#,
+        );
+        std::fs::write(directory.path().join("main.swift"), source).expect("write swift probe");
+        let compilation = std::process::Command::new(&swiftc)
+            .current_dir(directory.path())
+            .args(["main.swift", "-o", "probe"])
+            .output()
+            .expect("run swiftc");
+        assert!(
+            compilation.status.success(),
+            "swift probe failed to compile:\n{}",
+            String::from_utf8_lossy(&compilation.stderr)
+        );
+        let run = std::process::Command::new(directory.path().join("probe"))
+            .current_dir(directory.path())
+            .output()
+            .expect("run swift probe");
+        assert!(
+            run.status.success(),
+            "swift probe failed:\n{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&run.stdout).trim(),
+            "nested default sentinel ok"
+        );
+    }
 
     /// Regression test: a required `Named`-type param used to fall back to `try!` when both
     /// the caller's JSON and the "{}" placeholder failed to decode, crashing the whole process

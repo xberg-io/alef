@@ -205,7 +205,16 @@ fn test_emit_inbound_method_impl_scalar_dto_invalid_json_returns_default() {
         receiver: Some(crate::core::ir::ReceiverKind::Ref),
         ..Default::default()
     };
-    let api = ApiSurface::default();
+    let api = ApiSurface {
+        crate_name: "fixture_core".to_string(),
+        types: vec![crate::core::ir::TypeDef {
+            name: "SinkStats".to_string(),
+            rust_path: "fixture_core::SinkStats".to_string(),
+            has_default: true,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
     let mut out = String::new();
     emit_inbound_method_impl(
         &mut out,
@@ -234,5 +243,262 @@ fn test_emit_inbound_method_impl_scalar_dto_invalid_json_returns_default() {
     assert!(
         !out.contains(".expect(\"swift document_sink.capabilities returned invalid JSON\")"),
         "an undecodable DTO reply must not panic, got:\n{out}"
+    );
+}
+
+/// #1125 follow-up: `Default::default()` only compiles when the return type implements
+/// `Default`. A non-`Default` DTO must keep the explicit failing decode instead of emitting
+/// code that cannot compile.
+#[test]
+fn test_emit_inbound_method_impl_non_default_dto_preserves_explicit_failure() {
+    let method = MethodDef {
+        name: "strict_stats".to_string(),
+        return_type: TypeRef::Named("StrictStats".to_string()),
+        receiver: Some(crate::core::ir::ReceiverKind::Ref),
+        ..Default::default()
+    };
+    let api = ApiSurface {
+        crate_name: "fixture_core".to_string(),
+        types: vec![crate::core::ir::TypeDef {
+            name: "StrictStats".to_string(),
+            rust_path: "fixture_core::StrictStats".to_string(),
+            has_default: false,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut out = String::new();
+    emit_inbound_method_impl(
+        &mut out,
+        &method,
+        "document_sink",
+        "",
+        "DocumentSink",
+        "fixture_core",
+        &std::collections::HashMap::new(),
+        "SinkError",
+        false,
+        &std::collections::HashSet::new(),
+        &api,
+        &std::collections::HashSet::new(),
+        "SwiftDocumentSinkWrapper",
+    );
+
+    assert!(
+        out.contains(".expect(\"swift document_sink.strict_stats returned invalid JSON\")"),
+        "a non-Default DTO must preserve the explicit failure path, got:\n{out}"
+    );
+    assert!(
+        !out.contains("Default::default()"),
+        "a non-Default DTO must not emit Default::default(), got:\n{out}"
+    );
+    assert!(
+        !out.contains("tracing::warn!"),
+        "a non-Default DTO must not log a default fallback that cannot exist, got:\n{out}"
+    );
+}
+
+/// A defaulted method whose return type lacks `Default` routes a decode failure through
+/// the shared default delegate instead of panicking or emitting an impossible default.
+#[test]
+fn defaulted_non_default_dto_decode_failure_routes_to_delegate() {
+    let method = MethodDef {
+        name: "strict_stats".to_string(),
+        return_type: TypeRef::Named("StrictStats".to_string()),
+        receiver: Some(crate::core::ir::ReceiverKind::Ref),
+        has_default_impl: true,
+        ..Default::default()
+    };
+    let api = ApiSurface {
+        crate_name: "fixture_core".to_string(),
+        types: vec![crate::core::ir::TypeDef {
+            name: "StrictStats".to_string(),
+            rust_path: "fixture_core::StrictStats".to_string(),
+            has_default: false,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut forwarded = std::collections::HashSet::new();
+    forwarded.insert("strict_stats".to_string());
+    let mut out = String::new();
+    emit_inbound_method_impl(
+        &mut out,
+        &method,
+        "document_sink",
+        "",
+        "DocumentSink",
+        "fixture_core",
+        &std::collections::HashMap::new(),
+        "SinkError",
+        false,
+        &std::collections::HashSet::new(),
+        &api,
+        &forwarded,
+        "SwiftDocumentSinkWrapper",
+    );
+
+    assert!(
+        out.contains("tracing::warn!")
+            && out.contains("SwiftDocumentSinkWrapperDefaultStrictStats(self).strict_stats()"),
+        "a defaulted non-Default return must fall back through the default delegate, got:\n{out}"
+    );
+    assert!(
+        !out.contains(".expect(\"swift document_sink.strict_stats returned invalid JSON\")"),
+        "a defaulted method must not panic on a decode failure, got:\n{out}"
+    );
+    assert!(
+        !out.contains("Default::default()"),
+        "a non-Default return must not emit Default::default(), got:\n{out}"
+    );
+}
+
+/// #1125 follow-up: enums carry `has_default` too; a non-`Default` enum return must not
+/// emit `Default::default()`.
+#[test]
+fn test_emit_inbound_method_impl_non_default_enum_preserves_explicit_failure() {
+    let method = MethodDef {
+        name: "strict_mode".to_string(),
+        return_type: TypeRef::Named("StrictMode".to_string()),
+        receiver: Some(crate::core::ir::ReceiverKind::Ref),
+        ..Default::default()
+    };
+    let api = ApiSurface {
+        crate_name: "fixture_core".to_string(),
+        enums: vec![crate::core::ir::EnumDef {
+            name: "StrictMode".to_string(),
+            rust_path: "fixture_core::StrictMode".to_string(),
+            has_default: false,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut out = String::new();
+    emit_inbound_method_impl(
+        &mut out,
+        &method,
+        "document_sink",
+        "",
+        "DocumentSink",
+        "fixture_core",
+        &std::collections::HashMap::new(),
+        "SinkError",
+        false,
+        &std::collections::HashSet::new(),
+        &api,
+        &std::collections::HashSet::new(),
+        "SwiftDocumentSinkWrapper",
+    );
+
+    assert!(
+        out.contains(".expect(\"swift document_sink.strict_mode returned invalid JSON\")"),
+        "a non-Default enum must preserve the explicit failure path, got:\n{out}"
+    );
+    assert!(
+        !out.contains("Default::default()"),
+        "a non-Default enum must not emit Default::default(), got:\n{out}"
+    );
+}
+
+/// A `Default`-implementing enum still gets the #1125 decode-safe fallback.
+#[test]
+fn test_emit_inbound_method_impl_defaultable_enum_invalid_json_returns_default() {
+    let method = MethodDef {
+        name: "mode".to_string(),
+        return_type: TypeRef::Named("Mode".to_string()),
+        receiver: Some(crate::core::ir::ReceiverKind::Ref),
+        ..Default::default()
+    };
+    let api = ApiSurface {
+        crate_name: "fixture_core".to_string(),
+        enums: vec![crate::core::ir::EnumDef {
+            name: "Mode".to_string(),
+            rust_path: "fixture_core::Mode".to_string(),
+            has_default: true,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut out = String::new();
+    emit_inbound_method_impl(
+        &mut out,
+        &method,
+        "document_sink",
+        "",
+        "DocumentSink",
+        "fixture_core",
+        &std::collections::HashMap::new(),
+        "SinkError",
+        false,
+        &std::collections::HashSet::new(),
+        &api,
+        &std::collections::HashSet::new(),
+        "SwiftDocumentSinkWrapper",
+    );
+
+    assert!(
+        out.contains("tracing::warn!") && out.contains("Default::default()"),
+        "a defaultable enum must log and return the default, got:\n{out}"
+    );
+}
+
+/// #1121 follow-up: an async defaulted method taking an owned `String` used to move the
+/// param into `spawn_blocking` while reusing it for the delegate fallback after `.await`
+/// (E0382). Call args are bound to fresh locals before the closure.
+#[test]
+fn async_defaulted_method_keeps_owned_params_for_delegate_fallback() {
+    let method = MethodDef {
+        name: "echo".to_string(),
+        params: vec![ParamDef {
+            name: "message".to_string(),
+            ty: TypeRef::String,
+            ..Default::default()
+        }],
+        return_type: TypeRef::String,
+        is_async: true,
+        receiver: Some(crate::core::ir::ReceiverKind::Ref),
+        has_default_impl: true,
+        ..Default::default()
+    };
+    let api = ApiSurface {
+        crate_name: "fixture_core".to_string(),
+        ..Default::default()
+    };
+    let mut forwarded = std::collections::HashSet::new();
+    forwarded.insert("echo".to_string());
+    let mut out = String::new();
+    emit_inbound_method_impl(
+        &mut out,
+        &method,
+        "renderer",
+        "",
+        "Renderer",
+        "fixture_core",
+        &std::collections::HashMap::new(),
+        "SinkError",
+        false,
+        &std::collections::HashSet::new(),
+        &api,
+        &forwarded,
+        "SwiftRendererWrapper",
+    );
+
+    assert!(
+        out.contains("let __alef_call_arg_message = message.clone();"),
+        "owned param must be cloned into a fresh local before the closure, got:\n{out}"
+    );
+    assert!(
+        out.contains("inner.alef_echo(__alef_call_arg_message)"),
+        "the blocking task must call the shim with the moved local, got:\n{out}"
+    );
+    assert!(
+        out.contains("return SwiftRendererWrapperDefaultEcho(self).echo(message).await;"),
+        "delegate fallback must reuse the original parameter binding, got:\n{out}"
+    );
+    let binding_pos = out.find("let __alef_call_arg_message = message.clone();").unwrap();
+    let closure_pos = out.find("spawn_blocking(move ||").unwrap();
+    assert!(
+        binding_pos < closure_pos,
+        "fresh local must be bound before the move closure, got:\n{out}"
     );
 }

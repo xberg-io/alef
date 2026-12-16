@@ -1,7 +1,7 @@
 use crate::backends::swift::gen_rust_crate::trait_bridge::SwiftBridgeGenerator;
+use crate::backends::swift::is_forwardable_defaulted_method;
 use crate::codegen::generators::trait_bridge::{
-    TraitBridgeGenerator as _, TraitBridgeSpec, forwardable_defaulted_method_names, forwarded_defaulted_methods,
-    gen_bridge_default_delegates_for_wrapper,
+    TraitBridgeGenerator as _, TraitBridgeSpec, forwarded_defaulted_methods, gen_bridge_default_delegates_for_wrapper,
 };
 use crate::core::config::{BridgeBinding, TraitBridgeConfig};
 use crate::core::ir::{ApiSurface, ReceiverKind, TypeDef};
@@ -137,14 +137,10 @@ pub(crate) fn emit_inbound_wrapper(
             wrapper_name => &wrapper_name,
         },
     ));
+    // Compatibility gap: non-forwardable defaulted methods (e.g. `&mut self` or borrowed
+    // returns) stay required on the Swift protocol and keep dispatching through their Swift
+    // shim here, so previously valid host overrides are not silently dropped.
     for method in &trait_def.methods {
-        if is_function_param
-            && method.trait_source.is_none()
-            && method.has_default_impl
-            && !forwarded_defaulted.contains(&method.name)
-        {
-            continue;
-        }
         emit_inbound_method_impl(
             &mut out,
             method,
@@ -252,7 +248,12 @@ impl InboundBridgeInputs {
             None
         };
         let forwardable_defaulted: HashSet<String> = if is_function_param {
-            forwardable_defaulted_method_names(&normalized_trait_def, api)
+            normalized_trait_def
+                .methods
+                .iter()
+                .filter(|m| is_forwardable_defaulted_method(m))
+                .map(|m| m.name.clone())
+                .collect()
         } else {
             HashSet::new()
         };

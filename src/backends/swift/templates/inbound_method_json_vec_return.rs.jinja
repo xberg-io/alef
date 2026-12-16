@@ -1,4 +1,5 @@
         let __strings = {{ call_expr }};
+{% if has_default_fallback %}
         let __decoded: ::std::result::Result<{{ native_ty }}, _> = __strings
             .into_iter()
             .map(|s| ::serde_json::from_str::<{{ elem_native_ty }}>(&s))
@@ -12,6 +13,12 @@
                     error = %e,
                     "swift {{ trait_snake }}.{{ method_snake }} returned invalid JSON; returning default"
                 );
-                Default::default()
+                {{ fallback_expr }}
             }
         }
+{% else %}
+        __strings
+            .into_iter()
+            .map(|s| ::serde_json::from_str::<{{ elem_native_ty }}>(&s).expect("swift {{ trait_snake }}.{{ method_snake }} returned invalid JSON"))
+            .collect::<{{ native_ty }}>()
+{% endif %}

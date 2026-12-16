@@ -121,14 +121,14 @@ pub(super) fn emit_inbound_method_impl(
     let call_args_str = call_args.join(", ");
     let direct_call = format!("self.inner.alef_{method_snake}({call_args_str})");
     let default_delegate = is_defaulted.then(|| default_delegate_name_for_wrapper(wrapper_name, method));
+    let delegate_args = method
+        .params
+        .iter()
+        .map(|p| p.name.to_snake_case())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let await_suffix = if method.is_async { ".await" } else { "" };
     let call_expr = if let Some(delegate) = default_delegate.as_deref() {
-        let delegate_args = method
-            .params
-            .iter()
-            .map(|p| p.name.to_snake_case())
-            .collect::<Vec<_>>()
-            .join(", ");
-        let await_suffix = if method.is_async { ".await" } else { "" };
         let capture = if method.is_async {
             let box_name = format!("Swift{trait_name}Box");
             let join = if method.error_type.is_some() {
@@ -138,8 +138,24 @@ pub(super) fn emit_inbound_method_impl(
             } else {
                 ".await.expect(\"swift blocking task panicked\")".to_string()
             };
+            // Bind the shim arguments into fresh locals before the `move` closure: the closure
+            // owns them, while the original parameters must stay live for the default-delegate
+            // fallback after `.await`.
+            let mut arg_bindings = String::new();
+            let blocking_args: Vec<String> = method
+                .params
+                .iter()
+                .zip(call_args.iter())
+                .map(|(p, arg_expr)| {
+                    let param_snake = p.name.to_snake_case();
+                    let local = format!("__alef_call_arg_{param_snake}");
+                    arg_bindings.push_str(&format!("        let {local} = {arg_expr};\n"));
+                    local
+                })
+                .collect();
+            let blocking_args_str = blocking_args.join(", ");
             format!(
-                "        let (__alef_reply, __alef_is_default) = {{\n            let __alef_inner_addr = &self.inner as *const ffi::{box_name} as usize;\n            tokio::task::spawn_blocking(move || {{\n                // SAFETY: `self` is borrowed by this async method for the whole await, so the\n                // wrapper outlives the blocking task.\n                let inner = unsafe {{ &*(__alef_inner_addr as *const ffi::{box_name}) }};\n                let __alef_reply = inner.alef_{method_snake}({call_args_str});\n                let __alef_is_default = inner.alef_bridge_last_call_was_default();\n                (__alef_reply, __alef_is_default)\n            }}){join}\n        }};\n"
+                "{arg_bindings}        let (__alef_reply, __alef_is_default) = {{\n            let __alef_inner_addr = &self.inner as *const ffi::{box_name} as usize;\n            tokio::task::spawn_blocking(move || {{\n                // SAFETY: `self` is borrowed by this async method for the whole await, so the\n                // wrapper outlives the blocking task.\n                let inner = unsafe {{ &*(__alef_inner_addr as *const ffi::{box_name}) }};\n                let __alef_reply = inner.alef_{method_snake}({blocking_args_str});\n                let __alef_is_default = inner.alef_bridge_last_call_was_default();\n                (__alef_reply, __alef_is_default)\n            }}){join}\n        }};\n"
             )
         } else {
             format!(
@@ -191,6 +207,7 @@ pub(super) fn emit_inbound_method_impl(
                 trait_argument => trait_argument,
                 trait_snake => trait_snake,
                 method_snake => &method_snake,
+                wrapper => wrapper_name,
                 param => &writeback.name,
                 has_error => method.error_type.is_some(),
             },
@@ -201,6 +218,15 @@ pub(super) fn emit_inbound_method_impl(
 
     let is_mime_types_pattern = method.returns_ref
         && matches!(&method.return_type, TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::String));
+    let decode_fallback = if inbound_return_type_has_default(&method.return_type, api) {
+        Some("Default::default()".to_string())
+    } else {
+        default_delegate
+            .as_deref()
+            .map(|delegate| format!("{delegate}(self).{}({delegate_args}){await_suffix}", method.name))
+    };
+    let has_decode_fallback = decode_fallback.is_some();
+    let decode_fallback_expr = decode_fallback.as_deref().unwrap_or("");
 
     if method.error_type.is_some() {
         if matches!(method.return_type, TypeRef::Unit) {
@@ -249,6 +275,8 @@ pub(super) fn emit_inbound_method_impl(
                 trait_snake => trait_snake,
                 method_snake => &method_snake,
                 wrapper => wrapper_name,
+                has_default_fallback => has_decode_fallback,
+                fallback_expr => decode_fallback_expr,
             },
         ));
     } else if is_optional_vec_of_named(&method.return_type) {
@@ -278,6 +306,8 @@ pub(super) fn emit_inbound_method_impl(
                 trait_snake => trait_snake,
                 method_snake => &method_snake,
                 wrapper => wrapper_name,
+                has_default_fallback => has_decode_fallback,
+                fallback_expr => decode_fallback_expr,
             },
         ));
     } else if needs_inbound_json_bridge(&method.return_type) {
@@ -290,6 +320,8 @@ pub(super) fn emit_inbound_method_impl(
                 trait_snake => trait_snake,
                 method_snake => &method_snake,
                 wrapper => wrapper_name,
+                has_default_fallback => has_decode_fallback,
+                fallback_expr => decode_fallback_expr,
             },
         ));
     } else {
@@ -410,6 +442,27 @@ fn inbound_call_arg(p: &ParamDef, preserve_for_default_delegate: bool) -> String
         return local;
     }
     format!("{local}.clone()")
+}
+
+/// Whether the native Rust return type used after JSON decoding implements `Default`, so
+/// an infallible method can log and return a default on malformed JSON. Containers are always
+/// defaultable; named structs/enums only when the IR saw a `Default` impl.
+fn inbound_return_type_has_default(ty: &TypeRef, api: &ApiSurface) -> bool {
+    match ty {
+        TypeRef::Named(name) => api
+            .types
+            .iter()
+            .find(|t| t.name.as_str() == name.as_str())
+            .map(|t| t.has_default)
+            .or_else(|| {
+                api.enums
+                    .iter()
+                    .find(|e| e.name.as_str() == name.as_str())
+                    .map(|e| e.has_default)
+            })
+            .unwrap_or(false),
+        _ => true,
+    }
 }
 
 fn inbound_param_is_copy(p: &ParamDef) -> bool {

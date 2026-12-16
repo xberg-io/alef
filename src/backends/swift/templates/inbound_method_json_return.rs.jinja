@@ -1,4 +1,5 @@
         let json = {{ call_expr }};
+{% if has_default_fallback %}
         match ::serde_json::from_str::<{{ native_ty }}>(&json) {
             Ok(value) => value,
             Err(e) => {
@@ -8,6 +9,10 @@
                     error = %e,
                     "swift {{ trait_snake }}.{{ method_snake }} returned invalid JSON; returning default"
                 );
-                Default::default()
+                {{ fallback_expr }}
             }
         }
+{% else %}
+        ::serde_json::from_str::<{{ native_ty }}>(&json)
+            .expect("swift {{ trait_snake }}.{{ method_snake }} returned invalid JSON")
+{% endif %}
