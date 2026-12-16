@@ -427,6 +427,7 @@ result_type = "WalkOutcome"
                 ..ParamDef::default()
             }],
             return_type: TypeRef::Named("WalkOutcome".to_string()),
+            original_return_type: None,
             receiver: Some(ReceiverKind::RefMut),
             cfg: None,
             is_async: false,
@@ -620,6 +621,7 @@ options_field = "renderer"
             },
         ],
         return_type: TypeRef::Named("RenderedDocument".to_string()),
+        original_return_type: None,
         is_async: false,
         error_type: Some("RenderError".to_string()),
         doc: String::new(),

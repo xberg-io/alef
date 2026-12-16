@@ -22,6 +22,7 @@ fn make_fixture_surface() -> ApiSurface {
         name: "new".to_owned(),
         params: vec![],
         return_type: TypeRef::Unit,
+        original_return_type: None,
         is_async: false,
         is_static: true,
         error_type: None,
@@ -49,6 +50,7 @@ fn make_fixture_surface() -> ApiSurface {
             ..ParamDef::default()
         }],
         return_type: TypeRef::Named("TestService".to_owned()),
+        original_return_type: None,
         is_async: false,
         is_static: false,
         error_type: None,
@@ -131,6 +133,7 @@ fn make_fixture_surface() -> ApiSurface {
             ..ParamDef::default()
         }],
         return_type: TypeRef::Named("ResponseData".to_owned()),
+        original_return_type: None,
         is_async: true,
         is_static: false,
         error_type: Some("HandlerError".to_owned()),
@@ -187,6 +190,7 @@ fn make_config_configurator() -> MethodDef {
             ..ParamDef::default()
         }],
         return_type: TypeRef::Named("TestService".to_owned()),
+        original_return_type: None,
         is_async: false,
         is_static: false,
         error_type: None,

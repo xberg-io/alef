@@ -64,6 +64,7 @@ fn make_method(name: &str, params: Vec<(&str, TypeRef)>, ret: TypeRef, is_async:
         name: name.to_string(),
         params: params.into_iter().map(|(n, ty)| make_param(n, ty)).collect(),
         return_type: ret,
+        original_return_type: None,
         is_async,
         is_static: false,
         error_type: Some("Error".to_string()),

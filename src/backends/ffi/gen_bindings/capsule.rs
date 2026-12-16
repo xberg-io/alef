@@ -129,6 +129,7 @@ mod tests {
             original_rust_path: String::new(),
             params: vec![],
             return_type: ret,
+            original_return_type: None,
             is_async: false,
             error_type: None,
             doc: String::new(),

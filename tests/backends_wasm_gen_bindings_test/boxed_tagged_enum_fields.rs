@@ -68,6 +68,7 @@ fn visit_fn_for(enum_name: &str) -> FunctionDef {
             core_wrapper: alef::core::ir::CoreWrapper::None,
         }],
         return_type: TypeRef::Primitive(PrimitiveType::Bool),
+        original_return_type: None,
         is_async: false,
         error_type: None,
         doc: String::new(),

@@ -6,6 +6,7 @@ fn method_with_trait_source(name: &str, trait_source: Option<&str>) -> MethodDef
         name: name.into(),
         params: vec![],
         return_type: TypeRef::Unit,
+        original_return_type: None,
         is_async: false,
         is_static: false,
         error_type: None,

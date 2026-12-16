@@ -72,6 +72,7 @@ mod tests {
             name: name.to_string(),
             params: Vec::new(),
             return_type: TypeRef::Primitive(crate::core::ir::PrimitiveType::U16),
+            original_return_type: None,
             is_async: false,
             is_static: false,
             error_type: None,

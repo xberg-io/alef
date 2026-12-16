@@ -7,7 +7,7 @@ use crate::docs::examples::render_function_example;
 use crate::docs::examples::render_function_example_with_api;
 use crate::docs::formatting::{doc_type_with_optional, escape_table_cell, format_error_phrase};
 use crate::docs::naming::{field_name, func_name, lang_code_fence};
-use crate::docs::rust_types::rust_param_type;
+use crate::docs::rust_types::{rust_param_type, rust_return_type};
 use crate::docs::signatures::render_function_signature;
 use crate::docs::{clean_doc, doc_type, template_env, version_labels};
 
@@ -118,6 +118,7 @@ pub(super) fn render_function(
     push_returns(
         &mut out,
         &func.return_type,
+        func.original_return_type.as_deref(),
         func.error_type.as_deref(),
         lang,
         ffi_prefix,
@@ -180,6 +181,7 @@ pub(super) fn push_parameters_table(
 
 pub(super) struct ReturnsRender<'a> {
     pub return_type: &'a TypeRef,
+    pub original_return_type: Option<&'a str>,
     pub return_type_override: Option<&'a str>,
     pub error_type: Option<&'a str>,
     pub lang: Language,
@@ -190,6 +192,7 @@ pub(super) struct ReturnsRender<'a> {
 pub(super) fn push_returns(
     out: &mut String,
     return_type: &TypeRef,
+    original_return_type: Option<&str>,
     error_type: Option<&str>,
     lang: Language,
     ffi_prefix: &str,
@@ -199,6 +202,7 @@ pub(super) fn push_returns(
         out,
         &ReturnsRender {
             return_type,
+            original_return_type,
             return_type_override: None,
             error_type,
             lang,
@@ -211,6 +215,7 @@ pub(super) fn push_returns(
 pub(super) fn push_returns_with_override(out: &mut String, render: &ReturnsRender<'_>) {
     let &ReturnsRender {
         return_type,
+        original_return_type,
         return_type_override,
         error_type,
         lang,
@@ -250,6 +255,8 @@ pub(super) fn push_returns_with_override(out: &mut String, render: &ReturnsRende
     let ret_ty = return_type_override.map(str::to_string).unwrap_or_else(|| {
         if lang == Language::Zig {
             crate::backends::zig::zig_boundary_return_type(return_type, api)
+        } else if lang == Language::Rust {
+            rust_return_type(return_type, original_return_type, ffi_prefix)
         } else {
             doc_type(return_type, lang, ffi_prefix)
         }
@@ -365,6 +372,7 @@ This function is intentionally excluded from language bindings."#
         push_returns(
             &mut returns_prose,
             &func.return_type,
+            func.original_return_type.as_deref(),
             func.error_type.as_deref(),
             Language::C,
             TEST_PREFIX,
@@ -393,6 +401,7 @@ This function is intentionally excluded from language bindings."#
         push_returns(
             &mut returns_prose,
             &func.return_type,
+            func.original_return_type.as_deref(),
             func.error_type.as_deref(),
             Language::C,
             TEST_PREFIX,
@@ -414,6 +423,7 @@ This function is intentionally excluded from language bindings."#
             &mut out,
             &ReturnsRender {
                 return_type: &TypeRef::Unit,
+                original_return_type: None,
                 return_type_override: Some("StreamHandle"),
                 error_type: Some("StreamError"),
                 lang: Language::C,

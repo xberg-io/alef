@@ -634,6 +634,7 @@ pub(super) fn render_method(
         &mut out,
         &ReturnsRender {
             return_type: &method.return_type,
+            original_return_type: method.original_return_type.as_deref(),
             return_type_override: docs_override.as_ref().map(|override_| override_.return_type.as_str()),
             error_type: method.error_type.as_deref(),
             lang,

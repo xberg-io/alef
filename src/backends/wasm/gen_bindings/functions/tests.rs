@@ -50,6 +50,7 @@ pub(super) fn async_function(params: Vec<ParamDef>) -> FunctionDef {
         original_rust_path: String::new(),
         params,
         return_type: TypeRef::Unit,
+        original_return_type: None,
         is_async: true,
         error_type: Some("CrawlError".to_string()),
         doc: String::new(),

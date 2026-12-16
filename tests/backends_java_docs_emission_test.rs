@@ -195,6 +195,7 @@ fn opaque_handle_instance_method_emits_javadoc_above_signature() {
                     core_wrapper: alef::core::ir::CoreWrapper::None,
                 }],
                 return_type: TypeRef::String,
+                original_return_type: None,
                 is_async: false,
                 is_static: false,
                 error_type: Some("DemoError".into()),
@@ -276,6 +277,7 @@ fn free_function_javadoc_uses_generated_exception_name() {
                 ..Default::default()
             }],
             return_type: TypeRef::String,
+            original_return_type: None,
             is_async: false,
             error_type: Some("DemoError".to_string()),
             doc: "Extract text.\n\n# Errors\nReturns an error when input is invalid.".to_string(),
@@ -563,6 +565,7 @@ fn free_function_facade_emits_javadoc_above_static_method() {
                 core_wrapper: alef::core::ir::CoreWrapper::None,
             }],
             return_type: TypeRef::String,
+            original_return_type: None,
             is_async: false,
             error_type: Some("DemoError".into()),
             doc: "Build a localised greeting for the supplied subject.".into(),

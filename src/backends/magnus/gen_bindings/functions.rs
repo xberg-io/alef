@@ -61,6 +61,7 @@ gem_name = "test_lib"
                 core_wrapper: crate::core::ir::CoreWrapper::None,
             }],
             return_type: TypeRef::String,
+            original_return_type: None,
             is_async: false,
             error_type: if error { Some("Error".to_string()) } else { None },
             doc: String::new(),

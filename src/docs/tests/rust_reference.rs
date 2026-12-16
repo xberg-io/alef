@@ -427,3 +427,85 @@ fn binding_reference_still_omits_a_rust_only_enum_function() {
         "a binding-excluded Rust function must stay absent from binding docs; got:\n{python}"
     );
 }
+
+fn api_with_sanitized_free_function_return() -> ApiSurface {
+    let mut api = make_minimal_api("1.0.0");
+    let mut function = make_function(
+        "split_and_extract_with_options",
+        vec![],
+        TypeRef::Vec(Box::new(TypeRef::String)),
+        true,
+        Some("XbergError"),
+    );
+    function.sanitized = true;
+    function.return_sanitized = true;
+    function.original_return_type = Some("Vec<SplitSegment>".to_string());
+    api.functions = vec![function];
+    api
+}
+
+#[test]
+fn rust_reference_restores_a_sanitized_free_function_return_type() {
+    let (rust, python) = rust_and_python_pages(&api_with_sanitized_free_function_return());
+
+    assert!(
+        rust.contains("pub async fn split_and_extract_with_options() -> Result<Vec<SplitSegment>, XbergError>"),
+        "the Rust signature must name the declared return type; got:\n{rust}"
+    );
+    assert!(
+        rust.contains("**Returns:** `Vec<SplitSegment>`"),
+        "the Returns line must name the declared return type; got:\n{rust}"
+    );
+    assert!(
+        !rust.contains("Result<Vec<String>, XbergError>") && !rust.contains("**Returns:** `Vec<String>`"),
+        "the sanitized String placeholder must not reach the Rust reference; got:\n{rust}"
+    );
+    assert!(
+        python.contains("-> list[str]") && !python.contains("SplitSegment"),
+        "binding docs must keep rendering the sanitized return type; got:\n{python}"
+    );
+}
+
+fn api_with_sanitized_method_return() -> ApiSurface {
+    let mut api = make_minimal_api("1.0.0");
+    let mut ty = empty_type("Splitter");
+    ty.is_opaque = true;
+    let mut method = MethodDef {
+        receiver: Some(ReceiverKind::Ref),
+        ..make_method(
+            "segments",
+            vec![],
+            TypeRef::Vec(Box::new(TypeRef::String)),
+            false,
+            false,
+            Some("XbergError"),
+        )
+    };
+    method.sanitized = true;
+    method.original_return_type = Some("Vec<SplitSegment>".to_string());
+    ty.methods = vec![method];
+    api.types = vec![ty];
+    api
+}
+
+#[test]
+fn rust_reference_restores_a_sanitized_method_return_type() {
+    let (rust, python) = rust_and_python_pages(&api_with_sanitized_method_return());
+
+    assert!(
+        rust.contains("pub fn segments(&self) -> Result<Vec<SplitSegment>, XbergError>"),
+        "the Rust method signature must name the declared return type; got:\n{rust}"
+    );
+    assert!(
+        rust.contains("**Returns:** `Vec<SplitSegment>`"),
+        "the method Returns line must name the declared return type; got:\n{rust}"
+    );
+    assert!(
+        !rust.contains("Result<Vec<String>, XbergError>") && !rust.contains("**Returns:** `Vec<String>`"),
+        "the sanitized String placeholder must not reach the Rust reference; got:\n{rust}"
+    );
+    assert!(
+        python.contains("-> list[str]") && !python.contains("SplitSegment"),
+        "binding docs must keep rendering the sanitized method return type; got:\n{python}"
+    );
+}

@@ -96,6 +96,7 @@ fn make_api_surface() -> ApiSurface {
             original_rust_path: String::new(),
             params: vec![],
             return_type: TypeRef::String,
+            original_return_type: None,
             is_async: false,
             error_type: None,
             doc: String::new(),

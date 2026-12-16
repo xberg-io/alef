@@ -39,6 +39,7 @@ fn streaming_method(name: &str) -> MethodDef {
         name: name.to_string(),
         params: vec![],
         return_type: TypeRef::Unit,
+        original_return_type: None,
         is_async: true,
         is_static: false,
         error_type: Some("TestError".to_string()),

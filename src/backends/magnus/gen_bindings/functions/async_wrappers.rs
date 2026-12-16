@@ -274,6 +274,7 @@ mod unimplemented_body_matches_signature_tests {
                 core_wrapper: CoreWrapper::None,
             }],
             return_type,
+            original_return_type: None,
             is_async: true,
             error_type: if error { Some("Error".to_string()) } else { None },
             doc: String::new(),

@@ -131,6 +131,7 @@ fn sample_method(name: &str, return_type: TypeRef) -> crate::core::ir::MethodDef
         name: name.to_string(),
         params: vec![],
         return_type,
+        original_return_type: None,
         is_async: false,
         is_static: false,
         error_type: None,

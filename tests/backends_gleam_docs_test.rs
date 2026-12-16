@@ -31,6 +31,7 @@ fn test_gleam_doc_emitted_for_function() {
             original_rust_path: String::new(),
             params: vec![],
             return_type: TypeRef::String,
+            original_return_type: None,
             is_async: false,
             error_type: None,
             doc: "This is a test function.".to_string(),

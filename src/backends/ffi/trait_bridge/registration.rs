@@ -607,6 +607,7 @@ mod tests {
             name: name.to_string(),
             params: vec![],
             return_type: TypeRef::Unit,
+            original_return_type: None,
             is_async: false,
             is_static: false,
             error_type: Some("Box<dyn std::error::Error + Send + Sync>".to_string()),

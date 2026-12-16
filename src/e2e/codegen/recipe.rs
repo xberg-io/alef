@@ -725,6 +725,7 @@ mod tests {
                 },
             ],
             return_type: TypeRef::Named("SecondaryTrait".to_string()),
+            original_return_type: None,
             is_async: false,
             is_static: false,
             error_type: None,

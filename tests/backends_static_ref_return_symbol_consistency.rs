@@ -46,6 +46,7 @@ fn registry_api() -> ApiSurface {
         name: "global".to_string(),
         params: vec![],
         return_type: TypeRef::Named("Registry".to_string()),
+        original_return_type: None,
         is_async: false,
         is_static: true,
         error_type: None,

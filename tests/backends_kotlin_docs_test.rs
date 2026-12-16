@@ -43,6 +43,7 @@ fn test_kdoc_emitted_for_function() {
             original_rust_path: String::new(),
             params: vec![],
             return_type: TypeRef::Unit,
+            original_return_type: None,
             is_async: false,
             error_type: None,
             doc: "This function does something useful.".to_string(),

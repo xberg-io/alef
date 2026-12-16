@@ -45,6 +45,7 @@ fn make_trait_method(name: &str, params: Vec<ParamDef>, return_type: TypeRef, ha
         name: name.to_string(),
         params,
         return_type,
+        original_return_type: None,
         is_async: false,
         is_static: false,
         error_type: if has_error {
@@ -256,6 +257,7 @@ fn test_options_field_visitor_wrapper_uses_bridge_config_not_convert_names() {
                 },
             ],
             return_type: TypeRef::Named("RenderOutput".to_string()),
+            original_return_type: None,
             is_async: false,
             error_type: Some("Error".to_string()),
             doc: "Render a document.".to_string(),

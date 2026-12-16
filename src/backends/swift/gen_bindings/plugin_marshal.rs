@@ -411,6 +411,7 @@ mod tests {
                 })
                 .collect(),
             return_type,
+            original_return_type: None,
             error_type,
             is_async: false,
             is_static: false,

@@ -43,6 +43,7 @@ mod plugin_trait_stub_generation {
             name: name.to_string(),
             params,
             return_type,
+            original_return_type: None,
             is_async,
             is_static: false,
             error_type: None,

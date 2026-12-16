@@ -153,6 +153,7 @@ fn test_generated_code_example() {
                 },
             ],
             return_type: TypeRef::String,
+            original_return_type: None,
             is_async: false,
             error_type: Some("Error".to_string()),
             doc: "Extract text from a file synchronously".to_string(),

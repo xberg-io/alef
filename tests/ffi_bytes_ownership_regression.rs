@@ -76,6 +76,7 @@ fn borrowed_bytes_method() -> MethodDef {
         name: "as_bytes".to_string(),
         params: vec![],
         return_type: TypeRef::Bytes,
+        original_return_type: None,
         is_async: false,
         is_static: false,
         error_type: None,

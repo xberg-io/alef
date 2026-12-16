@@ -31,6 +31,7 @@ fn test_dartdoc_emitted_for_bridge_function() {
             original_rust_path: String::new(),
             params: vec![],
             return_type: TypeRef::String,
+            original_return_type: None,
             is_async: false,
             error_type: None,
             doc: "A test function that returns a string.".to_string(),

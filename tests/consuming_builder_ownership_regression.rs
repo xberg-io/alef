@@ -76,6 +76,7 @@ fn consuming_method() -> MethodDef {
         name: "with_cors".to_string(),
         params: vec![],
         return_type: TypeRef::Named("RouteBuilder".to_string()),
+        original_return_type: None,
         is_async: false,
         is_static: false,
         error_type: Some("BuildError".to_string()),

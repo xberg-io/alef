@@ -15,6 +15,7 @@ fn trait_bridge_method() -> MethodDef {
         name: "probe".to_string(),
         params: vec![],
         return_type: TypeRef::Primitive(crate::core::ir::PrimitiveType::U64),
+        original_return_type: None,
         is_async: false,
         is_static: false,
         error_type: None,

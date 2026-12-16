@@ -194,6 +194,7 @@ fn test_generate_docs_post_processing_wraps_bare_urls() {
             original_rust_path: String::new(),
             params: vec![],
             return_type: TypeRef::String,
+            original_return_type: None,
             is_async: false,
             error_type: None,
             doc: "Fetches from https://example.com directly.".to_string(),

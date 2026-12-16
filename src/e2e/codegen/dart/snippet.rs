@@ -503,6 +503,7 @@ mod tests {
             name: name.to_string(),
             params: vec![],
             return_type: crate::core::ir::TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool),
+            original_return_type: None,
             is_async: true,
             is_static: false,
             error_type: None,

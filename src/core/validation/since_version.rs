@@ -242,6 +242,7 @@ mod tests {
             original_rust_path: String::new(),
             params: Vec::<ParamDef>::new(),
             return_type: TypeRef::Unit,
+            original_return_type: None,
             is_async: false,
             error_type: None,
             doc: String::new(),

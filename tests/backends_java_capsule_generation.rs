@@ -16,6 +16,7 @@ fn capsule_function(name: &str) -> FunctionDef {
         original_rust_path: String::new(),
         params: vec![],
         return_type: TypeRef::Named("Language".to_string()),
+        original_return_type: None,
         error_type: None,
         is_async: false,
         doc: "Get a language grammar.".to_string(),

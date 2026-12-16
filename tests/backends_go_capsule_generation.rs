@@ -56,6 +56,7 @@ fn capsule_function() -> FunctionDef {
             core_wrapper: alef::core::ir::CoreWrapper::None,
         }],
         return_type: TypeRef::Named("Language".to_string()),
+        original_return_type: None,
         error_type: Some("Error".to_string()),
         is_async: false,
         doc: "Get a language grammar by name.".to_string(),

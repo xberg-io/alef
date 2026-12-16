@@ -114,6 +114,7 @@ fn test_service_module_included_when_services_present() {
             name: "new".to_string(),
             params: vec![],
             return_type: TypeRef::Unit,
+            original_return_type: None,
             is_async: false,
             is_static: true,
             error_type: None,
@@ -339,6 +340,7 @@ fn test_default_typed_named_param_is_passed_through_in_public_wrapper() {
             ..Default::default()
         }],
         return_type: TypeRef::Unit,
+        original_return_type: None,
         is_async: false,
         error_type: Some("MyError".to_string()),
         doc: "Extract a document.".to_string(),

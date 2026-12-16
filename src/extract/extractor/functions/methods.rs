@@ -54,6 +54,7 @@ pub(crate) fn extract_method(
         name,
         params,
         return_type,
+        original_return_type: None,
         is_async,
         is_static,
         error_type,

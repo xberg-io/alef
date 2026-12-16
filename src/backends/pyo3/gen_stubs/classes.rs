@@ -493,6 +493,7 @@ mod tests {
             name: name.to_string(),
             params: Vec::new(),
             return_type: TypeRef::Named("Ignored".to_string()),
+            original_return_type: None,
             is_async: true,
             is_static: false,
             error_type: None,

@@ -193,6 +193,7 @@ fn simple_function_def() -> FunctionDef {
             core_wrapper: alef::core::ir::CoreWrapper::None,
         }],
         return_type: TypeRef::Primitive(PrimitiveType::U32),
+        original_return_type: None,
         is_async: false,
         error_type: None,
         doc: "Process a string input.".to_string(),

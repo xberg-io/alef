@@ -731,6 +731,7 @@ fn test_scaffold_node_index_js_re_exports_service_api() {
             name: "new".to_string(),
             params: vec![],
             return_type: crate::core::ir::TypeRef::Named("App".to_string()),
+            original_return_type: None,
             is_async: false,
             is_static: true,
             error_type: None,
