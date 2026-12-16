@@ -67,6 +67,38 @@ pub(in crate::backends::ffi::gen_bindings) fn returns_bytes_out_params(ty: &Type
     }
 }
 
+fn nul_return_error_arm(indent: &str, return_len_key: &str) -> String {
+    format!(
+        "{indent}Err(error) => {{\n\
+         {indent}    set_last_error(\n\
+         {indent}        ALEF_FFI_CONVERSION_ERROR,\n\
+         {indent}        &format!(\n\
+         {indent}            \"{return_len_key}: return value contains an interior NUL byte at position {{}}\",\n\
+         {indent}            error.nul_position(),\n\
+         {indent}        ),\n\
+         {indent}    );\n\
+         {indent}    set_last_return_len(\"{return_len_key}\", 0);\n\
+         {indent}    std::ptr::null_mut()\n\
+         {indent}}}"
+    )
+}
+
+fn json_serialization_error_arm(indent: &str, return_len_key: &str) -> String {
+    format!(
+        "{indent}Err(error) => {{\n\
+         {indent}    set_last_error(\n\
+         {indent}        ALEF_FFI_CONVERSION_ERROR,\n\
+         {indent}        &format!(\n\
+         {indent}            \"{return_len_key}: failed to serialize return value as JSON: {{}}\",\n\
+         {indent}            error,\n\
+         {indent}        ),\n\
+         {indent}    );\n\
+         {indent}    set_last_return_len(\"{return_len_key}\", 0);\n\
+         {indent}    std::ptr::null_mut()\n\
+         {indent}}}"
+    )
+}
+
 /// Generate a C-string return expression that records the byte length before
 /// transferring ownership to the caller.
 ///
@@ -74,56 +106,54 @@ pub(in crate::backends::ffi::gen_bindings) fn returns_bytes_out_params(ty: &Type
 /// re-executing the wrapped Rust function.
 pub(super) fn gen_owned_c_char_to_c_with_len(expr: &str, ty: &TypeRef, indent: &str, return_len_key: &str) -> String {
     match ty {
-        TypeRef::String | TypeRef::Char => format!(
-            "{indent}{{\n\
-             {indent}    let __alef_return = {expr}.to_string();\n\
-             {indent}    match CString::new(__alef_return) {{\n\
-             {indent}        Ok(cs) => {{\n\
-             {indent}            set_last_return_len(\"{return_len_key}\", cs.as_bytes().len());\n\
-             {indent}            cs.into_raw()\n\
-             {indent}        }}\n\
-             {indent}        Err(_) => {{\n\
-             {indent}            set_last_return_len(\"{return_len_key}\", 0);\n\
-             {indent}            std::ptr::null_mut()\n\
-             {indent}        }}\n\
-             {indent}    }}\n\
-             {indent}}}"
-        ),
-        TypeRef::Path => format!(
-            "{indent}{{\n\
-             {indent}    let __alef_return = {expr}.to_string_lossy().to_string();\n\
-             {indent}    match CString::new(__alef_return) {{\n\
-             {indent}        Ok(cs) => {{\n\
-             {indent}            set_last_return_len(\"{return_len_key}\", cs.as_bytes().len());\n\
-             {indent}            cs.into_raw()\n\
-             {indent}        }}\n\
-             {indent}        Err(_) => {{\n\
-             {indent}            set_last_return_len(\"{return_len_key}\", 0);\n\
-             {indent}            std::ptr::null_mut()\n\
-             {indent}        }}\n\
-             {indent}    }}\n\
-             {indent}}}"
-        ),
-        TypeRef::Json | TypeRef::Vec(_) | TypeRef::Map(_, _) => format!(
-            "{indent}{{\n\
-             {indent}    match serde_json::to_string(&{expr}) {{\n\
-             {indent}        Ok(__alef_return) => match CString::new(__alef_return) {{\n\
-             {indent}            Ok(cs) => {{\n\
-             {indent}                set_last_return_len(\"{return_len_key}\", cs.as_bytes().len());\n\
-             {indent}                cs.into_raw()\n\
-             {indent}            }}\n\
-             {indent}            Err(_) => {{\n\
-             {indent}                set_last_return_len(\"{return_len_key}\", 0);\n\
-             {indent}                std::ptr::null_mut()\n\
-             {indent}            }}\n\
-             {indent}        }},\n\
-             {indent}        Err(_) => {{\n\
-             {indent}            set_last_return_len(\"{return_len_key}\", 0);\n\
-             {indent}            std::ptr::null_mut()\n\
-             {indent}        }}\n\
-             {indent}    }}\n\
-             {indent}}}"
-        ),
+        TypeRef::String | TypeRef::Char => {
+            let nul_error = nul_return_error_arm(&format!("{indent}        "), return_len_key);
+            format!(
+                "{indent}{{\n\
+                 {indent}    let __alef_return = {expr}.to_string();\n\
+                 {indent}    match CString::new(__alef_return) {{\n\
+                 {indent}        Ok(cs) => {{\n\
+                 {indent}            set_last_return_len(\"{return_len_key}\", cs.as_bytes().len());\n\
+                 {indent}            cs.into_raw()\n\
+                 {indent}        }}\n\
+                 {nul_error}\n\
+                 {indent}    }}\n\
+                 {indent}}}"
+            )
+        }
+        TypeRef::Path => {
+            let nul_error = nul_return_error_arm(&format!("{indent}        "), return_len_key);
+            format!(
+                "{indent}{{\n\
+                 {indent}    let __alef_return = {expr}.to_string_lossy().to_string();\n\
+                 {indent}    match CString::new(__alef_return) {{\n\
+                 {indent}        Ok(cs) => {{\n\
+                 {indent}            set_last_return_len(\"{return_len_key}\", cs.as_bytes().len());\n\
+                 {indent}            cs.into_raw()\n\
+                 {indent}        }}\n\
+                 {nul_error}\n\
+                 {indent}    }}\n\
+                 {indent}}}"
+            )
+        }
+        TypeRef::Json | TypeRef::Vec(_) | TypeRef::Map(_, _) => {
+            let nul_error = nul_return_error_arm(&format!("{indent}            "), return_len_key);
+            let serialization_error = json_serialization_error_arm(&format!("{indent}        "), return_len_key);
+            format!(
+                "{indent}{{\n\
+                 {indent}    match serde_json::to_string(&{expr}) {{\n\
+                 {indent}        Ok(__alef_return) => match CString::new(__alef_return) {{\n\
+                 {indent}            Ok(cs) => {{\n\
+                 {indent}                set_last_return_len(\"{return_len_key}\", cs.as_bytes().len());\n\
+                 {indent}                cs.into_raw()\n\
+                 {indent}            }}\n\
+                 {nul_error}\n\
+                 {indent}        }},\n\
+                 {serialization_error}\n\
+                 {indent}    }}\n\
+                 {indent}}}"
+            )
+        }
         TypeRef::Optional(inner) => {
             let inner_conversion =
                 gen_owned_c_char_to_c_with_len("val", inner, &format!("{indent}        "), return_len_key);
