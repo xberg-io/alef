@@ -434,9 +434,9 @@ mod tests {
 
     /// When a host returns a value that does not match a struct return type, the bridge
     /// deserializes it via `serde_json::from_str::<ReturnType>(...)`. The failure message must
-    /// name the expected return TYPE and hint that the value must be a mapping matching the
-    /// type's fields, so the host can fix their return value. The serde error (`{e}`) already
-    /// carries the offending field/path. Regression test for issue #138.
+    /// name the expected return TYPE and list the accepted shapes (native object, dataclass,
+    /// mapping or JSON string), so the host can fix their return value. The serde error (`{e}`)
+    /// already carries the offending field/path. Regression test for issue #138.
     #[test]
     fn trait_callback_deserialize_error_names_return_type() {
         use crate::codegen::generators::trait_bridge::{TraitBridgeGenerator, TraitBridgeSpec};
@@ -503,8 +503,8 @@ mod tests {
                 "deserialize error must name the expected return type `Doc` (is_async={is_async}):\n{body}"
             );
             assert!(
-                body.contains("must be a mapping"),
-                "deserialize error must hint the value must be a mapping matching the type's fields (is_async={is_async}):\n{body}"
+                body.contains("native object, a dataclass or mapping matching the fields of `Doc`, or a JSON string"),
+                "deserialize error must list the accepted return shapes (is_async={is_async}):\n{body}"
             );
         }
     }
@@ -584,6 +584,18 @@ mod tests {
             assert!(
                 body.contains("serde_json::from_str"),
                 "the JSON/mapping fallback must remain (is_async={is_async}):\n{body}"
+            );
+            assert!(
+                body.contains("__dataclass_fields__")
+                    && body.contains("py.import(\"dataclasses\")")
+                    && body.contains("call_method1(\"asdict\""),
+                "a returned dataclass must convert via dataclasses.asdict (is_async={is_async}):\n{body}"
+            );
+            assert!(
+                body.contains("py.import(\"json\")")
+                    && body.contains("call_method1(\"dumps\"")
+                    && body.contains("extract::<String>()"),
+                "a returned mapping/dict or JSON string must serialize through json (is_async={is_async}):\n{body}"
             );
         }
     }
@@ -748,9 +760,9 @@ mod tests {
         );
     }
 
-    /// Regression: a struct return (as opposed to a unit-only enum) must keep the strict
-    /// mapping-only deserialization and error wording — a bare string can't represent a
-    /// struct's fields, so the fallback added for unit enums must not apply here.
+    /// Regression: a struct return (as opposed to a unit-only enum) must keep strict mapping
+    /// deserialization and error wording — a bare string can't represent a struct's fields, so
+    /// the fallback added for unit enums must not apply here.
     #[test]
     fn sync_struct_return_keeps_strict_mapping_error() {
         use crate::codegen::generators::trait_bridge::{TraitBridgeGenerator, TraitBridgeSpec};
@@ -808,7 +820,7 @@ mod tests {
 
         let body = generator.gen_sync_method_body(&method, &spec);
         assert!(
-            body.contains("must be a mapping"),
+            body.contains("mapping matching the fields of `Doc`"),
             "struct deserialize error must keep the mapping-fields wording:\n{body}"
         );
         assert!(

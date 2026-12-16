@@ -282,7 +282,7 @@ assert data == {"label": "first"}, data
 
 /// The native `bytes` field extracts only `bytes`/`bytearray`, while the dataclass accepts any
 /// buffer or int sequence; the converter must coerce a list into `bytes` before building the
-/// native object and leave real `bytes`/`bytearray` untouched.
+/// native object through a helper that rejects bare ints (whose `bytes(n)` would allocate).
 #[test]
 fn converter_coerces_non_bytes_buffers_for_bytes_fields() {
     let payload = TypeDef {
@@ -321,11 +321,121 @@ fn converter_coerces_non_bytes_buffers_for_bytes_fields() {
         ..ApiSurface::default()
     });
     assert!(
-        api_py.contains("value.data if isinstance(value.data, (bytes, bytearray)) else bytes(value.data)"),
-        "a required bytes field must be coerced to bytes:\n{api_py}"
+        api_py.contains("def _alef_to_bytes(value: object) -> bytes | bytearray:"),
+        "the generated module must define the bytes coercion helper:\n{api_py}"
     );
     assert!(
-        api_py.contains("None if value.extra is None else (value.extra if isinstance(value.extra, (bytes, bytearray)) else bytes(value.extra))"),
+        api_py.contains("data=(_alef_to_bytes(value.data))"),
+        "a required bytes field must be coerced through the helper:\n{api_py}"
+    );
+    assert!(
+        api_py.contains("extra=(None if value.extra is None else _alef_to_bytes(value.extra))"),
         "an optional bytes field must pass None through and coerce the rest:\n{api_py}"
+    );
+    assert!(
+        !api_py.contains("bytes(value.data)") && !api_py.contains("bytes(value.extra)"),
+        "no bytes field may call bytes(...) without the int guard:\n{api_py}"
+    );
+}
+
+/// #1119: a bare `int` (including `bool`) passed to a `bytes` field must raise `TypeError`
+/// instead of reaching `bytes(n)` and allocating an `n`-byte zero-filled buffer. Lists of ints
+/// and buffer objects keep converting.
+#[test]
+fn bytes_field_converter_rejects_int_and_accepts_lists_and_buffers() {
+    let payload = TypeDef {
+        name: "Payload".to_owned(),
+        rust_path: "sample_core::Payload".to_owned(),
+        has_default: true,
+        fields: vec![
+            FieldDef {
+                name: "data".to_owned(),
+                ty: TypeRef::Bytes,
+                ..FieldDef::default()
+            },
+            FieldDef {
+                name: "extra".to_owned(),
+                ty: TypeRef::Bytes,
+                optional: true,
+                ..FieldDef::default()
+            },
+        ],
+        ..TypeDef::default()
+    };
+    let submit = FunctionDef {
+        name: "submit".to_owned(),
+        rust_path: "sample_core::submit".to_owned(),
+        params: vec![ParamDef {
+            name: "payload".to_owned(),
+            ty: TypeRef::Named("Payload".to_owned()),
+            ..ParamDef::default()
+        }],
+        return_type: TypeRef::Unit,
+        ..FunctionDef::default()
+    };
+    let api = ApiSurface {
+        types: vec![payload],
+        functions: vec![submit],
+        ..ApiSurface::default()
+    };
+    let api_py = render(&api);
+
+    let python = crate::backends::pyo3::gen_bindings::probe_python();
+    let directory = tempfile::tempdir().expect("temporary Python package");
+    let package = directory.path().join(PACKAGE_NAME);
+    std::fs::create_dir_all(&package).expect("temporary package directory");
+    std::fs::write(package.join("__init__.py"), "").expect("package marker");
+    std::fs::write(
+        package.join("options.py"),
+        "from dataclasses import dataclass\n\n@dataclass(frozen=True)\nclass Payload:\n    data: bytes = b\"\"\n    extra: bytes | None = None\n",
+    )
+    .expect("options stub module");
+    std::fs::write(package.join("api.py"), api_py).expect("generated facade module");
+    std::fs::write(
+        package.join(format!("{MODULE_NAME}.py")),
+        "class Payload:\n    def __init__(self, data=None, extra=None):\n        self.data = data\n        self.extra = extra\n",
+    )
+    .expect("native stub module");
+
+    let probe = r#"
+from sample_pkg.api import _alef_to_bytes, _to_rust_payload
+from sample_pkg.options import Payload
+
+assert _alef_to_bytes(b"abc") == b"abc"
+assert _alef_to_bytes(bytearray(b"ab")) == bytearray(b"ab")
+assert _alef_to_bytes([1, 2, 3]) == b"\x01\x02\x03"
+assert _alef_to_bytes(memoryview(b"\x04\x05")) == b"\x04\x05"
+
+for bad in (1073741824, 0, 1, True, False):
+    try:
+        _alef_to_bytes(bad)
+    except TypeError:
+        pass
+    else:
+        raise AssertionError(f"{bad!r} must raise TypeError")
+
+native = _to_rust_payload(Payload(data=[1, 2], extra=None))
+assert native.data == b"\x01\x02", native.data
+assert native.extra is None, native.extra
+
+try:
+    _to_rust_payload(Payload(data=1073741824, extra=None))
+except TypeError:
+    pass
+else:
+    raise AssertionError("an int bytes field must not allocate a zero-filled buffer")
+"#;
+    let output = std::process::Command::new(&python)
+        .arg("-c")
+        .arg(probe)
+        .current_dir(directory.path())
+        .env("PYTHONPATH", directory.path())
+        .output()
+        .expect("Python bytes-guard probe must start");
+
+    assert!(
+        output.status.success(),
+        "generated Python bytes coercion rejected a valid input or accepted an int:\n{}",
+        String::from_utf8_lossy(&output.stderr)
     );
 }

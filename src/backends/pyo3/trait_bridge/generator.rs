@@ -108,7 +108,7 @@ impl Pyo3BridgeGenerator {
                 )
             } else {
                 format!(
-                    "pyo3::exceptions::PyRuntimeError::new_err(format!(\"method '{name}' returned a value that does not match the expected return type `{return_type_name}`: {{}}. The returned value must be a mapping matching the fields of `{return_type_name}`.\", e))"
+                    "pyo3::exceptions::PyRuntimeError::new_err(format!(\"method '{name}' returned a value that does not match the expected return type `{return_type_name}`: {{}}. The returned value must be the native object, a dataclass or mapping matching the fields of `{return_type_name}`, or a JSON string.\", e))"
                 )
             };
             crate::backends::pyo3::template_env::render(
@@ -251,7 +251,7 @@ impl TraitBridgeGenerator for Pyo3BridgeGenerator {
             spec.make_error("format!(\"Plugin '{}': JSON serialization failed: {}\", cached_name, e)");
         let return_type_name = self.return_type_display_name(&method.return_type);
         let deserialize_error_expr = spec.make_error(&format!(
-            "format!(\"Plugin '{{}}' method '{name}' returned a value that does not match the expected return type `{return_type_name}`: {{}}. The returned value must be a mapping matching the fields of `{return_type_name}`.\", cached_name, e)"
+            "format!(\"Plugin '{{}}' method '{name}' returned a value that does not match the expected return type `{return_type_name}`: {{}}. The returned value must be the native object, a dataclass or mapping matching the fields of `{return_type_name}`, or a JSON string.\", cached_name, e)"
         ));
         let spawn_error_expr = spec.make_error("format!(\"spawn_blocking failed: {}\", e)");
 

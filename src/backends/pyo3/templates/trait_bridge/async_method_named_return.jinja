@@ -26,11 +26,23 @@ tokio::task::spawn_blocking(move || {
             return Ok(<{{ return_type }}>::from(native));
         }
 {%- endif %}
-        let json_val: String = py
-            .import("json")
-            .and_then(|m| m.call_method1("dumps", (py_result,)))
-            .and_then(|v| v.extract())
-            .map_err(|e| {{ json_error_expr }})?;
+        let json_val: String = (|| -> pyo3::PyResult<String> {
+            // Accept the public dataclass, a dict/mapping, or a JSON string: dataclasses are
+            // converted with `dataclasses.asdict` before JSON serialization so nested fields and
+            // defaults come through; plain mappings serialize directly.
+            let value = &py_result;
+            if let Ok(text) = value.extract::<String>() {
+                return Ok(text);
+            }
+            let json = py.import("json")?;
+            if value.hasattr("__dataclass_fields__")? {
+                let as_dict = py.import("dataclasses")?.call_method1("asdict", (value,))?;
+                json.call_method1("dumps", (as_dict,))?.extract::<String>()
+            } else {
+                json.call_method1("dumps", (value,))?.extract::<String>()
+            }
+        })()
+        .map_err(|e| {{ json_error_expr }})?;
         serde_json::from_str::<{{ return_type }}>(&json_val).map_err(|e| {{ deserialize_error_expr }})
     })
 })
