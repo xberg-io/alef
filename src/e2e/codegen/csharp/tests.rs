@@ -336,6 +336,94 @@ fn test_emit_test_backend_includes_name_version_properties_with_super_trait() {
     );
 }
 
+#[test]
+fn setup_marks_supertrait_methods_inherited_and_omits_their_provider_interfaces() {
+    use crate::core::config::TraitBridgeConfig;
+    use crate::core::ir::{MethodDef, ReceiverKind, TypeDef, TypeRef};
+
+    let string_method = |name: &str, has_default_impl: bool| MethodDef {
+        name: name.to_string(),
+        return_type: TypeRef::String,
+        receiver: Some(ReceiverKind::Ref),
+        has_default_impl,
+        ..MethodDef::default()
+    };
+    let type_defs = vec![
+        TypeDef {
+            name: "Plugin".to_string(),
+            is_trait: true,
+            methods: vec![string_method("name", false), string_method("version", true)],
+            ..TypeDef::default()
+        },
+        TypeDef {
+            name: "EmbeddingBackend".to_string(),
+            is_trait: true,
+            super_traits: vec!["Plugin".to_string()],
+            methods: vec![string_method("embed", false)],
+            ..TypeDef::default()
+        },
+    ];
+    let config = ResolvedCrateConfig {
+        trait_bridges: vec![TraitBridgeConfig {
+            trait_name: "EmbeddingBackend".to_string(),
+            super_trait: Some("Plugin".to_string()),
+            register_fn: Some("register_embedding_backend".to_string()),
+            ..TraitBridgeConfig::default()
+        }],
+        ..ResolvedCrateConfig::default()
+    };
+    let args = vec![ArgMapping {
+        name: "backend".to_string(),
+        field: "input.backend".to_string(),
+        arg_type: "test_backend".to_string(),
+        optional: false,
+        owned: false,
+        element_type: None,
+        go_type: None,
+        vec_inner_is_ref: false,
+        trait_name: Some("EmbeddingBackend".to_string()),
+    }];
+    let fixture = make_fixture_with_input("register_embedding", serde_json::json!({"name": "embed"}));
+    let mut class_decls = Vec::new();
+    let mut teardown_lines = Vec::new();
+    let (_setup, _args) = super::build_args_and_setup(
+        &args,
+        "Sample",
+        None,
+        None,
+        &HashMap::new(),
+        &HashMap::new(),
+        &fixture,
+        None,
+        &config,
+        &type_defs,
+        &[],
+        crate::e2e::codegen::call_ir::TargetParams::IrAbsent,
+        &mut class_decls,
+        &mut teardown_lines,
+    );
+
+    let stub = class_decls.join("\n");
+    assert!(
+        stub.contains(": IEmbeddingBackend"),
+        "stub must implement the trait interface:\n{stub}"
+    );
+    assert!(
+        !stub.contains("IEmbeddingBackendVersionProvider") && !stub.contains("IEmbeddingBackendNameProvider"),
+        "inherited super-trait methods must not be listed as optional providers:\n{stub}"
+    );
+    assert_eq!(
+        stub.matches("public string Version").count(),
+        1,
+        "inherited defaulted version must not duplicate the hardcoded Version property:\n{stub}"
+    );
+    assert_eq!(
+        stub.matches("public string Name").count(),
+        1,
+        "inherited name must not duplicate the hardcoded Name property:\n{stub}"
+    );
+}
+
 /// Test that void-returning registration methods are emitted as statements,
 /// not as variable assignments. The returns_void flag should prevent:
 ///   var result = GeneratedBinding.RegisterBackend(...);  // WRONG - CS0815 Cannot assign void

@@ -1,7 +1,7 @@
 /// <summary>
 /// Bridge interface for {{ trait_pascal }} trait implementation via native FFI
 /// </summary>
-public interface I{{ trait_pascal }} {
+public interface I{{ trait_pascal }}{% if optional_methods %} : {% for method in optional_methods %}I{{ trait_pascal }}{{ method.method_name }}Provider{% if not loop.last %}, {% endif %}{% endfor %}{% endif %} {
 {% if has_super_trait %}
 
     /// <summary>Get the plugin name.</summary>
@@ -35,9 +35,9 @@ public interface I{{ trait_pascal }}{{ method.method_name }}Provider {
 
     /// <summary>{{ method.name }}</summary>
 {% if method.params_empty and method.return_type != "void" %}
-    {{ method.return_type }} {{ method.method_name }} { get; }
+    {{ method.return_type }} {{ method.method_name }} => throw new global::System.NotSupportedException("{{ trait_pascal }}.{{ method.method_name }} is not implemented by the host.");
 {% else %}
-    {{ method.return_type }} {{ method.method_name }}({{ method.params_sig }});
+    {{ method.return_type }} {{ method.method_name }}({{ method.params_sig }}) => throw new global::System.NotSupportedException("{{ trait_pascal }}.{{ method.method_name }} is not implemented by the host.");
 {% endif %}
 }
 {% endfor %}

@@ -575,6 +575,7 @@ fn gen_single_trait_bridge(
                 byte_offset => offset * ptr_size,
                 is_optional_defaulted => is_delegate_forwardable_defaulted_method(trait_def, method),
                 provider_interface => format!("I{}{}Provider", trait_pascal, method_pascal),
+                provider_member => &method_pascal,
             },
         ));
         vtable_slots.push('\n');

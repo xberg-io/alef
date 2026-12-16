@@ -212,6 +212,20 @@ fn defaulted_method_stub_implements_optional_provider_interface() {
         "production interface should expose an optional provider for the defaulted method:\n{}",
         interface_file.content
     );
+    assert!(
+        interface_file
+            .content
+            .contains("public interface IXMLBackend : IXMLBackendGetUUIDProvider {"),
+        "main interface should extend the provider so existing implementations keep reaching the host:\n{}",
+        interface_file.content
+    );
+    assert!(
+        interface_file
+            .content
+            .contains("UUIDPair GetUUID => throw new global::System.NotSupportedException"),
+        "provider member should have a default implementation for new hosts:\n{}",
+        interface_file.content
+    );
 
     let methods: Vec<&MethodDef> = trait_def.methods.iter().collect();
     let emission = emit_test_backend(&bridge, &methods, &empty_fixture("xml_backend_defaulted"));
@@ -220,6 +234,52 @@ fn defaulted_method_stub_implements_optional_provider_interface() {
             .setup_block
             .contains(": IXMLBackend, IXMLBackendGetUUIDProvider"),
         "stub must implement the optional provider so its override is visible:\n{}",
+        emission.setup_block
+    );
+}
+
+#[test]
+fn inherited_supertrait_defaulted_method_does_not_emit_provider_interface_on_stub() {
+    let (mut trait_def, mut bridge) = fixture_trait_and_bridge();
+    bridge.super_trait = Some("Plugin".to_string());
+    trait_def.methods[1].has_default_impl = true;
+    let mut version = method("version", Vec::new(), TypeRef::String);
+    version.has_default_impl = true;
+    version.trait_source = Some("Plugin".to_string());
+    trait_def.methods.push(version);
+    let visible_type_names: HashSet<&str> = ["UuidPair"].into_iter().collect();
+
+    let interface_file = gen_trait_bridges_file(
+        "TestNamespace",
+        "test_prefix",
+        &[("XMLBackend".to_string(), &bridge, &trait_def)],
+        &visible_type_names,
+    );
+    assert!(
+        interface_file
+            .content
+            .contains("public interface IXMLBackendGetUUIDProvider"),
+        "own defaulted method should emit a provider interface:\n{}",
+        interface_file.content
+    );
+    assert!(
+        !interface_file.content.contains("IXMLBackendVersionProvider"),
+        "binding must not emit a provider interface for a super-trait method:\n{}",
+        interface_file.content
+    );
+
+    let methods: Vec<&MethodDef> = trait_def.methods.iter().collect();
+    let emission = emit_test_backend(&bridge, &methods, &empty_fixture("xml_backend_supertrait_default"));
+    assert!(
+        emission
+            .setup_block
+            .contains(": IXMLBackend, IXMLBackendGetUUIDProvider"),
+        "stub should implement only the provider interfaces the binding emits:\n{}",
+        emission.setup_block
+    );
+    assert!(
+        !emission.setup_block.contains("IXMLBackendVersionProvider"),
+        "stub must not implement a provider interface for a super-trait method:\n{}",
         emission.setup_block
     );
 }
