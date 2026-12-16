@@ -65,6 +65,123 @@ fn string_return_lengths_are_isolated_by_export() {
 }
 
 #[test]
+fn c_string_return_nul_conversion_failure_sets_conversion_error_with_position() {
+    let function = |name: &str, return_type: TypeRef| FunctionDef {
+        name: name.to_string(),
+        rust_path: format!("sample_lib::{name}"),
+        return_type,
+        ..FunctionDef::default()
+    };
+    let api = ApiSurface {
+        crate_name: "sample-lib".to_string(),
+        version: "1.0.0".to_string(),
+        functions: vec![
+            function("render_string", TypeRef::String),
+            function("render_char", TypeRef::Char),
+            function("render_path", TypeRef::Path),
+            function("render_optional", TypeRef::Optional(Box::new(TypeRef::String))),
+        ],
+        ..ApiSurface::default()
+    };
+    let lib = generated_lib(&api);
+
+    for export in [
+        "my_lib_render_string",
+        "my_lib_render_char",
+        "my_lib_render_path",
+        "my_lib_render_optional",
+    ] {
+        let block = generated_export_block(&lib, export);
+        assert_eq!(
+            block.matches("set_last_error(").count(),
+            1,
+            "{export} must report a NUL conversion failure; got:\n{block}"
+        );
+        assert_eq!(
+            block.matches("ALEF_FFI_CONVERSION_ERROR").count(),
+            1,
+            "{export} must use the conversion error code; got:\n{block}"
+        );
+        let message = format!("\"{export}: return value contains an interior NUL byte at position {{}}\"");
+        assert!(
+            block.contains(&message),
+            "{export} must name the function and include the NUL position; got:\n{block}"
+        );
+        assert!(
+            block.contains("error.nul_position()"),
+            "{export} must pass the NUL error's position to the message; got:\n{block}"
+        );
+        assert!(
+            !block.contains("Err(_) =>"),
+            "{export} must not discard conversion errors; got:\n{block}"
+        );
+    }
+}
+
+#[test]
+fn json_return_conversion_failures_set_conversion_error_for_nul_and_serialization() {
+    let function = |name: &str, return_type: TypeRef| FunctionDef {
+        name: name.to_string(),
+        rust_path: format!("sample_lib::{name}"),
+        return_type,
+        ..FunctionDef::default()
+    };
+    let api = ApiSurface {
+        crate_name: "sample-lib".to_string(),
+        version: "1.0.0".to_string(),
+        functions: vec![
+            function("render_json", TypeRef::Json),
+            function("render_vec", TypeRef::Vec(Box::new(TypeRef::String))),
+            function(
+                "render_map",
+                TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::String)),
+            ),
+        ],
+        ..ApiSurface::default()
+    };
+    let lib = generated_lib(&api);
+
+    for export in ["my_lib_render_json", "my_lib_render_vec", "my_lib_render_map"] {
+        let block = generated_export_block(&lib, export);
+        assert_eq!(
+            block.matches("set_last_error(").count(),
+            2,
+            "{export} must report both NUL and JSON serialization failures; got:\n{block}"
+        );
+        assert_eq!(
+            block.matches("ALEF_FFI_CONVERSION_ERROR").count(),
+            2,
+            "{export} must use the conversion error code for both failures; got:\n{block}"
+        );
+        let nul_message = format!("\"{export}: return value contains an interior NUL byte at position {{}}\"");
+        assert!(
+            block.contains(&nul_message),
+            "{export} must name the function and include the NUL position; got:\n{block}"
+        );
+        assert!(
+            block.contains("error.nul_position()"),
+            "{export} must pass the NUL error's position to the message; got:\n{block}"
+        );
+        let serialization_message = format!("\"{export}: failed to serialize return value as JSON: {{}}\"");
+        assert!(
+            block.contains(&serialization_message),
+            "{export} must name the function in the JSON serialization error; got:\n{block}"
+        );
+        let serialization_start = block.find(&serialization_message).unwrap();
+        let serialization_tail = &block[serialization_start..];
+        let serialization_end = serialization_tail.find("std::ptr::null_mut()").unwrap();
+        assert!(
+            serialization_tail[..serialization_end].contains("error,"),
+            "{export} must include the serde_json error in the serialization failure message; got:\n{block}"
+        );
+        assert!(
+            !block.contains("Err(_) =>"),
+            "{export} must not discard conversion errors; got:\n{block}"
+        );
+    }
+}
+
+#[test]
 fn feature_gated_opaque_lifecycle_exports_are_symmetric() {
     let gated_type = TypeDef {
         name: "DownloadManager".to_string(),
