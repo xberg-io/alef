@@ -9,9 +9,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- PyO3 trait callbacks: sync and async DTO returns remap Python field names (including keyword
-  escapes) to serde wire names before deserializing, and async unit-enum returns accept a bare
-  variant-name string again.
+- Rust reference docs restore the pre-sanitization return type for excluded named types in both
+  signatures and Returns lines, for free functions and methods (#1117).
+- Intra-doc links to struct fields and methods render the target language's member name,
+  including Dart trait docs, and backticked Markdown links to non-rustdoc targets stay intact
+  (#1126).
+- Elixir/Rustler: an explicit `nil` on an `Option` field decodes to `None` while an absent key
+  still uses the core default (the default marker is scoped to the fields that need it), and
+  sync trait Bridge waits no longer panic from inside a Tokio runtime or without one (#1118,
+  #1123).
+- Python: `bytes` field coercion rejects bare integers with `TypeError` instead of allocating a
+  zero-filled buffer (#1119).
+- PyO3 trait callbacks: sync and async DTO returns accept the native pyclass, public dataclass,
+  mapping or JSON string and remap Python field names (including keyword escapes) to serde wire
+  names before deserializing; async unit-enum returns accept a bare variant-name string again
+  (#1124).
+- E2E: fixture top-level `config` stays out of whole-input DTOs, explicit `input.config` takes
+  precedence, config-path mock URL rewrites preserve sibling fields, and Elixir renders nested
+  DTOs/enums as typed literals with container `serde(rename_all)` (#1120).
+- Trait bridges: Rust-defaulted trait methods are optional on host surfaces in Java, Kotlin
+  Android, Go, C#, Dart and Swift, with omitted methods reaching the Rust trait default body;
+  FFI default delegates keep non-`&self` required methods required, and Dart/Swift trait waits
+  are runtime-safe (#1121, #1122).
+- Swift: an infallible trait method whose JSON reply cannot be decoded warns and returns the
+  default instead of panicking, and an invalid write-back reply leaves the caller's value
+  unchanged (#1125).
 
 ## [0.135.24] - 2026-12-15
 

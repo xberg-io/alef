@@ -1563,7 +1563,6 @@ pub(super) fn build_args_string_c(
         push_regular_arg_expr(
             &mut parts,
             RegularArgArgs {
-                input,
                 arg,
                 index,
                 typed_arg_handles,
@@ -1638,7 +1637,6 @@ fn build_test_backend_arg_expr(
 /// Inputs for [`push_regular_arg_expr`]. A struct, not nine positional arguments, for the same
 /// reason as [`EnsureArgMatchesParamTypeArgs`].
 struct RegularArgArgs<'a> {
-    input: &'a serde_json::Value,
     arg: &'a crate::e2e::config::ArgMapping,
     index: usize,
     typed_arg_handles: &'a HashMap<String, String>,
@@ -1656,7 +1654,6 @@ struct RegularArgArgs<'a> {
 /// ordering.
 fn push_regular_arg_expr(parts: &mut Vec<String>, args: RegularArgArgs<'_>) -> anyhow::Result<()> {
     let RegularArgArgs {
-        input: _,
         arg,
         index,
         typed_arg_handles,

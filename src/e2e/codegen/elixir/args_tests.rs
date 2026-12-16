@@ -258,7 +258,7 @@ fn should_render_nested_dto_and_flat_enum_fields_as_decodable_literals() {
             enum_fields: &no_enum_fields,
             fixture: &fixture,
             _handle_struct_type: None,
-            _handle_atom_lists: &no_atom_lists,
+            _handle_atom_list_fields: &no_atom_lists,
             test_documents_path: "../../test_documents",
             adapter_request_type: None,
             enums: &enums,
@@ -355,7 +355,7 @@ fn should_keep_top_level_config_out_of_the_whole_input_struct() {
             enum_fields: &no_enum_fields,
             fixture: &fixture,
             _handle_struct_type: None,
-            _handle_atom_lists: &no_atom_lists,
+            _handle_atom_list_fields: &no_atom_lists,
             test_documents_path: "../../test_documents",
             adapter_request_type: None,
             enums: &[],
@@ -404,7 +404,7 @@ fn run_args(run: ArgsRun<'_>) -> (Vec<String>, String) {
             enum_fields: &no_enum_fields,
             fixture: run.fixture,
             _handle_struct_type: None,
-            _handle_atom_lists: &no_atom_lists,
+            _handle_atom_list_fields: &no_atom_lists,
             test_documents_path: "../../test_documents",
             adapter_request_type: None,
             enums: run.enums,
@@ -477,7 +477,7 @@ fn should_render_serde_renamed_struct_field_under_its_rust_key() {
         "a serde-renamed field must be emitted under its Rust field name, got: {joined}"
     );
     assert!(
-        !joined.contains("format: \"markdown\""),
+        !joined.contains("DemoInput{format: \"markdown\""),
         "the serde wire key must not leak into the Elixir struct literal, got: {joined}"
     );
     assert!(

@@ -2623,6 +2623,7 @@ fn trait_interface_makes_rust_defaulted_methods_optional() {
     let mut api = make_trait_api();
     let mut defaulted = api.types[0].methods[0].clone();
     defaulted.name = "capabilities".into();
+    defaulted.params.clear();
     defaulted.return_type = TypeRef::String;
     defaulted.is_async = false;
     defaulted.has_default_impl = true;
@@ -2733,6 +2734,7 @@ clear_fn = "clear_text_backends"
 /// #1121: an overloaded host method sharing a defaulted method's name but not its parameter
 /// list must not count as an override, or the dispatcher advertises it and the Rust bridge
 /// calls the Kotlin interface default body, which throws UnsupportedOperationException.
+#[allow(clippy::print_stderr, reason = "report toolchain-dependent skipped probe")]
 #[test]
 fn dispatcher_override_check_ignores_overloaded_host_method_with_same_name() {
     let mut api = make_trait_api();

@@ -349,7 +349,7 @@ fn dart_trait_bridge_template_delegates_to_the_shared_runtime() {
     let source = include_str!("../src/backends/dart/templates/rust_trait_method_block_on.jinja");
 
     assert!(
-        source.contains("alef_dart_runtime().block_on"),
+        source.contains("alef_dart_block_on("),
         "{name}: the callback must drive the shared Dart runtime, got:\n{source}"
     );
     assert!(

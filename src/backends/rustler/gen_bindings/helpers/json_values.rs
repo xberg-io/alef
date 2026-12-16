@@ -327,11 +327,8 @@ pub(in crate::backends::rustler::gen_bindings) fn elixir_default_marker_field_na
     opaque_types: &AHashSet<String>,
 ) -> AHashSet<String> {
     crate::codegen::shared::binding_fields(&typ.fields)
-        .filter_map(|field| {
-            elixir_field_default_with_marker(typ, field, app_module, enum_defaults, opaque_types)
-                .1
-                .then(|| field.name.clone())
-        })
+        .filter(|field| elixir_field_default_with_marker(typ, field, app_module, enum_defaults, opaque_types).1)
+        .map(|field| field.name.clone())
         .collect()
 }
 

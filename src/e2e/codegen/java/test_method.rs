@@ -419,11 +419,12 @@ pub(super) fn render_test_method(
         .assertions
         .iter()
         .any(|a| a.assertion_type == "method_result" && a.method.as_deref() == Some("run_query"));
-    if needs_source_var && let Some(source_arg) = args.iter().find(|a| a.field == "source_code") {
-        if let Some(val) = fixture.resolve_field_opt(&source_arg.field) {
-            let java_val = json_to_java(val);
-            assertions_body.push_str(&format!("        var source = {}.getBytes();\n", java_val));
-        }
+    if needs_source_var
+        && let Some(source_arg) = args.iter().find(|a| a.field == "source_code")
+        && let Some(val) = fixture.resolve_field_opt(&source_arg.field)
+    {
+        let java_val = json_to_java(val);
+        assertions_body.push_str(&format!("        var source = {}.getBytes();\n", java_val));
     }
 
     // Merge per-call java enum_fields with the file-level java enum_fields so that

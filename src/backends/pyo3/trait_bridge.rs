@@ -157,7 +157,10 @@ pub(crate) fn gen_trait_bridge_with_absent_types(
         true,
     )?;
     if !is_visitor_bridge(trait_type, bridge_cfg) {
-        let roots = crate::backends::pyo3::gen_bindings::wire_schema::trait_return_dto_type_names(trait_type, api);
+        let roots: ahash::AHashSet<String> =
+            crate::backends::pyo3::gen_bindings::wire_schema::trait_return_dto_type_names(trait_type, api)
+                .into_iter()
+                .collect();
         let support = crate::backends::pyo3::gen_bindings::wire_schema::emit_trait_wire_schema_support(api, &roots);
         if !support.is_empty() {
             output.code.push_str("\n\n");
@@ -626,7 +629,6 @@ mod tests {
     /// before deserializing in both sync and async callbacks.
     #[test]
     fn trait_callback_dto_return_applies_wire_schema_before_deserialization() {
-        use crate::codegen::generators::trait_bridge::TraitBridgeGenerator;
         use crate::core::config::TraitBridgeConfig;
         use crate::core::ir::{ApiSurface, FieldDef, MethodDef, ReceiverKind, TypeDef, TypeRef};
 

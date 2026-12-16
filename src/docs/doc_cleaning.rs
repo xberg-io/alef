@@ -625,6 +625,7 @@ pub(crate) fn rust_paths_to_dot_notation(doc: &str, lang: Language) -> String {
 /// `escape_table_cell`, which handles pipe escaping exactly once. Escaping here
 /// as well would double-escape `||` into `\\|\\|`, causing CommonMark parsers to
 /// see an extra cell separator and trigger MD056 violations. ~keep
+#[cfg(test)]
 pub(crate) fn clean_doc_inline(doc: &str, lang: Language) -> String {
     clean_doc_inline_with_context(doc, lang, DocLinkContext::default())
 }
@@ -858,10 +859,12 @@ pub(crate) struct DocLinkContext<'a> {
 /// Rust path. This must run before [`rust_paths_to_dot_notation`], which
 /// otherwise idiom-translates `::` inside the link target and leaves a
 /// relative link that resolves nowhere in the emitted doc. ~keep
+#[cfg(test)]
 pub(crate) fn rust_links_to_plain(doc: &str) -> String {
     rust_links_to_plain_for_lang(doc, Language::Python)
 }
 
+#[cfg(test)]
 fn rust_links_to_plain_for_lang(doc: &str, lang: Language) -> String {
     rust_links_to_plain_with_context(doc, lang, DocLinkContext::default())
 }
@@ -928,7 +931,7 @@ fn renamed_member_link_text(text: &str, target: &str, lang: Language, context: D
     } else {
         return None;
     };
-    let renamed = resolve_member_name(member, lang, context);
+    let renamed = resolve_member_name(&member, lang, context);
     if renamed == member.name {
         return None;
     }
@@ -970,7 +973,7 @@ fn rust_doc_target_member(target: &str) -> Option<RustDocMember<'_>> {
     })
 }
 
-fn resolve_member_name(member: RustDocMember<'_>, lang: Language, context: DocLinkContext<'_>) -> String {
+fn resolve_member_name(member: &RustDocMember<'_>, lang: Language, context: DocLinkContext<'_>) -> String {
     if let Some(api) = context.api {
         let owner = resolve_owner_type(api, member.owner, context.owner_type).or_else(|| {
             if member.owner.is_some() {

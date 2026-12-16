@@ -91,6 +91,14 @@ pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
     target: crate::e2e::codegen::call_ir::TargetParams<'_>,
     ir: crate::e2e::codegen::call_ir::CallIr<'_>,
 ) -> (Vec<String>, String) {
+    let mut synced_fixture;
+    let fixture = if fixture.input == *input {
+        fixture
+    } else {
+        synced_fixture = fixture.clone();
+        synced_fixture.input = input.clone();
+        &synced_fixture
+    };
     let fixture_id = &fixture.id;
     if args.is_empty() && matches!(target, crate::e2e::codegen::call_ir::TargetParams::Known([])) {
         return (Vec::new(), String::new());

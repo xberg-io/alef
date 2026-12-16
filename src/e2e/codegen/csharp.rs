@@ -626,7 +626,6 @@ fn render_test_method(
 
     let mut teardown_lines: Vec<String> = Vec::new();
     let (mut setup_lines, mut args_str) = build_args_and_setup(
-        &fixture.input,
         args,
         class_name,
         effective_options_type,

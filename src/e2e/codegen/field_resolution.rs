@@ -27,28 +27,6 @@ fn lookup_path<'a>(base: &'a serde_json::Value, path: &str) -> Option<&'a serde_
     Some(current)
 }
 
-/// Resolve a JSON field from a fixture input by path.
-///
-/// Field paths in call config are "input.path", "input.config", etc.
-/// Since we already receive `fixture.input`, strip the leading "input." prefix.
-/// When `field_path` is exactly `"input"`, the whole input object is returned.
-pub(crate) fn resolve_field<'a>(input: &'a serde_json::Value, field_path: &str) -> &'a serde_json::Value {
-    // "input" with no subpath means "the entire input object".
-    if field_path == "input" {
-        // New fixture schema wraps the call input DTO under `extract_input`
-        // alongside a sibling `mock_responses` array (so a single fixture can both
-        // declare the input and configure the mock server). Unwrap it so the arg
-        // resolves to the actual DTO. Flat fixtures — where `input` *is* the DTO —
-        // have no `extract_input` key and are returned unchanged.
-        if let Some(inner) = input.get("extract_input") {
-            return inner;
-        }
-        return input;
-    }
-    let path = field_path.strip_prefix("input.").unwrap_or(field_path);
-    lookup_path(input, path).unwrap_or(&serde_json::Value::Null)
-}
-
 /// Resolve an argument field using an explicit input value and an optional fixture-level
 /// config fallback.
 ///
@@ -168,16 +146,6 @@ pub(crate) fn select_best_matching_call<'a>(
 
     // No better call found; use initial
     initial_call
-}
-
-/// Resolve a list-type argument field, trying both the declared field name and
-/// common aliases (batch_urls, urls; urls_list, url_list).
-///
-/// Used by codegen for `mock_url_list` arguments when the fixture may use
-/// alternative field names (e.g. some fixtures use `urls` while call config
-/// declares `batch_urls`).
-pub(crate) fn resolve_urls_field<'a>(input: &'a serde_json::Value, field_path: &str) -> &'a serde_json::Value {
-    resolve_urls_field_with(field_path, |path| resolve_field(input, path))
 }
 
 fn resolve_urls_field_with<'a>(

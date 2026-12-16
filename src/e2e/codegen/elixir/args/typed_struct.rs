@@ -124,7 +124,7 @@ pub(super) fn render_struct_field_value(
     }
     if let Some(enum_name) = enum_fields.get(key) {
         if let Some(enum_def) = render.enums.iter().find(|enum_def| &enum_def.name == enum_name)
-            && let Some(rendered) = render_ir_enum_field_value(enum_def, value, render, pointer)
+            && let Some(rendered) = render_ir_enum_field_value(enum_def, value, *render, pointer)
         {
             return rendered;
         }
@@ -133,7 +133,7 @@ pub(super) fn render_struct_field_value(
     if let Some(type_name) = type_name
         && let Some(field) = ir_field_for_key(type_name, key, render.type_defs)
     {
-        return render_typed_value(&field.ty, value, render, pointer);
+        return render_typed_value(&field.ty, value, *render, pointer);
     }
     render_elixir_value(value, render.mock_base_var)
 }
@@ -202,12 +202,12 @@ fn render_typed_list(
 }
 
 fn render_typed_named(name: &str, value: &serde_json::Value, render: TypedRenderContext<'_>, pointer: &str) -> String {
-    if let Some(enum_def) = render.enums.iter().find(|enum_def| &enum_def.name == name)
+    if let Some(enum_def) = render.enums.iter().find(|enum_def| enum_def.name == name)
         && let Some(rendered) = render_ir_enum_field_value(enum_def, value, render, pointer)
     {
         return rendered;
     }
-    if let Some(type_def) = render.type_defs.iter().find(|type_def| &type_def.name == name)
+    if let Some(type_def) = render.type_defs.iter().find(|type_def| type_def.name == name)
         && !type_def.is_opaque
         && !type_def.is_trait
         && !type_def.fields.is_empty()
@@ -384,7 +384,7 @@ fn value_matches_type(ty: &TypeRef, value: &serde_json::Value, type_defs: &[Type
         TypeRef::Duration => value.is_number() || value.is_object(),
         TypeRef::Unit => value.is_null(),
         TypeRef::Named(name) => {
-            if let Some(enum_def) = enums.iter().find(|enum_def| &enum_def.name == name) {
+            if let Some(enum_def) = enums.iter().find(|enum_def| enum_def.name == *name) {
                 return named_enum_matches_value(enum_def, value, type_defs, enums);
             }
             let Some(type_def) = type_defs
@@ -466,9 +466,8 @@ fn render_flat_data_enum_field_value(
 ) -> Option<String> {
     let (variant, payload) = flat_enum_variant_payload(enum_def, value, &render)?;
     let app_root = elixir_app_root(render.module_path);
-    let discriminator = crate::backends::rustler::elixir_escape::elixir_atom_body(
-        crate::codegen::serde_enum_repr::tagged_object_tag_key(enum_def),
-    );
+    let discriminator =
+        crate::backends::rustler::elixir_atom_body(crate::codegen::serde_enum_repr::tagged_object_tag_key(enum_def));
     let wire = flat_enum_wire(enum_def, variant);
     let mut fields = vec![
         format!("__struct__: {app_root}.{}", enum_def.name),

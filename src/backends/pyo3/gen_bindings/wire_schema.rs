@@ -189,6 +189,7 @@ pub(super) fn gen_wire_schema_consts(
 /// Like [`gen_wire_schema_consts`], also seeding schema consts from `extra_roots` (e.g. trait
 /// callback return DTOs). Data-enum payload seeds and extra roots share one memoized graph so a
 /// type both kinds reference is emitted once.
+#[cfg(test)]
 pub(super) fn gen_wire_schema_consts_with_roots(
     api: &ApiSurface,
     coercible_dto_names: &AHashSet<&str>,

@@ -1510,6 +1510,10 @@ fn traits_dart_omits_defaulted_method_from_interface_so_old_implementers_compile
 }
 
 #[test]
+#[allow(
+    clippy::print_stderr,
+    reason = "report toolchain-dependent skipped compatibility probe"
+)]
 fn traits_dart_old_implements_host_compiles_without_defaulted_method() {
     let mut defaulted = make_method("capabilities", vec![], TypeRef::String, false);
     defaulted.has_default_impl = true;

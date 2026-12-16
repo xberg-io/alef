@@ -202,7 +202,7 @@ fn nested_default_dtos_decode_through_their_own_from_term() {
     let content = generated_native(&nested_config_api_surface());
 
     assert!(
-        content.contains("primary: match alef_term_map_field(term, \"primary\")? {\n                Some(value) => InnerConfig::from_term(value)?,"),
+        content.contains("primary: match alef_term_map_field(term, \"primary\")? {\n                Some(value) if alef_default_marker.eq(&value) => alef_core_defaults.primary,\n                Some(value) => InnerConfig::from_term(value)?,"),
         "a required nested DTO must decode through its own `from_term`:\n{content}"
     );
     assert!(

@@ -142,14 +142,13 @@ pub(super) fn render_test_file(
         let call_cfg =
             e2e_config.resolve_call_for_fixture(f.call.as_deref(), &f.id, &f.resolved_category(), &f.tags, &f.input);
         for arg in &call_cfg.args {
-            if arg.arg_type == "json_object" {
-                if let Some(val) = f.resolve_field_opt(&arg.field)
-                    && !val.is_null()
-                    && !val.is_array()
-                    && let Some(obj) = val.as_object()
-                {
-                    collect_nested_type_names(obj, nested_types, &mut nested_types_used);
-                }
+            if arg.arg_type == "json_object"
+                && let Some(val) = f.resolve_field_opt(&arg.field)
+                && !val.is_null()
+                && !val.is_array()
+                && let Some(obj) = val.as_object()
+            {
+                collect_nested_type_names(obj, nested_types, &mut nested_types_used);
             }
         }
     }

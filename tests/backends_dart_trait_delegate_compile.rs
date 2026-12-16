@@ -156,6 +156,7 @@ mod demo_crate {{
 {delegate_impl}
 
 fn main() {{
+    use demo_crate::Renderer;
     use std::sync::{{atomic::{{AtomicUsize, Ordering}}, Arc}};
     let counter = Arc::new(AtomicUsize::new(0));
     let callbacks = RendererDartCallbacks {{
@@ -165,6 +166,7 @@ fn main() {{
         bump: Box::new({{
             let counter = counter.clone();
             move |delta: String| -> DartFnFuture<()> {{
+                let counter = counter.clone();
                 Box::pin(async move {{
                     counter.fetch_add(delta.len(), Ordering::SeqCst);
                 }})
@@ -173,6 +175,7 @@ fn main() {{
         consume: Box::new({{
             let counter = counter.clone();
             move || -> DartFnFuture<String> {{
+                let counter = counter.clone();
                 Box::pin(async move {{
                     counter.fetch_add(100, Ordering::SeqCst);
                     "consumed".to_string()

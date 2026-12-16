@@ -304,14 +304,13 @@ pub(super) fn build_cli_command(
             }
             _ => {
                 // Check if there is a cli_flags mapping for this field.
-                if let Some(flag) = cli_flags.get(&arg.field) {
-                    if let Some(val) = fixture.resolve_field_opt(&arg.field)
-                        && !val.is_null()
-                    {
-                        let val_str = json_value_to_shell_arg(val);
-                        parts.push(flag.clone());
-                        parts.push(val_str);
-                    }
+                if let Some(flag) = cli_flags.get(&arg.field)
+                    && let Some(val) = fixture.resolve_field_opt(&arg.field)
+                    && !val.is_null()
+                {
+                    let val_str = json_value_to_shell_arg(val);
+                    parts.push(flag.clone());
+                    parts.push(val_str);
                 }
             }
         }

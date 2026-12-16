@@ -321,7 +321,7 @@ fn converter_coerces_non_bytes_buffers_for_bytes_fields() {
         ..ApiSurface::default()
     });
     assert!(
-        api_py.contains("def _alef_to_bytes(value: object) -> bytes | bytearray:"),
+        api_py.contains("def _alef_to_bytes(value: Any) -> bytes | bytearray:"),
         "the generated module must define the bytes coercion helper:\n{api_py}"
     );
     assert!(
@@ -332,8 +332,11 @@ fn converter_coerces_non_bytes_buffers_for_bytes_fields() {
         api_py.contains("extra=(None if value.extra is None else _alef_to_bytes(value.extra))"),
         "an optional bytes field must pass None through and coerce the rest:\n{api_py}"
     );
+    let without_helper_calls = api_py
+        .replace("_alef_to_bytes(value.data)", "")
+        .replace("_alef_to_bytes(value.extra)", "");
     assert!(
-        !api_py.contains("bytes(value.data)") && !api_py.contains("bytes(value.extra)"),
+        !without_helper_calls.contains("bytes(value.data)") && !without_helper_calls.contains("bytes(value.extra)"),
         "no bytes field may call bytes(...) without the int guard:\n{api_py}"
     );
 }

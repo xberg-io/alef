@@ -143,7 +143,7 @@ pub fn gen_bridge_default_delegates_for_wrapper(
         if i > 0 {
             out.push_str("\n\n");
         }
-        out.push_str(&renderer.render(*defaulted));
+        out.push_str(&renderer.render(defaulted));
     }
 
     out

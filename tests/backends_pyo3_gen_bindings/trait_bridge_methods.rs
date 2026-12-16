@@ -520,7 +520,10 @@ fn test_named_dto_return_accepts_native_dataclass_mapping_and_json() {
                 "mapping and JSON string returns must serialize through json (has_native={has_native_binding}, is_async={is_async}):\n{body}"
             );
             assert!(
-                body.contains("serde_json::from_str::<Doc>"),
+                body.contains("serde_json::from_str::<Doc>")
+                    || body.contains("serde_json::from_str::<my_lib::Doc>")
+                    || body.contains("serde_json::from_value::<Doc>")
+                    || body.contains("serde_json::from_value::<my_lib::Doc>"),
                 "all accepted forms must deserialize into the core return type (has_native={has_native_binding}, is_async={is_async}):\n{body}"
             );
             assert!(

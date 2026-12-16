@@ -379,38 +379,39 @@ pub(super) fn build_args_and_setup(
             continue;
         }
 
-        if arg.arg_type == "json_object" && arg.element_type.as_deref() == Some("String") {
-            if let Some(serde_json::Value::Array(arr)) = fixture.resolve_field_opt(&arg.field) {
-                let mock_base_var = if arr.iter().any(crate::e2e::codegen::value_contains_mock_url_placeholder) {
-                    let env_key = crate::e2e::codegen::mock_url_env_key(fixture_id);
-                    let base_var = format!("{}MockBaseUrl", arg.name.to_lower_camel_case());
-                    setup_lines.push(format!(
+        if arg.arg_type == "json_object"
+            && arg.element_type.as_deref() == Some("String")
+            && let Some(serde_json::Value::Array(arr)) = fixture.resolve_field_opt(&arg.field)
+        {
+            let mock_base_var = if arr.iter().any(crate::e2e::codegen::value_contains_mock_url_placeholder) {
+                let env_key = crate::e2e::codegen::mock_url_env_key(fixture_id);
+                let base_var = format!("{}MockBaseUrl", arg.name.to_lower_camel_case());
+                setup_lines.push(format!(
                         "let {base_var} = ProcessInfo.processInfo.environment[\"{env_key}\"] ?? (AlefE2EMockServer.baseURL + \"/fixtures/{fixture_id}\")"
                     ));
-                    Some(base_var)
-                } else {
-                    None
-                };
-                let items: Vec<String> = arr
-                    .iter()
-                    .filter_map(|item| item.as_str())
-                    .map(|raw| {
-                        let escaped = escape_swift(raw);
-                        if let Some(base_var) = mock_base_var.as_deref()
-                            && raw.contains(crate::e2e::codegen::MOCK_URL_PLACEHOLDER)
-                        {
-                            format!(
-                                "\"{escaped}\".replacingOccurrences(of: \"{}\", with: {base_var})",
-                                crate::e2e::codegen::MOCK_URL_PLACEHOLDER
-                            )
-                        } else {
-                            format!("\"{escaped}\"")
-                        }
-                    })
-                    .collect();
-                parts.push((idx, format!("[{}]", items.join(", "))));
-                continue;
-            }
+                Some(base_var)
+            } else {
+                None
+            };
+            let items: Vec<String> = arr
+                .iter()
+                .filter_map(|item| item.as_str())
+                .map(|raw| {
+                    let escaped = escape_swift(raw);
+                    if let Some(base_var) = mock_base_var.as_deref()
+                        && raw.contains(crate::e2e::codegen::MOCK_URL_PLACEHOLDER)
+                    {
+                        format!(
+                            "\"{escaped}\".replacingOccurrences(of: \"{}\", with: {base_var})",
+                            crate::e2e::codegen::MOCK_URL_PLACEHOLDER
+                        )
+                    } else {
+                        format!("\"{escaped}\"")
+                    }
+                })
+                .collect();
+            parts.push((idx, format!("[{}]", items.join(", "))));
+            continue;
         }
 
         // json_object non-config args with options_via = "from_json":
