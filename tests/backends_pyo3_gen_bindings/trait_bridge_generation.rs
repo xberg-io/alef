@@ -417,3 +417,81 @@ fn dto_returning_bridge_without_crate_serde_emits_no_dangling_wire_schema_symbol
         "a crate without serde must not reference unemitted wire-schema symbols:\n{lib}"
     );
 }
+
+/// Regression (#1124): a mut-writeback bridge's `&mut` DTO parameter must seed the module-level
+/// `__ALEF_WIRE_*` schema consts (and apply them in the writeback fallback) just like a callback
+/// return DTO, so renamed fields survive the host's dataclass/mapping round-trip.
+#[test]
+fn mut_writeback_dto_bridge_emits_schema_in_module_output() {
+    let temporary_directory = tempfile::tempdir().expect("tempdir");
+    let binding_directory = temporary_directory.path().join("test-lib-py");
+    std::fs::create_dir_all(binding_directory.join("src")).expect("create binding src");
+    std::fs::write(
+        binding_directory.join("Cargo.toml"),
+        "[dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\nserde_json = \"1\"\n",
+    )
+    .expect("write binding Cargo.toml");
+
+    let doc = TypeDef {
+        name: "Document".to_string(),
+        rust_path: "my_lib::Document".to_string(),
+        has_serde: true,
+        has_default: true,
+        serde_rename_all: Some("camelCase".to_string()),
+        fields: vec![FieldDef {
+            name: "model_id".to_string(),
+            ty: TypeRef::String,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut param = make_param_def("document", TypeRef::Named("Document".to_string()), true);
+    param.is_mut = true;
+    let trait_def = make_trait_def(
+        "DocProcessor",
+        "my_lib::DocProcessor",
+        vec![make_method_def(
+            "process",
+            vec![param],
+            TypeRef::Unit,
+            true,
+            true,
+            false,
+        )],
+    );
+    let mut api = make_api_surface();
+    api.types.push(trait_def);
+    api.types.push(doc);
+
+    let mut config = make_config();
+    config.replace_trait_bridges(vec![make_bridge_cfg("DocProcessor")]);
+    config
+        .output_paths
+        .insert("python".to_string(), binding_directory.join("src"));
+    let lib = generated_lib(&api, &config);
+
+    syn::parse_file(&lib).expect("generated bindings must parse as Rust");
+    assert!(
+        lib.contains("fn __alef_py_to_json_ready"),
+        "the recursive helper must be emitted for trait bridges:\n{lib}"
+    );
+    assert_eq!(
+        lib.matches("const __ALEF_WIRE_DOCUMENT:").count(),
+        1,
+        "the writeback DTO schema const must be emitted once:\n{lib}"
+    );
+    assert!(
+        lib.contains(r#"__AlefAlias { rust: "model_id", wire: "modelId", kind: __AlefKind::Leaf, nested: &[] }"#),
+        "renamed writeback fields must be remapped:\n{lib}"
+    );
+    assert_eq!(
+        lib.matches("__alef_apply_aliases(&mut json_value, __ALEF_WIRE_DOCUMENT);")
+            .count(),
+        1,
+        "the module writeback fallback must apply the DTO schema:\n{lib}"
+    );
+    assert!(
+        lib.contains("serde_json::from_value::<my_lib::Document>(json_value)"),
+        "the writeback must deserialize the remapped value:\n{lib}"
+    );
+}

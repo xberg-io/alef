@@ -906,6 +906,51 @@ fn gen_pyo3_multi_variant_enum_new_parses_as_rust() {
 }
 
 #[test]
+fn pyo3_unit_enum_to_json_matches_serde_wire_shape_for_every_tagging() {
+    let cases = [
+        ("internal", Some("kind"), None, false, r#"{"kind":"Early"}"#),
+        ("adjacent", Some("kind"), Some("payload"), false, r#"{"kind":"Early"}"#),
+        ("untagged", None, None, true, "null"),
+    ];
+    for (label, serde_tag, serde_content, serde_untagged, expected) in cases {
+        let mut def = enum_def("ProcessingStage", vec![variant("Early", Vec::new())]);
+        def.serde_tag = serde_tag.map(str::to_string);
+        def.serde_content = serde_content.map(str::to_string);
+        def.serde_untagged = serde_untagged;
+        let generated = gen_enum(&def, &pyo3_unit_enum_config(), None);
+
+        assert!(
+            generated.contains("serde_json::to_string(self)"),
+            "{label}: unit-enum to_json must serialize the mirror through serde:\n{generated}"
+        );
+        if let Some(tag) = serde_tag {
+            assert!(
+                generated.contains(&format!("#[serde(tag = \"{tag}\""))
+                    || generated.contains(&format!("#[serde(tag = \"{tag}\", content")),
+                "{label}: the mirror must carry the serde tag attribute:\n{generated}"
+            );
+        }
+        if let Some(content) = serde_content {
+            assert!(
+                generated.contains(&format!("content = \"{content}\")")),
+                "{label}: the mirror must carry the serde content attribute:\n{generated}"
+            );
+        }
+        if serde_untagged {
+            assert!(
+                generated.contains("#[serde(untagged)]"),
+                "{label}: the mirror must carry the serde untagged attribute:\n{generated}"
+            );
+        }
+        crate::codegen::generators::sensitive_runtime_test_support::assert_pyo3_unit_enum_to_json_matches_wire_shape(
+            &generated,
+            "ProcessingStage",
+            &[("Early", expected)],
+        );
+    }
+}
+
+#[test]
 fn gen_pyo3_unit_enum_emits_string_methods() {
     let cfg = pyo3_unit_enum_config();
     let generated = gen_enum(

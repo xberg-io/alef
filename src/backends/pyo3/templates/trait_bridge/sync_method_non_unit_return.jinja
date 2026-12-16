@@ -23,12 +23,22 @@ crate::alef_run_off_worker(|| Python::attach(|py| {
             ctx.call_method1("run", ({{ run_args }}))
         })
 {% if is_unit_enum %}
-        .and_then(|v| v.extract::<String>())
-        .and_then(|s| {
+        .and_then(|v| {
+            // Accept a plain Python string (bare variant name or JSON-quoted form) and the
+            // native unit-enum pyclass, which is serialized through its `to_json` wire form via
+            // the same recursive helper the DTO/return paths use.
+            let value = &v;
+            let __alef_text: String = if let Ok(text) = value.extract::<String>() {
+                text
+            } else {
+                let json = py.import("json")?;
+                let ready = __alef_py_to_json_ready(py, value)?;
+                json.call_method1("dumps", (ready,))?.extract::<String>()?
+            };
             // Accept either the bare variant name (e.g. "Early", the natural thing for a host
             // to return from a plain Python string) or the JSON-quoted form (e.g. "\"Early\"").
-            serde_json::from_str::<{{ extract_ty }}>(&s)
-                .or_else(|_| serde_json::from_value(serde_json::Value::String(s.clone())))
+            serde_json::from_str::<{{ extract_ty }}>(&__alef_text)
+                .or_else(|_| serde_json::from_value(serde_json::Value::String(__alef_text.clone())))
                 .map_err(|e| {{ deserialize_error_expr }})
         })
 {% elif native_return_binding or is_named %}

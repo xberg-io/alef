@@ -2,6 +2,12 @@
 {%- if serde_rename_all %}
 #[serde(rename_all = "{{ serde_rename_all }}")]
 {%- endif %}
+{%- if serde_tag %}
+#[serde(tag = "{{ serde_tag }}"{% if serde_content %}, content = "{{ serde_content }}"{% endif %})]
+{%- endif %}
+{%- if serde_untagged %}
+#[serde(untagged)]
+{%- endif %}
 {%- for attr in enum_attrs %}
 #[{{ attr }}]
 {%- endfor %}

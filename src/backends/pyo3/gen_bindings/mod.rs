@@ -700,7 +700,7 @@ impl Backend for ConfiguredPyo3Backend {
                 .filter_map(|bridge_cfg| {
                     let trait_type = crate::backends::pyo3::trait_bridge::active_bridge_trait(bridge_cfg, api)?;
                     (!crate::backends::pyo3::trait_bridge::is_visitor_bridge(trait_type, bridge_cfg))
-                        .then(|| wire_schema::trait_return_dto_type_names(trait_type, api))
+                        .then(|| wire_schema::trait_wire_schema_dto_type_names(trait_type, api))
                 })
                 .flatten()
                 .collect()

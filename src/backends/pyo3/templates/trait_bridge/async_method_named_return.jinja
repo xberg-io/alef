@@ -27,9 +27,21 @@ tokio::task::spawn_blocking(move || {
         }
 {%- endif %}
 {%- if is_unit_enum %}
+        // Accept a plain Python string (bare variant name or JSON-quoted form) and the native
+        // unit-enum pyclass, which is serialized through its `to_json` wire form via the same
+        // recursive helper the DTO/return paths use.
+        let __alef_text: String = (|| -> pyo3::PyResult<String> {
+            let value = &py_result;
+            if let Ok(text) = value.extract::<String>() {
+                return Ok(text);
+            }
+            let json = py.import("json")?;
+            let ready = __alef_py_to_json_ready(py, value)?;
+            json.call_method1("dumps", (ready,))?.extract()
+        })()
+        .map_err(|e| {{ json_error_expr }})?;
         // Accept either the bare variant name (e.g. "Early", the natural thing for a host to
         // return from a plain Python string) or the JSON-quoted form (e.g. "\"Early\"").
-        let __alef_text = py_result.extract::<String>().map_err(|e| {{ error_expr }})?;
         serde_json::from_str::<{{ return_type }}>(&__alef_text)
             .or_else(|_| serde_json::from_value(serde_json::Value::String(__alef_text.clone())))
             .map_err(|e| {{ deserialize_error_expr }})
