@@ -115,6 +115,8 @@ pub fn carried_field_name(field_name: &str) -> String {
     format!("__alef_carried_{field_name}")
 }
 
+type NewtypeContainerPaths = Vec<(String, Vec<NewtypeContainer>)>;
+
 struct CoreTypeContext<'a> {
     core_import: &'a str,
     type_paths: Option<&'a HashMap<String, String>>,
@@ -172,7 +174,7 @@ pub fn carried_core_type(
                 return build_legacy_newtype_type(&field.ty, field.optional, &ctx.remap_path(&path), &ctx);
             }
             NewtypeWrapper::Explicit(paths) => {
-                let wrapper_paths: Vec<(String, Vec<NewtypeContainer>)> = paths
+                let wrapper_paths: NewtypeContainerPaths = paths
                     .into_iter()
                     .map(|metadata| (metadata.rust_path, metadata.containers))
                     .collect();
@@ -235,7 +237,7 @@ fn build_legacy_newtype_type(
 fn strip_container(
     paths: &[(String, Vec<NewtypeContainer>)],
     container: NewtypeContainer,
-) -> Option<Vec<(String, Vec<NewtypeContainer>)>> {
+) -> Option<NewtypeContainerPaths> {
     if paths.is_empty() {
         return Some(Vec::new());
     }
@@ -252,10 +254,7 @@ fn strip_container(
 
 fn split_map_container_paths(
     paths: &[(String, Vec<NewtypeContainer>)],
-) -> Option<(
-    Vec<(String, Vec<NewtypeContainer>)>,
-    Vec<(String, Vec<NewtypeContainer>)>,
-)> {
+) -> Option<(NewtypeContainerPaths, NewtypeContainerPaths)> {
     if paths.is_empty() {
         return Some((Vec::new(), Vec::new()));
     }
