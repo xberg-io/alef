@@ -249,18 +249,33 @@ fn compact_type_text(text: &str) -> String {
     text.chars().filter(|c| !c.is_whitespace()).collect()
 }
 
+/// Whether `ty` is a plain `Path`/`PathBuf` spelling (possibly behind references) rather than a
+/// wrapper such as `Arc<PathBuf>` or `Box<PathBuf>` that resolves to the same `TypeRef::Path`.
+fn is_plain_path_form(ty: &syn::Type) -> bool {
+    match ty {
+        syn::Type::Reference(reference) => is_plain_path_form(&reference.elem),
+        syn::Type::Paren(paren) => is_plain_path_form(&paren.elem),
+        syn::Type::Group(group) => is_plain_path_form(&group.elem),
+        syn::Type::Path(type_path) => type_path.path.segments.last().is_some_and(|segment| {
+            matches!(segment.ident.to_string().as_str(), "Path" | "PathBuf") && segment.arguments.is_empty()
+        }),
+        _ => false,
+    }
+}
+
 /// Whether resolving `source` to `resolved` dropped source spelling the Rust reference page needs.
 ///
 /// `impl Trait` loses its bounds and generic arguments, while wrappers such as `bytes::Bytes`
 /// and `Arc<Vec<u8>>` lower to the same IR `TypeRef` as `Vec<u8>`. Comparing the source spelling
 /// against the resolved IR display catches every such lowering without needing a source-to-IR
-/// round trip; `Path` is excluded because its qualified form predates this provenance and is
-/// covered by the existing standard-type test. ~keep
+/// round trip. Plain `Path`/`PathBuf` spellings are excluded because their qualified form predates
+/// this provenance and is covered by the existing standard-type test; pointer wrappers around
+/// them (`Arc<PathBuf>`, `Box<PathBuf>`) must still record what lowering dropped. ~keep
 fn resolution_is_lossy(source: &syn::Type, resolved: &TypeRef) -> bool {
     if contains_impl_trait(source) {
         return true;
     }
-    if matches!(resolved, TypeRef::Path) {
+    if matches!(resolved, TypeRef::Path) && is_plain_path_form(source) {
         return false;
     }
     compact_type_text(&type_resolver::type_to_string(source)) != compact_type_text(&resolved.rust_source_display())
@@ -434,5 +449,31 @@ mod tests {
         let params = extract_params(&item.sig.inputs);
         assert_eq!(params[0].core_wrapper, CoreWrapper::Arc);
         assert_eq!(params[1].core_wrapper, CoreWrapper::ArcMutex);
+    }
+
+    #[test]
+    fn preserves_pointer_wrappers_around_paths_but_not_plain_paths() {
+        let item: syn::ItemFn = syn::parse_quote! {
+            fn paths(
+                plain: &Path,
+                owned: PathBuf,
+                qualified: &std::path::Path,
+                shared: Arc<PathBuf>,
+                boxed: Box<PathBuf>,
+                boxed_path: Box<Path>,
+            ) {}
+        };
+
+        let params = extract_params(&item.sig.inputs);
+        assert_eq!(params[0].ty, TypeRef::Path);
+        assert_eq!(params[0].original_type, None);
+        assert_eq!(params[1].original_type, None);
+        assert_eq!(params[2].original_type, None);
+        assert_eq!(params[3].ty, TypeRef::Path);
+        assert_eq!(params[3].original_type.as_deref(), Some("Arc<PathBuf>"));
+        assert_eq!(params[4].ty, TypeRef::Path);
+        assert_eq!(params[4].original_type.as_deref(), Some("Box<PathBuf>"));
+        assert_eq!(params[5].ty, TypeRef::Path);
+        assert_eq!(params[5].original_type.as_deref(), Some("Box<Path>"));
     }
 }

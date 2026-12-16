@@ -273,7 +273,25 @@ fn render_args_with_api(params: &[ParamDef], lang: Language, ffi_prefix: &str, a
         .join(", ")
 }
 
+fn rust_sample_param_value(param: &ParamDef, lang: Language, ffi_prefix: &str, api: &ApiSurface) -> Option<String> {
+    if lang != Language::Rust {
+        return None;
+    }
+    if param.original_type.is_some() || param.sanitized {
+        return Some(crate::docs::rust_param_samples::rust_param_sample(
+            param, ffi_prefix, api,
+        ));
+    }
+    if !param.is_ref && matches!(&param.ty, TypeRef::Bytes) {
+        return Some("vec![100, 97, 116, 97]".to_string());
+    }
+    None
+}
+
 fn sample_param_value(param: &ParamDef, lang: Language, ffi_prefix: &str, api: &ApiSurface) -> String {
+    if let Some(value) = rust_sample_param_value(param, lang, ffi_prefix, api) {
+        return value;
+    }
     let mut value = crate::docs::rust_param_samples::rust_original_param_sample(param, lang, api)
         .unwrap_or_else(|| sample_value(&param.ty, lang, ffi_prefix));
     // ~keep The Rust page documents the crate itself, so a borrowed param has to be *passed*
