@@ -1,2 +1,13 @@
         let json = {{ call_expr }};
-        ::serde_json::from_str::<{{ native_ty }}>(&json).expect("swift {{ trait_snake }}.{{ method_snake }} returned invalid JSON")
+        match ::serde_json::from_str::<{{ native_ty }}>(&json) {
+            Ok(value) => value,
+            Err(e) => {
+                tracing::warn!(
+                    wrapper = "{{ wrapper }}",
+                    method = "{{ method_snake }}",
+                    error = %e,
+                    "swift {{ trait_snake }}.{{ method_snake }} returned invalid JSON; returning default"
+                );
+                Default::default()
+            }
+        }

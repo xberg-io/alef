@@ -120,16 +120,49 @@ pub fn excluded_named_type_bridge_policy(trait_def: &TypeDef, excluded_types: &H
     policy
 }
 
+/// Swift protocol return type for a trait method.
+fn protocol_method_return_type(
+    method: &crate::core::ir::MethodDef,
+    exclude_types: &HashSet<String>,
+    opaque_types: &HashSet<String>,
+) -> String {
+    if let Some(wb) = crate::codegen::generators::trait_bridge::writeback_param(method, opaque_types) {
+        format!("{}?", swift_return_type(&wb.ty, exclude_types))
+    } else {
+        swift_return_type(&method.return_type, exclude_types)
+    }
+}
+
+/// Placeholder return value used by a protocol extension's default body. The body first
+/// records the sentinel marker; the Rust wrapper detects that and runs the trait's Rust
+/// default, so this value is never observed by the caller unless a host explicitly
+/// overrides the method.
+fn swift_default_return_expr(ty: &TypeRef, exclude_types: &HashSet<String>) -> String {
+    match ty {
+        TypeRef::Unit => "()".to_string(),
+        TypeRef::String | TypeRef::Json | TypeRef::Map(_, _) => "\"\"".to_string(),
+        TypeRef::Named(name) if exclude_types.contains(name) => "\"\"".to_string(),
+        TypeRef::Named(name) => format!("fatalError(\"alef cannot synthesize a default {name}\")"),
+        TypeRef::Bytes => "Data()".to_string(),
+        TypeRef::Path => "URL(fileURLWithPath: \"\")".to_string(),
+        TypeRef::Char => "\"\\u{0}\"".to_string(),
+        TypeRef::Duration => "0".to_string(),
+        TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool) => "false".to_string(),
+        TypeRef::Primitive(_) => "0".to_string(),
+        TypeRef::Vec(_) => "[]".to_string(),
+        TypeRef::Optional(_) => "nil".to_string(),
+    }
+}
+
 /// Generate Swift trait bridge code for a single trait.
 ///
 /// `exclude_types` contains type names that are not visible in the Swift binding surface.
 /// These types are marshalled as JSON strings at trait boundaries.
 ///
-/// No default-method bodies are emitted. A Rust trait's default body is not carried in the IR, so
-/// any Swift stub alef could write here would be a guess -- and the inbound Rust wrapper calls the
-/// Swift shim for defaulted methods too, so that guess would *replace* the Rust default at
-/// runtime rather than shadow an unused stub. Declaring the method and letting conformance fail
-/// is the loud failure; a stub that compiles and returns the wrong value is the silent one. ~keep
+/// Rust-defaulted trait methods stay optional on the Swift protocol: a protocol extension
+/// default marks the call as not overridden and returns a placeholder sentinel. The Rust
+/// wrapper detects that sentinel and runs the trait's genuine Rust default body through the
+/// shared default-delegate machinery, so the default body never needs to be reproduced here. ~keep
 fn gen_single_trait_bridge_file(
     trait_name: &str,
     _bridge_cfg: &TraitBridgeConfig,
@@ -159,13 +192,47 @@ fn gen_single_trait_bridge_file(
         protocol_methods.push_str(&crate::backends::swift::template_env::render(
             "swift_trait_protocol_method.swift.jinja",
             crate::alef_context! {
-                method_name => method_camel,
-                params => params_sig,
+                method_name => &method_camel,
+                params => &params_sig,
                 throws_clause => throws,
-                return_type => return_type,
+                return_type => &return_type,
                 has_rust_default => method.has_default_impl,
             },
         ));
+    }
+
+    let mut protocol_extensions = String::new();
+    let defaulted_methods: Vec<_> = trait_def.methods.iter().filter(|m| m.has_default_impl).collect();
+    if !defaulted_methods.is_empty() {
+        let mut extension_body = String::new();
+        for method in defaulted_methods {
+            let method_camel = method.name.to_lower_camel_case();
+            let params_sig = swift_method_params(&method.params, &bridge_exclude_types);
+            let writeback = crate::codegen::generators::trait_bridge::writeback_param(method, opaque_types);
+            let return_type = protocol_method_return_type(method, &bridge_exclude_types, opaque_types);
+            let throws = if method.error_type.is_some() { " throws" } else { "" };
+            let default_expr = if writeback.is_some() {
+                "nil".to_string()
+            } else {
+                swift_default_return_expr(&method.return_type, &bridge_exclude_types)
+            };
+            extension_body.push_str(&crate::backends::swift::template_env::render(
+                "swift_trait_protocol_default_method.swift.jinja",
+                crate::alef_context! {
+                    method_name => &method_camel,
+                    params => &params_sig,
+                    throws_clause => throws,
+                    return_type => &return_type,
+                    default_expr => &default_expr,
+                },
+            ));
+        }
+        protocol_extensions.push_str(&crate::backends::swift::template_env::render(
+            "swift_trait_protocol_extension_open.swift.jinja",
+            crate::alef_context! { protocol => &protocol },
+        ));
+        protocol_extensions.push_str(&extension_body);
+        protocol_extensions.push_str("}\n\n");
     }
 
     let mut adapter_methods = String::new();
@@ -246,6 +313,7 @@ fn gen_single_trait_bridge_file(
             adapter_class => format!("Swift{trait_name}Adapter"),
             protocol => protocol,
             protocol_methods => protocol_methods,
+            protocol_extensions => protocol_extensions,
             adapter_methods => adapter_methods,
         },
     )

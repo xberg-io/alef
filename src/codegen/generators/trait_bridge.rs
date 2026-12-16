@@ -17,7 +17,10 @@ mod wrapper;
 mod writeback;
 
 pub use carrier_prune::{language_surface, prune_inactive_bridge_carriers, validated_language_surface};
-pub use delegates::{default_delegate_name, forwarded_defaulted_methods, gen_bridge_default_delegates};
+pub use delegates::{
+    default_delegate_name, default_delegate_name_for_wrapper, forwarded_defaulted_methods,
+    gen_bridge_default_delegates, gen_bridge_default_delegates_for_wrapper,
+};
 pub use formatting::{
     TraitMethodSig, bridge_param_type, format_param_type, format_param_type_with_lifetimes, format_return_type,
     format_type_ref, prim, to_camel_case, trait_method_signature, visitor_param_type,

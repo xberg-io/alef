@@ -1,4 +1,4 @@
-use crate::core::config::TraitBridgeConfig;
+use crate::core::config::{BridgeBinding, TraitBridgeConfig};
 use crate::core::ir::TypeDef;
 use heck::ToSnakeCase;
 
@@ -92,6 +92,9 @@ pub(crate) fn emit_extern_block_for_inbound(
         block.push_str("        fn alef_version(&self) -> String;\n");
         block.push_str("        fn alef_initialize(&self) -> String;\n");
         block.push_str("        fn alef_shutdown(&self) -> String;\n");
+    }
+    if bridge_config.bind_via == BridgeBinding::FunctionParam {
+        block.push_str("        fn alef_bridge_last_call_was_default(&self) -> bool;\n");
     }
 
     for method in &trait_def.methods {

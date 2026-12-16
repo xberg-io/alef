@@ -22,4 +22,12 @@
         } catch { return encodeErrEnvelope("\(error)") }
     }
 
+    // MARK: Rust-defaulted method detection
+
+    /// Whether the most recent defaulted trait call was served by a protocol
+    /// extension default (the host did not override the method).
+    public func alef_bridge_last_call_was_default() -> Bool {
+        return alefConsumeTraitDefaultResult()
+    }
+
     // MARK: Trait-specific shims

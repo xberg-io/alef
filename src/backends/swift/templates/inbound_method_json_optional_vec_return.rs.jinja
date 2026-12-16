@@ -1,6 +1,22 @@
         let __strings = {{ call_expr }};
-        __strings.map(|v| {
-            v.into_iter()
-                .map(|s| ::serde_json::from_str::<{{ elem_native_ty }}>(&s).expect("swift {{ trait_snake }}.{{ method_snake }} returned invalid JSON"))
-                .collect::<{{ vec_native_ty }}>()
-        })
+        match __strings {
+            None => None,
+            Some(__strings) => {
+                let __decoded: ::std::result::Result<{{ vec_native_ty }}, _> = __strings
+                    .into_iter()
+                    .map(|s| ::serde_json::from_str::<{{ elem_native_ty }}>(&s))
+                    .collect();
+                match __decoded {
+                    Ok(values) => Some(values),
+                    Err(e) => {
+                        tracing::warn!(
+                            wrapper = "{{ wrapper }}",
+                            method = "{{ method_snake }}",
+                            error = %e,
+                            "swift {{ trait_snake }}.{{ method_snake }} returned invalid JSON; returning default"
+                        );
+                        Default::default()
+                    }
+                }
+            }
+        }

@@ -1,0 +1,4 @@
+/// Default implementations for Rust-defaulted trait methods. A conformer that omits
+/// the method uses one of these bodies, which marks the call as not overridden and
+/// returns a sentinel value that the Rust wrapper maps to the trait's Rust default.
+public extension {{ protocol }} {

@@ -1,7 +1,11 @@
 use crate::backends::swift::gen_rust_crate::trait_bridge::SwiftBridgeGenerator;
-use crate::codegen::generators::trait_bridge::{TraitBridgeGenerator as _, TraitBridgeSpec};
-use crate::core::config::TraitBridgeConfig;
-use crate::core::ir::{ApiSurface, TypeDef};
+use crate::codegen::generators::trait_bridge::{
+    TraitBridgeGenerator as _, TraitBridgeSpec, forwardable_defaulted_method_names, forwarded_defaulted_methods,
+    gen_bridge_default_delegates_for_wrapper,
+};
+use crate::core::config::{BridgeBinding, TraitBridgeConfig};
+use crate::core::ir::{ApiSurface, ReceiverKind, TypeDef};
+use std::collections::HashSet;
 
 use super::has_plugin_super;
 use super::method_impls::{emit_inbound_method_impl, error_type_path, result_type};
@@ -41,6 +45,33 @@ pub(crate) fn emit_inbound_wrapper(
     } else {
         None
     };
+    let is_function_param = bridge_config.bind_via == BridgeBinding::FunctionParam;
+
+    // Shared default delegates expect the trait path and receiver to match the
+    // emitted wrapper; fill fallbacks the raw IR may omit in tests/partial IR.
+    let inputs = InboundBridgeInputs::new(
+        trait_def,
+        bridge_config,
+        api,
+        &trait_path,
+        emit_plugin,
+        plugin_path.as_deref(),
+        is_function_param,
+    );
+    let generator = SwiftBridgeGenerator {
+        forwardable_defaulted: &inputs.forwardable_defaulted,
+    };
+    let spec = build_bridge_spec(
+        &inputs.bridge_config,
+        &inputs.trait_def,
+        source_crate,
+        type_paths,
+        &inputs.lifetime_type_names,
+        error_type,
+        error_constructor,
+    );
+    let forwarded_defaulted = forwarded_defaulted_names(is_function_param, &spec, &generator);
+
     let mut out = String::new();
 
     if emit_plugin {
@@ -106,13 +137,14 @@ pub(crate) fn emit_inbound_wrapper(
             wrapper_name => &wrapper_name,
         },
     ));
-    let lifetime_type_names: std::collections::HashSet<String> = api
-        .types
-        .iter()
-        .filter(|t| t.has_lifetime_params)
-        .map(|t| t.name.clone())
-        .collect();
     for method in &trait_def.methods {
+        if is_function_param
+            && method.trait_source.is_none()
+            && method.has_default_impl
+            && !forwarded_defaulted.contains(&method.name)
+        {
+            continue;
+        }
         emit_inbound_method_impl(
             &mut out,
             method,
@@ -123,11 +155,19 @@ pub(crate) fn emit_inbound_wrapper(
             type_paths,
             error_type,
             emit_plugin,
-            &lifetime_type_names,
+            &inputs.lifetime_type_names,
             api,
+            &forwarded_defaulted,
+            &wrapper_name,
         );
     }
     out.push_str("}\n\n");
+
+    let delegates = gen_bridge_default_delegates_for_wrapper(&spec, &generator, &wrapper_name);
+    if !delegates.is_empty() {
+        out.push_str(&delegates);
+        out.push('\n');
+    }
 
     if let Some(register_fn) = bridge_config.register_fn.as_deref()
         && let Some(registry_getter) = bridge_config.registry_getter.as_deref()
@@ -151,16 +191,6 @@ pub(crate) fn emit_inbound_wrapper(
         ));
     }
 
-    let spec = build_bridge_spec(
-        bridge_config,
-        trait_def,
-        source_crate,
-        type_paths,
-        error_type,
-        error_constructor,
-    );
-    let generator = SwiftBridgeGenerator;
-
     let unregister_code = generator.gen_unregistration_fn(&spec);
     if !unregister_code.is_empty() {
         out.push_str(&unregister_code);
@@ -174,6 +204,79 @@ pub(crate) fn emit_inbound_wrapper(
     }
 
     out
+}
+
+#[cfg(test)]
+mod tests;
+
+/// Normalized inputs for the shared spec/default-delegate builders: the raw IR may
+/// omit a trait path or receiver in partial fixtures, so fill the same fallbacks the
+/// emitted wrapper uses before computing forwarded defaulted methods.
+struct InboundBridgeInputs {
+    trait_def: TypeDef,
+    bridge_config: TraitBridgeConfig,
+    lifetime_type_names: HashSet<String>,
+    forwardable_defaulted: HashSet<String>,
+}
+
+impl InboundBridgeInputs {
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        trait_def: &TypeDef,
+        bridge_config: &TraitBridgeConfig,
+        api: &ApiSurface,
+        trait_path: &str,
+        emit_plugin: bool,
+        plugin_path: Option<&str>,
+        is_function_param: bool,
+    ) -> Self {
+        let mut normalized_trait_def = trait_def.clone();
+        if normalized_trait_def.rust_path.is_empty() {
+            normalized_trait_def.rust_path = trait_path.to_string();
+        }
+        for method in &mut normalized_trait_def.methods {
+            if method.receiver.is_none() {
+                method.receiver = Some(ReceiverKind::Ref);
+            }
+        }
+        let lifetime_type_names: HashSet<String> = api
+            .types
+            .iter()
+            .filter(|t| t.has_lifetime_params)
+            .map(|t| t.name.clone())
+            .collect();
+        let mut normalized_config = bridge_config.clone();
+        normalized_config.super_trait = if emit_plugin {
+            plugin_path.map(str::to_string)
+        } else {
+            None
+        };
+        let forwardable_defaulted: HashSet<String> = if is_function_param {
+            forwardable_defaulted_method_names(&normalized_trait_def, api)
+        } else {
+            HashSet::new()
+        };
+        Self {
+            trait_def: normalized_trait_def,
+            bridge_config: normalized_config,
+            lifetime_type_names,
+            forwardable_defaulted,
+        }
+    }
+}
+
+fn forwarded_defaulted_names(
+    is_function_param: bool,
+    spec: &TraitBridgeSpec,
+    generator: &SwiftBridgeGenerator<'_>,
+) -> HashSet<String> {
+    if !is_function_param {
+        return HashSet::new();
+    }
+    forwarded_defaulted_methods(spec, generator)
+        .into_iter()
+        .map(|m| m.name.clone())
+        .collect()
 }
 
 /// Resolve the Plugin super-trait path from explicit config or extracted IR.
@@ -201,6 +304,7 @@ fn build_bridge_spec<'a>(
     trait_def: &'a TypeDef,
     source_crate: &'a str,
     type_paths: &std::collections::HashMap<String, String>,
+    lifetime_type_names: &HashSet<String>,
     error_type: &str,
     error_constructor: &str,
 ) -> TraitBridgeSpec<'a> {
@@ -210,7 +314,7 @@ fn build_bridge_spec<'a>(
         core_import: source_crate,
         wrapper_prefix: "Swift",
         type_paths: type_paths.clone(),
-        lifetime_type_names: std::collections::HashSet::new(),
+        lifetime_type_names: lifetime_type_names.clone(),
         error_type: error_type.to_string(),
         error_constructor: error_constructor.to_string(),
     }

@@ -320,7 +320,7 @@ license = "{license}"
 {package_file_filters}
 # Cargo-machete cannot always see dependencies used by generated bridge code.
 [package.metadata.cargo-machete]
-ignored = ["ahash", "async-trait", "libc", "serde", "serde_json", "tokio"]
+ignored = ["ahash", "async-trait", "libc", "serde", "serde_json", "tokio", "tracing"]
 
 [lib]
 crate-type = ["cdylib", "staticlib"]

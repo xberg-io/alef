@@ -368,6 +368,14 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
         include_str!("../templates/swift_trait_protocol_method.swift.jinja"),
     ),
     (
+        "swift_trait_protocol_extension_open.swift.jinja",
+        include_str!("../templates/swift_trait_protocol_extension_open.swift.jinja"),
+    ),
+    (
+        "swift_trait_protocol_default_method.swift.jinja",
+        include_str!("../templates/swift_trait_protocol_default_method.swift.jinja"),
+    ),
+    (
         "swift_bridge_protocol_open.swift.jinja",
         include_str!("../templates/swift_bridge_protocol_open.swift.jinja"),
     ),

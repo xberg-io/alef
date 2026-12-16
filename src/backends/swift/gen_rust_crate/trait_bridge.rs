@@ -33,9 +33,14 @@ use std::collections::HashSet;
 /// `gen_registration_fn` returns an empty string because registration requires
 /// a `Swift{Trait}Box` argument whose type is only available in the inbound
 /// `extern "Rust"` context; that function is emitted by `plugin_inbound` directly.
-pub struct SwiftBridgeGenerator;
+pub struct SwiftBridgeGenerator<'a> {
+    /// Rust-defaulted methods the Swift wrapper may forward to the host. The
+    /// protocol extension returns a sentinel for omitted methods, so presence is
+    /// detected after the call rather than by this pre-call hook.
+    pub forwardable_defaulted: &'a HashSet<String>,
+}
 
-impl TraitBridgeGenerator for SwiftBridgeGenerator {
+impl TraitBridgeGenerator for SwiftBridgeGenerator<'_> {
     fn foreign_object_type(&self) -> &str {
         "swift_bridge::opaque"
     }
@@ -62,6 +67,15 @@ impl TraitBridgeGenerator for SwiftBridgeGenerator {
     /// emits the `register_*` entry point directly.
     fn gen_registration_fn(&self, _spec: &TraitBridgeSpec) -> String {
         String::new()
+    }
+
+    /// Swift detects an omitted defaulted method via the protocol extension sentinel
+    /// recorded by the box shim; the shared delegate generator only asks this hook
+    /// which methods are eligible for forwarding.
+    fn gen_method_presence_check(&self, method: &MethodDef, _spec: &TraitBridgeSpec) -> Option<String> {
+        self.forwardable_defaulted
+            .contains(&method.name)
+            .then(|| format!("!__alef_is_default_{}", method.name))
     }
 
     /// Emit a `pub fn {name}(name: String) -> Result<(), AlefBridgeError>` that unregisters

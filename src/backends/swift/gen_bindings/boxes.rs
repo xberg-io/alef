@@ -156,6 +156,58 @@ func decodeJson<T: Decodable>(_ json: String, as type: T.Type) throws -> T {
   let data = json.data(using: .utf8) ?? Data()
   return try JSONDecoder().decode(type, from: data)
 }
+
+// MARK: - Rust-defaulted trait method sentinel
+
+private let alefTraitDefaultMethodKey = "alef.trait.defaultMethod"
+private let alefTraitDefaultResultKey = "alef.trait.defaultResult"
+
+/// Called by a protocol extension default body to mark the method as not overridden.
+func alefMarkTraitDefault(_ method: String) {
+  Thread.current.threadDictionary.setObject(method, forKey: alefTraitDefaultMethodKey as NSString)
+}
+
+/// Run a non-throwing trait call and record whether its protocol extension default ran.
+func alefTraitCall<T>(_ method: String, _ call: () -> T) -> T {
+  alefClearTraitDefault()
+  let result = call()
+  alefRecordTraitDefaultResult(alefTraitDefaultWasCalled(method))
+  return result
+}
+
+/// Run a throwing trait call and record whether its protocol extension default ran.
+func alefTraitCallThrowing<T>(_ method: String, _ call: () throws -> T) rethrows -> T {
+  alefClearTraitDefault()
+  do {
+    let result = try call()
+    alefRecordTraitDefaultResult(alefTraitDefaultWasCalled(method))
+    return result
+  } catch {
+    alefRecordTraitDefaultResult(false)
+    throw error
+  }
+}
+
+/// Whether the most recent defaulted trait call was served by a protocol extension default.
+func alefConsumeTraitDefaultResult() -> Bool {
+  let value = Thread.current.threadDictionary.object(forKey: alefTraitDefaultResultKey as NSString) as? NSNumber
+  Thread.current.threadDictionary.removeObject(forKey: alefTraitDefaultResultKey as NSString)
+  return value?.boolValue ?? false
+}
+
+private func alefClearTraitDefault() {
+  Thread.current.threadDictionary.removeObject(forKey: alefTraitDefaultMethodKey as NSString)
+}
+
+private func alefTraitDefaultWasCalled(_ method: String) -> Bool {
+  let value = Thread.current.threadDictionary.object(forKey: alefTraitDefaultMethodKey as NSString) as? String
+  alefClearTraitDefault()
+  return value == method
+}
+
+private func alefRecordTraitDefaultResult(_ value: Bool) {
+  Thread.current.threadDictionary.setObject(NSNumber(value: value), forKey: alefTraitDefaultResultKey as NSString)
+}
 "#
     );
 
@@ -266,7 +318,7 @@ func decodeJson<T: Decodable>(_ json: String, as type: T.Type) throws -> T {
                 }
 
                 let call_args_str = call_args.join(", ");
-                let bridge_call = format!("bridge.{method_camel}({call_args_str})");
+                let bridge_call = function_param_box_bridge_call(method, &method_camel, &call_args_str);
                 let body = if method_throws {
                     match &method.return_type {
                         TypeRef::Unit => crate::backends::swift::template_env::render(
@@ -317,7 +369,7 @@ func decodeJson<T: Decodable>(_ json: String, as type: T.Type) throws -> T {
                 }
 
                 let call_args_str = call_args.join(", ");
-                let bridge_call = format!("bridge.{method_camel}({call_args_str})");
+                let bridge_call = function_param_box_bridge_call(method, &method_camel, &call_args_str);
                 let return_lines = swift_shim_return_marshal(method, &bridge_call);
                 for line in return_lines {
                     content.push_str(&crate::backends::swift::template_env::render(
@@ -345,6 +397,25 @@ func decodeJson<T: Decodable>(_ json: String, as type: T.Type) throws -> T {
     }
 
     files
+}
+
+/// Wrap a SwiftBox bridge call so a protocol extension default marks the call as
+/// not overridden by the host. The Rust wrapper reads the marker via
+/// `alef_bridge_last_call_was_default` and runs the trait's Rust default body.
+fn function_param_box_bridge_call(
+    method: &crate::core::ir::MethodDef,
+    method_camel: &str,
+    call_args_str: &str,
+) -> String {
+    let call = format!("bridge.{method_camel}({call_args_str})");
+    if !method.has_default_impl {
+        return call;
+    }
+    if method.error_type.is_some() {
+        format!("alefTraitCallThrowing(\"{method_camel}\") {{ try {call} }}")
+    } else {
+        format!("alefTraitCall(\"{method_camel}\") {{ {call} }}")
+    }
 }
 
 pub(super) fn swift_box_ffi_type(ty: &TypeRef, optional: bool) -> String {

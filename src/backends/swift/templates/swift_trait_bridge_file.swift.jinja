@@ -12,6 +12,7 @@ import RustBridge
 public protocol {{ protocol }}: SwiftPluginBridge {
 {{ protocol_methods }}}
 
+{{ protocol_extensions }}
 /// Internal adapter wrapping a `{{ protocol }}` conformer.
 /// Wraps a user-supplied bridge and forwards calls through marshalling entry points.
 final class {{ adapter_class }} {
