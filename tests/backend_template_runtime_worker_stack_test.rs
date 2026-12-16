@@ -74,10 +74,6 @@ fn elixir_rustler_templates_delegate_to_the_shared_runtime() {
             include_str!("../src/backends/rustler/templates/async_result_body.rs.jinja"),
         ),
         (
-            "rustler/sync_method_body",
-            include_str!("../src/backends/rustler/templates/sync_method_body.rs.jinja"),
-        ),
-        (
             "rustler/service_api_entrypoint_call",
             include_str!("../src/backends/rustler/templates/service_api_entrypoint_call.rs.jinja"),
         ),
@@ -97,6 +93,185 @@ fn elixir_rustler_templates_delegate_to_the_shared_runtime() {
     let helper = include_str!("../src/backends/rustler/templates/nif_runtime_helper.rs.jinja");
     assert_template_widens_worker_stack("rustler/nif_runtime_helper", helper);
     assert_stack_size_is_a_named_constant("rustler/nif_runtime_helper", helper);
+}
+
+#[test]
+fn elixir_rustler_trait_sync_body_uses_runtime_independent_reply_helpers() {
+    let source = include_str!("../src/backends/rustler/templates/trait_sync_method_body.rs.jinja");
+    assert!(
+        source.contains("std::sync::mpsc::sync_channel"),
+        "the sync reply wait must use a standard channel that does not enter Tokio's blocking-region check, got:\n{source}"
+    );
+    assert!(
+        source.contains("alef_trait_send(") && source.contains("alef_trait_wait("),
+        "send and wait must go through the runtime-aware helpers, got:\n{source}"
+    );
+    assert!(
+        !source.contains("blocking_recv"),
+        "the sync body must not call Tokio's runtime-bound blocking_recv, got:\n{source}"
+    );
+    assert!(
+        !source.contains("tokio::task::spawn_blocking"),
+        "the sync body must not call spawn_blocking directly (it panics with no runtime), got:\n{source}"
+    );
+}
+
+#[test]
+fn elixir_rustler_trait_reply_helpers_run_without_or_inside_a_current_thread_runtime() {
+    let dir = tempfile::tempdir().expect("tempdir must succeed");
+    let lib_rs = format!(
+        r#"#![cfg_attr(not(test), allow(dead_code))]
+
+{helpers}
+
+mod tokio {{
+    pub mod runtime {{
+        use std::cell::Cell;
+
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum RuntimeFlavor {{
+            CurrentThread,
+            MultiThread,
+        }}
+
+        thread_local! {{
+            static FLAVOR: Cell<Option<RuntimeFlavor>> = const {{ Cell::new(None) }};
+        }}
+
+        pub struct Handle;
+
+        impl Handle {{
+            pub fn try_current() -> Result<Handle, ()> {{
+                FLAVOR.with(|flavor| flavor.get().map(|_| Handle)).ok_or(())
+            }}
+
+            pub fn runtime_flavor(&self) -> RuntimeFlavor {{
+                FLAVOR.with(|flavor| flavor.get().expect("a handle implies a flavor"))
+            }}
+        }}
+
+        pub fn set_current(flavor: Option<RuntimeFlavor>) {{
+            FLAVOR.with(|cell| cell.set(flavor));
+        }}
+    }}
+
+    pub mod task {{
+        use std::cell::Cell;
+
+        thread_local! {{
+            static BLOCK_IN_PLACE: Cell<bool> = const {{ Cell::new(false) }};
+            static SPAWN_BLOCKING: Cell<bool> = const {{ Cell::new(false) }};
+        }}
+
+        pub fn spawn_blocking<F: FnOnce() + Send + 'static>(f: F) {{
+            if super::runtime::Handle::try_current().is_err() {{
+                panic!("spawn_blocking called outside a runtime");
+            }}
+            SPAWN_BLOCKING.with(|called| called.set(true));
+            f();
+        }}
+
+        pub fn block_in_place<F: FnOnce() -> R, R>(f: F) -> R {{
+            let is_multi_thread = super::runtime::Handle::try_current()
+                .is_ok_and(|handle| handle.runtime_flavor() == super::runtime::RuntimeFlavor::MultiThread);
+            if !is_multi_thread {{
+                panic!("block_in_place requires a multi-thread runtime");
+            }}
+            BLOCK_IN_PLACE.with(|called| called.set(true));
+            f()
+        }}
+
+        pub fn block_in_place_was_called() -> bool {{
+            BLOCK_IN_PLACE.with(|called| called.get())
+        }}
+
+        pub fn spawn_blocking_was_called() -> bool {{
+            SPAWN_BLOCKING.with(|called| called.get())
+        }}
+
+        pub fn reset() {{
+            BLOCK_IN_PLACE.with(|called| called.set(false));
+            SPAWN_BLOCKING.with(|called| called.set(false));
+        }}
+    }}
+}}
+
+#[cfg(test)]
+mod tests {{
+    use super::*;
+    use std::sync::atomic::{{AtomicBool, Ordering}};
+    use std::sync::mpsc::sync_channel;
+    use std::sync::Arc;
+
+    fn round_trip() -> String {{
+        let (tx, rx) = sync_channel::<Result<String, String>>(1);
+        let sender = std::thread::spawn(move || {{
+            tx.send(Ok("pong".to_string())).expect("send reply");
+        }});
+        let sent = Arc::new(AtomicBool::new(false));
+        let sent_in_send = sent.clone();
+        alef_trait_send(move || sent_in_send.store(true, Ordering::SeqCst));
+        let reply = alef_trait_wait(|| rx.recv());
+        sender.join().expect("sender thread");
+        assert!(sent.load(Ordering::SeqCst), "send closure must run");
+        reply.expect("reply received").expect("successful reply")
+    }}
+
+    #[test]
+    fn no_runtime_sends_inline_and_waits_without_entering_a_runtime() {{
+        tokio::runtime::set_current(None);
+        tokio::task::reset();
+        assert_eq!(round_trip(), "pong");
+        assert!(!tokio::task::spawn_blocking_was_called());
+        assert!(!tokio::task::block_in_place_was_called());
+    }}
+
+    #[test]
+    fn current_thread_runtime_sends_on_the_blocking_pool_and_waits_directly() {{
+        tokio::runtime::set_current(Some(tokio::runtime::RuntimeFlavor::CurrentThread));
+        tokio::task::reset();
+        assert_eq!(round_trip(), "pong");
+        assert!(tokio::task::spawn_blocking_was_called());
+        assert!(!tokio::task::block_in_place_was_called());
+    }}
+
+    #[test]
+    fn multi_thread_runtime_moves_the_wait_into_block_in_place() {{
+        tokio::runtime::set_current(Some(tokio::runtime::RuntimeFlavor::MultiThread));
+        tokio::task::reset();
+        assert_eq!(round_trip(), "pong");
+        assert!(tokio::task::spawn_blocking_was_called());
+        assert!(tokio::task::block_in_place_was_called());
+    }}
+}}
+"#,
+        helpers = include_str!("../src/backends/rustler/templates/trait_reply_helpers.rs.jinja")
+    );
+    std::fs::create_dir_all(dir.path().join("src")).expect("src dir");
+    std::fs::write(
+        dir.path().join("Cargo.toml"),
+        r#"[package]
+name = "alef_trait_reply_helpers_fixture"
+version = "0.1.0"
+edition = "2024"
+"#,
+    )
+    .expect("Cargo.toml");
+    std::fs::write(dir.path().join("src/lib.rs"), lib_rs).expect("src/lib.rs");
+
+    let output = std::process::Command::new("cargo")
+        .args(["test", "--offline", "--quiet"])
+        .current_dir(dir.path())
+        .env("CARGO_INCREMENTAL", "0")
+        .env("RUSTC_WRAPPER", "")
+        .output()
+        .expect("cargo test must run");
+    assert!(
+        output.status.success(),
+        "trait reply helpers must work with no runtime and with a current-thread runtime:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
 }
 
 #[test]

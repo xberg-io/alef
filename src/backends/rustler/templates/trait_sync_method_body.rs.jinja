@@ -1,6 +1,9 @@
 let reply_id = TRAIT_REPLY_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-let (tx, rx) = tokio::sync::oneshot::channel::<Result<String, String>>();
-TRAIT_REPLY_CHANNELS.lock().unwrap().insert(reply_id, tx);
+let (tx, rx) = std::sync::mpsc::sync_channel::<Result<String, String>>(1);
+TRAIT_REPLY_CHANNELS
+    .lock()
+    .unwrap()
+    .insert(reply_id, TraitReplyChannel::Sync(tx));
 arm_trait_call_timeout(reply_id);
 
 let pid = self.inner;
@@ -11,7 +14,7 @@ let {{ arg.binding }} = {{ arg.owned_expr }};
 
 let method = "{{ method_name }}";
 
-drop(tokio::task::spawn_blocking(move || {
+alef_trait_send(move || {
     let mut env = rustler::OwnedEnv::new();
     let _ = env.send_and_clear(&pid, |env| {
         let {% if native_args %}mut {% endif %}args_map = rustler::Term::map_new(env);
@@ -20,15 +23,15 @@ drop(tokio::task::spawn_blocking(move || {
 {%- endfor %}
         (rustler::types::atom::Atom::from_str(env, "trait_call").unwrap(), method, args_map, reply_id).encode(env)
     });
-}));
+});
 
-match rx.blocking_recv() {
-{%- if has_error %}
-    Ok(Ok(json)) => serde_json::from_str(&json).map_err(|_e| {{ error_deser }}),
+let reply = alef_trait_wait(|| rx.recv());
+
+match reply {
+{% if has_error %}    Ok(Ok(json)) => serde_json::from_str(&json).map_err(|_e| {{ error_deser }}),
     Ok(Err(msg)) => Err({{ error_msg }}),
     Err(_) => Err({{ error_closed }})
-{%- else %}
-    // This method's Rust signature is infallible, so a host failure cannot
+{% else %}    // This method's Rust signature is infallible, so a host failure cannot
     // propagate. Log each failure before substituting the default — a silent
     // default is indistinguishable from a real result to the caller.
     Ok(Ok(json)) => serde_json::from_str(&json).unwrap_or_else(|e| {
@@ -44,5 +47,4 @@ match rx.blocking_recv() {
         tracing::warn!(wrapper = "{{ wrapper }}", method = "{{ method_name }}", "reply channel closed before a reply arrived (host process exited or dropped the call); returning default");
         Default::default()
     }
-{%- endif %}
-}
+{% endif %}}

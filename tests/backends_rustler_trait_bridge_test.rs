@@ -328,6 +328,55 @@ fn test_plugin_bridge_sync_method_uses_owned_env_and_map_get() {
 }
 
 #[test]
+fn test_plugin_bridge_sync_method_waits_for_reply_with_runtime_independent_helpers() {
+    let trait_def = make_trait_def("Analyzer", vec![make_method("analyze", TypeRef::String, true, false)]);
+    let cfg = make_plugin_bridge_cfg("Analyzer");
+    let code = gen_trait_bridge(&trait_def, &cfg, "my_lib", "Error", "Error::from({msg})", &make_api())
+        .expect("trait bridge generation should succeed");
+
+    assert!(
+        code.code.contains("std::sync::mpsc::sync_channel"),
+        "a sync trait method must wait on a standard channel that is safe in every runtime flavor, got:\n{}",
+        code.code
+    );
+    assert!(
+        code.code.contains("alef_trait_send(") && code.code.contains("alef_trait_wait("),
+        "sync send and wait must route through the runtime-aware helpers, got:\n{}",
+        code.code
+    );
+    assert!(
+        !code.code.contains("blocking_recv"),
+        "the reply wait must not call Tokio's runtime-bound blocking_recv, got:\n{}",
+        code.code
+    );
+}
+
+#[test]
+fn test_plugin_bridge_infallible_sync_method_keeps_comment_off_the_match_line() {
+    let trait_def = make_trait_def("Analyzer", vec![make_method("analyze", TypeRef::Unit, false, false)]);
+    let cfg = make_plugin_bridge_cfg("Analyzer");
+    let code = gen_trait_bridge(&trait_def, &cfg, "my_lib", "Error", "Error::from({msg})", &make_api())
+        .expect("trait bridge generation should succeed");
+
+    assert!(
+        code.code.lines().any(|line| line
+            .trim_start()
+            .starts_with("// This method's Rust signature is infallible")),
+        "the infallible-method comment must still be emitted, got:\n{}",
+        code.code
+    );
+    let joined = code
+        .code
+        .lines()
+        .find(|line| line.contains("match reply") && line.contains("//"));
+    assert!(
+        joined.is_none(),
+        "a comment must not join the match line, got:\n{}",
+        code.code
+    );
+}
+
+#[test]
 fn test_plugin_bridge_async_method_uses_spawn_blocking() {
     let trait_def = make_trait_def("Processor", vec![make_async_method("run")]);
     let cfg = make_plugin_bridge_cfg("Processor");

@@ -109,7 +109,7 @@ fn elixir_output_dir(config: &ResolvedCrateConfig) -> String {
     }
 }
 
-fn enum_defaults(api: &ApiSurface) -> HashMap<String, ElixirEnumDefault> {
+pub(super) fn enum_defaults(api: &ApiSurface) -> HashMap<String, ElixirEnumDefault> {
     api.enums
         .iter()
         .filter_map(|enum_def| {

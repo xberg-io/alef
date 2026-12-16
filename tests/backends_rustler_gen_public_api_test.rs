@@ -622,8 +622,8 @@ fn test_struct_module_has_defstruct() {
         "Should have debug: false; content:\n{content}"
     );
     assert!(
-        content.contains("title: nil"),
-        "Should have title: nil; content:\n{content}"
+        content.contains("title: :\"$alef_default\""),
+        "a field whose core default cannot be rendered must use the private default marker; content:\n{content}"
     );
 }
 

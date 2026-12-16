@@ -13,8 +13,9 @@ use std::collections::{HashMap, HashSet};
 
 use super::context::{doc_first_with_deprecation, emit_elixir_doc_attr};
 use super::json_values::{
-    ElixirEnumDefault, elixir_field_default, elixir_field_name_with_type, elixir_safe_atom, elixir_safe_attr_name,
-    elixir_safe_param_name, elixir_safe_type_name, elixir_struct_field_typespec, elixir_typespec, elixir_variant_atom,
+    ELIXIR_DEFAULT_MARKER_LITERAL, ElixirEnumDefault, elixir_field_default_with_marker, elixir_field_name_with_type,
+    elixir_safe_atom, elixir_safe_attr_name, elixir_safe_param_name, elixir_safe_type_name,
+    elixir_struct_field_typespec, elixir_typespec, elixir_variant_atom,
 };
 
 /// Generate a `defmodule {AppModule}.{TypeName}` file with a `defstruct` for a non-opaque type.
@@ -77,13 +78,21 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_struct_module(
     }
     out.push_str("        }\n\n");
 
+    let mut marker_keys: Vec<String> = Vec::new();
     if fields.is_empty() {
         out.push_str(&template_env::render("struct_empty.jinja", crate::alef_context! {}));
     } else {
         out.push_str("  defstruct ");
         for (i, field) in fields.iter().enumerate() {
-            let default = elixir_field_default(field, &field.ty, app_module, enum_defaults, opaque_types);
             let name = field.name.to_snake_case();
+            // `nil` is a real `None` for an option field, so a core-defaulted field this
+            // renderer cannot spell carries a private sentinel the decoder maps back to the
+            // core default instead of a `nil` that would turn the option off. ~keep
+            let (default, uses_default_marker) =
+                elixir_field_default_with_marker(typ, field, app_module, enum_defaults, opaque_types);
+            if uses_default_marker {
+                marker_keys.push(format!(":{}", elixir_safe_atom(&name)));
+            }
             if i == 0 {
                 out.push_str(&template_env::render(
                     "elixir_enum_field_first.jinja",
@@ -112,7 +121,12 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_struct_module(
         out.push_str("    def encode(value, opts) do\n");
         out.push_str("      value\n");
         out.push_str("      |> Map.from_struct()\n");
-        out.push_str("      |> Enum.reject(fn {_k, v} -> v == nil end)\n");
+        if !marker_keys.is_empty() {
+            let keys = marker_keys.join(", ");
+            out.push_str(&format!(
+                "      |> Enum.reject(fn {{k, v}} -> k in [{keys}] and v == {ELIXIR_DEFAULT_MARKER_LITERAL} end)\n"
+            ));
+        }
         let byte_keys: Vec<_> = fields
             .iter()
             .filter(|field| match &field.ty {

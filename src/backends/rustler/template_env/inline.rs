@@ -44,10 +44,6 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
     ),
     ("enum_module_footer.jinja", "end\n"),
     (
-        "sync_method_body.rs.jinja",
-        include_str!("../templates/sync_method_body.rs.jinja"),
-    ),
-    (
         "trait_sync_method_body.rs.jinja",
         include_str!("../templates/trait_sync_method_body.rs.jinja"),
     ),
@@ -74,6 +70,10 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
     (
         "trait_support_nifs.rs.jinja",
         include_str!("../templates/trait_support_nifs.rs.jinja"),
+    ),
+    (
+        "trait_reply_helpers.rs.jinja",
+        include_str!("../templates/trait_reply_helpers.rs.jinja"),
     ),
     (
         "nif_with_visitor_async_body.rs.jinja",

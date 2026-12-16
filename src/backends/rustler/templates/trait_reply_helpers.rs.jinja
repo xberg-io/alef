@@ -1,0 +1,27 @@
+/// Dispatch a trait-bridge message on a Tokio blocking thread when a runtime is available, and
+/// inline off a runtime. `spawn_blocking` calls `Handle::current()` and panics with no runtime. ~keep
+fn alef_trait_send<F>(send: F)
+where
+    F: FnOnce() + Send + 'static,
+{
+    if tokio::runtime::Handle::try_current().is_ok() {
+        drop(tokio::task::spawn_blocking(send));
+    } else {
+        send();
+    }
+}
+
+/// Wait for a reply from a standard channel without entering Tokio's blocking-region check.
+///
+/// A multi-thread runtime moves the wait into `block_in_place` to hand the worker's core back; a
+/// current-thread runtime has no spare worker and must wait directly rather than panic, and off a
+/// runtime there is nothing to move off. ~keep
+fn alef_trait_wait<T>(recv: impl FnOnce() -> T) -> T {
+    if tokio::runtime::Handle::try_current()
+        .is_ok_and(|handle| handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread)
+    {
+        tokio::task::block_in_place(recv)
+    } else {
+        recv()
+    }
+}
