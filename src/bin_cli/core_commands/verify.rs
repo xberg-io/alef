@@ -403,6 +403,7 @@ pub(super) fn run(context: &DispatchContext, report_only: bool) -> Result<Option
     super::verify_informational::report_create_once_template_drift(&create_once_template_drift);
 
     let untracked_records = super::verify_informational::report_untracked_records(&base_dir);
+    let unreadable_generation_record = super::verify_informational::report_unreadable_generation_record(&base_dir);
 
     let (unmarked_seeds, drifted_seeds) = super::verify_informational::report_drifted_seeds(&frozen_generated_files);
     // Measured from the SAME managed surface the rest of this report is measured from, and with
@@ -445,6 +446,7 @@ pub(super) fn run(context: &DispatchContext, report_only: bool) -> Result<Option
         && !has_version_issues
         && snippet_coverage_issues.is_empty()
         && untracked_records.is_empty()
+        && unreadable_generation_record.is_none()
         && !has_stage_failures
         && !has_missing_snippet_roots
         && !has_incomplete_crates
@@ -604,6 +606,7 @@ pub(super) fn run(context: &DispatchContext, report_only: bool) -> Result<Option
         report_only,
     )?;
     super::ensure_required_records_tracked(&untracked_records, report_only)?;
+    super::ensure_generation_record_parsed(unreadable_generation_record.as_deref(), report_only)?;
     super::ensure_generation_completed(&incomplete_crates, report_only)?;
     ensure_configured_snippet_directories_exist(&missing_snippet_roots, report_only)?;
     super::super::verify_outcome::ensure_formatter_ran(formatter_failure_count, report_only)?;

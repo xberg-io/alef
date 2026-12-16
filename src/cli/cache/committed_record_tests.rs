@@ -163,6 +163,148 @@ fn batch_recording_matches_per_path_recording_entry_for_entry() {
     );
 }
 
+/// alef#1132: a gitignored path is committed-record noise -- it exists on one machine and not on
+/// a fresh clone -- so it belongs only in the uncommitted `.alef/` cache the write guard reads.
+#[test]
+fn record_scaffold_owned_paths_keeps_gitignored_paths_out_of_the_committed_record() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let base = dir.path();
+    if init_git_work_tree(base).is_none() {
+        return;
+    }
+    std::fs::write(base.join(".gitignore"), "test_apps/\ne2e/java/.mvn/\n").expect("write .gitignore");
+    let ignored_test_app = base.join("test_apps/go/go.mod");
+    let ignored_mvn = base.join("e2e/java/.mvn/wrapper/maven-wrapper.properties");
+    let committed_path = base.join("packages/java/pom.xml");
+
+    record_scaffold_owned_path(base, &ignored_test_app).expect("record ignored test app");
+    record_scaffold_owned_path(base, &ignored_mvn).expect("record ignored mvn path");
+    record_scaffold_owned_path(base, &committed_path).expect("record non-ignored path");
+
+    let manifest = std::fs::read_to_string(base.join(OWNERSHIP_MANIFEST)).expect("read committed record");
+    let parsed: OwnershipManifest = toml::from_str(&manifest).expect("record is valid TOML");
+    assert_eq!(
+        parsed.owned_paths,
+        vec!["packages/java/pom.xml".to_owned()],
+        "gitignored paths must stay out of the committed ownership record, got:\n{manifest}"
+    );
+    assert!(!is_committed_scaffold_owned_path(base, &ignored_test_app));
+    assert!(
+        is_scaffold_owned_path(base, &ignored_test_app),
+        "the warm machine must still recognise the gitignored path through the uncommitted cache"
+    );
+    assert!(
+        is_scaffold_owned_path(base, &ignored_mvn),
+        "the second gitignored path must also be kept in the uncommitted cache"
+    );
+    assert!(is_scaffold_owned_path(base, &committed_path));
+}
+
+#[test]
+fn recording_only_gitignored_paths_does_not_create_a_committed_ownership_record() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let base = dir.path();
+    if init_git_work_tree(base).is_none() {
+        return;
+    }
+    std::fs::write(base.join(".gitignore"), "test_apps/\n").expect("write .gitignore");
+    let ignored = base.join("test_apps/go/go.mod");
+
+    record_scaffold_owned_path(base, &ignored).expect("record ignored path");
+
+    assert!(
+        !base.join(OWNERSHIP_MANIFEST).exists(),
+        "a record with no committable entries must not be created"
+    );
+    assert!(is_scaffold_owned_path(base, &ignored));
+    assert!(!is_committed_scaffold_owned_path(base, &ignored));
+}
+
+#[test]
+fn recording_a_now_gitignored_path_removes_its_old_committed_entry() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let base = dir.path();
+    let ignored = base.join("test_apps/go/go.mod");
+    record_scaffold_owned_path(base, &ignored).expect("seed committed record before .gitignore");
+    assert!(is_committed_scaffold_owned_path(base, &ignored));
+    if init_git_work_tree(base).is_none() {
+        return;
+    }
+    std::fs::write(base.join(".gitignore"), "test_apps/\n").expect("write .gitignore");
+
+    record_scaffold_owned_path(base, &ignored).expect("re-record ignored path");
+
+    let manifest = std::fs::read_to_string(base.join(OWNERSHIP_MANIFEST)).expect("read committed record");
+    assert!(
+        !manifest.contains("test_apps/go/go.mod"),
+        "an old committed entry for a now-gitignored path must be removed, got:\n{manifest}"
+    );
+    assert!(
+        is_scaffold_owned_path(base, &ignored),
+        "local cache preserves ownership"
+    );
+    assert!(!is_committed_scaffold_owned_path(base, &ignored));
+}
+
+#[test]
+fn prune_absent_owned_paths_drops_gitignored_entries_and_preserves_local_ownership() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let base = dir.path();
+    let present = base.join("test_apps/go/go.mod");
+    std::fs::create_dir_all(present.parent().expect("parent")).expect("mkdir");
+    std::fs::write(&present, "module example.com/app\n").expect("write present ignored file");
+    record_scaffold_owned_path(base, &present).expect("seed committed record before .gitignore");
+    if init_git_work_tree(base).is_none() {
+        return;
+    }
+    std::fs::write(base.join(".gitignore"), "test_apps/\n").expect("write .gitignore");
+
+    let pruned = prune_absent_owned_paths(base, &[base.join("test_apps").as_path()]).expect("prune");
+
+    assert_eq!(
+        pruned, 1,
+        "the gitignored entry must leave the committed record even while present"
+    );
+    assert!(!is_committed_scaffold_owned_path(base, &present));
+    assert!(
+        is_scaffold_owned_path(base, &present),
+        "ownership must move to the uncommitted cache so the write guard still recognises it"
+    );
+}
+
+/// Two commands with different prune roots must converge on the same committed bytes: recording
+/// an ignored path again and pruning an unrelated root must leave the record byte-for-byte
+/// identical once the ignored entry is gone.
+#[test]
+fn committed_ownership_record_stays_stable_across_repeated_gitignored_records_and_prunes() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let base = dir.path();
+    if init_git_work_tree(base).is_none() {
+        return;
+    }
+    std::fs::write(base.join(".gitignore"), "test_apps/\n").expect("write .gitignore");
+    let ignored = base.join("test_apps/go/go.mod");
+    let committed = base.join("packages/node/package.json");
+    record_scaffold_owned_path(base, &ignored).expect("record ignored path");
+    record_scaffold_owned_path(base, &committed).expect("record committed path");
+    let before = std::fs::read_to_string(base.join(OWNERSHIP_MANIFEST)).expect("read committed record");
+
+    record_scaffold_owned_path(base, &ignored).expect("record ignored path again");
+    let pruned = prune_absent_owned_paths(base, &[base.join("test_apps").as_path()]).expect("prune");
+
+    assert_eq!(
+        pruned, 0,
+        "there must be no ignored entry left in the committed record to prune"
+    );
+    let after = std::fs::read_to_string(base.join(OWNERSHIP_MANIFEST)).expect("read committed record");
+    assert_eq!(
+        before, after,
+        "the committed record must be stable across commands with different roots"
+    );
+    assert!(after.contains("packages/node/package.json"));
+    assert!(!after.contains("test_apps/go/go.mod"));
+}
+
 /// The record must be a file `git add` picks up, not one alef itself
 /// gitignores. `ensure_gitignore` writes `.alef/` into every consumer's
 /// `.gitignore` (`cli::pipeline::extract::gitignore`), so a record stored

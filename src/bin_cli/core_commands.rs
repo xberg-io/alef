@@ -585,6 +585,27 @@ pub(super) fn ensure_required_records_tracked(untracked: &[&'static str], report
     )
 }
 
+/// Fail `alef verify` when the committed generation-inputs record exists but cannot be parsed.
+///
+/// Mirrors [`ensure_required_records_tracked`]: an unreadable record degrades every crate to "no
+/// baseline", silently disabling the staleness check, so verification must fail closed and name the
+/// file and the regenerate remedy. A missing record stays the benign no-baseline case.
+/// `report_only` downgrades to a report after the caller has printed the finding. ~keep
+pub(super) fn ensure_generation_record_parsed(reason: Option<&str>, report_only: bool) -> Result<()> {
+    if report_only {
+        return Ok(());
+    }
+    let Some(reason) = reason else {
+        return Ok(());
+    };
+    anyhow::bail!(
+        "the alef generation-inputs record `{}` exists but could not be parsed, so staleness \
+         cannot be verified: {reason}. Fix: resolve any merge conflict or restore the file, then \
+         rerun `alef generate`/`alef all` to regenerate it",
+        cache::generation_record::GENERATION_RECORD
+    )
+}
+
 /// Fail `alef verify` when a crate's last generation run started but never finished --
 /// `cache::generation_record::mark_generation_in_progress` is written before the first
 /// mutation of a run and only cleared on success, so a marker still present here means the

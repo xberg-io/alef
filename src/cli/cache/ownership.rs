@@ -3,13 +3,100 @@
 //! further (see the `file-modularization` rule). The write side
 //! ([`super::record_scaffold_owned_path`], [`super::record_scaffold_owned_paths`]) and the
 //! records themselves stay in the parent module.
+//!
+//! Also owns the uncommitted ownership record for gitignored paths. A path git ignores is local
+//! machine state and must never enter the committed [`OWNERSHIP_MANIFEST`], or a fresh checkout
+//! with the ignored file absent disagrees with the machine that wrote it. The write guard still
+//! needs the historical claim on a warm machine, so those paths live under the gitignored
+//! `.alef/` cache instead.
 
-use std::path::Path;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
 use super::{
-    note_untracked_required_records, read_committed_owned_paths, read_legacy_owned_paths, record_scaffold_owned_paths,
-    scaffold_owned_path_key,
+    CACHE_DIR, git_tracks, note_untracked_required_records, read_committed_owned_paths, read_legacy_owned_paths,
+    record_scaffold_owned_paths, scaffold_owned_path_key,
 };
+
+const LOCAL_IGNORED_OWNED_PATHS_MANIFEST: &str = "ignored-owned-paths.manifest";
+
+fn local_ignored_owned_paths_path(base_dir: &Path) -> PathBuf {
+    base_dir.join(CACHE_DIR).join(LOCAL_IGNORED_OWNED_PATHS_MANIFEST)
+}
+
+pub(super) fn read_local_ignored_owned_paths(base_dir: &Path) -> Vec<String> {
+    std::fs::read_to_string(local_ignored_owned_paths_path(base_dir))
+        .map(|content| {
+            content
+                .lines()
+                .filter(|line| !line.is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Keys from `keys` that git ignores and does not track: check-ignore also reports a
+/// force-tracked path matching an ignore pattern, but such a path is committed and stays in the
+/// committed record.
+pub(super) fn gitignored_owned_path_keys(base_dir: &Path, keys: &[String]) -> BTreeSet<String> {
+    let candidates: Vec<PathBuf> = keys.iter().map(|key| base_dir.join(key)).collect();
+    let ignored = crate::bin_cli::verify_gitignore::gitignored_paths(base_dir, &candidates);
+    keys.iter()
+        .zip(candidates.iter())
+        .filter_map(|(key, candidate)| {
+            if !ignored.contains(candidate) {
+                return None;
+            }
+            let relative = candidate
+                .strip_prefix(base_dir)
+                .unwrap_or(candidate)
+                .to_string_lossy()
+                .into_owned();
+            (git_tracks(base_dir, &relative) != Some(true)).then(|| key.clone())
+        })
+        .collect()
+}
+
+/// Apply `keys` to `recorded`, moving gitignored keys to the uncommitted local cache and removing
+/// any stale committed copy. Returns whether the committed record changed.
+pub(super) fn reconcile_ownership_keys(
+    base_dir: &Path,
+    recorded: &mut BTreeSet<String>,
+    keys: &[String],
+) -> anyhow::Result<bool> {
+    let ignored_keys = gitignored_owned_path_keys(base_dir, keys);
+    if !ignored_keys.is_empty() {
+        record_local_ignored_owned_paths(base_dir, &ignored_keys)?;
+    }
+    let mut changed = false;
+    for key in keys {
+        if ignored_keys.contains(key) {
+            changed |= recorded.remove(key);
+        } else {
+            changed |= recorded.insert(key.clone());
+        }
+    }
+    Ok(changed)
+}
+
+pub(super) fn record_local_ignored_owned_paths(base_dir: &Path, keys: &BTreeSet<String>) -> anyhow::Result<()> {
+    if keys.is_empty() {
+        return Ok(());
+    }
+    let mut recorded: BTreeSet<String> = read_local_ignored_owned_paths(base_dir).into_iter().collect();
+    let before = recorded.len();
+    recorded.extend(keys.iter().cloned());
+    if recorded.len() == before {
+        return Ok(());
+    }
+    let cache_root = base_dir.join(CACHE_DIR);
+    crate::core::cache_dir::ensure_cache_dir(&cache_root)?;
+    let mut content = recorded.into_iter().collect::<Vec<_>>().join("\n");
+    content.push('\n');
+    std::fs::write(local_ignored_owned_paths_path(base_dir), content)?;
+    Ok(())
+}
 
 #[cfg(test)]
 mod tests;
@@ -52,8 +139,13 @@ pub fn is_scaffold_owned_path(base_dir: &Path, path: &Path) -> bool {
     let key = scaffold_owned_path_key(base_dir, path);
     let committed = read_committed_owned_paths(base_dir);
     let legacy = read_legacy_owned_paths(base_dir);
+    let local_ignored = read_local_ignored_owned_paths(base_dir);
     migrate_legacy_owned_paths(base_dir, &legacy, &committed);
-    committed.iter().chain(legacy.iter()).any(|existing| *existing == key)
+    committed
+        .iter()
+        .chain(legacy.iter())
+        .chain(local_ignored.iter())
+        .any(|existing| *existing == key)
 }
 
 /// Promote every entry in `legacy` not already present in `committed` into the committed

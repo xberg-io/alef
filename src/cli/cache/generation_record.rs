@@ -24,7 +24,8 @@
 //! against yet", not as a failure, so a repo that has never generated under this record's
 //! format (every consumer, immediately after upgrading to this version) is silently skipped
 //! rather than reported stale. The first `alef generate`/`alef all` after upgrading creates
-//! it.
+//! it. A record that exists but cannot be parsed is *not* a missing baseline: `alef verify`
+//! fails closed on it, naming the file and the regenerate remedy.
 //!
 //! This module also owns a second, deliberately UNcommitted record alongside the fingerprint
 //! above: the per-crate in-progress marker ([`mark_generation_in_progress`] /
@@ -37,7 +38,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-pub(super) const GENERATION_RECORD: &str = ".alef-generation.toml";
+pub(crate) const GENERATION_RECORD: &str = ".alef-generation.toml";
 
 const GENERATION_RECORD_HEADER: &str = "\
 # alef generation-inputs record -- COMMIT THIS FILE, do not add it to .gitignore.
@@ -63,26 +64,54 @@ fn generation_record_path(base_dir: &Path) -> std::path::PathBuf {
     base_dir.join(GENERATION_RECORD)
 }
 
+/// The outcome of reading the committed generation-inputs record, keeping "there is no record
+/// yet" apart from "there is a record and we could not read it".
+enum GenerationRecordOutcome {
+    Absent,
+    Present(BTreeMap<String, String>),
+    Unreadable(String),
+}
+
+fn read_generation_record_outcome(base_dir: &Path) -> GenerationRecordOutcome {
+    match std::fs::read_to_string(generation_record_path(base_dir)) {
+        Ok(content) => match toml::from_str::<GenerationRecordFile>(&content) {
+            Ok(record) => GenerationRecordOutcome::Present(record.crates),
+            Err(error) => GenerationRecordOutcome::Unreadable(error.to_string()),
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => GenerationRecordOutcome::Absent,
+        Err(error) => GenerationRecordOutcome::Unreadable(error.to_string()),
+    }
+}
+
 /// Read every recorded `(crate_name, inputs_hash)` pair, degrading a missing or unreadable
-/// record to empty -- the safe direction for a query, mirroring
-/// [`super::read_committed_owned_paths`]: a repo that has never generated under this record's
-/// format, or whose record was hand-corrupted, must read as "no baseline" rather than error
-/// out every `alef verify` run.
+/// record to empty for query/write callers. `alef verify` distinguishes the unreadable case via
+/// [`unreadable_generation_record`] and fails on it; a repo that has never generated under this
+/// record's format still keeps the "no baseline" behaviour.
 fn read_generation_record(base_dir: &Path) -> BTreeMap<String, String> {
-    let Ok(content) = std::fs::read_to_string(generation_record_path(base_dir)) else {
-        return BTreeMap::new();
-    };
-    match toml::from_str::<GenerationRecordFile>(&content) {
-        Ok(record) => record.crates,
-        Err(error) => {
+    match read_generation_record_outcome(base_dir) {
+        GenerationRecordOutcome::Absent => BTreeMap::new(),
+        GenerationRecordOutcome::Present(crates) => crates,
+        GenerationRecordOutcome::Unreadable(reason) => {
             tracing::warn!(
                 manifest = %GENERATION_RECORD,
-                %error,
+                reason = %reason,
                 "the alef generation-inputs record could not be parsed; treating every crate as \
                  having no recorded baseline until it is repaired"
             );
             BTreeMap::new()
         }
+    }
+}
+
+/// Reason the committed record exists but could not be read or parsed, or `None` when it is
+/// absent (no baseline yet) or parses cleanly.
+///
+/// `alef verify` uses this to fail closed on a conflict-marked or corrupted record instead of
+/// letting the empty fallback silently disable the staleness check.
+pub fn unreadable_generation_record(base_dir: &Path) -> Option<String> {
+    match read_generation_record_outcome(base_dir) {
+        GenerationRecordOutcome::Unreadable(reason) => Some(reason),
+        GenerationRecordOutcome::Absent | GenerationRecordOutcome::Present(_) => None,
     }
 }
 
@@ -410,5 +439,70 @@ mod tests {
         let incomplete = incomplete_crate_names(dir.path(), ["my-crate"]);
 
         assert!(incomplete.is_empty());
+    }
+
+    /// alef#1134: a conflict-marked committed record exists but cannot be parsed. Verify must
+    /// distinguish this from a missing baseline and fail closed on it.
+    #[test]
+    fn unreadable_generation_record_reports_conflict_markers() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            generation_record_path(dir.path()),
+            "[crates]\nmy-crate = \"hash-a\"\n<<<<<<< HEAD\nmy-crate = \"hash-b\"\n=======\nmy-crate = \"hash-c\"\n>>>>>>> branch\n",
+        )
+        .expect("write conflict-marked record");
+
+        let reason = unreadable_generation_record(dir.path())
+            .expect("a conflict-marked record must be reported as unreadable, not as no baseline");
+        assert!(!reason.is_empty(), "the reason must carry the parse error");
+    }
+
+    #[test]
+    fn unreadable_generation_record_reports_malformed_toml() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(generation_record_path(dir.path()), "this is not = = valid toml [[[").expect("write junk");
+
+        assert!(
+            unreadable_generation_record(dir.path()).is_some(),
+            "malformed TOML must be reported as unreadable"
+        );
+    }
+
+    #[test]
+    fn unreadable_generation_record_is_none_for_absent_and_valid_records() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        assert_eq!(
+            unreadable_generation_record(dir.path()),
+            None,
+            "a missing record keeps the no-baseline behaviour"
+        );
+
+        record_inputs_hash(dir.path(), "my-crate", "hash-a").expect("record valid value");
+        assert_eq!(
+            unreadable_generation_record(dir.path()),
+            None,
+            "a cleanly parsed record must not be reported as unreadable"
+        );
+    }
+
+    /// The verify remedy is rerunning generate, so recording over an unparsable record must
+    /// repair it rather than leave the conflict markers in place.
+    #[test]
+    fn record_inputs_hash_rewrites_an_unparsable_record() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            generation_record_path(dir.path()),
+            "<<<<<<< HEAD\n=======\n>>>>>>> branch\n",
+        )
+        .expect("write conflict-marked record");
+
+        record_inputs_hash(dir.path(), "my-crate", "hash-a").expect("regenerate rewrites the record");
+
+        assert_eq!(
+            unreadable_generation_record(dir.path()),
+            None,
+            "the rewritten record must parse cleanly"
+        );
+        assert_eq!(recorded_inputs_hash(dir.path(), "my-crate"), Some("hash-a".to_string()));
     }
 }
