@@ -63,6 +63,33 @@ pub(in crate::backends::pyo3) fn trait_return_dto_type_names(
         .collect()
 }
 
+/// Names of every trait-bridge DTO root whose Python value must be remapped to serde wire names:
+/// bare `Named` callback returns plus the `&mut` DTO parameter of an async writeback method.
+/// The module-level coercion section and the standalone bridge support both seed schema consts
+/// from this single set, so a bridge never references a `__ALEF_WIRE_*` const that was not emitted.
+pub(in crate::backends::pyo3) fn trait_wire_schema_dto_type_names(
+    trait_type: &TypeDef,
+    api: &ApiSurface,
+) -> std::collections::HashSet<String> {
+    let mut names = trait_return_dto_type_names(trait_type, api);
+    for method in &trait_type.methods {
+        if !method.is_async || !matches!(method.return_type, TypeRef::Unit) {
+            continue;
+        }
+        for param in &method.params {
+            if !param.is_mut {
+                continue;
+            }
+            if let TypeRef::Named(name) = &param.ty
+                && crate::codegen::generators::trait_bridge::is_native_marshalled_struct(name, api)
+            {
+                names.insert(name.clone());
+            }
+        }
+    }
+    names
+}
+
 /// Classify the dataclass-backed config-DTO type names: their public name resolves to a
 /// `@dataclass` (via `options.py`), not the compiled `#[pyclass]`. Enum-variant payload fields of
 /// these types must accept the public wrapper or a raw dict — coerced into the core type — for

@@ -158,7 +158,7 @@ pub(crate) fn gen_trait_bridge_with_absent_types(
     )?;
     if !is_visitor_bridge(trait_type, bridge_cfg) {
         let roots: ahash::AHashSet<String> =
-            crate::backends::pyo3::gen_bindings::wire_schema::trait_return_dto_type_names(trait_type, api)
+            crate::backends::pyo3::gen_bindings::wire_schema::trait_wire_schema_dto_type_names(trait_type, api)
                 .into_iter()
                 .collect();
         let support = crate::backends::pyo3::gen_bindings::wire_schema::emit_trait_wire_schema_support(api, &roots);
@@ -248,7 +248,7 @@ pub(crate) fn gen_trait_bridge_with_host_aliases(
                 .collect(),
             struct_return_types,
             wire_schema_return_types: if wire_schema_enabled {
-                crate::backends::pyo3::gen_bindings::wire_schema::trait_return_dto_type_names(trait_type, api)
+                crate::backends::pyo3::gen_bindings::wire_schema::trait_wire_schema_dto_type_names(trait_type, api)
             } else {
                 HashSet::new()
             },
@@ -1194,6 +1194,220 @@ mod tests {
             body.contains("variant names") && !body.contains("dataclass or mapping matching the fields"),
             "async unit-enum deserialize error must mention variant names, not mapping fields:\n{body}"
         );
+    }
+
+    /// Regression (#1124): a native unit-enum pyclass returned from a sync or async host callback
+    /// (e.g. `ProcessingStage.EARLY`) is not extractable as `str`; the unit-enum branches must
+    /// fall back to the recursive Python-to-JSON helper and its `to_json` wire form, then parse via
+    /// the existing `from_str` / bare-string `from_value` path.
+    #[test]
+    fn unit_enum_return_accepts_native_pyclass_via_helper_sync_and_async() {
+        use crate::core::config::TraitBridgeConfig;
+        use crate::core::ir::{ApiSurface, EnumDef, EnumVariant, MethodDef, ReceiverKind, TypeDef, TypeRef};
+
+        let stage = EnumDef {
+            name: "ProcessingStage".to_owned(),
+            rust_path: "sample_core::ProcessingStage".to_owned(),
+            has_serde: true,
+            variants: vec![EnumVariant {
+                name: "Early".to_owned(),
+                ..EnumVariant::default()
+            }],
+            ..EnumDef::default()
+        };
+        let make_method = |name: &str, is_async: bool| MethodDef {
+            name: name.to_owned(),
+            params: vec![],
+            return_type: TypeRef::Named("ProcessingStage".to_owned()),
+            is_async,
+            error_type: Some("SampleError".to_owned()),
+            receiver: Some(ReceiverKind::Ref),
+            ..MethodDef::default()
+        };
+        let trait_def = TypeDef {
+            name: "SamplePostProcessor".to_owned(),
+            rust_path: "sample_core::SamplePostProcessor".to_owned(),
+            is_trait: true,
+            is_opaque: true,
+            methods: vec![
+                make_method("processing_stage", false),
+                make_method("processing_stage_async", true),
+            ],
+            ..TypeDef::default()
+        };
+        let api = ApiSurface {
+            types: vec![trait_def.clone()],
+            enums: vec![stage],
+            ..ApiSurface::default()
+        };
+        let bridge_cfg = TraitBridgeConfig {
+            trait_name: "SamplePostProcessor".to_owned(),
+            register_fn: Some("register_sample".to_owned()),
+            registry_getter: Some("sample_core::registry::get".to_owned()),
+            ..TraitBridgeConfig::default()
+        };
+
+        let output = super::gen_trait_bridge(
+            &trait_def,
+            &bridge_cfg,
+            "sample_core",
+            "SampleError",
+            "SampleError::Message { message: {msg} }",
+            &api,
+            &[],
+        )
+        .expect("generate trait bridge");
+        syn::parse_file(&output.code).expect("generated trait bridge must parse as Rust");
+        assert_eq!(
+            output.code.matches("fn __alef_py_to_json_ready").count(),
+            1,
+            "the recursive helper must be emitted once for the bridge:\n{}",
+            output.code
+        );
+        assert_eq!(
+            output.code.matches("__alef_py_to_json_ready(py, value)").count(),
+            2,
+            "sync and async unit-enum returns must fall back through the helper:\n{}",
+            output.code
+        );
+        assert_eq!(
+            output.code.matches("call_method1(\"dumps\"").count(),
+            2,
+            "both unit-enum branches must serialize the helper's output through json.dumps:\n{}",
+            output.code
+        );
+        assert_eq!(
+            output
+                .code
+                .matches("serde_json::from_value(serde_json::Value::String")
+                .count(),
+            2,
+            "both unit-enum branches must keep the bare-string fallback:\n{}",
+            output.code
+        );
+        assert_eq!(
+            output
+                .code
+                .matches("serde_json::from_str::<sample_core::ProcessingStage>")
+                .count(),
+            2,
+            "both unit-enum branches must parse the JSON-quoted wire form with from_str:\n{}",
+            output.code
+        );
+    }
+
+    /// Regression (#1124): an async `&mut` DTO writeback whose DTO uses serde renames must seed
+    /// and apply the DTO's `__ALEF_WIRE_*` schema in both the merge and swap templates, before
+    /// deserializing the host's mapping back into the core/binding value.
+    #[test]
+    fn async_mut_writeback_applies_wire_schema_for_renamed_dto() {
+        use crate::core::config::TraitBridgeConfig;
+        use crate::core::ir::{ApiSurface, FieldDef, MethodDef, ParamDef, ReceiverKind, TypeDef, TypeRef};
+
+        for swap in [false, true] {
+            let doc = TypeDef {
+                name: "Document".to_owned(),
+                rust_path: "sample_core::Document".to_owned(),
+                has_serde: true,
+                has_default: swap,
+                serde_rename_all: Some("camelCase".to_owned()),
+                fields: vec![
+                    FieldDef {
+                        name: "model_id".to_owned(),
+                        ty: TypeRef::String,
+                        ..FieldDef::default()
+                    },
+                    FieldDef {
+                        name: "global".to_owned(),
+                        ty: TypeRef::String,
+                        ..FieldDef::default()
+                    },
+                ],
+                ..TypeDef::default()
+            };
+            let method = MethodDef {
+                name: "process".to_owned(),
+                params: vec![ParamDef {
+                    name: "document".to_owned(),
+                    ty: TypeRef::Named("Document".to_owned()),
+                    is_ref: true,
+                    is_mut: true,
+                    ..ParamDef::default()
+                }],
+                return_type: TypeRef::Unit,
+                is_async: true,
+                error_type: Some("SampleError".to_owned()),
+                receiver: Some(ReceiverKind::Ref),
+                ..MethodDef::default()
+            };
+            let trait_def = TypeDef {
+                name: "SampleProcessor".to_owned(),
+                rust_path: "sample_core::SampleProcessor".to_owned(),
+                is_trait: true,
+                is_opaque: true,
+                methods: vec![method],
+                ..TypeDef::default()
+            };
+            let api = ApiSurface {
+                types: vec![trait_def.clone(), doc],
+                ..ApiSurface::default()
+            };
+            let bridge_cfg = TraitBridgeConfig {
+                trait_name: "SampleProcessor".to_owned(),
+                register_fn: Some("register_sample".to_owned()),
+                registry_getter: Some("sample_core::registry::get".to_owned()),
+                ..TraitBridgeConfig::default()
+            };
+
+            // Swap requires a `Default` DTO that is not lifted to an options dataclass; marking it
+            // reexported keeps it out of `options_dataclass_types` so the swap template is chosen.
+            let reexported = if swap { vec!["Document".to_owned()] } else { Vec::new() };
+            let output = super::gen_trait_bridge(
+                &trait_def,
+                &bridge_cfg,
+                "sample_core",
+                "SampleError",
+                "SampleError::Message { message: {msg} }",
+                &api,
+                &reexported,
+            )
+            .expect("generate trait bridge");
+            syn::parse_file(&output.code).expect("generated trait bridge must parse as Rust");
+            assert_eq!(
+                output.code.matches("const __ALEF_WIRE_DOCUMENT:").count(),
+                1,
+                "the writeback DTO schema const must be emitted once (swap={swap}):\n{}",
+                output.code
+            );
+            assert!(
+                output.code.contains(
+                    r#"__AlefAlias { rust: "model_id", wire: "modelId", kind: __AlefKind::Leaf, nested: &[] }"#
+                ) && output.code.contains(
+                    r#"__AlefAlias { rust: "global_", wire: "global", kind: __AlefKind::Leaf, nested: &[] }"#
+                ),
+                "renamed and keyword-escaped writeback fields must be remapped (swap={swap}):\n{}",
+                output.code
+            );
+            assert_eq!(
+                output
+                    .code
+                    .matches("__alef_apply_aliases(&mut json_value, __ALEF_WIRE_DOCUMENT);")
+                    .count(),
+                1,
+                "the writeback fallback must apply the DTO schema before deserializing (swap={swap}):\n{}",
+                output.code
+            );
+            let from_value_ty = if swap {
+                "serde_json::from_value::<Document>(json_value)"
+            } else {
+                "serde_json::from_value::<sample_core::Document>(json_value)"
+            };
+            assert!(
+                output.code.contains(from_value_ty),
+                "the writeback fallback must deserialize the remapped value (swap={swap}):\n{}",
+                output.code
+            );
+        }
     }
 
     /// Regression: a struct return (as opposed to a unit-only enum) must keep strict mapping

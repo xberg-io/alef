@@ -31,9 +31,10 @@ pub struct Pyo3BridgeGenerator {
     /// return the bridge first tries to extract the host's native Python object and convert it via
     /// `From<Binding>` for the core type, falling back to the JSON/mapping path otherwise.
     pub struct_return_types: std::collections::HashSet<String>,
-    /// Names of bare `Named` callback return types whose public dataclass/dict uses Python field
-    /// names that must be remapped to serde wire names via the module's `__ALEF_WIRE_*` schema
-    /// before deserialization. Empty keeps the plain JSON round-trip.
+    /// Names of DTO types whose Python dataclass/dict uses attribute names that must be remapped
+    /// to serde wire names via the module's `__ALEF_WIRE_*` schema before deserialization — bare
+    /// `Named` callback returns and the `&mut` parameter of an async writeback method. Empty keeps
+    /// the plain JSON round-trip.
     pub wire_schema_return_types: std::collections::HashSet<String>,
     /// Rust-defaulted trait methods the bridge forwards to the host when the Python
     /// object defines them (per the shared `forwardable_defaulted_method_names` rule).
@@ -205,6 +206,7 @@ impl TraitBridgeGenerator for Pyo3BridgeGenerator {
                 writeback.binding_type,
             ));
             let spawn_error_expr = spec.make_error("format!(\"spawn_blocking failed: {}\", e)");
+            let wire_schema_const = self.wire_schema_return_const(&TypeRef::Named(writeback.binding_type.clone()));
             let template = if swap {
                 "trait_bridge/async_method_mut_writeback_swap.jinja"
             } else {
@@ -226,6 +228,8 @@ impl TraitBridgeGenerator for Pyo3BridgeGenerator {
                     json_error_expr => json_error_expr,
                     deserialize_error_expr => deserialize_error_expr,
                     spawn_error_expr => spawn_error_expr,
+                    has_wire_schema => wire_schema_const.is_some(),
+                    wire_schema_const => wire_schema_const.unwrap_or_default(),
                 },
             );
         }

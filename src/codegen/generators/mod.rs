@@ -170,6 +170,49 @@ fn main() {{
         compile_and_run(&source);
     }
 
+    /// Compiles the generated unit-enum mirror with serde (keeping the serde container/variant
+    /// attributes the emitter wrote and dropping the PyO3-only ones) and asserts that
+    /// `serde_json::to_string` -- what the generated `to_json` method delegates to -- produces the
+    /// expected wire JSON for each `(variant, expected_json)` case.
+    pub fn assert_pyo3_unit_enum_to_json_matches_wire_shape(generated: &str, type_name: &str, cases: &[(&str, &str)]) {
+        let file = syn::parse_file(generated).expect("generated Rust must parse");
+        let mut enumeration = file
+            .items
+            .iter()
+            .find_map(|item| match item {
+                syn::Item::Enum(item) if item.ident == type_name => Some(item.clone()),
+                _ => None,
+            })
+            .expect("generated mirror enum must exist");
+        let serde_attrs: Vec<syn::Attribute> = enumeration
+            .attrs
+            .drain(..)
+            .filter(|attr| attr.path().is_ident("serde"))
+            .collect();
+        enumeration.attrs = vec![syn::parse_quote!(#[derive(serde::Serialize, serde::Deserialize)])];
+        enumeration.attrs.extend(serde_attrs);
+        for variant in &mut enumeration.variants {
+            variant.attrs.retain(|attr| attr.path().is_ident("serde"));
+        }
+        let checks: Vec<String> = cases
+            .iter()
+            .map(|(variant, expected)| {
+                format!("assert_eq!(serde_json::to_string(&{type_name}::{variant}).unwrap(), {expected:?});")
+            })
+            .collect();
+        let source = format!(
+            r#"{enumeration}
+
+fn main() {{
+    {checks}
+}}
+"#,
+            enumeration = quote!(#enumeration),
+            checks = checks.join("\n    "),
+        );
+        compile_and_run(&source);
+    }
+
     fn runtime_probe_source(generated: &str, type_name: &str) -> String {
         let file = syn::parse_file(generated).expect("generated Rust must parse");
         let mut structure = file

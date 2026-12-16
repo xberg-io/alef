@@ -48,7 +48,17 @@ let __alef_out: std::result::Result<{{ mut_core_ty }}, ({{ mut_core_ty }}, {{ er
                     json.call_method1("dumps", (ready,))?.extract()
                 })()
                 .map_err(|e| {{ json_error_expr }})?;
+{% if has_wire_schema %}
+                // A dataclass/mapping carries Python attribute names while serde expects wire
+                // names; rewrite keys with this DTO's rename schema before deserializing.
+                let mut json_value: serde_json::Value =
+                    serde_json::from_str(&json_val).map_err(|e| {{ deserialize_error_expr }})?;
+                __alef_apply_aliases(&mut json_value, {{ wire_schema_const }});
+                serde_json::from_value::<{{ mut_native_ty }}>(json_value)
+                    .map_err(|e| {{ deserialize_error_expr }})
+{% else %}
                 serde_json::from_str::<{{ mut_native_ty }}>(&json_val).map_err(|e| {{ deserialize_error_expr }})
+{% endif %}
             })();
             match __alef_back {
                 Ok(native) => Ok(<{{ mut_core_ty }}>::from(native)),

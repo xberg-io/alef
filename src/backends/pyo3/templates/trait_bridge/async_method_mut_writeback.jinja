@@ -34,9 +34,20 @@ let __alef_updated: Option<{{ mut_core_ty }}> = tokio::task::spawn_blocking(move
             json.call_method1("dumps", (ready,))?.extract()
         })()
         .map_err(|e| {{ json_error_expr }})?;
+{% if has_wire_schema %}
+        // A dataclass/mapping carries Python attribute names while serde expects wire names;
+        // rewrite keys with this DTO's rename schema before deserializing.
+        let mut json_value: serde_json::Value =
+            serde_json::from_str(&json_val).map_err(|e| {{ deserialize_error_expr }})?;
+        __alef_apply_aliases(&mut json_value, {{ wire_schema_const }});
+        serde_json::from_value::<{{ mut_core_ty }}>(json_value)
+            .map(Some)
+            .map_err(|e| {{ deserialize_error_expr }})
+{% else %}
         serde_json::from_str::<{{ mut_core_ty }}>(&json_val)
             .map(Some)
             .map_err(|e| {{ deserialize_error_expr }})
+{% endif %}
     })
 })
 .await

@@ -140,43 +140,78 @@ fn __alef_py_to_json_ready<'py>(
     py: Python<'py>,
     value: &pyo3::Bound<'py, pyo3::types::PyAny>,
 ) -> PyResult<pyo3::Bound<'py, pyo3::types::PyAny>> {
-    if value.hasattr("__dataclass_fields__")? {
-        let fields = py.import("dataclasses")?.call_method1("fields", (value,))?;
-        let out = pyo3::types::PyDict::new(py);
-        for field in fields.try_iter()? {
-            let field = field?;
-            let name: String = field.getattr("name")?.extract()?;
-            let item = value.getattr(name.as_str())?;
-            out.set_item(name, __alef_py_to_json_ready(py, &item)?)?;
+    const MAX_DEPTH: usize = 128;
+
+    fn walk<'py>(
+        py: Python<'py>,
+        value: &pyo3::Bound<'py, pyo3::types::PyAny>,
+        seen: &mut Vec<usize>,
+        depth: usize,
+    ) -> PyResult<pyo3::Bound<'py, pyo3::types::PyAny>> {
+        if depth > MAX_DEPTH {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "value nesting exceeds the maximum JSON conversion depth",
+            ));
         }
-        return Ok(out.into_any());
-    }
-    if let Ok(dict) = value.cast::<pyo3::types::PyDict>() {
-        let out = pyo3::types::PyDict::new(py);
-        for (key, item) in dict.iter() {
-            out.set_item(key, __alef_py_to_json_ready(py, &item)?)?;
+        let is_dataclass = value.hasattr("__dataclass_fields__")?;
+        let dict = value.cast::<pyo3::types::PyDict>().ok();
+        let list = value.cast::<pyo3::types::PyList>().ok();
+        let tuple = value.cast::<pyo3::types::PyTuple>().ok();
+        if is_dataclass || dict.is_some() || list.is_some() || tuple.is_some() {
+            let id = value.as_ptr() as usize;
+            if seen.contains(&id) {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "cyclic Python value cannot be converted to JSON",
+                ));
+            }
+            seen.push(id);
+            let result = (|| -> PyResult<pyo3::Bound<'py, pyo3::types::PyAny>> {
+                if is_dataclass {
+                    let fields = py.import("dataclasses")?.call_method1("fields", (value,))?;
+                    let out = pyo3::types::PyDict::new(py);
+                    for field in fields.try_iter()? {
+                        let field = field?;
+                        let name: String = field.getattr("name")?.extract()?;
+                        let item = value.getattr(name.as_str())?;
+                        out.set_item(name, walk(py, &item, seen, depth + 1)?)?;
+                    }
+                    return Ok(out.into_any());
+                }
+                if let Some(dict) = dict {
+                    let out = pyo3::types::PyDict::new(py);
+                    for (key, item) in dict.iter() {
+                        out.set_item(key, walk(py, &item, seen, depth + 1)?)?;
+                    }
+                    return Ok(out.into_any());
+                }
+                if let Some(list) = list {
+                    let out = pyo3::types::PyList::empty(py);
+                    for item in list.iter() {
+                        out.append(walk(py, &item, seen, depth + 1)?)?;
+                    }
+                    return Ok(out.into_any());
+                }
+                if let Some(tuple) = tuple {
+                    let out = pyo3::types::PyList::empty(py);
+                    for item in tuple.iter() {
+                        out.append(walk(py, &item, seen, depth + 1)?)?;
+                    }
+                    return Ok(out.into_any());
+                }
+                Ok(value.clone())
+            })();
+            seen.pop();
+            return result;
         }
-        return Ok(out.into_any());
-    }
-    if let Ok(list) = value.cast::<pyo3::types::PyList>() {
-        let out = pyo3::types::PyList::empty(py);
-        for item in list.iter() {
-            out.append(__alef_py_to_json_ready(py, &item)?)?;
+        if value.hasattr("to_json")? {
+            let text: String = value.call_method0("to_json")?.extract()?;
+            return py.import("json")?.call_method1("loads", (text,));
         }
-        return Ok(out.into_any());
+        Ok(value.clone())
     }
-    if let Ok(tuple) = value.cast::<pyo3::types::PyTuple>() {
-        let out = pyo3::types::PyList::empty(py);
-        for item in tuple.iter() {
-            out.append(__alef_py_to_json_ready(py, &item)?)?;
-        }
-        return Ok(out.into_any());
-    }
-    if value.hasattr("to_json")? {
-        let text: String = value.call_method0("to_json")?.extract()?;
-        return py.import("json")?.call_method1("loads", (text,));
-    }
-    Ok(value.clone())
+
+    let mut seen = Vec::new();
+    walk(py, value, &mut seen, 0)
 }"#;
 
 /// The alias-schema half of [`PYO3_DTO_COERCE_HELPER`] — the `__AlefAlias`/`__AlefKind` types and
@@ -299,5 +334,34 @@ pub(crate) fn coercible_field_init(
         format!("{name}.map(|v| {helper}(py, v, {schema})).transpose()?.unwrap_or_default()")
     } else {
         format!("{helper}(py, {name}, {schema})?")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PYO3_PY_TO_JSON_HELPER;
+
+    /// The recursive Python-to-JSON walk must reject cyclic containers and excessive nesting with
+    /// a catchable `PyValueError` instead of recursing until the interpreter stack overflows.
+    #[test]
+    fn py_to_json_helper_guards_cycles_and_depth_with_value_error() {
+        let helper = PYO3_PY_TO_JSON_HELPER;
+        assert!(helper.contains("const MAX_DEPTH: usize = 128;"), "{helper}");
+        assert!(helper.contains("if depth > MAX_DEPTH"), "{helper}");
+        assert!(
+            helper.contains("PyValueError::new_err")
+                && helper.contains("cyclic Python value")
+                && helper.contains("nesting exceeds"),
+            "cycle and depth failures must return a catchable PyValueError:\n{helper}"
+        );
+        assert!(helper.contains("value.as_ptr() as usize"), "{helper}");
+        assert!(helper.contains("if seen.contains(&id)"), "{helper}");
+        assert!(helper.contains("seen.push(id);"), "{helper}");
+        assert!(helper.contains("seen.pop();"), "{helper}");
+        assert_eq!(
+            helper.matches("walk(py, &item, seen, depth + 1)").count(),
+            4,
+            "dataclass, dict, list and tuple walks must all recurse with the shared seen/depth guard:\n{helper}"
+        );
     }
 }
