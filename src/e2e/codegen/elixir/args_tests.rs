@@ -819,3 +819,179 @@ fn should_refuse_an_internally_tagged_non_flattened_payload_instead_of_emitting_
         "the refusal must name the enum and reason, got: {message}"
     );
 }
+
+#[test]
+fn should_resolve_container_rename_all_wire_keys_for_typed_fields() {
+    use crate::core::ir::{EnumDef, EnumVariant, FieldDef, TypeDef, TypeRef};
+    use crate::e2e::fixture::Fixture;
+
+    let enums = vec![EnumDef {
+        name: "OutputFormat".to_string(),
+        serde_rename_all: Some("lowercase".to_string()),
+        variants: vec![
+            EnumVariant {
+                name: "Markdown".to_string(),
+                ..EnumVariant::default()
+            },
+            EnumVariant {
+                name: "Custom".to_string(),
+                is_tuple: true,
+                fields: vec![FieldDef {
+                    name: "_0".to_string(),
+                    ty: TypeRef::String,
+                    ..FieldDef::default()
+                }],
+                ..EnumVariant::default()
+            },
+        ],
+        ..EnumDef::default()
+    }];
+    let type_defs = vec![
+        TypeDef {
+            name: "ExtractInput".to_string(),
+            serde_rename_all: Some("kebab-case".to_string()),
+            fields: vec![
+                FieldDef {
+                    name: "kind".to_string(),
+                    ty: TypeRef::String,
+                    ..FieldDef::default()
+                },
+                FieldDef {
+                    name: "extraction_config".to_string(),
+                    ty: TypeRef::Optional(Box::new(TypeRef::Named("FileExtractionConfig".to_string()))),
+                    ..FieldDef::default()
+                },
+            ],
+            ..TypeDef::default()
+        },
+        TypeDef {
+            name: "FileExtractionConfig".to_string(),
+            serde_rename_all: Some("kebab-case".to_string()),
+            fields: vec![
+                FieldDef {
+                    name: "output_format".to_string(),
+                    ty: TypeRef::Optional(Box::new(TypeRef::Named("OutputFormat".to_string()))),
+                    ..FieldDef::default()
+                },
+                FieldDef {
+                    name: "force_ocr".to_string(),
+                    ty: TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool),
+                    ..FieldDef::default()
+                },
+            ],
+            ..TypeDef::default()
+        },
+    ];
+    let input = serde_json::json!({
+        "kind": "bytes",
+        "extraction-config": {"output-format": "markdown", "force-ocr": true}
+    });
+    let fixture = Fixture {
+        id: "container_rename_all".to_string(),
+        input: input.clone(),
+        ..Fixture::default()
+    };
+    let args = [json_object_arg("input", "input", "ExtractInput")];
+
+    let (setup, _) = run_args(ArgsRun {
+        input: &input,
+        fixture: &fixture,
+        args: &args,
+        enums: &enums,
+        type_defs: &type_defs,
+        options_type: None,
+        options_default_fn: None,
+    });
+
+    let joined = setup.join("\n");
+    assert!(
+        joined.contains("extraction_config: %Demo.FileExtractionConfig{"),
+        "a container rename_all wire key must resolve to its nested typed struct, got: {joined}"
+    );
+    assert!(
+        joined.contains("output_format: %{__struct__: Demo.OutputFormat, type: \"markdown\", custom: nil}"),
+        "a renamed enum field must still render as a typed literal, got: {joined}"
+    );
+    assert!(
+        joined.contains("force_ocr: true"),
+        "nested scalar fields must keep their value, got: {joined}"
+    );
+}
+
+#[test]
+fn should_match_untagged_flat_data_enum_payload_with_container_rename_all() {
+    use crate::core::ir::{EnumDef, EnumVariant, FieldDef, TypeDef, TypeRef};
+    use crate::e2e::fixture::Fixture;
+
+    let enums = vec![EnumDef {
+        name: "FileFormat".to_string(),
+        serde_untagged: true,
+        variants: vec![
+            EnumVariant {
+                name: "Text".to_string(),
+                is_tuple: true,
+                fields: vec![FieldDef {
+                    name: "_0".to_string(),
+                    ty: TypeRef::Named("CustomFormat".to_string()),
+                    ..FieldDef::default()
+                }],
+                ..EnumVariant::default()
+            },
+            EnumVariant {
+                name: "Markdown".to_string(),
+                ..EnumVariant::default()
+            },
+        ],
+        ..EnumDef::default()
+    }];
+    let type_defs = vec![
+        TypeDef {
+            name: "DemoInput".to_string(),
+            fields: vec![FieldDef {
+                name: "format".to_string(),
+                ty: TypeRef::Named("FileFormat".to_string()),
+                ..FieldDef::default()
+            }],
+            ..TypeDef::default()
+        },
+        TypeDef {
+            name: "CustomFormat".to_string(),
+            serde_rename_all: Some("kebab-case".to_string()),
+            fields: vec![FieldDef {
+                name: "output_format".to_string(),
+                ty: TypeRef::String,
+                ..FieldDef::default()
+            }],
+            ..TypeDef::default()
+        },
+    ];
+    let input = serde_json::json!({"format": {"output-format": "markdown"}});
+    let fixture = Fixture {
+        id: "untagged_container_rename_all".to_string(),
+        input: input.clone(),
+        ..Fixture::default()
+    };
+    let args = [json_object_arg("input", "input", "DemoInput")];
+
+    let (setup, _) = run_args(ArgsRun {
+        input: &input,
+        fixture: &fixture,
+        args: &args,
+        enums: &enums,
+        type_defs: &type_defs,
+        options_type: None,
+        options_default_fn: None,
+    });
+
+    let joined = setup.join("\n");
+    assert!(
+        joined.contains(
+            "format: %{__struct__: Demo.FileFormat, type: \"Text\", text: %Demo.CustomFormat{output_format: \"markdown\"}}"
+        ),
+        "an untagged payload keyed by a container rename_all wire name must match its variant, got: {joined}"
+    );
+    assert!(
+        crate::e2e::codegen::fixture_refusal::take_error("elixir").is_none(),
+        "a resolvable untagged payload must not record a refusal"
+    );
+}

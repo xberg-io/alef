@@ -60,6 +60,12 @@ fn add_ir_enum_fields(type_name: &str, fields: &mut HashMap<String, String>, typ
             fields
                 .entry(field.name.to_lower_camel_case())
                 .or_insert_with(|| enum_name.clone());
+            let wire_name = crate::codegen::naming::wire_field_name(
+                &field.name,
+                field.serde_rename.as_deref(),
+                type_def.serde_rename_all.as_deref(),
+            );
+            fields.entry(wire_name).or_insert_with(|| enum_name.clone());
         }
     }
 }
@@ -144,7 +150,13 @@ fn render_docs_file(file: &crate::e2e::fixture::FixtureDocsFileInput) -> String 
 fn ir_field_for_key<'a>(type_name: &str, key: &str, type_defs: &'a [TypeDef]) -> Option<&'a FieldDef> {
     let type_def = type_defs.iter().find(|type_def| type_def.name == type_name)?;
     type_def.fields.iter().find(|field| {
-        field.name == key || field.name.to_lower_camel_case() == key || field.serde_rename.as_deref() == Some(key)
+        field.name == key
+            || field.name.to_lower_camel_case() == key
+            || crate::codegen::naming::wire_field_name(
+                &field.name,
+                field.serde_rename.as_deref(),
+                type_def.serde_rename_all.as_deref(),
+            ) == key
     })
 }
 
@@ -392,8 +404,12 @@ fn value_matches_type(ty: &TypeRef, value: &serde_json::Value, type_defs: &[Type
                 .iter()
                 .filter(|field| !field.binding_excluded)
                 .any(|field| {
-                    let wire = field.serde_rename.as_deref().unwrap_or(&field.name);
-                    obj.contains_key(wire)
+                    let wire = crate::codegen::naming::wire_field_name(
+                        &field.name,
+                        field.serde_rename.as_deref(),
+                        type_def.serde_rename_all.as_deref(),
+                    );
+                    obj.contains_key(&wire)
                         || obj.contains_key(&field.name)
                         || obj.contains_key(&field.name.to_lower_camel_case())
                 });
