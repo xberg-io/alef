@@ -66,7 +66,8 @@ pub fn forwarded_defaulted_methods<'a>(
         .iter()
         .filter(|m| {
             is_delegate_forwardable_defaulted_method(spec.trait_def, m)
-                && !spec.bridge_config.ffi_skip_methods.iter().any(|s| s == &m.name)
+                && (!spec.bridge_config.ffi_skip_methods.iter().any(|s| s == &m.name)
+                    || generator.forwards_ffi_skipped_defaulted_method(m))
                 && generator.gen_method_presence_check(m, spec).is_some()
         })
         .collect()
@@ -125,7 +126,11 @@ pub fn gen_bridge_default_delegates_for_wrapper(
         .trait_def
         .methods
         .iter()
-        .filter(|m| m.trait_source.is_none() && !spec.bridge_config.ffi_skip_methods.iter().any(|s| s == &m.name))
+        .filter(|m| {
+            m.trait_source.is_none()
+                && (!spec.bridge_config.ffi_skip_methods.iter().any(|s| s == &m.name)
+                    || generator.forwards_ffi_skipped_defaulted_method(m))
+        })
         .collect();
     let renderer = DefaultDelegateRenderer {
         spec,

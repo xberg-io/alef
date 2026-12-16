@@ -340,7 +340,8 @@ impl SwiftMarkupCallbackWrapper {
 impl demo::callbacks::MarkupCallback for SwiftMarkupCallbackWrapper {
     fn visit_node(&self, tag: String) -> demo::callbacks::FlowDecision {
         let json = crate::alef_run_off_worker(|| self.inner.alef_visit_node(tag));
-        ::serde_json::from_str::<demo::callbacks::FlowDecision>(&json).expect("swift markup_callback.visit_node returned invalid JSON")
+        ::serde_json::from_str::<demo::callbacks::FlowDecision>(&json)
+            .expect("swift markup_callback.visit_node returned invalid JSON")
     }
 
 }

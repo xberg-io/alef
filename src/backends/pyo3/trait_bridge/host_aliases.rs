@@ -61,4 +61,8 @@ impl TraitBridgeGenerator for HostAliasGenerator<'_> {
     fn gen_lifecycle_presence_check(&self, method: &MethodDef, spec: &TraitBridgeSpec) -> Option<String> {
         self.base.gen_lifecycle_presence_check(method, spec)
     }
+
+    fn forwards_ffi_skipped_defaulted_method(&self, method: &MethodDef) -> bool {
+        self.aliases.contains_key(&method.name)
+    }
 }

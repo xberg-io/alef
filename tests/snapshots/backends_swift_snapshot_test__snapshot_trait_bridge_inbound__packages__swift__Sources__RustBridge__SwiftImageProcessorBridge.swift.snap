@@ -17,6 +17,7 @@ public protocol SwiftImageProcessorBridge: SwiftPluginBridge {
     func supportsLanguage(lang: String) -> Bool
 }
 
+
 /// Internal adapter wrapping a `SwiftImageProcessorBridge` conformer.
 /// Wraps a user-supplied bridge and forwards calls through marshalling entry points.
 final class SwiftImageProcessorAdapter {

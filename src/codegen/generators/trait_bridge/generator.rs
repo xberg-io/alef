@@ -125,6 +125,13 @@ pub trait TraitBridgeGenerator {
             .map(|presence| format!("!({presence})"))
     }
 
+    /// Whether this generator must still forward a Rust-defaulted method listed in
+    /// `ffi_skip_methods`. The default keeps the FFI vtable skip contract; a host
+    /// alias that explicitly projects the method back into its bridge opts in.
+    fn forwards_ffi_skipped_defaulted_method(&self, _method: &MethodDef) -> bool {
+        false
+    }
+
     /// Presence-check expression for a `Plugin` lifecycle method (`initialize`,
     /// `shutdown`) synthesized by the super-trait impl.
     ///

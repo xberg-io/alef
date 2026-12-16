@@ -5,7 +5,7 @@ where
     F: FnOnce() + Send + 'static,
 {
     if tokio::runtime::Handle::try_current().is_ok() {
-        drop(tokio::task::spawn_blocking(send));
+        let _ = tokio::task::spawn_blocking(send);
     } else {
         send();
     }
