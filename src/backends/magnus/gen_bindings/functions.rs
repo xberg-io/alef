@@ -359,6 +359,16 @@ gem_name = "test_lib"
         }
     }
 
+    fn optional_named_ref_param(name: &str, ty: &str) -> ParamDef {
+        ParamDef {
+            name: name.to_string(),
+            ty: TypeRef::Named(ty.to_string()),
+            optional: true,
+            is_ref: true,
+            ..ParamDef::default()
+        }
+    }
+
     fn default_struct_api() -> crate::core::ir::ApiSurface {
         crate::core::ir::ApiSurface {
             crate_name: "test_lib".to_string(),
@@ -603,6 +613,158 @@ gem_name = "test_lib"
         assert!(
             !code.contains("Not implemented"),
             "a recoverable variadic borrowed-struct function must not emit a stub:\n{code}"
+        );
+    }
+
+    /// `Option<&Table>` must bind an owned `Option<Table>` and expose `table_core: Option<&Table>`
+    /// via `as_ref()`, matching the shared `call_args` contract that passes `table_core` for
+    /// optional borrowed Named parameters. Binding `Option<Table>` directly passed `Option<Table>` to
+    /// a core function expecting `Option<&Table>` (E0308).
+    #[test]
+    fn infallible_non_variadic_optional_borrowed_struct_binds_ref() {
+        let func = FunctionDef {
+            name: "describe_table".to_string(),
+            rust_path: "test_lib::describe_table".to_string(),
+            params: vec![optional_named_ref_param("table", "Table")],
+            return_type: TypeRef::String,
+            ..FunctionDef::default()
+        };
+        let code = gen_function(
+            &func,
+            &crate::backends::magnus::type_map::MagnusMapper,
+            &Default::default(),
+            &Default::default(),
+            "test_lib",
+            &default_struct_api(),
+        );
+        assert!(
+            code.contains("let table_owned: Option<test_lib::Table> = match table {"),
+            "the optional borrowed struct must be deserialized into an owned Option:\n{code}"
+        );
+        assert!(
+            code.contains("let table_core = table_owned.as_ref();"),
+            "the core binding must borrow the owned Option as Option<&Table>:\n{code}"
+        );
+        assert!(
+            !code.contains("let table_core: Option<test_lib::Table>"),
+            "the core binding must not keep the owned Option<Table> type:\n{code}"
+        );
+        assert!(
+            code.contains("Ok(alef_magnus_run_without_gvl(move || test_lib::describe_table(table_core)))"),
+            "the wrapper must pass the borrowed Option<&Table> binding:\n{code}"
+        );
+    }
+
+    /// A trailing optional parameter makes the signature variadic; `Option<&Table>` must still
+    /// bind `table_core: Option<&Table>` rather than `Option<Table>`.
+    #[test]
+    fn infallible_variadic_optional_borrowed_struct_with_trailing_optional_binds_ref() {
+        let func = FunctionDef {
+            name: "summarize_table".to_string(),
+            rust_path: "test_lib::summarize_table".to_string(),
+            params: vec![
+                optional_named_ref_param("table", "Table"),
+                ParamDef {
+                    name: "limit".to_string(),
+                    ty: TypeRef::Primitive(PrimitiveType::U32),
+                    optional: true,
+                    ..ParamDef::default()
+                },
+            ],
+            return_type: TypeRef::String,
+            ..FunctionDef::default()
+        };
+        let code = gen_function(
+            &func,
+            &crate::backends::magnus::type_map::MagnusMapper,
+            &Default::default(),
+            &Default::default(),
+            "test_lib",
+            &default_struct_api(),
+        );
+        assert!(
+            code.contains("scan_args"),
+            "the trailing optional parameter must keep the variadic scan_args prologue:\n{code}"
+        );
+        assert!(
+            code.contains("let table_owned: Option<test_lib::Table> = match table {"),
+            "the optional borrowed struct must be deserialized into an owned Option:\n{code}"
+        );
+        assert!(
+            code.contains("let table_core = table_owned.as_ref();"),
+            "the core binding must borrow the owned Option as Option<&Table>:\n{code}"
+        );
+        assert!(
+            !code.contains("let table_core: Option<test_lib::Table>"),
+            "the core binding must not keep the owned Option<Table> type:\n{code}"
+        );
+        assert!(
+            code.contains("Ok(alef_magnus_run_without_gvl(move || test_lib::summarize_table(table_core, limit)))"),
+            "the wrapper must pass the borrowed Option<&Table> binding and the trailing optional:\n{code}"
+        );
+    }
+
+    /// A trailing defaulted config struct also makes the signature variadic; the optional
+    /// borrowed struct must still bind `table_core: Option<&Table>`.
+    #[test]
+    fn infallible_variadic_optional_borrowed_struct_with_defaulted_config_binds_ref() {
+        let func = FunctionDef {
+            name: "summarize_table_with_config".to_string(),
+            rust_path: "test_lib::summarize_table_with_config".to_string(),
+            params: vec![
+                optional_named_ref_param("table", "Table"),
+                ParamDef {
+                    name: "config".to_string(),
+                    ty: TypeRef::Named("Config".to_string()),
+                    ..ParamDef::default()
+                },
+            ],
+            return_type: TypeRef::String,
+            ..FunctionDef::default()
+        };
+        let api = crate::core::ir::ApiSurface {
+            crate_name: "test_lib".to_string(),
+            version: "0.1.0".to_string(),
+            types: vec![
+                crate::core::ir::TypeDef {
+                    name: "Table".to_string(),
+                    rust_path: "test_lib::Table".to_string(),
+                    ..crate::core::ir::TypeDef::default()
+                },
+                crate::core::ir::TypeDef {
+                    name: "Config".to_string(),
+                    rust_path: "test_lib::Config".to_string(),
+                    has_default: true,
+                    ..crate::core::ir::TypeDef::default()
+                },
+            ],
+            ..crate::core::ir::ApiSurface::default()
+        };
+        let code = gen_function(
+            &func,
+            &crate::backends::magnus::type_map::MagnusMapper,
+            &Default::default(),
+            &Default::default(),
+            "test_lib",
+            &api,
+        );
+        assert!(
+            code.contains("let table_owned: Option<test_lib::Table> = match table {"),
+            "the optional borrowed struct must be deserialized into an owned Option:\n{code}"
+        );
+        assert!(
+            code.contains("let table_core = table_owned.as_ref();"),
+            "the core binding must borrow the owned Option as Option<&Table>:\n{code}"
+        );
+        assert!(
+            !code.contains("let table_core: Option<test_lib::Table>"),
+            "the core binding must not keep the owned Option<Table> type:\n{code}"
+        );
+        assert!(
+            code.contains(
+                "Ok(alef_magnus_run_without_gvl(move || test_lib::summarize_table_with_config(table_core, config_core)))"
+            ),
+            "the wrapper must pass the borrowed binding and the defaulted config:\n{code}"
         );
     }
 

@@ -78,6 +78,7 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_function(
                                 core_path => crate::codegen::generators::type_paths::resolve_type_path(name, core_import, &type_paths),
                                 type_name => name,
                                 is_mut => p.is_mut,
+                                is_ref => p.is_ref,
                             },
                         ));
                     } else if promoted || (idx == func.params.len() - 1 && is_default_config_func) {
@@ -89,6 +90,7 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_function(
                                 core_path => crate::codegen::generators::type_paths::resolve_type_path(name, core_import, &type_paths),
                                 type_name => name,
                                 is_mut => p.is_mut,
+                                is_ref => p.is_ref,
                             },
                         ));
                     } else {
@@ -100,6 +102,7 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_function(
                                 core_path => crate::codegen::generators::type_paths::resolve_type_path(name, core_import, &type_paths),
                                 type_name => name,
                                 is_mut => p.is_mut,
+                                is_ref => p.is_ref,
                             },
                         ));
                     }

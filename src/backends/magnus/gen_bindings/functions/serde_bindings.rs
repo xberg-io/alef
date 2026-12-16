@@ -150,6 +150,7 @@ pub(in crate::backends::magnus::gen_bindings::functions) fn magnus_serde_let_bin
                             type_name => name,
                             error_expr => err,
                             is_mut => p.is_mut,
+                            is_ref => p.is_ref,
                         },
                     ));
                 } else if promoted || is_last_config {
@@ -162,6 +163,7 @@ pub(in crate::backends::magnus::gen_bindings::functions) fn magnus_serde_let_bin
                             type_name => name,
                             error_expr => err,
                             is_mut => p.is_mut,
+                            is_ref => p.is_ref,
                         },
                     ));
                 } else {
@@ -174,6 +176,7 @@ pub(in crate::backends::magnus::gen_bindings::functions) fn magnus_serde_let_bin
                             type_name => name,
                             error_expr => err,
                             is_mut => p.is_mut,
+                            is_ref => p.is_ref,
                         },
                     ));
                 }
