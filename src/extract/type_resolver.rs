@@ -237,7 +237,8 @@ fn normalize_type_string(s: &str) -> String {
             }
             let next_is_punct = j < n && is_punct(bytes[j]);
             let prev_ends_lifetime = ends_with_lifetime(&out);
-            if (prev_is_punct || next_is_punct) && !prev_ends_lifetime {
+            let adjacent_plus = out.as_bytes().last() == Some(&b'+') || (j < n && bytes[j] == b'+');
+            if (prev_is_punct || next_is_punct) && !prev_ends_lifetime && !adjacent_plus {
             } else {
                 out.push(' ');
             }
@@ -952,6 +953,12 @@ mod tests {
     #[test]
     fn test_normalize_type_string_generic_no_spaces() {
         assert_eq!(normalize_type_string("Vec < String >"), "Vec<String>");
+    }
+
+    #[test]
+    fn test_type_to_string_keeps_spaces_around_trait_bound_pluses() {
+        let ty = parse_type("impl FnMut(ExtractionResult) + Send + 'static");
+        assert_eq!(type_to_string(&ty), "impl FnMut(ExtractionResult) + Send + 'static");
     }
 
     #[test]

@@ -182,9 +182,10 @@ pub struct MethodDef {
     pub name: String,
     pub params: Vec<ParamDef>,
     pub return_type: TypeRef,
-    /// Original Rust return type before sanitization (e.g. `"Vec<SplitSegment>"`).
-    /// Populated by `sanitize_unknown_types()` when a return type is rewritten so the Rust
-    /// reference page can name the declared type.
+    /// Original Rust return payload source type (e.g. `"Vec<SplitSegment>"` or
+    /// `"Poll<Result<(), Error>>"`). Populated by extraction for every explicit return type and
+    /// kept by `sanitize_unknown_types()` when a return type is rewritten so the Rust reference
+    /// page can name the declared type.
     #[serde(default)]
     pub original_return_type: Option<String>,
     pub is_async: bool,
@@ -318,9 +319,10 @@ pub struct FunctionDef {
     pub original_rust_path: String,
     pub params: Vec<ParamDef>,
     pub return_type: TypeRef,
-    /// Original Rust return type before sanitization (e.g. `"Vec<SplitSegment>"`).
-    /// Populated by `sanitize_unknown_types()` when a return type is rewritten so the Rust
-    /// reference page can name the declared type.
+    /// Original Rust return payload source type (e.g. `"Vec<SplitSegment>"` or
+    /// `"Poll<Result<(), Error>>"`). Populated by extraction for every explicit return type and
+    /// kept by `sanitize_unknown_types()` when a return type is rewritten so the Rust reference
+    /// page can name the declared type.
     #[serde(default)]
     pub original_return_type: Option<String>,
     pub is_async: bool,
@@ -383,8 +385,11 @@ pub struct ParamDef {
     /// Conversion metadata for a newtype resolved away from this parameter. ~keep
     #[serde(default)]
     pub newtype_wrapper: Option<String>,
-    /// Original Rust type before sanitization, stored when param.sanitized=true.
-    /// Allows codegen to reconstruct proper deserialization logic.
+    /// Original Rust source type before lossy resolution or sanitization. Populated by
+    /// extraction when resolving the type would drop source spelling (for example an `impl
+    /// Trait` bound or a `bytes::Bytes` / `Arc<Vec<u8>>` wrapper) and by
+    /// `sanitize_unknown_types()` when `param.sanitized` becomes true, so codegen can reconstruct
+    /// proper deserialization logic and the Rust reference page can print the declared type.
     /// E.g. `"Vec<(PathBuf, Option<FileExtractionConfig>)>"` when sanitized to `Vec<String>`.
     #[serde(default)]
     pub original_type: Option<String>,

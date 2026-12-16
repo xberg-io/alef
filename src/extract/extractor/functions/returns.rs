@@ -5,8 +5,9 @@ use crate::extract::type_resolver;
 /// Check if a return type is a future type (BoxFuture, Pin<Box<dyn Future>>, etc.)
 /// and extract the inner output type plus optional error type.
 ///
-/// Returns `Some((inner_type, error_type))` where `error_type` is `Some` when the
-/// future's output is `Result<T, E>` (i.e. the future wraps a Result).
+/// Returns `Some((inner_type, error_type, original_type))` where `error_type` is `Some` when
+/// the future's output is `Result<T, E>` (i.e. the future wraps a Result), and `original_type`
+/// is the Rust source spelling of the payload after unwrapping `Result`.
 ///
 /// `result_wrapping_aliases` contains names of type aliases (e.g. `"BoxFuture"`) whose
 /// definition wraps the inner type in `Result<T>`. When the alias is used as
@@ -15,7 +16,7 @@ use crate::extract::type_resolver;
 pub(crate) fn unwrap_future_return(
     output: &syn::ReturnType,
     result_wrapping_aliases: &ahash::AHashSet<String>,
-) -> Option<(TypeRef, Option<String>)> {
+) -> Option<(TypeRef, Option<String>, Option<String>)> {
     let ty = match output {
         syn::ReturnType::Type(_, ty) => ty,
         syn::ReturnType::Default => return None,
@@ -27,11 +28,11 @@ pub(crate) fn unwrap_future_return(
         let ident = seg.ident.to_string();
         match ident.as_str() {
             "BoxFuture" | "BoxStream" => {
-                let result = extract_future_inner_type(seg)?;
-                if result.1.is_none() && result_wrapping_aliases.contains(&ident) {
-                    return Some((result.0, Some("Error".to_string())));
+                let (inner_type, error_type, original_type) = extract_future_inner_type(seg)?;
+                if error_type.is_none() && result_wrapping_aliases.contains(&ident) {
+                    return Some((inner_type, Some("Error".to_string()), original_type));
                 }
-                return Some(result);
+                return Some((inner_type, error_type, original_type));
             }
             "Pin" => {
                 return extract_pin_future_inner(seg);
@@ -42,24 +43,29 @@ pub(crate) fn unwrap_future_return(
     None
 }
 
-/// Resolve a syn type that may be `Result<T, E>`, returning `(inner_type, error_type)`.
+/// Resolve a syn type that may be `Result<T, E>`, returning `(inner_type, error_type, source)`.
 ///
-/// If `ty` is `Result<T, E>`, returns `(resolved(T), Some(error_string))`.
-/// Otherwise returns `(resolved(ty), None)`.
-fn resolve_possibly_result_type(ty: &syn::Type) -> (TypeRef, Option<String>) {
+/// If `ty` is `Result<T, E>`, returns `(resolved(T), Some(error_string), source(T))`.
+/// Otherwise returns `(resolved(ty), None, source(ty))`.
+fn resolve_possibly_result_type(ty: &syn::Type) -> (TypeRef, Option<String>, Option<String>) {
     let error_type = type_resolver::extract_result_error_type(ty);
     let inner = if let Some(unwrapped) = type_resolver::unwrap_result_type(ty) {
         unwrapped
     } else {
         ty
     };
-    (type_resolver::resolve_type(inner), error_type)
+    (
+        type_resolver::resolve_type(inner),
+        error_type,
+        Some(type_resolver::type_to_string(inner)),
+    )
 }
 
 /// Extract inner type from BoxFuture<'_, T> or BoxFuture<'_, Result<T, E>>.
 ///
-/// Returns `(inner_type, error_type)` — `error_type` is `Some` when `T` is `Result<T, E>`.
-fn extract_future_inner_type(segment: &syn::PathSegment) -> Option<(TypeRef, Option<String>)> {
+/// Returns `(inner_type, error_type, source)` — `error_type` is `Some` when `T` is
+/// `Result<T, E>`.
+fn extract_future_inner_type(segment: &syn::PathSegment) -> Option<(TypeRef, Option<String>, Option<String>)> {
     if let syn::PathArguments::AngleBracketed(args) = &segment.arguments {
         for arg in &args.args {
             if let syn::GenericArgument::Type(ty) = arg {
@@ -72,8 +78,9 @@ fn extract_future_inner_type(segment: &syn::PathSegment) -> Option<(TypeRef, Opt
 
 /// Extract inner type from Pin<Box<dyn Future<Output = T>>>.
 ///
-/// Returns `(inner_type, error_type)` — `error_type` is `Some` when `Output = Result<T, E>`.
-fn extract_pin_future_inner(segment: &syn::PathSegment) -> Option<(TypeRef, Option<String>)> {
+/// Returns `(inner_type, error_type, source)` — `error_type` is `Some` when
+/// `Output = Result<T, E>`.
+fn extract_pin_future_inner(segment: &syn::PathSegment) -> Option<(TypeRef, Option<String>, Option<String>)> {
     if let syn::PathArguments::AngleBracketed(args) = &segment.arguments {
         for arg in &args.args {
             if let syn::GenericArgument::Type(syn::Type::Path(inner_path)) = arg
@@ -103,8 +110,11 @@ fn find_box_trait_object(
 
 /// Extract Output type from `dyn Future<Output = T>`.
 ///
-/// Returns `(inner_type, error_type)` — `error_type` is `Some` when `Output = Result<T, E>`.
-fn extract_future_output_from_trait_obj(trait_obj: &syn::TypeTraitObject) -> Option<(TypeRef, Option<String>)> {
+/// Returns `(inner_type, error_type, source)` — `error_type` is `Some` when
+/// `Output = Result<T, E>`.
+fn extract_future_output_from_trait_obj(
+    trait_obj: &syn::TypeTraitObject,
+) -> Option<(TypeRef, Option<String>, Option<String>)> {
     for bound in &trait_obj.bounds {
         if let syn::TypeParamBound::Trait(trait_bound) = bound
             && let Some(seg) = trait_bound.path.segments.last()
@@ -125,13 +135,16 @@ fn extract_future_output_from_trait_obj(trait_obj: &syn::TypeTraitObject) -> Opt
 
 /// Resolve the return type, extract error type, and detect reference returns.
 ///
-/// Returns `(resolved_type, error_type, returns_ref)`.
+/// Returns `(resolved_type, error_type, returns_ref, original_return_type)`.
 /// `returns_ref` is true when the core return type (after Result unwrapping) is a
 /// reference — e.g. `&T`, `Option<&str>`, `&[u8]`. Code generators use this flag
 /// to insert `.clone()` before type conversion in delegation code.
-pub(crate) fn resolve_return_type(output: &syn::ReturnType) -> (TypeRef, Option<String>, bool) {
+/// `original_return_type` is the Rust source spelling of the payload type after `Result`
+/// unwrapping, kept so the Rust reference page can restore generics and wrappers that
+/// `resolve_type` lowers away without affecting any binding language.
+pub(crate) fn resolve_return_type(output: &syn::ReturnType) -> (TypeRef, Option<String>, bool, Option<String>) {
     match output {
-        syn::ReturnType::Default => (TypeRef::Unit, None, false),
+        syn::ReturnType::Default => (TypeRef::Unit, None, false, None),
         syn::ReturnType::Type(_, ty) => {
             let error_type = type_resolver::extract_result_error_type(ty);
             let inner_ty = if let Some(inner) = type_resolver::unwrap_result_type(ty) {
@@ -142,7 +155,8 @@ pub(crate) fn resolve_return_type(output: &syn::ReturnType) -> (TypeRef, Option<
             let unwrapped = unwrap_smart_pointer(inner_ty);
             let returns_ref = syn_type_contains_ref(unwrapped) || is_cow_named_return(inner_ty);
             let resolved = type_resolver::resolve_type(inner_ty);
-            (resolved, error_type, returns_ref)
+            let original_return_type = type_resolver::type_to_string(inner_ty);
+            (resolved, error_type, returns_ref, Some(original_return_type))
         }
     }
 }

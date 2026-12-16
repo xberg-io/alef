@@ -28,15 +28,18 @@ pub(crate) fn extract_method(
     let binding_excluded = binding_exclusion_reason.is_some();
     let mut is_async = method.sig.asyncness.is_some();
 
-    let (mut return_type, mut error_type, returns_ref) = resolve_return_type(&method.sig.output);
+    let (mut return_type, mut error_type, returns_ref, mut original_return_type) =
+        resolve_return_type(&method.sig.output);
 
     let returns_cow = detect_cow_return(&method.sig.output);
 
     if !is_async
-        && let Some((inner, future_error_type)) = unwrap_future_return(&method.sig.output, result_wrapping_aliases)
+        && let Some((inner, future_error_type, original)) =
+            unwrap_future_return(&method.sig.output, result_wrapping_aliases)
     {
         is_async = true;
         return_type = inner;
+        original_return_type = original;
         if future_error_type.is_some() {
             error_type = future_error_type;
         }
@@ -54,7 +57,7 @@ pub(crate) fn extract_method(
         name,
         params,
         return_type,
-        original_return_type: None,
+        original_return_type,
         is_async,
         is_static,
         error_type,

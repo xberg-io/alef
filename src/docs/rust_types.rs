@@ -171,9 +171,9 @@ pub(crate) fn rust_receiver(method: &MethodDef) -> Option<&'static str> {
 
 /// Render `return_type` as the Rust source type a function or method declares.
 ///
-/// A return type the sanitizer rewrote (for example an excluded named type collapsed to
-/// `String`) is recorded in `original_return_type`, which restores the declared Rust type on the
-/// Rust reference page; every binding language keeps using the sanitized `return_type`. ~keep
+/// `original_return_type` holds the declared source spelling recorded by extraction (preserving
+/// generic arguments and wrappers the IR lowers) or by the sanitizer when a return type is
+/// rewritten; every binding language keeps using the sanitized `return_type`. ~keep
 pub(crate) fn rust_return_type(return_type: &TypeRef, original_return_type: Option<&str>, ffi_prefix: &str) -> String {
     match original_return_type {
         Some(original) => original.to_string(),
