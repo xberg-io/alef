@@ -46,12 +46,7 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_function(
     let return_annotation = mapper.wrap_return(&return_type, has_error);
 
     let can_delegate = crate::codegen::shared::can_auto_delegate_function(func, opaque_types);
-    let serde_recoverable = !can_delegate
-        && magnus_serde_recoverable(
-            func,
-            opaque_types,
-            func.error_type.is_some() || func.is_async || force_result_for_deser,
-        );
+    let serde_recoverable = !can_delegate && magnus_serde_recoverable(func, opaque_types, has_error);
 
     let needs_vec_named_let_binding = func.params.iter().any(|p| match &p.ty {
         TypeRef::Vec(inner) => matches!(inner.as_ref(), TypeRef::Named(name) if !opaque_types.contains(name.as_str())),
