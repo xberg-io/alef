@@ -77,12 +77,22 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_struct_module(
     }
     out.push_str("        }\n\n");
 
+    let mut uses_default_marker = false;
     if fields.is_empty() {
         out.push_str(&template_env::render("struct_empty.jinja", crate::alef_context! {}));
     } else {
         out.push_str("  defstruct ");
         for (i, field) in fields.iter().enumerate() {
-            let default = elixir_field_default(field, &field.ty, app_module, enum_defaults, opaque_types);
+            let raw_default = elixir_field_default(field, &field.ty, app_module, enum_defaults, opaque_types);
+            // `nil` is a real `None` for an option field, so a core-defaulted field this
+            // renderer cannot spell must carry a marker the decoder maps back to the core
+            // default instead of a `nil` that would turn the option off. ~keep
+            let default = if typ.has_default && raw_default == "nil" {
+                uses_default_marker = true;
+                ":default".to_string()
+            } else {
+                raw_default
+            };
             let name = field.name.to_snake_case();
             if i == 0 {
                 out.push_str(&template_env::render(
@@ -112,7 +122,11 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_struct_module(
         out.push_str("    def encode(value, opts) do\n");
         out.push_str("      value\n");
         out.push_str("      |> Map.from_struct()\n");
-        out.push_str("      |> Enum.reject(fn {_k, v} -> v == nil end)\n");
+        if uses_default_marker {
+            out.push_str("      |> Enum.reject(fn {_k, v} -> v == nil or v == :default end)\n");
+        } else {
+            out.push_str("      |> Enum.reject(fn {_k, v} -> v == nil end)\n");
+        }
         let byte_keys: Vec<_> = fields
             .iter()
             .filter(|field| match &field.ty {

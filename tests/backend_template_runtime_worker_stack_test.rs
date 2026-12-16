@@ -100,6 +100,29 @@ fn elixir_rustler_templates_delegate_to_the_shared_runtime() {
 }
 
 #[test]
+fn elixir_rustler_sync_method_templates_wait_for_replies_off_the_async_worker() {
+    for (name, source) in [
+        (
+            "rustler/trait_sync_method_body",
+            include_str!("../src/backends/rustler/templates/trait_sync_method_body.rs.jinja"),
+        ),
+        (
+            "rustler/sync_method_body",
+            include_str!("../src/backends/rustler/templates/sync_method_body.rs.jinja"),
+        ),
+    ] {
+        assert!(
+            source.contains("tokio::task::block_in_place(|| rx.blocking_recv())"),
+            "{name}: the reply wait must move into block_in_place on a multi-thread runtime, got:\n{source}"
+        );
+        assert!(
+            source.contains("handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread"),
+            "{name}: block_in_place must be gated on the multi-thread runtime, got:\n{source}"
+        );
+    }
+}
+
+#[test]
 fn java_jni_templates_build_runtimes_with_an_explicit_worker_stack() {
     let templates = [
         (

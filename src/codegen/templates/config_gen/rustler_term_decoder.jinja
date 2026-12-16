@@ -3,7 +3,8 @@
 {% endif %}        Ok(Self {
 {% for field in fields -%}
             {{ field.name }}: match alef_term_map_field(term, "{{ field.key }}")? {
-                Some(value) => {{ field.decode }},
+{% if field.optional %}                Some(value) if rustler::types::atom::nil().eq(&value) => None,
+{% endif %}                Some(value) => {{ field.decode }},
                 None => {{ field.fallback }},
             },
 {% endfor -%}

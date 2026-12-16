@@ -404,7 +404,7 @@ fn struct_jason_encoder_normalizes_only_binary_byte_fields() {
         .find(|file| file.path.ends_with("extract_input.ex"))
         .unwrap();
     let expected = r#"      |> Map.from_struct()
-      |> Enum.reject(fn {_k, v} -> v == nil end)
+      |> Enum.reject(fn {_k, v} -> v == nil or v == :default end)
       |> Enum.map(fn
         {key, bytes} when key in [:raw_data, :optional_data] and is_binary(bytes) ->
           {key, :binary.bin_to_list(bytes)}

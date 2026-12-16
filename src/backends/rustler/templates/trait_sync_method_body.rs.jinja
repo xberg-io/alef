@@ -22,13 +22,19 @@ drop(tokio::task::spawn_blocking(move || {
     });
 }));
 
-match rx.blocking_recv() {
-{%- if has_error %}
-    Ok(Ok(json)) => serde_json::from_str(&json).map_err(|_e| {{ error_deser }}),
+let reply = if tokio::runtime::Handle::try_current()
+    .is_ok_and(|handle| handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread)
+{
+    tokio::task::block_in_place(|| rx.blocking_recv())
+} else {
+    rx.blocking_recv()
+};
+
+match reply {
+{% if has_error %}    Ok(Ok(json)) => serde_json::from_str(&json).map_err(|_e| {{ error_deser }}),
     Ok(Err(msg)) => Err({{ error_msg }}),
     Err(_) => Err({{ error_closed }})
-{%- else %}
-    // This method's Rust signature is infallible, so a host failure cannot
+{% else %}    // This method's Rust signature is infallible, so a host failure cannot
     // propagate. Log each failure before substituting the default — a silent
     // default is indistinguishable from a real result to the caller.
     Ok(Ok(json)) => serde_json::from_str(&json).unwrap_or_else(|e| {
@@ -44,5 +50,4 @@ match rx.blocking_recv() {
         tracing::warn!(wrapper = "{{ wrapper }}", method = "{{ method_name }}", "reply channel closed before a reply arrived (host process exited or dropped the call); returning default");
         Default::default()
     }
-{%- endif %}
-}
+{% endif %}}

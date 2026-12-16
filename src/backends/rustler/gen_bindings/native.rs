@@ -51,11 +51,13 @@ fn api_mentions_bytes(api: &ApiSurface) -> bool {
 
 /// Look up one DTO field on an Elixir map or `%Struct{}` term for the generated `from_term`.
 ///
-/// Absent and `nil` both mean "not supplied" so an Elixir struct's `nil` padding falls back to the
-/// field default exactly as the JSON path's `Enum.reject(v == nil)` did. An atom key is tried
-/// first (the shape `defstruct` produces), then a binary key (a decoded string-keyed map), matching
-/// the two map shapes the previous JSON encoding accepted. A present value is returned untouched;
-/// only a decode failure in the caller is an error, never a silent default. ~keep
+/// An absent key and the `:default` marker (the `defstruct` default for a field the core
+/// `Default` supplies) both mean "not supplied", so the field fallback applies. A present `nil`
+/// is returned as a value: on an option field `from_term` decodes it to `None`, while a required
+/// field rejects it instead of silently taking the default. An atom key is tried first (the
+/// shape `defstruct` produces), then a binary key (a decoded string-keyed map), matching the two
+/// map shapes the previous JSON encoding accepted. A present value is returned untouched; only a
+/// decode failure in the caller is an error, never a silent default. ~keep
 const ALEF_TERM_MAP_FIELD_HELPER: &str = r#"fn alef_term_map_field<'a>(
     term: rustler::Term<'a>,
     field: &str,
@@ -72,7 +74,9 @@ const ALEF_TERM_MAP_FIELD_HELPER: &str = r#"fn alef_term_map_field<'a>(
             Err(_) => return Ok(None),
         },
     };
-    if rustler::types::atom::nil().eq(&value) {
+    let default_marker = rustler::Atom::from_str(term.get_env(), "default")
+        .map_err(|error| format!("could not intern default marker atom: {error:?}"))?;
+    if default_marker.eq(&value) {
         Ok(None)
     } else {
         Ok(Some(value))

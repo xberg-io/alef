@@ -113,10 +113,12 @@ pub fn gen_rustler_kwargs_constructor_with_exclude(
 /// A native term keeps a byte payload an Erlang binary and decodes through the mirror struct's
 /// `AlefBytes` field type instead. Three shapes must match the previous serde behaviour:
 ///
-/// - An absent key and a `nil` value both mean "not supplied": the field default applies.
+/// - An absent key and the struct's `:default` marker mean "not supplied": the field default
+///   applies. A present `nil` is a value: an option field decodes it to `None`, while a required
+///   field rejects it instead of silently taking the default.
 /// - A present value that does not decode is an error naming the field, never a silent default.
 /// - A nested `has_default` mirror struct is decoded through its own `from_term`, so a partial
-///   `%Config{}` with `nil` fields keeps working at any depth.
+///   `%Config{}` keeps working at any depth.
 ///
 /// `term_decoded_types` is the set of mirror types that have a `from_term`; only those recurse.
 /// `core_default` is the core type's path when the binding can convert it: every absent field then
@@ -135,6 +137,7 @@ pub fn gen_rustler_term_decoder(
             crate::alef_context! {
                 name => crate::codegen::naming::internal_rust_identifier(&field.name),
                 key => field.name.to_snake_case(),
+                optional => field_is_optional(field),
                 decode => term_field_decode(field, &expected, term_decoded_types),
                 fallback => field_fallback(field, typ, core_default),
             }

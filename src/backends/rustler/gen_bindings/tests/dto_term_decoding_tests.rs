@@ -9,7 +9,7 @@
 
 use super::{RustlerBackend, test_api, test_config};
 use crate::core::backend::Backend;
-use crate::core::ir::{ApiSurface, FieldDef, FunctionDef, ParamDef, PrimitiveType, TypeDef, TypeRef};
+use crate::core::ir::{ApiSurface, DefaultValue, FieldDef, FunctionDef, ParamDef, PrimitiveType, TypeDef, TypeRef};
 
 fn field(name: &str, ty: TypeRef) -> FieldDef {
     FieldDef {
@@ -337,5 +337,102 @@ fn a_json_binary_still_deserializes_a_term_decoded_dto() {
     assert!(
         content.contains("ExtractInput::from_term(input)"),
         "a map must keep the native term path:\n{content}"
+    );
+}
+
+/// `:default` is the struct marker for a core-defaulted field. An absent key and the marker
+/// select the core default; an explicit `nil` on an option field must decode to `None`.
+fn optional_core_default_api_surface() -> ApiSurface {
+    let mut api = test_api();
+    let mut timeout = field(
+        "timeout_secs",
+        TypeRef::Optional(Box::new(TypeRef::Primitive(PrimitiveType::U64))),
+    );
+    timeout.optional = true;
+    timeout.typed_default = Some(DefaultValue::FunctionCall(
+        "my_lib::Config::default_timeout".to_string(),
+    ));
+    let mut maybe_name = field("maybe_name", TypeRef::Optional(Box::new(TypeRef::String)));
+    maybe_name.optional = true;
+    api.types.push(TypeDef {
+        name: "Config".to_string(),
+        rust_path: "my_lib::Config".to_string(),
+        original_rust_path: "my_lib::Config".to_string(),
+        has_default: true,
+        has_serde: true,
+        fields: vec![timeout, maybe_name],
+        ..Default::default()
+    });
+    api.functions.push(FunctionDef {
+        name: "configure".to_string(),
+        rust_path: "my_lib::configure".to_string(),
+        original_rust_path: "my_lib::configure".to_string(),
+        params: vec![ParamDef {
+            name: "config".to_string(),
+            ty: TypeRef::Named("Config".to_string()),
+            ..Default::default()
+        }],
+        return_type: TypeRef::Unit,
+        is_async: false,
+        error_type: Some("MyError".to_string()),
+        ..Default::default()
+    });
+    api
+}
+
+fn generated_public_file(api: &ApiSurface, suffix: &str) -> String {
+    RustlerBackend
+        .generate_public_api(api, &test_config())
+        .expect("public API generation must succeed")
+        .into_iter()
+        .find(|file| file.path.to_string_lossy().ends_with(suffix))
+        .unwrap_or_else(|| panic!("expected generated `{suffix}`"))
+        .content
+}
+
+#[test]
+fn explicit_nil_on_an_option_field_decodes_to_none_while_absent_uses_core_default() {
+    let api = optional_core_default_api_surface();
+    let content = generated_native(&api);
+
+    assert!(
+        content.contains("let default_marker = rustler::Atom::from_str(term.get_env(), \"default\")")
+            && content.contains("if default_marker.eq(&value)"),
+        "only the `:default` marker, not `nil`, may mean 'not supplied':\n{content}"
+    );
+    assert!(
+        !content.contains("if rustler::types::atom::nil().eq(&value) {\n        Ok(None)"),
+        "the term helper must return a present `nil` as a value, not an absent field:\n{content}"
+    );
+    assert!(
+        content.contains(
+            "timeout_secs: match alef_term_map_field(term, \"timeout_secs\")? {\n                \
+             Some(value) if rustler::types::atom::nil().eq(&value) => None,\n                \
+             Some(value) => value.decode::<Option<u64>>()"
+        ),
+        "an explicit `nil` on an option field must decode to `None`, not the core default:\n{content}"
+    );
+    assert!(
+        content.contains("None => alef_core_defaults.timeout_secs,"),
+        "an absent key or the `:default` marker must still take the core default:\n{content}"
+    );
+}
+
+#[test]
+fn core_defaulted_struct_fields_use_a_marker_that_the_decoder_maps_to_the_default() {
+    let api = optional_core_default_api_surface();
+    let module = generated_public_file(&api, "config.ex");
+
+    assert!(
+        module.contains("timeout_secs: :default") && module.contains("maybe_name: :default"),
+        "struct defaults for unrenderable/core-defaulted fields must be the marker, not `nil`:\n{module}"
+    );
+    assert!(
+        !module.contains("timeout_secs: nil") && !module.contains("maybe_name: nil"),
+        "an option field's struct default must not be a literal `nil`:\n{module}"
+    );
+    assert!(
+        module.contains("v == nil or v == :default"),
+        "the Jason encoder must drop the marker like it drops an absent nil:\n{module}"
     );
 }
