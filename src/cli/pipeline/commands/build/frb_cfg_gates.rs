@@ -33,7 +33,8 @@ pub(crate) fn canonical_frb_generated(
     project_root: &Path,
 ) -> String {
     let gated = crate::backends::dart::carry_lib_rs_cfg_gates_into_frb_generated(lib_rs_source, frb_generated_source);
-    crate::cli::pipeline::normalize_content(project_root, frb_generated_path, &gated)
+    let repaired = crate::backends::dart::repair_optional_dart_fn_callbacks(lib_rs_source, &gated);
+    crate::cli::pipeline::normalize_content(project_root, frb_generated_path, &repaired)
 }
 
 /// Read `source_file` (the FRB facade's `lib.rs`) and `target_file` (`frb_generated.rs`), carry
