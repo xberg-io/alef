@@ -5,7 +5,7 @@ use super::helpers::{
 use super::registration::{gen_clear_fn, gen_unregistration_fn};
 use super::wrapper::{gen_bridge_wrapper, gen_interface_method};
 use crate::backends::go::c_symbols;
-use crate::codegen::generators::trait_bridge::is_forwardable_defaulted_method;
+use crate::codegen::generators::trait_bridge::is_delegate_forwardable_defaulted_method;
 use crate::core::config::{Language, ResolvedCrateConfig, TraitBridgeConfig};
 use crate::core::hash::{self, CommentStyle};
 use crate::core::ir::{ApiSurface, TypeDef};
@@ -166,13 +166,13 @@ pub fn gen_trait_bridges_file(
                     crate::alef_context! {
                         field_name,
                         pascal_name,
-                        has_default => is_forwardable_defaulted_method(method),
+                        has_default => is_delegate_forwardable_defaulted_method(trait_def, method),
                     }
                 })
                 .collect();
             let optional_params: Vec<String> = vtable_methods
                 .iter()
-                .filter(|method| is_forwardable_defaulted_method(method))
+                .filter(|method| is_delegate_forwardable_defaulted_method(trait_def, method))
                 .map(|method| format!("int has_{}", heck::AsSnakeCase(&method.name)))
                 .collect();
             let ctor_params = if optional_params.is_empty() {
@@ -360,11 +360,9 @@ pub(super) fn gen_trait_bridge(
         },
     ));
 
-    for method in trait_def
-        .methods
-        .iter()
-        .filter(|m| !bridge_cfg.ffi_skip_methods.contains(&m.name) && !is_forwardable_defaulted_method(m))
-    {
+    for method in trait_def.methods.iter().filter(|m| {
+        !bridge_cfg.ffi_skip_methods.contains(&m.name) && !is_delegate_forwardable_defaulted_method(trait_def, m)
+    }) {
         let method_substituted = method_with_excluded_substituted(method, excluded_named_types);
         let writeback =
             crate::codegen::generators::trait_bridge::writeback_param(method, &std::collections::HashSet::new());
@@ -374,11 +372,9 @@ pub(super) fn gen_trait_bridge(
     out.push_str("}\n");
     out.push('\n');
 
-    for method in trait_def
-        .methods
-        .iter()
-        .filter(|m| !bridge_cfg.ffi_skip_methods.contains(&m.name) && is_forwardable_defaulted_method(m))
-    {
+    for method in trait_def.methods.iter().filter(|m| {
+        !bridge_cfg.ffi_skip_methods.contains(&m.name) && is_delegate_forwardable_defaulted_method(trait_def, m)
+    }) {
         let method_substituted = method_with_excluded_substituted(method, excluded_named_types);
         let writeback =
             crate::codegen::generators::trait_bridge::writeback_param(method, &std::collections::HashSet::new());
@@ -424,6 +420,7 @@ pub(super) fn gen_trait_bridge(
             &trait_pascal,
             &method_substituted,
             writeback.map(|wb| wb.name.as_str()),
+            is_delegate_forwardable_defaulted_method(trait_def, method),
         );
     }
 
@@ -446,11 +443,9 @@ pub(super) fn gen_trait_bridge(
 
     let mut flag_decls = String::new();
     let mut ctor_args = Vec::new();
-    for method in trait_def
-        .methods
-        .iter()
-        .filter(|m| !bridge_cfg.ffi_skip_methods.contains(&m.name) && is_forwardable_defaulted_method(m))
-    {
+    for method in trait_def.methods.iter().filter(|m| {
+        !bridge_cfg.ffi_skip_methods.contains(&m.name) && is_delegate_forwardable_defaulted_method(trait_def, m)
+    }) {
         let go_flag = format!("has{}", method.name.to_pascal_case());
         let provider = optional_provider_name(&trait_pascal, method);
         flag_decls.push_str(&format!(

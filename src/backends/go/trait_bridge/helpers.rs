@@ -132,8 +132,13 @@ pub(super) fn optional_provider_name(trait_pascal: &str, method: &MethodDef) -> 
 }
 
 /// Interface type the host handle is asserted to inside a trait method trampoline.
-pub(super) fn trampoline_assertion_type(trait_name: &str, trait_pascal: &str, method: &MethodDef) -> String {
-    if crate::codegen::generators::trait_bridge::is_forwardable_defaulted_method(method) {
+pub(super) fn trampoline_assertion_type(
+    trait_name: &str,
+    trait_pascal: &str,
+    method: &MethodDef,
+    forwardable_defaulted: bool,
+) -> String {
+    if forwardable_defaulted {
         optional_provider_name(trait_pascal, method)
     } else {
         trait_name.to_string()

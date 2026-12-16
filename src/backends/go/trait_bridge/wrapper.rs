@@ -84,7 +84,14 @@ pub(super) fn gen_bridge_wrapper(
         if ffi_skip_methods.contains(&method.name) {
             continue;
         }
-        gen_bridge_trait_method(out, &bridge_name, &trait_pascal, method, excluded_named_types);
+        gen_bridge_trait_method(
+            out,
+            &bridge_name,
+            &trait_pascal,
+            trait_def,
+            method,
+            excluded_named_types,
+        );
     }
 }
 
@@ -103,15 +110,17 @@ fn gen_bridge_trait_method(
     out: &mut String,
     bridge_name: &str,
     trait_pascal: &str,
+    trait_def: &TypeDef,
     method: &MethodDef,
     excluded_named_types: &std::collections::HashSet<&str>,
 ) {
     let method_pascal = method.name.to_pascal_case();
-    let impl_receiver = if crate::codegen::generators::trait_bridge::is_forwardable_defaulted_method(method) {
-        format!("b.impl.({})", optional_provider_name(trait_pascal, method))
-    } else {
-        "b.impl".to_string()
-    };
+    let impl_receiver =
+        if crate::codegen::generators::trait_bridge::is_delegate_forwardable_defaulted_method(trait_def, method) {
+            format!("b.impl.({})", optional_provider_name(trait_pascal, method))
+        } else {
+            "b.impl".to_string()
+        };
     let writeback =
         crate::codegen::generators::trait_bridge::writeback_param(method, &std::collections::HashSet::new());
     let mut params = Vec::new();

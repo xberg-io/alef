@@ -3,7 +3,7 @@ use super::helpers::{c_trampoline_signature, substitute_excluded_types};
 use super::orchestration::{gen_trait_bridge, gen_trait_bridges_file};
 use super::registration::{gen_clear_fn, gen_unregistration_fn};
 use crate::core::config::{ResolvedCrateConfig, TraitBridgeConfig};
-use crate::core::ir::{ApiSurface, TypeDef, TypeRef};
+use crate::core::ir::{ApiSurface, ReceiverKind, TypeDef, TypeRef};
 use std::collections::HashSet;
 
 #[test]
@@ -214,7 +214,7 @@ fn trampoline_bytes_param_includes_len_companion() {
         version: Default::default(),
     };
     let mut out = String::new();
-    gen_trampoline(&mut out, "Ingester", "Ingester", &method, None);
+    gen_trampoline(&mut out, "Ingester", "Ingester", &method, None, false);
 
     assert!(
         out.contains("payloadLen C.size_t"),
@@ -615,7 +615,7 @@ fn trampoline_callback_result_name_does_not_collide_with_param_name() {
     };
     let mut out = String::new();
 
-    gen_trampoline(&mut out, "Renderer", "Renderer", &method, None);
+    gen_trampoline(&mut out, "Renderer", "Renderer", &method, None, false);
 
     assert!(
         out.contains("callbackResult, err := impl.RenderResult(goResult)"),
@@ -698,7 +698,14 @@ fn gen_trait_bridges_file_vtable_struct_name_comes_from_ffi_prefix_not_crate_nam
 fn writeback_trampoline_declares_out_param_and_marshals_document() {
     let method = writeback_method(true);
     let mut out = String::new();
-    gen_trampoline(&mut out, "PostProcessor", "PostProcessor", &method, Some("document"));
+    gen_trampoline(
+        &mut out,
+        "PostProcessor",
+        "PostProcessor",
+        &method,
+        Some("document"),
+        false,
+    );
 
     let document_at = out.find("document *C.char").expect("document param");
     let out_at = out.find("outDocument **C.char").expect("outDocument param");
@@ -736,7 +743,7 @@ fn writeback_c_trampoline_signature_places_out_param_after_document() {
 fn non_mut_trampoline_has_no_writeback_slot() {
     let method = writeback_method(false);
     let mut out = String::new();
-    gen_trampoline(&mut out, "PostProcessor", "PostProcessor", &method, None);
+    gen_trampoline(&mut out, "PostProcessor", "PostProcessor", &method, None, false);
     let sig = c_trampoline_signature("goPostProcessorProcess", &method, None);
 
     assert!(
@@ -880,45 +887,24 @@ fn defaulted_method_is_optional_provider_interface_and_nil_vtable_slot_when_abse
     );
 }
 
-/// Fixture for a trait carrying one eligible defaulted method plus a defaulted
-/// `&mut self` method and a defaulted `returns_ref` method.
-fn renderer_with_non_forwardable_defaulted_methods() -> String {
-    let trait_def = TypeDef {
-        name: "Renderer".to_string(),
-        rust_path: "sample_crate::Renderer".to_string(),
-        is_trait: true,
-        methods: vec![
-            crate::core::ir::MethodDef {
-                name: "render_result".to_string(),
-                return_type: TypeRef::String,
-                receiver: Some(crate::core::ir::ReceiverKind::Ref),
-                ..Default::default()
-            },
-            crate::core::ir::MethodDef {
-                name: "capabilities".to_string(),
-                return_type: TypeRef::Named("RendererCapabilities".to_string()),
-                receiver: Some(crate::core::ir::ReceiverKind::Ref),
-                has_default_impl: true,
-                ..Default::default()
-            },
-            crate::core::ir::MethodDef {
-                name: "mutate".to_string(),
-                return_type: TypeRef::Unit,
-                receiver: Some(crate::core::ir::ReceiverKind::RefMut),
-                has_default_impl: true,
-                ..Default::default()
-            },
-            crate::core::ir::MethodDef {
-                name: "supported_mime_types".to_string(),
-                return_type: TypeRef::Vec(Box::new(TypeRef::String)),
-                receiver: Some(crate::core::ir::ReceiverKind::Ref),
-                returns_ref: true,
-                has_default_impl: true,
-                ..Default::default()
-            },
-        ],
+fn renderer_method(
+    name: &str,
+    return_type: TypeRef,
+    receiver: Option<ReceiverKind>,
+    has_default_impl: bool,
+    returns_ref: bool,
+) -> crate::core::ir::MethodDef {
+    crate::core::ir::MethodDef {
+        name: name.to_string(),
+        return_type,
+        receiver,
+        has_default_impl,
+        returns_ref,
         ..Default::default()
-    };
+    }
+}
+
+fn renderer_bridge_output(trait_def: TypeDef) -> String {
     let bridge_cfg = TraitBridgeConfig {
         trait_name: "Renderer".to_string(),
         register_fn: Some("register_renderer".to_string()),
@@ -934,6 +920,35 @@ fn renderer_with_non_forwardable_defaulted_methods() -> String {
         ..Default::default()
     };
     gen_trait_bridges_file(&api, &config, "sample_crate", "sc", "sc.h", "../ffi", "../..")
+}
+
+/// Fixture for a trait carrying one eligible defaulted method plus a defaulted
+/// `&mut self` method and a defaulted `returns_ref` method.
+fn renderer_with_non_forwardable_defaulted_methods() -> String {
+    renderer_bridge_output(TypeDef {
+        name: "Renderer".to_string(),
+        rust_path: "sample_crate::Renderer".to_string(),
+        is_trait: true,
+        methods: vec![
+            renderer_method("render_result", TypeRef::String, Some(ReceiverKind::Ref), false, false),
+            renderer_method(
+                "capabilities",
+                TypeRef::Named("RendererCapabilities".to_string()),
+                Some(ReceiverKind::Ref),
+                true,
+                false,
+            ),
+            renderer_method("mutate", TypeRef::Unit, Some(ReceiverKind::RefMut), true, false),
+            renderer_method(
+                "supported_mime_types",
+                TypeRef::Vec(Box::new(TypeRef::String)),
+                Some(ReceiverKind::Ref),
+                true,
+                true,
+            ),
+        ],
+        ..Default::default()
+    })
 }
 
 /// A defaulted method outside the shared delegate-safe shape (`&mut self`, borrowed
@@ -993,5 +1008,68 @@ fn non_forwardable_defaulted_methods_stay_required_in_interface_and_vtable() {
         !out.contains("handle.Value().(RendererMutateProvider)")
             && !out.contains("handle.Value().(RendererSupportedMimeTypesProvider)"),
         "trampolines must not assert optional provider interfaces for non-forwardable methods:\n{out}"
+    );
+}
+
+/// A trait with a required non-`&self` method cannot support default delegates, so
+/// Go must keep its defaulted methods required on the main interface and populate
+/// their vtable slots unconditionally.
+#[test]
+fn required_non_shared_ref_method_keeps_defaulted_method_required() {
+    let out = renderer_bridge_output(TypeDef {
+        name: "Renderer".to_string(),
+        rust_path: "sample_crate::Renderer".to_string(),
+        is_trait: true,
+        methods: vec![
+            renderer_method("render_result", TypeRef::String, Some(ReceiverKind::Ref), false, false),
+            renderer_method("mutate", TypeRef::Unit, Some(ReceiverKind::RefMut), false, false),
+            renderer_method("consume", TypeRef::Unit, Some(ReceiverKind::Owned), false, false),
+            renderer_method("associated", TypeRef::Unit, None, false, false),
+            renderer_method(
+                "capabilities",
+                TypeRef::Named("RendererCapabilities".to_string()),
+                Some(ReceiverKind::Ref),
+                true,
+                false,
+            ),
+        ],
+        ..Default::default()
+    });
+    let iface_start = out.find("type Renderer interface {").expect("main interface");
+    let iface_end = out[iface_start..].find("\n}\n").expect("interface end") + iface_start;
+    let main_interface = &out[iface_start..iface_end];
+    assert!(
+        main_interface.contains("Mutate()")
+            && main_interface.contains("Consume()")
+            && main_interface.contains("Associated()"),
+        "required non-&self methods must stay on the main interface:\n{main_interface}"
+    );
+    assert!(
+        main_interface.contains("Capabilities()"),
+        "defaulted method must become required when no delegate is available:\n{main_interface}"
+    );
+    assert!(
+        !out.contains("RendererCapabilitiesProvider"),
+        "no optional provider interface may be emitted for a delegate-incapable trait:\n{out}"
+    );
+    assert!(
+        !out.contains("hasCapabilities") && !out.contains("has_capabilities"),
+        "vtable constructor must not take an optional flag for the defaulted method:\n{out}"
+    );
+    assert!(
+        out.contains("vtable->capabilities = (void(*)(void))goRendererCapabilities;"),
+        "defaulted method slot must be assigned unconditionally:\n{out}"
+    );
+    assert!(
+        out.contains("return b.impl.Capabilities()"),
+        "bridge wrapper must call the defaulted method directly on the main interface:\n{out}"
+    );
+    assert!(
+        out.contains("impl, ok := handle.Value().(Renderer)"),
+        "trampoline must assert the main interface, not an optional provider:\n{out}"
+    );
+    assert!(
+        !out.contains("handle.Value().(RendererCapabilitiesProvider)"),
+        "trampoline must not assert an optional provider for a required method:\n{out}"
     );
 }

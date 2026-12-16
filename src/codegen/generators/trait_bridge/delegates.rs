@@ -1,7 +1,7 @@
 use heck::ToPascalCase;
 
 use super::{TraitBridgeGenerator, TraitBridgeSpec, trait_method_signature};
-use crate::core::ir::{MethodDef, ReceiverKind};
+use crate::core::ir::{MethodDef, ReceiverKind, TypeDef};
 
 /// Name of the per-method default delegate type, e.g.
 /// `PyOcrBackendBridgeDefaultProcessDocument`.
@@ -21,6 +21,31 @@ pub fn is_forwardable_defaulted_method(method: &MethodDef) -> bool {
         && matches!(method.receiver, Some(ReceiverKind::Ref))
 }
 
+/// Whether every own required method in `methods` takes `&self`, so a default
+/// delegate holding `&'a Wrapper` can forward all of them as `Trait::method(self.0)`.
+///
+/// A required `&mut self`, by-value `self`, or associated function without a receiver
+/// cannot be forwarded from the shared borrow the delegate holds. When any such member
+/// exists, the trait must not opt into guard-and-delegate forwarding at all.
+pub fn methods_support_default_delegates<'a>(methods: impl IntoIterator<Item = &'a MethodDef>) -> bool {
+    methods
+        .into_iter()
+        .filter(|method| method.trait_source.is_none() && !method.has_default_impl)
+        .all(|method| matches!(method.receiver, Some(ReceiverKind::Ref)))
+}
+
+/// Trait-level companion to [`methods_support_default_delegates`].
+pub fn trait_supports_default_delegates(trait_def: &TypeDef) -> bool {
+    methods_support_default_delegates(trait_def.methods.iter())
+}
+
+/// Whether `method` can use the shared guard-and-delegate path for `trait_def`:
+/// the trait must be delegate-capable and the method itself must be `&self` with an
+/// owned return.
+pub fn is_delegate_forwardable_defaulted_method(trait_def: &TypeDef, method: &MethodDef) -> bool {
+    trait_supports_default_delegates(trait_def) && is_forwardable_defaulted_method(method)
+}
+
 /// The Rust-defaulted own methods this bridge forwards to the host: the generator
 /// opted the method in via [`TraitBridgeGenerator::gen_method_presence_check`] and
 /// the method's shape supports guard-and-delegate emission (`&self` receiver, owned
@@ -34,7 +59,7 @@ pub fn forwarded_defaulted_methods<'a>(
         .methods
         .iter()
         .filter(|m| {
-            is_forwardable_defaulted_method(m)
+            is_delegate_forwardable_defaulted_method(spec.trait_def, m)
                 && !spec.bridge_config.ffi_skip_methods.iter().any(|s| s == &m.name)
                 && generator.gen_method_presence_check(m, spec).is_some()
         })
@@ -94,19 +119,21 @@ pub fn gen_bridge_default_delegates(spec: &TraitBridgeSpec, generator: &dyn Trai
             out.push_str("\n\n");
         }
 
-        // A delegate holds `&'a Wrapper`, so it can forward `&self` methods but not
-        // `&mut self` ones. Include a non-forwardable defaulted method only when the
-        // backend's bridge impl implements it directly (FFI requires those vtable slots
-        // and emits host calls). `&mut self` methods cannot be reborrowed mutably from
-        // the shared wrapper ref, so they keep the trait's Rust default body.
+        // A delegate holds `&'a Wrapper`, so it can only forward `&self` methods.
+        // Required methods are guaranteed to be `&self` because guarded is non-empty
+        // only when trait_supports_default_delegates; include a non-forwardable
+        // defaulted method only when the backend's bridge impl implements it directly
+        // (FFI requires those vtable slots and emits host calls). `&mut self` methods
+        // cannot be reborrowed mutably from the shared wrapper ref, so they keep the
+        // trait's Rust default body.
         let bridge_emitted: Vec<&&MethodDef> = own_methods
             .iter()
             .filter(|m| {
                 m.name != defaulted.name
+                    && matches!(m.receiver, Some(ReceiverKind::Ref))
                     && (!m.has_default_impl
                         || forwarded.iter().any(|f| f.name == m.name)
-                        || (matches!(m.receiver, Some(ReceiverKind::Ref))
-                            && generator.bridge_impl_implements_unforwarded_defaulted_method(m, spec)))
+                        || generator.bridge_impl_implements_unforwarded_defaulted_method(m, spec))
             })
             .collect();
 

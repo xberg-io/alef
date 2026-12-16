@@ -726,3 +726,65 @@ fn default_delegate_forwards_bridge_implemented_non_forwardable_defaulted_method
         "delegate must not forward a &mut self method from its shared &'a Wrapper:\n{delegate}"
     );
 }
+
+/// A trait with any required own method outside `&self` cannot support a default
+/// delegate: the delegate holds `&'a Wrapper` and cannot forward `&mut self`, owned
+/// `self`, or an associated function. FFI must therefore keep its defaulted methods
+/// required and emit no guard or delegate for them.
+#[test]
+fn required_non_shared_ref_method_suppresses_ffi_default_delegates() {
+    use crate::backends::ffi::trait_bridge::gen_trait_bridge;
+
+    let required = make_method("render_result", TypeRef::String, true, false);
+    let mut mutate = make_method("mutate", TypeRef::Unit, false, false);
+    mutate.receiver = Some(ReceiverKind::RefMut);
+    let mut consume = make_method("consume", TypeRef::Unit, false, false);
+    consume.receiver = Some(ReceiverKind::Owned);
+    let mut associated = make_method("associated", TypeRef::Unit, false, false);
+    associated.receiver = None;
+    let optional = make_method(
+        "capabilities",
+        TypeRef::Named("RendererCapabilities".to_string()),
+        false,
+        true,
+    );
+    let trait_def = make_trait_def("Renderer", vec![required, mutate, consume, associated, optional]);
+    let bridge_cfg = sample_bridge_cfg("Renderer");
+    let api = sample_api();
+
+    let code = gen_trait_bridge(
+        &trait_def,
+        &bridge_cfg,
+        "ml",
+        "my_lib",
+        "MyError",
+        "MyError::from({msg})",
+        None,
+        &api,
+    );
+
+    assert!(
+        !code.contains("MlRendererBridgeDefaultCapabilities"),
+        "delegate must not be emitted for a trait with a non-&self required method:\n{code}"
+    );
+    assert!(
+        !code.contains("if self.vtable.capabilities.is_none()"),
+        "defaulted method must not take the guard path without a delegate:\n{code}"
+    );
+    assert!(
+        code.contains("vtable_ref.capabilities.is_none()"),
+        "defaulted method must be required in registration when no delegate is available:\n{code}"
+    );
+    assert!(
+        code.contains("fn mutate(&mut self)"),
+        "required &mut self method must still be emitted in the bridge impl:\n{code}"
+    );
+    assert!(
+        code.contains("fn consume(self)"),
+        "required owned self method must still be emitted in the bridge impl:\n{code}"
+    );
+    assert!(
+        code.contains("fn associated()"),
+        "required receiverless method must still be emitted in the bridge impl:\n{code}"
+    );
+}

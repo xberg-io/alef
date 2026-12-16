@@ -41,7 +41,9 @@ impl FfiBridgeGenerator {
             &spec.bridge_config.ffi_skip_methods,
         )
         .into_iter()
-        .filter(|method| !crate::codegen::generators::trait_bridge::is_forwardable_defaulted_method(method))
+        .filter(|method| {
+            !crate::codegen::generators::trait_bridge::is_delegate_forwardable_defaulted_method(spec.trait_def, method)
+        })
         .collect()
     }
 

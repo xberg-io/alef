@@ -953,3 +953,73 @@ fn bridge_adapter_unwraps_inner_impl_preserving_optional_provider_overrides() {
         "adapter must expose its wrapped implementation:\n{adapters}"
     );
 }
+
+/// A trait with any required own method outside `&self` cannot support default
+/// delegates, so C# must keep its defaulted methods on the required interface and
+/// populate their vtable slots unconditionally.
+#[test]
+fn required_non_shared_ref_method_keeps_defaulted_method_required() {
+    let mut required = make_method("render_result", TypeRef::String);
+    required.params = vec![crate::core::ir::ParamDef {
+        name: "result".to_string(),
+        ty: TypeRef::Named("ExtractedDocument".to_string()),
+        is_ref: true,
+        ..Default::default()
+    }];
+    let mut mutate = make_method("mutate", TypeRef::Unit);
+    mutate.receiver = Some(crate::core::ir::ReceiverKind::RefMut);
+    let mut consume = make_method("consume", TypeRef::Unit);
+    consume.receiver = Some(crate::core::ir::ReceiverKind::Owned);
+    let mut associated = make_method("associated", TypeRef::Unit);
+    associated.receiver = None;
+    let mut optional = make_method("capabilities", TypeRef::Named("RendererCapabilities".to_string()));
+    optional.has_default_impl = true;
+
+    let mut trait_def = make_trait_def("Renderer");
+    trait_def.methods = vec![required, mutate, consume, associated, optional];
+    let bridge_cfg = make_bridge_cfg("Renderer", None);
+    let bridges = vec![("Renderer".to_string(), &bridge_cfg, &trait_def)];
+    let visible_types: HashSet<&str> = ["Renderer", "ExtractedDocument", "RendererCapabilities"]
+        .into_iter()
+        .collect();
+
+    let content = gen_trait_bridges_file("SampleCrate", "sample_crate", &bridges, &visible_types).content;
+
+    let main_start = content.find("public interface IRenderer {").expect("main interface");
+    let main_end = content[main_start..].find("\n}").expect("interface end") + main_start;
+    let main_interface = &content[main_start..main_end];
+    assert!(
+        main_interface.contains("void Mutate();")
+            && main_interface.contains("void Consume();")
+            && main_interface.contains("void Associated();"),
+        "required non-&self methods must stay on the main interface:\n{main_interface}"
+    );
+    assert!(
+        main_interface.contains("RendererCapabilities Capabilities { get; }"),
+        "defaulted method must become required when no delegate is available:\n{main_interface}"
+    );
+    assert!(
+        !content.contains("IRendererCapabilitiesProvider"),
+        "no optional provider interface may be emitted for a delegate-incapable trait:\n{content}"
+    );
+    assert!(
+        !content.contains("if (_impl is IRendererCapabilitiesProvider)"),
+        "vtable slot must be assigned unconditionally:\n{content}"
+    );
+    assert!(
+        content.contains("var capabilitiesFn = new CapabilitiesFn(CapabilitiesFnCallback);"),
+        "callback delegate must be registered unconditionally:\n{content}"
+    );
+    assert!(
+        content.contains("bridge._impl.Capabilities")
+            && !content.contains("((IRendererCapabilitiesProvider)bridge._impl)"),
+        "callback must invoke the method directly on the main interface:\n{content}"
+    );
+
+    let (_filename, adapters) =
+        gen_bridge_adapters_file("SampleCrate", &bridges, &visible_types).expect("adapter file");
+    assert!(
+        adapters.contains("_impl.Capabilities"),
+        "adapter must forward the defaulted method now required by the interface:\n{adapters}"
+    );
+}

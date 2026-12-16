@@ -790,6 +790,52 @@ fn default_delegates_follow_bridge_impl_for_non_forwardable_defaulted_methods() 
 }
 
 #[test]
+fn default_delegates_disabled_when_required_method_is_not_shared_ref() {
+    for receiver in [Some(ReceiverKind::RefMut), Some(ReceiverKind::Owned), None] {
+        let mut required = make_method(
+            "mutate",
+            MakeMethodOptions {
+                params: vec![],
+                return_type: TypeRef::Unit,
+                is_async: false,
+                has_default_impl: false,
+                trait_source: None,
+                error_type: None,
+            },
+        );
+        required.receiver = receiver;
+        let optional = make_method(
+            "capabilities",
+            MakeMethodOptions {
+                params: vec![],
+                return_type: TypeRef::Named("RendererCapabilities".to_string()),
+                is_async: false,
+                has_default_impl: true,
+                trait_source: None,
+                error_type: None,
+            },
+        );
+        let trait_def = make_type_def("OcrBackend", "mylib::OcrBackend", vec![required, optional]);
+        let config = make_trait_bridge_config(None, None);
+        let spec = make_spec(&trait_def, &config, "Py", HashMap::new());
+        let code = gen_bridge_all(&spec, &MockForwardingGenerator).code;
+
+        assert!(
+            !code.contains("PyOcrBackendBridgeDefaultCapabilities"),
+            "trait with required non-&self method must not emit a default delegate (receiver={receiver:?}):\n{code}"
+        );
+        assert!(
+            !code.contains("fn capabilities"),
+            "defaulted method must stay omitted so the trait's default body runs (receiver={receiver:?}):\n{code}"
+        );
+        assert!(
+            !code.contains("host_has(\"capabilities\")"),
+            "no guard may be emitted without a delegate (receiver={receiver:?}):\n{code}"
+        );
+    }
+}
+
+#[test]
 fn lifecycle_methods_unguarded_without_hook() {
     let trait_def = ocr_like_trait();
     let config = make_trait_bridge_config(Some("Plugin"), Some("register_ocr_backend"));

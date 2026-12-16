@@ -279,10 +279,13 @@ pub(super) fn emit_test_backend_with_class_name(
         .unwrap_or(&fixture.id)
         .to_string();
 
+    let supports_default_delegates =
+        crate::codegen::generators::trait_bridge::methods_support_default_delegates(methods.iter().copied());
     let optional_interfaces: Vec<String> = methods
         .iter()
         .filter(|method| {
-            crate::codegen::generators::trait_bridge::is_forwardable_defaulted_method(method)
+            supports_default_delegates
+                && crate::codegen::generators::trait_bridge::is_forwardable_defaulted_method(method)
                 && !trait_bridge.ffi_skip_methods.contains(&method.name)
         })
         .map(|method| format!("I{}{}Provider", trait_pascal, to_csharp_name(&method.name)))
