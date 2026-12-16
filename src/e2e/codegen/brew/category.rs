@@ -247,7 +247,7 @@ pub(super) fn build_cli_command(
             "mock_url" => {
                 if let Some(url) = crate::e2e::codegen::preserved_url_literal(
                     fixture.preserve_input_urls,
-                    crate::e2e::codegen::resolve_field(&fixture.input, &arg.field),
+                    fixture.resolve_field(&arg.field),
                 ) {
                     // ~keep Single quotes, not double. `escape_shell` neutralises `'` for a
                     // single-quoted context, and only single quotes suppress `$` and
@@ -281,7 +281,7 @@ pub(super) fn build_cli_command(
                     "${{MOCK_SERVER_{upper_id}:-${{MOCK_SERVER_URL}}/fixtures/{}}}",
                     fixture.id
                 );
-                let urls_value = crate::e2e::codegen::resolve_urls_field(&fixture.input, &arg.field);
+                let urls_value = fixture.resolve_urls_field(&arg.field);
 
                 if let Some(urls_array) = urls_value.as_array() {
                     for url_value in urls_array {
@@ -305,8 +305,7 @@ pub(super) fn build_cli_command(
             _ => {
                 // Check if there is a cli_flags mapping for this field.
                 if let Some(flag) = cli_flags.get(&arg.field) {
-                    let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-                    if let Some(val) = fixture.input.get(field)
+                    if let Some(val) = fixture.resolve_field_opt(&arg.field)
                         && !val.is_null()
                     {
                         let val_str = json_value_to_shell_arg(val);
@@ -318,8 +317,8 @@ pub(super) fn build_cli_command(
         }
     }
 
-    // Check if fixture has input.config and emit it as --config flag.
-    if let Some(config_val) = fixture.input.get("config")
+    // Check if fixture has a config argument value and emit it as --config flag.
+    if let Some(config_val) = fixture.resolve_field_opt("config")
         && !config_val.is_null()
     {
         // Minify the JSON config object to a single line for shell argument.

@@ -84,6 +84,7 @@ fn make_mock_server_fixture() -> FixtureGroup {
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }],
     }
 }
@@ -225,6 +226,7 @@ fn test_go_main_test_fixture_has_http_fixtures_not_mock_server() {
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }],
     }];
 

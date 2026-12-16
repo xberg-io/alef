@@ -63,6 +63,7 @@ fn test_go_plain_optional_string_uses_string_deref_not_text_accessor() {
             value: Some(serde_json::Value::String("hello".to_string())),
             ..Default::default()
         }],
+        config: None,
     };
 
     let mut out = String::new();
@@ -150,6 +151,7 @@ fn test_go_display_as_text_optional_uses_text_accessor_not_string_deref() {
             value: Some(serde_json::Value::String("Hello, world!".to_string())),
             ..Default::default()
         }],
+        config: None,
     };
 
     let mut out = String::new();

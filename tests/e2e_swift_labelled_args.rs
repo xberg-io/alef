@@ -83,6 +83,7 @@ fn swift_emits_labelled_arguments_on_free_function_calls() {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     };
 
     let groups = vec![FixtureGroup {
@@ -175,6 +176,7 @@ name = "SampleLanguagePack"
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     };
 
     let groups = vec![FixtureGroup {

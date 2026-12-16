@@ -164,7 +164,7 @@ pub(super) fn render_streaming_test_function(
             let json_val = if field.is_empty() || field == "input" {
                 Some(&fixture.input)
             } else {
-                fixture.input.get(field)
+                fixture.resolve_field_opt(&arg.field)
             };
 
             if let Some(val) = json_val

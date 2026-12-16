@@ -8,6 +8,10 @@ use std::collections::HashMap;
 use super::stubs::emit_test_backend;
 use super::values::json_to_elixir;
 
+mod typed_struct;
+use typed_struct::{OptionsDefaultTarget, elixir_struct_field_key, render_struct_field_value, struct_enum_fields};
+pub(super) use typed_struct::{TypedRenderContext, render_typed_struct_fields};
+
 /// Grouped read-only inputs to [`build_args_and_setup`], mirroring the `JavaArgsContext` /
 /// `KotlinArgsContext` pattern used by the other e2e backends to keep the call-target
 /// descriptors out of the parameter list. ~keep
@@ -54,7 +58,6 @@ pub(super) fn build_args_and_setup(
     let use_keyword_form_for_optional_args = compute_trailing_keyword_count(args) >= 2;
 
     let ctx = ArgEmitContext {
-        input,
         module_path: context.module_path,
         options_type: context.options_type,
         options_default_fn: context.options_default_fn,
@@ -89,12 +92,7 @@ pub(super) fn build_args_and_setup(
             continue;
         }
 
-        let val = if arg.field == "input" {
-            Some(input.get("extract_input").unwrap_or(input))
-        } else {
-            let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-            input.get(field)
-        };
+        let val = ctx.fixture.resolve_field_opt(&arg.field);
         push_value_arg(arg, val, &ctx, &mut setup_lines, &mut parts);
     }
 
@@ -200,7 +198,6 @@ fn finalize_args_string(
 /// loop, bundling the fixture/config data every branch needs so no helper's parameter list
 /// grows past the repo's six-parameter limit. ~keep
 struct ArgEmitContext<'a> {
-    input: &'a serde_json::Value,
     module_path: &'a str,
     options_type: Option<&'a str>,
     options_default_fn: Option<&'a str>,
@@ -221,8 +218,7 @@ fn push_mock_url_arg(
     parts: &mut Vec<String>,
 ) {
     let fixture_id = &ctx.fixture.id;
-    let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-    let value = ctx.input.get(field).unwrap_or(&serde_json::Value::Null);
+    let value = ctx.fixture.resolve_field(&arg.field);
     if let Some(url) = crate::e2e::codegen::preserved_url_literal(ctx.fixture.preserve_input_urls, value) {
         setup_lines.push(format!("{} = \"{}\"", arg.name, escape_elixir(url)));
     } else if ctx.fixture.has_host_root_route() {
@@ -262,8 +258,7 @@ fn push_mock_url_list_arg(
     // codegen falls back to a JSON-array literal of bare relative paths and
     // the Rust HTTP client rejects them.
     let fixture_id = &ctx.fixture.id;
-    let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-    let val = ctx.input.get(field).unwrap_or(&serde_json::Value::Null);
+    let val = ctx.fixture.resolve_field(&arg.field);
     let name = &arg.name;
     if let Some(urls) = crate::e2e::codegen::preserved_url_list(ctx.fixture.preserve_input_urls, val) {
         let literals: Vec<String> = urls.iter().map(|url| format!("\"{}\"", escape_elixir(url))).collect();
@@ -299,12 +294,7 @@ fn push_handle_arg(
     // The NIF now accepts config as an optional JSON string (not a NifStruct/NifMap)
     // so that partial maps work: serde_json::from_str respects #[serde(default)].
     let constructor_name = format!("create_{}", arg.name.to_snake_case());
-    let config_value = if arg.field == "input" {
-        ctx.input
-    } else {
-        let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-        ctx.input.get(field).unwrap_or(&serde_json::Value::Null)
-    };
+    let config_value = ctx.fixture.resolve_field(&arg.field);
     let name = &arg.name;
     if config_value.is_null() || config_value.is_object() && config_value.as_object().is_some_and(|o| o.is_empty()) {
         setup_lines.push(format!("{{:ok, {name}}} = {}.{constructor_name}(nil)", ctx.module_path));
@@ -523,7 +513,7 @@ fn try_push_bytes_value(
         // bytes param, on either the positional or keyword-opts facade, so
         // the raw binary from `File.read!` is exactly what the NIF expects.
         // The byte-integer-list form belongs to the *nested struct field*
-        // path (`render_struct_fields` / `docs_file_read.jinja`, alef#308),
+        // path (`render_typed_struct_fields` / `docs_file_read.jinja`, alef#308),
         // which does cross `Jason.encode!` and is untouched by this
         // function. Passing a list here instead of a binary raises
         // `ArgumentError` in the NIF (alef#453). ~keep
@@ -562,8 +552,9 @@ fn try_push_json_object_value(
     parts: &mut Vec<String>,
 ) -> bool {
     let object_type = crate::e2e::codegen::recipe::json_object_constructor_type(arg, ctx.options_type, v);
-    if let (Some(_opts_type), Some(options_fn), Some(obj)) = (object_type, ctx.options_default_fn, v.as_object()) {
-        push_options_via_default_fn(arg, obj, options_fn, ctx, setup_lines, parts);
+    if let (Some(opts_type), Some(options_fn), Some(obj)) = (object_type, ctx.options_default_fn, v.as_object()) {
+        let target = OptionsDefaultTarget { opts_type, options_fn };
+        push_options_via_default_fn(arg, target, obj, ctx, setup_lines, parts);
         return true;
     }
     // When options_type is set but options_via is NOT, emit a struct-literal form.
@@ -607,30 +598,33 @@ fn try_push_json_object_value(
 
 fn push_options_via_default_fn(
     arg: &crate::e2e::config::ArgMapping,
+    target: OptionsDefaultTarget<'_>,
     obj: &serde_json::Map<String, serde_json::Value>,
-    options_fn: &str,
     ctx: &ArgEmitContext<'_>,
     setup_lines: &mut Vec<String>,
     parts: &mut Vec<String>,
 ) {
     // Add setup line to initialize options from default function.
     let options_var = format!("{}_value", arg.name);
-    setup_lines.push(format!("{options_var} = {}.{options_fn}()", ctx.module_path));
+    setup_lines.push(format!("{options_var} = {}.{}()", ctx.module_path, target.options_fn));
+    let enum_fields = struct_enum_fields(target.opts_type, ctx);
+    let docs_files = ctx.fixture.docs_files_for_arg(&arg.field);
+    let render_ctx = TypedRenderContext {
+        module_path: ctx.module_path,
+        enums: ctx.enums,
+        type_defs: ctx.type_defs,
+        configured_enum_fields: ctx.enum_fields,
+        mock_base_var: None,
+        docs_files: &docs_files,
+    };
 
     // For each field in the options object, add a struct update line.
     for (k, vv) in obj.iter() {
-        let snake_key = k.to_snake_case();
-        let elixir_val = if let Some(_enum_type) = ctx.enum_fields.get(k) {
-            if let Some(s) = vv.as_str() {
-                let snake_val = s.to_snake_case();
-                // Use atom for enum values, not string
-                format!(":{snake_val}")
-            } else {
-                json_to_elixir(vv)
-            }
-        } else {
-            json_to_elixir(vv)
+        let Some(snake_key) = elixir_struct_field_key(Some(target.opts_type), k, ctx.type_defs) else {
+            continue;
         };
+        let pointer = format!("/{k}");
+        let elixir_val = render_struct_field_value(k, vv, Some(target.opts_type), &enum_fields, &render_ctx, &pointer);
         setup_lines.push(format!(
             "{options_var} = %{{{options_var} | {snake_key}: {elixir_val}}}"
         ));
@@ -640,42 +634,6 @@ fn push_options_via_default_fn(
     // Optional args (with `\\ []` or `\\ nil`) always use keyword form
     // so that the facade can handle them via Keyword.get() or defaults.
     parts.push(format!("{}: {options_var}", arg.name));
-}
-
-/// The call's configured `enum_fields` plus every field of `type_name` that the IR declares as a
-/// unit-only enum (or a list of them).
-///
-/// The NIF decodes such a field from an atom; a struct literal that passed the fixture's JSON
-/// string (`kind: "bytes"`) failed with `kind: expected ExtractInputKind` unless `alef.toml`
-/// happened to list the field in `enum_fields`. Deriving it from the IR removes that hand-kept
-/// list. Both the snake_case and camelCase spellings are keyed because fixtures use either. ~keep
-fn struct_enum_fields(type_name: &str, ctx: &ArgEmitContext<'_>) -> HashMap<String, String> {
-    use heck::ToLowerCamelCase;
-
-    let mut fields = ctx.enum_fields.clone();
-    let Some(type_def) = ctx.type_defs.iter().find(|t| t.name == type_name) else {
-        return fields;
-    };
-    for field in &type_def.fields {
-        let mut ty = &field.ty;
-        while let crate::core::ir::TypeRef::Optional(inner) | crate::core::ir::TypeRef::Vec(inner) = ty {
-            ty = inner;
-        }
-        let crate::core::ir::TypeRef::Named(enum_name) = ty else {
-            continue;
-        };
-        let is_unit_enum = ctx
-            .enums
-            .iter()
-            .any(|e| &e.name == enum_name && e.variants.iter().all(|v| v.fields.is_empty()));
-        if is_unit_enum {
-            fields.entry(field.name.clone()).or_insert_with(|| enum_name.clone());
-            fields
-                .entry(field.name.to_lower_camel_case())
-                .or_insert_with(|| enum_name.clone());
-        }
-    }
-    fields
 }
 
 fn push_options_struct_literal(
@@ -697,17 +655,30 @@ fn push_options_struct_literal(
         setup_lines.push(format!(
             "{base_var} = System.get_env(\"{env_key}\") || \"#{{System.get_env(\"MOCK_SERVER_URL\")}}/fixtures/{fixture_id}\""
         ));
-        let fields = render_struct_fields(
-            obj,
-            &enum_fields,
-            Some(&base_var),
-            &ctx.fixture.docs_files_for_arg(&arg.field),
-        );
+        let docs_files = ctx.fixture.docs_files_for_arg(&arg.field);
+        let render_ctx = TypedRenderContext {
+            module_path: ctx.module_path,
+            enums: ctx.enums,
+            type_defs: ctx.type_defs,
+            configured_enum_fields: ctx.enum_fields,
+            mock_base_var: Some(&base_var),
+            docs_files: &docs_files,
+        };
+        let fields = render_typed_struct_fields(obj, opts_type, &enum_fields, render_ctx);
         setup_lines.push(format!("{options_var} = %{}.{opts_type}{{{fields}}}", ctx.module_path));
         push_arg_value(&arg.name, options_var, as_keyword, parts);
         return;
     }
-    let fields = render_struct_fields(obj, &enum_fields, None, &ctx.fixture.docs_files_for_arg(&arg.field));
+    let docs_files = ctx.fixture.docs_files_for_arg(&arg.field);
+    let render_ctx = TypedRenderContext {
+        module_path: ctx.module_path,
+        enums: ctx.enums,
+        type_defs: ctx.type_defs,
+        configured_enum_fields: ctx.enum_fields,
+        mock_base_var: None,
+        docs_files: &docs_files,
+    };
+    let fields = render_typed_struct_fields(obj, opts_type, &enum_fields, render_ctx);
     setup_lines.push(format!("{options_var} = %{}.{opts_type}{{{fields}}}", ctx.module_path));
     push_arg_value(&arg.name, options_var, as_keyword, parts);
 }
@@ -770,34 +741,6 @@ fn push_arg_value(name: &str, value: String, as_keyword: bool, parts: &mut Vec<S
     } else {
         parts.push(value);
     }
-}
-
-pub(super) fn render_struct_fields(
-    obj: &serde_json::Map<String, serde_json::Value>,
-    enum_fields: &HashMap<String, String>,
-    mock_base_var: Option<&str>,
-    docs_files: &[crate::e2e::fixture::FixtureDocsFileInput],
-) -> String {
-    obj.iter()
-        .map(|(k, vv)| {
-            let snake_key = k.to_snake_case();
-            let pointer = format!("/{k}");
-            let elixir_val = if let Some(file) = docs_files.iter().find(|file| file.field == pointer) {
-                crate::e2e::template_env::render(
-                    "elixir/docs_file_read.jinja",
-                    crate::alef_context! { path => escape_elixir(&file.path) },
-                )
-                .trim_end()
-                .to_string()
-            } else if enum_fields.contains_key(k) {
-                render_enum_typed_value(vv, mock_base_var)
-            } else {
-                render_elixir_value(vv, mock_base_var)
-            };
-            format!("{snake_key}: {elixir_val}")
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
 }
 
 /// Render a field the call config declared as enum-typed.

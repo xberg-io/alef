@@ -96,6 +96,7 @@ fn make_bool_fixture() -> FixtureGroup {
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }],
     }
 }
@@ -136,6 +137,7 @@ fn make_uint_fixture() -> FixtureGroup {
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }],
     }
 }

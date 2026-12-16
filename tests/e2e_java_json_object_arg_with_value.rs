@@ -56,6 +56,7 @@ fn make_extract_fixture() -> Fixture {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     }
 }
 

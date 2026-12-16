@@ -540,6 +540,7 @@ mod tests {
             source: String::new(),
             category: None,
             tags: Vec::new(),
+            config: None,
         };
         let e2e_config = crate::e2e::config::E2eConfig::default();
         let config = crate::core::config::ResolvedCrateConfig::default();
@@ -612,6 +613,7 @@ mod tests {
             source: String::new(),
             category: None,
             tags: Vec::new(),
+            config: None,
         };
 
         let python_override = CallOverride {

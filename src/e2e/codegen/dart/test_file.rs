@@ -1,6 +1,5 @@
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::hash::{self, CommentStyle};
-use crate::e2e::codegen::resolve_field;
 use crate::e2e::config::E2eConfig;
 use crate::e2e::fixture::Fixture;
 use std::fmt::Write as FmtWrite;
@@ -73,7 +72,7 @@ pub(super) fn render_test_file(
         call_config
             .args
             .iter()
-            .any(|a| a.arg_type == "json_object" && resolve_field(&f.input, &a.field).is_array())
+            .any(|a| a.arg_type == "json_object" && f.resolve_field(&a.field).is_array())
     });
 
     // Non-HTTP fixtures that build a mock-server URL still reference `Platform.environment`
@@ -181,7 +180,7 @@ pub(super) fn render_test_file(
             a.arg_type == "json_object"
                 && a.element_type.is_some()
                 && a.element_type.as_deref() != Some("String")
-                && resolve_field(&f.input, &a.field).is_array()
+                && f.resolve_field(&a.field).is_array()
         })
     });
     let has_client_options = fixtures.iter().any(|fixture| fixture.client_options.is_some());

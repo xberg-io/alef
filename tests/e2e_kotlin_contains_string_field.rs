@@ -88,6 +88,7 @@ fn make_fixture_with_contains_on_string() -> FixtureGroup {
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }],
     }
 }
@@ -247,6 +248,7 @@ type = "json_object"
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }],
     }];
 

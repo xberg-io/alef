@@ -66,6 +66,7 @@ fn make_fixture_with_catalog_array(n: usize) -> FixtureGroup {
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }],
     }
 }

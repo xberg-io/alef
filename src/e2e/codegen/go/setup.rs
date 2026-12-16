@@ -517,7 +517,6 @@ pub(super) struct GoArgsContext<'a> {
 /// [`crate::e2e::codegen::call_ir::TargetParams::IrAbsent`], which licenses no type claim, so
 /// every rendering below falls back to exactly what it emitted before the seam existed. ~keep
 pub(super) fn build_args_and_setup(
-    input: &serde_json::Value,
     args: &[crate::e2e::config::ArgMapping],
     fixture: &crate::e2e::fixture::Fixture,
     context: GoArgsContext<'_>,
@@ -534,12 +533,12 @@ pub(super) fn build_args_and_setup(
 
     for (arg_index, arg) in args.iter().enumerate() {
         if arg.arg_type == "mock_url" {
-            args::render_mock_url_arg(arg, input, fixture, fixture_id, &mut setup_lines, &mut parts);
+            args::render_mock_url_arg(arg, fixture, fixture_id, &mut setup_lines, &mut parts);
             continue;
         }
 
         if arg.arg_type == "mock_url_list" {
-            args::render_mock_url_list_arg(arg, input, fixture, fixture_id, &mut setup_lines, &mut parts);
+            args::render_mock_url_list_arg(arg, fixture, fixture_id, &mut setup_lines, &mut parts);
             continue;
         }
 
@@ -549,7 +548,7 @@ pub(super) fn build_args_and_setup(
         }
 
         if arg.arg_type == "handle" {
-            args::render_handle_arg(arg, input, context, &mut setup_lines, &mut parts);
+            args::render_handle_arg(arg, fixture, context, &mut setup_lines, &mut parts);
             continue;
         }
 
@@ -558,7 +557,7 @@ pub(super) fn build_args_and_setup(
             setup_lines: &mut setup_lines,
             parts: &mut parts,
         };
-        render_data_argument(arg, arg_index, input, fixture, context, &mut sink)?;
+        render_data_argument(arg, arg_index, fixture, context, &mut sink)?;
     }
 
     Ok((package_decls, setup_lines, parts.join(", ")))
@@ -577,7 +576,6 @@ struct GoArgSink<'a> {
 fn render_data_argument(
     arg: &crate::e2e::config::ArgMapping,
     arg_index: usize,
-    input: &serde_json::Value,
     fixture: &crate::e2e::fixture::Fixture,
     context: GoArgsContext<'_>,
     sink: &mut GoArgSink<'_>,
@@ -591,12 +589,7 @@ fn render_data_argument(
         ..
     } = context;
     let fixture_id = &fixture.id;
-    let val: Option<&serde_json::Value> = if arg.field == "input" {
-        Some(input.get("extract_input").unwrap_or(input))
-    } else {
-        let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-        input.get(field)
-    };
+    let val: Option<&serde_json::Value> = fixture.resolve_field_opt(&arg.field);
     let docs_files = fixture.docs_files_for_arg(&arg.field);
     let value_context = GoValueContext {
         import_alias,
@@ -746,7 +739,6 @@ mod sealed_interface_argument_tests {
             ..Fixture::default()
         };
         let (_declarations, setup, args) = build_args_and_setup(
-            &fixture.input,
             &[document_arg()],
             &fixture,
             GoArgsContext {
@@ -885,7 +877,6 @@ mod test_backend_fallback_tests {
 
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             build_args_and_setup(
-                &fixture.input,
                 &args,
                 &fixture,
                 GoArgsContext {
@@ -929,7 +920,6 @@ mod test_backend_fallback_tests {
 
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             build_args_and_setup(
-                &fixture.input,
                 &args,
                 &fixture,
                 GoArgsContext {

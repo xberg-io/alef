@@ -126,6 +126,7 @@ fn render(assertions: Vec<Assertion>) -> String {
         client_options: None,
         preserve_input_urls: false,
         category: None,
+        config: None,
     };
 
     let mut out = String::new();

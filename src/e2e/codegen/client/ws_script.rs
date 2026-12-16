@@ -84,6 +84,7 @@ mod tests {
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         };
         let mut out = String::new();
         let emitted = render_ws_test(&mut out, &StubRenderer, &fixture);

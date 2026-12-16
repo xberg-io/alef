@@ -80,13 +80,13 @@ enum DeclaredValue {
 }
 
 fn scalar_declared_value(
-    input: &serde_json::Value,
+    fixture: &Fixture,
     field: &str,
     sample_base_url: DocsSampleBaseUrl<'_>,
     template: Option<&SampleUrlTemplate>,
     vars: &BTreeMap<String, String>,
 ) -> DeclaredValue {
-    let Some(value) = crate::e2e::codegen::resolve_field(input, field).as_str() else {
+    let Some(value) = fixture.resolve_field(field).as_str() else {
         return DeclaredValue::Undeclared;
     };
     if has_url_scheme(value) {
@@ -102,13 +102,13 @@ fn scalar_declared_value(
 }
 
 fn list_declared_value(
-    input: &serde_json::Value,
+    fixture: &Fixture,
     field: &str,
     sample_base_url: DocsSampleBaseUrl<'_>,
     template: Option<&SampleUrlTemplate>,
     vars: &BTreeMap<String, String>,
 ) -> DeclaredValue {
-    let Some(elements) = crate::e2e::codegen::resolve_urls_field(input, field).as_array() else {
+    let Some(elements) = fixture.resolve_urls_field(field).as_array() else {
         return DeclaredValue::Undeclared;
     };
     // A non-string element is a shape this module does not understand; leave it for the
@@ -176,9 +176,9 @@ pub(super) fn with_default_mock_url_literals(
     let mut injected_any = false;
     for (field, is_list) in candidates {
         let declared = if is_list {
-            list_declared_value(&fixture.input, &field, sample_base_url, template, &vars)
+            list_declared_value(&fixture, &field, sample_base_url, template, &vars)
         } else {
-            scalar_declared_value(&fixture.input, &field, sample_base_url, template, &vars)
+            scalar_declared_value(&fixture, &field, sample_base_url, template, &vars)
         };
         let value = match declared {
             DeclaredValue::Undeclared => {
@@ -206,7 +206,7 @@ pub(super) fn with_default_mock_url_literals(
                 continue;
             }
         };
-        if set_input_field(&mut fixture.input, &field, value) {
+        if set_fixture_field(&mut fixture, &field, value) {
             injected_any = true;
         }
     }
@@ -217,22 +217,46 @@ pub(super) fn with_default_mock_url_literals(
     fixture
 }
 
-/// Write `value` at `field_path` inside a fixture's `input` object, creating
-/// intermediate objects as needed. Mirrors the path convention
+/// Write `value` at `field_path` on the same storage `Fixture::resolve_field` reads from,
+/// creating intermediate objects as needed. Mirrors the path convention
 /// `crate::e2e::codegen::resolve_field` reads: a leading `"input."` prefix is
 /// stripped, and the remainder is `.`-segmented.
+///
+/// A config path (`"config"`, `"input.config"`, or a nested subpath) writes to an explicit
+/// `input.config` when one exists and otherwise to the fixture-level `config`, so a rewrite
+/// never shadows the rest of the top-level config with a fresh `input.config` object.
 ///
 /// Returns `false` without writing when `field_path` is empty or exactly `"input"` (no
 /// single field to target) or when an intermediate segment already holds a non-object
 /// value -- callers only reach this to add a value that is currently absent, never to
 /// clobber unrelated data.
-fn set_input_field(input: &mut serde_json::Value, field_path: &str, value: serde_json::Value) -> bool {
+fn set_fixture_field(fixture: &mut Fixture, field_path: &str, value: serde_json::Value) -> bool {
     let path = field_path.strip_prefix("input.").unwrap_or(field_path);
     if path.is_empty() || path == "input" {
         return false;
     }
+    if path == "config" {
+        if fixture.input.get("config").is_some() {
+            return set_value_at_path(&mut fixture.input, "config", value);
+        }
+        fixture.config = Some(value);
+        return true;
+    }
+    if let Some(rest) = path.strip_prefix("config.") {
+        if fixture.input.get("config").is_some() {
+            return set_value_at_path(&mut fixture.input, path, value);
+        }
+        let config = fixture
+            .config
+            .get_or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+        return set_value_at_path(config, rest, value);
+    }
+    set_value_at_path(&mut fixture.input, path, value)
+}
+
+fn set_value_at_path(root: &mut serde_json::Value, path: &str, value: serde_json::Value) -> bool {
     let mut segments = path.split('.').peekable();
-    let mut current = input;
+    let mut current = root;
     while let Some(segment) = segments.next() {
         if !current.is_object() {
             *current = serde_json::Value::Object(serde_json::Map::new());

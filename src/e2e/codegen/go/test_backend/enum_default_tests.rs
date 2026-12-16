@@ -22,6 +22,7 @@ fn make_fixture(id: &str) -> crate::e2e::fixture::Fixture {
         setup: Vec::new(),
         call: None,
         input: serde_json::Value::Null,
+        config: None,
         mock_response: Some(crate::e2e::fixture::MockResponse {
             status: 200,
             body: Some(serde_json::Value::Null),

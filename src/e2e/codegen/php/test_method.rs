@@ -286,7 +286,6 @@ pub(super) fn render_test_method(
     };
 
     let (mut setup_lines, args_str, teardown_block) = args::build_args_and_setup(
-        &fixture.input,
         args,
         class_name,
         enum_fields,

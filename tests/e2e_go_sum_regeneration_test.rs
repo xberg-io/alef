@@ -77,6 +77,7 @@ fn make_simple_fixture() -> FixtureGroup {
                 return_type: None,
             }],
             source: "test/simple.json".to_string(),
+            config: None,
         }],
     }
 }

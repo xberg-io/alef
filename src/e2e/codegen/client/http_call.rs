@@ -415,6 +415,7 @@ mod tests {
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }
     }
 

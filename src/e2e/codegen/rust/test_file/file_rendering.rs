@@ -191,7 +191,7 @@ pub fn render_test_file(
             );
             let recipe = crate::e2e::codegen::recipe::E2eCallRecipe::resolve("rust", fixture, call_config, type_defs);
             for arg in recipe.args.iter().filter(|arg| arg.arg_type == "handle") {
-                let value = crate::e2e::codegen::resolve_field(&fixture.input, &arg.field);
+                let value = fixture.resolve_field(&arg.field);
                 if value.is_null() || value.is_object() && value.as_object().is_some_and(|o| o.is_empty()) {
                     continue;
                 }

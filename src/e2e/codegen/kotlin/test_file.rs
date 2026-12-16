@@ -293,7 +293,7 @@ pub(super) fn render_test_file_inner(
                 if arg.arg_type != "json_object" {
                     return false;
                 }
-                let v = crate::e2e::codegen::resolve_field(&f.input, &arg.field);
+                let v = f.resolve_field(&arg.field);
                 !v.is_null() || arg.optional
             });
             if needs_opts_type {
@@ -386,7 +386,7 @@ pub(super) fn render_test_file_inner(
         };
         let recipe = crate::e2e::codegen::recipe::ResolvedE2eCallRecipe::resolve(lang_for_recipe, f, cc, type_defs);
         recipe.args.iter().filter(|a| a.arg_type == "handle").any(|a| {
-            let v = crate::e2e::codegen::resolve_field(&f.input, &a.field);
+            let v = f.resolve_field(&a.field);
             !(v.is_null() || v.is_object() && v.as_object().is_some_and(|o| o.is_empty()))
         })
     });
@@ -400,11 +400,10 @@ pub(super) fn render_test_file_inner(
             "kotlin"
         };
         let recipe = crate::e2e::codegen::recipe::ResolvedE2eCallRecipe::resolve(lang_for_recipe, f, cc, type_defs);
-        recipe.args.iter().any(|a| {
-            a.arg_type == "json_object"
-                && a.element_type.is_some()
-                && !crate::e2e::codegen::resolve_field(&f.input, &a.field).is_null()
-        })
+        recipe
+            .args
+            .iter()
+            .any(|a| a.arg_type == "json_object" && a.element_type.is_some() && !f.resolve_field(&a.field).is_null())
     });
     // HTTP fixtures always need ObjectMapper for JSON body comparison.
     let needs_object_mapper = needs_object_mapper_for_options
@@ -632,7 +631,7 @@ pub(super) fn render_test_file_inner(
         };
         let recipe = crate::e2e::codegen::recipe::ResolvedE2eCallRecipe::resolve(lang_for_recipe, f, cc, type_defs);
         for arg in recipe.args.iter().filter(|arg| arg.arg_type == "handle") {
-            let value = crate::e2e::codegen::resolve_field(&f.input, &arg.field);
+            let value = f.resolve_field(&arg.field);
             if value.is_null() || value.is_object() && value.as_object().is_some_and(|o| o.is_empty()) {
                 continue;
             }

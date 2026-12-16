@@ -150,6 +150,11 @@ pub struct Fixture {
     /// Input data passed to the function under test.
     #[serde(default)]
     pub input: serde_json::Value,
+    /// Optional fixture-level config. Feeds the call argument mapped to `config`
+    /// (`field = "config"` or `"input.config"`) without being copied into
+    /// [`Self::input`], so a whole-input DTO carries only keys written under `input`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<serde_json::Value>,
     /// Pass this fixture's declared URLs to the call verbatim instead of substituting
     /// the mock server address.
     ///
@@ -450,6 +455,7 @@ impl Default for Fixture {
             setup: Vec::new(),
             call: None,
             input: serde_json::Value::Null,
+            config: None,
             mock_response: None,
             visitor: None,
             args: Vec::new(),

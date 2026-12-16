@@ -279,7 +279,6 @@ pub(super) fn render_test_method(
         .and_then(|adapter| adapter.request_type.as_deref())
         .map(|request_type| request_type.rsplit("::").next().unwrap_or(request_type));
     let (mut setup_lines, args_str) = build_args_and_setup(
-        &fixture.input,
         args,
         &fixture.id,
         fixture.has_host_root_route(),

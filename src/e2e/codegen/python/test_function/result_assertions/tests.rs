@@ -43,6 +43,7 @@ fn minimal_fixture() -> Fixture {
         source: String::new(),
         category: None,
         tags: Vec::new(),
+        config: None,
     }
 }
 

@@ -196,8 +196,7 @@ pub(in crate::e2e::codegen::typescript::test_file) fn render_test_case(
     // carries `await` — a hard TS/JS syntax error that aborts the whole formatting phase (and with
     // it every other language's formatting), not merely a bad test.
     let void_not_error = call_config.returns_void && fixture.assertions.iter().any(|a| a.assertion_type == "not_error");
-    let test_is_async =
-        call_is_async || has_bytes_file_reads(&fixture.input, args) || has_trait_bridge || void_not_error;
+    let test_is_async = call_is_async || has_bytes_file_reads(fixture, args) || has_trait_bridge || void_not_error;
     // `await_kw` may still force `await` for trait bridge calls: `await` on a non-Promise value
     // is a legal no-op in JS/TS, so this cannot introduce a compile or runtime error even when
     // the underlying call is synchronous. `call_is_async` itself must NOT be forced this way: the
@@ -657,12 +656,9 @@ fn apply_vacuous_assertion_fallback(
 /// Check if a grammar has slow load times and needs extended timeout.
 /// Tree-sitter grammars with complex scanner.c or large parser.c files
 /// may take significantly longer to load and parse on first invocation.
-fn is_slow_grammar(input: &serde_json::Value) -> bool {
-    // Extract language from nested input.config.language
-    let language = input
-        .get("config")
-        .and_then(|config| config.get("language"))
-        .and_then(|lang| lang.as_str());
+fn is_slow_grammar(fixture: &Fixture) -> bool {
+    // Extract language from nested input.config.language (or a fixture-level config).
+    let language = fixture.resolve_field("input.config.language").as_str();
 
     // Grammars with slow parse times: known slow compilation or heavy scanner logic
     const SLOW_GRAMMARS: &[&str] = &["earthfile", "perl", "vb"];
@@ -674,7 +670,7 @@ fn fixture_timeout_ms(fixture: &Fixture) -> u64 {
     fixture.test_timeout_ms().unwrap_or_else(|| {
         if fixture.tags.iter().any(|tag| tag == "embeddings") {
             600_000
-        } else if is_slow_grammar(&fixture.input) {
+        } else if is_slow_grammar(fixture) {
             90_000
         } else {
             30_000

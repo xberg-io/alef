@@ -129,6 +129,7 @@ fn build_fixture_with_http() -> FixtureGroup {
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }],
     }
 }
@@ -268,6 +269,7 @@ prefix = "htm"
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }],
     }];
 

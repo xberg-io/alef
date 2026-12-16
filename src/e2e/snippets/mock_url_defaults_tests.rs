@@ -272,6 +272,65 @@ fn a_configured_sample_base_url_replaces_the_placeholder_for_an_undeclared_argum
 }
 
 #[test]
+fn rewriting_a_config_path_updates_top_level_config_without_shadowing_input_config() {
+    let fixture = Fixture {
+        input: serde_json::json!({}),
+        config: Some(serde_json::json!({"endpoint": "/api", "timeout": 5})),
+        ..Fixture::default()
+    };
+    let call = call_with_args(vec![ArgMapping {
+        name: "config".into(),
+        field: "config.endpoint".into(),
+        arg_type: "mock_url".into(),
+        optional: false,
+        owned: false,
+        element_type: None,
+        go_type: None,
+        vec_inner_is_ref: false,
+        trait_name: None,
+    }]);
+
+    let result = apply_defaults(fixture, &call);
+
+    assert_eq!(
+        result.config,
+        Some(serde_json::json!({
+            "endpoint": "https://example.com/api",
+            "timeout": 5
+        })),
+        "the rewrite must update the config path in place and keep unrelated top-level config fields"
+    );
+    assert!(
+        result.input.get("config").is_none(),
+        "no shadowing input.config may be created when the fixture used top-level config"
+    );
+    assert!(result.preserve_input_urls);
+}
+
+#[test]
+fn rewriting_a_config_path_keeps_an_explicit_input_config() {
+    let fixture = Fixture {
+        input: serde_json::json!({"config": {"endpoint": "/api"}}),
+        config: Some(serde_json::json!({"endpoint": "/top-level", "timeout": 5})),
+        ..Fixture::default()
+    };
+    let call = call_with_args(vec![mock_url_arg("input.config.endpoint")]);
+
+    let result = apply_defaults(fixture, &call);
+
+    assert_eq!(
+        result.input.get("config"),
+        Some(&serde_json::json!({"endpoint": "https://example.com/api"}))
+    );
+    assert_eq!(
+        result.config,
+        Some(serde_json::json!({"endpoint": "/top-level", "timeout": 5})),
+        "an explicit input.config must be rewritten without touching the unused top-level config"
+    );
+    assert!(result.preserve_input_urls);
+}
+
+#[test]
 fn a_configured_sample_base_url_is_the_base_declared_relative_paths_resolve_against() {
     let fixture = Fixture {
         input: serde_json::json!({"urls": ["/pdf/report.pdf", "/pdf/memo.pdf"]}),

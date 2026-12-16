@@ -36,6 +36,7 @@ fn minimal_fixture(id: &str, assertions: Vec<Assertion>) -> Fixture {
         visitor: None,
         args: vec![],
         assertion_recipes: vec![],
+        config: None,
     }
 }
 

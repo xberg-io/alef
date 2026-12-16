@@ -164,6 +164,7 @@ fn make_contains_fixture(id: &str, field: &str, value: &str) -> Fixture {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     }
 }
 

@@ -134,6 +134,7 @@ fn equals_null_fixture(id: &str, field: &str) -> Fixture {
         visitor: None,
         args: vec![],
         assertion_recipes: vec![],
+        config: None,
     }
 }
 

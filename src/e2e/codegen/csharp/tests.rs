@@ -31,6 +31,7 @@ fn make_fixture_with_input(id: &str, input: serde_json::Value) -> Fixture {
         visitor: None,
         args: vec![],
         assertion_recipes: vec![],
+        config: None,
     }
 }
 
@@ -104,7 +105,6 @@ fn handle_config_deserialization_uses_resolved_options_type() {
     let mut class_decls = Vec::new();
     let mut teardown_lines = Vec::new();
     let (setup, args_str) = super::build_args_and_setup(
-        &fixture.input,
         &args,
         "SessionLib",
         Some("SessionConfig"),
@@ -204,6 +204,7 @@ fn test_emit_test_backend_is_generic_no_domain_names() {
         visitor: None,
         args: vec![],
         assertion_recipes: vec![],
+        config: None,
     };
 
     let methods = vec![&method];
@@ -309,6 +310,7 @@ fn test_emit_test_backend_includes_name_version_properties_with_super_trait() {
         visitor: None,
         args: vec![],
         assertion_recipes: vec![],
+        config: None,
     };
 
     let methods = vec![&method];
@@ -955,7 +957,6 @@ fn csharp_args_for(
     let mut class_decls = Vec::new();
     let mut teardown_lines = Vec::new();
     let (_setup, args_str) = super::build_args_and_setup(
-        &fixture.input,
         args,
         "Sample",
         None,

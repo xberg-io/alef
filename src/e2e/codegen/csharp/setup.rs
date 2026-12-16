@@ -27,7 +27,6 @@ fn json_object_csharp_type<'a>(
 /// Returns `(setup_lines, args_string)`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build_args_and_setup(
-    input: &serde_json::Value,
     args: &[crate::e2e::config::ArgMapping],
     class_name: &str,
     options_type: Option<&str>,
@@ -54,8 +53,7 @@ pub(super) fn build_args_and_setup(
     for (index, arg) in args.iter().enumerate() {
         if arg.arg_type == "bytes" {
             // bytes args must be passed as byte[] in C#.
-            let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-            let val = input.get(field);
+            let val = fixture.resolve_field_opt(&arg.field);
             match val {
                 None | Some(serde_json::Value::Null) if arg.optional => {
                     parts.push("null".to_string());
@@ -82,8 +80,7 @@ pub(super) fn build_args_and_setup(
         }
 
         if arg.arg_type == "mock_url" {
-            let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-            let value = input.get(field).unwrap_or(&serde_json::Value::Null);
+            let value = fixture.resolve_field(&arg.field);
             if let Some(url) = crate::e2e::codegen::preserved_url_literal(fixture.preserve_input_urls, value) {
                 setup_lines.push(format!("var {} = \"{}\";", arg.name, escape_csharp(url)));
                 if let Some(req_type) = adapter_request_type {
@@ -130,13 +127,8 @@ pub(super) fn build_args_and_setup(
             // the C# binding signature (`Task<BatchScrapeResults> BatchScrapeAsync(handle, List<string> urls)`),
             // which does not accept `string[]`.
             let env_key = format!("MOCK_SERVER_{}", fixture_id.to_uppercase());
-            let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
             // Try both the declared field and common aliases (batch_urls, urls, etc.)
-            let val = if let Some(v) = input.get(field).filter(|v| !v.is_null()) {
-                v.clone()
-            } else {
-                crate::e2e::codegen::resolve_urls_field(input, &arg.field).clone()
-            };
+            let val = fixture.resolve_urls_field(&arg.field).clone();
             if let Some(urls) = crate::e2e::codegen::preserved_url_list(fixture.preserve_input_urls, &val) {
                 let literals: Vec<String> = urls.iter().map(|url| format!("\"{}\"", escape_csharp(url))).collect();
                 let name = &arg.name;
@@ -192,8 +184,7 @@ pub(super) fn build_args_and_setup(
         if arg.arg_type == "handle" {
             // Generate a CreateEngine (or equivalent) call and pass the variable.
             let constructor_name = format!("Create{}", arg.name.to_upper_camel_case());
-            let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-            let config_value = input.get(field).unwrap_or(&serde_json::Value::Null);
+            let config_value = fixture.resolve_field(&arg.field);
             if config_value.is_null()
                 || config_value.is_object() && config_value.as_object().is_some_and(|o| o.is_empty())
             {
@@ -296,14 +287,7 @@ pub(super) fn build_args_and_setup(
             );
         }
 
-        // When field is exactly "input", treat the entire input object as the value.
-        // This matches the convention used by other language generators (e.g. Go).
-        let val: Option<&serde_json::Value> = if arg.field == "input" {
-            Some(input.get("extract_input").unwrap_or(input))
-        } else {
-            let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-            input.get(field)
-        };
+        let val: Option<&serde_json::Value> = fixture.resolve_field_opt(&arg.field);
         match val {
             None | Some(serde_json::Value::Null) => {
                 // No fixture value provided. Determine what to emit:

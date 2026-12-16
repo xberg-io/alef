@@ -4,7 +4,6 @@ use std::collections::{HashMap, HashSet};
 
 use heck::ToSnakeCase;
 
-use crate::e2e::codegen::resolve_field;
 use crate::e2e::fixture::Fixture;
 
 use super::super::json::json_to_python_literal;
@@ -122,8 +121,7 @@ pub(super) fn build_args_and_setup(
 
         if arg.arg_type == "mock_url" {
             let fixture_id = &fixture.id;
-            let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-            let value = fixture.input.get(field).unwrap_or(&serde_json::Value::Null);
+            let value = fixture.resolve_field(&arg.field);
             let url_expr =
                 if let Some(url) = crate::e2e::codegen::preserved_url_literal(fixture.preserve_input_urls, value) {
                     format!("\"{}\"", crate::e2e::escape::escape_python(url))
@@ -155,7 +153,7 @@ pub(super) fn build_args_and_setup(
             // -- `os.environ['MOCK_SERVER_URL']` in the body is exactly the mock-harness
             // leak `reject_mock_harness_scaffolding` exists to catch, so a fully
             // preserved (docs-safe) fixture still failed the guard on this arg type alone.
-            let field_value = crate::e2e::codegen::resolve_urls_field(&fixture.input, &arg.field);
+            let field_value = fixture.resolve_urls_field(&arg.field);
             if let Some(urls) = crate::e2e::codegen::preserved_url_list(fixture.preserve_input_urls, field_value) {
                 let urls = urls
                     .iter()
@@ -196,7 +194,7 @@ pub(super) fn build_args_and_setup(
             continue;
         }
 
-        let value = resolve_field(&fixture.input, &arg.field);
+        let value = fixture.resolve_field(&arg.field);
 
         if value.is_null() && arg.optional {
             // Emit None as a placeholder so subsequent positional args keep their
@@ -310,7 +308,7 @@ fn emit_handle_arg(arg_bindings: &mut Vec<String>, kwarg_exprs: &mut Vec<String>
     } = context;
 
     let constructor_name = format!("create_{}", arg.name.to_snake_case());
-    let config_value = resolve_field(&fixture.input, &arg.field);
+    let config_value = fixture.resolve_field(&arg.field);
     if config_value.is_null() || config_value.is_object() && config_value.as_object().is_some_and(|o| o.is_empty()) {
         arg_bindings.push(format!("    {var_name} = {constructor_name}(None)"));
     } else if let Some(obj) = config_value.as_object() {
@@ -377,6 +375,7 @@ mod tests {
             source: String::new(),
             category: None,
             tags: Vec::new(),
+            config: None,
         };
         let call_config = crate::e2e::config::CallConfig::default();
         let config = crate::core::config::ResolvedCrateConfig::default();
@@ -434,6 +433,7 @@ mod tests {
             source: String::new(),
             category: None,
             tags: Vec::new(),
+            config: None,
         }
     }
 

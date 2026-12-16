@@ -96,6 +96,7 @@ fn build_interact_fixture() -> FixtureGroup {
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }],
     }
 }

@@ -22,8 +22,7 @@ pub(super) fn build_args_and_setup(
     for arg in args {
         if arg.arg_type == "mock_url" {
             let name = arg.name.clone();
-            let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-            let value = input.get(field).unwrap_or(&serde_json::Value::Null);
+            let value = fixture.resolve_field(&arg.field);
             if let Some(url) = crate::e2e::codegen::preserved_url_literal(fixture.preserve_input_urls, value) {
                 parts.push(format!("\"{}\"", escape_zig(url)));
                 continue;
@@ -39,7 +38,7 @@ pub(super) fn build_args_and_setup(
         }
 
         if arg.arg_type == "mock_url_list" {
-            let value = crate::e2e::codegen::resolve_urls_field(input, &arg.field);
+            let value = fixture.resolve_urls_field(&arg.field);
             if let Some(urls) = crate::e2e::codegen::preserved_url_list(fixture.preserve_input_urls, value) {
                 let values = urls
                     .iter()
@@ -54,8 +53,7 @@ pub(super) fn build_args_and_setup(
         // Handle args (engine handle): serialize config to JSON string literal, or null.
         // The Zig binding accepts ?[]const u8 for engine params (creates handle internally).
         if arg.arg_type == "handle" {
-            let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-            let json_str = match input.get(field) {
+            let json_str = match fixture.resolve_field_opt(&arg.field) {
                 Some(serde_json::Value::Null) | None => "null".to_string(),
                 Some(v) => format!("\"{}\"", escape_zig(&serde_json::to_string(v).unwrap_or_default())),
             };
@@ -109,8 +107,7 @@ pub(super) fn build_args_and_setup(
         // to `"{}"` when the fixture omits a config so callers exercise the
         // default path.
         if arg.name == "config" && arg.arg_type == "json_object" {
-            let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-            let json_str = match input.get(field) {
+            let json_str = match fixture.resolve_field_opt(&arg.field) {
                 Some(serde_json::Value::Null) | None => "{}".to_string(),
                 Some(v) => serde_json::to_string(v).unwrap_or_else(|_| "{}".to_string()),
             };
@@ -127,7 +124,7 @@ pub(super) fn build_args_and_setup(
         let val = if field.is_empty() || field == "input" {
             Some(input.get("extract_input").unwrap_or(input))
         } else {
-            input.get(field)
+            fixture.resolve_field_opt(&arg.field)
         };
         match val {
             None | Some(serde_json::Value::Null) if arg.optional => {

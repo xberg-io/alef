@@ -54,6 +54,7 @@ fn make_extract_bytes_fixture(id: &str, has_config: bool) -> Fixture {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     }
 }
 

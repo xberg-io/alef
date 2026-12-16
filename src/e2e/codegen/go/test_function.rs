@@ -166,7 +166,6 @@ pub(super) fn render_test_function_with_facts(
     });
 
     let (package_decls, mut setup_lines, args_str) = build_args_and_setup(
-        &fixture.input,
         args,
         fixture,
         GoArgsContext {

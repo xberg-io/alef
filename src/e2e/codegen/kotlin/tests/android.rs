@@ -48,6 +48,7 @@ fn kotlin_android_streaming_fixture_emits_flow_to_list_import() {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     };
 
     let e2e_config = E2eConfig {
@@ -194,6 +195,7 @@ fn kotlin_android_object_mapper_emits_register_kotlin_module() {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     };
 
     let e2e_config = E2eConfig {
@@ -295,11 +297,11 @@ fn kotlin_android_bytes_arg_emits_files_read_all_bytes() {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     };
 
     // JVM style: should emit plain string
     let (_, args_jvm) = build_args_and_setup(
-        &fixture.input,
         &args,
         KotlinArgsContext {
             fixture: &fixture,
@@ -323,7 +325,6 @@ fn kotlin_android_bytes_arg_emits_files_read_all_bytes() {
 
     // Android style: should emit Files.readAllBytes(Paths.get(...))
     let (_, args_android) = build_args_and_setup(
-        &fixture.input,
         &args,
         KotlinArgsContext {
             fixture: &fixture,
@@ -388,10 +389,10 @@ fn kotlin_android_batch_bytes_item_wraps_paths() {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     };
 
     let (_, args_android) = build_args_and_setup(
-        &fixture.input,
         &args,
         KotlinArgsContext {
             fixture: &fixture,
@@ -464,6 +465,7 @@ fn kotlin_android_test_file_loads_resolved_jni_lib_name_not_crate_name() {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     };
     let e2e_config = E2eConfig {
         call: CallConfig::default(),
@@ -533,7 +535,6 @@ fn empty_mock_url_lists_have_explicit_string_element_types() {
         }]))
         .expect("valid URL argument");
         let (setup, call) = build_args_and_setup(
-            &fixture.input,
             &args,
             KotlinArgsContext {
                 fixture: &fixture,

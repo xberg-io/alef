@@ -1656,7 +1656,7 @@ struct RegularArgArgs<'a> {
 /// ordering.
 fn push_regular_arg_expr(parts: &mut Vec<String>, args: RegularArgArgs<'_>) -> anyhow::Result<()> {
     let RegularArgArgs {
-        input,
+        input: _,
         arg,
         index,
         typed_arg_handles,
@@ -1666,7 +1666,7 @@ fn push_regular_arg_expr(parts: &mut Vec<String>, args: RegularArgArgs<'_>) -> a
         function_name,
         target_params,
     } = args;
-    let val = crate::e2e::codegen::resolve_field(input, &arg.field);
+    let val = fixture.resolve_field(&arg.field);
     match val {
         // ~keep Explicit null on optional arg → pass the type-appropriate "none"
         // sentinel: `0` for a scalar `AlefHandle` arg, `NULL` for a real pointer.

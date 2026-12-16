@@ -282,6 +282,7 @@ mod zig_visitor_tests {
             setup: Vec::new(),
             call: None,
             input: serde_json::json!({ "html": "<p>Hello</p>" }),
+            config: None,
             mock_response: None,
             visitor: None,
             args: vec![],
@@ -514,6 +515,7 @@ mod zig_visitor_tests {
             setup: Vec::new(),
             call: None,
             input: serde_json::json!({ "html": "<p>Hello</p>", "options": { "trim": true } }),
+            config: None,
             mock_response: None,
             visitor: None,
             args: vec![],
@@ -657,6 +659,7 @@ mod tests_trait_bridge {
             visitor: None,
             args: vec![],
             assertion_recipes: vec![],
+            config: None,
         };
 
         let methods = vec![&method];

@@ -141,6 +141,7 @@ fn fixture(id: &str, assertion: Assertion) -> Fixture {
         visitor: None,
         args: vec![],
         assertion_recipes: vec![],
+        config: None,
     }
 }
 

@@ -117,6 +117,7 @@ fn chunks_count_min_fixture(call: &str) -> Fixture {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     }
 }
 

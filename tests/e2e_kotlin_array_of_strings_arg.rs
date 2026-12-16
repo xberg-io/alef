@@ -54,6 +54,7 @@ fn make_fixture_with_string_array() -> FixtureGroup {
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }],
     }
 }

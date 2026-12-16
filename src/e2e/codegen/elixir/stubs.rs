@@ -291,6 +291,7 @@ mod test_backend_tests {
             visitor: None,
             args: vec![],
             assertion_recipes: vec![],
+            config: None,
         }
     }
 

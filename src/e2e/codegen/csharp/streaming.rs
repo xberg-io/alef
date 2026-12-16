@@ -116,7 +116,6 @@ pub(super) fn render_streaming_test_method(
     // way `mock_url` args always were -- this used to be a separate post-processing step here
     // alone, which the docs snippet renderer never got to consult. ~keep
     let (setup_lines, args_str) = build_args_and_setup(
-        &fixture.input,
         args,
         class_name,
         effective_options_type,

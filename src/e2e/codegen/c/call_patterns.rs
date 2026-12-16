@@ -45,7 +45,7 @@ pub(super) fn render_engine_factory_test_function(
     let config_snake = config_type.to_snake_case();
 
     // Build config JSON from fixture input (snake_case keys).
-    let config_val = fixture.input.get("config");
+    let config_val = fixture.resolve_field_opt("config");
     let config_json = match config_val {
         Some(v) if !v.is_null() => {
             let normalized = transform_json_keys_for_language(v, "snake_case");
@@ -114,13 +114,11 @@ pub(super) fn render_engine_factory_test_function(
     // fixtures, so the first list entry is that address. Falling through the shared
     // `resolve_urls_field`/`preserved_url_list` seam here (rather than re-deriving the
     // `batch_urls` alias locally) keeps the alias list defined in exactly one place.
-    let urls_value = crate::e2e::codegen::resolve_urls_field(&fixture.input, "input.urls");
+    let urls_value = fixture.resolve_urls_field("input.urls");
     let preserved_urls = crate::e2e::codegen::preserved_url_list(fixture.preserve_input_urls, urls_value);
-    let preserved_url = crate::e2e::codegen::preserved_url_literal(
-        fixture.preserve_input_urls,
-        crate::e2e::codegen::resolve_field(&fixture.input, "input.url"),
-    )
-    .or_else(|| preserved_urls.as_ref().and_then(|urls| urls.first().copied()));
+    let preserved_url =
+        crate::e2e::codegen::preserved_url_literal(fixture.preserve_input_urls, fixture.resolve_field("input.url"))
+            .or_else(|| preserved_urls.as_ref().and_then(|urls| urls.first().copied()));
     // ~keep alef #185: `batch_urls: []` is a deliberate empty-array fixture (testing the
     // empty-input error path), not an unset field. `preserved_url_list` returns
     // `Some(vec![])` for it -- distinct from `None`, which means either preservation is
@@ -464,7 +462,7 @@ pub(super) fn render_bytes_test_function(
                 let request_type_snake = request_type_pascal.to_snake_case();
                 let var_name = format!("{request_type_snake}_handle");
 
-                let json_val = crate::e2e::codegen::resolve_field(&fixture.input, &arg.field);
+                let json_val = fixture.resolve_field(&arg.field);
 
                 if !json_val.is_null() {
                     let val = json_val;
@@ -497,8 +495,7 @@ pub(super) fn render_bytes_test_function(
             "string" | "mock_url" => {
                 // Pass string args (e.g. file_id for file_content) directly as
                 // C string literals.
-                let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-                let val = fixture.input.get(field);
+                let val = fixture.resolve_field_opt(&arg.field);
                 let expr = match val {
                     Some(serde_json::Value::String(s)) if arg.arg_type == "mock_url" && fixture.preserve_input_urls => {
                         format!("\"{}\"", escape_c(s))

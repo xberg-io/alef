@@ -112,6 +112,7 @@ fn build_batch_scrape_fixture() -> FixtureGroup {
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }],
     }
 }
@@ -155,6 +156,7 @@ fn build_batch_crawl_fixture() -> FixtureGroup {
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }],
     }
 }

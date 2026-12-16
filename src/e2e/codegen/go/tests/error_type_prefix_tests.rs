@@ -46,6 +46,7 @@ fn error_fixture() -> Fixture {
         visitor: None,
         args: vec![],
         assertion_recipes: vec![],
+        config: None,
     }
 }
 

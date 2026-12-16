@@ -45,6 +45,7 @@ fn make_fixture(id: &str) -> Fixture {
         visitor: None,
         args: vec![],
         assertion_recipes: vec![],
+        config: None,
     }
 }
 
@@ -87,7 +88,6 @@ fn render_stub(config: &ResolvedCrateConfig, type_defs: &[TypeDef]) -> String {
     let arg = test_backend_arg("Renderer");
     let mut teardown = String::new();
     let (setup, _args) = build_args_and_setup(
-        &fixture.input,
         &[arg],
         JavaArgsContext {
             class_name: "Sample",

@@ -251,7 +251,7 @@ pub(super) fn render_test_method(
         if arg.arg_type != "json_object" {
             return false;
         }
-        let val = super::super::resolve_field(&fixture.input, &arg.field);
+        let val = fixture.resolve_field(&arg.field);
         !val.is_null()
             && !val.is_array()
             && crate::e2e::codegen::recipe::json_object_constructor_type(arg, effective_options_type, val).is_some()
@@ -267,7 +267,7 @@ pub(super) fn render_test_method(
     if needs_deser {
         for arg in args {
             if arg.arg_type == "json_object" {
-                let val = super::super::resolve_field(&fixture.input, &arg.field);
+                let val = fixture.resolve_field(&arg.field);
                 if !val.is_null() && !val.is_array() {
                     let Some(opts_type) =
                         crate::e2e::codegen::recipe::json_object_constructor_type(arg, effective_options_type, val)
@@ -363,7 +363,6 @@ pub(super) fn render_test_method(
 
     let mut teardown_block = String::new();
     let (mut setup_lines, args_str) = build_args_and_setup(
-        &fixture.input,
         &filtered_args,
         JavaArgsContext {
             class_name,
@@ -421,8 +420,7 @@ pub(super) fn render_test_method(
         .iter()
         .any(|a| a.assertion_type == "method_result" && a.method.as_deref() == Some("run_query"));
     if needs_source_var && let Some(source_arg) = args.iter().find(|a| a.field == "source_code") {
-        let field = source_arg.field.strip_prefix("input.").unwrap_or(&source_arg.field);
-        if let Some(val) = fixture.input.get(field) {
+        if let Some(val) = fixture.resolve_field_opt(&source_arg.field) {
             let java_val = json_to_java(val);
             assertions_body.push_str(&format!("        var source = {}.getBytes();\n", java_val));
         }
@@ -729,6 +727,7 @@ mod dropped_field_marker_tests {
             visitor: None,
             args: vec![],
             assertion_recipes: vec![],
+            config: None,
         }
     }
 

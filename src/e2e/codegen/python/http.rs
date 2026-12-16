@@ -319,6 +319,7 @@ mod tests {
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }
     }
 
@@ -330,6 +331,7 @@ mod tests {
             id: "test_fixture".to_string(),
             description: "A test".to_string(),
             input: serde_json::Value::Null,
+            config: None,
             http: None,
             asyncapi: None,
             websocket: None,

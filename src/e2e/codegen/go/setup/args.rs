@@ -28,14 +28,12 @@ pub(super) struct GoArgRenderContext<'a> {
 
 pub(super) fn render_mock_url_arg(
     arg: &crate::e2e::config::ArgMapping,
-    input: &serde_json::Value,
     fixture: &crate::e2e::fixture::Fixture,
     fixture_id: &str,
     setup_lines: &mut Vec<String>,
     parts: &mut Vec<String>,
 ) {
-    let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-    let value = input.get(field).unwrap_or(&serde_json::Value::Null);
+    let value = fixture.resolve_field(&arg.field);
     if let Some(url) = crate::e2e::codegen::preserved_url_literal(fixture.preserve_input_urls, value) {
         setup_lines.push(format!("{} := {}", arg.name, go_string_literal(url)));
     } else if fixture.has_host_root_route() {
@@ -56,15 +54,13 @@ pub(super) fn render_mock_url_arg(
 
 pub(super) fn render_mock_url_list_arg(
     arg: &crate::e2e::config::ArgMapping,
-    input: &serde_json::Value,
     fixture: &crate::e2e::fixture::Fixture,
     fixture_id: &str,
     setup_lines: &mut Vec<String>,
     parts: &mut Vec<String>,
 ) {
     let env_key = format!("MOCK_SERVER_{}", fixture_id.to_uppercase());
-    let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-    let val = input.get(field).unwrap_or(&serde_json::Value::Null);
+    let val = fixture.resolve_field(&arg.field);
     let var_name = &arg.name;
 
     if let Some(urls) = crate::e2e::codegen::preserved_url_list(fixture.preserve_input_urls, val) {
@@ -135,7 +131,7 @@ pub(super) fn render_test_backend_arg(
 
 pub(super) fn render_handle_arg(
     arg: &crate::e2e::config::ArgMapping,
-    input: &serde_json::Value,
+    fixture: &crate::e2e::fixture::Fixture,
     context: GoArgsContext<'_>,
     setup_lines: &mut Vec<String>,
     parts: &mut Vec<String>,
@@ -151,8 +147,7 @@ pub(super) fn render_handle_arg(
     } = context;
 
     let constructor_name = format!("Create{}", arg.name.to_upper_camel_case());
-    let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-    let config_value = input.get(field).unwrap_or(&serde_json::Value::Null);
+    let config_value = fixture.resolve_field(&arg.field);
     let create_err_handler = if expects_error {
         "assert.Error(t, createErr)\n\t\treturn".to_string()
     } else {
@@ -742,7 +737,6 @@ mod optional_primitive_tests {
             trait_name: None,
         };
         let (declarations, _, args) = build_args_and_setup(
-            &fixture.input,
             &[arg],
             &fixture,
             GoArgsContext {

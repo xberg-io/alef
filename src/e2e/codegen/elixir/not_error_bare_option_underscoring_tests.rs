@@ -46,6 +46,7 @@ fn not_error_on_a_bare_option_result_binds_underscored_and_emits_no_assertion() 
         visitor: None,
         args: vec![],
         assertion_recipes: vec![],
+        config: None,
     };
     let call = CallConfig {
         function: "detect_language".to_string(),

@@ -83,7 +83,6 @@ struct KotlinFillContext<'a> {
 }
 
 pub(super) fn build_args_and_setup(
-    input: &serde_json::Value,
     args: &[ArgMapping],
     context: KotlinArgsContext<'_>,
 ) -> anyhow::Result<(Vec<String>, String)> {
@@ -158,8 +157,7 @@ pub(super) fn build_args_and_setup(
 
     for (index, arg) in args.iter().enumerate() {
         if arg.arg_type == "mock_url" {
-            let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-            let value = input.get(field).unwrap_or(&serde_json::Value::Null);
+            let value = fixture.resolve_field(&arg.field);
             if let Some(url) = crate::e2e::codegen::preserved_url_literal(fixture.preserve_input_urls, value) {
                 setup_lines.push(format!("val {} = \"{}\"", arg.name, escape_kotlin(url)));
             } else if fixture.has_host_root_route() {
@@ -178,7 +176,7 @@ pub(super) fn build_args_and_setup(
         }
 
         if arg.arg_type == "mock_url_list" {
-            let value = crate::e2e::codegen::resolve_urls_field(input, &arg.field);
+            let value = fixture.resolve_urls_field(&arg.field);
             if let Some(urls) = crate::e2e::codegen::preserved_url_list(fixture.preserve_input_urls, value) {
                 let literals = urls
                     .into_iter()
@@ -219,8 +217,7 @@ pub(super) fn build_args_and_setup(
 
         if arg.arg_type == "handle" {
             let constructor_name = format!("create{}", arg.name.to_upper_camel_case());
-            let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-            let config_value = input.get(field).unwrap_or(&serde_json::Value::Null);
+            let config_value = fixture.resolve_field(&arg.field);
             if config_value.is_null()
                 || config_value.is_object() && config_value.as_object().is_some_and(|o| o.is_empty())
             {
@@ -339,8 +336,9 @@ pub(super) fn build_args_and_setup(
             continue;
         }
 
-        // Use resolve_field so field = "input" resolves to the whole fixture input.
-        let val_resolved = crate::e2e::codegen::resolve_field(input, &arg.field);
+        // Resolve against the fixture so field = "input" returns only fixture input
+        // while a config arg can still read the top-level fixture config.
+        let val_resolved = fixture.resolve_field(&arg.field);
         let val: Option<&serde_json::Value> = if val_resolved.is_null() {
             None
         } else {

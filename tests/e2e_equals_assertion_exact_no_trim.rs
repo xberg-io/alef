@@ -189,6 +189,7 @@ fn build_fixture_with_trailing_newline_equals() -> FixtureGroup {
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }],
     }
 }

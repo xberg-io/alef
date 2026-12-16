@@ -34,6 +34,7 @@ fn fixture() -> Fixture {
         visitor: None,
         args: Vec::new(),
         assertion_recipes: Vec::new(),
+        config: None,
     }
 }
 

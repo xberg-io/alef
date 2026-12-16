@@ -54,6 +54,7 @@ fn make_fixture(id: &str, assertion_type: &str, field: &str) -> Fixture {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     }
 }
 

@@ -65,6 +65,7 @@ fn fixture_with_no_assertions() -> FixtureGroup {
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }],
     }
 }
@@ -105,6 +106,7 @@ fn fixture_with_assertions() -> FixtureGroup {
             websocket: None,
             client_options: None,
             preserve_input_urls: false,
+            config: None,
         }],
     }
 }

@@ -159,35 +159,29 @@ fn snake_to_pascal_case(s: &str) -> String {
 pub(in crate::e2e::codegen::typescript::test_file) fn has_later_arg_value(
     args: &[ArgMapping],
     from_idx: usize,
-    input: &serde_json::Value,
+    fixture: &crate::e2e::fixture::Fixture,
 ) -> bool {
     args[from_idx..].iter().any(|arg| {
-        let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-        let val = if field == "input" {
-            Some(input.get("extract_input").unwrap_or(input))
-        } else {
-            input.get(field)
-        };
-        !matches!(val, None | Some(serde_json::Value::Null))
+        !matches!(
+            fixture.resolve_field_opt(&arg.field),
+            None | Some(serde_json::Value::Null)
+        )
     })
 }
 
 /// Check if any arg with bytes type has a string path value that needs file reading.
 pub(in crate::e2e::codegen::typescript::test_file) fn has_bytes_file_reads(
-    input: &serde_json::Value,
+    fixture: &crate::e2e::fixture::Fixture,
     args: &[ArgMapping],
 ) -> bool {
     args.iter().any(|arg| {
         if arg.arg_type != "bytes" {
             return false;
         }
-        let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-        let val = if field == "input" {
-            Some(input.get("extract_input").unwrap_or(input))
-        } else {
-            input.get(field)
-        };
-        matches!(val, Some(serde_json::Value::String(_)))
+        matches!(
+            fixture.resolve_field_opt(&arg.field),
+            Some(serde_json::Value::String(_))
+        )
     })
 }
 

@@ -62,6 +62,7 @@ fn make_fixture(id: &str) -> Fixture {
         visitor: None,
         args: vec![],
         assertion_recipes: vec![],
+        config: None,
     }
 }
 

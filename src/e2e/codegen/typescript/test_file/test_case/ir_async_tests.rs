@@ -37,6 +37,7 @@ fn ir_async_function_gets_await_even_when_config_omits_async() {
         visitor: None,
         args: vec![],
         assertion_recipes: vec![],
+        config: None,
     };
     let call = CallConfig {
         function: "detect_widget".to_string(),
@@ -117,6 +118,7 @@ fn explicit_async_override_wins_over_a_sync_ir_signature() {
         visitor: None,
         args: vec![],
         assertion_recipes: vec![],
+        config: None,
     };
     let mut overrides = std::collections::HashMap::new();
     overrides.insert(

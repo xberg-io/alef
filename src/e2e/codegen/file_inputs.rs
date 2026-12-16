@@ -79,7 +79,7 @@ fn scan_fixture(index: &NamedIndex<'_>, fixture: &Fixture, call: &CallConfig) ->
             return true;
         }
 
-        let value = super::resolve_field(&fixture.input, &argument.field);
+        let value = fixture.resolve_field(&argument.field);
         if argument.arg_type == "bytes" {
             return value.as_str().is_some_and(is_relative_document_path);
         }

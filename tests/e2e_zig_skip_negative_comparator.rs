@@ -109,6 +109,7 @@ fn greater_than_negative_one_is_skipped() {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     };
 
     let rendered = render_with_fixture(fixture);
@@ -170,6 +171,7 @@ fn greater_than_or_equal_negative_one_is_skipped() {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     };
 
     let rendered = render_with_fixture(fixture);
@@ -235,6 +237,7 @@ fn greater_than_positive_value_is_emitted() {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     };
 
     let rendered = render_with_fixture(fixture);
@@ -293,6 +296,7 @@ fn less_than_negative_value_is_emitted() {
         websocket: None,
         client_options: None,
         preserve_input_urls: false,
+        config: None,
     };
 
     let rendered = render_with_fixture(fixture);

@@ -1,7 +1,7 @@
 //! Ruby e2e argument/rendering helpers.
 
 use crate::core::config::ResolvedCrateConfig;
-use crate::e2e::codegen::resolve_field;
+use crate::e2e::codegen::{resolve_field_with_config, resolve_urls_field_with_config};
 use crate::e2e::escape::ruby_string_literal;
 use heck::ToSnakeCase;
 use std::collections::HashMap;
@@ -51,8 +51,7 @@ pub(super) fn build_args_and_setup(
                 parts.push("nil".to_string());
             }
             skipped_optional_count = 0;
-            let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-            let value = input.get(field).unwrap_or(&serde_json::Value::Null);
+            let value = resolve_field_with_config(input, fixture.config.as_ref(), &arg.field);
             if let Some(url) = crate::e2e::codegen::preserved_url_literal(fixture.preserve_input_urls, value) {
                 setup_lines.push(format!("{} = {}", arg.name, ruby_string_literal(url)));
             } else if fixture.has_host_root_route() {
@@ -91,8 +90,7 @@ pub(super) fn build_args_and_setup(
             }
             skipped_optional_count = 0;
             let env_key = format!("MOCK_SERVER_{}", fixture_id.to_uppercase());
-            let field = arg.field.strip_prefix("input.").unwrap_or(&arg.field);
-            let val = input.get(field).unwrap_or(&serde_json::Value::Null);
+            let val = resolve_urls_field_with_config(input, fixture.config.as_ref(), &arg.field);
             let name = &arg.name;
             if let Some(urls) = crate::e2e::codegen::preserved_url_list(fixture.preserve_input_urls, val) {
                 let literals: Vec<String> = urls.iter().map(|url| ruby_string_literal(url)).collect();
@@ -123,7 +121,7 @@ pub(super) fn build_args_and_setup(
                 parts.push("nil".to_string());
             }
             skipped_optional_count = 0;
-            let resolved = resolve_field(input, &arg.field);
+            let resolved = resolve_field_with_config(input, fixture.config.as_ref(), &arg.field);
             if let Some(s) = resolved.as_str() {
                 // The generated Magnus binding takes a top-level `bytes` parameter as a Ruby
                 // String (`magnus::RString`; the RBS signature says `String`), so an Array of
@@ -152,7 +150,7 @@ pub(super) fn build_args_and_setup(
                 parts.push("nil".to_string());
             }
             skipped_optional_count = 0;
-            let resolved = resolve_field(input, &arg.field);
+            let resolved = resolve_field_with_config(input, fixture.config.as_ref(), &arg.field);
             if let Some(s) = resolved.as_str() {
                 let escaped = ruby_string_literal(s);
                 parts.push(escaped);
@@ -173,7 +171,7 @@ pub(super) fn build_args_and_setup(
             skipped_optional_count = 0;
             // Generate a create_engine (or equivalent) call and pass the variable.
             let constructor_name = format!("create_{}", arg.name.to_snake_case());
-            let config_value = resolve_field(input, &arg.field);
+            let config_value = resolve_field_with_config(input, fixture.config.as_ref(), &arg.field);
             if config_value.is_null()
                 || config_value.is_object() && config_value.as_object().is_some_and(|o| o.is_empty())
             {
@@ -246,7 +244,7 @@ pub(super) fn build_args_and_setup(
             );
         }
 
-        let resolved = resolve_field(input, &arg.field);
+        let resolved = resolve_field_with_config(input, fixture.config.as_ref(), &arg.field);
         let val = if resolved.is_null() { None } else { Some(resolved) };
         match val {
             None | Some(serde_json::Value::Null) if arg.optional => {

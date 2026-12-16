@@ -80,7 +80,6 @@ fn render_stub(config: &ResolvedCrateConfig, type_defs: &[TypeDef], enums: &[Enu
     let arg = test_backend_arg("SampleBackend");
     let mut teardown = String::new();
     let (setup, _args) = build_args_and_setup(
-        &fixture.input,
         &[arg],
         JavaArgsContext {
             class_name: "Sample",
