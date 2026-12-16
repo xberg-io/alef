@@ -1,7 +1,6 @@
 /// Runs `{{ method_name }}`'s Rust default body for [`{{ wrapper_name }}`] while routing
 /// every other trait method back through the bridge, so the default body's `self.*`
 /// calls still reach host overrides.
-#[derive(Debug)]
 struct {{ delegate_name }}<'a>(&'a {{ wrapper_name }});
 
 {%- if super_trait_path %}
