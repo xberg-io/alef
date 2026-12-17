@@ -472,6 +472,11 @@ impl DartBackend {
                 });
 
                 post_build_steps.push(PostBuildStep::PostProcessFile {
+                    path: frb_generated_path.clone(),
+                    processor: PostProcessor::FrbDartRepairUndefinedCallbackDecoders,
+                });
+
+                post_build_steps.push(PostBuildStep::PostProcessFile {
                     path: lib_freezed_path.clone(),
                     processor: PostProcessor::FrbDartSingleVariantCopyWith,
                 });

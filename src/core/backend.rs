@@ -52,6 +52,10 @@ pub enum PostProcessor {
     /// Fix FRB-generated Dart code that incorrectly calls executeSync/executeNormal
     /// on callback function parameters.
     FrbDartFixHandlerExecutorCalls,
+    /// Replace FRB-generated Dart callback decoder bodies that call SSE decode helpers FRB never
+    /// emits (e.g. boxed optional `DartFn` callbacks) with explicit stubs so `dart analyze`
+    /// passes.
+    FrbDartRepairUndefinedCallbackDecoders,
     /// Inject display-as-text extensions on untagged union types so they can be
     /// stringified in assertions. Stores the set of type names.
     FrbDartInjectTextMethods(Vec<String>),

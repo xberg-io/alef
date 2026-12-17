@@ -102,8 +102,12 @@ fn extract_delegate_struct(lib: &str) -> String {
 fn generated_delegate_compiles_and_forwards_required_methods() {
     let lib = generated_lib();
     syn::parse_file(&lib).expect("generated lib.rs must be syntactically valid");
+    assert!(
+        !lib.contains("pub struct RendererDartCallbacks {"),
+        "callback storage must stay private so FRB does not walk boxed DartFn fields:\n{lib}"
+    );
 
-    let callback_struct = extract_brace_block(&lib, "pub struct RendererDartCallbacks {");
+    let callback_struct = extract_brace_block(&lib, "struct RendererDartCallbacks {");
     let wrapper_impl = extract_brace_block(&lib, "impl demo_crate::Renderer for RendererDartCallbacks {");
     let delegate_struct = extract_delegate_struct(&lib);
     let delegate_impl = extract_brace_block(

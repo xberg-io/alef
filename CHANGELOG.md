@@ -13,8 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and trait-impl methods (including excluded generic `Poll`/`Future` returns), preserve
   source parameter types for lossy `impl Trait` / `bytes::Bytes` / wrapper resolutions, with
   matching Rust parameter samples, resolve module-relative local paths to readable type names
-  while keeping foreign paths qualified, and format source types conventionally (#1117, #1128,
-  #1141).
+  while keeping foreign paths qualified, keep module-qualified paths whose short name is
+  ambiguous, and format source types conventionally (#1117, #1128, #1141, #1147).
 - Intra-doc links to struct fields and methods render the target language's member name,
   including Dart trait docs, and backticked Markdown links to non-rustdoc targets stay intact
   (#1126).
@@ -53,7 +53,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   interfaces (#1135, #1138).
 - Dart: the FRB post-processor repairs optional `DartFn` callback decoders so generated crates
   compile (#1137). Carried skipped `Option<T>` fields use FRB-safe `Option<Vec<T>>` storage with
-  a private Dart field, preserving the difference between unset and carried `None` (#1139).
+  a public lowerCamel Dart field accessible from `frb_generated.dart`, preserving the difference
+  between unset and carried `None` (#1139, #1145). FRB-generated callback decoder bodies that
+  reference undefined `DartFn` SSE decode helpers are replaced by explicit stubs, and
+  trait-bridge callback storage stays private so FRB does not walk boxed callback fields
+  (#1146).
 - E2E: fixture top-level `config` stays out of whole-input DTOs, explicit `input.config` takes
   precedence, config-path mock URL rewrites preserve sibling fields, and Elixir renders nested
   DTOs/enums as typed literals with container `serde(rename_all)` (#1120).

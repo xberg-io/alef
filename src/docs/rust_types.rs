@@ -16,7 +16,9 @@ use crate::docs::type_mapping::doc_type;
 /// The sanitizer records the source spelling (`super::rehydration::RehydrationMap`,
 /// `gline::GlinerManifestEntry`) so excluded/lossy types can be recovered for Rust docs. Those
 /// module-relative paths are not readable from the generated page; shorten local paths to the
-/// type name while keeping foreign paths such as `bytes::Bytes` qualified. ~keep
+/// type name while keeping foreign paths such as `bytes::Bytes` qualified. An ambiguous local
+/// leaf (`two::Policy` when `one::Policy` also exists) keeps its module path rather than binding
+/// to whichever disambiguated declaration happens to carry the short name. ~keep
 struct RustTypeRenderer<'a> {
     api: &'a ApiSurface,
     crate_module: String,
@@ -30,11 +32,23 @@ impl<'a> RustTypeRenderer<'a> {
         }
     }
 
-    fn local_type_exists(&self, name: &str) -> bool {
-        self.api.types.iter().any(|ty| ty.name == name)
-            || self.api.enums.iter().any(|en| en.name == name)
-            || self.api.errors.iter().any(|error| error.name == name)
-            || self.api.excluded_type_paths.contains_key(name)
+    fn local_type_leaf_is_unique(&self, name: &str) -> bool {
+        let mut paths = std::collections::HashSet::new();
+        let declared_paths = self
+            .api
+            .types
+            .iter()
+            .map(|ty| ty.rust_path.as_str())
+            .chain(self.api.enums.iter().map(|en| en.rust_path.as_str()))
+            .chain(self.api.errors.iter().map(|error| error.rust_path.as_str()))
+            .chain(self.api.excluded_type_paths.values().map(String::as_str));
+        for path in declared_paths {
+            let normalized = path.replace('-', "_");
+            if normalized.rsplit("::").next() == Some(name) {
+                paths.insert(normalized);
+            }
+        }
+        paths.len() == 1
     }
 
     fn should_shorten_path(&self, path: &syn::Path) -> bool {
@@ -43,15 +57,12 @@ impl<'a> RustTypeRenderer<'a> {
         }
         let first = path.segments.first().map(|segment| segment.ident.to_string());
         let first = first.as_deref().unwrap_or_default();
-        if matches!(first, "super" | "self" | "crate") {
-            return true;
-        }
         if first == self.crate_module {
             return false;
         }
         path.segments
             .last()
-            .is_some_and(|segment| self.local_type_exists(&segment.ident.to_string()))
+            .is_some_and(|segment| self.local_type_leaf_is_unique(&segment.ident.to_string()))
     }
 
     fn rewrite_type(&self, ty: &mut syn::Type) {

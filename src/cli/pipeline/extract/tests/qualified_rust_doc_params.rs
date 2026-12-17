@@ -157,18 +157,18 @@ fn skipped_tuple_param_renders_as_rust_syntax_after_extraction() {
         .expect("Rust reference");
 
     assert!(
-        rust.content.contains("pub fn record(entry: (String,u32))"),
+        rust.content.contains("pub fn record(entry: (String, u32))"),
         "Rust docs must render the tuple type as Rust syntax; got:\n{}",
         rust.content
     );
     assert!(
-        rust.content.contains("pub fn record_many(entries: &[(String,u32)])"),
+        rust.content.contains("pub fn record_many(entries: &[(String, u32)])"),
         "Rust docs must preserve borrowed tuple slices; got:\n{}",
         rust.content
     );
     assert!(
         rust.content
-            .contains("pub fn record_optional(entries: Option<&[(String,u32)]>)"),
+            .contains("pub fn record_optional(entries: Option<&[(String, u32)]>)"),
         "Rust docs must preserve optional borrowed tuple slices; got:\n{}",
         rust.content
     );
@@ -235,7 +235,7 @@ fn qualified_named_leaves_inside_containers_survive_extraction_into_rust_docs() 
     );
     assert!(
         rust.content
-            .contains("pub fn choose_by_name(policies: std::collections::HashMap<String,two::Policy>)"),
+            .contains("pub fn choose_by_name(policies: std::collections::HashMap<String, two::Policy>)"),
         "Rust docs must preserve qualified map leaves; got:\n{}",
         rust.content
     );
@@ -325,13 +325,13 @@ fn generic_trait_and_impl_method_returns_render_full_source_types_on_rust_docs()
 
     assert!(
         rust.content
-            .contains("pub fn poll_ready(&mut self) -> Poll<Result<(),ReactorError>>"),
+            .contains("pub fn poll_ready(&mut self) -> Poll<Result<(), ReactorError>>"),
         "Rust method signatures must restore the full Poll return type; got:\n{}",
         rust.content
     );
     assert!(
         rust.content
-            .matches("**Returns:** `Poll<Result<(),ReactorError>>`")
+            .matches("**Returns:** `Poll<Result<(), ReactorError>>`")
             .count()
             >= 2,
         "both trait and impl Returns lines must restore the full Poll return type; got:\n{}",
@@ -339,14 +339,14 @@ fn generic_trait_and_impl_method_returns_render_full_source_types_on_rust_docs()
     );
     assert!(
         rust.content.contains(
-            "pub fn call(&mut self, req: Request) -> impl Future<Output = Result<Response,ReactorError>> + Send"
+            "pub fn call(&mut self, req: Request) -> impl Future<Output = Result<Response, ReactorError>> + Send"
         ),
         "Rust method signatures must restore the full impl-Future return type; got:\n{}",
         rust.content
     );
     assert!(
         rust.content
-            .contains("**Returns:** `impl Future<Output = Result<Response,ReactorError>> + Send`"),
+            .contains("**Returns:** `impl Future<Output = Result<Response, ReactorError>> + Send`"),
         "Rust Returns lines must restore the full impl-Future return type; got:\n{}",
         rust.content
     );

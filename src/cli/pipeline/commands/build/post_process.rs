@@ -54,6 +54,9 @@ fn apply(
             super::frb_constructor_defaults::apply(content, crate_dir, config)?
         }
         PostProcessor::FrbDartFixHandlerExecutorCalls => crate::backends::dart::fix_handler_executor_calls(content),
+        PostProcessor::FrbDartRepairUndefinedCallbackDecoders => {
+            crate::backends::dart::repair_undefined_dart_fn_decoders(content)
+        }
         PostProcessor::FrbDartInjectTextMethods(type_names) => {
             crate::backends::dart::inject_display_as_text_methods(content, type_names)
         }

@@ -137,8 +137,8 @@ fn optional_skipped_field_uses_frb_safe_storage_and_three_state_round_trip() {
     let mut mirror = String::new();
     super::mirror::emit_mirror_struct(&mut mirror, &ty, "source", &std::collections::HashMap::new());
     assert!(
-        mirror.contains("#[frb(name = \"_alef_carried_hidden\")]"),
-        "the carried storage must stay a private Dart field:\n{mirror}"
+        mirror.contains("#[frb(name = \"alefCarriedHidden\")]"),
+        "the carried storage must use a public Dart identifier accessible from frb_generated.dart:\n{mirror}"
     );
     assert!(
         mirror.contains("__alef_carried_hidden: Option<Vec<String>>,"),

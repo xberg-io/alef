@@ -2,6 +2,7 @@ use crate::codegen::cfg::is_host_owned_rust_path;
 use crate::codegen::conversions::{VariantDeclaration, enum_variant_declaration};
 use crate::codegen::shared::binding_fields;
 use crate::core::ir::{CoreWrapper, EnumDef, ErrorDef, FieldDef, TypeDef, TypeRef};
+use heck::ToLowerCamelCase;
 
 use super::conversions::{frb_rust_type, frb_rust_type_inner, primitive_name};
 
@@ -92,6 +93,7 @@ pub(crate) fn emit_mirror_struct(
         "rust_mirror_struct_open.jinja",
         crate::alef_context! {
             name => ty.name.as_str(),
+            visibility => "pub ",
         },
     ));
     for field in binding_fields(&ty.fields) {
@@ -114,7 +116,10 @@ pub(crate) fn emit_mirror_struct(
             crate::codegen::skipped_fields::carried_core_type(field, source_crate_name, Some(type_paths), &[]);
         let storage_ty = frb_carried_storage_type(&core_ty);
         let carry_name = crate::codegen::skipped_fields::carried_field_name(&field.name);
-        let dart_name = format!("_{}", carry_name.trim_start_matches('_'));
+        // FRB emits the DESERIALIZER for generated Dart classes in a separate library from
+        // `lib.dart`, so a leading underscore would make the carried field library-private and
+        // break `frb_generated.dart`; use a public lowerCamel identifier instead. ~keep
+        let dart_name = carry_name.trim_start_matches('_').to_lower_camel_case();
         out.push_str(&format!(
             "    #[allow(dead_code)]\n    #[frb(name = \"{dart_name}\")]\n    {carry_name}: {storage_ty},\n"
         ));

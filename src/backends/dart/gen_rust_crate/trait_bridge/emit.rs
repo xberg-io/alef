@@ -103,6 +103,7 @@ pub(crate) fn emit_trait_bridge(
         "rust_mirror_struct_open.jinja",
         crate::alef_context! {
             name => callbacks_struct_name.as_str(),
+            visibility => "",
         },
     ));
     if has_plugin_super {
