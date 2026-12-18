@@ -507,14 +507,14 @@ pub mod maven {
 
 pub mod nuget {
     // renovate: datasource=nuget depName=Microsoft.NET.Test.Sdk
-    pub const MICROSOFT_NET_TEST_SDK: &str = "18.11.0";
+    pub const MICROSOFT_NET_TEST_SDK: &str = "18.13.0";
 
     // renovate: datasource=nuget depName=xunit.v3.mtp-off
-    pub const XUNIT: &str = "4.0.2";
+    pub const XUNIT: &str = "4.0.4";
 
     // ~keep Keep VSTest support on .NET 10; the default v3 package requires MTP runner configuration.
     // renovate: datasource=nuget depName=xunit.runner.visualstudio
-    pub const XUNIT_RUNNER_VISUALSTUDIO: &str = "4.0.1";
+    pub const XUNIT_RUNNER_VISUALSTUDIO: &str = "4.0.2";
 }
 
 pub mod hex {
