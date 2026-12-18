@@ -57,7 +57,7 @@ pub mod npm {
     pub const NAPI_AUTO_DTS_FILENAME: &str = "index.native.d.ts";
 
     // renovate: datasource=npm depName=rollup
-    pub const ROLLUP: &str = "^4.67.2";
+    pub const ROLLUP: &str = "^5.0.0";
 
     // renovate: datasource=npm depName=vite-plugin-top-level-await
     pub const VITE_PLUGIN_TOP_LEVEL_AWAIT: &str = "^1.6.0";
