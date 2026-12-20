@@ -219,12 +219,21 @@ fn push_struct_module_files(
         if typ.is_opaque || typ.fields.is_empty() {
             continue;
         }
+        let json_value_enums: AHashSet<String> = api
+            .enums
+            .iter()
+            .filter(|enum_def| {
+                enum_def.variants.iter().any(|variant| !variant.fields.is_empty()) && !is_flat_data_enum(enum_def)
+            })
+            .map(|enum_def| enum_def.name.clone())
+            .collect();
         let struct_content = gen_elixir_struct_module(
             typ,
             context.app_module,
             enum_defaults,
             context.opaque_types,
             known_struct_types,
+            &json_value_enums,
         );
         let file_name = format!("{}.ex", typ.name.to_snake_case());
         files.push(GeneratedFile {

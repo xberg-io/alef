@@ -18,6 +18,56 @@ use super::json_values::{
     elixir_struct_field_typespec, elixir_typespec, elixir_variant_atom,
 };
 
+/// Rewrite a struct field value into the JSON-compatible value its type needs before Jason
+/// encodes it. Non-flat `NifTaggedEnum` values are atoms/tuples in Elixir, so a field referencing
+/// one goes through that enum module's generated `to_json/1` helper, recursing through
+/// `Option`, `Vec` and map values.
+fn elixir_enum_json_transform_expr(
+    expr: &str,
+    ty: &TypeRef,
+    optional: bool,
+    app_module: &str,
+    json_value_enums: &AHashSet<String>,
+) -> Option<String> {
+    let wrap_optional = |inner: String, source: &str| {
+        if optional {
+            format!("case {source} do\n            nil -> nil\n            __alef_value -> {inner}\n          end")
+        } else {
+            inner
+        }
+    };
+    match ty {
+        TypeRef::Named(name) if json_value_enums.contains(name) => {
+            let transformed = format!("{app_module}.{name}.to_json({expr})");
+            if optional {
+                Some(format!(
+                    "case {expr} do\n            nil -> nil\n            __alef_value -> {app_module}.{name}.to_json(__alef_value)\n          end"
+                ))
+            } else {
+                Some(transformed)
+            }
+        }
+        TypeRef::Optional(inner) => {
+            let transformed =
+                elixir_enum_json_transform_expr("__alef_value", inner, false, app_module, json_value_enums)?;
+            Some(format!(
+                "case {expr} do\n            nil -> nil\n            __alef_value -> {transformed}\n          end"
+            ))
+        }
+        TypeRef::Vec(inner) => {
+            let item = elixir_enum_json_transform_expr("__alef_item", inner, false, app_module, json_value_enums)?;
+            let mapped = format!("Enum.map({expr}, fn __alef_item -> {item} end)");
+            Some(wrap_optional(mapped, expr))
+        }
+        TypeRef::Map(_, value) => {
+            let item = elixir_enum_json_transform_expr("__alef_item", value, false, app_module, json_value_enums)?;
+            let mapped = format!("Map.new({expr}, fn {{__alef_key, __alef_item}} -> {{__alef_key, {item}}} end)");
+            Some(wrap_optional(mapped, expr))
+        }
+        _ => None,
+    }
+}
+
 /// Generate a `defmodule {AppModule}.{TypeName}` file with a `defstruct` for a non-opaque type.
 pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_struct_module(
     typ: &TypeDef,
@@ -25,6 +75,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_struct_module(
     enum_defaults: &HashMap<String, ElixirEnumDefault>,
     opaque_types: &AHashSet<String>,
     known_struct_types: &AHashSet<String>,
+    json_value_enums: &AHashSet<String>,
 ) -> String {
     let mut out = String::with_capacity(512);
 
@@ -140,46 +191,81 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_struct_module(
         out.push('\n');
     }
 
-    if typ.has_default {
-        out.push('\n');
-        out.push_str("  defimpl Jason.Encoder do\n");
-        out.push_str("    @doc false\n");
-        out.push_str("    def encode(value, opts) do\n");
-        out.push_str("      value\n");
-        out.push_str("      |> Map.from_struct()\n");
-        if !marker_keys.is_empty() {
-            let keys = marker_keys.join(", ");
-            out.push_str(&format!(
-                "      |> Enum.reject(fn {{k, v}} -> k in [{keys}] and v == {ELIXIR_DEFAULT_MARKER_LITERAL} end)\n"
-            ));
-        }
-        if crate::codegen::skipped_fields::carried_fields_are_json_roundtrippable(typ) {
-            out.push_str("      |> Map.delete(:__alef_carried_state)\n");
-        }
-        let byte_keys: Vec<_> = fields
-            .iter()
-            .filter(|field| match &field.ty {
-                TypeRef::Bytes => true,
-                TypeRef::Optional(inner) => matches!(inner.as_ref(), TypeRef::Bytes),
-                _ => false,
-            })
-            .map(|field| format!(":{}", elixir_safe_atom(&field.name.to_snake_case())))
-            .collect();
-        if !byte_keys.is_empty() {
-            let keys = byte_keys.join(", ");
-            out.push_str("      |> Enum.map(fn\n");
-            out.push_str(&format!(
-                "        {{key, bytes}} when key in [{keys}] and is_binary(bytes) ->\n"
-            ));
-            out.push_str("          {key, :binary.bin_to_list(bytes)}\n\n");
-            out.push_str("        field -> field\n");
-            out.push_str("      end)\n");
-        }
-        out.push_str("      |> Enum.into(%{})\n");
-        out.push_str("      |> Jason.Encoder.encode(opts)\n");
-        out.push_str("    end\n");
-        out.push_str("  end\n");
+    out.push('\n');
+    out.push_str("  defimpl Jason.Encoder do\n");
+    out.push_str("    @doc false\n");
+    out.push_str("    def encode(value, opts) do\n");
+    out.push_str("      value\n");
+    out.push_str("      |> Map.from_struct()\n");
+    if !marker_keys.is_empty() {
+        let keys = marker_keys.join(", ");
+        out.push_str(&format!(
+            "      |> Enum.reject(fn {{k, v}} -> k in [{keys}] and v == {ELIXIR_DEFAULT_MARKER_LITERAL} end)\n"
+        ));
     }
+    if crate::codegen::skipped_fields::carried_fields_are_json_roundtrippable(typ) {
+        out.push_str("      |> Map.delete(:__alef_carried_state)\n");
+    }
+    let byte_keys: Vec<_> = fields
+        .iter()
+        .filter(|field| match &field.ty {
+            TypeRef::Bytes => true,
+            TypeRef::Optional(inner) => matches!(inner.as_ref(), TypeRef::Bytes),
+            _ => false,
+        })
+        .map(|field| format!(":{}", elixir_safe_atom(&field.name.to_snake_case())))
+        .collect();
+    if !byte_keys.is_empty() {
+        let keys = byte_keys.join(", ");
+        out.push_str("      |> Enum.map(fn\n");
+        out.push_str(&format!(
+            "        {{key, bytes}} when key in [{keys}] and is_binary(bytes) ->\n"
+        ));
+        out.push_str("          {key, :binary.bin_to_list(bytes)}\n\n");
+        out.push_str("        field -> field\n");
+        out.push_str("      end)\n");
+    }
+    let json_keys: Vec<_> = fields
+        .iter()
+        .filter(|field| match &field.ty {
+            TypeRef::Json => true,
+            TypeRef::Optional(inner) => matches!(inner.as_ref(), TypeRef::Json),
+            _ => false,
+        })
+        .map(|field| format!(":{}", elixir_safe_atom(&field.name.to_snake_case())))
+        .collect();
+    if !json_keys.is_empty() {
+        let keys = json_keys.join(", ");
+        out.push_str("      |> Enum.map(fn\n");
+        out.push_str(&format!(
+            "        {{key, json}} when key in [{keys}] and is_binary(json) ->\n"
+        ));
+        out.push_str("          {key, Jason.decode!(json)}\n\n");
+        out.push_str("        field -> field\n");
+        out.push_str("      end)\n");
+    }
+    let enum_transforms: Vec<(String, String)> = fields
+        .iter()
+        .filter_map(|field| {
+            let expr =
+                elixir_enum_json_transform_expr("value", &field.ty, field.optional, app_module, json_value_enums)?;
+            Some((format!(":{}", elixir_safe_atom(&field.name.to_snake_case())), expr))
+        })
+        .collect();
+    if !enum_transforms.is_empty() {
+        out.push_str("      |> Enum.map(fn\n");
+        for (key, expr) in enum_transforms {
+            out.push_str(&format!(
+                "        {{key, value}} when key in [{key}] ->\n          {{key, {expr}}}\n"
+            ));
+        }
+        out.push_str("        field -> field\n");
+        out.push_str("      end)\n");
+    }
+    out.push_str("      |> Enum.into(%{})\n");
+    out.push_str("      |> Jason.Encoder.encode(opts)\n");
+    out.push_str("    end\n");
+    out.push_str("  end\n");
 
     if typ.name == "HeaderMetadata" {
         out.push('\n');
@@ -579,6 +665,94 @@ fn elixir_flat_enum_jason_encoder(
     )
 }
 
+/// Emit the module-local `to_json/1` converter for a non-flat `NifTaggedEnum` (a data enum
+/// whose Elixir runtime value is an atom for unit variants and `{:variant, payload}` for data
+/// variants). Jason cannot encode tuples and has no context for an atom's containing serde tag,
+/// so the parent struct encoder calls this helper on fields of this type. ~keep
+fn elixir_nonflat_enum_to_json(enum_def: &crate::core::ir::EnumDef, declared_variants: &[&EnumVariant]) -> String {
+    use crate::backends::rustler::elixir_escape::{elixir_atom_body, escape_elixir_string_literal};
+    use crate::codegen::naming::{wire_field_name, wire_variant_value};
+
+    let repr = serde_enum_repr(enum_def);
+    let mut out = String::from("\n  @doc false\n");
+    let mut has_data = false;
+    for variant in declared_variants {
+        let atom = elixir_variant_atom(&variant.name);
+        let wire = escape_elixir_string_literal(&wire_variant_value(
+            &variant.name,
+            variant.serde_rename.as_deref(),
+            enum_def.serde_rename_all.as_deref(),
+        ));
+        let variant_repr = if variant.serde_untagged {
+            SerdeEnumRepr::Untagged
+        } else {
+            repr.clone()
+        };
+        if variant.fields.is_empty() {
+            let json = match &variant_repr {
+                SerdeEnumRepr::External => format!("\"{wire}\""),
+                SerdeEnumRepr::Internal { tag } | SerdeEnumRepr::Adjacent { tag, .. } => {
+                    format!("%{{\"{}\" => \"{wire}\"}}", escape_elixir_string_literal(tag))
+                }
+                SerdeEnumRepr::Untagged => "nil".to_string(),
+            };
+            out.push_str(&format!("  def to_json(:{atom}), do: {json}\n"));
+            continue;
+        }
+        has_data = true;
+        let rename_entries: Vec<String> = variant
+            .fields
+            .iter()
+            .filter_map(|field| {
+                let wire_field = wire_field_name(&field.name, field.serde_rename.as_deref(), None);
+                (wire_field != field.name).then(|| {
+                    format!(
+                        ":{} => \"{}\"",
+                        elixir_atom_body(&field.name),
+                        escape_elixir_string_literal(&wire_field)
+                    )
+                })
+            })
+            .collect();
+        let renames = if rename_entries.is_empty() {
+            "%{}".to_string()
+        } else {
+            format!("%{{{}}}", rename_entries.join(", "))
+        };
+        let payload = format!("__alef_wire_payload(payload, {renames})");
+        let body = match &variant_repr {
+            SerdeEnumRepr::External => format!("%{{\"{wire}\" => {payload}}}"),
+            SerdeEnumRepr::Internal { tag } => format!(
+                "__alef_merge_tag({payload}, \"{}\", \"{wire}\")",
+                escape_elixir_string_literal(tag)
+            ),
+            SerdeEnumRepr::Adjacent { tag, content } => format!(
+                "%{{\"{}\" => \"{wire}\", \"{}\" => {payload}}}",
+                escape_elixir_string_literal(tag),
+                escape_elixir_string_literal(content)
+            ),
+            SerdeEnumRepr::Untagged => payload,
+        };
+        out.push_str(&format!("  def to_json({{:{atom}, payload}}) do\n    {body}\n  end\n"));
+    }
+    out.push_str("  def to_json(value), do: value\n");
+    if has_data {
+        out.push_str(
+            "\n  defp __alef_wire_payload(%{} = data, renames) do\n    \
+             Enum.reduce(data, %{}, fn {key, value}, acc ->\n      \
+             wire_key =\n        \
+             if is_atom(key), do: Map.get(renames, key, Atom.to_string(key)), else: to_string(key)\n\n      \
+             Map.put(acc, wire_key, value)\n    \
+             end)\n  \
+             end\n\n  \
+             defp __alef_wire_payload(value, _renames), do: value\n\n  \
+             defp __alef_merge_tag(%{} = payload, tag, wire), do: Map.put(payload, tag, wire)\n\n  \
+             defp __alef_merge_tag(_payload, tag, wire), do: %{tag => wire}\n",
+        );
+    }
+    out
+}
+
 /// `core_import`/`configured_features` decide which variants this Elixir-facing module
 /// documents and exposes, via the same [`enum_variant_declaration`] authority
 /// `gen_bindings::types::gen_enum` (this crate's own NIF declaration, `gen_bindings/types.rs`)
@@ -929,6 +1103,8 @@ pub(crate) fn gen_elixir_enum_module_with_known_types(
                 app_module,
                 &declared_variants,
             ));
+        } else {
+            out.push_str(&elixir_nonflat_enum_to_json(enum_def, &declared_variants));
         }
     }
 

@@ -48,6 +48,66 @@ fn emit_function_doc(out: &mut String, doc: &str, version: &crate::core::ir::Ver
     }
 }
 
+/// Docs/backend shared view of how the Elixir public facade shapes a function's parameters.
+#[derive(Debug, Clone)]
+pub(crate) struct ElixirParamShape {
+    /// Emitted safe parameter names, in declaration order.
+    pub names: Vec<String>,
+    /// Whether each parameter is optional in the lowered host API.
+    pub optional: Vec<bool>,
+    /// Number of leading positional parameters (the rest are folded into keyword `opts`).
+    pub required_count: usize,
+    /// Whether trailing parameters are exposed through a single `opts \\ []` keyword list.
+    pub use_keyword_opts: bool,
+}
+
+/// Compute the Elixir facade's parameter lowering for `params` against `api`.
+pub(crate) fn elixir_param_shape(params: &[crate::core::ir::ParamDef], api: &ApiSurface) -> ElixirParamShape {
+    let opaque_types: AHashSet<String> = api
+        .types
+        .iter()
+        .filter(|t| t.is_opaque)
+        .map(|t| t.name.clone())
+        .collect();
+    let default_types: AHashSet<String> = api
+        .types
+        .iter()
+        .filter(|t| t.has_default && !t.is_opaque)
+        .map(|t| t.name.clone())
+        .collect();
+    let param_types: Vec<String> = params
+        .iter()
+        .map(|p| {
+            let base = elixir_typespec(&p.ty, &opaque_types, &default_types);
+            if p.optional && !base.ends_with("| nil") {
+                format!("{base} | nil")
+            } else {
+                base
+            }
+        })
+        .collect();
+    let trailing_optional_count = params
+        .iter()
+        .rev()
+        .zip(param_types.iter().rev())
+        .take_while(|(p, type_str)| p.optional || type_str.contains("| nil"))
+        .count();
+    let names: Vec<String> = params.iter().map(|p| elixir_safe_param_name(&p.name)).collect();
+    let required_count = params.len() - trailing_optional_count;
+    let use_keyword_opts = trailing_optional_count >= 2;
+    let optional = params
+        .iter()
+        .enumerate()
+        .map(|(idx, p)| p.optional || (trailing_optional_count > 0 && idx >= required_count))
+        .collect();
+    ElixirParamShape {
+        names,
+        optional,
+        required_count,
+        use_keyword_opts,
+    }
+}
+
 pub(super) fn generate_public_api(
     api: &ApiSurface,
     config: &ResolvedCrateConfig,

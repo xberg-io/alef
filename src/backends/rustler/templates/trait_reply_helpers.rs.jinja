@@ -1,5 +1,6 @@
-/// Dispatch a trait-bridge message on a Tokio blocking thread when a runtime is available, and
-/// inline off a runtime. `spawn_blocking` calls `Handle::current()` and panics with no runtime. ~keep
+/// Dispatch a trait-bridge message on a blocking thread that BEAM does not manage.
+/// `tokio::task::spawn_blocking` calls `Handle::current()` and panics with no runtime; the shared
+/// NIF runtime's blocking pool is always available and safe to use from a NIF scheduler thread. ~keep
 fn alef_trait_send<F>(send: F)
 where
     F: FnOnce() + Send + 'static,
@@ -7,7 +8,7 @@ where
     if tokio::runtime::Handle::try_current().is_ok() {
         let _ = tokio::task::spawn_blocking(send);
     } else {
-        send();
+        let _ = alef_nif_runtime().spawn_blocking(send);
     }
 }
 
