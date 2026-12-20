@@ -173,7 +173,7 @@ fn config_converter_reuses_the_module_level_native_cache() {
         "the converter must not look for an instance-attribute cache:\n{api_py}"
     );
     assert!(
-        api_py.contains("_ALEF_NATIVE_CACHE: dict[int, tuple[Any, object]] = {}\n"),
+        api_py.contains("_ALEF_NATIVE_CACHE: dict[int, tuple[Any, object, Any]] = {}\n"),
         "the generated module must declare the private identity cache:\n{api_py}"
     );
     assert!(
@@ -189,8 +189,24 @@ fn config_converter_reuses_the_module_level_native_cache() {
         "a cached object of the wrong native type must be rebuilt:\n{api_py}"
     );
     assert!(
-        api_py.contains("_ALEF_NATIVE_CACHE[id(value)] = (weakref.ref(value), _alef_native)"),
-        "the built object must be stored under the value's id with a weakref:\n{api_py}"
+        api_py.contains("_ALEF_NATIVE_CACHE[id(value)] = (weakref.ref(value), _alef_native, _alef_fingerprint)"),
+        "the built object must be stored under the value's id with a weakref and fingerprint:\n{api_py}"
+    );
+    assert!(
+        api_py.contains("_alef_cached[2] == _alef_fingerprint"),
+        "the cache must be rejected when a mutable nested value changes:\n{api_py}"
+    );
+    assert!(
+        api_py.contains("def _alef_cache_fingerprint(value: Any, _path: frozenset[int] = frozenset()) -> Any:"),
+        "the module must define a recursive mutable-container fingerprint:\n{api_py}"
+    );
+    assert!(
+        api_py.contains("return (\"cycle\", id(value))"),
+        "the fingerprint must guard against cyclic containers:\n{api_py}"
+    );
+    assert!(
+        api_py.contains("return (\"id\", id(value))"),
+        "an unhashable leaf must fall back to its id instead of raising:\n{api_py}"
     );
     assert!(
         api_py.contains("import weakref\n"),
