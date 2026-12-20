@@ -18,6 +18,7 @@ use crate::backends::kotlin::template_env;
 use crate::core::backend::{Backend, BuildConfig, BuildDependency, Capabilities, GeneratedFile};
 use crate::core::config::{AdapterPattern, KotlinFfiStyle, KotlinTarget, Language, ResolvedCrateConfig};
 use crate::core::ir::{ApiSurface, EnumDef, ErrorDef, FunctionDef, MethodDef, ParamDef, TypeDef, TypeRef};
+use crate::core::jni::bridge_class_name;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -912,11 +913,13 @@ fn generate_jni(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
         files.push(client_file);
     }
     let package = jni_emitter::jni_kotlin_package(config);
+    let mut emitted_dispatcher = false;
     for bridge_cfg in config.trait_bridges_for(Language::Kotlin) {
         if bridge_cfg.register_fn.is_none() {
             continue;
         }
         if let Some(trait_def) = api.types.iter().find(|t| t.is_trait && t.name == bridge_cfg.trait_name) {
+            let mapper_object = format!("{}Json", bridge_class_name(&config.name));
             let (filename, content) =
                 crate::backends::kotlin_android::trait_bridge::gen_jni_dispatcher_file_with_exceptions(
                     &package,
@@ -926,13 +929,26 @@ fn generate_jni(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
                     api,
                     &std::collections::HashSet::new(),
                     config.trait_bridge_preserves_error_source(Language::Jni),
+                    &mapper_object,
                 );
             files.push(GeneratedFile {
                 path: jni_emitter::jni_output_path(config, &filename),
                 content,
                 generated_header: true,
             });
+            emitted_dispatcher = true;
         }
+    }
+    if emitted_dispatcher {
+        let mapper_object = format!("{}Json", bridge_class_name(&config.name));
+        files.push(GeneratedFile {
+            path: jni_emitter::jni_output_path(config, &format!("{mapper_object}.kt")),
+            content: crate::backends::kotlin_android::gen_bindings::shared_json_mapper_content(
+                &package,
+                &mapper_object,
+            ),
+            generated_header: true,
+        });
     }
     Ok(files)
 }

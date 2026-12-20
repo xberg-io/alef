@@ -2840,7 +2840,16 @@ object PropertyNamingStrategies {
 }
 "#;
 
+    let shared_mapper_source = r#"package dev.sample_crate
+
+internal object DemoBridgeJson {
+    val mapper = com.fasterxml.jackson.module.kotlin.jacksonObjectMapper()
+}
+"#;
+
     let directory = tempfile::tempdir().expect("temporary Kotlin project");
+    let shared_mapper_path = directory.path().join("DemoBridgeJson.kt");
+    std::fs::write(&shared_mapper_path, shared_mapper_source).expect("write shared mapper stub");
     let host_path = directory.path().join("Host.kt");
     let dispatcher_path = directory.path().join("TextBackendJniDispatcher.kt");
     let jackson_module_path = directory.path().join("JacksonModuleStubs.kt");
@@ -2854,6 +2863,7 @@ object PropertyNamingStrategies {
     let compile = std::process::Command::new("kotlinc")
         .arg(&host_path)
         .arg(&dispatcher_path)
+        .arg(&shared_mapper_path)
         .arg(&jackson_module_path)
         .arg(&jackson_databind_path)
         .arg("-include-runtime")

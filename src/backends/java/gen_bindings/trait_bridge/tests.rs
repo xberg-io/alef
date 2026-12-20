@@ -1112,6 +1112,69 @@ fn writeback_process_stub_declares_out_document_and_marshals_it() {
         "vtable slot must be assigned the upcall stub;\nactual:\n{}",
         files.bridge_content
     );
+    assert!(
+        files
+            .interface_content
+            .contains("Document process(Document document) throws Exception;"),
+        "interface must let the host return the updated document;\nactual:\n{}",
+        files.interface_content
+    );
+    assert!(
+        files
+            .bridge_content
+            .contains("Document __alef_wb_result = impl.process(document);"),
+        "handler must capture the host's returned document;\nactual:\n{}",
+        files.bridge_content
+    );
+}
+
+#[test]
+fn writeback_param_not_last_keeps_vtable_order() {
+    let mut document = ParamDef {
+        name: "document".to_string(),
+        ty: TypeRef::Named("Document".to_string()),
+        ..Default::default()
+    };
+    document.is_ref = true;
+    document.is_mut = true;
+    let config = ParamDef {
+        name: "config".to_string(),
+        ty: TypeRef::Named("Config".to_string()),
+        is_ref: true,
+        ..Default::default()
+    };
+    let trait_def = make_trait(
+        "PostProcessor",
+        vec![make_method("process", TypeRef::Unit, vec![document, config])],
+    );
+    let visible = all_named_visible(&trait_def.methods);
+    let excluded = HashSet::new();
+    let files = gen_trait_bridge_files(
+        &trait_def,
+        "krz",
+        "dev.sample_crate",
+        false,
+        None,
+        None,
+        &visible,
+        &excluded,
+        &[],
+    );
+
+    assert!(
+        files.bridge_content.contains(
+            "private int handleProcess(MemorySegment userData, MemorySegment document_in, MemorySegment outDocument, MemorySegment config_in, MemorySegment outError)"
+        ),
+        "outDocument must follow document, not config;\nactual:\n{}",
+        files.bridge_content
+    );
+    assert!(
+        files.bridge_content.contains(
+            "ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS"
+        ),
+        "descriptor must mirror the vtable slot order;\nactual:\n{}",
+        files.bridge_content
+    );
 }
 
 #[test]
@@ -1219,5 +1282,77 @@ fn defaulted_trait_method_is_optional_and_skipped_in_vtable_until_overridden() {
         files.vtable_slot_names,
         vec!["render", "capabilities", "free_string", "free_user_data"],
         "optional methods must keep their vtable slot even when their pointer is left null"
+    );
+}
+
+fn mut_param_method(ty_name: &str) -> (TypeDef, HashSet<&'static str>) {
+    let mut param = ParamDef {
+        name: "document".to_string(),
+        ty: TypeRef::Named(ty_name.to_string()),
+        ..Default::default()
+    };
+    param.is_ref = true;
+    param.is_mut = true;
+    let trait_def = make_trait(
+        "PostProcessor",
+        vec![make_method("process", TypeRef::Unit, vec![param])],
+    );
+    (trait_def, HashSet::new())
+}
+
+#[test]
+fn writeback_null_return_skips_out_slot() {
+    let (trait_def, _) = mut_param_method("Document");
+    let visible = all_named_visible(&trait_def.methods);
+    let excluded = HashSet::new();
+    let files = gen_trait_bridge_files(
+        &trait_def,
+        "krz",
+        "dev.sample_crate",
+        false,
+        None,
+        None,
+        &visible,
+        &excluded,
+        &[],
+    );
+    let bridge = &files.bridge_content;
+    assert!(
+        bridge.contains("if (__alef_wb_result != null) {"),
+        "a null host return must leave the out slot untouched;\nactual:\n{bridge}"
+    );
+    assert!(
+        !bridge.contains("\"null\" :"),
+        "must not serialise a literal null document;\nactual:\n{bridge}"
+    );
+}
+
+#[test]
+fn writeback_opaque_mut_param_is_not_written_back() {
+    let (trait_def, _) = mut_param_method("Handle");
+    let visible = all_named_visible(&trait_def.methods);
+    let excluded = HashSet::new();
+    let opaque: HashSet<String> = ["Handle".to_string()].into_iter().collect();
+    let files = gen_trait_bridge_files_with_opaque(
+        &trait_def,
+        "krz",
+        "dev.sample_crate",
+        false,
+        None,
+        None,
+        &visible,
+        &excluded,
+        &[],
+        &opaque,
+    );
+    assert!(
+        !files.bridge_content.contains("__alef_wb_json") && !files.bridge_content.contains("outDocument"),
+        "opaque handle must not use the JSON write-back channel;\nactual:\n{}",
+        files.bridge_content
+    );
+    assert!(
+        files.interface_content.contains("void process(Handle document)"),
+        "interface must keep a void return for an opaque handle;\nactual:\n{}",
+        files.interface_content
     );
 }

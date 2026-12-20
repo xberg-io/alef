@@ -116,6 +116,7 @@ pub(crate) fn gen_trait_bridge_files_with_exceptions(
         api,
         options.excluded_types,
         options.preserve_exceptions,
+        &format!("{bridge_class_name}Json"),
     ));
 
     files
@@ -134,6 +135,7 @@ pub fn gen_jni_dispatcher_file(
     trait_def: &TypeDef,
     api: &crate::core::ir::ApiSurface,
     effective_excluded_types: &std::collections::HashSet<String>,
+    mapper_object: &str,
 ) -> (String, String) {
     gen_jni_dispatcher_file_with_exceptions(
         package,
@@ -143,6 +145,7 @@ pub fn gen_jni_dispatcher_file(
         api,
         effective_excluded_types,
         false,
+        mapper_object,
     )
 }
 
@@ -154,6 +157,7 @@ pub(crate) fn gen_jni_dispatcher_file_with_exceptions(
     api: &crate::core::ir::ApiSurface,
     effective_excluded_types: &std::collections::HashSet<String>,
     preserve_exceptions: bool,
+    mapper_object: &str,
 ) -> (String, String) {
     let visible_type_names: std::collections::HashSet<&str> = api
         .types
@@ -164,8 +168,6 @@ pub(crate) fn gen_jni_dispatcher_file_with_exceptions(
         .collect();
 
     let mut imports = BTreeSet::new();
-    imports.insert("com.fasterxml.jackson.module.kotlin.jacksonObjectMapper".to_string());
-    imports.insert("com.fasterxml.jackson.databind.PropertyNamingStrategies".to_string());
     let mut any_async = false;
 
     let opaque_type_names: std::collections::HashSet<String> = api
@@ -261,6 +263,7 @@ pub(crate) fn gen_jni_dispatcher_file_with_exceptions(
             implemented => implemented,
             has_defaulted_methods => has_defaulted_methods,
             preserve_exceptions => preserve_exceptions,
+            mapper_object => mapper_object,
         },
     );
 
@@ -746,6 +749,7 @@ mod dispatcher_tests {
                 &api,
                 &args,
                 preserve,
+                "DemoBridgeJson",
             )
             .1
         };
@@ -809,14 +813,25 @@ mod dispatcher_tests {
             .expect("dispatcher file must be emitted");
 
         assert!(
-            dispatcher.contains(
-                ".setPropertyNamingStrategy(com.fasterxml.jackson.databind.PropertyNamingStrategies.SNAKE_CASE)"
-            ),
-            "mapper must be configured with SNAKE_CASE naming strategy to deserialize Rust snake_case JSON into Kotlin camelCase fields:\n{dispatcher}"
+            dispatcher.contains("private val mapper = DemoBridgeJson.mapper"),
+            "dispatcher must use the shared configured mapper:\n{dispatcher}"
+        );
+        let shared = crate::backends::kotlin_android::template_env::render(
+            "kotlin_android_json_mapper.jinja",
+            crate::alef_context! {
+                mapper_object => "DemoBridgeJson",
+                duration_millis_module => crate::backends::kotlin::duration_millis_jackson_module(8),
+            },
         );
         assert!(
-            dispatcher.contains("import com.fasterxml.jackson.databind.PropertyNamingStrategies"),
-            "PropertyNamingStrategies must be imported:\n{dispatcher}"
+            shared.contains(
+                ".setPropertyNamingStrategy(com.fasterxml.jackson.databind.PropertyNamingStrategies.SNAKE_CASE)"
+            ),
+            "shared mapper must be configured with SNAKE_CASE naming strategy:\n{shared}"
+        );
+        assert!(
+            shared.contains("kotlin.time.Duration::class.java"),
+            "shared mapper must register the Duration codec:\n{shared}"
         );
     }
 }
@@ -874,6 +889,7 @@ mod writeback_dispatcher_tests {
             &api,
             &std::collections::HashSet::new(),
             false,
+            "DemoBridgeJson",
         );
 
         let arm = dispatcher.split("\"process\" -> ").nth(1).expect("dispatch arm");
