@@ -234,7 +234,7 @@ pub(crate) enum Commands {
     },
     /// Verify bindings are up to date and API surface parity.
     ///
-    /// Fails by default (no `--exit-code` needed -- see that flag) on every drift/staleness/
+    /// Fails by default on every drift/staleness/
     /// coverage finding this command reports, with one deliberate exception: a drifted
     /// create-once seed -- a pre-existing, unmarked file the write guard refuses to touch
     /// forever, such as a version-bearing installer or manifest whose baked-in content has gone
@@ -246,22 +246,9 @@ pub(crate) enum Commands {
     /// this fatal in your own CI, grep the heading above in the `alef verify` log, or declare
     /// the path `user_owned` in `alef.toml` to silence it once reviewed.
     Verify {
-        /// Deprecated compatibility flag; verification now fails by default -- see this
-        /// command's own doc for exactly what that default failure does and does not cover.
-        #[arg(long, hide = true)]
-        exit_code: bool,
         /// Report drift without returning a failure status.
         #[arg(long)]
         report_only: bool,
-        /// Unsupported compatibility flag; always rejected. Use `alef build` to compile.
-        #[arg(long, hide = true)]
-        compile: bool,
-        /// Unsupported compatibility flag; always rejected. Use `alef lint` to lint.
-        #[arg(long, hide = true)]
-        lint: bool,
-        /// Unsupported compatibility flag; always rejected. Verification covers all configured languages.
-        #[arg(long, value_delimiter = ',', hide = true)]
-        lang: Option<Vec<String>>,
     },
     /// Show diff of what would change without writing.
     Diff {
@@ -624,10 +611,6 @@ pub(crate) enum E2eAction {
         /// Comma-separated list of languages.
         #[arg(long, value_delimiter = ',')]
         lang: Option<Vec<String>>,
-        /// Generate standalone test apps using registry (published) package
-        /// versions instead of local path dependencies.
-        #[arg(long)]
-        registry: bool,
         /// Fail the run when a configured formatter's executable is not installed.
         ///
         /// See `alef all --strict`; a formatter that runs and rejects the code always
@@ -879,27 +862,27 @@ mod tests {
     }
 
     #[test]
-    fn verify_is_strict_by_default_and_accepts_compatibility_flags() {
+    fn verify_is_strict_by_default_and_rejects_removed_flags() {
         let strict = Cli::try_parse_from(["alef", "verify"]).expect("strict verify command");
-        let Commands::Verify {
-            exit_code, report_only, ..
-        } = strict.command
-        else {
+        let Commands::Verify { report_only } = strict.command else {
             panic!("expected verify command");
         };
-        assert!(!exit_code);
         assert!(!report_only);
 
-        let compatible =
-            Cli::try_parse_from(["alef", "verify", "--exit-code", "--report-only"]).expect("compatible verify command");
-        let Commands::Verify {
-            exit_code, report_only, ..
-        } = compatible.command
-        else {
+        let report = Cli::try_parse_from(["alef", "verify", "--report-only"]).expect("report-only verify command");
+        let Commands::Verify { report_only } = report.command else {
             panic!("expected verify command");
         };
-        assert!(exit_code);
         assert!(report_only);
+
+        for flag in [&["--exit-code"][..], &["--compile"], &["--lint"], &["--lang", "python"]] {
+            let mut argv = vec!["alef", "verify"];
+            argv.extend_from_slice(flag);
+            assert!(
+                Cli::try_parse_from(argv).is_err(),
+                "removed flag {flag:?} must be rejected"
+            );
+        }
     }
 }
 

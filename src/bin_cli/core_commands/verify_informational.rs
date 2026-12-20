@@ -2,8 +2,8 @@
 //! verdict.
 //!
 //! ~keep Own module rather than blocks inline in `verify.rs`: that file sits at the repo's
-//! 1,000-line cap (`file-modularization` in CLAUDE.md), mirroring `verify_flags.rs`'s and
-//! `verify_dart_bridge.rs`'s identical reason for existing as their own files.
+//! 1,000-line cap (`file-modularization` in CLAUDE.md), mirroring
+//! `verify_dart_bridge.rs`'s identical reason for existing as its own file.
 //!
 //! ~keep [`report_untracked_records`] is the one partial exception to "informational": its
 //! printing is unconditional and gate-free like everything else here, but the findings it

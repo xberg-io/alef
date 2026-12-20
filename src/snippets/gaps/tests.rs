@@ -520,7 +520,6 @@ fn readme_only_references_honor_language_redirects_and_prefixes() {
     let readme: crate::core::config::ReadmeConfig = serde_json::from_value(serde_json::json!({
         "template_dir": null,
         "snippets_dir": "docs-site/src/snippets",
-        "config": null,
         "output_pattern": null,
         "discord_url": null,
         "banner_url": null,

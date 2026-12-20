@@ -21,7 +21,6 @@ fn readme_config(root: &std::path::Path, template_dir: PathBuf) -> ResolvedCrate
         readme: Some(ReadmeConfig {
             template_dir: Some(template_dir),
             snippets_dir: None,
-            config: None,
             output_pattern: None,
             discord_url: None,
             banner_url: None,

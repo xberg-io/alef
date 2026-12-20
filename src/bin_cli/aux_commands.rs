@@ -106,16 +106,9 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
             match action {
                 E2eAction::Generate {
                     lang,
-                    registry,
                     strict,
                     no_strict_assertions,
                 } => {
-                    if registry {
-                        tracing::warn!(
-                            "`alef e2e generate --registry` is deprecated -- `alef e2e generate` is \
-                             local-mode only. Use `alef test-apps generate` instead."
-                        );
-                    }
                     if no_strict_assertions {
                         // SAFETY: single-threaded CLI dispatch; no concurrent env access here.
                         unsafe { std::env::set_var(crate::e2e::codegen::STRICT_ASSERTIONS_ENV, "0") };
@@ -136,16 +129,8 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
                         let fixture_hash = cache::hash_directory(fixtures_dir).unwrap_or_default();
                         let api = pipeline::extract(e2e_crate, config_path, false)?;
                         let ir_json = serde_json::to_string(&api)?;
-                        let cache_key = e2e_stage_cache_key(registry, lang.as_deref());
-                        let effective_e2e_config;
-                        let e2e_ref = if registry {
-                            let mut cloned = this_e2e_config.clone();
-                            cloned.dep_mode = crate::core::config::e2e::DependencyMode::Registry;
-                            effective_e2e_config = cloned;
-                            &effective_e2e_config
-                        } else {
-                            this_e2e_config
-                        };
+                        let cache_key = e2e_stage_cache_key(lang.as_deref());
+                        let e2e_ref = this_e2e_config;
                         let stage_hash = cache::compute_stage_hash(&ir_json, &cache_key, &config_toml, &fixture_hash);
                         let sources_hash = cache::sources_hash(&e2e_crate.sources)?;
                         let alef_toml_bytes = cache::read_alef_toml_bytes(config_path);
@@ -169,11 +154,7 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
                             tracing::info!("E2E tests up to date (cached)");
                             continue;
                         }
-                        if registry {
-                            tracing::info!("Generating e2e test apps (registry mode)...");
-                        } else {
-                            tracing::info!("Generating e2e test suites...");
-                        }
+                        tracing::info!("Generating e2e test suites...");
                         let languages = lang.as_deref();
                         let (files, generator_error) = crate::e2e::generate_e2e_for_manifest(
                             e2e_crate,
@@ -616,12 +597,11 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
 /// still uses the bare `e2e` key (correctly -- it is unconditionally unscoped, passing `None` to
 /// `generate_e2e`), so `alef all` and `alef e2e generate` no longer warm each other's stage cache
 /// and each pays one regeneration after the other ran. ~keep
-fn e2e_stage_cache_key(registry: bool, lang: Option<&[String]>) -> String {
-    let stage = if registry { "e2e-registry" } else { "e2e" };
+fn e2e_stage_cache_key(lang: Option<&[String]>) -> String {
     let selector = lang
         .map(|languages| languages.join("-"))
         .unwrap_or_else(|| "all".to_string());
-    format!("{stage}-{selector}")
+    format!("e2e-{selector}")
 }
 
 /// `alef test-apps run`'s "did the requested targets actually run" gate.
@@ -690,8 +670,8 @@ mod tests {
         let ir_json = r#"{"crate_name":"sample_crate"}"#;
         let config_toml = "[e2e]\nlanguages = [\"python\", \"node\"]\n";
         let scoped_langs = vec!["python".to_string()];
-        let scoped_key = e2e_stage_cache_key(false, Some(&scoped_langs));
-        let full_key = e2e_stage_cache_key(false, None);
+        let scoped_key = e2e_stage_cache_key(Some(&scoped_langs));
+        let full_key = e2e_stage_cache_key(None);
 
         let python_output = tmp.path().join("e2e/python/test_smoke.py");
         std::fs::create_dir_all(python_output.parent().expect("output parent")).expect("create output dir");
@@ -716,18 +696,13 @@ mod tests {
     }
 
     #[test]
-    fn e2e_stage_cache_key_separates_registry_mode_and_language_selections() {
+    fn e2e_stage_cache_key_separates_language_selections() {
         let python = vec!["python".to_string()];
         let node = vec!["node".to_string()];
 
-        assert_eq!(e2e_stage_cache_key(false, None), "e2e-all");
-        assert_eq!(e2e_stage_cache_key(true, None), "e2e-registry-all");
-        assert_eq!(e2e_stage_cache_key(false, Some(&python)), "e2e-python");
-        assert_eq!(e2e_stage_cache_key(true, Some(&python)), "e2e-registry-python");
-        assert_ne!(
-            e2e_stage_cache_key(false, Some(&python)),
-            e2e_stage_cache_key(false, Some(&node))
-        );
+        assert_eq!(e2e_stage_cache_key(None), "e2e-all");
+        assert_eq!(e2e_stage_cache_key(Some(&python)), "e2e-python");
+        assert_ne!(e2e_stage_cache_key(Some(&python)), e2e_stage_cache_key(Some(&node)));
     }
 
     /// The regression this fix closes: before `ensure_requested_test_app_targets_ran` existed,

@@ -244,7 +244,7 @@ pub struct E2eConfig {
     #[serde(default)]
     pub harness: HarnessConfig,
     /// Dependency mode: `Local` (default) or `Registry`.
-    /// Set at runtime via `--registry` CLI flag; not serialized from TOML.
+    /// Set at runtime by `alef test-apps generate`; not serialized from TOML.
     #[serde(skip)]
     pub dep_mode: DependencyMode,
     /// Registry-mode configuration from `[e2e.registry]`.

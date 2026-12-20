@@ -77,8 +77,9 @@ pub fn detect_legacy_keys(raw_toml: &str) -> Result<(), LegacyConfigError> {
         .keys()
         .filter_map(|k| suggestions.get(k.as_str()).map(|s| (k.clone(), *s)))
         .collect();
+    let removed = removed_nested_format_keys(&table);
 
-    if found.is_empty() {
+    if found.is_empty() && removed.is_empty() {
         return Ok(());
     }
 
@@ -86,7 +87,7 @@ pub fn detect_legacy_keys(raw_toml: &str) -> Result<(), LegacyConfigError> {
 
     let line_map = first_occurrence_lines(raw_toml, found.iter().map(|(k, _)| k.as_str()));
 
-    let keys: Vec<LegacyKey> = found
+    let mut keys: Vec<LegacyKey> = found
         .into_iter()
         .map(|(key, suggestion)| {
             let line = line_map.get(key.as_str()).copied().unwrap_or(1);
@@ -97,54 +98,58 @@ pub fn detect_legacy_keys(raw_toml: &str) -> Result<(), LegacyConfigError> {
             }
         })
         .collect();
+    keys.extend(removed.into_iter().map(|key| LegacyKey {
+        line: nested_key_line(raw_toml, &key),
+        key,
+        suggestion: FORMAT_REMOVED.to_string(),
+    }));
 
     Err(LegacyConfigError { keys })
 }
 
-/// Strip deprecated `format` and `format_overrides` keys from a parsed TOML value
-/// before deserialization, emitting a warning string for each removed key.
-///
-/// This provides backward compatibility: old `alef.toml` files that still have
-/// `[workspace.format]` / `[workspace.format_overrides]` / `[[crates]] format` /
-/// `[[crates]] format_overrides` will parse cleanly instead of failing with
-/// `deny_unknown_fields`.
-pub fn strip_deprecated_keys(value: &mut toml::Value) -> Vec<String> {
-    let mut warnings = Vec::new();
-    let Some(root) = value.as_table_mut() else {
-        return warnings;
-    };
-    if let Some(ws) = root.get_mut("workspace").and_then(|v| v.as_table_mut()) {
-        if ws.remove("format").is_some() {
-            warnings.push(
-                "[workspace.format] is deprecated and ignored — alef always delegates formatting to poly".to_string(),
-            );
-        }
-        if ws.remove("format_overrides").is_some() {
-            warnings.push(
-                "[workspace.format_overrides] is deprecated and ignored — alef always delegates formatting to poly"
-                    .to_string(),
-            );
-        }
-    }
-    if let Some(crates) = root.get_mut("crates").and_then(|v| v.as_array_mut()) {
-        for entry in crates.iter_mut() {
-            if let Some(tbl) = entry.as_table_mut() {
-                if tbl.remove("format").is_some() {
-                    warnings.push(
-                        "[[crates]] format is deprecated and ignored — alef always delegates formatting to poly"
-                            .to_string(),
-                    );
-                }
-                if tbl.remove("format_overrides").is_some() {
-                    warnings.push(
-                        "[[crates]] format_overrides is deprecated and ignored — alef always delegates formatting to poly"
-                            .to_string(),
-                    );
+/// Suggestion for the `format` / `format_overrides` keys, removed in 1.0.
+const FORMAT_REMOVED: &str =
+    "removed in 1.0: alef always delegates formatting to poly; delete this key and configure formatting in poly.toml";
+
+/// Dotted paths (`workspace.format`, `crates.format_overrides`, ...) of the removed
+/// formatter keys nested under `[workspace]` and `[[crates]]`, in document order.
+fn removed_nested_format_keys(table: &toml::Table) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut scan = |scope: &str, tbl: &toml::Table| {
+        for key in ["format", "format_overrides"] {
+            if tbl.contains_key(key) {
+                let path = format!("{scope}.{key}");
+                if !found.contains(&path) {
+                    found.push(path);
                 }
             }
         }
+    };
+    if let Some(ws) = table.get("workspace").and_then(|v| v.as_table()) {
+        scan("workspace", ws);
     }
-    warnings
+    if let Some(crates) = table.get("crates").and_then(|v| v.as_array()) {
+        for tbl in crates.iter().filter_map(|v| v.as_table()) {
+            scan("crates", tbl);
+        }
+    }
+    found
+}
+
+/// Best-effort 1-based line of a dotted nested key: the first header (`[a.b`, `[[a.b`) or
+/// `b =` assignment that names it; 1 when none is found.
+fn nested_key_line(raw_toml: &str, dotted: &str) -> usize {
+    let leaf = dotted.rsplit('.').next().unwrap_or(dotted);
+    raw_toml
+        .lines()
+        .position(|line| {
+            let t = line.trim_start();
+            t.starts_with(&format!("[{dotted}")) || t.starts_with(&format!("[[{dotted}")) || {
+                t.strip_prefix(leaf)
+                    .is_some_and(|rest| rest.trim_start().starts_with('='))
+            }
+        })
+        .map_or(1, |idx| idx + 1)
 }
 
 /// Return a map from banned top-level key → migration suggestion string.
@@ -197,16 +202,10 @@ fn build_banned_key_suggestions() -> HashMap<&'static str, &'static str> {
 
     m.insert("languages", "move to `[workspace] languages`");
 
-    for key in [
-        "tools",
-        "dto",
-        "format",
-        "format_overrides",
-        "generate",
-        "generate_overrides",
-        "opaque_types",
-        "sync",
-    ] {
+    m.insert("format", FORMAT_REMOVED);
+    m.insert("format_overrides", FORMAT_REMOVED);
+
+    for key in ["tools", "dto", "generate", "generate_overrides", "opaque_types", "sync"] {
         m.insert(key, "move under `[workspace.<key>]`");
     }
 
@@ -518,7 +517,7 @@ check = "ruff check ."
     }
 
     #[test]
-    fn strip_deprecated_keys_removes_workspace_format() {
+    fn removed_format_keys_fail_at_every_level_naming_the_replacement() {
         let toml_str = r#"
 [workspace]
 languages = ["python"]
@@ -539,15 +538,31 @@ enabled = true
 [crates.format_overrides.node]
 enabled = false
 "#;
-        let mut value: toml::Value = toml::from_str(toml_str).unwrap();
-        let warnings = strip_deprecated_keys(&mut value);
-        assert!(!warnings.is_empty(), "expected deprecation warnings");
-        let cfg: crate::core::config::NewAlefConfig = value.try_into().unwrap();
-        assert_eq!(cfg.workspace.languages.len(), 1);
+        let err = detect_legacy_keys(toml_str).unwrap_err();
+        let keys: Vec<&str> = err.keys().iter().map(|k| k.key.as_str()).collect();
+        assert_eq!(
+            keys,
+            [
+                "workspace.format",
+                "workspace.format_overrides",
+                "crates.format",
+                "crates.format_overrides"
+            ]
+        );
+        for k in err.keys() {
+            assert_eq!(k.suggestion, FORMAT_REMOVED);
+            assert!(k.line > 1, "line for `{}` should be located, got {}", k.key, k.line);
+        }
     }
 
     #[test]
-    fn strip_deprecated_keys_returns_empty_for_clean_config() {
+    fn top_level_format_keys_point_at_poly_not_workspace() {
+        let err = detect_legacy_keys("[format]\nenabled = true\n").unwrap_err();
+        assert_eq!(err.keys()[0].suggestion, FORMAT_REMOVED);
+    }
+
+    #[test]
+    fn clean_config_has_no_removed_format_keys() {
         let toml_str = r#"
 [workspace]
 languages = ["python"]
@@ -556,8 +571,6 @@ languages = ["python"]
 name = "foo"
 sources = ["src/lib.rs"]
 "#;
-        let mut value: toml::Value = toml::from_str(toml_str).unwrap();
-        let warnings = strip_deprecated_keys(&mut value);
-        assert!(warnings.is_empty(), "expected no warnings for clean config");
+        assert!(detect_legacy_keys(toml_str).is_ok());
     }
 }

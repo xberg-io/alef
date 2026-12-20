@@ -100,7 +100,7 @@ fn generate(root: &Path) -> Output {
 }
 
 fn verify(root: &Path) -> Output {
-    run(alef().args(["verify", "--exit-code"]), root)
+    run(alef().args(["verify"]), root)
 }
 
 fn remove_function(content: &str, name: &str) -> String {

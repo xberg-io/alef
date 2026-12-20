@@ -623,9 +623,6 @@ pub mod toolchain {
     /// JVM bytecode target for the Kotlin/JVM backend.
     pub const KOTLIN_JVM_TARGET: &str = "21";
 
-    #[deprecated(since = "0.16.4", note = "use JAVA_JVM_TARGET or KOTLIN_JVM_TARGET")]
-    pub const JVM_TARGET: &str = "25";
-
     /// Minimum macOS deployment target for every emitted `Package.swift`: the oldest macOS Apple
     /// still supports, raised when Apple drops a release (ADR 0021). SwiftPM platform enums take
     /// the major only, so `"15.0"` renders as `.macOS(.v15)`.

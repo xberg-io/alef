@@ -211,7 +211,7 @@ fn default_cli_tests(version: &str) -> Vec<HomebrewCliTest> {
 /// Stub README emitted in local mode.
 fn stub_readme() -> String {
     "# homebrew test_app\n\nThis test_app is registry-mode only.\n\
-     Run `alef e2e generate --registry` (or `alef test-apps generate`) to generate it.\n"
+     Run `alef test-apps generate` to generate it.\n"
         .to_string()
 }
 

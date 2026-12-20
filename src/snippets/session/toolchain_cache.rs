@@ -113,7 +113,7 @@ pub(super) fn purge_stale_toolchain_caches(resolved: &[ResolvedSession<'_>], tim
 
 /// The instant a directory must not have been touched since, to be considered reclaimable.
 ///
-/// Mirrors `purge::cleanup_legacy_scratch_directories`: one run's own per-snippet timeout
+/// Mirrors `purge::purge_abandoned_scratch`: one run's own per-snippet timeout
 /// bounds how long a toolchain invocation can go without writing, and [`ABANDONED_GRACE_SECS`] is
 /// the same margin the scratch sweep uses to tell a concurrently running process's work in
 /// progress apart from a crashed run's leftovers. Two alef processes can legitimately share one

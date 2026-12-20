@@ -64,8 +64,6 @@ const CRATE_SCOPED_ARRAY_KEYS: &[&str] = &["adapters", "trait_bridges"];
 const WORKSPACE_SCOPED_KEYS: &[&str] = &[
     "tools",
     "dto",
-    "format",
-    "format_overrides",
     "generate",
     "generate_overrides",
     "output_template",

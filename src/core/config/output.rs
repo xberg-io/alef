@@ -195,8 +195,6 @@ pub enum ScaffoldCargoEnvValue {
 pub struct ReadmeConfig {
     pub template_dir: Option<PathBuf>,
     pub snippets_dir: Option<PathBuf>,
-    /// Deprecated: path to an external YAML config file. Prefer inline fields below.
-    pub config: Option<PathBuf>,
     pub output_pattern: Option<String>,
     /// Discord invite URL used in README templates.
     pub discord_url: Option<String>,

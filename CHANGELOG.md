@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- **BREAKING:** `[workspace.format]`, `[workspace.format_overrides]` and the per-crate `format` / `format_overrides` keys are no longer silently ignored; `alef.toml` containing them now fails with an error naming the replacement. Delete the keys: formatting is always delegated to poly (configure it in `poly.toml`).
+- **BREAKING:** `alef verify --exit-code` (a no-op since verify fails by default) and the never-implemented `--compile`, `--lint` and `--lang` flags; clap now rejects all four as unknown. Use `alef build` and `alef lint` for compiling and linting. `alef diff --exit-code` is unchanged.
+- **BREAKING:** `alef e2e generate --registry`; use `alef test-apps generate`.
+- **BREAKING:** `[crates.readme] config` (external YAML readme config); use the inline `[crates.readme.languages.<lang>]` tables.
+- **BREAKING:** the deprecated `template_versions::toolchain::JVM_TARGET` constant; use `JAVA_JVM_TARGET` or `KOTLIN_JVM_TARGET`.
+- One-time migrations: the `CACHEDIR.TAG` rewrite of alef's pre-0.16 malformed signature (such a tag is now left untouched with a warning) and the sweep of `.alef-snippet-*` directories left directly in a snippet working directory.
+
 ### Fixed
 
 - Rust reference docs restore full source return types for free functions, traits and inherent

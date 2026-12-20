@@ -335,7 +335,6 @@ fn readme_snippet_mappings_count_as_references_for_the_strict_gate() {
     let readme = crate::core::config::ReadmeConfig {
         template_dir: None,
         snippets_dir: Some(PathBuf::from("snippets")),
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,

@@ -97,7 +97,6 @@ fn test_template_version_in_install_command() {
     config.readme = Some(ReadmeConfig {
         template_dir: Some(tmp.clone()),
         snippets_dir: None,
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,
@@ -432,7 +431,6 @@ fn rust_readme_follows_the_core_crate_directory_not_the_crate_name() {
         let mut readme_cfg = crate::core::config::ReadmeConfig {
             template_dir: None,
             snippets_dir: None,
-            config: None,
             output_pattern: None,
             discord_url: None,
             banner_url: None,
@@ -661,7 +659,6 @@ fn test_generate_rust_readme_emitted_when_explicitly_configured() {
     let mut readme_cfg = crate::core::config::ReadmeConfig {
         template_dir: None,
         snippets_dir: None,
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,

@@ -139,11 +139,9 @@ fn purge_stale_workspace_scratch_files(directory: &Path) -> Result<()> {
 /// Sweeps the scratch root [`crate::snippets::scratch::scratch_root`] chose for this spec, removing
 /// entries abandoned by a run that was killed before its guards could drop.
 ///
-/// This exists because moving scratch under `.alef/snippets/tmp` pointed
-/// [`cleanup_legacy_scratch_directories`] — which only ever reads the top level of
-/// `working_directory` — at a set that no longer contains any scratch at all. Without this the
-/// only remaining cleanup was in-process `Drop`, which a `SIGINT` skips entirely, so leftovers
-/// accumulated in the cache root indefinitely.
+/// Scratch lives under `.alef/snippets/tmp`, outside the working directory's top level. Without
+/// this sweep the only cleanup is in-process `Drop`, which a `SIGINT` skips entirely, so
+/// leftovers would accumulate in the cache root indefinitely.
 ///
 /// Logged and tolerated rather than propagated, for the same reason as
 /// [`purge_stale_session_scratch`]: losing a sweep costs cleanliness, while failing preparation
@@ -158,70 +156,4 @@ pub(super) fn purge_abandoned_scratch(spec: &SessionSpec, timeout_secs: u64) {
             "could not purge abandoned snippet scratch"
         );
     }
-}
-
-/// Sweeps `.alef-snippet-*` directories left *directly* in `working_directory` by alef versions
-/// that predate the single scratch destination. Nothing writes there any more, so this covers only
-/// pre-fix leftovers; abandoned scratch from the current layout is [`purge_abandoned_scratch`]'s
-/// job. Deliberately keyed on the `.alef-snippet-` prefix and on directories only: this root is
-/// the consumer's own source directory, not alef's, so anything less specific would be a delete
-/// gate pointed at tracked files. ~keep
-pub(super) fn cleanup_legacy_scratch_directories(working_directory: &Path, timeout_secs: u64) -> Result<()> {
-    let stale_after = std::time::Duration::from_secs(timeout_secs.saturating_add(60));
-    let entries = std::fs::read_dir(working_directory).map_err(|error| {
-        Error::Other(format!(
-            "reading snippet working directory {}: {error}",
-            working_directory.display()
-        ))
-    })?;
-    for entry in entries {
-        let entry = match entry {
-            Ok(entry) => entry,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(error) => {
-                return Err(Error::Other(format!(
-                    "reading an entry in snippet working directory {}: {error}",
-                    working_directory.display()
-                )));
-            }
-        };
-        let entry_type = match entry.file_type() {
-            Ok(entry_type) => entry_type,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(error) => {
-                return Err(Error::Other(format!(
-                    "reading snippet scratch entry type {}: {error}",
-                    entry.path().display()
-                )));
-            }
-        };
-        if !entry_type.is_dir() || !entry.file_name().to_string_lossy().starts_with(".alef-snippet-") {
-            continue;
-        }
-        let modified = match entry.metadata() {
-            Ok(metadata) => metadata.modified().map_err(|error| {
-                Error::Other(format!(
-                    "reading snippet scratch modification time {}: {error}",
-                    entry.path().display()
-                ))
-            })?,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(error) => {
-                return Err(Error::Other(format!(
-                    "reading snippet scratch metadata {}: {error}",
-                    entry.path().display()
-                )));
-            }
-        };
-        if modified.elapsed().is_ok_and(|age| age >= stale_after)
-            && let Err(error) = std::fs::remove_dir_all(entry.path())
-            && error.kind() != std::io::ErrorKind::NotFound
-        {
-            return Err(Error::Other(format!(
-                "removing stale snippet scratch directory {}: {error}",
-                entry.path().display()
-            )));
-        }
-    }
-    Ok(())
 }

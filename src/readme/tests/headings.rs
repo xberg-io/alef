@@ -104,7 +104,6 @@ fn generate_readmes_warns_but_succeeds_when_a_rendered_readme_has_an_empty_headi
     config.readme = Some(ReadmeConfig {
         template_dir: Some(tmp.clone()),
         snippets_dir: None,
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,

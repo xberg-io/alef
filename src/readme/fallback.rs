@@ -346,9 +346,8 @@ fn configured_output_path(config: &ResolvedCrateConfig, lang: Language) -> anyho
     let Some(readme_cfg) = &config.readme else {
         return Ok(None);
     };
-    let workspace_root = config.workspace_root.clone().unwrap_or_else(|| PathBuf::from("."));
-    let entry = super::template::language_entry(readme_cfg, &workspace_root, super::paths::lang_code(lang))?
-        .unwrap_or(serde_json::Value::Null);
+    let entry =
+        super::template::language_entry(readme_cfg, super::paths::lang_code(lang)).unwrap_or(serde_json::Value::Null);
     Ok(super::paths::configured_output_path(readme_cfg, lang, &entry))
 }
 

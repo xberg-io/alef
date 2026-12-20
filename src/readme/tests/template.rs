@@ -100,7 +100,6 @@ fn test_template_with_output_pattern() {
     config.readme = Some(ReadmeConfig {
         template_dir: Some(tmp.clone()),
         snippets_dir: None,
-        config: None,
         output_pattern: Some("docs/{language}/README.md".to_string()),
         discord_url: None,
         banner_url: None,
@@ -143,7 +142,6 @@ fn should_fail_loudly_when_configured_language_template_does_not_exist() {
     config.readme = Some(ReadmeConfig {
         template_dir: Some(tmp.clone()),
         snippets_dir: None,
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,
@@ -194,7 +192,6 @@ fn should_render_configured_template_content_not_the_generic_fallback() {
     config.readme = Some(ReadmeConfig {
         template_dir: Some(tmp.clone()),
         snippets_dir: None,
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,
@@ -243,7 +240,6 @@ fn should_render_a_heading_with_trailing_hash_in_display_name_escaped() {
     config.readme = Some(ReadmeConfig {
         template_dir: Some(tmp.clone()),
         snippets_dir: None,
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,
@@ -278,7 +274,6 @@ fn test_template_readme_no_lang_entry_falls_back() {
     config.readme = Some(ReadmeConfig {
         template_dir: Some(tmp.clone()),
         snippets_dir: None,
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,
@@ -296,43 +291,10 @@ fn test_template_readme_no_lang_entry_falls_back() {
 }
 
 #[test]
-fn test_template_readme_yaml_config() {
-    let tmp = std::env::temp_dir().join("alef_readme_test_yaml_cfg");
-    let _ = fs::remove_dir_all(&tmp);
-    fs::create_dir_all(&tmp).unwrap();
-
-    fs::write(tmp.join("tmpl.md"), "version={{ version }}").unwrap();
-    let yaml_content = r#"
-languages:
-  python:
-    template: tmpl.md
-    output_path: packages/python/README.md
-"#;
-    fs::write(tmp.join("readme.yaml"), yaml_content).unwrap();
-
-    let mut config = test_config();
-    config.readme = Some(ReadmeConfig {
-        template_dir: Some(tmp.clone()),
-        snippets_dir: None,
-        config: Some(PathBuf::from("readme.yaml")),
-        output_pattern: None,
-        discord_url: None,
-        banner_url: None,
-        languages: std::collections::HashMap::new(),
-        targets: std::collections::HashMap::new(),
-    });
-    config.workspace_root = Some(tmp.clone());
-
-    let api = test_api();
-    let files = generate_readmes(&api, &config, &[Language::Python]).unwrap();
-    assert_eq!(files.len(), 1);
-    assert!(
-        files[0].content.contains("version=0.1.0"),
-        "Expected rendered version, got: {}",
-        files[0].content
-    );
-
-    let _ = fs::remove_dir_all(&tmp);
+fn readme_external_yaml_config_key_is_rejected() {
+    let err = serde_json::from_value::<ReadmeConfig>(serde_json::json!({ "config": "readme.yaml" }))
+        .expect_err("the removed external YAML `config` key must not deserialize");
+    assert!(err.to_string().contains("unknown field `config`"), "got: {err}");
 }
 
 #[test]
@@ -355,7 +317,6 @@ fn test_template_readme_discord_and_banner_url() {
     config.readme = Some(ReadmeConfig {
         template_dir: Some(tmp.clone()),
         snippets_dir: None,
-        config: None,
         output_pattern: None,
         discord_url: Some("https://discord.gg/test".to_string()),
         banner_url: Some("https://img.example.com/banner.png".to_string()),
@@ -402,7 +363,6 @@ fn test_template_readme_no_scaffold_uses_defaults() {
     config.readme = Some(ReadmeConfig {
         template_dir: Some(tmp.clone()),
         snippets_dir: None,
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,
@@ -449,7 +409,6 @@ fn test_template_readme_trailing_newline_not_doubled() {
     config.readme = Some(ReadmeConfig {
         template_dir: Some(tmp.clone()),
         snippets_dir: None,
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,
@@ -511,7 +470,6 @@ fn ffi_template_default_path_follows_configured_output_not_the_crate_name() {
         config.readme = Some(ReadmeConfig {
             template_dir: Some(tmp.clone()),
             snippets_dir: None,
-            config: None,
             output_pattern: None,
             discord_url: None,
             banner_url: None,
@@ -553,7 +511,6 @@ fn node_and_wasm_template_default_paths_follow_configured_crate_dir() {
             config.readme = Some(ReadmeConfig {
                 template_dir: Some(tmp.clone()),
                 snippets_dir: None,
-                config: None,
                 output_pattern: None,
                 discord_url: None,
                 banner_url: None,
@@ -599,7 +556,6 @@ fn ffi_template_explicit_output_path_still_wins_over_the_derived_default() {
     config.readme = Some(ReadmeConfig {
         template_dir: Some(tmp.clone()),
         snippets_dir: None,
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,
@@ -637,7 +593,6 @@ fn test_default_readme_path_rust_when_explicitly_configured() {
     let mut readme_cfg = ReadmeConfig {
         template_dir: None,
         snippets_dir: None,
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,
@@ -682,7 +637,6 @@ fn test_readme_target_root_and_rust_readme_are_generated() {
     config.readme = Some(ReadmeConfig {
         template_dir: Some(tmp.clone()),
         snippets_dir: None,
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,
@@ -715,7 +669,6 @@ fn test_readme_target_requires_output_path() {
     config.readme = Some(ReadmeConfig {
         template_dir: Some(tmp.clone()),
         snippets_dir: None,
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,
@@ -762,7 +715,6 @@ fn test_readme_duplicate_output_path_is_rejected() {
     config.readme = Some(ReadmeConfig {
         template_dir: Some(tmp.clone()),
         snippets_dir: None,
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,
@@ -800,7 +752,6 @@ fn test_template_output_key_alias() {
     config.readme = Some(ReadmeConfig {
         template_dir: Some(tmp.clone()),
         snippets_dir: None,
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,
@@ -830,7 +781,6 @@ fn test_template_readme_default_path_fallthrough() {
     config.readme = Some(ReadmeConfig {
         template_dir: Some(tmp.clone()),
         snippets_dir: None,
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,
@@ -878,7 +828,6 @@ fn should_error_loudly_when_template_uses_snippets_but_none_are_configured() {
     config.readme = Some(ReadmeConfig {
         template_dir: Some(tmp.clone()),
         snippets_dir: None,
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,
@@ -922,7 +871,6 @@ fn test_template_include_snippet_filter() {
     config.readme = Some(ReadmeConfig {
         template_dir: Some(tmp.clone()),
         snippets_dir: Some(PathBuf::from("snippets")),
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,
@@ -979,7 +927,6 @@ fn test_readme_snippet_language_alias_resolves_from_aliased_directory() {
     config.readme = Some(ReadmeConfig {
         template_dir: Some(tmp.clone()),
         snippets_dir: Some(PathBuf::from("snippets")),
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,
@@ -1036,7 +983,6 @@ fn test_readme_snippet_language_alias_does_not_affect_explicit_language_calls() 
     config.readme = Some(ReadmeConfig {
         template_dir: Some(tmp.clone()),
         snippets_dir: Some(PathBuf::from("snippets")),
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,
@@ -1085,7 +1031,6 @@ fn should_error_when_configured_snippets_dir_does_not_exist_even_if_unused() {
     config.readme = Some(ReadmeConfig {
         template_dir: Some(tmp.clone()),
         snippets_dir: Some(PathBuf::from("docs/snippets")),
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,
@@ -1131,7 +1076,6 @@ fn should_error_when_referenced_snippet_file_cannot_be_resolved() {
     config.readme = Some(ReadmeConfig {
         template_dir: Some(tmp.clone()),
         snippets_dir: Some(PathBuf::from("snippets")),
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,
@@ -1223,7 +1167,6 @@ fn test_alef_all_and_cold_readme_produce_same_output() {
     config.readme = Some(ReadmeConfig {
         template_dir: Some(PathBuf::from("templates")),
         snippets_dir: None,
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,
@@ -1299,7 +1242,6 @@ fn should_not_fail_when_a_configured_install_command_is_intentionally_not_render
     config.readme = Some(ReadmeConfig {
         template_dir: Some(tmp.clone()),
         snippets_dir: None,
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,
@@ -1347,7 +1289,6 @@ fn should_pass_when_install_command_is_configured_and_the_template_renders_it() 
     config.readme = Some(ReadmeConfig {
         template_dir: Some(tmp.clone()),
         snippets_dir: None,
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,
