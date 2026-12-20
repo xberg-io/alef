@@ -76,6 +76,7 @@ fn extension_owned_recipe_satisfies_expected_coverage() {
     })];
     let crate_config = ResolvedCrateConfig::default();
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],
@@ -137,6 +138,7 @@ fn c_trait_bridge_vtable_recipe_counts_as_generated() {
         ..TypeDef::default()
     }];
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &type_defs,
@@ -181,6 +183,7 @@ fn unclaimed_domain_fixture_is_recorded_as_missing() {
     let e2e = E2eConfig::default();
     let crate_config = ResolvedCrateConfig::default();
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],
@@ -212,6 +215,7 @@ fn empty_call_identity_is_missing_instead_of_generated() {
     assert!(e2e.call.module.is_empty());
     let crate_config = ResolvedCrateConfig::default();
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],
@@ -259,6 +263,7 @@ fn language_function_override_supplies_missing_default_identity() {
     );
     let crate_config = ResolvedCrateConfig::default();
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],
@@ -298,6 +303,7 @@ fn excluded_function_drops_only_the_excluding_languages_cell_from_expected() {
         ..ResolvedCrateConfig::default()
     };
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],
@@ -381,6 +387,7 @@ fn visitor_fixture_excluded_by_visitor_token_drops_only_the_excluding_languages_
         ..ResolvedCrateConfig::default()
     };
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],
@@ -445,6 +452,7 @@ fn documentation_rendering_is_independent_of_test_harness_skips() {
     })];
     let crate_config = ResolvedCrateConfig::default();
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],
@@ -492,6 +500,7 @@ fn skipped_fixture_without_extension_recipe_omits_c_snippet_and_records_missing(
         ..ResolvedCrateConfig::default()
     };
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],
@@ -535,6 +544,7 @@ fn skipped_c_fixture_with_extension_owned_recipe_still_renders() {
         body: "extension_call()",
     })];
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],
@@ -583,6 +593,7 @@ fn not_skipped_c_fixture_binds_the_trait_bridge_status_and_frees_nothing() {
         ..ResolvedCrateConfig::default()
     };
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],
@@ -648,6 +659,7 @@ fn trait_bridge_out_error_arg_comes_from_extra_args_not_from_a_null_fixture_inpu
         ..ResolvedCrateConfig::default()
     };
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],
@@ -684,6 +696,7 @@ fn shared_validation_identities_keep_distinct_target_output_paths() {
     })];
     let crate_config = ResolvedCrateConfig::default();
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],
@@ -754,6 +767,7 @@ fn empty_extension_recipe_is_recorded_as_missing() {
     let extensions: Vec<Box<dyn crate::Extension>> = vec![Box::new(FixtureExtension { body: "  " })];
     let crate_config = ResolvedCrateConfig::default();
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],
@@ -789,6 +803,7 @@ fn unsupported_brew_recipe_uses_exact_coverage_exception() {
     };
     let crate_config = ResolvedCrateConfig::default();
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],
@@ -816,6 +831,7 @@ fn unsupported_shell_targets_are_recorded_without_mapping_failures() {
     };
     let crate_config = ResolvedCrateConfig::default();
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],
@@ -855,6 +871,7 @@ fn fixture_without_docs_is_expected_and_recorded_as_missing() {
     };
     let crate_config = ResolvedCrateConfig::default();
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],
@@ -914,6 +931,7 @@ fn rust_snippet_report(fixture: Fixture) -> SnippetGenerationReport {
     };
     let crate_config = ResolvedCrateConfig::default();
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],

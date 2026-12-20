@@ -38,6 +38,7 @@ fn curated_snippets_are_resolved_into_the_report_and_never_become_missing() {
     })];
     let crate_config = ResolvedCrateConfig::default();
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],
@@ -86,6 +87,7 @@ fn a_curated_glob_matching_zero_files_fails_the_real_generation_run() {
     })];
     let crate_config = ResolvedCrateConfig::default();
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],

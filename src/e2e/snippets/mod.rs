@@ -311,7 +311,8 @@ fn generate_snippet_report_with_views(
         context.enums,
         context.functions,
         context.errors,
-    );
+    )
+    .with_excluded_type_names(context.excluded_type_names);
     let render_context = render_body::RenderContext {
         inputs: context,
         session: &session,
@@ -323,6 +324,7 @@ fn generate_snippet_report_with_views(
             context.functions,
             context.errors,
         )
+        .with_excluded_type_names(context.excluded_type_names)
     });
     let projected_render = projected
         .zip(projected_session.as_ref())

@@ -20,6 +20,7 @@ struct CallFacts {
 pub(crate) enum VariantAccessorBackend {
     CSharp,
     Dart,
+    Kotlin,
 }
 
 /// Shared immutable IR metadata for one documentation-snippet render run.
@@ -28,8 +29,10 @@ pub(crate) enum VariantAccessorBackend {
 pub struct SnippetRenderSession<'a> {
     factory: ResolverFactory<'a>,
     errors: &'a [crate::core::ir::ErrorDef],
+    excluded_type_names: &'a [String],
     csharp_variants: OnceLock<Arc<VariantAccessorMap>>,
     dart_variants: OnceLock<Arc<VariantAccessorMap>>,
+    kotlin_variants: OnceLock<Arc<VariantAccessorMap>>,
 }
 
 impl<'a> SnippetRenderSession<'a> {
@@ -43,9 +46,23 @@ impl<'a> SnippetRenderSession<'a> {
         Self {
             factory: ResolverFactory::new(types, enums, functions),
             errors,
+            excluded_type_names: &[],
             csharp_variants: OnceLock::new(),
             dart_variants: OnceLock::new(),
+            kotlin_variants: OnceLock::new(),
         }
+    }
+
+    /// Names of types the bindings exclude (`[crates.exclude].types` and binding-excluded items).
+    /// They stay in the IR slices but are opaque to the generated bindings.
+    pub fn with_excluded_type_names(mut self, excluded_type_names: &'a [String]) -> Self {
+        self.excluded_type_names = excluded_type_names;
+        self
+    }
+
+    /// The type names excluded from the bindings.
+    pub fn excluded_type_names(&self) -> &[String] {
+        self.excluded_type_names
     }
 
     /// The immutable type definitions supplied when this run began.
@@ -83,6 +100,7 @@ impl<'a> SnippetRenderSession<'a> {
         let cache = match backend {
             VariantAccessorBackend::CSharp => &self.csharp_variants,
             VariantAccessorBackend::Dart => &self.dart_variants,
+            VariantAccessorBackend::Kotlin => &self.kotlin_variants,
         };
         let variants = cache.get_or_init(|| Arc::new(build(self.enums())));
         resolver

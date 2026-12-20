@@ -124,3 +124,40 @@ fn nonstream_presentation_keeps_the_direct_optional_result_access() {
     assert!(!rendered.contains("for responseChunk"), "{rendered}");
     assert!(!rendered.contains("for try await"), "{rendered}");
 }
+
+fn excluded_leaf_snippet(excluded: &[String]) -> String {
+    let fixture: Fixture = serde_json::from_value(serde_json::json!({
+        "id": "excluded_leaf", "input": null, "docs": {"topic": "chat", "shows": ["leaf.name"]}
+    }))
+    .expect("fixture");
+    let mut e2e = E2eConfig::default();
+    e2e.call.function = "load".into();
+    e2e.call.overrides.insert(
+        "swift".into(),
+        serde_json::from_value(serde_json::json!({"result_type": "Parent"})).expect("override"),
+    );
+    e2e.result_fields.insert("leaf".into());
+    let config = ResolvedCrateConfig {
+        name: "sample".into(),
+        ..Default::default()
+    };
+    let leaf = record("ExcludedLeaf", vec![("name", TypeRef::String)], false);
+    let parent = record("Parent", vec![("leaf", TypeRef::Named("ExcludedLeaf".into()))], false);
+    let types = vec![leaf, parent];
+    let session =
+        crate::e2e::codegen::SnippetRenderSession::new(&types, &[], &[], &[]).with_excluded_type_names(excluded);
+    render_in_session(&fixture, &e2e, &config, &session).expect("snippet")
+}
+
+#[test]
+fn snippet_reads_fields_of_a_bridge_aliased_type_as_methods() {
+    let rendered = excluded_leaf_snippet(&["ExcludedLeaf".to_string()]);
+    assert!(rendered.contains("result.leaf().name()"), "{rendered}");
+}
+
+#[test]
+fn snippet_reads_fields_of_a_first_class_type_as_properties() {
+    let rendered = excluded_leaf_snippet(&[]);
+    assert!(rendered.contains("result.leaf"), "{rendered}");
+    assert!(!rendered.contains("result.leaf()"), "{rendered}");
+}

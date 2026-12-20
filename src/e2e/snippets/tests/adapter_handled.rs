@@ -65,6 +65,7 @@ fn adapter_handled_method_still_enters_expected_and_generated_for_an_unskipped_l
         ..ResolvedCrateConfig::default()
     };
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &type_defs,
@@ -131,6 +132,7 @@ fn adapter_handled_method_stays_excluded_for_a_skipped_language() {
         ..ResolvedCrateConfig::default()
     };
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &type_defs,
@@ -182,6 +184,7 @@ fn attribute_excluded_method_with_no_adapter_stays_excluded() {
     }];
     let crate_config = ResolvedCrateConfig::default();
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &type_defs,

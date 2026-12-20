@@ -466,9 +466,67 @@ impl SnippetValidator for KotlinValidator {
         ValidationLevel::TypeCheck
     }
 
+    /// A missing artifact surfaces as an unresolved reference on an `import` line, with the
+    /// imported names then failing everywhere else they are used. An unresolved member access
+    /// (`.html` on a receiver that resolved) or any other diagnostic is a defect in the snippet
+    /// itself, so it must not be relabeled just because kotlinc also printed an unresolved
+    /// reference elsewhere.
     fn is_dependency_error(&self, output: &str) -> bool {
-        output.contains("unresolved reference") || output.contains("expecting an element")
+        if output.contains("expecting an element") {
+            return true;
+        }
+        let diagnostics = kotlin_error_diagnostics(output);
+        diagnostics.iter().any(KotlinErrorDiagnostic::is_unresolved_import)
+            && diagnostics.iter().all(KotlinErrorDiagnostic::is_dependency_cascade)
     }
+}
+
+struct KotlinErrorDiagnostic<'a> {
+    column: usize,
+    message: &'a str,
+    source_line: &'a str,
+}
+
+impl KotlinErrorDiagnostic<'_> {
+    fn is_unresolved(&self) -> bool {
+        self.message.starts_with("unresolved reference")
+    }
+
+    fn is_unresolved_import(&self) -> bool {
+        self.is_unresolved() && self.source_line.trim_start().starts_with("import ")
+    }
+
+    fn is_member_access(&self) -> bool {
+        self.column
+            .checked_sub(2)
+            .and_then(|index| self.source_line.as_bytes().get(index))
+            .is_some_and(|byte| *byte == b'.')
+    }
+
+    fn is_dependency_cascade(&self) -> bool {
+        self.is_unresolved_import()
+            || (self.is_unresolved() && !self.is_member_access())
+            || self.message.starts_with("cannot infer type for type parameter")
+    }
+}
+
+fn kotlin_error_diagnostics(output: &str) -> Vec<KotlinErrorDiagnostic<'_>> {
+    let lines: Vec<&str> = output.lines().collect();
+    lines
+        .iter()
+        .enumerate()
+        .filter_map(|(index, line)| {
+            let (location, message) = line.split_once(": error: ")?;
+            let mut parts = location.rsplit(':');
+            let column = parts.next()?.parse().ok()?;
+            parts.next()?.parse::<usize>().ok()?;
+            Some(KotlinErrorDiagnostic {
+                column,
+                message,
+                source_line: lines.get(index + 1).copied().unwrap_or(""),
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -495,6 +553,24 @@ mod tests {
     }
 
     const TOOLCHAIN_TEST_TIMEOUT_SECS: u64 = 120;
+
+    #[test]
+    fn unresolved_import_with_cascading_references_is_a_missing_dependency() {
+        let output = "/s/a.kt:1:8: error: unresolved reference 'dev'.\nimport dev.example.Client\n       ^^^\n/s/a.kt:3:5: error: unresolved reference 'Client'.\n    Client()\n    ^^^^^^\n/s/a.kt:3:5: error: cannot infer type for type parameter 'T'. Specify it explicitly.\n    runBlocking {\n";
+        assert!(KotlinValidator.is_dependency_error(output), "{output}");
+    }
+
+    #[test]
+    fn unresolved_variant_member_beside_an_inference_failure_is_a_snippet_defect() {
+        let output = "/s/a.kt:5:33: error: unresolved reference 'html'.\nprintln(result.metadata.format?.html?.title)\n                                ^^^^\n/s/a.kt:3:5: error: cannot infer type for type parameter 'T'. Specify it explicitly.\n    runBlocking {\n";
+        assert!(!KotlinValidator.is_dependency_error(output), "{output}");
+    }
+
+    #[test]
+    fn unresolved_import_mixed_with_a_member_defect_is_not_a_missing_dependency() {
+        let output = "/s/a.kt:1:8: error: unresolved reference 'dev'.\nimport dev.example.Client\n       ^^^\n/s/a.kt:5:17: error: unresolved reference 'html'.\nprintln(format?.html)\n                ^^^^\n";
+        assert!(!KotlinValidator.is_dependency_error(output), "{output}");
+    }
 
     #[test]
     fn session_manifest_is_used_as_a_real_classpath() {

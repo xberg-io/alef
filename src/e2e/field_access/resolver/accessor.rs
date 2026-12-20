@@ -1,4 +1,5 @@
 use super::super::ir_enum::enum_type_at_path_from;
+use super::super::optional_fields::AlwaysOptional;
 use super::super::optional_renderers::{
     TypescriptMapAccess, php_element_owner_type, push_key_field_name, push_key_index_suffix,
     render_csharp_with_optionals, render_dart_with_optionals, render_java_with_optionals,
@@ -435,6 +436,44 @@ impl FieldResolver {
         ))
     }
 
+    /// Render `path` for Kotlin when it steps into a tagged-union variant, or `None` when it does
+    /// not and the ordinary chain renderer applies.
+    ///
+    /// ~keep The Kotlin binding emits a sealed class with one wrapper subclass per variant
+    /// (`FormatMetadata.Html(val metadata: HtmlMetadata)`), so a lowercase variant property such
+    /// as `format?.html` does not exist. The prefix is cast with `as?` and the payload property
+    /// named exactly as the binding names it (`kotlin_field_name_with_type`), the same helper
+    /// the assertion emitter uses. Gated on `variant_accessors` so only the snippet path opts in.
+    fn kotlin_narrowed_accessor(&self, path: &str, result_var: &str, android: bool) -> Option<String> {
+        if self.variant_accessors.is_empty() {
+            return None;
+        }
+        let (prefix, union_type, variant, suffix) = self.ir_tagged_union_split(path)?;
+        let subclass = self.variant_accessors.narrowing_for(&union_type, &variant)?;
+        let (payload_name, payload_type) = self.union_variant_payload(&union_type, &variant)?;
+        let payload =
+            crate::backends::kotlin::kotlin_field_name_with_type(payload_name, 0, Some(payload_type), &variant, 1);
+        let container_segments = self.inject_array_indexing(parse_path(&prefix));
+        let container = if android {
+            render_kotlin_android_with_optionals(&container_segments, result_var, &self.optional_fields)
+        } else {
+            render_kotlin_with_optionals(&container_segments, result_var, &self.optional_fields)
+        };
+        let narrowed = format!("({container} as? {subclass})?.{payload}");
+        if suffix.is_empty() {
+            return Some(narrowed);
+        }
+        let suffix_segments = parse_path(&suffix);
+        // The narrowed payload is nullable (`as?`), and Kotlin's `?.` does not short-circuit the
+        // rest of a chain, so every link after it must be safe-called too.
+        let rendered = if android {
+            render_kotlin_android_with_optionals(&suffix_segments, &narrowed, &AlwaysOptional)
+        } else {
+            render_kotlin_with_optionals(&suffix_segments, &narrowed, &AlwaysOptional)
+        };
+        Some(rendered.replacen(&format!("{narrowed}."), &format!("{narrowed}?."), 1))
+    }
+
     /// Render an already-anchored path as a language-specific accessor rooted at `result_var`,
     /// which is the result variable for [`Self::accessor`] and the element binding for
     /// [`Self::element_accessor`].
@@ -468,10 +507,14 @@ impl FieldResolver {
                     )
                 }),
             "java" => render_java_with_optionals(&segments, result_var, &self.optional_fields),
-            "kotlin" => render_kotlin_with_optionals(&segments, result_var, &self.optional_fields),
+            "kotlin" => self
+                .kotlin_narrowed_accessor(effective, result_var, false)
+                .unwrap_or_else(|| render_kotlin_with_optionals(&segments, result_var, &self.optional_fields)),
             // kotlin_android data classes expose fields as Kotlin properties (no parens),
             // not as Java-style getter methods. Use the dedicated renderer.
-            "kotlin_android" => render_kotlin_android_with_optionals(&segments, result_var, &self.optional_fields),
+            "kotlin_android" => self
+                .kotlin_narrowed_accessor(effective, result_var, true)
+                .unwrap_or_else(|| render_kotlin_android_with_optionals(&segments, result_var, &self.optional_fields)),
             "rust" => render_rust_with_optionals(
                 &segments,
                 result_var,
