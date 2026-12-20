@@ -1,5 +1,5 @@
 use crate::core::config::Language;
-use crate::core::ir::{ApiSurface, DefaultValue, FieldDef, TypeRef};
+use crate::core::ir::{ApiSurface, DefaultValue, FieldDef, TypeDef, TypeRef};
 use crate::docs::enum_variant_ref::format_enum_variant_ref;
 use crate::docs::type_mapping::doc_type;
 
@@ -9,6 +9,88 @@ struct DefaultRendering<'a> {
     api: &'a ApiSurface,
     ffi_prefix: &'a str,
     optional: bool,
+}
+
+/// Whether the host binding's exposed field type is nullable/optional for `lang`, which can
+/// differ from the IR `field.optional` (Java boxes defaulted primitives so the compact
+/// constructor can restore a literal default).
+pub(crate) fn field_host_type_optional(field: &FieldDef, lang: Language) -> bool {
+    if field.optional {
+        return true;
+    }
+    lang == Language::Java && java_record_component_nullable(field)
+}
+
+fn java_record_component_nullable(field: &FieldDef) -> bool {
+    use crate::backends::java::gen_bindings::helpers::{
+        boxes_to_carry_literal_default, is_serde_default_marker, serde_default_collection_literal,
+    };
+    let has_serde_default = is_serde_default_marker(field.default.as_deref());
+    let collection_default = serde_default_collection_literal(
+        &field.ty,
+        has_serde_default,
+        field.serde_skip_serializing_if,
+        field.typed_default.as_ref(),
+    );
+    (has_serde_default && collection_default.is_none())
+        || matches!(&field.ty, TypeRef::Duration)
+        || matches!(
+            field.typed_default,
+            Some(DefaultValue::Unresolved(_) | DefaultValue::TupleVariant(..) | DefaultValue::StructVariant(..))
+        )
+        || boxes_to_carry_literal_default(&field.ty, field.typed_default.as_ref())
+}
+
+fn field_has_config_default(field: &FieldDef) -> bool {
+    field.typed_default.is_some() || field.default.is_some()
+}
+
+/// Render the field Default table cell, distinguishing a default the host constructor/object
+/// holds from one only serde/core applies when constructing from JSON.
+pub(crate) fn format_field_default_for_type(
+    field: &FieldDef,
+    lang: Language,
+    api: &ApiSurface,
+    ffi_prefix: &str,
+    owner: Option<&TypeDef>,
+) -> String {
+    if field_has_config_default(field) && !field.optional {
+        if let Some(ty) = owner {
+            match lang {
+                Language::Java if java_record_component_nullable(field) => {
+                    use crate::backends::java::gen_bindings::helpers::{
+                        is_serde_default_marker, java_literal_default, serde_default_collection_literal,
+                    };
+                    let has_serde_default = is_serde_default_marker(field.default.as_deref());
+                    let collection_literal = serde_default_collection_literal(
+                        &field.ty,
+                        has_serde_default,
+                        field.serde_skip_serializing_if,
+                        field.typed_default.as_ref(),
+                    );
+                    let host_restores_literal = java_literal_default(&field.ty, field.typed_default.as_ref()).is_some()
+                        || collection_literal.is_some();
+                    if !host_restores_literal {
+                        let core = format_field_default(field, lang, api, ffi_prefix);
+                        return format!("`null` (core default: {core})");
+                    }
+                }
+                Language::Php if !php_host_constructor_defaults(ty, field) => {
+                    let core = format_field_default(field, lang, api, ffi_prefix);
+                    return format!("— (core default: {core}, via `from_json()`)");
+                }
+                _ => {}
+            }
+        }
+    }
+    format_field_default(field, lang, api, ffi_prefix)
+}
+
+fn php_host_constructor_defaults(ty: &TypeDef, field: &FieldDef) -> bool {
+    field.optional
+        || ty.constructor_extension_value(field).is_some()
+        || crate::codegen::private_accessors::is_private_accessor_field(ty, field)
+        || (ty.has_default && matches!(field.ty, TypeRef::Duration))
 }
 
 pub(crate) fn format_field_default(field: &FieldDef, lang: Language, api: &ApiSurface, ffi_prefix: &str) -> String {

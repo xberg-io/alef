@@ -60,10 +60,7 @@ fn wrapper_samples_match_the_source_spelling() {
             param(TypeRef::Named("Config".into()), "Box<Config>"),
             "Box::new(Config::default())",
         ),
-        (
-            param(TypeRef::Named("Opaque".into()), "Box<Opaque>"),
-            "Box::new(todo!())",
-        ),
+        (param(TypeRef::Named("Opaque".into()), "Box<Opaque>"), "Box::new(value)"),
         (
             param(TypeRef::Path, "Arc<PathBuf>"),
             "Arc::new(PathBuf::from(\"value\"))",
@@ -113,11 +110,11 @@ fn borrowed_and_optional_samples_follow_the_rendered_signature_shape() {
 }
 
 #[test]
-fn unknown_generic_wrapper_falls_back_to_todo_instead_of_inner_value() {
+fn unknown_generic_wrapper_falls_back_to_the_param_name_instead_of_inner_value() {
     let api = api_with_types();
     let mut wrapped = param(TypeRef::Named("Config".into()), "Wrapper<Config>");
     wrapped.sanitized = true;
-    assert_eq!(rust_param_sample(&wrapped, TEST_PREFIX, &api), "todo!()");
+    assert_eq!(rust_param_sample(&wrapped, TEST_PREFIX, &api), "value");
 }
 
 #[test]
@@ -143,4 +140,36 @@ fn original_param_sample_recursively_wraps_lossy_source_shapes() {
             Some(expected)
         );
     }
+}
+
+#[test]
+fn closure_parameters_sample_noop_closures_with_matching_arity() {
+    let api = api_with_types();
+    let cases = [
+        ("impl Fn(&str)", "|_| {}"),
+        ("impl FnMut()", "|| {}"),
+        ("impl FnOnce(u32, String)", "|_, _| {}"),
+        ("Box<dyn Fn(&str)>", "Box::new(|_| {})"),
+    ];
+    for (original, expected) in cases {
+        let mut callback = param(TypeRef::String, original);
+        callback.name = "callback".to_string();
+        callback.sanitized = true;
+        assert_eq!(
+            rust_original_param_sample(&callback, Language::Rust, &api).as_deref(),
+            Some(expected),
+            "closure `{original}`"
+        );
+    }
+}
+
+#[test]
+fn unsampled_parameter_example_names_the_parameter() {
+    let api = api_with_types();
+    let mut inputs = param(TypeRef::Named("Opaque".into()), "Opaque");
+    inputs.name = "inputs".to_string();
+    assert_eq!(
+        rust_original_param_sample(&inputs, Language::Rust, &api).as_deref(),
+        Some("inputs")
+    );
 }

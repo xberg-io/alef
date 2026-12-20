@@ -91,7 +91,7 @@ fn java_host_field_type_is_nullable_boxed_and_php_default_is_core_only() {
         ..Default::default()
     };
     let java_field = &java_owner.fields[0];
-    assert!(field_host_type_optional(&java_owner, java_field, Language::Java));
+    assert!(field_host_type_optional(java_field, Language::Java));
     assert_eq!(
         doc_type_with_optional(&java_field.ty, Language::Java, true, TEST_PREFIX),
         "@Nullable Boolean"
