@@ -919,3 +919,22 @@ fn non_deprecated_function_gets_no_elixir_deprecation_marker() {
         "unexpected deprecation note:\n{content}"
     );
 }
+
+#[test]
+fn trait_send_never_runs_inline_off_a_tokio_runtime() {
+    let rendered =
+        crate::backends::rustler::template_env::render("trait_reply_helpers.rs.jinja", crate::alef_context! {});
+    let send_fn = rendered
+        .split("fn alef_trait_send")
+        .nth(1)
+        .and_then(|rest| rest.split("\n}\n").next())
+        .expect("alef_trait_send is emitted");
+    assert!(
+        send_fn.contains("alef_nif_runtime().spawn_blocking(send)"),
+        "off-runtime sends must hop to the NIF runtime's blocking pool:\n{send_fn}"
+    );
+    assert!(
+        !send_fn.lines().any(|l| l.trim() == "send();"),
+        "OwnedEnv::send_and_clear panics on a BEAM-managed thread, so send must not run inline:\n{send_fn}"
+    );
+}
