@@ -428,3 +428,39 @@ fn an_excluded_child_is_opaque_on_both_sides() {
         "the unexcluded shape must be first-class on both sides: {unexcluded_binding:?}"
     );
 }
+
+/// A type excluded by `[crates.exclude].types` is opaque to the binding even though it is still
+/// present in the IR slices e2e receives. The e2e exclusion set must include it, or the e2e
+/// classifier promotes parents that the binding emits as `RustBridge` typealiases.
+#[test]
+fn excluded_configured_type_stays_opaque_in_e2e_classification() {
+    let mut leaf = dto("ExcludedLeaf", vec![field("name", TypeRef::String)]);
+    leaf.rust_path = "fixture::ExcludedLeaf".to_string();
+    let mut parent = dto(
+        "Parent",
+        vec![field("leaf", TypeRef::Named("ExcludedLeaf".to_string()))],
+    );
+    parent.rust_path = "fixture::Parent".to_string();
+    let types = vec![leaf, parent];
+    let config = crate::core::config::ResolvedCrateConfig {
+        exclude: crate::core::config::ExcludeConfig {
+            types: vec!["fixture::ExcludedLeaf".to_string()],
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let excluded = super::values::backend_exclude_types(&config, &types, &[], &[]);
+    assert!(excluded.contains("ExcludedLeaf"), "{excluded:?}");
+    let map = super::values::build_swift_first_class_map_with_exclusions(
+        &types,
+        &[],
+        &excluded,
+        &E2eConfig::default(),
+        &CallConfig::default(),
+    );
+    assert!(
+        !map.is_first_class(Some("Parent")),
+        "parent must stay an opaque typealias"
+    );
+    assert!(!map.is_first_class(Some("ExcludedLeaf")));
+}

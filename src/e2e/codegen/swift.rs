@@ -36,8 +36,9 @@ fn empty_field_accessor_map() -> &'static HashMap<String, String> {
 /// Swift e2e code generator.
 pub struct SwiftE2eCodegen;
 
-impl E2eCodegen for SwiftE2eCodegen {
-    fn generate(
+impl SwiftE2eCodegen {
+    #[allow(clippy::too_many_arguments)]
+    fn generate_files(
         &self,
         groups: &[FixtureGroup],
         e2e_config: &E2eConfig,
@@ -46,6 +47,7 @@ impl E2eCodegen for SwiftE2eCodegen {
         enums: &[crate::core::ir::EnumDef],
         functions: &[crate::core::ir::FunctionDef],
         errors: &[crate::core::ir::ErrorDef],
+        excluded_type_names: &[String],
     ) -> Result<Vec<GeneratedFile>> {
         let normalized_types = text_projection::normalized_fields(type_defs);
         let type_defs = normalized_types.as_slice();
@@ -160,7 +162,7 @@ impl E2eCodegen for SwiftE2eCodegen {
         // dispatch in `render_swift_with_first_class_map`. The map runs the binding's own
         // `FirstClassClassifier`, with the same exclusion set, so the renderer and the emitted
         // binding cannot disagree about which types are structs and which are aliases.
-        let swift_exclude_types = values::backend_exclude_types(config, type_defs, enums);
+        let swift_exclude_types = values::backend_exclude_types(config, type_defs, enums, excluded_type_names);
         let swift_first_class_map = values::build_swift_first_class_map_with_exclusions(
             type_defs,
             enums,
@@ -239,6 +241,44 @@ impl E2eCodegen for SwiftE2eCodegen {
         }
 
         Ok(files)
+    }
+}
+
+impl E2eCodegen for SwiftE2eCodegen {
+    fn generate(
+        &self,
+        groups: &[FixtureGroup],
+        e2e_config: &E2eConfig,
+        config: &ResolvedCrateConfig,
+        type_defs: &[crate::core::ir::TypeDef],
+        enums: &[crate::core::ir::EnumDef],
+        functions: &[crate::core::ir::FunctionDef],
+        errors: &[crate::core::ir::ErrorDef],
+    ) -> Result<Vec<GeneratedFile>> {
+        self.generate_files(groups, e2e_config, config, type_defs, enums, functions, errors, &[])
+    }
+
+    fn generate_with_excluded_types(
+        &self,
+        groups: &[FixtureGroup],
+        e2e_config: &E2eConfig,
+        config: &ResolvedCrateConfig,
+        type_defs: &[crate::core::ir::TypeDef],
+        enums: &[crate::core::ir::EnumDef],
+        functions: &[crate::core::ir::FunctionDef],
+        errors: &[crate::core::ir::ErrorDef],
+        excluded_type_names: &[String],
+    ) -> Result<Vec<GeneratedFile>> {
+        self.generate_files(
+            groups,
+            e2e_config,
+            config,
+            type_defs,
+            enums,
+            functions,
+            errors,
+            excluded_type_names,
+        )
     }
 
     fn render_snippet_body(

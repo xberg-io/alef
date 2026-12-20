@@ -523,3 +523,17 @@ fn build_zig_bakes_configured_alt_host_into_the_mock_server_spawn() {
          gone from Zig 0.16 and 0.17 std), got:\n{content}"
     );
 }
+
+/// Configure-time mock-server spawn is invisible to Zig's configuration cache, so the emitted
+/// block must poison it or a later `zig build test` reuses the previous run's port.
+#[test]
+fn mock_server_spawn_block_poisons_the_configuration_cache() {
+    let block = super::render_zig_mock_server_spawn("127.0.0.1");
+    let poison = block
+        .find("b.graph.poisonCache();")
+        .expect("block must poison the cache");
+    let spawn = block
+        .find("const _alloc = b.allocator;")
+        .expect("block must allocate before spawning");
+    assert!(poison < spawn, "{block}");
+}
