@@ -3,7 +3,7 @@ use super::visitor_bridge::{VisitorBridgeCtx, gen_visitor_bridge};
 
 use crate::codegen::generators::trait_bridge::{TraitBridgeGenerator, TraitBridgeSpec, gen_bridge_all};
 use crate::core::config::TraitBridgeConfig;
-use crate::core::ir::{ApiSurface, MethodDef, TypeDef, TypeRef};
+use crate::core::ir::{ApiSurface, MethodDef, ParamDef, TypeDef, TypeRef};
 use std::collections::HashMap;
 
 /// Generate all trait bridge code for a given trait type and bridge config.
@@ -91,11 +91,28 @@ pub(crate) fn gen_trait_bridge_with_accessor(
         let struct_param_types =
             crate::codegen::generators::trait_bridge::native_marshalled_struct_params(trait_type, api);
         let binding_to_core = crate::codegen::conversions::convertible_types(api);
-        let struct_return_types: std::collections::HashSet<String> =
+        let opaque_type_names: std::collections::HashSet<String> = api
+            .types
+            .iter()
+            .filter(|typ| typ.is_opaque)
+            .map(|typ| typ.name.clone())
+            .collect();
+        let mut struct_return_types: std::collections::HashSet<String> =
             crate::codegen::generators::trait_bridge::native_marshalled_struct_returns(trait_type, api)
                 .into_iter()
                 .filter(|name| binding_to_core.contains(name.as_str()))
                 .collect();
+        // A `&mut T` write-back method forwards T's JSON back from the host through the same
+        // native-object return path as a method that returns T.
+        for method in &trait_type.methods {
+            if let Some(writeback) =
+                crate::codegen::generators::trait_bridge::writeback_param(method, &opaque_type_names)
+                && let TypeRef::Named(name) = &writeback.ty
+                && binding_to_core.contains(name.as_str())
+            {
+                struct_return_types.insert(name.clone());
+            }
+        }
         let forwardable_defaulted =
             crate::codegen::generators::trait_bridge::forwardable_defaulted_method_names(trait_type, api);
         let plugin_version_is_fallible = bridge_cfg
@@ -114,6 +131,7 @@ pub(crate) fn gen_trait_bridge_with_accessor(
             error_constructor: error_constructor.to_string(),
             struct_param_types,
             opaque_param_types: crate::codegen::generators::trait_bridge::native_marshalled_opaque_params(api),
+            opaque_type_names,
             struct_return_types,
             forwardable_defaulted,
             plugin_version_is_fallible,
@@ -176,6 +194,8 @@ struct MagnusBridgeGenerator {
     struct_param_types: std::collections::HashSet<String>,
     /// Clone, read-only opaque native wrappers, never serialized as JSON.
     opaque_param_types: std::collections::HashSet<String>,
+    /// Every opaque type in the surface, for `&mut` write-back eligibility.
+    opaque_type_names: std::collections::HashSet<String>,
     /// Callback-RETURN type names that get NATIVE-object marshalling — known serde structs returned
     /// directly by a method (per the shared `native_marshalled_struct_returns` rule). For such a
     /// return the bridge routes the value through the binding struct's `TryConvert` (which accepts
@@ -302,6 +322,8 @@ impl TraitBridgeGenerator for MagnusBridgeGenerator {
             String::new()
         };
 
+        let writeback = crate::codegen::generators::trait_bridge::writeback_param(method, &self.opaque_type_names);
+        let writeback_conversion = writeback.map(|param| self.writeback_conversion(method, param, spec, has_error));
         let mut callback_body = crate::backends::magnus::template_env::render(
             "sync_method_body.rs.jinja",
             crate::alef_context! {
@@ -310,11 +332,13 @@ impl TraitBridgeGenerator for MagnusBridgeGenerator {
                 call => call,
                 has_error => has_error,
                 is_unit => is_unit,
+                has_writeback => writeback_conversion.is_some(),
+                writeback_conversion => writeback_conversion.as_deref().unwrap_or(""),
                 err_expr => err_expr,
             },
         );
 
-        if !is_unit {
+        if !is_unit && writeback.is_none() {
             callback_body.push_str(&self.return_conversion(method, spec, has_error, ""));
         }
 
@@ -387,6 +411,8 @@ impl TraitBridgeGenerator for MagnusBridgeGenerator {
         } else {
             String::new()
         };
+        let writeback = crate::codegen::generators::trait_bridge::writeback_param(method, &self.opaque_type_names);
+        let writeback_conversion = writeback.map(|param| self.writeback_conversion(method, param, spec, has_error));
         let mut callback_body = crate::backends::magnus::template_env::render(
             "sync_method_body.rs.jinja",
             crate::alef_context! {
@@ -395,10 +421,12 @@ impl TraitBridgeGenerator for MagnusBridgeGenerator {
                 call => call,
                 has_error => has_error,
                 is_unit => is_unit,
+                has_writeback => writeback_conversion.is_some(),
+                writeback_conversion => writeback_conversion.as_deref().unwrap_or(""),
                 err_expr => err_expr_call,
             },
         );
-        if !is_unit {
+        if !is_unit && writeback.is_none() {
             callback_body.push_str(&self.return_conversion(method, spec, has_error, ""));
         }
         let indented_callback = callback_body
@@ -611,6 +639,41 @@ impl MagnusBridgeGenerator {
         }
     }
 
+    /// Decode the host's returned value for a `&mut T` write-back method and assign it to the
+    /// writable parameter. A `nil` return leaves the caller's value unchanged.
+    fn writeback_conversion(
+        &self,
+        method: &MethodDef,
+        writeback: &ParamDef,
+        spec: &TraitBridgeSpec,
+        has_error: bool,
+    ) -> String {
+        let mut synthetic = method.clone();
+        synthetic.return_type = writeback.ty.clone();
+        let conversion = self.return_conversion(&synthetic, spec, has_error, "        ");
+        let rust_ty = self.return_rust_type(&writeback.ty);
+        let value_var = format!("__alef_writeback_{}", writeback.name);
+        if has_error {
+            format!(
+                "    let {value_var}: {rust_ty} = {{
+{conversion}
+    }}?;
+    *{} = {value_var};
+",
+                writeback.name
+            )
+        } else {
+            format!(
+                "    let {value_var}: {rust_ty} = {{
+{conversion}
+    }};
+    *{} = {value_var};
+",
+                writeback.name
+            )
+        }
+    }
+
     /// Emit code that converts the Ruby `val` (in scope) into the Rust return type
     /// and either returns it (if has_error: false) or wraps it in `Ok(...)` (if has_error: true).
     /// For sync bodies — no leading whitespace.
@@ -726,6 +789,7 @@ mod forwarding_tests {
             error_constructor: "SampleError::Message { message: {msg} }".to_string(),
             struct_param_types: std::collections::HashSet::new(),
             opaque_param_types: std::collections::HashSet::new(),
+            opaque_type_names: std::collections::HashSet::new(),
             struct_return_types: std::collections::HashSet::new(),
             forwardable_defaulted: std::collections::HashSet::new(),
             plugin_version_is_fallible: false,
@@ -844,6 +908,73 @@ mod forwarding_tests {
                 .code
                 .contains("alef_magnus_run_with_gvl(|ruby| callback(ruby, self.inner.get_inner_with(ruby)))"),
             "detached Ruby thread must run the callback via alef_magnus_run_with_gvl:\n{}",
+            output.code
+        );
+    }
+    #[test]
+    fn writeback_method_assigns_host_returned_document() {
+        let mut generator = make_generator();
+        generator.struct_param_types.insert("Document".into());
+        generator.struct_return_types.insert("Document".into());
+        let trait_def = crate::core::ir::TypeDef {
+            name: "PostProcessor".to_string(),
+            rust_path: "sample_core::PostProcessor".to_string(),
+            is_trait: true,
+            is_opaque: true,
+            methods: vec![crate::core::ir::MethodDef {
+                name: "process".to_string(),
+                params: vec![
+                    crate::core::ir::ParamDef {
+                        name: "result".to_string(),
+                        ty: TypeRef::Named("Document".into()),
+                        is_ref: true,
+                        is_mut: true,
+                        ..Default::default()
+                    },
+                    crate::core::ir::ParamDef {
+                        name: "config".to_string(),
+                        ty: TypeRef::Named("Config".into()),
+                        is_ref: true,
+                        ..Default::default()
+                    },
+                ],
+                return_type: TypeRef::Unit,
+                error_type: Some("Error".to_string()),
+                receiver: Some(crate::core::ir::ReceiverKind::Ref),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let bridge = crate::core::config::TraitBridgeConfig {
+            trait_name: "PostProcessor".to_string(),
+            ..crate::core::config::TraitBridgeConfig::default()
+        };
+        let spec = TraitBridgeSpec {
+            trait_def: &trait_def,
+            bridge_config: &bridge,
+            core_import: "sample_core",
+            wrapper_prefix: "Rb",
+            type_paths: HashMap::new(),
+            lifetime_type_names: std::collections::HashSet::new(),
+            error_type: "SampleError".to_string(),
+            error_constructor: "SampleError::Message { message: {msg} }".to_string(),
+        };
+        let output = crate::codegen::generators::trait_bridge::gen_bridge_all(&spec, &generator);
+        assert!(
+            output.code.contains("if !val.is_nil() {"),
+            "writeback body must skip a nil return:\n{}",
+            output.code
+        );
+        assert!(
+            output
+                .code
+                .contains("let __alef_writeback_result: sample_core::Document ="),
+            "writeback body must decode the returned document:\n{}",
+            output.code
+        );
+        assert!(
+            output.code.contains("*result = __alef_writeback_result;"),
+            "writeback body must assign the returned document to the &mut param:\n{}",
             output.code
         );
     }

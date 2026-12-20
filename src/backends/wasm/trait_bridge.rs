@@ -74,6 +74,8 @@ pub struct WasmBridgeGenerator {
     /// object defines them (per the shared `forwardable_defaulted_method_names`
     /// rule). Methods absent here keep the trait's Rust default unconditionally.
     pub forwardable_defaulted: std::collections::HashSet<String>,
+    /// Opaque (handle) type names: a `&mut` opaque param is a handle, not a JSON write-back document.
+    pub opaque_types: std::collections::HashSet<String>,
 }
 
 impl TraitBridgeGenerator for WasmBridgeGenerator {
@@ -88,7 +90,7 @@ impl TraitBridgeGenerator for WasmBridgeGenerator {
         self.forwardable_defaulted.contains(&method.name).then(|| {
             format!(
                 "js_sys::Reflect::get(&self.inner, &wasm_bindgen::JsValue::from_str(\"{}\")).map(|v| v.is_function()).unwrap_or(false)",
-                method.name
+                to_camel_case(&method.name)
             )
         })
     }
@@ -145,6 +147,10 @@ impl TraitBridgeGenerator for WasmBridgeGenerator {
             false
         };
         let return_number = is_numeric_primitive_return(&method.return_type);
+        let writeback = crate::codegen::generators::trait_bridge::writeback_param(method, &self.opaque_types);
+        let writeback_param = writeback.map(|p| p.name.clone());
+        let writeback_ty = writeback.map(|p| self.extract_ty(&p.ty));
+        let writeback_arg_index = writeback.and_then(|p| method.params.iter().position(|arg| arg.name == p.name));
 
         let ctx = crate::alef_context! {
             js_name => js_name,
@@ -164,6 +170,10 @@ impl TraitBridgeGenerator for WasmBridgeGenerator {
             wrapper => spec.wrapper_name(),
             return_enum => return_enum,
             return_number => return_number,
+            writeback_param => writeback_param,
+            writeback_ty => writeback_ty,
+            writeback_arg_index => writeback_arg_index,
+            result_var => if writeback.is_some() { "__alef_js_result" } else { "result" },
         };
         crate::backends::wasm::template_env::render("gen_sync_method_body", ctx)
     }
@@ -207,6 +217,10 @@ impl TraitBridgeGenerator for WasmBridgeGenerator {
             false
         };
         let return_number = is_numeric_primitive_return(&method.return_type);
+        let writeback = crate::codegen::generators::trait_bridge::writeback_param(method, &self.opaque_types);
+        let writeback_param = writeback.map(|p| p.name.clone());
+        let writeback_ty = writeback.map(|p| self.extract_ty(&p.ty));
+        let writeback_arg_index = writeback.and_then(|p| method.params.iter().position(|arg| arg.name == p.name));
 
         let ctx = crate::alef_context! {
             js_name => js_name,
@@ -227,6 +241,10 @@ impl TraitBridgeGenerator for WasmBridgeGenerator {
             return_bool => return_bool,
             return_enum => return_enum,
             return_number => return_number,
+            writeback_param => writeback_param,
+            writeback_ty => writeback_ty,
+            writeback_arg_index => writeback_arg_index,
+            result_var => if writeback.is_some() { "__alef_js_result" } else { "result" },
         };
         crate::backends::wasm::template_env::render("gen_async_method_body", ctx)
     }
@@ -448,6 +466,12 @@ pub(crate) fn gen_trait_bridge_with_accessor(
             error_type: error_type.to_string(),
             enum_names,
             forwardable_defaulted,
+            opaque_types: api
+                .types
+                .iter()
+                .filter(|t| t.is_opaque)
+                .map(|t| t.name.clone())
+                .collect(),
         };
         let lifetime_type_names: std::collections::HashSet<String> = api
             .types
@@ -1174,6 +1198,7 @@ mod tests {
             error_type: "SampleError".to_string(),
             enum_names: std::collections::HashSet::new(),
             forwardable_defaulted: std::collections::HashSet::new(),
+            opaque_types: std::collections::HashSet::new(),
         };
         let trait_def = crate::core::ir::TypeDef {
             name: "OcrBackend".to_string(),
@@ -1212,7 +1237,10 @@ mod tests {
             check.contains("js_sys::Reflect::get"),
             "wasm presence check must use Reflect: {check}"
         );
-        assert!(check.contains("supports_table_detection"));
+        assert!(
+            check.contains("\"supportsTableDetection\""),
+            "optional method presence check must use the camelCase js_name: {check}"
+        );
     }
 
     fn numeric_return_fixture() -> (
@@ -1227,6 +1255,7 @@ mod tests {
             error_type: "SampleError".to_string(),
             enum_names: std::collections::HashSet::new(),
             forwardable_defaulted: std::collections::HashSet::new(),
+            opaque_types: std::collections::HashSet::new(),
         };
         let trait_def = crate::core::ir::TypeDef {
             name: "EmbeddingBackend".to_string(),
@@ -1454,5 +1483,125 @@ mod tests {
                 && !out.contains("serde_wasm_bindgen::to_value(&val)"),
             "no serde detour for wrapper-mapped types:\n{out}"
         );
+    }
+    #[test]
+    fn writeback_method_assigns_returned_document_to_mut_param() {
+        let generator = WasmBridgeGenerator {
+            core_import: "sample_core".to_string(),
+            type_paths: std::collections::HashMap::new(),
+            error_type: "SampleError".to_string(),
+            enum_names: std::collections::HashSet::new(),
+            forwardable_defaulted: std::collections::HashSet::new(),
+            opaque_types: std::collections::HashSet::new(),
+        };
+        let trait_def = crate::core::ir::TypeDef {
+            name: "PostProcessor".to_string(),
+            rust_path: "sample_core::PostProcessor".to_string(),
+            is_trait: true,
+            is_opaque: true,
+            ..Default::default()
+        };
+        let bridge = TraitBridgeConfig {
+            trait_name: "PostProcessor".to_string(),
+            ..TraitBridgeConfig::default()
+        };
+        let method = crate::core::ir::MethodDef {
+            name: "process".to_string(),
+            params: vec![crate::core::ir::ParamDef {
+                name: "result".to_string(),
+                ty: TypeRef::Named("Document".into()),
+                is_ref: true,
+                is_mut: true,
+                ..Default::default()
+            }],
+            return_type: TypeRef::Unit,
+            error_type: Some("Error".to_string()),
+            receiver: Some(crate::core::ir::ReceiverKind::Ref),
+            ..Default::default()
+        };
+        let spec = crate::codegen::generators::trait_bridge::TraitBridgeSpec {
+            trait_def: &trait_def,
+            bridge_config: &bridge,
+            core_import: "sample_core",
+            wrapper_prefix: "Wasm",
+            type_paths: std::collections::HashMap::new(),
+            lifetime_type_names: std::collections::HashSet::new(),
+            error_type: "SampleError".to_string(),
+            error_constructor: "SampleError::Message { message: {msg} }".to_string(),
+        };
+
+        let sync_body = generator.gen_sync_method_body(&method, &spec);
+        let async_body = generator.gen_async_method_body(&method, &spec);
+        for body in [&sync_body, &async_body] {
+            assert!(
+                body.contains("let __alef_js_result ="),
+                "writeback path must not shadow the &mut parameter:\n{body}"
+            );
+            assert!(
+                body.contains("*result = __alef_writeback_value;"),
+                "writeback path must assign the returned document:\n{body}"
+            );
+            assert!(
+                body.contains("serde_wasm_bindgen::from_value::<sample_core::Document>(args.get(0))"),
+                "undefined return must read a mutated first argument:\n{body}"
+            );
+        }
+    }
+
+    #[test]
+    fn writeback_skipped_for_mut_opaque_handle_param() {
+        let mut generator = WasmBridgeGenerator {
+            core_import: "sample_core".to_string(),
+            type_paths: std::collections::HashMap::new(),
+            error_type: "SampleError".to_string(),
+            enum_names: std::collections::HashSet::new(),
+            forwardable_defaulted: std::collections::HashSet::new(),
+            opaque_types: std::collections::HashSet::new(),
+        };
+        generator.opaque_types.insert("Handle".to_string());
+        let trait_def = crate::core::ir::TypeDef {
+            name: "PostProcessor".to_string(),
+            rust_path: "sample_core::PostProcessor".to_string(),
+            is_trait: true,
+            is_opaque: true,
+            ..Default::default()
+        };
+        let bridge = TraitBridgeConfig {
+            trait_name: "PostProcessor".to_string(),
+            ..TraitBridgeConfig::default()
+        };
+        let method = crate::core::ir::MethodDef {
+            name: "process".to_string(),
+            params: vec![crate::core::ir::ParamDef {
+                name: "handle".to_string(),
+                ty: TypeRef::Named("Handle".into()),
+                is_ref: true,
+                is_mut: true,
+                ..Default::default()
+            }],
+            return_type: TypeRef::Unit,
+            error_type: Some("Error".to_string()),
+            receiver: Some(crate::core::ir::ReceiverKind::Ref),
+            ..Default::default()
+        };
+        let spec = crate::codegen::generators::trait_bridge::TraitBridgeSpec {
+            trait_def: &trait_def,
+            bridge_config: &bridge,
+            core_import: "sample_core",
+            wrapper_prefix: "Wasm",
+            type_paths: std::collections::HashMap::new(),
+            lifetime_type_names: std::collections::HashSet::new(),
+            error_type: "SampleError".to_string(),
+            error_constructor: "SampleError::Message { message: {msg} }".to_string(),
+        };
+        for body in [
+            generator.gen_sync_method_body(&method, &spec),
+            generator.gen_async_method_body(&method, &spec),
+        ] {
+            assert!(
+                !body.contains("__alef_writeback_value"),
+                "opaque handle must not be written back:\n{body}"
+            );
+        }
     }
 }

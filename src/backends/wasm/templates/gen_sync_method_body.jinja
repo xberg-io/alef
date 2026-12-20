@@ -49,10 +49,10 @@ args.push(&{{ param }});
 
 // Call the function
 {% if has_error %}
-let result = func.apply(&self.inner, &args)
+let {{ result_var }} = func.apply(&self.inner, &args)
     .map_err(|_| {{ error_apply }})?;
 {% else %}
-let result = match func.apply(&self.inner, &args) {
+let {{ result_var }} = match func.apply(&self.inner, &args) {
     Ok(r) => r,
     Err(e) => {
         tracing::warn!(wrapper = "{{ wrapper }}", method = "{{ js_name }}", error = ?e, "host callback threw; returning default");
@@ -62,7 +62,51 @@ let result = match func.apply(&self.inner, &args) {
 {% endif %}
 
 // Convert result
-{% if return_unit %}
+{% if writeback_param %}
+let __alef_writeback_value: {{ writeback_ty }} = if let Some(__alef_json) = {{ result_var }}.as_string() {
+{% if has_error %}
+    serde_json::from_str::<{{ writeback_ty }}>(&__alef_json).map_err(|e| {{ error_deser }})?
+{% else %}
+    match serde_json::from_str::<{{ writeback_ty }}>(&__alef_json) {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::warn!(wrapper = "{{ wrapper }}", method = "{{ js_name }}", error = %e, "host returned an unparseable value; returning default");
+            return Default::default();
+        }
+    }
+{% endif %}
+} else if {{ result_var }}.is_null() || {{ result_var }}.is_undefined() {
+{% if has_error %}
+    serde_wasm_bindgen::from_value::<{{ writeback_ty }}>(args.get({{ writeback_arg_index }})).map_err(|e| {{ error_deser }})?
+{% else %}
+    match serde_wasm_bindgen::from_value::<{{ writeback_ty }}>(args.get({{ writeback_arg_index }})) {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::warn!(wrapper = "{{ wrapper }}", method = "{{ js_name }}", error = %e, "host returned an unconvertible document; returning default");
+            return Default::default();
+        }
+    }
+{% endif %}
+} else {
+{% if has_error %}
+    serde_wasm_bindgen::from_value::<{{ writeback_ty }}>({{ result_var }}).map_err(|e| {{ error_deser }})?
+{% else %}
+    match serde_wasm_bindgen::from_value::<{{ writeback_ty }}>({{ result_var }}) {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::warn!(wrapper = "{{ wrapper }}", method = "{{ js_name }}", error = %e, "host returned an unconvertible document; returning default");
+            return Default::default();
+        }
+    }
+{% endif %}
+};
+*{{ writeback_param }} = __alef_writeback_value;
+{% if has_error %}
+Ok(())
+{% else %}
+()
+{% endif %}
+{% elif return_unit %}
 {% if has_error %}
 Ok(())
 {% else %}
@@ -70,10 +114,10 @@ Ok(())
 {% endif %}
 {% elif return_string %}
 {% if has_error %}
-result.as_string()
+{{ result_var }}.as_string()
     .ok_or_else(|| {{ error_string_conv }})
 {% else %}
-match result.as_string() {
+match {{ result_var }}.as_string() {
     Some(s) => s,
     None => {
         tracing::warn!(wrapper = "{{ wrapper }}", method = "{{ js_name }}", "host returned a non-string value; returning default");
@@ -84,10 +128,10 @@ match result.as_string() {
 {% elif return_bool %}
 // Convert JS boolean to Rust bool
 {% if has_error %}
-result.as_bool()
+{{ result_var }}.as_bool()
     .ok_or_else(|| {{ error_result_conv }})
 {% else %}
-match result.as_bool() {
+match {{ result_var }}.as_bool() {
     Some(b) => b,
     None => {
         tracing::warn!(wrapper = "{{ wrapper }}", method = "{{ js_name }}", "host returned a non-boolean value; returning default");
@@ -98,11 +142,11 @@ match result.as_bool() {
 {% elif return_number %}
 // Convert JS number to {{ ret_ty }}
 {% if has_error %}
-result.as_f64()
+{{ result_var }}.as_f64()
     .map(|n| n as {{ ret_ty }})
     .ok_or_else(|| {{ error_result_conv }})
 {% else %}
-match result.as_f64() {
+match {{ result_var }}.as_f64() {
     Some(n) => n as {{ ret_ty }},
     None => {
         tracing::warn!(wrapper = "{{ wrapper }}", method = "{{ js_name }}", "host returned a non-numeric value; returning default");
@@ -113,11 +157,11 @@ match result.as_f64() {
 {% elif return_enum %}
 // Convert bare enum string (non-JSON) to {{ ret_ty }}
 {% if has_error %}
-result.as_string()
+{{ result_var }}.as_string()
     .ok_or_else(|| {{ error_result_conv }})
     .and_then(|s| serde_json::from_str::<{{ ret_ty }}>(&format!("\"{}\"", s)).map_err(|e| {{ error_deser }}))
 {% else %}
-match result.as_string() {
+match {{ result_var }}.as_string() {
     Some(s) => match serde_json::from_str::<{{ ret_ty }}>(&format!("\"{}\"", s)) {
         Ok(v) => v,
         Err(e) => {
@@ -134,11 +178,11 @@ match result.as_string() {
 {% else %}
 // Convert JS result to {{ ret_ty }}
 {% if has_error %}
-result.as_string()
+{{ result_var }}.as_string()
     .ok_or_else(|| {{ error_result_conv }})
     .and_then(|s| serde_json::from_str::<{{ ret_ty }}>(&s).map_err(|e| {{ error_deser }}))
 {% else %}
-match result.as_string() {
+match {{ result_var }}.as_string() {
     Some(s) => match serde_json::from_str::<{{ ret_ty }}>(&s) {
         Ok(v) => v,
         Err(e) => {
