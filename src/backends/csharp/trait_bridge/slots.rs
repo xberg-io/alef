@@ -73,6 +73,24 @@ pub(super) fn csharp_slot_out_error(ty: &TypeRef, has_error: bool) -> bool {
         )
 }
 
+/// The native return type of an infallible method whose value travels as the callback's return.
+/// `None` for returns that use `outResult` or have no value channel.
+pub(super) fn csharp_direct_return_type(ty: &TypeRef, has_error: bool) -> Option<&'static str> {
+    if has_error {
+        return None;
+    }
+    match ty {
+        TypeRef::Unit => Some("int"),
+        TypeRef::Primitive(p) => Some(csharp_direct_primitive_type(p)),
+        TypeRef::Duration => Some("ulong"),
+        TypeRef::Optional(inner) => match inner.as_ref() {
+            TypeRef::Primitive(p) => Some(csharp_direct_primitive_type(p)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 pub(super) fn csharp_direct_primitive_type(p: &PrimitiveType) -> &'static str {
     match p {
         PrimitiveType::I8 => "sbyte",

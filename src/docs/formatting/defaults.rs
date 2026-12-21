@@ -96,10 +96,16 @@ fn php_host_constructor_defaults(ty: &TypeDef, field: &FieldDef, api: &ApiSurfac
 }
 
 /// Whether PHP has a named constructor that cannot take `field`, and so fills it from the core
-/// `Default`. The constructor exists when some required field is representable as a parameter.
+/// `Default`. The constructor exists when some required field, other than a bare serde enum default, is
+/// representable as a parameter.
 fn php_named_constructor_fills(ty: &TypeDef, field: &FieldDef, api: &ApiSurface) -> bool {
     let is_param = crate::backends::php::constructor_param_filter(api);
-    ty.has_default && !is_param(&field.ty) && ty.fields.iter().any(|other| !other.optional && is_param(&other.ty))
+    ty.has_default
+        && !is_param(&field.ty)
+        && ty
+            .fields
+            .iter()
+            .any(|other| !other.optional && !other.has_bare_serde_enum_default() && is_param(&other.ty))
 }
 
 pub(crate) fn format_field_default(field: &FieldDef, lang: Language, api: &ApiSurface, ffi_prefix: &str) -> String {

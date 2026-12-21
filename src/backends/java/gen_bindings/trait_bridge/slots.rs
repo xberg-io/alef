@@ -238,3 +238,10 @@ pub(super) fn java_param_name(name: &str) -> String {
 pub(super) fn native_reply_slot(method: &MethodDef) -> Option<&ParamDef> {
     crate::codegen::generators::trait_bridge::writeback_param(method, &HashSet::new())
 }
+
+/// The `&mut` DTO parameter the host writes back. It needs a native reply slot too: two `&mut`
+/// parameters make the vtable's slot ambiguous, so none is passed and nothing can be written back.
+pub(super) fn writeback_with_slot<'a>(method: &'a MethodDef, opaque_types: &HashSet<String>) -> Option<&'a ParamDef> {
+    native_reply_slot(method)?;
+    crate::codegen::generators::trait_bridge::writeback_param(method, opaque_types)
+}

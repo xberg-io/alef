@@ -374,3 +374,30 @@ fn enum_whose_data_variants_are_all_dropped_still_exposes_to_json() {
     assert!(code.contains("def to_json(:ready), do: \"Ready\""), "{code}");
     assert!(!code.contains("detailed"), "{code}");
 }
+
+#[test]
+fn optional_container_field_does_not_bind_an_unused_variable() {
+    let json_enums: AHashSet<String> = ["Policy".to_string()].into_iter().collect();
+    let typ = crate::core::ir::TypeDef {
+        name: "Settings".to_string(),
+        rust_path: "my_crate::Settings".to_string(),
+        has_serde: true,
+        fields: vec![FieldDef {
+            name: "policies".to_string(),
+            ty: TypeRef::Vec(Box::new(TypeRef::Named("Policy".to_string()))),
+            optional: true,
+            ..FieldDef::default()
+        }],
+        ..Default::default()
+    };
+    let code = gen_elixir_struct_module(
+        &typ,
+        "SampleCrate",
+        &std::collections::HashMap::new(),
+        &AHashSet::new(),
+        &AHashSet::new(),
+        &json_enums,
+    );
+    assert!(code.contains("_ -> Enum.map(value,"), "{code}");
+    assert!(!code.contains("alef_value -> Enum.map(value"), "{code}");
+}

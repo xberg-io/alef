@@ -437,16 +437,8 @@ fn gen_single_trait_bridge(
                 }
             }
             let has_error = method.error_type.is_some();
-            let direct = !has_error && matches!(&method.return_type, TypeRef::Primitive(_) | TypeRef::Unit);
-            let delegate_return_type = if direct {
-                match &method.return_type {
-                    TypeRef::Primitive(p) => csharp_direct_primitive_type(p),
-                    TypeRef::Unit => "int",
-                    _ => "int",
-                }
-            } else {
-                "int"
-            };
+            let direct_return = csharp_direct_return_type(&method.return_type, has_error);
+            let delegate_return_type = direct_return.unwrap_or("int");
             let mut all_params = vec!["IntPtr userData".to_string()];
             all_params.extend(parts);
             if csharp_slot_out_result(&method.return_type) {
@@ -658,7 +650,8 @@ fn gen_single_trait_bridge(
 
         let has_error = method.error_type.is_some();
         let writeback = writeback_param_name(method, opaque_types);
-        let direct = !has_error && matches!(&method.return_type, TypeRef::Primitive(_) | TypeRef::Unit);
+        let direct_return = csharp_direct_return_type(&method.return_type, has_error);
+        let direct = direct_return.is_some();
         let slot_out_result = csharp_slot_out_result(&method.return_type);
         let slot_out_error = csharp_slot_out_error(&method.return_type, has_error);
 
@@ -683,15 +676,7 @@ fn gen_single_trait_bridge(
         if slot_out_error {
             params_with_userdata.push("out IntPtr outError".to_string());
         }
-        let callback_return_type = if direct {
-            match &method.return_type {
-                TypeRef::Primitive(p) => csharp_direct_primitive_type(p),
-                TypeRef::Unit => "int",
-                _ => "int",
-            }
-        } else {
-            "int"
-        };
+        let callback_return_type = direct_return.unwrap_or("int");
         callbacks.push_str(&format!(
             "    private {callback_return_type} {method_pascal}FnCallback({}) {{\n",
             params_with_userdata.join(", ")
@@ -809,6 +794,11 @@ fn gen_single_trait_bridge(
             ));
             if matches!(&method.return_type, TypeRef::Primitive(PrimitiveType::Bool)) {
                 callbacks.push_str("            return methodResult ? 1 : 0;\n");
+            } else if matches!(&method.return_type, TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Primitive(PrimitiveType::Bool)))
+            {
+                callbacks.push_str("            return methodResult.GetValueOrDefault() ? 1 : 0;\n");
+            } else if matches!(&method.return_type, TypeRef::Optional(_)) {
+                callbacks.push_str("            return methodResult.GetValueOrDefault();\n");
             } else {
                 callbacks.push_str("            return methodResult;\n");
             }
@@ -968,14 +958,17 @@ fn gen_single_trait_bridge(
 /// The `&mut` parameter for which the Rust vtable passes a reply pointer. Every `Named`
 /// parameter crosses that ABI as JSON, so opaque types get the slot too and leave it unwritten.
 fn native_reply_slot(method: &crate::core::ir::MethodDef) -> Option<&crate::core::ir::ParamDef> {
-    writeback_param_name(method, &HashSet::new())
+    crate::codegen::generators::trait_bridge::writeback_param(method, &HashSet::new())
 }
 
-/// The `&mut` DTO parameter whose host-side mutation must be marshalled back, if any.
+/// The `&mut` DTO parameter whose host-side mutation must be marshalled back, if any. It needs
+/// a native reply slot too: two `&mut` parameters make the vtable's slot ambiguous, so none is
+/// passed and nothing can be written back.
 fn writeback_param_name<'a>(
     method: &'a crate::core::ir::MethodDef,
     opaque_types: &HashSet<String>,
 ) -> Option<&'a crate::core::ir::ParamDef> {
+    native_reply_slot(method)?;
     crate::codegen::generators::trait_bridge::writeback_param(method, opaque_types)
 }
 
@@ -988,7 +981,7 @@ mod slots;
 pub use registration_surface::registration_surface;
 pub(crate) use slots::csharp_type_visible_pub;
 use slots::{
-    csharp_direct_primitive_type, csharp_slot_out_error, csharp_slot_out_result, csharp_type_visible,
+    csharp_direct_return_type, csharp_slot_out_error, csharp_slot_out_result, csharp_type_visible,
     csharp_unmanaged_type,
 };
 
