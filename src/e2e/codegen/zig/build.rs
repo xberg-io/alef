@@ -534,6 +534,7 @@ const MOCK_LAUNCHER_COMPILE: &str = r#"    // Every test binary runs under this 
             .root_source_file = b.path("mock_server_launcher.zig"),
             .target = b.graph.host,
             .optimize = .Debug,
+            .link_libc = true,
         }),
         .use_llvm = true,
     });

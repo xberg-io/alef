@@ -6,8 +6,8 @@
 //!
 //! Languages with a self-contained spawn pattern that is exercised here:
 //!   * Dart — `setUpAll` spawns the binary and exports `MOCK_SERVER_URL`.
-//!   * Zig  — `build.zig` spawns the binary at configure time and sets the
-//!     run-step environment.
+//!   * Zig  — `build.zig` runs every test binary under `mock_server_launcher.zig`, which spawns
+//!     the binary and exports its addresses to the test process.
 //!
 //! The remaining languages are covered by `e2e_mock_servers_url_emission.rs`.
 
@@ -147,66 +147,75 @@ fn dart_http_fixture_test_file_spawns_mock_server() {
     );
 }
 
+/// `build.zig` and the launcher source of a suite that needs the mock server.
+fn zig_mock_server_harness() -> (String, String) {
+    let files = generate(&ZigE2eCodegen, "zig");
+    let content = |name: &str| {
+        files
+            .iter()
+            .find(|f| f.path.file_name().is_some_and(|n| n == name))
+            .unwrap_or_else(|| panic!("{name} is emitted"))
+            .content
+            .clone()
+    };
+    (content("build.zig"), content("mock_server_launcher.zig"))
+}
+
 #[test]
 fn zig_http_fixture_build_spawns_mock_server() {
-    let files = generate(&ZigE2eCodegen, "zig");
-    let build_zig = files
-        .iter()
-        .find(|f| f.path.file_name().is_some_and(|n| n == "build.zig"))
-        .expect("build.zig is emitted");
-    let content = &build_zig.content;
+    let (build_zig, launcher) = zig_mock_server_harness();
     assert!(
-        content.contains("mock-server"),
-        "zig build must reference the mock-server binary. Rendered:\n{content}"
+        build_zig.contains("b.path(\"mock_server_launcher.zig\")"),
+        "zig build must compile the launcher. Rendered:\n{build_zig}"
     );
+    let launched = build_zig.matches("b.addRunArtifact(mock_server_launcher)").count();
     assert!(
-        content.contains("MOCK_SERVER_URL"),
-        "zig build must export MOCK_SERVER_URL to the test run steps. Rendered:\n{content}"
+        launched > 0 && launched == build_zig.matches("b.addRunArtifact(").count(),
+        "every test binary must run under the launcher. Rendered:\n{build_zig}"
     );
-    assert!(
-        content.contains("std.process.spawn") || content.contains("std.process.Child"),
-        "zig build must spawn a child process for the mock-server. Rendered:\n{content}"
-    );
+    for needle in ["\"mock-server\"", "MOCK_SERVER_URL", "std.process.spawn"] {
+        assert!(
+            launcher.contains(needle),
+            "the launcher must spawn the mock-server and export its URL, missing {needle}:\n{launcher}"
+        );
+    }
 }
 
-/// The standalone mock server exits when its stdin reaches EOF, so retaining only
-/// its startup URL is insufficient: the generated build harness must keep the child
-/// and its stdin pipe alive while the test run steps execute. ~keep
+/// The standalone mock server exits when its stdin reaches EOF, so retaining only its startup URL
+/// is insufficient: the child and its stdin pipe must stay alive while the test binary runs. ~keep
 #[test]
 fn zig_http_fixture_build_retains_mock_server_child() {
-    let files = generate(&ZigE2eCodegen, "zig");
-    let build_zig = files
-        .iter()
-        .find(|f| f.path.file_name().is_some_and(|n| n == "build.zig"))
-        .expect("build.zig is emitted");
-    let content = &build_zig.content;
+    let (_, launcher) = zig_mock_server_harness();
+    let position = |needle: &str| {
+        launcher
+            .find(needle)
+            .unwrap_or_else(|| panic!("missing `{needle}` in:\n{launcher}"))
+    };
+    position(".stdin = .pipe,");
     assert!(
-        content.contains("_alloc.create(@TypeOf(_child_value))") && content.contains("_child.* = _child_value"),
-        "zig build must retain the mock-server child and stdin pipe through test execution. Rendered:\n{content}"
+        position("try test_binary.wait(io)") < position("child.kill(io)"),
+        "the mock-server must outlive the test binary. Rendered:\n{launcher}"
+    );
+    assert!(
+        !launcher.contains(".stdin.?.close"),
+        "closing the server's stdin shuts it down. Rendered:\n{launcher}"
     );
 }
 
-/// Regression for #405: the standalone-mode `_bin` join hard-coded
-/// `../rust/target/release/mock-server` via `b.pathFromRoot`, which breaks under
+/// Regression for #405: a hard-coded `../rust/target/release/mock-server` breaks under
 /// `CARGO_TARGET_DIR`/a `.cargo/config.toml` `build.target-dir` override. The runner
-/// (`alef test-apps run`) now exports the resolved absolute path as `ALEF_E2E_MOCK_SERVER`;
-/// `build.zig` must read it before falling back to a version-compatible build-root join. ~keep
+/// (`alef test-apps run`) exports the resolved absolute path as `ALEF_E2E_MOCK_SERVER`; it must be
+/// read before falling back to the directory `build.zig` resolves against the build root. ~keep
 #[test]
 fn zig_build_mock_server_bin_prefers_alef_e2e_mock_server_env_var() {
-    let files = generate(&ZigE2eCodegen, "zig");
-    let build_zig = files
-        .iter()
-        .find(|f| f.path.file_name().is_some_and(|n| n == "build.zig"))
-        .expect("build.zig is emitted");
-    let content = &build_zig.content;
+    let (build_zig, launcher) = zig_mock_server_harness();
     assert!(
-        content.contains("b.graph.environ_map.get(\"ALEF_E2E_MOCK_SERVER\")"),
-        "build.zig should read ALEF_E2E_MOCK_SERVER before falling back. Rendered:\n{content}"
+        launcher.contains("env.get(\"ALEF_E2E_MOCK_SERVER\") orelse"),
+        "the launcher should read ALEF_E2E_MOCK_SERVER before falling back. Rendered:\n{launcher}"
     );
     assert!(
-        content.contains("@hasField(std.Build, \"root\")")
-            && content.contains("b.pathResolve(&.{ _build_root, \"../rust/target/release/mock-server\" })"),
-        "build.zig should fall back through the Zig 0.16/0.17-compatible build-root join. Rendered:\n{content}"
+        build_zig.contains(".addDirectoryArg(b.path(\"../rust/target/release\"));"),
+        "the fallback directory should resolve against the build root. Rendered:\n{build_zig}"
     );
 }
 
