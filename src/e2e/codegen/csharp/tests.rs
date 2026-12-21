@@ -214,6 +214,7 @@ fn test_emit_test_backend_is_generic_no_domain_names() {
         &fixture,
         "FixtureFacade",
         &std::collections::HashSet::new(),
+        &std::collections::HashSet::new(),
     );
 
     // The generated code must reference the synthetic interface name.

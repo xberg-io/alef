@@ -146,6 +146,7 @@ fn emit_csharp_stub_method(
     method: &crate::core::ir::MethodDef,
     defaults: &dyn crate::codegen::defaults::LanguageDefaults,
     visible_type_names: &std::collections::HashSet<&str>,
+    opaque_types: &std::collections::HashSet<String>,
     fixture: &crate::e2e::fixture::Fixture,
 ) {
     use crate::core::ir::TypeRef;
@@ -198,9 +199,7 @@ fn emit_csharp_stub_method(
     // for methods and 4+4=8 for the class line in the final file.
     // ALWAYS emit sync stubs, regardless of is_async in the Rust trait.
     // The interface returns a `&mut` DTO parameter's updated value instead of `void`.
-    if let Some(updated) =
-        crate::codegen::generators::trait_bridge::writeback_param(method, &std::collections::HashSet::new())
-    {
+    if let Some(updated) = crate::codegen::generators::trait_bridge::writeback_param(method, opaque_types) {
         let updated_ty = csharp_type_visible_pub(&updated.ty, visible_type_names);
         let updated_name = updated.name.to_lower_camel_case();
         let _ = writeln!(out, "        public {updated_ty} {method_cs}({param_list})");
@@ -244,6 +243,7 @@ pub fn emit_test_backend(
         fixture,
         "GeneratedBinding",
         &std::collections::HashSet::new(),
+        &std::collections::HashSet::new(),
     )
 }
 
@@ -253,6 +253,7 @@ pub(super) fn emit_test_backend_with_class_name(
     fixture: &crate::e2e::fixture::Fixture,
     class_name: &str,
     excluded_types: &std::collections::HashSet<&str>,
+    opaque_types: &std::collections::HashSet<String>,
 ) -> TestBackendEmission {
     use crate::codegen::defaults::language_defaults;
 
@@ -350,7 +351,15 @@ pub(super) fn emit_test_backend_with_class_name(
                 continue;
             }
             let method_cs = to_csharp_name(&method.name);
-            emit_csharp_stub_method(&mut setup, &method_cs, method, &*defaults, &visible_type_names, fixture);
+            emit_csharp_stub_method(
+                &mut setup,
+                &method_cs,
+                method,
+                &*defaults,
+                &visible_type_names,
+                opaque_types,
+                fixture,
+            );
             emitted_methods.insert(method.name.clone());
         }
     }
@@ -363,7 +372,15 @@ pub(super) fn emit_test_backend_with_class_name(
             continue;
         }
         let method_cs = to_csharp_name(&method.name);
-        emit_csharp_stub_method(&mut setup, &method_cs, method, &*defaults, &visible_type_names, fixture);
+        emit_csharp_stub_method(
+            &mut setup,
+            &method_cs,
+            method,
+            &*defaults,
+            &visible_type_names,
+            opaque_types,
+            fixture,
+        );
     }
 
     let _ = writeln!(setup, "    }}");

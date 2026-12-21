@@ -381,6 +381,15 @@ pub(crate) fn streaming_item_type<'a>(
     })
 }
 
+/// Names of the opaque handle types, which a trait bridge passes by handle and never writes back.
+pub(crate) fn opaque_type_names(type_defs: &[TypeDef]) -> std::collections::HashSet<String> {
+    type_defs
+        .iter()
+        .filter(|ty| ty.is_opaque)
+        .map(|ty| ty.name.clone())
+        .collect()
+}
+
 pub(crate) fn trait_bridge_excluded_type_names<'a>(
     config: &'a ResolvedCrateConfig,
     language: Language,

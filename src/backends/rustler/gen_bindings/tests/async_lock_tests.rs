@@ -1,6 +1,6 @@
 use super::{RustlerBackend, test_api, test_config};
 use crate::core::backend::Backend;
-use crate::core::ir::{ApiSurface, MethodDef, ReceiverKind, TypeDef, TypeRef};
+use crate::core::ir::{ApiSurface, FunctionDef, MethodDef, ParamDef, PrimitiveType, ReceiverKind, TypeDef, TypeRef};
 
 fn client(is_clone: bool) -> TypeDef {
     TypeDef {
@@ -78,4 +78,56 @@ fn non_cloneable_async_ref_method_keeps_the_guard_with_a_narrow_allowance() {
         !content.contains("let __alef_inner"),
         "a non-Clone receiver must not attempt to clone out of the guard:\n{content}"
     );
+}
+
+fn inspect_params() -> Vec<ParamDef> {
+    vec![
+        ParamDef {
+            name: "other".to_string(),
+            ty: TypeRef::Named("Client".to_string()),
+            is_ref: true,
+            ..Default::default()
+        },
+        ParamDef {
+            name: "other_inner".to_string(),
+            ty: TypeRef::Primitive(PrimitiveType::U32),
+            ..Default::default()
+        },
+    ]
+}
+
+/// The local holding a cloned opaque argument must not take the name of a later parameter, or the
+/// call passes the clone where the parameter belongs.
+#[test]
+fn a_cloned_opaque_argument_does_not_shadow_a_parameter_of_the_same_name() {
+    let mut owner = client(true);
+    owner.methods[0].name = "inspect_method".to_string();
+    owner.methods[0].params = inspect_params();
+    let mut api: ApiSurface = test_api();
+    api.types = vec![owner];
+    api.functions = vec![FunctionDef {
+        name: "inspect".to_string(),
+        rust_path: "my_lib::inspect".to_string(),
+        params: inspect_params(),
+        return_type: TypeRef::Unit,
+        is_async: true,
+        ..Default::default()
+    }];
+
+    let content = RustlerBackend
+        .generate_bindings(&api, &test_config())
+        .expect("native binding generation must succeed")
+        .into_iter()
+        .find(|file| file.path.ends_with("lib.rs"))
+        .expect("expected native lib.rs")
+        .content;
+
+    assert_eq!(
+        content
+            .matches("let other_inner_ = other.inner.read().unwrap_or_else(|e| e.into_inner()).clone();")
+            .count(),
+        2,
+        "the free function and the method need a fresh local:\n{content}"
+    );
+    assert_eq!(content.matches("(&other_inner_, other_inner)").count(), 2, "{content}");
 }

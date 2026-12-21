@@ -80,3 +80,88 @@ fn a_passthrough_tagged_enum_is_keyed_the_way_its_typings_declare_it() {
         r#"[{ role: "assistant", toolCalls: [{ id: "call_1", callType: "function" }] }, { role: "tool", toolCallId: "call_1" }]"#
     );
 }
+
+fn message_literal(payload: TypeDef, extra_types: Vec<TypeDef>, value: serde_json::Value) -> String {
+    let mut types = vec![payload];
+    types.extend(extra_types);
+    let enums = vec![
+        EnumDef {
+            name: "Message".into(),
+            rust_path: "sample::Message".into(),
+            has_serde: true,
+            serde_tag: Some("role".into()),
+            serde_rename_all: Some("lowercase".into()),
+            variants: vec![newtype_variant("Data", "DataMessage")],
+            ..Default::default()
+        },
+        EnumDef {
+            name: "ContentFilterKind".into(),
+            rust_path: "sample::ContentFilterKind".into(),
+            has_serde: true,
+            serde_rename_all: Some("snake_case".into()),
+            variants: vec![EnumVariant {
+                name: "Bm25".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        },
+    ];
+    node_value_expression(
+        &value,
+        "message",
+        &Default::default(),
+        &[],
+        "",
+        Some(&TypeRef::Named("Message".into())),
+        &types,
+        &enums,
+        None,
+        &mut Default::default(),
+    )
+}
+
+/// The value reaches core as JSON, so a nested enum keeps its serde spelling; the typings name the
+/// enum, which the cast satisfies.
+#[test]
+fn a_nested_enum_keeps_its_serde_wire_value() {
+    let kind = TypeRef::Named("ContentFilterKind".into());
+    let payload = typ(
+        "DataMessage",
+        vec![
+            field("kind", kind.clone()),
+            field("kinds", TypeRef::Vec(Box::new(kind))),
+        ],
+    );
+
+    let literal = message_literal(
+        payload,
+        vec![],
+        serde_json::json!({ "role": "data", "kind": "bm25", "kinds": ["bm25"] }),
+    );
+
+    assert_eq!(
+        literal,
+        r#"{ kind: "bm25" as never, kinds: ["bm25" as never], role: "data" }"#
+    );
+}
+
+/// Flattened entries stay beside the tag, once, wherever the tag sits among them.
+#[test]
+fn a_flattened_map_stays_flat_around_the_tag() {
+    let mut extra = field(
+        "extra",
+        TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::String)),
+    );
+    extra.serde_flatten = true;
+    let payload = typ("DataMessage", vec![extra]);
+
+    let literal = message_literal(
+        payload.clone(),
+        vec![],
+        serde_json::json!({ "a_key": "x", "role": "data", "z": "y" }),
+    );
+    assert_eq!(literal, r#"{ a_key: "x", role: "data", z: "y" } as never"#);
+
+    let empty = message_literal(payload, vec![], serde_json::json!({ "role": "data" }));
+    assert_eq!(empty, r#"{ role: "data" } as never"#);
+}

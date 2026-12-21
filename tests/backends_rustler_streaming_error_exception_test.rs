@@ -154,3 +154,35 @@ fn no_stream_error_exception_when_no_streaming_adapters() {
         "StreamError must NOT be emitted when no streaming adapters are configured; content:\n{content}"
     );
 }
+
+/// A stream method on an opaque type has its own wrapper, which must raise too: ending the
+/// enumeration on an error presents a truncated stream as a complete one.
+#[test]
+fn opaque_stream_method_raises_on_mid_stream_error() {
+    let config = make_config_with_streaming("test_opaque_stream");
+    let mut api = empty_api("test-opaque-stream");
+    api.types = vec![alef::core::ir::TypeDef {
+        name: "TestClient".to_string(),
+        rust_path: "core::TestClient".to_string(),
+        is_opaque: true,
+        methods: vec![alef::core::ir::MethodDef {
+            name: "test_stream".to_string(),
+            receiver: Some(alef::core::ir::ReceiverKind::Ref),
+            return_type: alef::core::ir::TypeRef::String,
+            ..Default::default()
+        }],
+        ..Default::default()
+    }];
+
+    let files = RustlerBackend
+        .generate_public_api(&api, &config)
+        .expect("generate_public_api must succeed");
+    let content = files
+        .iter()
+        .map(|file| file.content.as_str())
+        .find(|content| content.contains("case Native.testclient_test_stream_start("))
+        .expect("the opaque module must wrap the stream method");
+
+    assert!(content.contains("raise TestOpaqueStream.StreamError"), "{content}");
+    assert!(!content.contains("{:error, _} ->"), "{content}");
+}

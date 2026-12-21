@@ -483,7 +483,8 @@ fn declared_js_alias(type_def: &TypeDef, field: &FieldDef, ident_text: &str) -> 
             type_def.serde_rename_all.as_deref(),
         );
         let camel = apply_serde_rename_all(&wire, Some("camelCase"));
-        (other.name != field.name && (wire == declared || camel == declared))
+        let sibling = crate::codegen::naming::to_node_name(&other.name);
+        (other.name != field.name && (wire == declared || camel == declared || sibling == declared))
             || (other.name == field.name && (ident_text == declared || camel == declared))
     });
     (!taken).then_some(declared)

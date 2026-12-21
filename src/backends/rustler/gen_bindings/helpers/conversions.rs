@@ -424,6 +424,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_opaque_module_with_
                     start_fn => &start_fn,
                     start_call_args => &start_call_args.join(", "),
                     next_fn => &next_fn,
+                    exception_module => format!("{app_module}.StreamError"),
                 },
             ));
             out.push('\n');
