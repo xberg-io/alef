@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Tests
+
+- Regression coverage for `bytes::Bytes` (bare and optional) and `Arc<T>` / `Vec<Arc<T>>` fields across the pyo3, napi, wasm, magnus, rustler, php, extendr, ffi, swift and dart generators and the extractor (#1178, #1179).
+
 ### Fixed
 
 - Swift snippets classify binding-excluded types as opaque `RustBridge` aliases, so their fields
@@ -15,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of reading a lowercase variant property, and the Kotlin validator treats an
   unresolved reference as a missing dependency only when it comes from an `import`, so a real
   compile error is reported as failed instead of unavailable (#1176).
+
+- E2E: the Elixir `test_helper.exs` no longer uses `System.put_env` for `[e2e.env]` (the NIF's libc
+  `getenv` never sees it); it stops with a message naming the variables to export before
+  `mix test` (#1160).
 - Rust reference docs restore full source return types for free functions, traits and inherent
   and trait-impl methods (including excluded generic `Poll`/`Future` returns), preserve
   source parameter types for lossy `impl Trait` / `bytes::Bytes` / wrapper resolutions, with

@@ -172,3 +172,26 @@ fn unrepresentable_arc_stacks_remain_ineligible_for_owner_conversions() {
         assert_arc_field(&owner.fields[0], false, expected_path);
     }
 }
+
+#[test]
+fn bytes_and_vec_arc_fields_record_wrapper_metadata() {
+    let owner = extract_owner(
+        "pub data: bytes::Bytes, pub maybe: Option<bytes::Bytes>, \
+         pub tables: Vec<Arc<Choice>>, pub maybe_tables: Option<Vec<std::sync::Arc<Choice>>>,",
+    );
+    let field = |name: &str| owner.fields.iter().find(|f| f.name == name).unwrap();
+
+    assert_eq!(field("data").ty, TypeRef::Bytes);
+    assert_eq!(field("data").core_wrapper, CoreWrapper::Bytes);
+    assert!(!field("data").optional);
+    assert_eq!(field("maybe").ty, TypeRef::Bytes);
+    assert_eq!(field("maybe").core_wrapper, CoreWrapper::Bytes);
+    assert!(field("maybe").optional);
+
+    let choice_vec = TypeRef::Vec(Box::new(TypeRef::Named("Choice".into())));
+    assert_eq!(field("tables").ty, choice_vec);
+    assert_eq!(field("tables").vec_inner_core_wrapper, CoreWrapper::Arc);
+    assert_eq!(field("maybe_tables").ty, choice_vec);
+    assert_eq!(field("maybe_tables").vec_inner_core_wrapper, CoreWrapper::Arc);
+    assert!(field("maybe_tables").optional);
+}

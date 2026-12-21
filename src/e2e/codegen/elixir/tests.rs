@@ -98,26 +98,18 @@ mod test_helper_tests {
 
         let output = render_test_helper(false, &config);
 
-        // Must contain System.put_env calls for both keys
         assert!(
-            output.contains("System.get_env(\"ALLOW_PRIVATE_NETWORK\")"),
-            "must check ALLOW_PRIVATE_NETWORK, got:\n{output}"
+            output.contains("{\"ALLOW_PRIVATE_NETWORK\", \"true\"}") && output.contains("{\"DEBUG_MODE\", \"false\"}"),
+            "must check both configured vars, got:\n{output}"
         );
         assert!(
-            output.contains("System.put_env(\"ALLOW_PRIVATE_NETWORK\", \"true\")"),
-            "must set ALLOW_PRIVATE_NETWORK, got:\n{output}"
+            output.contains("Mix.raise(") && output.contains("before running mix test"),
+            "must stop with a message naming the vars, got:\n{output}"
         );
         assert!(
-            output.contains("System.get_env(\"DEBUG_MODE\")"),
-            "must check DEBUG_MODE, got:\n{output}"
-        );
-        assert!(
-            output.contains("System.put_env(\"DEBUG_MODE\", \"false\")"),
-            "must set DEBUG_MODE, got:\n{output}"
-        );
-        assert!(
-            !output.contains(".Native.set_env"),
-            "test helpers must not call an unexported set_env NIF, got:\n{output}"
+            !output.contains("System.put_env(\"ALLOW_PRIVATE_NETWORK\"")
+                && !output.contains("System.put_env(\"DEBUG_MODE\""),
+            "must not use System.put_env for native-visible vars, got:\n{output}"
         );
 
         // Keys must appear in alphabetical order
@@ -131,7 +123,7 @@ mod test_helper_tests {
         );
 
         // Env setup must come before ExUnit.start()
-        let env_setup_end = output.rfind("System.put_env").expect("no System.put_env found");
+        let env_setup_end = output.rfind("Mix.raise(").expect("no Mix.raise found");
         let exunit_start = output.find("ExUnit.start()").expect("ExUnit.start() not found");
         assert!(
             env_setup_end < exunit_start,
