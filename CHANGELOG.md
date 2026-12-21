@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   parentheses, and no longer serialize into an omitted `outResult`; Java bridges keep the same slot.
 - Dart: unsigned range checks use one helper per DTO type, so a parameter named `item` is no longer
   shadowed and shared subtrees no longer expand exponentially.
+- Kotlin Android: the JSON mapper keeps `null` map values.
 - Dart: carried skipped fields no longer move out of a core struct that implements `Drop` (E0509), and
   a carried struct keeps its durations, paths and nested `Option`s exactly instead of through the
   narrower mirror fields. Enum payloads and map values inside such a struct still use the mirror form.
