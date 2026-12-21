@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Node/NAPI: structs with a carried skipped field no longer emit a whitespace-only line that made
+  rustfmt reject the whole file, leaving `alef verify` reporting drift after a clean `alef all`. A
+  rustfmt failure on a generated file is now a warning naming the file instead of a debug message.
 - Node/NAPI: static, instance and DTO methods copy `Buffer` parameters into `Vec<u8>` before the
   core call, as free functions do, so `impl Into<Bytes>` methods compile again. Swift's
   JSON-bridged method shims take byte parameters as `Vec<u8>`, matching their declaration.

@@ -534,7 +534,7 @@ fn gen_napi_manual_object_impls(
          let __alef_carry = {carry_struct} {{ {carry_shorthand} }};\n        \
          let __alef_external = unsafe {{\n            \
          <napi::bindgen_prelude::External<{carry_struct}> as napi::bindgen_prelude::ToNapiValue>::to_napi_value(\n                \
-         env,\n                napi::bindgen_prelude::External::new(__alef_carry),\n            \n)?\n        }};\n        \
+         env,\n                napi::bindgen_prelude::External::new(__alef_carry),\n            )?\n        }};\n        \
          let __alef_descriptor = napi::sys::napi_property_descriptor {{\n            \
          utf8name: b\"{hidden_property_bytes}\".as_ptr() as *const std::ffi::c_char,\n            \
          name: std::ptr::null_mut(),\n            method: None,\n            getter: None,\n            setter: None,\n            \
