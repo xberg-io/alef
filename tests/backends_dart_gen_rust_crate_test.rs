@@ -1040,7 +1040,7 @@ fn lib_rs_default_delegate_forwards_mut_owned_and_static_required_methods_safely
 }
 
 #[test]
-fn lib_rs_trait_bridge_supports_defaulted_async_and_fallible_methods_only() {
+fn lib_rs_trait_bridge_supports_defaulted_methods_of_every_receiver_and_shape() {
     let mut async_default = make_method("async_default", vec![], TypeRef::String, true);
     async_default.has_default_impl = true;
     let mut fallible_default = make_method("fallible_default", vec![], TypeRef::String, true);
@@ -1126,13 +1126,26 @@ fn lib_rs_trait_bridge_supports_defaulted_async_and_fallible_methods_only() {
             && lib.contains("fallible_default(&self) -> demo_crate::Result<String>"),
         "async and fallible defaulted methods must keep their trait shapes: {lib}"
     );
-    for name in ["mut_default", "owned_default", "static_default", "borrowed_default"] {
+    for name in ["mut_default", "owned_default"] {
         assert!(
-            !lib.contains(&format!("{name}: Option<"))
-                && !lib.contains(&format!("{name}: Box<dyn Fn"))
-                && !lib.contains(&format!("{name}: impl Fn"))
-                && !lib.contains(&format!("fn {name}(")),
-            "non-forwardable defaulted method `{name}` must be omitted so the Rust default runs: {lib}"
+            lib.contains(&format!("{name}: Option<Box<dyn Fn")) && lib.contains(&format!("{name}: Option<impl Fn")),
+            "defaulted method `{name}` must be an optional callback and factory parameter: {lib}"
+        );
+    }
+    assert!(
+        lib.contains("fn mut_default(&mut self) -> String {")
+            && lib.contains("return RendererDartCallbacksDefaultMutDefault(self).mut_default();"),
+        "`&mut self` default must be overridable and fall back to the Rust default: {lib}"
+    );
+    assert!(
+        lib.contains("fn owned_default(self) -> String {")
+            && lib.contains("return RendererDartCallbacksDefaultOwnedDefault(&self).owned_default();"),
+        "owned-`self` default must be overridable and fall back to the Rust default: {lib}"
+    );
+    for name in ["static_default", "borrowed_default"] {
+        assert!(
+            !lib.contains(&format!("{name}: Option<")) && !lib.contains(&format!("fn {name}(")),
+            "unbridgeable defaulted method `{name}` must be omitted so the Rust default runs: {lib}"
         );
     }
     assert!(

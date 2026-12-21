@@ -1613,7 +1613,7 @@ fn traits_dart_extending_host_compiles_without_overriding_defaulted_method() {
 }
 
 #[test]
-fn traits_dart_treats_non_forwardable_defaulted_methods_as_rust_defaults_only() {
+fn traits_dart_offers_mutating_defaults_as_optional_and_omits_unbridgeable_ones() {
     let mut mut_default = make_method("mut_default", vec![], TypeRef::String, false);
     mut_default.has_default_impl = true;
     mut_default.receiver = Some(ReceiverKind::RefMut);
@@ -1663,10 +1663,20 @@ fn traits_dart_treats_non_forwardable_defaulted_methods_as_rust_defaults_only() 
         .unwrap();
     let content = find_traits_dart(&files).expect("traits.dart should be emitted");
 
-    for name in ["mutDefault", "ownedDefault", "staticDefault", "refDefault"] {
+    for name in ["mutDefault", "ownedDefault"] {
+        assert!(
+            content.contains(&format!("// {name}: (...) => myInstance.{name}(...),")),
+            "defaulted method `{name}` must be documented as an optional callback: {content}"
+        );
+        assert!(
+            !content.contains(&format!("Future<String> {name}();")),
+            "defaulted method `{name}` must not become a required interface member: {content}"
+        );
+    }
+    for name in ["staticDefault", "refDefault"] {
         assert!(
             !content.contains(&format!(" {name}(")),
-            "non-forwardable defaulted method `{name}` must stay out of the Dart class/docs: {content}"
+            "unbridgeable defaulted method `{name}` must stay out of the Dart class/docs: {content}"
         );
     }
     assert!(

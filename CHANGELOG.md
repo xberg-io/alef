@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Dart trait bridges no longer silently drop Rust-defaulted `&mut self` and owned-`self` methods
+  (a visitor trait with only such methods produced a factory with no callbacks). They are optional
+  callbacks that fall back to the Rust default body. Methods that still cannot be bridged (static,
+  defaulted with a borrowed return, or returning a trait) are now reported with a warning.
 - Scaffolded FFI and PHP crates declare tokio with the runtime features they use instead of
   `full`, which enables `parking_lot` and hangs forked children on glibc (xberg-io/xberg#3849).
 - Swift snippets classify binding-excluded types as opaque `RustBridge` aliases, so their fields

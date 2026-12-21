@@ -41,10 +41,14 @@ fn generated_lib() -> String {
     version.is_static = true;
     version.params.clear();
 
+    lib_for(vec![render_result, capabilities, bump, consume, version])
+}
+
+fn lib_for(methods: Vec<MethodDef>) -> String {
     let trait_def = TypeDef {
         name: "Renderer".to_string(),
         rust_path: "demo_crate::Renderer".to_string(),
-        methods: vec![render_result, capabilities, bump, consume, version],
+        methods,
         is_trait: true,
         ..Default::default()
     };
@@ -218,11 +222,15 @@ fn main() {{
 }}
 "#
     );
-    let source = source.replace("tracing::warn!", "__alef_warn!");
+    compile_and_run(&source);
+}
+
+/// Type-check and run an extracted probe crate; it must print `delegate_compile_ok` once.
+fn compile_and_run(source: &str) {
     let dir = tempfile::tempdir().unwrap();
     let probe = dir.path().join("probe.rs");
     let binary = dir.path().join(format!("probe{}", std::env::consts::EXE_SUFFIX));
-    std::fs::write(&probe, source).unwrap();
+    std::fs::write(&probe, source.replace("tracing::warn!", "__alef_warn!")).unwrap();
     let compile = Command::new("rustc")
         .args(["--edition=2024"])
         .arg(&probe)
@@ -248,4 +256,95 @@ fn main() {{
             .count(),
         1
     );
+}
+
+#[test]
+fn defaulted_mut_and_owned_receivers_are_bridged_and_fall_back_to_the_rust_default() {
+    let mut visit_text = method("visit_text", Some(ReceiverKind::RefMut), TypeRef::String);
+    visit_text.has_default_impl = true;
+    let mut finish = method("finish", Some(ReceiverKind::Owned), TypeRef::String);
+    finish.has_default_impl = true;
+    finish.params.clear();
+    let lib = lib_for(vec![visit_text, finish]);
+    syn::parse_file(&lib).expect("generated lib.rs must be syntactically valid");
+
+    let callback_struct = extract_brace_block(&lib, "struct RendererDartCallbacks {");
+    for field in ["visit_text:", "finish:"] {
+        assert!(
+            callback_struct.contains(field),
+            "`{field}` was dropped:\n{callback_struct}"
+        );
+    }
+    let mut blocks = vec![
+        callback_struct,
+        extract_brace_block(&lib, "impl demo_crate::Renderer for RendererDartCallbacks {"),
+    ];
+    for name in ["VisitText", "Finish"] {
+        let delegate = format!("RendererDartCallbacksDefault{name}");
+        let start = lib
+            .find(&format!("struct {delegate}"))
+            .expect("default delegate struct missing");
+        let end = lib[start..].find(";\n").expect("delegate struct terminator") + start + 1;
+        blocks.push(lib[start..end].to_string());
+        blocks.push(extract_brace_block(
+            &lib,
+            &format!("impl demo_crate::Renderer for {delegate}<'_> {{"),
+        ));
+    }
+    let generated = blocks.join("\n\n");
+
+    let source = format!(
+        r#"
+macro_rules! __alef_warn {{
+    ($($tt:tt)*) => {{ let _ = stringify!($($tt)*); }};
+}}
+
+fn alef_dart_block_on<F: std::future::Future>(future: F) -> F::Output {{
+    use std::{{pin::pin, task::{{Context, Poll, Waker}}}};
+    let mut cx = Context::from_waker(Waker::noop());
+    let mut future = pin!(future);
+    loop {{
+        if let Poll::Ready(value) = future.as_mut().poll(&mut cx) {{
+            return value;
+        }}
+    }}
+}}
+
+pub type DartFnFuture<T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'static>>;
+
+mod demo_crate {{
+    pub trait Renderer {{
+        fn visit_text(&mut self, value: String) -> String {{
+            format!("rust-default:{{value}}")
+        }}
+        fn finish(self) -> String
+        where
+            Self: Sized,
+        {{
+            "rust-finish".to_string()
+        }}
+    }}
+}}
+
+{generated}
+
+fn main() {{
+    use demo_crate::Renderer;
+    let mut omitted = RendererDartCallbacks {{ visit_text: None, finish: None }};
+    assert_eq!(omitted.visit_text("a".to_string()), "rust-default:a");
+    assert_eq!(omitted.finish(), "rust-finish");
+
+    let mut given = RendererDartCallbacks {{
+        visit_text: Some(Box::new(|value: String| -> DartFnFuture<String> {{
+            Box::pin(async move {{ format!("host:{{value}}") }})
+        }})),
+        finish: Some(Box::new(|| -> DartFnFuture<String> {{ Box::pin(async {{ "host-finish".to_string() }}) }})),
+    }};
+    assert_eq!(given.visit_text("b".to_string()), "host:b");
+    assert_eq!(given.finish(), "host-finish");
+    println!("delegate_compile_ok");
+}}
+"#
+    );
+    compile_and_run(&source);
 }

@@ -28,7 +28,7 @@ pub(super) struct DefaultDelegateContext<'a, 'm> {
 /// back through the bridge, so when the bridge's callback is absent, calling the
 /// delegate's defaulted method runs the trait's genuine Rust default body.
 ///
-/// For a required `&mut self` or owned `self` method the delegate cannot call the
+/// For a `&mut self` or owned `self` method the delegate cannot call the
 /// wrapper's trait impl (it only holds `&Wrapper`), so it reuses the callback
 /// dispatch body with `self.0` as receiver. That keeps the generated delegate
 /// compilable without fabricating a mutable or owned wrapper.
