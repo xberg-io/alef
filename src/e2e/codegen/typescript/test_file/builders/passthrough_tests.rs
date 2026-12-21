@@ -165,3 +165,62 @@ fn a_flattened_map_stays_flat_around_the_tag() {
     let empty = message_literal(payload, vec![], serde_json::json!({ "role": "data" }));
     assert_eq!(empty, r#"{ role: "data" } as never"#);
 }
+
+fn string_map(name: &str) -> FieldDef {
+    let ty = TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::String));
+    let mut extra = field(name, ty);
+    extra.serde_flatten = true;
+    extra
+}
+
+/// The map sits two flattened levels down, so no struct on the way declares its data keys.
+#[test]
+fn a_key_of_a_map_inside_a_flattened_struct_stays_as_written() {
+    let mut bag = field("bag", TypeRef::Named("Bag".into()));
+    bag.serde_flatten = true;
+
+    let literal = message_literal(
+        typ("DataMessage", vec![bag]),
+        vec![typ("Bag", vec![string_map("extra")])],
+        serde_json::json!({ "a_key": "x", "role": "data" }),
+    );
+
+    assert_eq!(literal, r#"{ a_key: "x", role: "data" } as never"#);
+}
+
+#[test]
+fn a_key_of_an_optional_flattened_map_stays_as_written() {
+    let mut extra = string_map("extra");
+    extra.ty = TypeRef::Optional(Box::new(extra.ty));
+
+    let literal = message_literal(
+        typ("DataMessage", vec![extra]),
+        vec![],
+        serde_json::json!({ "a_key": "x", "role": "data" }),
+    );
+
+    assert_eq!(literal, r#"{ a_key: "x", role: "data" } as never"#);
+}
+
+/// Both Rust names are declared `fooBar`, which the input mirror accepts for neither, so each
+/// keeps its own wire key and the cast covers what the typings cannot say.
+#[test]
+fn fields_sharing_a_declared_name_keep_their_wire_keys() {
+    let renamed = |name: &str, wire: &str| {
+        let mut renamed = field(name, TypeRef::String);
+        renamed.serde_rename = Some(wire.into());
+        renamed
+    };
+    let payload = typ(
+        "DataMessage",
+        vec![renamed("foo_bar", "first"), renamed("foo__bar", "second")],
+    );
+
+    let literal = message_literal(
+        payload,
+        vec![],
+        serde_json::json!({ "role": "data", "first": "1", "second": "2" }),
+    );
+
+    assert_eq!(literal, r#"{ first: "1", role: "data", second: "2" } as never"#);
+}

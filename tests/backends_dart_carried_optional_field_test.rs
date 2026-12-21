@@ -10,8 +10,17 @@ use std::process::{Command, Output};
 /// Every carried shape whose mirror form differs from the core form.
 const SHAPES: &str = r#"
 #[derive(Clone, Default, Debug, PartialEq)]
+pub struct Deep {
+    pub delay: std::time::Duration,
+}
+
+#[derive(Clone, Default, Debug, PartialEq)]
 pub struct Inner {
     pub kind: String,
+    pub wait: std::time::Duration,
+    pub at: std::path::PathBuf,
+    pub until: Option<std::time::Duration>,
+    pub deep: Deep,
 }
 
 #[derive(Clone, Default, Debug, PartialEq)]
@@ -41,8 +50,24 @@ pub struct Shapes {
     pub nested: Option<Option<Inner>>,
 }
 
+/// A `Drop` owner: no field may be moved out of it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Guard {
+    pub tick: u64,
+    #[cfg_attr(alef, alef(skip))]
+    pub hidden: String,
+}
+
+impl Drop for Guard {
+    fn drop(&mut self) {}
+}
+
 pub fn echo(shapes: Shapes) -> Shapes {
     shapes
+}
+
+pub fn keep(guard: Guard) -> Guard {
+    guard
 }
 "#;
 
@@ -98,7 +123,8 @@ fn fixture_for(core: &str) -> tempfile::TempDir {
     std::fs::create_dir_all(root.path().join("src")).unwrap();
     std::fs::write(
         root.path().join("Cargo.toml"),
-        "[package]\nname = \"sample\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        "[package]\nname = \"sample\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n\
+         [lints.rust]\nunexpected_cfgs = { level = \"warn\", check-cfg = [\"cfg(alef)\"] }\n",
     )
     .unwrap();
     std::fs::write(root.path().join("src/lib.rs"), core).unwrap();
@@ -176,7 +202,13 @@ fn frb_codegen_accepts_the_carried_optional_skip_field() {
     if !frb_codegen_available() {
         return;
     }
-    let root = fixture();
+    for core in [CORE, SHAPES] {
+        assert_frb_accepts(core);
+    }
+}
+
+fn assert_frb_accepts(core: &str) {
+    let root = fixture_for(core);
     generate_rust_only(root.path());
 
     let dart_root = root.path().join("packages/dart");
@@ -234,14 +266,26 @@ fn extract_item(lib: &str, marker: &str) -> String {
 fn every_carried_shape_compiles_and_round_trips_losslessly() {
     let root = fixture_for(SHAPES);
     let lib = generate_rust_only(root.path());
-    let mut items = vec![
-        extract_item(&lib, "pub struct Inner {"),
-        extract_item(&lib, "pub struct Shapes {"),
-        extract_item(&lib, "impl From<sample::Inner> for Inner {"),
-        extract_item(&lib, "impl From<sample::Shapes> for Shapes {"),
-        extract_item(&lib, "impl From<Inner> for sample::Inner {"),
-        extract_item(&lib, "impl From<Shapes> for sample::Shapes {"),
-    ];
+    let mut items: Vec<String> = ["Deep", "Inner", "Shapes", "Guard"]
+        .iter()
+        .flat_map(|name| {
+            [
+                format!("pub struct {name} {{"),
+                format!("impl From<sample::{name}> for {name} {{"),
+                format!("impl From<{name}> for sample::{name} {{"),
+            ]
+        })
+        .chain(["Deep", "Inner"].iter().flat_map(|name| {
+            [
+                format!("pub struct AlefCarried{name} {{"),
+                format!("impl From<sample::{name}> for AlefCarried{name} {{"),
+                format!("impl From<AlefCarried{name}> for sample::{name} {{"),
+            ]
+        }))
+        // Only the types a carried field reaches need a lossless storage struct.
+        .filter(|marker| lib.contains(marker.as_str()) || !marker.contains("AlefCarriedDeep"))
+        .map(|marker| extract_item(&lib, &marker))
+        .collect();
     items.extend(
         ["fn __alef_path_into_bytes(", "fn __alef_path_from_bytes("]
             .iter()
@@ -265,7 +309,16 @@ fn main() {{
     use std::{{ffi::OsStr, os::unix::ffi::OsStrExt, path::PathBuf, time::Duration}};
     let raw = || PathBuf::from(OsStr::from_bytes(b"/tmp/\xff\xfe"));
     let tiny = Duration::new(u64::MAX, 999_999_999);
-    for (twice, nested) in [(None, None), (Some(None), Some(None)), (Some(Some("x".to_string())), Some(Some(sample::Inner::default())))] {{
+    let inner = sample::Inner {{
+        kind: "k".to_string(),
+        wait: Duration::from_nanos(1),
+        at: raw(),
+        until: Some(Duration::from_nanos(3)),
+        deep: sample::Deep {{ delay: Duration::from_nanos(5) }},
+    }};
+    let guard = sample::Guard {{ tick: 7, hidden: "h".to_string() }};
+    assert_eq!(sample::Guard::from(Guard::from(guard.clone())), guard);
+    for (twice, nested) in [(None, None), (Some(None), Some(None)), (Some(Some("x".to_string())), Some(Some(inner.clone())))] {{
         let core = sample::Shapes {{
             name: "n".to_string(),
             twice,

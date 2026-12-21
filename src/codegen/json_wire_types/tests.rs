@@ -398,3 +398,18 @@ fn a_declared_alias_two_sibling_fields_would_share_is_given_to_neither() {
         );
     }
 }
+
+#[test]
+fn a_skipped_sibling_does_not_reserve_a_declared_alias() {
+    let mut call_type = string_field("call_type");
+    call_type.serde_rename = Some("type".to_string());
+    let mut internal = string_field("call__type");
+    internal.serde_rename = Some("internal".to_string());
+    internal.serde_skip = true;
+    let type_def = struct_named("ToolCall", vec![call_type, internal]);
+
+    assert_eq!(
+        super::declared_js_alias(&type_def, &type_def.fields[0], "type"),
+        Some("callType".to_string())
+    );
+}

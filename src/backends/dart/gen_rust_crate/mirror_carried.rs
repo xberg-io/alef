@@ -8,6 +8,7 @@
 use std::collections::HashSet;
 
 use super::conversions::{frb_rust_type_inner, frb_widens_primitive, primitive_name};
+use super::mirror_carried_storage::{LosslessStorage, has_path};
 use super::mirror_conversions::collect_named_types_from_type_ref;
 use crate::codegen::skipped_fields::{carried_field_name, carried_skipped_fields, is_carried_skipped_field};
 use crate::core::ir::{ApiSurface, FieldDef, TypeDef, TypeRef};
@@ -26,7 +27,9 @@ pub(super) fn storage_type(field: &FieldDef) -> String {
 
 /// Encode `field` of the core value `v` into its storage.
 pub(super) fn from_core_expr(field: &FieldDef) -> String {
-    let access = format!("v.{}", field.name);
+    // Cloned, not moved: no field may be moved out of a core struct that implements `Drop`. The
+    // function-call spelling keeps `clippy::clone_on_copy` quiet for `Copy` values. ~keep
+    let access = format!("Clone::clone(&v.{})", field.name);
     let encoded = encode(&access, &core_shape(field), field.newtype_wrapper.as_deref()).unwrap_or(access);
     format!("Some({encoded})")
 }
@@ -43,7 +46,7 @@ pub(super) fn restore_statement(field: &FieldDef) -> String {
 }
 
 /// The field's core type with its `optional` marker folded in as an `Optional` layer.
-fn core_shape(field: &FieldDef) -> TypeRef {
+pub(super) fn core_shape(field: &FieldDef) -> TypeRef {
     if field.optional {
         TypeRef::Optional(Box::new(field.ty.clone()))
     } else {
@@ -53,7 +56,7 @@ fn core_shape(field: &FieldDef) -> TypeRef {
 
 /// The storage keeps what the mirror representation of an ordinary field would lose: every
 /// `Option` layer, sub-millisecond durations and non-UTF-8 paths.
-fn stored_type(ty: &TypeRef) -> String {
+pub(super) fn stored_type(ty: &TypeRef) -> String {
     match ty {
         TypeRef::Optional(inner) | TypeRef::Vec(inner) => format!("Vec<{}>", stored_type(inner)),
         TypeRef::Duration => "Vec<u64>".to_string(),
@@ -72,7 +75,7 @@ fn mapper(item: &str) -> String {
 }
 
 /// Owned core value to storage value, or `None` when the two are identical.
-fn encode(expr: &str, ty: &TypeRef, newtype: Option<&str>) -> Option<String> {
+pub(super) fn encode(expr: &str, ty: &TypeRef, newtype: Option<&str>) -> Option<String> {
     Some(match ty {
         TypeRef::Optional(inner) => match encode(ITEM, inner, newtype) {
             Some(item) => format!("{expr}.into_iter().map({}).collect::<Vec<_>>()", mapper(&item)),
@@ -97,7 +100,7 @@ fn encode(expr: &str, ty: &TypeRef, newtype: Option<&str>) -> Option<String> {
 }
 
 /// Storage value back to the core value, or `None` when the two are identical.
-fn decode(expr: &str, ty: &TypeRef, newtype: Option<&str>) -> Option<String> {
+pub(super) fn decode(expr: &str, ty: &TypeRef, newtype: Option<&str>) -> Option<String> {
     Some(match ty {
         TypeRef::Optional(inner) => match decode(ITEM, inner, newtype) {
             Some(item) => format!("{expr}.into_iter().map({}).next()", mapper(&item)),
@@ -122,21 +125,16 @@ fn decode(expr: &str, ty: &TypeRef, newtype: Option<&str>) -> Option<String> {
     })
 }
 
-/// The path codec the carried storage calls, when any mirrored type carries a path.
-pub(super) fn path_helpers<'a>(mirrored: impl Iterator<Item = &'a TypeDef>) -> Option<String> {
-    fn has_path(ty: &TypeRef) -> bool {
-        match ty {
-            TypeRef::Path => true,
-            TypeRef::Optional(inner) | TypeRef::Vec(inner) => has_path(inner),
-            _ => false,
-        }
-    }
-    mirrored
-        .flat_map(carried_skipped_fields)
-        .any(|field| has_path(&field.ty))
-        .then(|| {
-            crate::backends::dart::template_env::render("rust_carried_path_helpers.rs.jinja", crate::alef_context! {})
-        })
+/// The path codec the carried storage calls, when any mirrored type or storage struct holds a path.
+pub(super) fn path_helpers<'a>(
+    mirrored: impl Iterator<Item = &'a TypeDef>,
+    storage: &LosslessStorage<'_>,
+) -> Option<String> {
+    (storage.carries_path()
+        || mirrored
+            .flat_map(carried_skipped_fields)
+            .any(|field| has_path(&field.ty)))
+    .then(|| crate::backends::dart::template_env::render("rust_carried_path_helpers.rs.jinja", crate::alef_context! {}))
 }
 
 /// Stop carrying fields that name a type `[crates.dart] exclude_types` removes: it has no mirror
