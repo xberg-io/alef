@@ -1,7 +1,7 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-21
-decision-makers: []
+decision-makers: ["Na'aman Hirschfeld"]
 consulted: []
 informed: []
 ---
