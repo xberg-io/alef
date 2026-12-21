@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Tests
+
+- Regression coverage for `bytes::Bytes` (bare and optional) and `Arc<T>` / `Vec<Arc<T>>` fields across the pyo3, napi, wasm, magnus, rustler, php, extendr, ffi, swift and dart generators and the extractor (#1178, #1179).
+
 ### Fixed
 
 - E2E: the Elixir `test_helper.exs` no longer uses `System.put_env` for `[e2e.env]` (the NIF's libc
