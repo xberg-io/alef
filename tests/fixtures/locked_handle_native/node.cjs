@@ -1,5 +1,5 @@
 const assert = require("node:assert");
-const { open, merge } = require("./index.node");
+const { open, merge, held, release } = require("./index.node");
 
 const watchdog = setTimeout(() => {
   process.stderr.write("hung\n");
@@ -10,10 +10,11 @@ const watchdog = setTimeout(() => {
   const left = open();
   const right = open();
   const pending = left.add();
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  while (!held()) await new Promise((resolve) => setTimeout(resolve, 1));
   const started = Date.now();
   assert.throws(() => left.current(), /busy/);
   assert.ok(Date.now() - started < 300, "a synchronous method must not wait");
+  release();
   assert.strictEqual(await pending, 1);
   assert.strictEqual(left.current(), 1);
   assert.strictEqual(await merge(left, left), 2);
