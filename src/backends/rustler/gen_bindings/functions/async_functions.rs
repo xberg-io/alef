@@ -94,6 +94,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_function(
     let can_delegate =
         shared::can_auto_delegate_function(func, opaque_types) || has_default_params || has_batch_vec_params;
 
+    let mut guard_held_across_await = false;
     let body = if can_delegate {
         let mut deser_lines: Vec<String> = Vec::new();
         for p in &func.params {
@@ -272,7 +273,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_function(
             }
         };
         let mut core_call = format!("{core_fn_path}({})", call_args.join(", "));
-        let holds_lock =
+        guard_held_across_await =
             hoist_opaque_argument_locks(&func.params, opaque_types, types_by_name, &mut preamble, &mut core_call);
         let result_wrap = gen_rustler_wrap_return(
             "result",
@@ -283,21 +284,9 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_function(
             func.returns_cow,
         );
         if func.error_type.is_some() {
-            render_async_body(
-                "async_result_body.rs.jinja",
-                &preamble,
-                &core_call,
-                &result_wrap,
-                holds_lock,
-            )
+            render_async_body("async_result_body.rs.jinja", &preamble, &core_call, &result_wrap)
         } else {
-            render_async_body(
-                "async_infallible_body.rs.jinja",
-                &preamble,
-                &core_call,
-                &result_wrap,
-                holds_lock,
-            )
+            render_async_body("async_infallible_body.rs.jinja", &preamble, &core_call, &result_wrap)
         }
     } else {
         crate::backends::rustler::gen_bindings::helpers::gen_rustler_unimplemented_body(
@@ -306,10 +295,15 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_function(
             true,
         )
     };
+    let function_template = if guard_held_across_await {
+        "dirty_cpu_nif_function_allow_lock.rs.jinja"
+    } else {
+        "dirty_cpu_nif_function.rs.jinja"
+    };
     let mut out = String::new();
     doc_emission::emit_rustdoc(&mut out, &func.doc, "");
     out.push_str(&template_env::render(
-        "dirty_cpu_nif_function.rs.jinja",
+        function_template,
         crate::alef_context! {
             func_name => &nif_fn_name,
             params_str => &params_str,

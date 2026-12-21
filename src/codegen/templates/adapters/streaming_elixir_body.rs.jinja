@@ -16,7 +16,7 @@ pub fn {{ start_fn }}(
     {{ req_param_name }}: {{ req_param_type }},
 ) -> std::result::Result<rustler::ResourceArc<{{ handle_struct }}>, AlefNifError> {
     {{ bindings_block }}let inner = resource.inner.read().unwrap_or_else(|e| e.into_inner()).clone();
-    let stream = alef_nif_runtime().block_on(alef_nif_runtime().spawn(async move { {{ core_call }}.await }))
+    let stream = alef_nif_runtime().block_on(alef_nif_runtime().spawn_blocking(move || alef_nif_runtime().block_on(async move { {{ core_call }}.await })))
         .map_err(|e| e.to_string())?
         .map_err(alef_nif_err)?;
     let handle = {{ handle_struct }} {

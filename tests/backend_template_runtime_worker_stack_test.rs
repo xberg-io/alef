@@ -101,20 +101,21 @@ fn elixir_rustler_templates_delegate_to_the_shared_runtime() {
 /// stack the process dies with SIGBUS/SIGSEGV. A panic must come back as an error. ~keep
 #[test]
 fn elixir_rustler_async_bodies_run_a_deep_future_from_a_small_stack_thread() {
-    let render = |source: &str, core_call: &str, holds_lock: bool| {
+    let render = |source: &str, core_call: &str| {
         minijinja::Environment::new()
             .render_str(
                 source,
-                minijinja::context! { preamble => "", core_call, result_wrap => "result", holds_lock },
+                minijinja::context! { preamble => "", core_call, result_wrap => "result" },
             )
             .expect("template renders")
     };
     let result_body = include_str!("../src/backends/rustler/templates/async_result_body.rs.jinja");
     let infallible_body = include_str!("../src/backends/rustler/templates/async_infallible_body.rs.jinja");
-    let fallible = render(result_body, "try_deep(&input)", false);
-    let infallible = render(infallible_body, "deep(&input)", false);
-    let locking = render(infallible_body, "deep_not_send(&input)", true);
-    let panicking = render(infallible_body, "boom(&input)", false);
+    let fallible = render(result_body, "try_deep(&input)");
+    let infallible = render(infallible_body, "deep(&input)");
+    // The generator cannot see whether a core future is `Send`, so the body must accept either. ~keep
+    let not_send = render(infallible_body, "deep_not_send(&input)");
+    let panicking = render(infallible_body, "boom(&input)");
     let adapter = minijinja::Environment::new()
         .render_str(
             include_str!("../src/codegen/templates/adapters/async_elixir_body.rs.jinja"),
@@ -173,7 +174,7 @@ fn infallible(input: String) -> Result<usize, AlefNifError> {{
 }}
 
 fn locking(input: String) -> Result<usize, AlefNifError> {{
-{locking}
+{not_send}
 }}
 
 fn panicking(input: String) -> Result<usize, AlefNifError> {{

@@ -2,8 +2,9 @@
 ///
 /// Building a runtime (and its worker threads) per call is slow, and dropping one from inside a
 /// runtime context can panic. The 16 MiB worker stack keeps a deep extraction future from
-/// overflowing the ~2 MB default and aborting the process with SIGBUS. NIFs therefore spawn their
-/// futures onto it: `block_on` alone polls on the calling BEAM scheduler's small stack. ~keep
+/// overflowing the ~2 MB default and aborting the process with SIGBUS. NIFs therefore build and drive
+/// their futures on its blocking pool: `block_on` alone polls on the calling BEAM scheduler's small
+/// stack, and `spawn` would reject a core future that is not `Send`. ~keep
 fn alef_nif_runtime() -> &'static tokio::runtime::Runtime {
     static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
     RUNTIME.get_or_init(|| {

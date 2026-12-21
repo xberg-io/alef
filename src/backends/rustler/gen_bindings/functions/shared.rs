@@ -72,29 +72,20 @@ pub(super) fn render_wrapped_body(preamble: &str, wrap: &str) -> String {
     )
 }
 
-/// `holds_lock` marks a future that keeps a `std::sync` guard across `.await`. It is not `Send`, so
-/// it is built and driven on a blocking-pool thread of the shared runtime instead of spawned.
-pub(super) fn render_async_body(
-    template_name: &str,
-    preamble: &str,
-    core_call: &str,
-    result_wrap: &str,
-    holds_lock: bool,
-) -> String {
+pub(super) fn render_async_body(template_name: &str, preamble: &str, core_call: &str, result_wrap: &str) -> String {
     template_env::render(
         template_name,
         crate::alef_context! {
             preamble => preamble,
             core_call => core_call,
             result_wrap => result_wrap,
-            holds_lock => holds_lock,
         },
     )
 }
 
 /// Move the lock guard of every cloneable opaque argument out of the future: the guard is a
-/// temporary of the call expression, so left there it lives across `.await` and the future is not
-/// `Send`. Returns whether a guard must stay, because the core type cannot be cloned out of it.
+/// temporary of the call expression, so left there it blocks writers across `.await`. A type that
+/// cannot be cloned is borrowed through the guard instead. Returns whether such a guard remains.
 pub(super) fn hoist_opaque_argument_locks(
     params: &[ParamDef],
     opaque_types: &AHashSet<String>,
@@ -116,6 +107,10 @@ pub(super) fn hoist_opaque_argument_locks(
             preamble.push_str(&format!("let {name}_inner = {locked};\n"));
             *core_call = core_call.replace(&format!("&{locked}"), &format!("&{name}_inner"));
         } else {
+            *core_call = core_call.replace(
+                &format!("&{locked}"),
+                &format!("&{name}.inner.read().unwrap_or_else(|e| e.into_inner())"),
+            );
             holds_lock = true;
         }
     }

@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Elixir: an `async fn` whose core future is not `Send` compiles again; every async NIF body now builds and drives its future on the shared runtime's blocking pool.
+- Elixir: an async function taking a non-`Clone` opaque argument now compiles.
+- Elixir: register, unregister and clear NIFs of `super_trait` plugin bridges run on a dirty IO scheduler; registration no longer times out waiting for the host's `initialize` reply. Trait-call timeouts share one watchdog thread instead of spawning one per call.
 - Fixed a test that still set the removed `readme.config` key and unformatted test code, which stopped CI
   before any test ran.
 - Node/NAPI: structs with a carried skipped field no longer emit a whitespace-only line that made

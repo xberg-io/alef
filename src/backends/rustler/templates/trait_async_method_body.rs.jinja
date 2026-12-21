@@ -11,7 +11,7 @@ let {{ arg.binding }} = {{ arg.owned_expr }};
 
 let method = "{{ method_name }}";
 
-tokio::task::spawn_blocking(move || {
+alef_trait_send(move || {
     let mut env = rustler::OwnedEnv::new();
     let _ = env.send_and_clear(&pid, |env| {
         let {% if native_args %}mut {% endif %}args_map = rustler::Term::map_new(env);
@@ -20,7 +20,7 @@ tokio::task::spawn_blocking(move || {
 {%- endfor %}
         (rustler::types::atom::Atom::from_str(env, "trait_call").unwrap(), method, args_map, reply_id).encode(env)
     });
-}).await.ok();
+});
 
 match rx.await {
 {%- if has_error %}
