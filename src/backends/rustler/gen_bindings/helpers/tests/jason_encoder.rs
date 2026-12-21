@@ -267,3 +267,110 @@ fn nonflat_tagged_enum_exposes_to_json_and_struct_encoder_uses_it() {
         "struct encoder must convert non-flat enum fields with the enum's to_json/1:\n{code}"
     );
 }
+
+fn event_enum() -> EnumDef {
+    let field = |name: &str, ty: TypeRef| FieldDef {
+        name: name.to_string(),
+        ty,
+        ..FieldDef::default()
+    };
+    EnumDef {
+        name: "Event".to_string(),
+        rust_path: "my_crate::Event".to_string(),
+        rename_all_fields: Some("camelCase".to_string()),
+        variants: vec![
+            EnumVariant {
+                name: "Text".to_string(),
+                fields: vec![field("_0", TypeRef::String)],
+                is_tuple: true,
+                ..EnumVariant::default()
+            },
+            EnumVariant {
+                name: "Data".to_string(),
+                fields: vec![
+                    field("reason_code", TypeRef::String),
+                    field("payload", TypeRef::Json),
+                    field("raw", TypeRef::Optional(Box::new(TypeRef::Bytes))),
+                    field("policies", TypeRef::Vec(Box::new(TypeRef::Named("Policy".to_string())))),
+                ],
+                ..EnumVariant::default()
+            },
+        ],
+        ..EnumDef::default()
+    }
+}
+
+fn event_module() -> String {
+    let json_enums: AHashSet<String> = ["Event".to_string(), "Policy".to_string()].into_iter().collect();
+    gen_elixir_enum_module_with_known_types(
+        &event_enum(),
+        "SampleCrate",
+        &AHashSet::new(),
+        "my_crate",
+        None,
+        &json_enums,
+    )
+}
+
+#[test]
+fn nonflat_enum_payload_keys_follow_rename_all_fields() {
+    let code = event_module();
+    assert!(code.contains(":reason_code => \"reasonCode\""), "{code}");
+}
+
+#[test]
+fn nonflat_enum_tuple_payload_is_unwrapped_before_tagging() {
+    let code = event_module();
+    assert!(
+        code.contains("%{\"Text\" => __alef_tuple_payload(__alef_wire_payload(payload, %{}, %{}), [\"_0\"])}"),
+        "{code}"
+    );
+}
+
+#[test]
+fn nonflat_enum_payload_values_are_converted_for_json() {
+    let code = event_module();
+    assert!(code.contains(":payload => fn alef_value ->"), "{code}");
+    assert!(code.contains("Jason.decode!(alef_value)"), "{code}");
+    assert!(code.contains(":binary.bin_to_list(alef_value)"), "{code}");
+    assert!(code.contains("SampleCrate.Policy.to_json(alef_item)"), "{code}");
+    assert!(
+        !code.contains("defp __alef_merge_tag"),
+        "an externally tagged enum must not carry an unused private helper:\n{code}"
+    );
+}
+
+#[test]
+fn enum_whose_data_variants_are_all_dropped_still_exposes_to_json() {
+    let def = EnumDef {
+        name: "State".to_string(),
+        rust_path: "dep_crate::State".to_string(),
+        variants: vec![
+            EnumVariant {
+                name: "Ready".to_string(),
+                ..EnumVariant::default()
+            },
+            EnumVariant {
+                name: "Detailed".to_string(),
+                cfg: Some(r#"feature = "detail""#.to_string()),
+                fields: vec![FieldDef {
+                    name: "message".to_string(),
+                    ty: TypeRef::String,
+                    ..FieldDef::default()
+                }],
+                ..EnumVariant::default()
+            },
+        ],
+        ..EnumDef::default()
+    };
+    let code = gen_elixir_enum_module_with_known_types(
+        &def,
+        "SampleCrate",
+        &AHashSet::new(),
+        "my_crate",
+        Some(&[]),
+        &AHashSet::new(),
+    );
+    assert!(code.contains("def to_json(:ready), do: \"Ready\""), "{code}");
+    assert!(!code.contains("detailed"), "{code}");
+}

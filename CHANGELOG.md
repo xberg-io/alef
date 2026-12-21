@@ -42,6 +42,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   no longer replaces it with a default.
 - Python: cache fingerprinting is not broken by an exported function named like a builtin, and hashes
   writable buffers by content.
+- Elixir: tagged enum `to_json/1` applies `rename_all_fields`, unwraps tuple payloads, converts JSON,
+  binary and nested enum values, keeps the tag on struct payloads, exists when every data variant is
+  compiled out, and no longer emits compiler warnings; unit enum wire names are escaped, and
+  `Vec<Option<Enum>>` fields compile.
 - Dart: carried skipped fields no longer move out of a core struct that implements `Drop` (E0509), and
   a carried struct keeps its durations, paths and nested `Option`s exactly instead of through the
   narrower mirror fields. Enum payloads and map values inside such a struct still use the mirror form.
