@@ -699,7 +699,7 @@ pub struct TestConfig {
     pub precondition: Option<String>,
     /// Command(s) to run before the main test commands; aborts on failure. Also runs ahead of
     /// `e2e` (e.g. building the native library the e2e suite loads), since `before` commonly
-    /// sets up state both phases depend on.
+    /// sets up state both phases depend on. Skipped when `precondition` fails.
     pub before: Option<StringOrVec>,
     /// Command to run unit/integration tests for this language.
     pub command: Option<StringOrVec>,

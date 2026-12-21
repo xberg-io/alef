@@ -43,6 +43,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Vec<Arc<T>>`, `Arc<Vec<_>>`, `Arc<String>` and `Arc<Bytes>` fields back when rebuilding `self`
   (pyo3, magnus, php, extendr), `Arc<Bytes>` converts through `Vec<u8>`, optional `bytes::Bytes`
   fields map inside the `Option`, and the Dart mirror clones `Arc<String>`/`Arc<Vec<_>>` payloads.
+- `alef verify` failing on a stale vendored `schemas/alef.schema.json` now says so, instead of
+  "generated bindings, versions, or snippet coverage are out of date".
+- `alef test` no longer runs a language's `before` hook after logging that its `precondition`
+  failed. An `e2e` command selected without that precondition still runs, without the hook.
+- `alef build` and `alef test` no longer strip the `alef:hash:` line from `RustBridgeC.h` when
+  they refresh it from a Swift build, which left `alef verify` reporting the tree as stale.
+- `alef test --e2e` runs the Dart post-build (FRB codegen and content-hash salting) before the
+  `before` hook that compiles it, instead of after, which left a stale library that failed with
+  "Content hash on Dart side is different from Rust side".
+- Dart trait bridges no longer silently drop Rust-defaulted `&mut self` and owned-`self` methods
+  (a visitor trait with only such methods produced a factory with no callbacks). They are optional
+  callbacks that fall back to the Rust default body. Methods that still cannot be bridged (static,
+  defaulted with a borrowed return, or returning a trait) are now reported with a warning.
+- Dart trait bridges for a trait with a `Debug` supertrait and a defaulted method compile again;
+  the generated default delegate now derives `Debug`.
 - Scaffolded FFI and PHP crates declare tokio with the runtime features they use instead of
   `full`, which enables `parking_lot` and hangs forked children on glibc (xberg-io/xberg#3849).
 - Swift snippets classify binding-excluded types as opaque `RustBridge` aliases, so their fields

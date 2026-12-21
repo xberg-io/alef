@@ -56,7 +56,7 @@ pub(super) fn emit_dart_traits(api: &ApiSurface, trait_names: &[&str]) -> (Strin
 /// Required methods stay abstract, while Rust-defaulted methods are declared as concrete
 /// overridable members (`extends` hosts need not override them) and exposed as optional
 /// callbacks on the factory; omitting a callback runs the trait's genuine Rust default body.
-/// Methods that cannot be bridged (non-`&self` receivers, borrowed returns, static methods)
+/// Methods that cannot be bridged (defaulted borrowed returns, static methods)
 /// stay out of both the class and the factory so they also fall through to the Rust default.
 fn emit_trait_abstract_class(
     trait_def: &TypeDef,
