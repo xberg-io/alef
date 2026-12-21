@@ -155,9 +155,9 @@ fn node_missing_type_imports(
     {
         let name = canonical_ts_type_name("node", name, config);
         // A DTO may share its name with a global the body uses on its own (`Promise<..>`), so ~keep
-        // such a name counts as referenced only where the generator casts to it. ~keep
+        // such a name counts as referenced only outside a generic use. ~keep
         let referenced = if TS_GLOBAL_TYPE_NAMES.contains(&name.as_str()) {
-            fixtures_body.contains(&format!("as unknown as {name}"))
+            super::snippet::references_identifier_outside_generics(fixtures_body, &name)
         } else {
             super::snippet::references_identifier(fixtures_body, &name)
         };
