@@ -19,7 +19,6 @@ fn readme_language_mapping_can_override_the_shared_snippet_root() {
     config.readme = Some(ReadmeConfig {
         template_dir: Some(temporary.path().to_path_buf()),
         snippets_dir: Some(PathBuf::from("manual")),
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,
@@ -66,7 +65,6 @@ fn readme_snippet_mapping_can_override_the_root_during_migration() {
     config.readme = Some(ReadmeConfig {
         template_dir: Some(temporary.path().to_path_buf()),
         snippets_dir: Some(PathBuf::from("manual")),
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,
@@ -104,7 +102,6 @@ fn missing_mapping_root_reports_the_mapping_path_and_resolved_root() {
     config.readme = Some(ReadmeConfig {
         template_dir: Some(temporary.path().to_path_buf()),
         snippets_dir: Some(PathBuf::from("manual")),
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,

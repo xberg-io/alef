@@ -79,7 +79,7 @@ pub struct OwnershipConfig {
     ///    stamp for a declared path. To retire the marker entirely, delete the line by hand
     ///    once; nothing will put it back.
     /// 4. **Never verifies its contents.** `alef verify` will not report it as stale, frozen,
-    ///    or adoptable, and `--exit-code` never gates on it. It is still counted and named in
+    ///    or adoptable, and the verify exit status never gates on it. It is still counted and named in
     ///    verify's coverage report, so a run that stopped checking 17 files says so.
     ///
     /// Matched with [`glob::Pattern`] against the path relative to `base_dir`, with the same

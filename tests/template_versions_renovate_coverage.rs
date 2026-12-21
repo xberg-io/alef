@@ -307,11 +307,6 @@ const KNOWN_UNMARKED_VERSION_CONSTS: &[UnmarkedVersionConst] = &[
         detail: "JVM bytecode target for the Kotlin/JVM backend, human-reviewed rather than auto-bumped",
     },
     UnmarkedVersionConst {
-        name: "JVM_TARGET",
-        reason: UnmarkedReason::ToolchainFloor,
-        detail: "deprecated alias for JAVA_JVM_TARGET/KOTLIN_JVM_TARGET, same toolchain-floor reasoning",
-    },
-    UnmarkedVersionConst {
         name: "SWIFT_MIN_MACOS",
         reason: UnmarkedReason::ToolchainFloor,
         detail: "Swift minimum macOS target, the oldest macOS Apple supports (ADR 0021), human-reviewed",

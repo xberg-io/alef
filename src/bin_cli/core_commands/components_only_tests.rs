@@ -64,17 +64,7 @@ fn generate(root: &Path) {
 }
 
 fn verify(root: &Path) -> anyhow::Result<()> {
-    super::handle(
-        Commands::Verify {
-            exit_code: false,
-            report_only: false,
-            compile: false,
-            lint: false,
-            lang: None,
-        },
-        &context(root),
-    )
-    .map(|_| ())
+    super::handle(Commands::Verify { report_only: false }, &context(root)).map(|_| ())
 }
 
 /// A committed components-only workspace with an unrelated member that carries its own version,

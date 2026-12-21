@@ -11,7 +11,7 @@ mod toolchain_cache;
 
 use before_hooks::{HookOutcomes, run_before_once};
 use fingerprint::{session_fingerprint, session_toolchain_key};
-use purge::{cleanup_legacy_scratch_directories, purge_abandoned_scratch, purge_stale_session_scratch};
+use purge::{purge_abandoned_scratch, purge_stale_session_scratch};
 use toolchain_cache::{ToolchainCaches, purge_stale_toolchain_caches};
 
 pub use toolchain_cache::DEFAULT_TOOLCHAIN_CACHE_GENERATIONS;
@@ -367,7 +367,6 @@ fn record_preparation_error(
 fn resolve_session(spec: &SessionSpec, timeout_secs: u64) -> Result<ValidationSession> {
     let language = spec.language;
     ensure_directory(&spec.working_directory, language)?;
-    cleanup_legacy_scratch_directories(&spec.working_directory, timeout_secs)?;
     purge_abandoned_scratch(spec, timeout_secs);
     if let Some(manifest) = &spec.manifest
         && !manifest.is_file()
@@ -475,18 +474,6 @@ mod tests {
         assert!(marker.exists());
         assert!(prepared.errors.is_empty());
         assert_eq!(prepared.sessions.len(), 1);
-    }
-
-    #[test]
-    fn scratch_cleanup_errors_name_the_working_directory() {
-        let directory = tempfile::tempdir().expect("temp directory");
-        let missing = directory.path().join("removed");
-
-        let error = cleanup_legacy_scratch_directories(&missing, 5).expect_err("missing root must fail");
-
-        let message = error.to_string();
-        assert!(message.contains("reading snippet working directory"));
-        assert!(message.contains(&missing.display().to_string()));
     }
 
     /// A failed target must be visible beyond the final summary counts: every snippet aimed at it

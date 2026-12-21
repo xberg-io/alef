@@ -21,7 +21,6 @@ fn render_function_names(lang: Language, expected: &str) {
     config.readme = Some(ReadmeConfig {
         template_dir: Some(temporary.path().to_path_buf()),
         snippets_dir: None,
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,
@@ -100,7 +99,6 @@ fn readme_function_surface_matches_language_excludes_and_go_collisions() {
     config.readme = Some(ReadmeConfig {
         template_dir: Some(temporary.path().to_path_buf()),
         snippets_dir: None,
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,

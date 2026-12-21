@@ -31,15 +31,6 @@ use std::path::Path;
 /// whole point of writing the tag is lost with no error anywhere. ~keep
 const SIGNATURE_LINE: &str = "Signature: 8a477f597d28d172789f06886806bc55";
 
-/// The malformed signature alef itself wrote before the spec value above was corrected.
-///
-/// This exists solely so [`ensure_tag`] can recognise its OWN past output and repair it in place.
-/// It is deliberately not accepted by [`has_valid_signature`]: a file carrying it is invalid, and
-/// treating it as valid would re-entrench the bug. The distinction that makes rewriting safe here
-/// is authorship, not validity -- `ensure_tag` refuses to overwrite a tag file it cannot prove it
-/// wrote, and this string is proof it did. ~keep
-const LEGACY_ALEF_SIGNATURE_LINE: &str = "Signature: 8985a1d0364e3d1e-cache-directory-tag";
-
 const TAG_FILE_NAME: &str = "CACHEDIR.TAG";
 
 /// Body written for a freshly created tag. Everything after the signature line is free-form
@@ -142,24 +133,6 @@ fn ensure_tag(dir: &Path) {
             if has_valid_signature(&existing) {
                 return;
             }
-            // Repair alef's own past output. A file whose first line is the malformed signature
-            // alef used to write is, by that signature, a file alef wrote -- so rewriting it does
-            // not violate the "never clobber content we did not write" rule below; authorship is
-            // exactly what that rule protects, and this proves it. Without this branch every
-            // already-tagged cache on disk would stay unrecognised by backup tools forever, since
-            // the corrected signature makes all of them fail `has_valid_signature` and fall
-            // through to the warn-and-leave path. ~keep
-            if first_line(&existing) == LEGACY_ALEF_SIGNATURE_LINE.as_bytes() {
-                if let Err(write_error) = std::fs::write(&tag_path, tag_body()) {
-                    tracing::warn!(
-                        path = %tag_path.display(),
-                        error = %write_error,
-                        "could not rewrite a {TAG_FILE_NAME} carrying alef's superseded signature; \
-                         backup tools that honour the tag will keep descending into this cache"
-                    );
-                }
-                return;
-            }
             // Invalid tag: something occupies this reserved name whose first line is not the
             // signature -- foreign content, or a truncated write from a crash. Never overwrite
             // content this function did not itself write; the safe failure here is "this run's
@@ -202,11 +175,6 @@ fn has_valid_signature(content: &[u8]) -> bool {
 }
 
 /// `content` up to but not including the first `\n`, or all of it when there is no newline.
-///
-/// Extracted so the validity check and [`ensure_tag`]'s legacy-signature repair read the first
-/// line the same way. They ask different questions of it -- "is this the spec signature" versus
-/// "is this alef's own superseded signature" -- and two hand-inlined splits that drifted apart
-/// would make a file simultaneously invalid and unrepairable. ~keep
 fn first_line(content: &[u8]) -> &[u8] {
     content.split(|&byte| byte == b'\n').next().unwrap_or(content)
 }
@@ -420,29 +388,9 @@ mod tests {
         assert_eq!(spec_bytes.len(), 43, "the spec signature is exactly 43 bytes");
     }
 
-    /// A tag file carrying alef's own superseded signature is rewritten in place, so caches
-    /// already on disk become recognisable instead of staying invalid forever behind the
-    /// warn-and-leave path.
+    /// A tag path holding content alef did not write is left alone.
     #[test]
-    fn a_tag_carrying_alefs_superseded_signature_is_repaired_in_place() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let tag_path = dir.path().join(TAG_FILE_NAME);
-        std::fs::write(&tag_path, format!("{LEGACY_ALEF_SIGNATURE_LINE}\n# stale body\n")).expect("seed");
-
-        ensure_tag(dir.path());
-
-        let repaired = std::fs::read(&tag_path).expect("read back");
-        assert!(
-            has_valid_signature(&repaired),
-            "the superseded signature must be rewritten to the spec one, got: {}",
-            String::from_utf8_lossy(&repaired)
-        );
-    }
-
-    /// The repair above must not become a licence to overwrite anything invalid: a tag path
-    /// holding content alef did not write is still left alone.
-    #[test]
-    fn the_legacy_repair_does_not_clobber_foreign_content_at_the_tag_path() {
+    fn foreign_content_at_the_tag_path_is_never_overwritten() {
         let dir = tempfile::tempdir().expect("tempdir");
         let tag_path = dir.path().join(TAG_FILE_NAME);
         std::fs::write(&tag_path, b"something else entirely\n").expect("seed");

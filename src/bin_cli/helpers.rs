@@ -204,12 +204,8 @@ fn load_config_in(
             path.display()
         )
     })?;
-    let mut toml_value: toml::Value =
+    let toml_value: toml::Value =
         toml::from_str(&content).with_context(|| format!("Failed to parse alef.toml ({})", path.display()))?;
-    let deprecation_warnings = crate::core::config::legacy::strip_deprecated_keys(&mut toml_value);
-    for warning in &deprecation_warnings {
-        tracing::warn!("{}", warning);
-    }
     let cfg: crate::core::config::NewAlefConfig = toml_value
         .try_into()
         .with_context(|| format!("Failed to deserialize alef.toml ({})", path.display()))?;

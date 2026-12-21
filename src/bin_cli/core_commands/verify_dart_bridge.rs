@@ -1,8 +1,7 @@
 //! `alef verify`'s Dart-bridge-field-drift check (alef #437).
 //!
 //! ~keep Own module rather than a function inline in `verify.rs`: that file sits at the repo's
-//! 1,000-line cap (`file-modularization` in CLAUDE.md), and adding this there crossed it --
-//! mirroring `verify_flags.rs`'s identical reason for existing as its own file.
+//! 1,000-line cap (`file-modularization` in CLAUDE.md), and adding this there crossed it.
 
 /// `config`'s Dart-side FRB bridge (`lib.dart`), as `[<crate>] <TypeName>.<field_name>` per
 /// facade field it is missing, if any.

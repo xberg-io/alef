@@ -14,10 +14,7 @@ mod generate;
 mod readme_cache;
 mod verify;
 mod verify_dart_bridge;
-mod verify_flags;
 mod verify_informational;
-
-use verify_flags::refuse_unimplemented_verify_flags;
 
 pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Option<Commands>> {
     let config_path = &context.config_path;
@@ -462,20 +459,7 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
             tracing::info!("Update complete");
             Ok(None)
         }
-        Commands::Verify {
-            exit_code: _,
-            report_only,
-            compile,
-            lint,
-            lang,
-        } => {
-            // ~keep `exit_code` is deliberately ignored: it is `hide = true` and documented as a
-            // deprecated no-op because verification fails by default now. The other hidden
-            // compatibility flags remain parsed so this diagnostic can name the unsupported
-            // operation; silently discarding them would report success without doing the work.
-            refuse_unimplemented_verify_flags(compile, lint, lang.as_deref())?;
-            verify::run(context, report_only)
-        }
+        Commands::Verify { report_only } => verify::run(context, report_only),
         Commands::Diff { exit_code } => {
             let (_workspace, resolved) = load_config(config_path)?;
             let crates_to_process = dispatch::select_crates(&resolved, &context.crate_filter)?;

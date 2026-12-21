@@ -216,13 +216,7 @@ fn diff_does_not_regress_a_language_manifest_generate_already_reconciled() {
 }
 
 fn verify_command() -> Commands {
-    Commands::Verify {
-        exit_code: false,
-        report_only: false,
-        compile: false,
-        lint: false,
-        lang: None,
-    }
+    Commands::Verify { report_only: false }
 }
 
 /// Drives `alef verify`'s orphan finding through the real `Commands::Verify` dispatch path
@@ -309,17 +303,7 @@ fn verify_command_reports_and_fails_on_a_real_orphaned_generated_file() {
     // pass again immediately after the removal below, so the one file present only in
     // between is what the failure in between is attributable to. The orphan module's own
     // unit tests (`verify_orphans::tests`) are what assert on the specific path text.
-    let report_only_error = super::handle(
-        Commands::Verify {
-            exit_code: false,
-            report_only: true,
-            compile: false,
-            lint: false,
-            lang: None,
-        },
-        &context,
-    )
-    .err();
+    let report_only_error = super::handle(Commands::Verify { report_only: true }, &context).err();
     assert!(
         report_only_error.is_none(),
         "--report-only must downgrade the same orphan finding to a non-fatal report, got: \
@@ -402,17 +386,7 @@ fn verify_reports_an_incomplete_generation_run_instead_of_ordinary_staleness() {
     );
 
     // --report-only must downgrade this the same way it downgrades every other verify failure.
-    let report_only_error = super::handle(
-        Commands::Verify {
-            exit_code: false,
-            report_only: true,
-            compile: false,
-            lint: false,
-            lang: None,
-        },
-        &context,
-    )
-    .err();
+    let report_only_error = super::handle(Commands::Verify { report_only: true }, &context).err();
     assert!(
         report_only_error.is_none(),
         "--report-only must downgrade the incomplete-run finding to a non-fatal report, got: \

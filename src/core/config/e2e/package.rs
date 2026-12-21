@@ -16,7 +16,7 @@ pub enum DependencyMode {
     /// package from its published registry (PyPI, npm, crates.io, etc.).
     Registry,
 }
-/// Configuration for registry-mode e2e generation (`alef e2e generate --registry`).
+/// Configuration for registry-mode e2e generation (`alef test-apps generate`).
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RegistryConfig {
