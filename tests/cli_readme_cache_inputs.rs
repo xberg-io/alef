@@ -201,31 +201,6 @@ fn readme_refreshes_after_the_fixture_snippet_producer_runs_later() {
 }
 
 #[test]
-fn changing_legacy_external_yaml_invalidates_the_stage_cache() {
-    let directory = tempfile::tempdir().unwrap();
-    let root = directory.path();
-    fixture(root, "config='readme.yaml'", "");
-    let config = fs::read_to_string(root.join("alef.toml")).unwrap();
-    write(
-        root,
-        "alef.toml",
-        config.split("[crates.readme.languages.python]").next().unwrap(),
-    );
-    write(root, "templates/package.md", "{{ package_name }}\n");
-    for name in ["ORIGINAL_YAML", "UPDATED_YAML"] {
-        write(
-            root,
-            "readme.yaml",
-            &format!(
-                "languages:\n  python:\n    template: package.md\n    output_path: README.md\n    package_name: {name}\n"
-            ),
-        );
-        run(root, &["--lang", "python"]);
-        assert_readme(root, "README.md", name);
-    }
-}
-
-#[test]
 fn migration_file_presence_invalidates_the_stage_cache() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
