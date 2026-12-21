@@ -12,6 +12,7 @@ pub(super) use call_args::{
     needs_napi_cast,
 };
 use conversion_bindings::gen_napi_buffer_conversion_bindings;
+pub(in crate::backends::napi::gen_bindings) use conversion_bindings::napi_method_param_bindings;
 pub(super) use return_wrapping::{napi_wrap_return, napi_wrap_return_fn};
 
 use crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap;

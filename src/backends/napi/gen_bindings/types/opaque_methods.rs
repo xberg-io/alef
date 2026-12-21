@@ -244,7 +244,7 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
             let err_conv = ".map_err(alef_napi_err)";
             let mut serde_bindings =
                 generators::gen_serde_let_bindings(&method.params, opaque_types, cfg.core_import, err_conv, "        ");
-            serde_bindings.push_str(&napi_newtype_param_bindings(&method.params));
+            serde_bindings.push_str(&napi_method_param_bindings(&method.params, method.is_async));
             let serde_call_args = if has_promoted_required {
                 generators::gen_call_args_with_let_bindings_mutex_no_promote(&method.params, opaque_types, mutex_types)
             } else {
@@ -289,7 +289,7 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
     } else if method.is_async {
         let inner_clone_line = format!(
             "let inner = self.inner.clone();\n    {}",
-            napi_newtype_param_bindings(&method.params)
+            napi_method_param_bindings(&method.params, true)
         );
         let core_call_str = make_async_core_call(&method.name);
         generators::gen_async_body(
@@ -339,7 +339,7 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
             (String::new(), napi_gen_call_args(&method.params, opaque_types))
         };
         let call_args_for_call = super::super::inputs::call_args(call_args_for_call, inputs, &method.params);
-        let_bindings.push_str(&napi_newtype_param_bindings(&method.params));
+        let_bindings.push_str(&napi_method_param_bindings(&method.params, false));
         let core_call = if is_owned_receiver {
             format!("(*self.inner).clone().{}({})", method.name, call_args_for_call)
         } else if has_mut_methods {

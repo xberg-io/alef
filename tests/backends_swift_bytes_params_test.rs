@@ -67,3 +67,28 @@ fn constructors_map_optional_and_shared_bytes_fields() {
         }
     }
 }
+
+/// The JSON-bridged method shim has to take the same `Vec<u8>` its `swift_bridge` declaration
+/// promises, not a `String`.
+#[test]
+fn json_method_shim_takes_bytes_params_as_byte_vectors() {
+    let mut typ = payload_type("Payload", true);
+    typ.methods = vec![MethodDef {
+        name: "with_raw".into(),
+        receiver: Some(ReceiverKind::Ref),
+        return_type: TypeRef::Named("Payload".into()),
+        params: vec![ParamDef {
+            name: "raw".into(),
+            ty: TypeRef::Bytes,
+            original_type: Some("impl Into<Bytes>".into()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    }];
+    let lib = generated_rust(vec![typ]);
+
+    assert!(
+        lib.contains("pub fn payload_with_raw_from_json(json: String, raw: Vec<u8>)"),
+        "shim signature disagrees with its declaration:\n{lib}"
+    );
+}

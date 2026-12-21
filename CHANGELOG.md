@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Node/NAPI: static, instance and DTO methods copy `Buffer` parameters into `Vec<u8>` before the
+  core call, as free functions do, so `impl Into<Bytes>` methods compile again. Swift's
+  JSON-bridged method shims take byte parameters as `Vec<u8>`, matching their declaration.
 - Swift: constructors of `Default` structs with optional or `Arc`-wrapped `bytes::Bytes` fields
   compile again; they map inside the `Option` and wrap the `Arc` instead of emitting `.into()`.
 - Bindings: `Arc`-wrapped struct fields now compile. `Option<Arc<T>>`, `Option<Arc<Vec<_>>>` and

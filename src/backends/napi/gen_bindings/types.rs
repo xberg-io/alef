@@ -15,8 +15,8 @@ use heck::{ToPascalCase, ToSnakeCase};
 
 use super::enums::string_enum_js_values;
 use super::functions::{
-    async_unit_returns_result, napi_apply_primitive_casts_to_call_args, napi_gen_call_args,
-    napi_newtype_param_bindings, napi_wrap_return, promoted_required, wrap_promoted_required_body,
+    async_unit_returns_result, napi_apply_primitive_casts_to_call_args, napi_gen_call_args, napi_method_param_bindings,
+    napi_wrap_return, promoted_required, wrap_promoted_required_body,
 };
 
 mod opaque_methods;
@@ -645,7 +645,7 @@ pub(super) fn gen_static_method(
             method.error_type.is_some(),
             &return_wrap,
             false,
-            &napi_newtype_param_bindings(&method.params),
+            &napi_method_param_bindings(&method.params, true),
             matches!(method.return_type, TypeRef::Unit),
             Some(&return_type),
         )
@@ -685,7 +685,7 @@ pub(super) fn gen_static_method(
     };
 
     let body = if can_delegate_static && !method.is_async {
-        format!("{}{body}", napi_newtype_param_bindings(&method.params))
+        format!("{}{body}", napi_method_param_bindings(&method.params, false))
     } else {
         body
     };
@@ -840,7 +840,7 @@ pub(super) fn gen_dto_method_fns(
             (napi_gen_call_args(&method.params, opaque_types), String::new())
         };
         let call_args_str = super::inputs::call_args(call_args_str, inputs, &method.params);
-        dto_let_bindings.push_str(&napi_newtype_param_bindings(&method.params));
+        dto_let_bindings.push_str(&napi_method_param_bindings(&method.params, method.is_async));
 
         let body = if is_static {
             let core_call = if method.name == "from" && method.params.len() == 1 {
