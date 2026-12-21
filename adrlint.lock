@@ -116,7 +116,7 @@ number = 35
 status = "accepted"
 blake3 = "86b3a43a74864bd2cb3dd22880ac92d132f0fdf349dca6dfabca3c24652eca27"
 
-[adrs."adrs/0036-throw-from-synchronous-methods-while-an-async-call-holds-the-handle.md"]
-number = 36
+[adrs."adrs/0037-throw-from-synchronous-methods-while-an-async-call-holds-the-handle.md"]
+number = 37
 status = "accepted"
 blake3 = "bbf971505edefe6c441b640bd1216197108680ca4719a5359d1ba750b0a69104"
