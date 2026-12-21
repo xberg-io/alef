@@ -23,7 +23,7 @@ pub(crate) fn render_function_signature(
         Language::Ruby => render_ruby_fn_sig(func),
         Language::Ffi | Language::C | Language::Jni => render_c_fn_sig(func, ffi_prefix),
         Language::Php => render_php_fn_sig(func, ffi_prefix),
-        Language::Elixir => render_elixir_fn_sig(func, api),
+        Language::Elixir => render_elixir_fn_sig(func, api, true),
         Language::R => render_r_fn_sig(func),
         Language::Csharp => render_csharp_fn_sig(func, ffi_prefix),
         Language::Rust => render_rust_fn_sig_with_api(func, ffi_prefix, api),

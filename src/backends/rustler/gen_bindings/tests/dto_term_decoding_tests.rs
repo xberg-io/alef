@@ -1165,3 +1165,33 @@ edition = "2024"
         String::from_utf8_lossy(&output.stderr),
     );
 }
+
+#[test]
+fn unit_enum_wire_names_are_emitted_as_escaped_rust_literals() {
+    let mut api = test_api();
+    api.enums.push(crate::core::ir::EnumDef {
+        name: "Brace".to_string(),
+        rust_path: "my_lib::Brace".to_string(),
+        original_rust_path: "my_lib::Brace".to_string(),
+        has_serde: true,
+        variants: vec![crate::core::ir::EnumVariant {
+            name: "Open".to_string(),
+            serde_rename: Some("{\"\\".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+
+    let content: String = RustlerBackend
+        .generate_bindings(&api, &test_config())
+        .expect("generate bindings")
+        .into_iter()
+        .map(|file| file.content)
+        .collect();
+
+    assert!(content.contains(r#""{\"\\" => Ok(Self::Open),"#), "{content}");
+    assert!(
+        content.contains(r#"expected one of: {}", "{\"\\"))"#),
+        "the accepted names must be an argument, not part of the format string:\n{content}"
+    );
+}

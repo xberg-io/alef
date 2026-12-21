@@ -2383,3 +2383,123 @@ fn node_trait_bridge_stub_imports_referenced_struct_type_as_type_only() {
         "must not also value-import the interface:\n{output}"
     );
 }
+
+/// The `@test/pkg` import line of a Node plugin test whose stub returns `return_type`, with one
+/// extra DTO per name in `dtos` defined next to the trait.
+fn stub_import_line(return_type: TypeRef, dtos: &[&str]) -> String {
+    use crate::core::config::{ResolvedCrateConfig, TraitBridgeConfig};
+    use crate::e2e::config::{ArgMapping, E2eConfig};
+    let fixture = Fixture {
+        id: "register_extractor".to_string(),
+        description: "register".to_string(),
+        args: vec![ArgMapping {
+            name: "backend".to_string(),
+            field: "backend".to_string(),
+            arg_type: "test_backend".to_string(),
+            optional: false,
+            owned: false,
+            element_type: None,
+            go_type: None,
+            vec_inner_is_ref: false,
+            trait_name: Some("Extractor".to_string()),
+        }],
+        assertions: vec![crate::e2e::fixture::Assertion {
+            assertion_type: "not_error".to_string(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut e2e = E2eConfig::default();
+    e2e.call.function = "registerExtractor".to_string();
+    let config = ResolvedCrateConfig {
+        trait_bridges: vec![TraitBridgeConfig {
+            trait_name: "Extractor".to_string(),
+            register_fn: Some("register_extractor".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let trait_type = TypeDef {
+        name: "Extractor".to_string(),
+        rust_path: "sample_crate::Extractor".to_string(),
+        is_trait: true,
+        methods: vec![crate::core::ir::MethodDef {
+            name: "process_image".to_string(),
+            return_type,
+            is_async: true,
+            receiver: Some(crate::core::ir::ReceiverKind::Ref),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut type_defs = vec![trait_type];
+    type_defs.extend(
+        dtos.iter()
+            .map(|name| make_type(name, vec![make_field("content", TypeRef::String)])),
+    );
+    let output = render_test_file(
+        "node",
+        "plugin_api",
+        &[&fixture],
+        "",
+        "@test/pkg",
+        "registerExtractor",
+        &[],
+        None,
+        None,
+        &e2e,
+        &type_defs,
+        &[],
+        &[],
+        "",
+        &config,
+        &[],
+    );
+    output
+        .lines()
+        .find(|line| line.starts_with("import {") && line.contains("from \"@test/pkg\""))
+        .unwrap_or_else(|| panic!("expected generated module import line:\n{output}"))
+        .to_string()
+}
+
+#[test]
+fn node_trait_bridge_stub_does_not_import_a_dto_that_shadows_a_typescript_global() {
+    let import_line = stub_import_line(
+        TypeRef::Named("ExtractedDocument".to_string()),
+        &["ExtractedDocument", "Promise"],
+    );
+    assert!(import_line.contains("type ExtractedDocument"), "{import_line}");
+    assert!(
+        !import_line.contains("type Promise"),
+        "a DTO named after the global `Promise<..>` annotation must not be imported:\n{import_line}"
+    );
+}
+
+#[test]
+fn node_trait_bridge_stub_imports_a_global_named_dto_inside_a_wrapped_return_type() {
+    let import_line = stub_import_line(
+        TypeRef::Vec(Box::new(TypeRef::Named("Record".to_string()))),
+        &["Record"],
+    );
+    assert!(
+        import_line.contains("type Record"),
+        "`Array<Record>` names the DTO:\n{import_line}"
+    );
+}
+
+#[test]
+fn node_trait_bridge_stub_does_not_import_a_dto_named_like_a_longer_cast_target() {
+    let import_line = stub_import_line(TypeRef::Named("RecordResult".to_string()), &["RecordResult", "Record"]);
+    assert!(import_line.contains("type RecordResult"), "{import_line}");
+    let imported: Vec<&str> = import_line
+        .trim_start_matches("import { ")
+        .split(" } from")
+        .next()
+        .unwrap_or_default()
+        .split(", ")
+        .collect();
+    assert!(
+        !imported.contains(&"type Record"),
+        "`Record<string, unknown>` in the helpers must keep meaning the global:\n{import_line}"
+    );
+}

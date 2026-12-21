@@ -105,6 +105,38 @@ fn assert_has(lang: &str, src: &str, needles: &[&str]) {
     }
 }
 
+/// The brace-balanced items that open with a line matching `opens`, joined.
+fn items(src: &str, opens: impl Fn(&str) -> bool) -> String {
+    let mut out = String::new();
+    let mut depth = 0i32;
+    let mut inside = false;
+    for line in src.lines() {
+        if !inside && opens(line.trim_start()) {
+            inside = true;
+        }
+        if inside {
+            out.push_str(line);
+            out.push('\n');
+            depth += line.matches('{').count() as i32 - line.matches('}').count() as i32;
+            inside = depth > 0 || !line.contains('}');
+        }
+    }
+    assert!(!out.is_empty(), "no matching item in generated output:\n{src}");
+    out
+}
+
+/// The `From` impls building the core `Doc` out of the binding's mirror.
+fn from_binding(src: &str) -> String {
+    items(src, |line| {
+        line.contains("impl From<") && line.contains("> for fixture::Doc {")
+    })
+}
+
+/// The `From` impls building the binding's mirror out of the core `Doc`.
+fn to_binding(src: &str) -> String {
+    items(src, |line| line.contains("impl From<fixture::Doc> for "))
+}
+
 /// `bytes::Bytes` fields (bare and optional) and `Arc<T>` / `Vec<Arc<T>>` fields convert in both
 /// directions: `Bytes` through `Vec<u8>`, `Arc` by dereferencing out and `Arc::new` back in.
 #[test]
@@ -136,8 +168,9 @@ fn bytes_and_arc_fields_convert_in_every_rust_backend() {
         ("wasm", emit(WasmBackend, "wasm")),
     ];
     for (lang, src) in &owned {
-        assert_has(lang, src, &arc_from_binding);
-        assert_has(lang, src, &from_binding_bytes_owned);
+        let from = from_binding(src);
+        assert_has(lang, &from, &arc_from_binding);
+        assert_has(lang, &from, &from_binding_bytes_owned);
     }
     let copied = [
         ("magnus", emit(MagnusBackend, "ruby")),
@@ -146,23 +179,27 @@ fn bytes_and_arc_fields_convert_in_every_rust_backend() {
         ("extendr", emit(ExtendrBackend, "r")),
     ];
     for (lang, src) in &copied {
-        assert_has(lang, src, &arc_from_binding);
-        assert_has(lang, src, &from_binding_bytes_copied);
+        let from = from_binding(src);
+        assert_has(lang, &from, &arc_from_binding);
+        assert_has(lang, &from, &from_binding_bytes_copied);
     }
     for (lang, src) in owned.iter().chain(copied.iter()) {
-        assert_has(lang, src, &arc_to_binding);
-        if *lang != "pyo3" {
-            assert_has(lang, src, &to_binding_bytes);
+        let to = to_binding(src);
+        assert_has(lang, &to, &arc_to_binding);
+        // PyO3 wraps the copied vector in its own byte type.
+        if *lang == "pyo3" {
+            assert_has(
+                lang,
+                &to,
+                &[
+                    "data: Vec::<u8>::from(val.data).into()",
+                    "maybe: val.maybe.map(|v| Vec::<u8>::from(v).into())",
+                ],
+            );
+        } else {
+            assert_has(lang, &to, &to_binding_bytes);
         }
     }
-    assert_has(
-        "pyo3",
-        &owned[0].1,
-        &[
-            "data: Vec::<u8>::from(val.data).into()",
-            "maybe: val.maybe.map(|v| Vec::<u8>::from(v).into())",
-        ],
-    );
 }
 
 /// FFI exposes `Bytes` as a borrowed pointer and length, and `Vec<Arc<T>>` elements as owned
@@ -175,10 +212,20 @@ fn ffi_exposes_bytes_and_arc_vec_fields() {
         &src,
         &[
             "data.as_ptr() as *mut u8",
-            "Some(val) => {",
             "insert_handle((*obj.one).clone())",
             "obj.tables.get(index).cloned()",
             "insert_handle::<fixture::Table>(std::sync::Arc::unwrap_or_clone(value))",
+        ],
+    );
+    let maybe = items(&src, |line| {
+        line.starts_with("pub unsafe extern \"C\" fn") && line.contains("_maybe(")
+    });
+    assert_has(
+        "ffi",
+        &maybe,
+        &[
+            "Some(val) => { if !out_len.is_null() { // SAFETY: null check above guarantees out_len is a valid pointer. unsafe { *out_len = val.len(); } } val.as_ptr() as *mut u8 }",
+            "None => { if !out_len.is_null() { // SAFETY: null check above guarantees out_len is a valid pointer. unsafe { *out_len = 0; } } std::ptr::null_mut() }",
         ],
     );
 }

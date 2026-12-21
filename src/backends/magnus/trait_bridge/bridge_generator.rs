@@ -342,7 +342,7 @@ impl TraitBridgeGenerator for MagnusBridgeGenerator {
             callback_body.push_str(&self.return_conversion(method, spec, has_error, ""));
         }
 
-        let result_type = self.method_result_type(method);
+        let result_type = self.callback_result_type(method, writeback);
         let indented_callback = callback_body
             .lines()
             .map(|line| format!("    {line}"))
@@ -362,7 +362,7 @@ impl TraitBridgeGenerator for MagnusBridgeGenerator {
             )
         };
 
-        format!(
+        let body = format!(
             "{conversion_bindings}let callback = move |ruby: &magnus::Ruby, value: magnus::Value| -> {result_type} {{\n\
              {indented_callback}\n\
              }};\n\
@@ -376,7 +376,8 @@ impl TraitBridgeGenerator for MagnusBridgeGenerator {
                      Err(error) => {dispatch_failure},\n\
                  }},\n\
              }}"
-        )
+        );
+        apply_writeback(body, writeback, has_error)
     }
 
     fn gen_async_method_body(&self, method: &MethodDef, spec: &TraitBridgeSpec) -> String {
@@ -434,7 +435,7 @@ impl TraitBridgeGenerator for MagnusBridgeGenerator {
             .map(|line| format!("    {line}"))
             .collect::<Vec<_>>()
             .join("\n");
-        let result_ty = self.method_result_type(method);
+        let result_ty = self.callback_result_type(method, writeback);
         let dispatch_failure = if has_error {
             format!(
                 "Err({})",
@@ -458,7 +459,7 @@ impl TraitBridgeGenerator for MagnusBridgeGenerator {
                 .to_string()
         };
 
-        format!(
+        let body = format!(
             "{conversion_bindings}let dispatcher = self.runtime_dispatcher.clone();\n\
              let callback = move |ruby: &magnus::Ruby, value: magnus::Value| -> {result_ty} {{\n\
              {indented_callback}\n\
@@ -468,7 +469,8 @@ impl TraitBridgeGenerator for MagnusBridgeGenerator {
                  Ok(Err(error)) => {dispatch_failure},\n\
                  Err(error) => {join_failure},\n\
              }}"
-        )
+        );
+        apply_writeback(body, writeback, has_error)
     }
 
     fn gen_constructor(&self, spec: &TraitBridgeSpec) -> String {
@@ -639,8 +641,22 @@ impl MagnusBridgeGenerator {
         }
     }
 
-    /// Decode the host's returned value for a `&mut T` write-back method and assign it to the
-    /// writable parameter. A `nil` return leaves the caller's value unchanged.
+    /// The type the host callback produces: the method's result, or for a `&mut T` write-back
+    /// method the owned update (`None` when the host returned `nil`).
+    fn callback_result_type(&self, method: &MethodDef, writeback: Option<&ParamDef>) -> String {
+        let Some(writeback) = writeback else {
+            return self.method_result_type(method);
+        };
+        let update = format!("Option<{}>", self.return_rust_type(&writeback.ty));
+        match method.error_type.as_ref() {
+            Some(_) => format!("std::result::Result<{update}, {}>", self.error_path()),
+            None => update,
+        }
+    }
+
+    /// Decode the host's returned value for a `&mut T` write-back method into an owned update.
+    /// The update is applied after dispatch, so the callback never holds the `&mut` borrow.
+    /// An infallible method keeps the caller's value when the host's cannot be decoded.
     fn writeback_conversion(
         &self,
         method: &MethodDef,
@@ -650,60 +666,66 @@ impl MagnusBridgeGenerator {
     ) -> String {
         let mut synthetic = method.clone();
         synthetic.return_type = writeback.ty.clone();
-        let conversion = self.return_conversion(&synthetic, spec, has_error, "        ");
         let rust_ty = self.return_rust_type(&writeback.ty);
-        let value_var = format!("__alef_writeback_{}", writeback.name);
         if has_error {
-            format!(
-                "    let {value_var}: {rust_ty} = {{
-{conversion}
-    }}?;
-    *{} = {value_var};
-",
-                writeback.name
-            )
-        } else {
-            format!(
-                "    let {value_var}: {rust_ty} = {{
-{conversion}
-    }};
-    *{} = {value_var};
-",
-                writeback.name
-            )
+            let conversion = self.return_conversion(&synthetic, spec, true, "    ");
+            let error = self.error_path();
+            return format!(
+                "if val.is_nil() {{\n    return Ok(None);\n}}\n\
+                 let __alef_decoded: std::result::Result<{rust_ty}, {error}> = {{\n{conversion}\n}};\n\
+                 __alef_decoded.map(Some)"
+            );
         }
+        let errors = ConversionErrors {
+            non_json: "e.to_string()".to_string(),
+            deserialize: "e.to_string()".to_string(),
+            convert: "e.to_string()".to_string(),
+        };
+        let conversion = self.render_return_conversion(&synthetic, spec, true, "    ", errors);
+        let wrapper = spec.wrapper_name();
+        let name = &method.name;
+        format!(
+            "if val.is_nil() {{\n    return None;\n}}\n\
+             let __alef_decoded = (|| -> std::result::Result<{rust_ty}, String> {{\n{conversion}\n}})();\n\
+             match __alef_decoded {{\n    \
+                 Ok(update) => Some(update),\n    \
+                 Err(error) => {{\n        \
+                     tracing::warn!(wrapper = \"{wrapper}\", method = \"{name}\", %error, \"host returned an unusable write-back value; keeping the original\");\n        \
+                     None\n    \
+                 }}\n\
+             }}"
+        )
     }
 
     /// Emit code that converts the Ruby `val` (in scope) into the Rust return type
     /// and either returns it (if has_error: false) or wraps it in `Ok(...)` (if has_error: true).
     /// For sync bodies — no leading whitespace.
     fn return_conversion(&self, method: &MethodDef, spec: &TraitBridgeSpec, has_error: bool, indent: &str) -> String {
-        let rust_ty = self.return_rust_type(&method.return_type);
-        let err_non_json = if has_error {
-            self.make_error(&format!(
-                "format!(\"Ruby method '{}' returned non-JSON value: {{}}\", e)",
-                method.name
-            ))
-        } else {
-            String::new()
+        let error = |prefix: &str| {
+            if has_error {
+                self.make_error(&format!("format!(\"{prefix}: {{}}\", e)"))
+            } else {
+                String::new()
+            }
         };
-        let err_deserialize = if has_error {
-            self.make_error(&format!(
-                "format!(\"Failed to deserialize Ruby '{}' return value: {{}}\", e)",
-                method.name
-            ))
-        } else {
-            String::new()
+        let name = &method.name;
+        let errors = ConversionErrors {
+            non_json: error(&format!("Ruby method '{name}' returned non-JSON value")),
+            deserialize: error(&format!("Failed to deserialize Ruby '{name}' return value")),
+            convert: error(&format!("Failed to convert Ruby '{name}' return value")),
         };
-        let err_convert = if has_error {
-            self.make_error(&format!(
-                "format!(\"Failed to convert Ruby '{}' return value: {{}}\", e)",
-                method.name
-            ))
-        } else {
-            String::new()
-        };
+        self.render_return_conversion(method, spec, has_error, indent, errors)
+    }
 
+    fn render_return_conversion(
+        &self,
+        method: &MethodDef,
+        spec: &TraitBridgeSpec,
+        has_error: bool,
+        indent: &str,
+        errors: ConversionErrors,
+    ) -> String {
+        let rust_ty = self.return_rust_type(&method.return_type);
         crate::backends::magnus::template_env::render(
             "trait_bridge_return_conversion.rs.jinja",
             crate::alef_context! {
@@ -715,9 +737,9 @@ impl MagnusBridgeGenerator {
                 bytes_return => matches!(method.return_type, TypeRef::Bytes),
                 indent => indent,
                 rust_ty => rust_ty,
-                err_non_json => err_non_json,
-                err_deserialize => err_deserialize,
-                err_convert => err_convert,
+                err_non_json => errors.non_json,
+                err_deserialize => errors.deserialize,
+                err_convert => errors.convert,
             },
         )
     }
@@ -777,205 +799,29 @@ impl MagnusBridgeGenerator {
     }
 }
 
-#[cfg(test)]
-mod forwarding_tests {
-    use super::*;
-
-    fn make_generator() -> MagnusBridgeGenerator {
-        MagnusBridgeGenerator {
-            core_import: "sample_core".to_string(),
-            type_paths: HashMap::new(),
-            error_type: "SampleError".to_string(),
-            error_constructor: "SampleError::Message { message: {msg} }".to_string(),
-            struct_param_types: std::collections::HashSet::new(),
-            opaque_param_types: std::collections::HashSet::new(),
-            opaque_type_names: std::collections::HashSet::new(),
-            struct_return_types: std::collections::HashSet::new(),
-            forwardable_defaulted: std::collections::HashSet::new(),
-            plugin_version_is_fallible: false,
-        }
-    }
-
-    fn make_trait() -> crate::core::ir::TypeDef {
-        crate::core::ir::TypeDef {
-            name: "OcrBackend".to_string(),
-            rust_path: "sample_core::OcrBackend".to_string(),
-            is_trait: true,
-            is_opaque: true,
-            methods: vec![
-                crate::core::ir::MethodDef {
-                    name: "supports_language".to_string(),
-                    receiver: Some(crate::core::ir::ReceiverKind::Ref),
-                    cfg: None,
-                    return_type: crate::core::ir::TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool),
-                    ..Default::default()
-                },
-                crate::core::ir::MethodDef {
-                    name: "supports_table_detection".to_string(),
-                    has_default_impl: true,
-                    receiver: Some(crate::core::ir::ReceiverKind::Ref),
-                    cfg: None,
-                    return_type: crate::core::ir::TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool),
-                    ..Default::default()
-                },
-            ],
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn opaque_callback_argument_uses_native_arc_wrapper() {
-        let mut generator = make_generator();
-        generator.opaque_param_types.insert("Control".into());
-        let expression = generator.ruby_arg_expr_custom(&TypeRef::Named("Control".into()), "control");
-        assert!(expression.contains("Control { inner: std::sync::Arc::new(control.clone()) }"));
-        assert!(expression.contains("into_value_with(&ruby)"));
-        assert!(!expression.contains("serde_json"));
-        assert!(
-            generator
-                .ruby_arg_expr_custom(&TypeRef::Named("Unknown".into()), "unknown")
-                .contains("serde_json")
-        );
-    }
-
-    #[test]
-    fn presence_uses_construction_time_flag_and_wrapper_gains_field() {
-        let mut generator = make_generator();
-        generator
-            .forwardable_defaulted
-            .insert("supports_table_detection".to_string());
-        let trait_def = make_trait();
-        let bridge = crate::core::config::TraitBridgeConfig {
-            trait_name: "OcrBackend".to_string(),
-            ..crate::core::config::TraitBridgeConfig::default()
-        };
-        let spec = TraitBridgeSpec {
-            trait_def: &trait_def,
-            bridge_config: &bridge,
-            core_import: "sample_core",
-            wrapper_prefix: "Rb",
-            type_paths: HashMap::new(),
-            lifetime_type_names: std::collections::HashSet::new(),
-            error_type: "SampleError".to_string(),
-            error_constructor: "SampleError::Message { message: {msg} }".to_string(),
-        };
-
-        let check = generator
-            .gen_method_presence_check(&trait_def.methods[1], &spec)
-            .unwrap();
-        assert_eq!(check, "self.has_supports_table_detection");
-
-        let fields = generator.extra_bridge_fields(&spec);
-        assert_eq!(
-            fields,
-            vec![
-                ("has_supports_table_detection".to_string(), "bool".to_string()),
-                (
-                    "runtime_dispatcher".to_string(),
-                    "RbOcrBackendBridgeRuntimeDispatcher".to_string()
-                )
-            ]
-        );
-
-        let ctor = generator.gen_constructor(&spec);
-        assert!(
-            ctor.contains("has_supports_table_detection: rb_obj.respond_to(\"supports_table_detection\", false)"),
-            "constructor must capture the flag under the GVL:\n{ctor}"
-        );
-
-        let output = crate::codegen::generators::trait_bridge::gen_bridge_all(&spec, &generator);
-        assert!(
-            output.code.contains("has_supports_table_detection: bool,"),
-            "wrapper struct must declare the flag field:\n{}",
-            output.code
-        );
-        assert!(
-            output
-                .code
-                .contains("RbOcrBackendBridgeDefaultSupportsTableDetection(self).supports_table_detection()"),
-            "fallback must run the Rust default via the delegate:\n{}",
-            output.code
-        );
-        assert!(
-            output
-                .code
-                .contains("Err(_) if alef_magnus_is_detached_ruby_thread() =>"),
-            "sync trait bridge must re-acquire GVL on the calling Ruby thread when detached:\n{}",
-            output.code
-        );
-        assert!(
-            output
-                .code
-                .contains("alef_magnus_run_with_gvl(|ruby| callback(ruby, self.inner.get_inner_with(ruby)))"),
-            "detached Ruby thread must run the callback via alef_magnus_run_with_gvl:\n{}",
-            output.code
-        );
-    }
-    #[test]
-    fn writeback_method_assigns_host_returned_document() {
-        let mut generator = make_generator();
-        generator.struct_param_types.insert("Document".into());
-        generator.struct_return_types.insert("Document".into());
-        let trait_def = crate::core::ir::TypeDef {
-            name: "PostProcessor".to_string(),
-            rust_path: "sample_core::PostProcessor".to_string(),
-            is_trait: true,
-            is_opaque: true,
-            methods: vec![crate::core::ir::MethodDef {
-                name: "process".to_string(),
-                params: vec![
-                    crate::core::ir::ParamDef {
-                        name: "result".to_string(),
-                        ty: TypeRef::Named("Document".into()),
-                        is_ref: true,
-                        is_mut: true,
-                        ..Default::default()
-                    },
-                    crate::core::ir::ParamDef {
-                        name: "config".to_string(),
-                        ty: TypeRef::Named("Config".into()),
-                        is_ref: true,
-                        ..Default::default()
-                    },
-                ],
-                return_type: TypeRef::Unit,
-                error_type: Some("Error".to_string()),
-                receiver: Some(crate::core::ir::ReceiverKind::Ref),
-                ..Default::default()
-            }],
-            ..Default::default()
-        };
-        let bridge = crate::core::config::TraitBridgeConfig {
-            trait_name: "PostProcessor".to_string(),
-            ..crate::core::config::TraitBridgeConfig::default()
-        };
-        let spec = TraitBridgeSpec {
-            trait_def: &trait_def,
-            bridge_config: &bridge,
-            core_import: "sample_core",
-            wrapper_prefix: "Rb",
-            type_paths: HashMap::new(),
-            lifetime_type_names: std::collections::HashSet::new(),
-            error_type: "SampleError".to_string(),
-            error_constructor: "SampleError::Message { message: {msg} }".to_string(),
-        };
-        let output = crate::codegen::generators::trait_bridge::gen_bridge_all(&spec, &generator);
-        assert!(
-            output.code.contains("if !val.is_nil() {"),
-            "writeback body must skip a nil return:\n{}",
-            output.code
-        );
-        assert!(
-            output
-                .code
-                .contains("let __alef_writeback_result: sample_core::Document ="),
-            "writeback body must decode the returned document:\n{}",
-            output.code
-        );
-        assert!(
-            output.code.contains("*result = __alef_writeback_result;"),
-            "writeback body must assign the returned document to the &mut param:\n{}",
-            output.code
-        );
-    }
+/// The error expression each failing step of a return conversion evaluates to.
+struct ConversionErrors {
+    non_json: String,
+    deserialize: String,
+    convert: String,
 }
+
+/// Run a write-back callback body in its own block, then apply the update through `&mut`.
+fn apply_writeback(body: String, writeback: Option<&ParamDef>, has_error: bool) -> String {
+    let Some(writeback) = writeback else {
+        return body;
+    };
+    let name = &writeback.name;
+    let (source, tail) = if has_error {
+        ("__alef_update?", "\nOk(())")
+    } else {
+        ("__alef_update", "")
+    };
+    format!(
+        "let __alef_update = {{\n{body}\n}};\nif let Some(__alef_update) = {source} {{\n    *{name} = __alef_update;\n}}{tail}"
+    )
+}
+
+#[cfg(test)]
+#[path = "bridge_generator/forwarding_tests.rs"]
+mod forwarding_tests;

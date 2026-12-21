@@ -276,9 +276,6 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_api_py(
         typing_parts.push("AsyncIterator");
     }
     typing_parts.sort_unstable();
-    if !needed_converters.is_empty() {
-        out.push_str("import json\n");
-    }
     // `_to_rust_*` caches the converted native tree in a module-level dict keyed by `id(value)`,
     // holding a weakref so a recycled id is rejected (#1052). Only emit the import when at least
     // one converter is actually cacheable; an all-reexported/visitor set would leave it unused. ~keep
@@ -286,6 +283,13 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_api_py(
         !reexported_types.iter().any(|name| name == type_name)
             && !options_field_bridges.contains_key(type_name.as_str())
     });
+    if needs_native_cache {
+        // Aliased so an exported function named `builtins` cannot shadow the module.
+        out.push_str("import builtins as _alef_builtins\n");
+    }
+    if !needed_converters.is_empty() {
+        out.push_str("import json\n");
+    }
     if needs_native_cache {
         out.push_str("import weakref\n");
     }

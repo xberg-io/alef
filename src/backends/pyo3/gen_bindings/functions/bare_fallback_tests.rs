@@ -197,15 +197,17 @@ fn config_converter_reuses_the_module_level_native_cache() {
         "the cache must be rejected when a mutable nested value changes:\n{api_py}"
     );
     assert!(
-        api_py.contains("def _alef_cache_fingerprint(value: Any, _path: frozenset[int] = frozenset()) -> Any:"),
+        api_py.contains(
+            "def _alef_cache_fingerprint(value: Any, _path: frozenset[int] = _alef_builtins.frozenset()) -> Any:"
+        ),
         "the module must define a recursive mutable-container fingerprint:\n{api_py}"
     );
     assert!(
-        api_py.contains("return (\"cycle\", id(value))"),
+        api_py.contains("return (\"cycle\", _alef_builtins.id(value))"),
         "the fingerprint must guard against cyclic containers:\n{api_py}"
     );
     assert!(
-        api_py.contains("return (\"id\", id(value))"),
+        api_py.contains("return (\"id\", _alef_builtins.id(value))"),
         "an unhashable leaf must fall back to its id instead of raising:\n{api_py}"
     );
     assert!(
@@ -443,6 +445,20 @@ except TypeError:
     pass
 else:
     raise AssertionError("an int bytes field must not allocate a zero-filled buffer")
+
+native = _to_rust_payload(Payload(data=memoryview(bytearray(b"ab")), extra=memoryview(bytearray(b"c"))))
+assert native.data == b"ab", native.data
+assert native.extra == b"c", native.extra
+
+# A public wrapper named like a builtin lives in the same module and must not be called.
+def shadow(*args, **kwargs):
+    raise AssertionError("fingerprinting called a module global instead of the builtin")
+
+import sample_pkg.api as api
+for name in ("hash", "getattr", "frozenset", "isinstance", "id", "type", "list", "tuple", "dict", "set", "bytes"):
+    setattr(api, name, shadow)
+fingerprint = api._alef_cache_fingerprint([{"a": {1}}, "b"])
+assert fingerprint[0] == "seq", fingerprint
 "#;
     let output = std::process::Command::new(&python)
         .arg("-c")
