@@ -25,7 +25,7 @@ pub(super) fn elixir_enum_json_transform_expr(
 ) -> Option<String> {
     let wrap_optional = |inner: String, source: &str| {
         if optional {
-            format!("case {source} do\n            nil -> nil\n            alef_value -> {inner}\n          end")
+            format!("case {source} do\n            nil -> nil\n            _ -> {inner}\n          end")
         } else {
             inner
         }
