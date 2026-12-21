@@ -233,8 +233,13 @@ fn the_stream_nifs_convert_core_errors_through_the_shared_conversion() {
     );
     let next_nif = &stream[next - start..];
     assert!(
-        next_nif.contains("Err(e) => Err((e.to_string(), alef_nif_err(e)))") && next_nif.contains("Err(error)"),
-        "a mid-stream core error must keep its type:\n{stream}"
+        next_nif.contains("Err(e) => Err((e.to_string(), alef_nif_err(e)))"),
+        "a mid-stream core error must be converted to its type:\n{stream}"
+    );
+    let flattened = next_nif.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        flattened.contains("Some(Err((message, error))) => { *guard = Err(message); Err(error) }"),
+        "the stream-error arm must return the converted error:\n{stream}"
     );
 }
 
