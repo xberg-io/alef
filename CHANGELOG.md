@@ -254,10 +254,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `alef test --e2e` keeps the post-build steps of a suite whose `e2e_precondition` only passes
   after the `before` hook has built what it looks for.
 - Elixir/Rustler: async NIFs run their future on the shared runtime (16 MiB stacks) instead of the
-  BEAM dirty scheduler's own stack, so a deep future no longer kills the VM with SIGBUS. Core
-  futures must be `Send`. The one exception is a future that holds a lock guard the binding itself
-  takes for an opaque argument or receiver, which runs on the blocking pool; a core function that
-  holds its own `std::sync::MutexGuard` across an await still has to be `Send`. A
+  BEAM dirty scheduler's own stack, so a deep future no longer kills the VM with SIGBUS. A
   panic in the future returns an error. The service `run` entrypoint imports the runtime helper it
   calls (E0425).
 - E2E: the Zig suite's mock server is started by a launcher (`mock_server_launcher.zig`) around each

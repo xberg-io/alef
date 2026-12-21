@@ -231,8 +231,9 @@ fn the_stream_nifs_convert_core_errors_through_the_shared_conversion() {
         stream.contains("-> std::result::Result<rustler::ResourceArc<ClientOpenStreamHandle>, AlefNifError>"),
         "the start NIF must return the typed error:\n{stream}"
     );
+    let next_nif = &stream[next - start..];
     assert!(
-        stream[next - start..].contains("Err(alef_nif_err(e))"),
+        next_nif.contains("Err(e) => Err((e.to_string(), alef_nif_err(e)))") && next_nif.contains("Err(error)"),
         "a mid-stream core error must keep its type:\n{stream}"
     );
 }
