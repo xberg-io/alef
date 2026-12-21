@@ -6,7 +6,7 @@
 //!
 //! Enum payloads and map values are not covered: they keep the ordinary mirror conversion.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use super::mirror_carried::{core_shape, decode, encode, stored_type};
 use crate::codegen::skipped_fields::{carried_skipped_fields, is_carried_skipped_field};
@@ -18,6 +18,8 @@ const STORAGE_PREFIX: &str = "AlefCarried";
 pub(super) struct LosslessStorage<'a> {
     source_crate_name: &'a str,
     types: Vec<&'a TypeDef>,
+    /// Storage struct name of each struct in `types`.
+    names: BTreeMap<&'a str, String>,
 }
 
 impl<'a> LosslessStorage<'a> {
@@ -47,9 +49,11 @@ impl<'a> LosslessStorage<'a> {
             }
         }
         types.sort_by(|a, b| a.name.cmp(&b.name));
+        let names = storage_names(api, &types);
         Self {
             source_crate_name,
             types,
+            names,
         }
     }
 
@@ -70,9 +74,7 @@ impl<'a> LosslessStorage<'a> {
         match ty {
             TypeRef::Optional(inner) => TypeRef::Optional(Box::new(self.storage_ref(inner))),
             TypeRef::Vec(inner) => TypeRef::Vec(Box::new(self.storage_ref(inner))),
-            TypeRef::Named(name) if self.types.iter().any(|stored| stored.name == *name) => {
-                TypeRef::Named(format!("{STORAGE_PREFIX}{name}"))
-            }
+            TypeRef::Named(name) => TypeRef::Named(self.names.get(name.as_str()).unwrap_or(name).clone()),
             other => other.clone(),
         }
     }
@@ -92,7 +94,7 @@ impl<'a> LosslessStorage<'a> {
         let lossy = lossy_structs(&self.types);
         for ty in &self.types {
             let name = &ty.name;
-            let storage = format!("{STORAGE_PREFIX}{name}");
+            let storage = &self.names[name.as_str()];
             let core_ty = if ty.rust_path.is_empty() {
                 format!("{}::{name}", self.source_crate_name)
             } else {
@@ -106,10 +108,12 @@ impl<'a> LosslessStorage<'a> {
                 let shape = self.storage_ref(&core_shape(field));
                 let owned = format!("Clone::clone(&v.{field_name})");
                 let encoded = encode(&owned, &shape, None).unwrap_or(owned);
-                let exact = format!("v.exact_{field_name}");
+                // `exact_r#type` is not an identifier; the prefixed name needs no escaping. ~keep
+                let exact_name = field_name.strip_prefix("r#").unwrap_or(field_name);
+                let exact = format!("v.exact_{exact_name}");
                 let decoded = decode(&exact, &shape, None).unwrap_or(exact);
-                declarations.push_str(&format!("    pub exact_{field_name}: {},\n", stored_type(&shape)));
-                reads.push_str(&format!("            exact_{field_name}: {encoded},\n"));
+                declarations.push_str(&format!("    pub exact_{exact_name}: {},\n", stored_type(&shape)));
+                reads.push_str(&format!("            exact_{exact_name}: {encoded},\n"));
                 writes.push_str(&format!("        __result.{field_name} = {decoded};\n"));
             }
             let restores_core = emitted.contains(&format!("impl From<{name}> for "));
@@ -126,6 +130,31 @@ impl<'a> LosslessStorage<'a> {
             }
         }
     }
+}
+
+/// `AlefCarried{Name}`, numbered past any source or earlier storage name that already holds it.
+fn storage_names<'a>(api: &ApiSurface, types: &[&'a TypeDef]) -> BTreeMap<&'a str, String> {
+    let mut taken: HashSet<String> = api
+        .types
+        .iter()
+        .map(|ty| &ty.name)
+        .chain(api.enums.iter().map(|en| &en.name))
+        .chain(api.errors.iter().map(|error| &error.name))
+        .chain(api.excluded_type_paths.keys())
+        .cloned()
+        .collect();
+    let mut names = BTreeMap::new();
+    for ty in types {
+        let base = format!("{STORAGE_PREFIX}{}", ty.name);
+        let mut name = base.clone();
+        let mut suffix = 1;
+        while !taken.insert(name.clone()) {
+            suffix += 1;
+            name = format!("{base}{suffix}");
+        }
+        names.insert(ty.name.as_str(), name);
+    }
+    names
 }
 
 pub(super) fn has_path(ty: &TypeRef) -> bool {
