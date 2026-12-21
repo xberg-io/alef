@@ -101,7 +101,6 @@ fn php_visitor_exclusion_overrides_readme_visitor_feature_flag() {
     config.readme = Some(ReadmeConfig {
         template_dir: Some(".".into()),
         snippets_dir: None,
-        config: None,
         output_pattern: None,
         discord_url: None,
         banner_url: None,

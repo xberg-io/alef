@@ -791,10 +791,17 @@ prefix = "mylib"
         .into_iter()
         .filter(|f| f.path.ends_with("Cargo.toml") && f.content.contains("tokio = "))
         .collect();
-    assert_eq!(manifests.len(), 2, "expected the FFI and PHP manifests to declare tokio");
+    assert_eq!(
+        manifests.len(),
+        2,
+        "expected the FFI and PHP manifests to declare tokio"
+    );
     for manifest in manifests {
         let tokio_line = manifest.content.lines().find(|l| l.starts_with("tokio = ")).unwrap();
-        assert!(!tokio_line.contains("full"), "tokio must not enable `full`: {tokio_line}");
+        assert!(
+            !tokio_line.contains("full"),
+            "tokio must not enable `full`: {tokio_line}"
+        );
         assert!(tokio_line.contains(r#""rt-multi-thread""#), "got {tokio_line}");
     }
 }

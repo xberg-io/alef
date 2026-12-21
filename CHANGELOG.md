@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fixed a test that still set the removed `readme.config` key and unformatted test code, which stopped CI
+  before any test ran.
 - Node/NAPI: structs with a carried skipped field no longer emit a whitespace-only line that made
   rustfmt reject the whole file, leaving `alef verify` reporting drift after a clean `alef all`. A
   rustfmt failure on a generated file is now a warning naming the file instead of a debug message.
