@@ -60,7 +60,7 @@ pub(super) fn emit_facade(params: FacadeParams, files: &mut Vec<GeneratedFile>) 
         crate::alef_context! { module_name => module_name },
     );
     if context.needs_jackson {
-        append_jackson_configuration(&mut body);
+        append_jackson_configuration(&mut body, &format!("{}Json", context.bridge_name));
     }
     for function in functions {
         emit_function(&mut body, function, &context);
@@ -99,7 +99,7 @@ fn facade_context<'a>(
     }
 }
 
-fn function_needs_jackson(function: &FunctionDef, opaque_types: &HashSet<String>) -> bool {
+pub(super) fn function_needs_jackson(function: &FunctionDef, opaque_types: &HashSet<String>) -> bool {
     is_dto_named(&function.return_type, opaque_types)
         || is_generic_container(&function.return_type)
         || function.params.iter().any(|param| {
@@ -138,11 +138,11 @@ fn jackson_imports() -> [&'static str; 9] {
     ]
 }
 
-fn append_jackson_configuration(body: &mut String) {
+fn append_jackson_configuration(body: &mut String, mapper_object: &str) {
     body.push_str(&template_env::render(
         "android_facade_jackson_config.jinja",
         crate::alef_context! {
-            duration_millis_module => crate::backends::kotlin::duration_millis_jackson_module(8),
+            mapper_object => mapper_object,
         },
     ));
 }

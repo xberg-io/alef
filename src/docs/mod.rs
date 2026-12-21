@@ -20,6 +20,7 @@ mod formatting;
 pub(crate) mod language_pages;
 mod markdown_canonical;
 pub(crate) mod naming;
+mod param_lowering;
 mod render;
 mod rust_param_samples;
 mod rust_static;

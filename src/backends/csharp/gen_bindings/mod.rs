@@ -524,15 +524,22 @@ impl Backend for CsharpBackend {
                     .map(|t| t.name.as_str())
                     .chain(api.enums.iter().map(|e| e.name.as_str()))
                     .collect();
+                let opaque_type_names: HashSet<String> = source_api
+                    .types
+                    .iter()
+                    .filter(|t| t.is_opaque)
+                    .map(|t| t.name.clone())
+                    .collect();
                 let crate::backends::csharp::trait_bridge::TraitBridgesFile {
                     filename,
                     content,
                     vtable_slot_names,
-                } = crate::backends::csharp::trait_bridge::gen_trait_bridges_file(
+                } = crate::backends::csharp::trait_bridge::gen_trait_bridges_file_with_opaque(
                     &namespace,
                     &prefix,
                     &bridges,
                     &visible_type_names,
+                    &opaque_type_names,
                 );
 
                 for (trait_name, bridge_cfg, trait_def) in &bridges {
@@ -554,11 +561,14 @@ impl Backend for CsharpBackend {
                     generated_header: true,
                 });
 
-                if let Some((filename, content)) = crate::backends::csharp::trait_bridge::gen_bridge_adapters_file(
-                    &namespace,
-                    &bridges,
-                    &visible_type_names,
-                ) {
+                if let Some((filename, content)) =
+                    crate::backends::csharp::trait_bridge::gen_bridge_adapters_file_with_opaque(
+                        &namespace,
+                        &bridges,
+                        &visible_type_names,
+                        &opaque_type_names,
+                    )
+                {
                     files.push(GeneratedFile {
                         path: base_path.join(filename),
                         content: strip_trailing_whitespace(&content),

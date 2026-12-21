@@ -73,8 +73,8 @@ fn carried_optional_field_uses_frb_safe_storage_and_three_state_conversions() {
     let lib = generate_rust_only(root.path());
 
     assert!(
-        lib.contains("#[frb(name = \"_alef_carried_source_name\")]"),
-        "the carried storage must stay private in Dart:\n{lib}"
+        lib.contains("#[frb(name = \"alefCarriedSourceName\")]"),
+        "the carried storage must use a public Dart identifier accessible from frb_generated.dart:\n{lib}"
     );
     assert!(
         lib.contains("__alef_carried_source_name: Option<Vec<String>>,"),

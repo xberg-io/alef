@@ -298,6 +298,12 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
         builder.add_item(ALEF_TERM_MAP_FIELD_HELPER);
     }
 
+    let unit_enums: AHashSet<String> = api
+        .enums
+        .iter()
+        .filter(|enum_def| !enum_def.variants.iter().any(|variant| !variant.fields.is_empty()))
+        .map(|enum_def| enum_def.name.clone())
+        .collect();
     let empty_set: AHashSet<String> = AHashSet::new();
     // Sorted by name before emission: `api.types` reflects source-extraction order, which is not
     // guaranteed stable across separate `alef` invocations (e.g. under parallel crate/file
@@ -344,6 +350,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
                     &term_decoded_types,
                     core_default.as_deref(),
                     &default_marker_fields,
+                    &unit_enums,
                 );
                 builder.add_item(&config_impl);
             }

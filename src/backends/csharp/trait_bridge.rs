@@ -62,6 +62,47 @@ fn csharp_unmanaged_type(ty: &TypeRef) -> String {
     }
 }
 
+/// Mirror `ffi::trait_bridge::c_return_convention`'s out_result slot.
+fn csharp_slot_out_result(ty: &TypeRef) -> bool {
+    matches!(
+        ty,
+        TypeRef::String
+            | TypeRef::Char
+            | TypeRef::Path
+            | TypeRef::Json
+            | TypeRef::Named(_)
+            | TypeRef::Vec(_)
+            | TypeRef::Map(_, _)
+    )
+}
+
+/// Mirror `ffi::trait_bridge::c_return_convention`'s out_error slot.
+fn csharp_slot_out_error(ty: &TypeRef, has_error: bool) -> bool {
+    has_error
+        || matches!(
+            ty,
+            TypeRef::Named(_) | TypeRef::Vec(_) | TypeRef::Map(_, _) | TypeRef::String | TypeRef::Json
+        )
+}
+
+fn csharp_direct_primitive_type(p: &PrimitiveType) -> &'static str {
+    match p {
+        PrimitiveType::I8 => "sbyte",
+        PrimitiveType::I16 => "short",
+        PrimitiveType::I32 => "int",
+        PrimitiveType::I64 => "long",
+        PrimitiveType::U8 => "byte",
+        PrimitiveType::U16 => "ushort",
+        PrimitiveType::U32 => "uint",
+        PrimitiveType::U64 => "ulong",
+        PrimitiveType::Usize => "ulong",
+        PrimitiveType::Isize => "long",
+        PrimitiveType::F32 => "float",
+        PrimitiveType::F64 => "double",
+        PrimitiveType::Bool => "int",
+    }
+}
+
 /// Generate P/Invoke trait bridge declarations for NativeMethods.cs.
 ///
 /// For each trait bridge in the config, returns a C# P/Invoke declaration
@@ -208,6 +249,18 @@ pub fn gen_trait_bridges_file(
     bridges: &[(String, &TraitBridgeConfig, &TypeDef)],
     visible_type_names: &HashSet<&str>,
 ) -> TraitBridgesFile {
+    gen_trait_bridges_file_with_opaque(namespace, prefix, bridges, visible_type_names, &HashSet::new())
+}
+
+/// Like [`gen_trait_bridges_file`], with the API's opaque type names so a `&mut` opaque handle
+/// parameter is not treated as a JSON write-back document.
+pub fn gen_trait_bridges_file_with_opaque(
+    namespace: &str,
+    prefix: &str,
+    bridges: &[(String, &TraitBridgeConfig, &TypeDef)],
+    visible_type_names: &HashSet<&str>,
+    opaque_types: &HashSet<String>,
+) -> TraitBridgesFile {
     use crate::backends::csharp::template_env::render;
 
     let mut out = render(
@@ -235,8 +288,15 @@ pub fn gen_trait_bridges_file(
             continue;
         }
 
-        let slot_names =
-            gen_single_trait_bridge(&mut out, trait_name, bridge_cfg, trait_def, prefix, visible_type_names);
+        let slot_names = gen_single_trait_bridge(
+            &mut out,
+            trait_name,
+            bridge_cfg,
+            trait_def,
+            prefix,
+            visible_type_names,
+            opaque_types,
+        );
         vtable_slot_names.push((trait_name.clone(), slot_names));
         out.push('\n');
     }
@@ -264,6 +324,16 @@ pub fn gen_bridge_adapters_file(
     namespace: &str,
     bridges: &[(String, &TraitBridgeConfig, &TypeDef)],
     visible_type_names: &HashSet<&str>,
+) -> Option<(String, String)> {
+    gen_bridge_adapters_file_with_opaque(namespace, bridges, visible_type_names, &HashSet::new())
+}
+
+/// Like [`gen_bridge_adapters_file`], with the API's opaque type names.
+pub fn gen_bridge_adapters_file_with_opaque(
+    namespace: &str,
+    bridges: &[(String, &TraitBridgeConfig, &TypeDef)],
+    visible_type_names: &HashSet<&str>,
+    opaque_types: &HashSet<String>,
 ) -> Option<(String, String)> {
     use crate::backends::csharp::template_env::render;
 
@@ -298,7 +368,9 @@ pub fn gen_bridge_adapters_file(
         let methods: Vec<_> = own_methods
             .iter()
             .map(|method| {
-                let return_type = if method.is_async {
+                let return_type = if let Some(wb) = writeback_param_name(method, opaque_types) {
+                    csharp_type_visible(&wb.ty, visible_type_names)
+                } else if method.is_async {
                     match &method.return_type {
                         TypeRef::Unit => "void".to_string(),
                         _ => csharp_type_visible(&method.return_type, visible_type_names),
@@ -370,6 +442,7 @@ fn gen_single_trait_bridge(
     trait_def: &TypeDef,
     _prefix: &str,
     visible_type_names: &HashSet<&str>,
+    opaque_types: &HashSet<String>,
 ) -> Vec<String> {
     use crate::backends::csharp::template_env::render;
 
@@ -388,7 +461,9 @@ fn gen_single_trait_bridge(
     let mut methods: Vec<serde_json::Value> = Vec::new();
     let mut optional_methods: Vec<serde_json::Value> = Vec::new();
     for method in &own_methods {
-        let return_type = if method.is_async {
+        let return_type = if let Some(wb) = writeback_param_name(method, opaque_types) {
+            csharp_type_visible(&wb.ty, visible_type_names)
+        } else if method.is_async {
             match &method.return_type {
                 TypeRef::Unit => "void".to_string(),
                 _ => csharp_type_visible(&method.return_type, visible_type_names),
@@ -434,11 +509,10 @@ fn gen_single_trait_bridge(
     ));
     out.push('\n');
 
-    let is_options_field = bridge_cfg.bind_via == BridgeBinding::OptionsField;
-
     let template_methods: Vec<_> = own_methods
         .iter()
         .map(|method| {
+            let writeback = writeback_param_name(method, opaque_types);
             let mut parts: Vec<String> = Vec::new();
             for p in &method.params {
                 let p_camel = p.name.to_lower_camel_case();
@@ -447,40 +521,38 @@ fn gen_single_trait_bridge(
                     let len_name = format!("{p_camel}Len");
                     parts.push(format!("UIntPtr {len_name}"));
                 }
+                if writeback.is_some_and(|wb| wb.name == p.name) {
+                    parts.push(format!("IntPtr out{}", to_csharp_name(&p.name)));
+                }
             }
-            if let Some(writeback) = writeback_param_name(method) {
-                parts.push(format!("IntPtr out{}", to_csharp_name(&writeback.name)));
-            }
-            let unmanaged_params = parts.join(", ");
-            let is_primitive_return = matches!(&method.return_type, TypeRef::Primitive(_) | TypeRef::Unit);
-            let delegate_return_type = if is_primitive_return {
+            let has_error = method.error_type.is_some();
+            let direct = !has_error && matches!(&method.return_type, TypeRef::Primitive(_) | TypeRef::Unit);
+            let delegate_return_type = if direct {
                 match &method.return_type {
-                    TypeRef::Primitive(p) => match p {
-                        PrimitiveType::I8 => "sbyte",
-                        PrimitiveType::I16 => "short",
-                        PrimitiveType::I32 => "int",
-                        PrimitiveType::I64 => "long",
-                        PrimitiveType::U8 => "byte",
-                        PrimitiveType::U16 => "ushort",
-                        PrimitiveType::U32 => "uint",
-                        PrimitiveType::U64 => "ulong",
-                        PrimitiveType::Usize => "ulong",
-                        PrimitiveType::Isize => "long",
-                        PrimitiveType::F32 => "float",
-                        PrimitiveType::F64 => "double",
-                        PrimitiveType::Bool => "int",
-                    },
+                    TypeRef::Primitive(p) => csharp_direct_primitive_type(p),
                     TypeRef::Unit => "int",
                     _ => "int",
                 }
             } else {
                 "int"
             };
+            let mut all_params = vec!["IntPtr userData".to_string()];
+            all_params.extend(parts);
+            if csharp_slot_out_result(&method.return_type) {
+                all_params.push("out IntPtr outResult".to_string());
+            }
+            if csharp_slot_out_error(&method.return_type, has_error) {
+                all_params.push("out IntPtr outError".to_string());
+            }
+            let delegate_decl = format!(
+                "private delegate {delegate_return_type} {}Fn({});",
+                to_csharp_name(&method.name),
+                all_params.join(", ")
+            );
             serde_json::json!({
                 "pascal_name": to_csharp_name(&method.name),
                 "params_empty": method.params.is_empty(),
-                "unmanaged_params": unmanaged_params,
-                "is_primitive_return": is_primitive_return,
+                "delegate_decl": delegate_decl,
                 "delegate_return_type": delegate_return_type,
             })
         })
@@ -673,7 +745,11 @@ fn gen_single_trait_bridge(
             "bridge._impl".to_string()
         };
 
-        let is_primitive_return = matches!(&method.return_type, TypeRef::Primitive(_) | TypeRef::Unit);
+        let has_error = method.error_type.is_some();
+        let writeback = writeback_param_name(method, opaque_types);
+        let direct = !has_error && matches!(&method.return_type, TypeRef::Primitive(_) | TypeRef::Unit);
+        let slot_out_result = csharp_slot_out_result(&method.return_type);
+        let slot_out_error = csharp_slot_out_error(&method.return_type, has_error);
 
         let mut sig_parts: Vec<String> = Vec::new();
         for p in &method.params {
@@ -683,80 +759,47 @@ fn gen_single_trait_bridge(
                 let len_name = format!("{p_camel}Len");
                 sig_parts.push(format!("UIntPtr {len_name}"));
             }
-        }
-        if let Some(writeback) = writeback_param_name(method) {
-            sig_parts.push(format!("IntPtr out{}", to_csharp_name(&writeback.name)));
-        }
-        let unmanaged_param_sig = sig_parts.join(", ");
-
-        let params_decl = unmanaged_param_sig.clone();
-        let params_decl_no_trailing = params_decl.clone();
-
-        if method.return_type == TypeRef::Unit {
-            let params_with_userdata = if params_decl_no_trailing.is_empty() {
-                "IntPtr userData".to_string()
-            } else {
-                format!("IntPtr userData, {}", params_decl_no_trailing)
-            };
-            callbacks.push_str(&render(
-                "callback_header_void.jinja",
-                crate::alef_context! { method_pascal, params_with_userdata },
-            ));
-        } else if is_primitive_return {
-            let return_c_type = match &method.return_type {
-                TypeRef::Primitive(p) => match p {
-                    PrimitiveType::I8 => "sbyte",
-                    PrimitiveType::I16 => "short",
-                    PrimitiveType::I32 => "int",
-                    PrimitiveType::I64 => "long",
-                    PrimitiveType::U8 => "byte",
-                    PrimitiveType::U16 => "ushort",
-                    PrimitiveType::U32 => "uint",
-                    PrimitiveType::U64 => "ulong",
-                    PrimitiveType::Usize => "ulong",
-                    PrimitiveType::Isize => "long",
-                    PrimitiveType::F32 => "float",
-                    PrimitiveType::F64 => "double",
-                    PrimitiveType::Bool => "int",
-                },
-                _ => "int",
-            };
-            let params_with_userdata = if params_decl_no_trailing.is_empty() {
-                "IntPtr userData".to_string()
-            } else {
-                format!("IntPtr userData, {}", params_decl_no_trailing)
-            };
-            callbacks.push_str(&render(
-                "callback_header_primitive.jinja",
-                crate::alef_context! { return_c_type, method_pascal, params_with_userdata },
-            ));
-        } else {
-            if is_options_field {
-                callbacks.push_str(&render(
-                    "callback_header_options.jinja",
-                    crate::alef_context! { method_pascal, params_decl },
-                ));
-            } else {
-                callbacks.push_str(&render(
-                    "callback_header_full.jinja",
-                    crate::alef_context! { method_pascal, params_decl },
-                ));
+            if writeback.is_some_and(|wb| wb.name == p.name) {
+                sig_parts.push(format!("IntPtr out{}", to_csharp_name(&p.name)));
             }
         }
+
+        let mut params_with_userdata = vec!["IntPtr userData".to_string()];
+        params_with_userdata.extend(sig_parts.iter().cloned());
+        if slot_out_result {
+            params_with_userdata.push("out IntPtr outResult".to_string());
+        }
+        if slot_out_error {
+            params_with_userdata.push("out IntPtr outError".to_string());
+        }
+        let callback_return_type = if direct {
+            match &method.return_type {
+                TypeRef::Primitive(p) => csharp_direct_primitive_type(p),
+                TypeRef::Unit => "int",
+                _ => "int",
+            }
+        } else {
+            "int"
+        };
+        callbacks.push_str(&format!(
+            "    private {callback_return_type} {method_pascal}FnCallback({}) {{\n",
+            params_with_userdata.join(", ")
+        ));
         callbacks.push_str(&render(
             "callback_registry_acquire.jinja",
             crate::alef_context! { trait_pascal },
         ));
 
         callbacks.push_str("        if (_bridgeFromRegistry == null) {\n");
-        if is_primitive_return {
+        if direct {
             callbacks.push_str("            return 0;\n");
-        } else if is_options_field {
-            callbacks.push_str("            outResult = IntPtr.Zero;\n");
-            callbacks.push_str("            return 1;\n");
         } else {
-            callbacks.push_str("            outResult = IntPtr.Zero;\n");
-            callbacks.push_str("            outError = global::System.Runtime.InteropServices.Marshal.StringToCoTaskMemUTF8($\"Bridge not found for userData (likely unregistered): {userData}\");\n");
+            if slot_out_result {
+                callbacks.push_str("            outResult = IntPtr.Zero;\n");
+            }
+            if slot_out_error {
+                callbacks.push_str("            outError = global::System.Runtime.InteropServices.Marshal.StringToCoTaskMemUTF8($\"Bridge not found for userData (likely unregistered): {userData}\");\n");
+            }
             callbacks.push_str("            return 1;\n");
         }
         callbacks.push_str("        }\n");
@@ -812,30 +855,38 @@ fn gen_single_trait_bridge(
 
         let param_call = param_call_parts.join(", ");
 
-        if method.return_type == TypeRef::Unit {
-            callbacks.push_str(&render(
-                "callback_void_call.jinja",
-                crate::alef_context! { method_pascal, param_call, impl_expr => &impl_receiver },
+        let push_writeback_out = |callbacks: &mut String, wb: &crate::core::ir::ParamDef| {
+            let out_name = format!("out{}", to_csharp_name(&wb.name));
+            let serialize_expr = match &wb.ty {
+                TypeRef::Named(n) if visible_type_names.contains(n.as_str()) => "methodResult.ToFfiJson()".to_string(),
+                _ => "methodResult".to_string(),
+            };
+            callbacks.push_str(&format!(
+                "            if ({out_name} != IntPtr.Zero && methodResult != null) {{\n                try {{\n                    string __wb_json = {serialize_expr};\n                    global::System.Runtime.InteropServices.Marshal.WriteIntPtr(\n                        {out_name},\n                        global::System.Runtime.InteropServices.Marshal.StringToCoTaskMemUTF8(__wb_json));\n                }} catch {{\n                    global::System.Runtime.InteropServices.Marshal.WriteIntPtr({out_name}, IntPtr.Zero);\n                    throw;\n                }}\n            }}\n"
             ));
-            if let Some(writeback) = writeback_param_name(method) {
-                let local = writeback.name.to_lower_camel_case();
-                let managed = format!("managed_{local}");
-                let json_local = format!("json_{local}");
-                let out_name = format!("out{}", to_csharp_name(&writeback.name));
-                // A visible DTO was deserialised into `managed_<param>`; an excluded/internal one
-                // stays a raw JSON string in `json_<param>`, which the host cannot mutate anyway.
-                let serialize_expr = match &writeback.ty {
-                    TypeRef::Named(n) if visible_type_names.contains(n.as_str()) => {
-                        format!("{managed}.ToFfiJson()")
-                    }
-                    _ => json_local,
-                };
-                callbacks.push_str(&format!(
-                    "            if ({out_name} != IntPtr.Zero) {{\n                try {{\n                    string __wb_json = ({serialize_expr}) ?? string.Empty;\n                    global::System.Runtime.InteropServices.Marshal.WriteIntPtr(\n                        {out_name},\n                        global::System.Runtime.InteropServices.Marshal.StringToCoTaskMemUTF8(__wb_json));\n                }} catch {{\n                    global::System.Runtime.InteropServices.Marshal.WriteIntPtr({out_name}, IntPtr.Zero);\n                    throw;\n                }}\n            }}\n"
+        };
+
+        if direct && method.return_type == TypeRef::Unit {
+            if let Some(wb) = writeback {
+                callbacks.push_str(&render(
+                    "callback_result_call.jinja",
+                    crate::alef_context! {
+                        method_pascal,
+                        param_call,
+                        result_var => "methodResult",
+                        is_property => false,
+                        impl_expr => &impl_receiver,
+                    },
+                ));
+                push_writeback_out(&mut callbacks, wb);
+            } else {
+                callbacks.push_str(&render(
+                    "callback_void_call.jinja",
+                    crate::alef_context! { method_pascal, param_call, impl_expr => &impl_receiver },
                 ));
             }
             callbacks.push_str("            return 0;\n");
-        } else if is_primitive_return {
+        } else if direct {
             let method_call_syntax = if method.params.is_empty() {
                 format!("{impl_receiver}.{method_pascal}")
             } else {
@@ -851,74 +902,88 @@ fn gen_single_trait_bridge(
                 callbacks.push_str("            return methodResult;\n");
             }
         } else {
-            let is_property = method.params.is_empty();
-            callbacks.push_str(&render(
-                "callback_result_call.jinja",
-                crate::alef_context! {
-                    method_pascal,
-                    param_call,
-                    result_var => "methodResult",
-                    is_property,
-                    impl_expr => &impl_receiver,
-                },
-            ));
-            let is_named_visible =
-                matches!(&method.return_type, TypeRef::Named(n) if visible_type_names.contains(n.as_str()));
-            let serialize_expr = if is_named_visible {
-                "methodResult.ToFfiJson()".to_string()
+            if let Some(wb) = writeback {
+                callbacks.push_str(&render(
+                    "callback_result_call.jinja",
+                    crate::alef_context! {
+                        method_pascal,
+                        param_call,
+                        result_var => "methodResult",
+                        is_property => false,
+                        impl_expr => &impl_receiver,
+                    },
+                ));
+                push_writeback_out(&mut callbacks, wb);
+            } else if matches!(&method.return_type, TypeRef::Unit | TypeRef::Primitive(_)) {
+                callbacks.push_str(&render(
+                    "callback_void_call.jinja",
+                    crate::alef_context! { method_pascal, param_call, impl_expr => &impl_receiver },
+                ));
             } else {
-                "ToJsonString(methodResult)".to_string()
-            };
-            callbacks.push_str(&render(
-                "callback_result_serialize.jinja",
-                crate::alef_context! { serialize_expr },
-            ));
-            if !is_options_field {
+                let is_property = method.params.is_empty();
+                callbacks.push_str(&render(
+                    "callback_result_call.jinja",
+                    crate::alef_context! {
+                        method_pascal,
+                        param_call,
+                        result_var => "methodResult",
+                        is_property,
+                        impl_expr => &impl_receiver,
+                    },
+                ));
+                let is_named_visible =
+                    matches!(&method.return_type, TypeRef::Named(n) if visible_type_names.contains(n.as_str()));
+                let serialize_expr = if is_named_visible {
+                    "methodResult.ToFfiJson()".to_string()
+                } else {
+                    "ToJsonString(methodResult)".to_string()
+                };
+                callbacks.push_str(&render(
+                    "callback_result_serialize.jinja",
+                    crate::alef_context! { serialize_expr },
+                ));
+            }
+            if slot_out_error {
                 callbacks.push_str("            outError = IntPtr.Zero;\n");
             }
             callbacks.push_str("            return 0;\n");
         }
 
-        if is_primitive_return {
+        if direct {
             callbacks.push_str("        } catch (Exception ex) {\n");
-        } else if !is_options_field {
-            callbacks.push_str("        } catch (Exception ex) {\n");
-        } else {
-            callbacks.push_str("        } catch (Exception) {\n");
-        }
-
-        if !is_primitive_return {
-            callbacks.push_str("            outResult = IntPtr.Zero;\n");
-        }
-        if !is_options_field && !is_primitive_return {
-            callbacks.push_str("            outError = IntPtr.Zero;\n");
-            callbacks.push_str(
-                "            // Attempt to marshal exception message, but on ANY failure just leave outError null\n",
-            );
-            callbacks.push_str("            try {\n");
-            callbacks.push_str("                string _errMsg = null!;\n");
-            callbacks.push_str("                try {\n");
-            callbacks.push_str(
-                "                    _errMsg = ex?.Message ?? ex?.GetType()?.Name ?? \"Unknown exception\";\n",
-            );
-            callbacks.push_str("                } catch {\n");
-            callbacks.push_str("                    _errMsg = \"Callback failed\";\n");
-            callbacks.push_str("                }\n");
-            callbacks.push_str("                if (!string.IsNullOrEmpty(_errMsg)) {\n");
-            callbacks.push_str("                    outError = global::System.Runtime.InteropServices.Marshal.StringToCoTaskMemUTF8(_errMsg);\n");
-            callbacks.push_str("                }\n");
-            callbacks.push_str("            } catch {\n");
-            callbacks
-                .push_str("                // Marshalling failed; outError stays null — Rust will see return code 1\n");
-            callbacks.push_str("            }\n");
-        }
-        if !is_primitive_return {
-            callbacks.push_str("            return 1;\n");
-        } else {
             callbacks.push_str(&format!(
                 "            Console.Error.WriteLine($\"[{trait_pascal}Bridge] host '{method_pascal}' threw; returning default: {{ex}}\");\n"
             ));
             callbacks.push_str("            return 0;\n");
+        } else {
+            callbacks.push_str("        } catch (Exception ex) {\n");
+            if slot_out_result {
+                callbacks.push_str("            outResult = IntPtr.Zero;\n");
+            }
+            if slot_out_error {
+                callbacks.push_str("            outError = IntPtr.Zero;\n");
+                callbacks.push_str(
+                    "            // Attempt to marshal exception message, but on ANY failure just leave outError null\n",
+                );
+                callbacks.push_str("            try {\n");
+                callbacks.push_str("                string _errMsg = null!;\n");
+                callbacks.push_str("                try {\n");
+                callbacks.push_str(
+                    "                    _errMsg = ex?.Message ?? ex?.GetType()?.Name ?? \"Unknown exception\";\n",
+                );
+                callbacks.push_str("                } catch {\n");
+                callbacks.push_str("                    _errMsg = \"Callback failed\";\n");
+                callbacks.push_str("                }\n");
+                callbacks.push_str("                if (!string.IsNullOrEmpty(_errMsg)) {\n");
+                callbacks.push_str("                    outError = global::System.Runtime.InteropServices.Marshal.StringToCoTaskMemUTF8(_errMsg);\n");
+                callbacks.push_str("                }\n");
+                callbacks.push_str("            } catch {\n");
+                callbacks.push_str(
+                    "                // Marshalling failed; outError stays null — Rust will see return code 1\n",
+                );
+                callbacks.push_str("            }\n");
+            }
+            callbacks.push_str("            return 1;\n");
         }
         callbacks.push_str("        } finally {\n");
         callbacks.push_str("            if (_bridgeFromRegistry != null) {\n");
@@ -954,7 +1019,6 @@ fn gen_single_trait_bridge(
             "has_super_trait": has_super_trait,
             "num_vtable_fields": num_vtable_fields,
             "methods": template_methods,
-            "is_options_field": is_options_field,
             "vtable_slots": vtable_slots,
             "has_bytes_param": has_bytes_param,
             "callbacks": callbacks,
@@ -984,8 +1048,11 @@ fn gen_single_trait_bridge(
 }
 
 /// The `&mut` DTO parameter whose host-side mutation must be marshalled back, if any.
-fn writeback_param_name(method: &crate::core::ir::MethodDef) -> Option<&crate::core::ir::ParamDef> {
-    crate::codegen::generators::trait_bridge::writeback_param(method, &std::collections::HashSet::new())
+fn writeback_param_name<'a>(
+    method: &'a crate::core::ir::MethodDef,
+    opaque_types: &HashSet<String>,
+) -> Option<&'a crate::core::ir::ParamDef> {
+    crate::codegen::generators::trait_bridge::writeback_param(method, opaque_types)
 }
 
 fn _to_json_string(_obj: &dyn std::any::Any) -> String {

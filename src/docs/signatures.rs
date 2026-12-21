@@ -23,13 +23,13 @@ pub(crate) fn render_function_signature(
         Language::Ruby => render_ruby_fn_sig(func),
         Language::Ffi | Language::C | Language::Jni => render_c_fn_sig(func, ffi_prefix),
         Language::Php => render_php_fn_sig(func, ffi_prefix),
-        Language::Elixir => render_elixir_fn_sig(func),
+        Language::Elixir => render_elixir_fn_sig(func, api),
         Language::R => render_r_fn_sig(func),
         Language::Csharp => render_csharp_fn_sig(func, ffi_prefix),
         Language::Rust => render_rust_fn_sig_with_api(func, ffi_prefix, api),
         Language::Kotlin | Language::KotlinAndroid => render_kotlin_fn_sig(func, ffi_prefix),
         Language::Swift => render_swift_fn_sig(func, ffi_prefix),
-        Language::Dart => render_dart_fn_sig(func, ffi_prefix),
+        Language::Dart => render_dart_fn_sig(func, ffi_prefix, api),
         Language::Zig => render_zig_fn_sig(func, ffi_prefix, api),
         Language::Gleam => {
             format!("// Phase 1: {lang} backend signature generation")
@@ -531,7 +531,7 @@ pub(crate) fn render_method_signature_with_override(
             let required: Vec<String> = method
                 .params
                 .iter()
-                .filter(|p| !p.optional)
+                .filter(|p| !crate::docs::param_lowering::dart_param_is_optional(p, api))
                 .map(|p| {
                     let pname = to_camel_case(&p.name);
                     let pty = doc_type(&p.ty, lang, ffi_prefix);
@@ -541,7 +541,7 @@ pub(crate) fn render_method_signature_with_override(
             let optional: Vec<String> = method
                 .params
                 .iter()
-                .filter(|p| p.optional)
+                .filter(|p| crate::docs::param_lowering::dart_param_is_optional(p, api))
                 .map(|p| {
                     let pname = to_camel_case(&p.name);
                     let pty = doc_type(&p.ty, lang, ffi_prefix);

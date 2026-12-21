@@ -262,3 +262,27 @@ fn named_struct_return_type_decodes_via_native_js_dto_not_json_fallback() {
          its `JsDoc` DTO:\n{describe}"
     );
 }
+
+/// The async trait bridge's threadsafe-function callback closure builds the JS call
+/// arguments. A bare tuple converts to a single array argument under napi-rs, so the returned
+/// args must be wrapped in `FnArgs` to be spread into separate JS arguments; the TSFN alias
+/// argument type must use the same `FnArgs` wrapper.
+#[test]
+fn threadsafe_callback_wraps_arguments_in_fn_args() {
+    let code = gen_bridge_code();
+    for name in ["embed", "tag", "describe"] {
+        let init = tsfn_init_source(&code, name);
+        assert!(
+            init.contains("Ok(napi::bindgen_prelude::FnArgs::from(("),
+            "`{name}`'s callback must wrap its argument tuple in `FnArgs`:\n{init}"
+        );
+        assert!(
+            !init.contains("Ok(("),
+            "`{name}`'s callback must not return a bare tuple:\n{init}"
+        );
+    }
+    assert!(
+        code.contains("napi::bindgen_prelude::FnArgs<(napi::sys::napi_value,)>"),
+        "the TSFN alias argument type must be `FnArgs<(napi_value,)>`:\n{code}"
+    );
+}

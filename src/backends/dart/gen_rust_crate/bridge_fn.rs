@@ -159,6 +159,10 @@ pub(crate) fn emit_bridge_fn(
             if let Some(plan) = &writeback_plan
                 && plan.param_name == p.name
             {
+                if conversion_is_fallible {
+                    append_unsigned_field_checks(&mut pre_call_bindings, p, types);
+                    append_json_param_check(&mut pre_call_bindings, p);
+                }
                 return format!("&mut {}", plan.core_var);
             }
             if let TypeRef::Map(_, _) = &p.ty
@@ -515,22 +519,14 @@ fn append_unsigned_field_checks(bindings: &mut Vec<String>, param: &ParamDef, ty
     let Some(type_def) = types.iter().find(|candidate| candidate.name == *type_name) else {
         return;
     };
-    let checks: Vec<String> = crate::codegen::shared::binding_fields(&type_def.fields)
-        .filter_map(|field| {
-            let primitive = unsigned_primitive(&field.ty)?;
-            let target = primitive_name(primitive);
-            let field_name = &field.name;
-            Some(if field.optional {
-                format!("if let Some(value) = item.{field_name} {{ {target}::try_from(value).map_err(|_| \"{type_name}.{field_name} is outside the valid {target} range\".to_string())?; }}")
-            } else {
-                format!("{target}::try_from(item.{field_name}).map_err(|_| \"{type_name}.{field_name} is outside the valid {target} range\".to_string())?;")
-            })
-        })
-        .collect();
-    if checks.is_empty() {
+    let mut counter = 0usize;
+    let mut visited = std::collections::HashSet::new();
+    visited.insert(type_def.name.clone());
+    let body = collect_unsigned_checks(type_def, "item", types, &mut counter, &mut visited);
+    if body.is_empty() {
         return;
     }
-    let body = checks.join(" ");
+    let body = body.join(" ");
     let optional = param.optional || type_optional;
     if many && optional {
         bindings.push(format!(
@@ -544,6 +540,129 @@ fn append_unsigned_field_checks(bindings: &mut Vec<String>, param: &ParamDef, ty
     } else {
         bindings.push(format!("    let item = &{}; {body}", param.name));
     }
+}
+
+/// Build range checks for every unsigned primitive reachable from `type_def`, recursively through
+/// nested mirrored structs, optionals, vectors and maps. Mirrors and Dart carry most unsigned
+/// integers as widened `i64`; converting them with `as` would wrap, so fallible bridge calls
+/// reject out-of-range values before the mirror-to-core `From` conversion runs.
+fn collect_unsigned_checks(
+    type_def: &TypeDef,
+    base: &str,
+    types: &[TypeDef],
+    counter: &mut usize,
+    visited: &mut std::collections::HashSet<String>,
+) -> Vec<String> {
+    let mut checks = Vec::new();
+    for field in crate::codegen::shared::binding_fields(&type_def.fields) {
+        let expr = format!("{base}.{}", field.name);
+        let is_copy = unsigned_primitive(&field.ty).is_some();
+        let field_ty = if field.optional && !matches!(field.ty, TypeRef::Optional(_)) {
+            std::borrow::Cow::Owned(TypeRef::Optional(Box::new(field.ty.clone())))
+        } else {
+            std::borrow::Cow::Borrowed(&field.ty)
+        };
+        checks.extend(emit_value_unsigned_checks(
+            &field_ty,
+            &expr,
+            !is_copy,
+            &type_def.name,
+            &field.name,
+            types,
+            counter,
+            visited,
+        ));
+    }
+    checks
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_value_unsigned_checks(
+    ty: &TypeRef,
+    expr: &str,
+    is_ref: bool,
+    owner_type: &str,
+    field_path: &str,
+    types: &[TypeDef],
+    counter: &mut usize,
+    visited: &mut std::collections::HashSet<String>,
+) -> Vec<String> {
+    let deref_expr = if is_ref { format!("*{expr}") } else { expr.to_string() };
+    match ty {
+        TypeRef::Primitive(prim) if is_unsigned_primitive(prim) => {
+            let target = primitive_name(prim);
+            vec![format!(
+                "{target}::try_from({deref_expr}).map_err(|_| \"{owner_type}.{field_path} is outside the valid {target} range\".to_string())?;"
+            )]
+        }
+        TypeRef::Optional(inner) => {
+            let name = next_counter_name("value", counter);
+            let inner_checks =
+                emit_value_unsigned_checks(inner, &name, is_ref, owner_type, field_path, types, counter, visited);
+            if inner_checks.is_empty() {
+                return Vec::new();
+            }
+            let body = inner_checks.join(" ");
+            if is_ref {
+                vec![format!("if let Some({name}) = {expr}.as_ref() {{ {body} }}")]
+            } else {
+                vec![format!("if let Some({name}) = {expr} {{ {body} }}")]
+            }
+        }
+        TypeRef::Vec(inner) => {
+            let item_name = next_counter_name("item", counter);
+            let item_checks =
+                emit_value_unsigned_checks(inner, &item_name, true, owner_type, field_path, types, counter, visited);
+            if item_checks.is_empty() {
+                return Vec::new();
+            }
+            vec![format!(
+                "for {item_name} in {expr}.iter() {{ {} }}",
+                item_checks.join(" ")
+            )]
+        }
+        TypeRef::Map(_, value) => {
+            let item_name = next_counter_name("item", counter);
+            let item_checks =
+                emit_value_unsigned_checks(value, &item_name, true, owner_type, field_path, types, counter, visited);
+            if item_checks.is_empty() {
+                return Vec::new();
+            }
+            vec![format!(
+                "for {item_name} in {expr}.values() {{ {} }}",
+                item_checks.join(" ")
+            )]
+        }
+        TypeRef::Named(name) => {
+            if visited.contains(name) {
+                return Vec::new();
+            }
+            let Some(nested) = types.iter().find(|candidate| candidate.name == *name) else {
+                return Vec::new();
+            };
+            visited.insert(name.clone());
+            let checks = collect_unsigned_checks(nested, expr, types, counter, visited);
+            visited.remove(name);
+            checks
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn next_counter_name(prefix: &str, counter: &mut usize) -> String {
+    *counter += 1;
+    if *counter == 1 {
+        prefix.to_string()
+    } else {
+        format!("{prefix}_{}", *counter)
+    }
+}
+
+fn is_unsigned_primitive(prim: &PrimitiveType) -> bool {
+    matches!(
+        prim,
+        PrimitiveType::U8 | PrimitiveType::U16 | PrimitiveType::U32 | PrimitiveType::U64 | PrimitiveType::Usize
+    )
 }
 
 /// A JSON-typed parameter arrives as a string. The call converts it with `from_str(..).ok()`
@@ -579,13 +698,13 @@ fn parameter_needs_checked_conversion(param: &ParamDef, types: &[TypeDef]) -> bo
     let Some((type_name, _, _)) = dto_parameter_shape(&param.ty) else {
         return false;
     };
-    types
-        .iter()
-        .find(|candidate| candidate.name == *type_name)
-        .is_some_and(|type_def| {
-            crate::codegen::shared::binding_fields(&type_def.fields)
-                .any(|field| unsigned_primitive(&field.ty).is_some())
-        })
+    let Some(type_def) = types.iter().find(|candidate| candidate.name == *type_name) else {
+        return false;
+    };
+    let mut counter = 0usize;
+    let mut visited = std::collections::HashSet::new();
+    visited.insert(type_def.name.clone());
+    !collect_unsigned_checks(type_def, "item", types, &mut counter, &mut visited).is_empty()
 }
 
 fn dto_parameter_shape(ty: &TypeRef) -> Option<(&str, bool, bool)> {

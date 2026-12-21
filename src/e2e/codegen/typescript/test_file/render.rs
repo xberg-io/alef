@@ -91,6 +91,57 @@ fn imported_identifiers(import_line: &str) -> std::collections::BTreeSet<String>
         .collect()
 }
 
+fn append_module_imports(import_modules: &mut String, pkg_name: &str, additional_imports: &[String]) {
+    if additional_imports.is_empty() {
+        return;
+    }
+    if import_modules.is_empty() {
+        let imports_str = additional_imports.join(", ");
+        *import_modules = format!("import {{ {imports_str} }} from \"{pkg_name}\";");
+        return;
+    }
+    let existing_import_start = "import { ".len();
+    let existing_import_end = import_modules.rfind(" } from").unwrap_or(import_modules.len());
+    let existing_part = &import_modules[existing_import_start..existing_import_end];
+    let mut all_imports: Vec<&str> = existing_part.split(", ").collect();
+    for imp in additional_imports {
+        if !all_imports.iter().any(|existing| *existing == imp) {
+            all_imports.push(imp);
+        }
+    }
+    let imports_str = all_imports.join(", ");
+    *import_modules = format!("import {{ {imports_str} }} from \"{pkg_name}\";");
+}
+
+/// Referenced binding type/enum names that a Node test body names only in type positions
+/// (stub return annotations and `as unknown as <Type>` casts) and that the existing import list
+/// does not bring into scope yet. Node imports these as `type` specifiers so type-only symbols
+/// (interfaces such as `ExtractedDocument`) satisfy `tsc --noEmit` without a runtime import.
+fn node_missing_type_imports(
+    fixtures_body: &str,
+    existing_imports: &[String],
+    type_defs: &[TypeDef],
+    enums: &[EnumDef],
+    config: &crate::core::config::ResolvedCrateConfig,
+) -> Vec<String> {
+    let already: std::collections::BTreeSet<&str> = existing_imports
+        .iter()
+        .map(|entry| entry.strip_prefix("type ").unwrap_or(entry))
+        .collect();
+    let mut missing = std::collections::BTreeSet::new();
+    for name in type_defs
+        .iter()
+        .map(|definition| definition.name.as_str())
+        .chain(enums.iter().map(|definition| definition.name.as_str()))
+    {
+        let name = canonical_ts_type_name("node", name, config);
+        if !already.contains(name.as_str()) && super::snippet::references_identifier(fixtures_body, &name) {
+            missing.insert(name);
+        }
+    }
+    missing.into_iter().map(|name| format!("type {name}")).collect()
+}
+
 /// Render a complete test file for the given category.
 ///
 /// `lang` is the language key used for per-fixture call override resolution
@@ -704,22 +755,22 @@ pub fn render_test_file(
             }
         }
         if !additional_imports.is_empty() {
-            if import_modules.is_empty() {
-                let imports_str = additional_imports.join(", ");
-                import_modules = format!("import {{ {imports_str} }} from \"{pkg_name}\";");
-            } else {
-                // Append to existing imports
-                let existing_import_start = "import { ".len();
-                let existing_import_end = import_modules.rfind(" } from").unwrap_or(import_modules.len());
-                let existing_part = &import_modules[existing_import_start..existing_import_end];
-                let mut all_imports: Vec<&str> = existing_part.split(", ").collect();
-                for imp in &additional_imports {
-                    all_imports.push(imp);
-                }
-                let imports_str = all_imports.join(", ");
-                import_modules = format!("import {{ {imports_str} }} from \"{pkg_name}\";");
-            }
+            append_module_imports(&mut import_modules, pkg_name, &additional_imports);
         }
+    }
+
+    // Trait-stub bodies can reference binding interfaces even when a fixture has no assertions,
+    // so this import scan must run outside the `has_non_http_fixtures` block that builds the
+    // function imports. Interfaces have no runtime binding; importing them as values is a TS error.
+    if lang == "node" {
+        let missing_type_imports = node_missing_type_imports(
+            &fixtures_body,
+            &imported_identifiers(&import_modules).into_iter().collect::<Vec<_>>(),
+            type_defs,
+            enums,
+            config,
+        );
+        append_module_imports(&mut import_modules, pkg_name, &missing_type_imports);
     }
 
     // Build helper functions string.

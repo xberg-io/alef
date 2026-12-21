@@ -7,6 +7,7 @@ pub(super) struct FixtureApi<'a> {
     pub(super) functions: &'a [FunctionDef],
     pub(super) errors: &'a [ErrorDef],
     pub(super) non_python: Option<&'a ApiSurface>,
+    pub(super) excluded_type_paths: Option<&'a std::collections::BTreeMap<String, String>>,
 }
 
 impl<'a> FixtureApi<'a> {
@@ -22,12 +23,14 @@ impl<'a> FixtureApi<'a> {
             functions,
             errors,
             non_python: None,
+            excluded_type_paths: None,
         }
     }
 
     pub(super) fn from_surface(api: &'a ApiSurface, non_python: Option<&'a ApiSurface>) -> Self {
         Self {
             non_python,
+            excluded_type_paths: Some(&api.excluded_type_paths),
             ..Self::new(&api.types, &api.enums, &api.functions, &api.errors)
         }
     }

@@ -799,6 +799,7 @@ fn generated_term_decoder_behaves_for_markers_enum_defaults_nil_and_absent_keys(
         &AHashSet::from_iter(["Config".to_string(), "Inner".to_string()]),
         Some("core_cfg::Config"),
         &marker_fields,
+        &AHashSet::new(),
     );
 
     let mut lib_rs = String::new();

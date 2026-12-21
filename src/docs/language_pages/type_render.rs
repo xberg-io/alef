@@ -3,7 +3,7 @@ use crate::core::config::{Language, ResolvedCrateConfig};
 use crate::core::ir::{ApiSurface, MethodDef, ReceiverKind, TypeDef, TypeRef};
 use crate::docs::descriptions::generate_field_description;
 use crate::docs::doc_cleaning::{clean_doc_in_api, clean_doc_inline_in_api, demote_headings_to_start_at};
-use crate::docs::formatting::{doc_type_with_optional, escape_table_cell, format_field_default};
+use crate::docs::formatting::{doc_type_with_optional, escape_table_cell, field_host_type_optional};
 use crate::docs::naming::{field_name, type_name};
 use crate::docs::rust_types::rust_field_type_in;
 use crate::docs::template_env;
@@ -161,9 +161,10 @@ pub(super) fn render_type(
                 }
                 base
             } else {
-                doc_type_with_optional(&field.ty, lang, field.optional, ffi_prefix)
+                doc_type_with_optional(&field.ty, lang, field_host_type_optional(field, lang), ffi_prefix)
             };
-            let fdefault = format_field_default(field, lang, api, ffi_prefix);
+            let fdefault =
+                crate::docs::formatting::format_field_default_for_type(field, lang, api, ffi_prefix, Some(ty));
             let fdoc = {
                 let raw = clean_doc_inline_in_api(&field.doc, lang, api, Some(&ty.name), ffi_prefix);
                 if raw.is_empty() {

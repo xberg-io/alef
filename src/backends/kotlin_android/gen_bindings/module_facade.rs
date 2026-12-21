@@ -21,6 +21,38 @@ use self::facade_types::jni_param_type_str;
 use self::capsule_functions::emit_capsule_function_wrapper;
 
 /// Emit `<Module>.kt`, its opaque handle wrappers, and streaming adapters.
+/// Emit the shared Jackson mapper object referenced by the facade and every trait dispatcher.
+pub(super) fn emit_shared_json_mapper(
+    api: &ApiSurface,
+    config: &ResolvedCrateConfig,
+    kotlin_source_dir: &Path,
+    package: &str,
+    files: &mut Vec<GeneratedFile>,
+) {
+    use crate::core::config::Language;
+
+    let has_active_trait_bridge = config.trait_bridges_for(Language::KotlinAndroid).any(|bridge| {
+        !bridge
+            .exclude_languages
+            .iter()
+            .any(|language| language == "kotlin_android")
+    });
+    let visible_functions = visible_functions(api, config);
+    let opaque = opaque_type_names(api);
+    let facade_needs_jackson = visible_functions
+        .iter()
+        .any(|function| facade_functions::function_needs_jackson(function, &opaque));
+    if !has_active_trait_bridge && !facade_needs_jackson {
+        return;
+    }
+    let mapper_object = format!("{}Json", crate::core::jni::bridge_class_name(&config.name));
+    files.push(GeneratedFile {
+        path: kotlin_source_dir.join(format!("{mapper_object}.kt")),
+        content: super::shared_json_mapper_content(package, &mapper_object),
+        generated_header: false,
+    });
+}
+
 pub(super) fn emit_module_kt(
     api: &ApiSurface,
     config: &ResolvedCrateConfig,

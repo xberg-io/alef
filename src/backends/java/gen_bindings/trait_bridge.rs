@@ -113,6 +113,35 @@ pub fn gen_trait_bridge_files(
     excluded_types: &HashSet<String>,
     ffi_skip_methods: &[String],
 ) -> BridgeFiles {
+    gen_trait_bridge_files_with_opaque(
+        trait_def,
+        prefix,
+        package,
+        has_super_trait,
+        unregister_fn,
+        clear_fn,
+        visible_type_names,
+        excluded_types,
+        ffi_skip_methods,
+        &HashSet::new(),
+    )
+}
+
+/// Like [`gen_trait_bridge_files`], with the API's opaque type names so a `&mut` opaque handle
+/// parameter is not treated as a JSON write-back document.
+#[allow(clippy::too_many_arguments)]
+pub fn gen_trait_bridge_files_with_opaque(
+    trait_def: &TypeDef,
+    prefix: &str,
+    package: &str,
+    has_super_trait: bool,
+    unregister_fn: Option<&str>,
+    clear_fn: Option<&str>,
+    visible_type_names: &HashSet<&str>,
+    excluded_types: &HashSet<String>,
+    ffi_skip_methods: &[String],
+    opaque_types: &HashSet<String>,
+) -> BridgeFiles {
     let (bridge_content, vtable_slot_names) = gen_bridge_file(
         trait_def,
         prefix,
@@ -123,6 +152,7 @@ pub fn gen_trait_bridge_files(
         visible_type_names,
         excluded_types,
         ffi_skip_methods,
+        opaque_types,
     );
     BridgeFiles {
         interface_content: gen_interface_file(
@@ -132,6 +162,7 @@ pub fn gen_trait_bridge_files(
             visible_type_names,
             excluded_types,
             ffi_skip_methods,
+            opaque_types,
         ),
         bridge_content,
         vtable_slot_names,
@@ -157,6 +188,27 @@ pub fn gen_trait_adapter_bridge_file(
     visible_type_names: &HashSet<&str>,
     excluded_types: &HashSet<String>,
     ffi_skip_methods: &[String],
+) -> String {
+    gen_trait_adapter_bridge_file_with_opaque(
+        trait_def,
+        package,
+        has_super_trait,
+        visible_type_names,
+        excluded_types,
+        ffi_skip_methods,
+        &HashSet::new(),
+    )
+}
+
+/// Like [`gen_trait_adapter_bridge_file`], with the API's opaque type names.
+pub fn gen_trait_adapter_bridge_file_with_opaque(
+    trait_def: &TypeDef,
+    package: &str,
+    has_super_trait: bool,
+    visible_type_names: &HashSet<&str>,
+    excluded_types: &HashSet<String>,
+    ffi_skip_methods: &[String],
+    opaque_types: &HashSet<String>,
 ) -> String {
     let trait_pascal = trait_def.name.to_pascal_case();
     let bridge_class = format!("{trait_pascal}Adapter");
@@ -195,7 +247,11 @@ pub fn gen_trait_adapter_bridge_file(
 
     for method in &bridge_methods {
         let method_name = &method.name;
-        let return_type_str = java_type_visible(&method.return_type, visible_type_names, excluded_types);
+        let writeback = crate::codegen::generators::trait_bridge::writeback_param(method, opaque_types);
+        let return_type_str = match writeback {
+            Some(wb) => java_type_visible(&wb.ty, visible_type_names, excluded_types),
+            None => java_type_visible(&method.return_type, visible_type_names, excluded_types),
+        };
 
         let params_str = method
             .params
@@ -219,7 +275,7 @@ pub fn gen_trait_adapter_bridge_file(
             return_type_str, method_name, params_str
         ));
 
-        if matches!(method.return_type, TypeRef::Unit) {
+        if writeback.is_none() && matches!(method.return_type, TypeRef::Unit) {
             methods_code.push_str(&format!("        impl.{}({});\n", method_name, call_args_str));
         } else {
             methods_code.push_str(&format!("        return impl.{}({});\n", method_name, call_args_str));
@@ -342,6 +398,7 @@ fn gen_interface_file(
     visible_type_names: &HashSet<&str>,
     excluded_types: &HashSet<String>,
     ffi_skip_methods: &[String],
+    opaque_types: &HashSet<String>,
 ) -> String {
     let trait_pascal = trait_def.name.to_pascal_case();
 
@@ -352,7 +409,11 @@ fn gen_interface_file(
         .iter()
         .filter(|m| !skipped.contains(m.name.as_str()))
         .map(|m| {
-            let return_type_str = java_type_visible(&m.return_type, visible_type_names, excluded_types);
+            let writeback = crate::codegen::generators::trait_bridge::writeback_param(m, opaque_types);
+            let return_type_str = match writeback {
+                Some(wb) => java_type_visible(&wb.ty, visible_type_names, excluded_types),
+                None => java_type_visible(&m.return_type, visible_type_names, excluded_types),
+            };
             let params_str = m
                 .params
                 .iter()
@@ -412,6 +473,7 @@ fn gen_bridge_file(
     visible_type_names: &HashSet<&str>,
     excluded_types: &HashSet<String>,
     ffi_skip_methods: &[String],
+    opaque_types: &HashSet<String>,
 ) -> (String, Vec<String>) {
     let trait_pascal = naming::trait_pascal(&trait_def.name);
     let trait_snake = trait_def.name.to_snake_case();
@@ -521,6 +583,33 @@ fn gen_bridge_file(
         slot_names.push(method.name.clone());
 
         let mut method_type_params = vec!["MemorySegment.class".to_string()];
+        let direct = direct_return(method);
+        let has_error = method.error_type.is_some();
+        let writeback = crate::codegen::generators::trait_bridge::writeback_param(method, opaque_types);
+
+        let (has_out_result, has_out_error) = if has_error {
+            (
+                matches!(
+                    method.return_type,
+                    TypeRef::String
+                        | TypeRef::Char
+                        | TypeRef::Path
+                        | TypeRef::Json
+                        | TypeRef::Named(_)
+                        | TypeRef::Vec(_)
+                        | TypeRef::Map(_, _)
+                ),
+                true,
+            )
+        } else if direct.is_some() {
+            (false, false)
+        } else {
+            (
+                infallible_slot_has_out_result(&method.return_type),
+                infallible_slot_has_out_error(&method.return_type),
+            )
+        };
+
         for param in &method.params {
             let class_literal = match &param.ty {
                 TypeRef::Primitive(PrimitiveType::Bool) => "int.class".to_string(),
@@ -531,28 +620,11 @@ fn gen_bridge_file(
             if matches!(param.ty, TypeRef::Bytes) {
                 method_type_params.push("long.class".to_string());
             }
-        }
-        let direct = direct_return(method);
-        let has_error = method.error_type.is_some();
-        let writeback =
-            crate::codegen::generators::trait_bridge::writeback_param(method, &std::collections::HashSet::new());
-
-        let (has_out_result, has_out_error) = if has_error {
-            (!matches!(method.return_type, TypeRef::Unit), true)
-        } else if direct.is_some() {
-            (false, false)
-        } else {
-            (
-                infallible_slot_has_out_result(&method.return_type),
-                infallible_slot_has_out_error(&method.return_type),
-            )
-        };
-
-        if let Some(writeback) = writeback {
-            // The FFI vtable appends `out_<param>` immediately after the parameter, before
-            // out_result/out_error; the upcall stub must declare it in the same position.
-            method_type_params.push("MemorySegment.class".to_string());
-            let _ = writeback;
+            if writeback.is_some_and(|wb| wb.name == param.name) {
+                // The FFI vtable places `out_<param>` immediately after the parameter (and its
+                // bytes-length companion), before any trailing out_result/out_error.
+                method_type_params.push("MemorySegment.class".to_string());
+            }
         }
         if has_out_result {
             method_type_params.push("MemorySegment.class".to_string());
@@ -571,9 +643,9 @@ fn gen_bridge_file(
             if matches!(param.ty, TypeRef::Bytes) {
                 func_desc_params.push("ValueLayout.JAVA_LONG".to_string());
             }
-        }
-        if writeback.is_some() {
-            func_desc_params.push("ValueLayout.ADDRESS".to_string());
+            if writeback.is_some_and(|wb| wb.name == param.name) {
+                func_desc_params.push("ValueLayout.ADDRESS".to_string());
+            }
         }
         if has_out_result {
             func_desc_params.push("ValueLayout.ADDRESS".to_string());
@@ -615,6 +687,31 @@ fn gen_bridge_file(
         .map(|method| {
             let handle = format!("handle{}", method.name.to_pascal_case());
             let mut sig_params = vec!["MemorySegment userData".to_string()];
+            let direct = direct_return(method);
+            let has_error = method.error_type.is_some();
+            let writeback = crate::codegen::generators::trait_bridge::writeback_param(method, opaque_types);
+            let (has_out_result, has_out_error) = if has_error {
+                (
+                    matches!(
+                        method.return_type,
+                        TypeRef::String
+                            | TypeRef::Char
+                            | TypeRef::Path
+                            | TypeRef::Json
+                            | TypeRef::Named(_)
+                            | TypeRef::Vec(_)
+                            | TypeRef::Map(_, _)
+                    ),
+                    true,
+                )
+            } else if direct.is_some() {
+                (false, false)
+            } else {
+                (
+                    infallible_slot_has_out_result(&method.return_type),
+                    infallible_slot_has_out_error(&method.return_type),
+                )
+            };
             for param in &method.params {
                 let local = java_param_name(&param.name);
                 match &param.ty {
@@ -631,23 +728,9 @@ fn gen_bridge_file(
                 if matches!(param.ty, TypeRef::Bytes) {
                     sig_params.push(format!("long {local}Len"));
                 }
-            }
-            let direct = direct_return(method);
-            let has_error = method.error_type.is_some();
-            let writeback =
-                crate::codegen::generators::trait_bridge::writeback_param(method, &std::collections::HashSet::new());
-            let (has_out_result, has_out_error) = if has_error {
-                (!matches!(method.return_type, TypeRef::Unit), true)
-            } else if direct.is_some() {
-                (false, false)
-            } else {
-                (
-                    infallible_slot_has_out_result(&method.return_type),
-                    infallible_slot_has_out_error(&method.return_type),
-                )
-            };
-            if let Some(writeback) = writeback {
-                sig_params.push(format!("MemorySegment out{}", writeback.name.to_pascal_case()));
+                if writeback.is_some_and(|wb| wb.name == param.name) {
+                    sig_params.push(format!("MemorySegment out{}", param.name.to_pascal_case()));
+                }
             }
             if has_out_result {
                 sig_params.push("MemorySegment outResult".to_string());
@@ -698,20 +781,28 @@ fn gen_bridge_file(
 
             let call = format!("impl.{}({})", method.name, java_args.join(", "));
             let (is_direct, direct_sig_return, direct_return_stmt, direct_default_stmt) = match &direct {
-                Some(d) => (
-                    true,
-                    d.java_sig,
-                    if d.returns_void {
+                Some(d) => {
+                    let direct_stmt = if writeback.is_some() {
+                        let wb_ty = writeback
+                            .map(|wb| java_type_visible(&wb.ty, visible_type_names, excluded_types))
+                            .unwrap_or_default();
+                        format!("{wb_ty} __alef_wb_result = {call};")
+                    } else if d.returns_void {
                         format!("{call};")
                     } else {
                         d.return_stmt(&call)
-                    },
-                    if d.returns_void {
-                        String::new()
-                    } else {
-                        format!("return {};", d.default_literal)
-                    },
-                ),
+                    };
+                    (
+                        true,
+                        d.java_sig,
+                        direct_stmt,
+                        if d.returns_void {
+                            String::new()
+                        } else {
+                            format!("return {};", d.default_literal)
+                        },
+                    )
+                }
                 None => (false, "", String::new(), String::new()),
             };
 
@@ -732,6 +823,22 @@ fn gen_bridge_file(
                 has_out_error => has_out_error,
                 writeback_local => writeback.map(|wb| java_param_name(&wb.name)),
                 writeback_out => writeback.map(|wb| format!("out{}", wb.name.to_pascal_case())),
+                writeback_return_type => writeback.map(|wb| {
+                    java_type_visible(&wb.ty, visible_type_names, excluded_types)
+                }),
+                writeback_serialize => writeback.map(|wb| {
+                    let raw = match &wb.ty {
+                        TypeRef::Named(name) => {
+                            !visible_type_names.contains(name.as_str()) || excluded_types.contains(name)
+                        }
+                        _ => false,
+                    };
+                    if raw {
+                        "__alef_wb_result"
+                    } else {
+                        "JSON.writeValueAsString(__alef_wb_result)"
+                    }
+                }),
                 writeback_raw => writeback.is_some_and(|wb| match &wb.ty {
                     TypeRef::Named(name) => {
                         !visible_type_names.contains(name.as_str()) || excluded_types.contains(name)

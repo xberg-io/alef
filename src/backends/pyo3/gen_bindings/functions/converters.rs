@@ -74,8 +74,32 @@ pub(super) fn emit_converters(
         !reexported_names.contains(type_name.as_str()) && !options_field_bridges.contains_key(type_name.as_str())
     });
     if uses_native_cache {
-        out.push_str("_ALEF_NATIVE_CACHE: dict[int, tuple[Any, object]] = {}\n");
+        out.push_str("_ALEF_NATIVE_CACHE: dict[int, tuple[Any, object, Any]] = {}\n");
         out.push_str("_ALEF_NATIVE_CACHE_LIMIT = 64\n\n");
+        out.push_str(concat!(
+            "def _alef_cache_fingerprint(value: Any, _path: frozenset[int] = frozenset()) -> Any:\n",
+            "    \"\"\"Snapshot mutable containers and nested dataclasses so in-place edits invalidate the native cache.\n\n",
+            "    A container already on the current path (a cycle) collapses to its id, and a leaf that is\n",
+            "    unhashable falls back to its id so the fingerprint itself is always hashable and never raises.\n",
+            "    \"\"\"\n",
+            "    fields = getattr(type(value), \"__dataclass_fields__\", None)\n",
+            "    if isinstance(value, (list, tuple, dict, set, frozenset)) or fields is not None:\n",
+            "        if id(value) in _path:\n",
+            "            return (\"cycle\", id(value))\n",
+            "        _path = _path | {id(value)}\n",
+            "        if isinstance(value, (list, tuple)):\n",
+            "            return (\"seq\", tuple(_alef_cache_fingerprint(item, _path) for item in value))\n",
+            "        if isinstance(value, dict):\n",
+            "            return (\"map\", tuple((_alef_cache_fingerprint(key, _path), _alef_cache_fingerprint(item, _path)) for key, item in value.items()))\n",
+            "        if isinstance(value, (set, frozenset)):\n",
+            "            return (\"set\", frozenset(_alef_cache_fingerprint(item, _path) for item in value))\n",
+            "        return (\"dataclass\", type(value), tuple((name, _alef_cache_fingerprint(getattr(value, name), _path)) for name in fields))\n",
+            "    try:\n",
+            "        hash(value)\n",
+            "    except TypeError:\n",
+            "        return (\"id\", id(value))\n",
+            "    return value\n\n\n",
+        ));
     }
     out.push_str(
     "def _pascal_to_snake(value: str) -> str:\n    \"\"\"Convert PascalCase/camelCase to snake_case (AtxClosed -> atx_closed).\"\"\"\n    out_chars: list[str] = []\n    for index, ch in enumerate(value):\n        if ch.isupper() and index > 0 and (value[index - 1].islower() or (index + 1 < len(value) and value[index + 1].islower())):\n            out_chars.append(\"_\")\n        out_chars.append(ch.lower())\n    return \"\".join(out_chars)\n\n\n",
@@ -439,10 +463,12 @@ pub(super) fn emit_converters(
         // cached native object would pin the first host object. ~keep
         let cache_native = bridge_visitor_field.is_none();
         if cache_native {
+            out.push_str("    _alef_fingerprint = _alef_cache_fingerprint(value)\n");
             out.push_str("    _alef_cached = _ALEF_NATIVE_CACHE.get(id(value))\n");
             out.push_str("    if (\n");
             out.push_str("        _alef_cached is not None\n");
             out.push_str("        and _alef_cached[0]() is value\n");
+            out.push_str("        and _alef_cached[2] == _alef_fingerprint\n");
             out.push_str(&format!("        and isinstance(_alef_cached[1], _rust.{type_name})\n"));
             out.push_str("    ):\n");
             out.push_str("        return _alef_cached[1]\n");
@@ -837,7 +863,9 @@ pub(super) fn emit_converters(
             out.push_str("        if len(_ALEF_NATIVE_CACHE) >= _ALEF_NATIVE_CACHE_LIMIT:\n");
             out.push_str("            _ALEF_NATIVE_CACHE.clear()\n");
             out.push_str("    try:\n");
-            out.push_str("        _ALEF_NATIVE_CACHE[id(value)] = (weakref.ref(value), _alef_native)\n");
+            out.push_str(
+                "        _ALEF_NATIVE_CACHE[id(value)] = (weakref.ref(value), _alef_native, _alef_fingerprint)\n",
+            );
             out.push_str("    except TypeError:\n");
             out.push_str("        pass\n");
             out.push_str("    return _alef_native\n\n\n");

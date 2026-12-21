@@ -215,8 +215,9 @@ fn android_trait_bridge_lifecycle_functions_are_managed_by_bridge_object() {
 #[test]
 fn facade_jackson_config_uses_the_non_deprecated_default_property_inclusion_setter() {
     let rendered = crate::backends::kotlin_android::template_env::render(
-        "android_facade_jackson_config.jinja",
+        "kotlin_android_json_mapper.jinja",
         crate::alef_context! {
+            mapper_object => "SampleBridgeJson",
             duration_millis_module => crate::backends::kotlin::duration_millis_jackson_module(8),
         },
     );
@@ -241,8 +242,11 @@ fn facade_jackson_config_uses_the_non_deprecated_default_property_inclusion_sett
 fn every_android_dto_mapper_encodes_kotlin_duration_as_milliseconds() {
     let module = crate::backends::kotlin::duration_millis_jackson_module(8);
     let facade = crate::backends::kotlin_android::template_env::render(
-        "android_facade_jackson_config.jinja",
-        crate::alef_context! { duration_millis_module => module.clone() },
+        "kotlin_android_json_mapper.jinja",
+        crate::alef_context! {
+            mapper_object => "SampleBridgeJson",
+            duration_millis_module => module.clone(),
+        },
     );
     let streaming = crate::backends::kotlin_android::template_env::render(
         "android_streaming_mapper.jinja",
@@ -345,4 +349,61 @@ fn optional_u32_uses_minus_one_for_none_and_passes_zero_through() {
     let rendered = facade_types::bridge_arg(&param, &HashSet::new());
 
     assert_eq!(rendered, "maxFindings ?: -1");
+}
+
+/// Android trait dispatchers and the module facade must share one configured Jackson mapper
+/// (including the Duration codec). The shared object file is emitted whenever an active trait
+/// bridge exists, and every dispatcher and facade references it rather than constructing a
+/// bare `jacksonObjectMapper()`.
+#[test]
+fn shared_json_mapper_file_is_emitted_for_active_trait_bridge() {
+    let config = crate::core::config::ResolvedCrateConfig {
+        name: "demo".to_string(),
+        trait_bridges: vec![crate::core::config::TraitBridgeConfig {
+            trait_name: "DocumentExtractor".to_string(),
+            register_fn: Some("register_document_extractor".to_string()),
+            ..crate::core::config::TraitBridgeConfig::default()
+        }],
+        ..crate::core::config::ResolvedCrateConfig::default()
+    };
+    let api = crate::core::ir::ApiSurface::default();
+    let mut files = Vec::new();
+    super::emit_shared_json_mapper(
+        &api,
+        &config,
+        std::path::Path::new("generated"),
+        "dev.sample",
+        &mut files,
+    );
+    assert_eq!(files.len(), 1, "one shared mapper file must be emitted");
+    assert!(
+        files[0].path.ends_with("DemoBridgeJson.kt"),
+        "shared mapper file must be named after the bridge class: {:?}",
+        files[0].path
+    );
+    assert!(
+        files[0].content.contains("internal object DemoBridgeJson")
+            && files[0]
+                .content
+                .contains("val mapper: com.fasterxml.jackson.databind.ObjectMapper"),
+        "mapper object must expose a shared mapper: {}",
+        files[0].content
+    );
+
+    let no_bridge = crate::core::config::ResolvedCrateConfig {
+        name: "demo".to_string(),
+        ..crate::core::config::ResolvedCrateConfig::default()
+    };
+    let mut empty = Vec::new();
+    super::emit_shared_json_mapper(
+        &api,
+        &no_bridge,
+        std::path::Path::new("generated"),
+        "dev.sample",
+        &mut empty,
+    );
+    assert!(
+        empty.is_empty(),
+        "no mapper file when no facade or bridge needs Jackson"
+    );
 }

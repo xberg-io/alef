@@ -231,7 +231,7 @@ pub(crate) fn render_php_fn_sig(func: &FunctionDef, ffi_prefix: &str) -> String 
     format!("public static function {}({}): {}", name, params.join(", "), ret)
 }
 
-pub(crate) fn render_elixir_fn_sig(func: &FunctionDef) -> String {
+pub(crate) fn render_elixir_fn_sig(func: &FunctionDef, api: &crate::core::ir::ApiSurface) -> String {
     let name = func_name(&func.name, Language::Elixir, "");
     report_identifier_violation(
         &name,
@@ -239,7 +239,21 @@ pub(crate) fn render_elixir_fn_sig(func: &FunctionDef) -> String {
         IdentifierPosition::Declaration,
         "a function signature",
     );
-    let params: Vec<String> = func.params.iter().map(|p| p.name.to_snake_case()).collect();
+    let shape = crate::docs::param_lowering::elixir_shape(&func.params, api);
+    if shape.use_keyword_opts {
+        let mut required = shape.names[..shape.required_count].to_vec();
+        let mut spec_params = required.clone();
+        spec_params.push("keyword()".to_string());
+        required.push("opts \\\\ []".to_string());
+        return format!(
+            "@spec {}({}) :: {{:ok, term()}} | {{:error, term()}}\ndef {}({})",
+            name,
+            spec_params.join(", "),
+            name,
+            required.join(", ")
+        );
+    }
+    let params = shape.names.clone();
     format!(
         "@spec {}({}) :: {{:ok, term()}} | {{:error, term()}}\ndef {}({})",
         name,
@@ -399,7 +413,7 @@ pub(crate) fn render_swift_fn_sig(func: &FunctionDef, ffi_prefix: &str) -> Strin
     format!("public static func {name}({}){throws}{ret_part}", params.join(", "))
 }
 
-pub(crate) fn render_dart_fn_sig(func: &FunctionDef, ffi_prefix: &str) -> String {
+pub(crate) fn render_dart_fn_sig(func: &FunctionDef, ffi_prefix: &str, api: &crate::core::ir::ApiSurface) -> String {
     let name = func_name(&func.name, Language::Dart, ffi_prefix);
     report_identifier_violation(
         &name,
@@ -411,7 +425,7 @@ pub(crate) fn render_dart_fn_sig(func: &FunctionDef, ffi_prefix: &str) -> String
     let required: Vec<String> = func
         .params
         .iter()
-        .filter(|p| !p.optional)
+        .filter(|p| !crate::docs::param_lowering::dart_param_is_optional(p, api))
         .map(|p| {
             let pname = to_camel_case(&p.name);
             let pty = doc_type(&p.ty, Language::Dart, ffi_prefix);
@@ -421,7 +435,7 @@ pub(crate) fn render_dart_fn_sig(func: &FunctionDef, ffi_prefix: &str) -> String
     let optional: Vec<String> = func
         .params
         .iter()
-        .filter(|p| p.optional)
+        .filter(|p| crate::docs::param_lowering::dart_param_is_optional(p, api))
         .map(|p| {
             let pname = to_camel_case(&p.name);
             let pty = doc_type(&p.ty, Language::Dart, ffi_prefix);

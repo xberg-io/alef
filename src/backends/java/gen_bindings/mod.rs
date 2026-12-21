@@ -580,6 +580,12 @@ impl Backend for JavaBackend {
             }
         }
 
+        let opaque_type_names: HashSet<String> = source_api
+            .types
+            .iter()
+            .filter(|t| t.is_opaque)
+            .map(|t| t.name.clone())
+            .collect();
         for bridge_cfg in &java_trait_bridges {
             if has_visitor_pattern && bridge_cfg.bind_via == BridgeBinding::OptionsField {
                 continue;
@@ -591,7 +597,7 @@ impl Backend for JavaBackend {
                     interface_content,
                     bridge_content,
                     vtable_slot_names,
-                } = trait_bridge::gen_trait_bridge_files(
+                } = trait_bridge::gen_trait_bridge_files_with_opaque(
                     trait_def,
                     &prefix,
                     &package,
@@ -601,6 +607,7 @@ impl Backend for JavaBackend {
                     &visible_type_names,
                     &exclude_types,
                     &bridge_cfg.ffi_skip_methods,
+                    &opaque_type_names,
                 );
 
                 assert_vtable_matches_rust_struct(
@@ -611,13 +618,14 @@ impl Backend for JavaBackend {
                     &vtable_slot_names,
                 )?;
 
-                let adapter_content = trait_bridge::gen_trait_adapter_bridge_file(
+                let adapter_content = trait_bridge::gen_trait_adapter_bridge_file_with_opaque(
                     trait_def,
                     &package,
                     has_super_trait,
                     &visible_type_names,
                     &exclude_types,
                     &bridge_cfg.ffi_skip_methods,
+                    &opaque_type_names,
                 );
 
                 files.push(GeneratedFile {

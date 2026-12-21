@@ -606,7 +606,11 @@ fn push_run_step_config(
 /// the `zig build` process, which spans test execution. A pre-set
 /// `MOCK_SERVER_URL` short-circuits the spawn. Targets Zig 0.16 and 0.17 std APIs. ~keep
 fn render_zig_mock_server_spawn(alt_host: &str) -> String {
-    let before_spawn = r#"    const _alloc = b.allocator;
+    let before_spawn = r#"    // Configuring reads the host environment and spawns a live mock server whose address is
+    // copied into the RunSteps below. Poison Zig's configuration cache so a later `zig build test`
+    // re-runs this block and gets the current port instead of the previous run's URL. ~keep
+    b.graph.poisonCache();
+    const _alloc = b.allocator;
     var mock_server_url: ?[]const u8 = b.graph.environ_map.get("MOCK_SERVER_URL");
     var mock_servers_json: ?[]const u8 = null;
     var mock_servers_map = std.StringHashMap([]const u8).init(_alloc);

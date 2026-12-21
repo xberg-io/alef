@@ -604,9 +604,22 @@ fn run_generators(
             enums,
             functions,
             errors,
+            excluded_type_paths,
             ..
         } = api.for_language(generator.language_name());
-        match generator.generate_gated(groups, e2e_config, config, type_defs, enums, functions, errors) {
+        let excluded_type_names: Vec<String> = excluded_type_paths
+            .map(|paths| paths.keys().cloned().collect())
+            .unwrap_or_default();
+        match generator.generate_gated_with_excluded_types(
+            groups,
+            e2e_config,
+            config,
+            type_defs,
+            enums,
+            functions,
+            errors,
+            &excluded_type_names,
+        ) {
             Ok(files) => {
                 info!("  [{}] generated {} file(s)", generator.language_name(), files.len());
                 all_files.extend(files);
