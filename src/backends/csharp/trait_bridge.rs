@@ -935,6 +935,11 @@ fn gen_single_trait_bridge(
                     matches!(&method.return_type, TypeRef::Named(n) if visible_type_names.contains(n.as_str()));
                 let serialize_expr = if is_named_visible {
                     "methodResult.ToFfiJson()".to_string()
+                } else if matches!(method.return_type, TypeRef::String | TypeRef::Path) {
+                    // The Rust side reads a string return as is; encoding it would add quotes. ~keep
+                    "methodResult".to_string()
+                } else if matches!(method.return_type, TypeRef::Char) {
+                    "methodResult.ToString()".to_string()
                 } else {
                     "ToJsonString(methodResult)".to_string()
                 };
