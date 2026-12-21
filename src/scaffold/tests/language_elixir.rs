@@ -91,6 +91,27 @@ elixir = "/crates/my-lib-elixir/src/"
 }
 
 #[test]
+fn test_scaffold_elixir_elixirc_paths_inside_the_package_stays_relative() {
+    let config = test_config_from_toml(
+        r#"
+[crates.output]
+elixir = "packages/elixir/native/my_lib_nif/src/"
+"#,
+    );
+    let all_files = scaffold(&test_api(), &config, &[Language::Elixir]).unwrap();
+    let files = language_files(&all_files);
+    let mix_exs = files.iter().find(|f| f.path.ends_with("mix.exs")).unwrap();
+
+    assert!(
+        mix_exs
+            .content
+            .contains(r#"elixirc_paths: ["lib", "native/my_lib_nif/src"],"#),
+        "content: {}",
+        mix_exs.content
+    );
+}
+
+#[test]
 fn test_scaffold_elixir_mix_exs_files_list_omits_nonexistent_lib_and_checksum() {
     let config = test_config();
     let api = test_api();

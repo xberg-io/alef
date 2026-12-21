@@ -331,19 +331,20 @@ pub(crate) fn scaffold_elixir(api: &ApiSurface, config: &ResolvedCrateConfig) ->
         if elixir_out_str.starts_with(&expected_lib) {
             return None;
         }
-        let pkg = std::path::Path::new(&pkg_dir);
-        let out = std::path::Path::new(elixir_out_str.trim_end_matches('/'));
-        let pkg_depth = pkg.components().count();
-        let out_path = out.display().to_string();
-        Some(format!(
-            "{}{}",
-            "../".repeat(pkg_depth),
-            out_path.trim_start_matches('/')
-        ))
+        let out = elixir_out_str.trim_matches('/');
+        if let Some(inside) = out.strip_prefix(&format!("{pkg_dir}/")) {
+            return Some(inside.to_string());
+        }
+        let pkg_depth = std::path::Path::new(&pkg_dir).components().count();
+        Some(format!("{}{out}", "../".repeat(pkg_depth)))
     });
 
     let elixirc_paths_line = match external_elixir_src.as_deref() {
-        Some(relative) => format!("\n      elixirc_paths: [\"lib\", Path.expand(\"{relative}\", __DIR__)],"),
+        Some(outside) if outside.starts_with("../") => {
+            format!("\n      elixirc_paths: [\"lib\", Path.expand(\"{outside}\", __DIR__)],")
+        }
+        // Mix cannot find the sources of an absolute path that lies inside the project. ~keep
+        Some(inside) => format!("\n      elixirc_paths: [\"lib\", \"{inside}\"],"),
         None => String::new(),
     };
 

@@ -1,7 +1,9 @@
 //! Elixir service module generation for Rustler service APIs.
 
 use crate::backends::rustler::gen_bindings::service_api::helpers::{elixir_heredoc_body, push_elixir_doc};
-use crate::backends::rustler::gen_bindings::service_api::registration::gen_registration_method;
+use crate::backends::rustler::gen_bindings::service_api::registration::{
+    gen_handler_wrappers, gen_registration_method,
+};
 use crate::backends::rustler::template_env::render;
 use crate::core::ir::{ApiSurface, EntrypointKind, ServiceDef};
 use heck::ToSnakeCase;
@@ -150,6 +152,7 @@ fn gen_service_module(out: &mut String, service: &ServiceDef, api: &ApiSurface, 
     for reg in &service.registrations {
         gen_registration_method(out, reg, service, api, module_prefix);
     }
+    gen_handler_wrappers(out, service, module_prefix);
 
     gen_genserver_module(out, service, api);
 

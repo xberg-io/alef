@@ -45,28 +45,46 @@ pub(super) fn gen_registration_method(
     out.push_str(&render(
         "service_api_registration_method.ex.jinja",
         crate::alef_context! {
+            wrapper_name => wrapper_name(&reg.handler_shape),
             method_name => method_name,
             params => params,
             meta_tuple => meta_tuple,
         },
     ));
 
-    // Only registrations whose handler receives a bundled request/response context object
-    // (e.g. HTTP route handlers taking a `Conn`) need the GenServer wrapper that builds
-    // that context from the trait-call args; bare-callable registrations pass the decoded
-    // args straight to the handler and have no `Conn`-shaped type to construct. ~keep
-    if reg.handler_shape == HandlerShape::ContextObject {
-        let conn_module = prefixed_module(module_prefix, "Conn");
+    for variant in &reg.variants {
+        gen_registration_variant_method(out, variant, reg, module_prefix);
+    }
+}
+
+/// Only a context-object handler (an HTTP route taking a `Conn`) gets a wrapper that builds that
+/// context from the trait-call args; a bare callable is handed the decoded args. ~keep
+fn wrapper_name(shape: &HandlerShape) -> &'static str {
+    if *shape == HandlerShape::ContextObject {
+        "HandlerWrapper"
+    } else {
+        "CallableWrapper"
+    }
+}
+
+/// Emit each wrapper module the service's registrations start, once.
+pub(super) fn gen_handler_wrappers(out: &mut String, service: &ServiceDef, module_prefix: &str) {
+    let mut emitted: Vec<&str> = Vec::new();
+    for reg in &service.registrations {
+        let name = wrapper_name(&reg.handler_shape);
+        if emitted.contains(&name) {
+            continue;
+        }
+        emitted.push(name);
+        let conn_module =
+            (reg.handler_shape == HandlerShape::ContextObject).then(|| prefixed_module(module_prefix, "Conn"));
         out.push_str(&render(
             "service_api_handler_wrapper.ex.jinja",
             crate::alef_context! {
+                wrapper_name => name,
                 conn_module => conn_module,
             },
         ));
-    }
-
-    for variant in &reg.variants {
-        gen_registration_variant_method(out, variant, reg, module_prefix);
     }
 }
 

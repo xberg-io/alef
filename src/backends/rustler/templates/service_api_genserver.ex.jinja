@@ -11,17 +11,19 @@
     end
 
     def handle_info({:trait_call, method, args, reply_id}, registrations) do
-      # args arrives as a native Erlang map (no JSON decode); dispatch to the registered handler.
+      # Run outside this process so a handler that re-enters the service does not wait on itself. ~keep
+      Task.start(fn -> reply(method, args, registrations, reply_id) end)
+      {:noreply, registrations}
+    end
+
+    defp reply(method, args, registrations, reply_id) do
       case decode_args_and_dispatch(method, args, registrations) do
         {:ok, response} ->
           Native.complete_trait_call(reply_id, response)
 
         {:error, reason} ->
-          error_response = %{"error" => reason}
-          Native.complete_trait_call(reply_id, error_response)
+          Native.complete_trait_call(reply_id, Jason.encode!(%{"error" => reason}))
       end
-
-      {:noreply, registrations}
     end
 
     defp decode_args_and_dispatch(method, args, registrations) do
@@ -42,9 +44,9 @@
               {:error, reason} ->
                 {:error, "Failed to encode response: #{reason}"}
             end
-          rescue
-            e ->
-              {:error, "Handler raised exception: #{inspect(e)}"}
+          catch
+            kind, reason ->
+              {:error, "Handler raised exception: #{Exception.format_banner(kind, reason)}"}
           end
       end
     end

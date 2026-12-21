@@ -1,5 +1,5 @@
-  # HandlerWrapper GenServer: wraps a closure for use as a handler
-  defmodule HandlerWrapper do
+  # {{ wrapper_name }} GenServer: wraps a closure for use as a handler
+  defmodule {{ wrapper_name }} do
     use GenServer
 
     def start_link(handler_fn) do
@@ -11,25 +11,29 @@
     end
 
     def handle_info({:trait_call, _method, args_json, reply_id}, handler_fn) do
+      # Run outside this process so a handler that re-enters the service does not wait on itself. ~keep
+      Task.start(fn -> dispatch(handler_fn, args_json, reply_id) end)
+      {:noreply, handler_fn}
+    end
+
+    defp dispatch(handler_fn, args_json, reply_id) do
       case Jason.decode(args_json) do
         {:ok, args} ->
-          # Build request context from RequestData fields in args
           try do
-            conn = build_conn(args)
-            response = handler_fn.(conn)
-            response_json = Jason.encode!(response)
+{% if conn_module %}            # Build request context from RequestData fields in args
+            response = handler_fn.(build_conn(args))
+{% else %}            response = handler_fn.(args)
+{% endif %}            response_json = Jason.encode!(response)
             Native.complete_trait_call(reply_id, response_json)
-          rescue
-            _e -> Native.complete_trait_call(reply_id, "{\"error\": \"handler error\"}")
+          catch
+            _kind, _reason -> Native.complete_trait_call(reply_id, "{\"error\": \"handler error\"}")
           end
 
         {:error, _} ->
           Native.complete_trait_call(reply_id, "{\"error\": \"json decode error\"}")
       end
-
-      {:noreply, handler_fn}
     end
-
+{% if conn_module %}
     # Convert RequestData JSON to request context struct
     defp build_conn(args) do
       %{{ conn_module }}{
@@ -43,4 +47,4 @@
         path: args["path"] || "/"
       }
     end
-  end
+{% endif %}  end
