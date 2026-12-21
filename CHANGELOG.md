@@ -41,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   blocking the event loop.
 - WASM: an async function naming one handle twice, or two handles in either order, now settles, and a
   synchronous method called during an async one throws the same error instead of trapping the instance.
+- Ruby: a synchronous method on a handle an async call holds raises `RuntimeError` instead of waiting,
+  which never ended when a host callback of that call made it.
 - Dart: carried skipped fields no longer move out of a core struct that implements `Drop` (E0509), and
   a carried struct keeps its durations, paths and nested `Option`s exactly instead of through the
   narrower mirror fields. Enum payloads and map values inside such a struct still use the mirror form.
