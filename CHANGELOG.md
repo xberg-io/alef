@@ -149,6 +149,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   library already exports `RustLib` (`unnecessary_import` under `--fatal-infos`).
 - E2E: the wasm suite declares `@types/node` and names it in `tsconfig.json`, so tests using `zlib`
   or `process` type-check (TS2591).
+- E2E and snippets: node literals for an internally tagged enum passed as a JSON value (a message
+  list) use the member names the `.d.ts` declares (`toolCalls`, `toolCallId`). The binding's JSON
+  input also accepts the declared name of a serde-renamed field (`callType` for wire `type`), which
+  it previously rejected or ignored.
 
 ## [0.135.24] - 2026-12-15
 
