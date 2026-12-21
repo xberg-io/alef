@@ -476,7 +476,8 @@ fn field_rust_and_alias(
 /// the `In` mirror has to accept it too. `None` when another alias or field already owns it. ~keep
 fn declared_js_alias(type_def: &TypeDef, field: &FieldDef, ident_text: &str) -> Option<String> {
     let declared = crate::codegen::naming::to_node_name(&field.name);
-    let taken = type_def.fields.iter().any(|other| {
+    // A skipped sibling is emitted in no mirror, so it claims no spelling.
+    let taken = type_def.fields.iter().filter(|other| !other.serde_skip).any(|other| {
         let wire = wire_field_name(
             &other.name,
             other.serde_rename.as_deref(),

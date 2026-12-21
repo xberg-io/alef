@@ -29,6 +29,7 @@ pub(crate) mod error_fields;
 mod helpers;
 mod mirror;
 mod mirror_carried;
+mod mirror_carried_storage;
 mod mirror_conversions;
 #[cfg(test)]
 mod mirror_conversions_tests;
@@ -312,7 +313,11 @@ fn emit_lib_rs(
 
     let type_paths_for_impls = build_type_path_lookup_for_source(api, source_crate_name);
 
-    for ty in api
+    // Carried fields name lossless storage structs in the struct declarations and conversions.
+    // Everything that decides what to emit keeps reading `api`. ~keep
+    let storage = mirror_carried_storage::LosslessStorage::new(api, exclude_types, source_crate_name);
+    let carried = storage.redirect(api);
+    for ty in carried
         .types
         .iter()
         .filter(|t| !exclude_types.contains(&t.name) && !t.is_trait && !t.binding_excluded)
@@ -325,7 +330,7 @@ fn emit_lib_rs(
         .types
         .iter()
         .filter(|t| !exclude_types.contains(&t.name) && !t.is_trait && !t.binding_excluded);
-    if let Some(helpers) = mirror_carried::path_helpers(mirrored) {
+    if let Some(helpers) = mirror_carried::path_helpers(mirrored, &storage) {
         content.push('\n');
         content.push_str(&helpers);
     }
@@ -429,7 +434,7 @@ fn emit_lib_rs(
     error_bridge::emit(&mut content, &api.errors, source_crate_name);
 
     content.push_str("\n// From<SourceT> conversions for bridge return types.\n");
-    for ty in api
+    for ty in carried
         .types
         .iter()
         .filter(|t| !exclude_types.contains(&t.name) && !t.is_trait && !t.is_opaque && !t.binding_excluded)
@@ -494,7 +499,7 @@ fn emit_lib_rs(
     content.push_str("\n// From<T> for SourceT conversions (mirror-to-core direction).\n");
     content.push_str("// Used in bridge functions for types with sanitized fields, and by\n");
     content.push_str("// nested conversions within those types.\n");
-    for ty in api
+    for ty in carried
         .types
         .iter()
         .filter(|t| types_needing_from_impl.contains(&t.name) && !t.is_trait && !t.is_opaque && !t.binding_excluded)
@@ -527,7 +532,7 @@ fn emit_lib_rs(
             .filter(|ty_name| !types_needing_from_impl.contains(*ty_name))
             .collect::<std::collections::BTreeSet<_>>()
             .into_iter()
-            .filter_map(|ty_name| api.types.iter().find(|t| t.name == ty_name))
+            .filter_map(|ty_name| carried.types.iter().find(|t| t.name == ty_name))
             .collect();
         if !streaming_param_mirror_types.is_empty() {
             content.push_str("\n// From<T> for SourceT conversions for streaming-adapter mirror request types.\n");
@@ -541,7 +546,7 @@ fn emit_lib_rs(
     let configurator_param_closure =
         mirror_conversions::compute_types_needing_from_impl(api, &configurator_param_types, exclude_types);
     {
-        let configurator_param_mirror_types: Vec<&TypeDef> = api
+        let configurator_param_mirror_types: Vec<&TypeDef> = carried
             .types
             .iter()
             .filter(|t| {
@@ -582,6 +587,8 @@ fn emit_lib_rs(
             }
         }
     }
+
+    storage.emit(&mut content);
 
     let type_paths = build_type_path_lookup_for_source(api, source_crate_name);
 

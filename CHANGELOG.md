@@ -26,6 +26,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Dart: carried skipped fields no longer move out of a core struct that implements `Drop` (E0509), and
+  a carried struct keeps its durations, paths and nested `Option`s exactly instead of through the
+  narrower mirror fields. Enum payloads and map values inside such a struct still use the mirror form.
+- Rustler stream NIFs compile when the error or chunk type is not `Send`.
+- Node passthrough inputs: a skipped Rust field no longer suppresses a sibling's declared-name alias,
+  and e2e literals keep map keys under nested or optional flattened fields and give fields that share
+  a declared name their own wire keys.
 - Generated Homebrew bats assertions fail the test on macOS's bash 3.2. A failed `[[ ]]` that was not the
   last command was ignored there, so a suite could pass with failing checks.
 - Fixed a test that still set the removed `readme.config` key and unformatted test code, which stopped CI

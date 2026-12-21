@@ -292,8 +292,22 @@ fn main() {{
     let engine = rustler::ResourceArc::new(Engine {{ inner: std::sync::RwLock::new(Inner) }});
     let handle = engine_open_start(engine, "x".into()).expect("open");
     assert_eq!(engine_open_next(handle.clone()).expect("first chunk"), Some("1".to_string()));
-    assert!(engine_open_next(handle.clone()).is_err(), "a panicking poll is an error");
-    assert!(engine_open_next(handle).is_err(), "a failed stream never reports end of stream");
+    let AlefNifError(message) = engine_open_next(handle.clone()).expect_err("a panicking poll is an error");
+    assert!(message.contains("second poll panics"), "{{message}}");
+    let AlefNifError(message) = engine_open_next(handle).expect_err("a failed stream never reports end of stream");
+    assert!(message.contains("second poll panics"), "{{message}}");
+
+    let engine = rustler::ResourceArc::new(Engine {{ inner: std::sync::RwLock::new(Inner) }});
+    let handle = engine_open_start(engine, "fail".into()).expect("open");
+    for _ in 0..2 {{
+        let AlefNifError(message) = engine_open_next(handle.clone()).expect_err("a failed item is an error");
+        assert_eq!(message, "mid-stream");
+    }}
+    let engine = rustler::ResourceArc::new(Engine {{ inner: std::sync::RwLock::new(Inner) }});
+    let Err(AlefNifError(message)) = engine_open_start(engine, "refuse".into()) else {{
+        panic!("a failed open is an error");
+    }};
+    assert_eq!(message, "refused");
 }}
 "#
     );
@@ -304,7 +318,7 @@ const STREAM_STUBS: &str = r#"
 mod rustler {
     #[derive(Debug)]
     pub struct ResourceArc<T>(std::sync::Arc<T>);
-    impl<T> ResourceArc<T> {
+    impl<T: Resource> ResourceArc<T> {
         pub fn new(value: T) -> Self {
             Self(std::sync::Arc::new(value))
         }
@@ -332,22 +346,40 @@ mod futures_util {
         }
     }
     pub trait StreamExt: stream::Stream {
-        fn next(&mut self) -> std::future::Ready<Option<Self::Item>> {
-            std::future::ready(self.pull())
+        fn next(&mut self) -> Next<'_, Self> {
+            Next(self)
         }
     }
     impl<S: stream::Stream + ?Sized> StreamExt for S {}
+
+    /// Like the real one, borrows the stream and so holds no item that could make it non-`Send`.
+    pub struct Next<'a, S: ?Sized>(&'a mut S);
+    impl<S: stream::Stream + ?Sized> std::future::Future for Next<'_, S> {
+        type Output = Option<S::Item>;
+        fn poll(mut self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>) -> std::task::Poll<Self::Output> {
+            std::task::Poll::Ready(self.0.pull())
+        }
+    }
 }
 
 mod serde_json {
-    pub fn to_string(value: &u8) -> Result<String, std::fmt::Error> {
+    pub fn to_string(value: &std::rc::Rc<u8>) -> Result<String, std::fmt::Error> {
         Ok(value.to_string())
     }
 }
 
 mod core {
-    pub type Chunk = u8;
-    pub type Error = std::fmt::Error;
+    // Neither is `Send`: a `Send` stream may still build such a value while it is polled. ~keep
+    pub type Chunk = std::rc::Rc<u8>;
+
+    #[derive(Debug)]
+    pub struct Error(pub std::rc::Rc<&'static str>);
+
+    impl std::fmt::Display for Error {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str(&self.0)
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -370,7 +402,16 @@ impl futures_util::stream::Stream for PanicsSecond {
     fn pull(&mut self) -> Option<Self::Item> {
         self.0 += 1;
         assert!(self.0 < 2, "second poll panics");
-        Some(Ok(self.0))
+        Some(Ok(std::rc::Rc::new(self.0)))
+    }
+}
+
+struct Fails;
+
+impl futures_util::stream::Stream for Fails {
+    type Item = Result<core::Chunk, core::Error>;
+    fn pull(&mut self) -> Option<Self::Item> {
+        Some(Err(core::Error(std::rc::Rc::new("mid-stream"))))
     }
 }
 
@@ -380,17 +421,23 @@ struct Inner;
 impl Inner {
     async fn open(
         &self,
-        _request: String,
+        request: String,
     ) -> Result<futures_util::stream::BoxStream<'static, Result<core::Chunk, core::Error>>, core::Error> {
         let not_send = std::rc::Rc::new(0u8);
         tokio::task::yield_now().await;
-        Ok(Box::pin(PanicsSecond(*not_send)))
+        match request.as_str() {
+            "refuse" => Err(core::Error(std::rc::Rc::new("refused"))),
+            "fail" => Ok(Box::pin(Fails)),
+            _ => Ok(Box::pin(PanicsSecond(*not_send))),
+        }
     }
 }
 
 pub struct Engine {
     inner: std::sync::RwLock<Inner>,
 }
+
+impl rustler::Resource for Engine {}
 "#;
 
 #[test]

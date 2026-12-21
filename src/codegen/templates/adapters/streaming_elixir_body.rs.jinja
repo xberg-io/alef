@@ -23,13 +23,13 @@ pub fn {{ start_fn }}(
     {{ req_param_name }}: {{ req_param_type }},
 ) -> std::result::Result<rustler::ResourceArc<{{ handle_struct }}>, AlefNifError> {
     {{ bindings_block }}let inner = resource.inner.read().unwrap_or_else(|e| e.into_inner()).clone();
-    // Built and driven on a blocking-pool thread, so the opening future need not be `Send`. ~keep
+    // Built and driven on a blocking-pool thread, so the opening future need not be `Send`. The
+    // error is converted there too: a task's output must be `Send`. ~keep
     let stream = alef_nif_runtime()
         .block_on(alef_nif_runtime().spawn_blocking(move || {
-            alef_nif_runtime().block_on(async move { {{ core_call }}.await })
+            alef_nif_runtime().block_on(async move { {{ core_call }}.await.map_err(alef_nif_err) })
         }))
-        .map_err(|e| e.to_string())?
-        .map_err(alef_nif_err)?;
+        .map_err(|e| e.to_string())??;
     let handle = {{ handle_struct }} {
         stream: std::sync::Mutex::new(Ok(Some(stream))),
     };
@@ -55,8 +55,13 @@ pub fn {{ next_fn }}(
             return Err(message.into());
         }
     };
+    // Chunks and errors are converted inside the task: a `Send` stream may yield values that are
+    // not, and a task's output must be `Send`. ~keep
     let polled = alef_nif_runtime().block_on(alef_nif_runtime().spawn(async move {
-        let item = stream.next().await;
+        let item = stream.next().await.map(|item| match item {
+            Ok(chunk) => Ok(serde_json::to_string(&chunk).map_err(|e| e.to_string())),
+            Err(e) => Err((e.to_string(), alef_nif_err(e))),
+        });
         (item, stream)
     }));
     let (item, stream) = match polled {
@@ -68,14 +73,13 @@ pub fn {{ next_fn }}(
         }
     };
     match item {
-        Some(Ok(chunk)) => {
+        Some(Ok(json)) => {
             *guard = Ok(Some(stream));
-            let json = serde_json::to_string(&chunk).map_err(|e| e.to_string())?;
-            Ok(Some(json))
+            Ok(Some(json?))
         }
-        Some(Err(e)) => {
-            *guard = Err(e.to_string());
-            Err(alef_nif_err(e))
+        Some(Err((message, error))) => {
+            *guard = Err(message);
+            Err(error)
         }
         None => Ok(None),
     }

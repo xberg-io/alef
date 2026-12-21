@@ -9,6 +9,13 @@
 use super::*;
 use crate::core::ir::FieldDef;
 
+/// An object member, and the type of its value.
+struct Member<'a> {
+    name: String,
+    ty: Option<&'a TypeRef>,
+    ambiguous: bool,
+}
+
 struct Wire<'a> {
     docs_files: &'a [crate::e2e::fixture::FixtureDocsFileInput],
     type_defs: &'a [TypeDef],
@@ -80,6 +87,7 @@ impl<'a> Wire<'a> {
             };
             refuse_undeclared_json_keys(&members, &definition.name, self.type_defs, site);
         }
+        let mut needs_cast = false;
         let entries: Vec<String> = object
             .iter()
             .map(|(key, value)| match &tag {
@@ -87,7 +95,11 @@ impl<'a> Wire<'a> {
                 _ => {
                     let child = json_pointer_child(pointer, key);
                     match owner.and_then(|definition| self.member(definition, key)) {
-                        Some((name, ty)) => format!("{}: {}", js_object_key(&name), self.value(value, ty, &child)),
+                        Some(member) => {
+                            needs_cast |= member.ambiguous;
+                            let value = self.value(value, member.ty, &child);
+                            format!("{}: {value}", js_object_key(&member.name))
+                        }
                         None => format!(
                             "{}: {}",
                             node_field_public_key(None, key),
@@ -102,33 +114,65 @@ impl<'a> Wire<'a> {
         } else {
             format!("{{ {} }}", entries.join(", "))
         };
-        // The typings group flattened entries under one member, which the wire does not have.
-        if owner.is_some_and(|definition| definition.fields.iter().any(|field| field.serde_flatten)) {
+        // The typings group flattened entries under one member, which the wire does not have, and
+        // cannot name two fields that share a declared name.
+        if needs_cast || owner.is_some_and(|definition| definition.fields.iter().any(|field| field.serde_flatten)) {
             format!("{literal} as never")
         } else {
             literal
         }
     }
 
-    /// The member name to write for wire key `key` of `owner`, and its type. A flattened struct
-    /// contributes its own members; a flattened map keeps the key, which is data.
-    fn member(&self, owner: &'a TypeDef, key: &str) -> Option<(String, Option<&'a TypeRef>)> {
+    /// The member to write for wire key `key` of `owner`. A flattened struct contributes its own
+    /// members; a flattened map keeps the key, which is data. A declared field, at any depth, wins
+    /// over a map.
+    fn member(&self, owner: &'a TypeDef, key: &str) -> Option<Member<'a>> {
+        self.declared_member(owner, key)
+            .or_else(|| self.catch_all_member(owner, key))
+    }
+
+    fn flattened_structs(&self, owner: &'a TypeDef) -> impl Iterator<Item = &'a TypeDef> {
+        let flattened = owner.fields.iter().filter(|field| field.serde_flatten);
+        flattened.filter_map(|field| self.struct_of(&field.ty))
+    }
+
+    fn declared_member(&self, owner: &'a TypeDef, key: &str) -> Option<Member<'a>> {
         if let Some(field) = resolve_owner_field(Some(owner), key).filter(|field| !field.serde_flatten) {
-            return Some((declared_name(owner, field), Some(&field.ty)));
+            let (name, ambiguous) = declared_name(owner, field);
+            return Some(Member {
+                name,
+                ty: Some(&field.ty),
+                ambiguous,
+            });
         }
-        let flattened = || owner.fields.iter().filter(|field| field.serde_flatten);
-        flattened()
-            .filter_map(|field| self.struct_of(&field.ty))
-            .find_map(|inner| {
-                resolve_owner_field(Some(inner), key)?;
-                self.member(inner, key)
+        self.flattened_structs(owner)
+            .find_map(|inner| self.declared_member(inner, key))
+    }
+
+    fn catch_all_member(&self, owner: &'a TypeDef, key: &str) -> Option<Member<'a>> {
+        let data = |ty| Member {
+            name: key.to_string(),
+            ty,
+            ambiguous: false,
+        };
+        owner
+            .fields
+            .iter()
+            .filter(|field| field.serde_flatten)
+            .find_map(|field| {
+                let ty = match &field.ty {
+                    TypeRef::Optional(inner) => inner.as_ref(),
+                    other => other,
+                };
+                match ty {
+                    TypeRef::Map(_, value) => Some(data(Some(value.as_ref()))),
+                    TypeRef::Json => Some(data(None)),
+                    _ => None,
+                }
             })
             .or_else(|| {
-                flattened().find_map(|field| match &field.ty {
-                    TypeRef::Map(_, value) => Some((key.to_string(), Some(value.as_ref()))),
-                    TypeRef::Json => Some((key.to_string(), None)),
-                    _ => None,
-                })
+                self.flattened_structs(owner)
+                    .find_map(|inner| self.catch_all_member(inner, key))
             })
     }
 
@@ -179,9 +223,11 @@ impl<'a> Wire<'a> {
     }
 }
 
-/// The camelCased Rust name the typings declare, unless a sibling's wire name claims it, in which
-/// case the binding reads the camelCased wire name instead.
-fn declared_name(owner: &TypeDef, field: &FieldDef) -> String {
+/// The member name for `field`, and whether the typings cannot express it. They declare the
+/// camelCased Rust name, unless a sibling's wire name claims it, in which case the binding reads
+/// the camelCased wire name instead. So does each of two fields declared under one name, which
+/// the input mirror accepts for neither.
+fn declared_name(owner: &TypeDef, field: &FieldDef) -> (String, bool) {
     let camel_wire = |other: &FieldDef| {
         let wire = crate::codegen::naming::wire_field_name(
             &other.name,
@@ -191,9 +237,16 @@ fn declared_name(owner: &TypeDef, field: &FieldDef) -> String {
         crate::codegen::naming::apply_serde_rename_all(&wire, Some("camelCase"))
     };
     let declared = crate::codegen::naming::to_node_name(&field.name);
-    let taken = owner
-        .fields
-        .iter()
-        .any(|other| other.name != field.name && camel_wire(other) == declared);
-    if taken { camel_wire(field) } else { declared }
+    let siblings = || {
+        owner
+            .fields
+            .iter()
+            .filter(|other| other.name != field.name && !other.serde_skip)
+    };
+    let ambiguous = siblings().any(|other| crate::codegen::naming::to_node_name(&other.name) == declared);
+    if ambiguous || siblings().any(|other| camel_wire(other) == declared) {
+        (camel_wire(field), ambiguous)
+    } else {
+        (declared, false)
+    }
 }

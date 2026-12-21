@@ -111,7 +111,7 @@ fn mirror_round_trip_carries_explicitly_skipped_field() {
     let mut from_core = String::new();
     emit_from_impl_for_struct(&mut from_core, &ty, "source");
     assert!(
-        from_core.contains("__alef_carried_internal: Some(v.internal)"),
+        from_core.contains("__alef_carried_internal: Some(Clone::clone(&v.internal))"),
         "core-to-mirror must fill private skipped-field storage with the core value:\n{from_core}"
     );
 
@@ -152,7 +152,7 @@ fn optional_skipped_field_uses_frb_safe_storage_and_three_state_round_trip() {
     let mut from_core = String::new();
     emit_from_impl_for_struct(&mut from_core, &ty, "source");
     assert!(
-        from_core.contains("__alef_carried_hidden: Some(v.hidden.into_iter().collect::<Vec<_>>())"),
+        from_core.contains("__alef_carried_hidden: Some(Clone::clone(&v.hidden).into_iter().collect::<Vec<_>>())"),
         "core-to-mirror must encode unset/None/Some into the three states:\n{from_core}"
     );
 
@@ -473,7 +473,7 @@ fn nested_type_only_in_carried_skipped_field_is_eligible_and_moved_directly() {
     let mut from_core = String::new();
     emit_from_impl_for_struct(&mut from_core, &parent, "source");
     assert!(
-        from_core.contains("__alef_carried_nested: Some(Nested::from(v.nested))"),
+        from_core.contains("__alef_carried_nested: Some(Nested::from(Clone::clone(&v.nested)))"),
         "core-to-mirror must convert to the nested mirror:\n{from_core}"
     );
 
