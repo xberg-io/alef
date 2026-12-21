@@ -473,8 +473,7 @@ fn gen_r_body(adapter: &AdapterConfig, config: &ResolvedCrateConfig) -> anyhow::
     let core_import = config.core_import_name();
 
     let args = call_args(adapter);
-    let core_call =
-        super::rust_callable::receiver_call(&adapter.core_path, "self.inner", "&self.inner", &args.join(", "))?;
+    let core_call = super::rust_callable::receiver_call(&adapter.core_path, "inner", "&inner", &args.join(", "))?;
 
     let let_bindings = core_let_bindings(adapter, &core_import);
     let bindings_block = if let_bindings.is_empty() {

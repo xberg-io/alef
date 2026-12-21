@@ -116,7 +116,8 @@ pub(crate) fn scaffold_r_cargo(api: &ApiSurface, config: &ResolvedCrateConfig) -
     );
 
     let has_async = api.functions.iter().any(|f| !f.binding_excluded && f.is_async)
-        || api.types.iter().any(|t| t.methods.iter().any(|m| m.is_async));
+        || api.types.iter().any(|t| t.methods.iter().any(|m| m.is_async))
+        || !api.services.is_empty();
     let has_trait_bridges = config.trait_bridges_for(Language::R).next().is_some();
     let has_async_trait_bridges = config.trait_bridges_for(Language::R).any(|bridge| {
         api.types

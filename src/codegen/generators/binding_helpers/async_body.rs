@@ -167,6 +167,26 @@ pub fn gen_async_body_with_error_type(
                 },
             )
         }
+        AsyncPattern::RBlockOn => {
+            // The closure is `'static`, so a receiver borrowed from `&self` is cloned first. ~keep
+            let (prelude, core_call) = if core_call.contains("self.clone()") {
+                (
+                    "let this = self.clone();\n        ",
+                    core_call.replace("self.clone()", "this.clone()"),
+                )
+            } else {
+                ("", core_call.to_string())
+            };
+            let call = format!("{prelude}let result = alef_r_block_on(move || async move {{ {core_call}.await }})");
+            let err_map = if has_error {
+                format!("{}?", super::resolve_err_conv(cfg, error_type))
+            } else {
+                String::new()
+            };
+            let ok_value = if is_unit_return { "()" } else { return_wrap };
+            let tail = if has_error { format!("Ok({ok_value})") } else { ok_value.to_string() };
+            format!("{call}{err_map};\n        {tail}")
+        }
         AsyncPattern::None => {
             "compile_error!(\"async delegation is not supported by this backend; exclude the item or configure an adapter\")"
                 .to_string()
