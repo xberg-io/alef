@@ -147,6 +147,7 @@ impl Backend for ConfiguredPyo3Backend {
 
         let output_dir = resolve_output_dir(config.output_paths.get("python"), &config.name, "crates/{name}-py/src/");
         let has_serde = crate_has_serde(config);
+        let to_json_types = crate::codegen::conversions::pyo3_to_json_type_names(api, has_serde);
 
         let mut adapter_bodies = crate::adapters::build_adapter_bodies(config, Language::Python)?;
 
@@ -650,6 +651,15 @@ impl Backend for ConfiguredPyo3Backend {
                             has_lifetime_params => typ.has_lifetime_params,
                         },
                     );
+                    let from_json_method = if to_json_types.contains(&typ.name) {
+                        let to_json_method = crate::backends::pyo3::template_env::render(
+                            "to_json_method.jinja",
+                            crate::alef_context! { core_type_path => core_type_path },
+                        );
+                        format!("{from_json_method}\n{to_json_method}")
+                    } else {
+                        from_json_method
+                    };
                     if impl_block.is_empty() {
                         let type_name = &typ.name;
                         impl_block = format!("#[pymethods]\nimpl {type_name} {{\n{from_json_method}\n}}");
@@ -903,7 +913,11 @@ impl Backend for ConfiguredPyo3Backend {
 
         let binding_to_core = crate::codegen::conversions::convertible_types(api);
         let core_to_binding = crate::codegen::conversions::core_to_binding_convertible_types(api, &[]);
-        let input_types = crate::codegen::conversions::input_type_names(api);
+        // `to_json` converts its type back to core, so those types need the conversion even when
+        // no signature takes them. ~keep
+        let mut input_types = crate::codegen::conversions::input_type_names(api);
+        input_types.extend(to_json_types.iter().cloned());
+        crate::codegen::conversions::close_over_field_types(api, &mut input_types);
         let py_field_renames = cfg_fields::py_field_renames(api, config);
         let pyo3_conversion_cfg = crate::codegen::conversions::ConversionConfig {
             option_duration_on_defaults: true,

@@ -8,7 +8,7 @@ use crate::backends::pyo3::gen_bindings::enums::sanitize_python_doc;
 use crate::backends::pyo3::type_map::python_type;
 use crate::core::config::{AdapterPattern, ResolvedCrateConfig, TraitBridgeConfig};
 use crate::core::hash::{self, CommentStyle};
-use crate::core::ir::{ApiSurface, MethodDef, ParamDef, TypeDef, TypeRef};
+use crate::core::ir::{ApiSurface, MethodDef, ParamDef, ReceiverKind, TypeDef, TypeRef};
 
 type OptionsFieldBridges<'a> = std::collections::HashMap<&'a str, (&'a str, Option<&'a str>, Option<&'a str>)>;
 
@@ -181,6 +181,24 @@ pub(super) fn constructor_param_type(ty: &TypeRef) -> String {
     python_type(ty)
 }
 
+/// Append the `to_json` entry for the types `gen_bindings::mod` injects that method into.
+fn with_to_json_stub<'a>(
+    typ: std::borrow::Cow<'a, TypeDef>,
+    to_json_types: &ahash::AHashSet<String>,
+) -> std::borrow::Cow<'a, TypeDef> {
+    if !to_json_types.contains(&typ.name) {
+        return typ;
+    }
+    let mut augmented = typ.into_owned();
+    augmented.methods.push(MethodDef {
+        name: "to_json".to_string(),
+        return_type: TypeRef::String,
+        receiver: Some(ReceiverKind::Ref),
+        ..Default::default()
+    });
+    std::borrow::Cow::Owned(augmented)
+}
+
 /// Return `typ` unchanged, or a clone carrying a synthetic `from_json` static method entry when
 /// `gen_bindings::mod` would inject that staticmethod into the compiled `#[pymethods]` block
 /// (see [`crate::backends::pyo3::gen_bindings::type_has_from_json`]). Routing through a real
@@ -291,6 +309,7 @@ pub fn gen_stubs(
         .partition(|typ| typ.is_opaque);
 
     let has_serde = crate::backends::pyo3::gen_bindings::crate_has_serde(config);
+    let to_json_types = crate::codegen::conversions::pyo3_to_json_type_names(api, has_serde);
 
     let mut body_lines: Vec<String> = Vec::new();
 
@@ -331,7 +350,7 @@ pub fn gen_stubs(
 
     // This stub describes the native module; public dataclass twins are typed by options.py. ~keep
     for typ in &non_opaque {
-        let typ_for_stub = with_from_json_stub(typ, api, has_serde);
+        let typ_for_stub = with_to_json_stub(with_from_json_stub(typ, api, has_serde), &to_json_types);
         body_lines.push(gen_type_stub(
             &typ_for_stub,
             api,

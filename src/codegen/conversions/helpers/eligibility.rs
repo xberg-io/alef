@@ -1,6 +1,6 @@
 use crate::codegen::conversions::helpers::type_discovery::field_references_excluded_type;
 use crate::codegen::shared::binding_fields;
-use crate::core::ir::{ApiSurface, EnumDef, EnumVariant, FieldDef, TypeDef, TypeRef};
+use crate::core::ir::{ApiSurface, CoreWrapper, EnumDef, EnumVariant, FieldDef, TypeDef, TypeRef};
 use ahash::{AHashMap, AHashSet};
 
 /// Build the set of types that can have core→binding From safely generated.
@@ -218,6 +218,80 @@ pub fn core_to_binding_from_impl_emitted(typ: &TypeDef, core_to_binding: &AHashS
 /// extension, its stub, and the doc snippets that call `from_json()` can never drift apart. ~keep
 pub fn pyo3_from_json_eligible(typ: &TypeDef, crate_has_serde: bool, convertible_types: &AHashSet<String>) -> bool {
     crate_has_serde && typ.has_serde && convertible_types.contains(&typ.name)
+}
+
+/// The types pyo3 gives a `to_json` method: those with `from_json` whose binding->core
+/// conversion rebuilds the value `Serialize` needs without substituting or dropping data.
+///
+/// Shared by the `#[pymethods]` injection, the `.pyi` stub and the conversion emitter. ~keep
+pub fn pyo3_to_json_type_names(surface: &ApiSurface, crate_has_serde: bool) -> AHashSet<String> {
+    let from_core = core_to_binding_convertible_types(surface, &[]);
+    let faithful = faithfully_convertible_types(surface);
+    surface
+        .types
+        .iter()
+        .filter(|typ| pyo3_from_json_eligible(typ, crate_has_serde, &from_core) && faithful.contains(&typ.name))
+        .filter(|typ| {
+            !typ.methods.iter().any(|method| method.name == "to_json")
+                && !binding_fields(&typ.fields).any(|field| field.name == "to_json")
+        })
+        .map(|typ| typ.name.clone())
+        .collect()
+}
+
+/// The strict [`convertible_types`] set, narrowed to types that hold everything their core type
+/// serializes: no private state, constructor indirection, sanitized field or opaque handle,
+/// here or in any nested struct.
+fn faithfully_convertible_types(surface: &ApiSurface) -> AHashSet<String> {
+    let mut faithful = convertible_types(surface);
+    faithful.retain(|name| {
+        surface.types.iter().any(|typ| {
+            typ.name == *name
+                && !typ.is_trait
+                && !typ.has_lifetime_params
+                && !typ.has_private_fields
+                && !typ
+                    .methods
+                    .iter()
+                    .any(|method| method.is_static && method.name == "new")
+                && binding_fields(&typ.fields)
+                    .all(|field| field.serde_skip || !field.sanitized || field.core_wrapper == CoreWrapper::Cow)
+        })
+    });
+
+    let struct_names: AHashSet<&str> = surface.types.iter().map(|typ| typ.name.as_str()).collect();
+    loop {
+        let unfaithful: Vec<String> = surface
+            .types
+            .iter()
+            .filter(|typ| faithful.contains(&typ.name))
+            .filter(|typ| {
+                binding_fields(&typ.fields)
+                    .filter(|field| !field.serde_skip)
+                    .any(|field| {
+                        references_any(&field.ty, |name| {
+                            struct_names.contains(name) && !faithful.contains(name)
+                        })
+                    })
+            })
+            .map(|typ| typ.name.clone())
+            .collect();
+        if unfaithful.is_empty() {
+            return faithful;
+        }
+        for name in unfaithful {
+            faithful.remove(&name);
+        }
+    }
+}
+
+fn references_any(ty: &TypeRef, matches: impl Fn(&str) -> bool + Copy) -> bool {
+    match ty {
+        TypeRef::Named(name) => matches(name),
+        TypeRef::Optional(inner) | TypeRef::Vec(inner) => references_any(inner, matches),
+        TypeRef::Map(key, value) => references_any(key, matches) || references_any(value, matches),
+        _ => false,
+    }
 }
 
 pub(crate) fn is_field_convertible(

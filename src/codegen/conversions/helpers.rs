@@ -16,7 +16,7 @@ pub(crate) use core_wrappers::{
 pub use eligibility::{
     can_generate_conversion, can_generate_enum_conversion, can_generate_enum_conversion_from_core, convertible_types,
     core_to_binding_convertible_types, core_to_binding_from_impl_emitted, has_sanitized_fields, is_newtype,
-    is_tuple_variant, pyo3_from_json_eligible, variant_emits_tuple_form,
+    is_tuple_variant, pyo3_from_json_eligible, pyo3_to_json_type_names, variant_emits_tuple_form,
 };
 pub(crate) use eligibility::{is_tuple_type_name, is_vec_of_named};
 pub use enum_arms::{binding_to_core_match_arm_ext_cfg, core_to_binding_match_arm_ext_cfg};
@@ -38,4 +38,4 @@ pub(crate) use primitives::{
     binding_prim_str, core_prim_str, is_f32_vec, needs_f64_cast, needs_i32_cast, needs_i64_cast,
 };
 pub(crate) use text_value::{text_value_companion, text_value_enum_names, text_value_field_is_optional};
-pub use type_discovery::{field_references_excluded_type, input_type_names};
+pub use type_discovery::{close_over_field_types, field_references_excluded_type, input_type_names};

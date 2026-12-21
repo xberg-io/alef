@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Python: generated pyclasses with `from_json` now also have `to_json()`, declared in the `.pyi` stub, when the core type can be rebuilt faithfully from the binding (no private fields, sanitized fields or explicit `new` constructor, here or in nested structs) (xberg-io/xberg#4358).
+
 ### Removed
 
 - **BREAKING:** `[workspace.format]`, `[workspace.format_overrides]` and the per-crate `format` / `format_overrides` keys are no longer silently ignored; `alef.toml` containing them now fails with an error naming the replacement. Delete the keys: formatting is always delegated to poly (configure it in `poly.toml`).

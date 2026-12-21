@@ -17,6 +17,7 @@ static TEMPLATES: &[(&str, &str)] = &[
         "from_json_method.jinja",
         include_str!("templates/from_json_method.jinja"),
     ),
+    ("to_json_method.jinja", include_str!("templates/to_json_method.jinja")),
     (
         "trait_bridge/import_item.jinja",
         include_str!("templates/trait_bridge/import_item.jinja"),

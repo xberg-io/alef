@@ -66,6 +66,13 @@ pub fn input_type_names(surface: &ApiSurface) -> AHashSet<String> {
         }
     }
 
+    close_over_field_types(surface, &mut names);
+
+    names
+}
+
+/// Extend `names` with every type reachable through the fields of the types and enums already in it.
+pub fn close_over_field_types(surface: &ApiSurface, names: &mut AHashSet<String>) {
     let mut changed = true;
     while changed {
         changed = false;
@@ -103,8 +110,6 @@ pub fn input_type_names(surface: &ApiSurface) -> AHashSet<String> {
             }
         }
     }
-
-    names
 }
 
 /// Recursively collect all `Named(name)` from a TypeRef.

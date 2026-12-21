@@ -1,0 +1,4 @@
+    fn to_json(&self) -> pyo3::PyResult<String> {
+        let core: {{ core_type_path }} = self.clone().into();
+        serde_json::to_string(&core).map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))
+    }

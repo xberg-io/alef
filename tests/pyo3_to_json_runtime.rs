@@ -1,0 +1,150 @@
+use alef::backends::pyo3::Pyo3Backend;
+use alef::core::backend::Backend;
+use alef::core::config::{NewAlefConfig, ResolvedCrateConfig};
+use alef::core::ir::ApiSurface;
+use std::path::Path;
+use std::process::Command;
+
+#[path = "support/python_native.rs"]
+mod python_native;
+
+const CORE: &str = r#"
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct Span {
+    pub start: u32,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub enum Kind {
+    #[serde(rename = "plain-text")]
+    Text,
+    Table,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Document {
+    pub mime_type: String,
+    #[serde(rename = "type")]
+    pub kind: Kind,
+    pub spans: Vec<Span>,
+    #[serde(skip)]
+    pub cache: u32,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Guarded {
+    pub value: u32,
+    secret: u32,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct Request {
+    pub value: u32,
+}
+"#;
+
+const PROBE: &str = r##"
+#[cfg(test)]
+mod probe {
+    #[test]
+    fn to_json_round_trips_through_from_json() {
+        let payload = r#"{"mimeType":"text/html","type":"plain-text","spans":[{"start":3}]}"#;
+        let first = super::Document::from_json(payload.to_string()).unwrap().to_json().unwrap();
+        assert_eq!(first, payload);
+        let second = super::Document::from_json(first.clone()).unwrap().to_json().unwrap();
+        assert_eq!(second, first);
+    }
+}
+"##;
+
+fn surface(root: &Path) -> (ApiSurface, ResolvedCrateConfig) {
+    write(
+        root,
+        "sample-core/Cargo.toml",
+        "[package]\nname='sample-core'\nversion='0.1.0'\nedition='2024'\n[dependencies]\nserde={version='1',features=['derive']}\n",
+    );
+    write(root, "sample-core/src/lib.rs", CORE);
+    let source = root.join("sample-core/src/lib.rs");
+    let api = alef::extract::extractor::extract(&[&source], "sample-core", "0.1.0", None).unwrap();
+    // The backend reads the binding crate's manifest to decide whether serde is available.
+    write(
+        root,
+        "sample-py/Cargo.toml",
+        "[package]\nname='to-json-probe'\nversion='0.0.0'\nedition='2024'\n[dependencies]\nsample-core={path='../sample-core'}\npyo3={version='0.30',features=['auto-initialize']}\nserde={version='1',features=['derive']}\nserde_json='1'\n",
+    );
+    let mut config = toml::from_str::<NewAlefConfig>(
+        "[workspace]\nlanguages=['python']\n[[crates]]\nname='sample-core'\nsources=[]\n[crates.python]\nmodule_name='_sample'\n[crates.python.stubs]\noutput='sample'\n",
+    )
+    .unwrap()
+    .resolve()
+    .unwrap()
+    .remove(0);
+    config.output_paths.insert("python".into(), root.join("sample-py/src"));
+    (api, config)
+}
+
+#[test]
+fn should_emit_to_json_only_where_the_value_serializes_faithfully() {
+    let directory = tempfile::tempdir().unwrap();
+    let (api, config) = surface(directory.path());
+    let stubs = Pyo3Backend.generate_type_stubs(&api, &config).unwrap();
+    assert_eq!(stubs.len(), 1);
+    let class = |name: &str| {
+        let stub = &stubs[0].content;
+        let start = stub.find(&format!("class {name}:")).unwrap();
+        let rest = &stub[start + 1..];
+        rest[..rest.find("\nclass ").unwrap_or(rest.len())].to_string()
+    };
+    assert!(
+        class("Document").contains("def to_json(self) -> str: ..."),
+        "{}",
+        stubs[0].content
+    );
+    assert!(class("Span").contains("def to_json(self) -> str: ..."));
+    // Private state is not held by the binding, so serializing would invent it.
+    assert!(!class("Guarded").contains("def to_json"));
+    // Deserialize without Serialize.
+    assert!(!class("Request").contains("def to_json"));
+}
+
+#[test]
+fn should_round_trip_to_json_through_from_json_in_the_generated_extension() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let (api, config) = surface(root);
+    let generated = Pyo3Backend.generate_bindings(&api, &config).unwrap();
+    assert_eq!(generated.len(), 1);
+    write(
+        root,
+        "sample-py/src/lib.rs",
+        &format!("{}\n{PROBE}", generated[0].content),
+    );
+    let mut command = Command::new("cargo");
+    python_native::configure_python(&mut command);
+    let tested = command
+        .args(["test", "--quiet", "--lib"])
+        .current_dir(root.join("sample-py"))
+        .env(
+            "CARGO_TARGET_DIR",
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("target/pyo3-to-json-probe"),
+        )
+        .env("RUSTC_WRAPPER", "")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&tested.stdout);
+    assert!(
+        tested.status.success(),
+        "stdout={stdout} stderr={}",
+        String::from_utf8_lossy(&tested.stderr)
+    );
+    assert!(stdout.contains("1 passed"), "{stdout}");
+}
+
+fn write(root: &Path, relative: &str, content: &str) {
+    let path = root.join(relative);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, content).unwrap();
+}
