@@ -69,6 +69,7 @@ fn python_snippet_report(sample_base_url: Option<&str>) -> SnippetGenerationRepo
         ..SnippetConfig::default()
     };
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],
@@ -121,6 +122,7 @@ fn python_snippet_report_with_template_and_manifest(
         ..SnippetConfig::default()
     };
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],
@@ -212,6 +214,7 @@ fn an_explicit_mock_url_placeholder_resolves_against_the_configured_sample_base_
         ..SnippetConfig::default()
     };
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],
@@ -328,6 +331,7 @@ fn a_fixture_that_declares_its_own_absolute_url_is_not_reported_as_a_placeholder
         ..SnippetConfig::default()
     };
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],
@@ -390,6 +394,7 @@ fn an_unusable_sample_base_url_fails_generation_naming_the_config_key() {
         ..SnippetConfig::default()
     };
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],
@@ -549,6 +554,7 @@ fn a_missing_sample_url_manifest_fails_generation_naming_the_path() {
         ..SnippetConfig::default()
     };
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],
@@ -586,6 +592,7 @@ fn a_malformed_sample_url_manifest_fails_generation_naming_the_path() {
         ..SnippetConfig::default()
     };
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],
@@ -618,6 +625,7 @@ fn python_snippet_report_with_acknowledgements(
         ..SnippetConfig::default()
     };
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],

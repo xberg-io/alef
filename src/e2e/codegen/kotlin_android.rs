@@ -391,4 +391,60 @@ mod tests {
              just the false positive on `results`:\n{android_body}"
         );
     }
+    fn union_ir() -> (Vec<TypeDef>, Vec<crate::core::ir::EnumDef>, Vec<FunctionDef>) {
+        use crate::core::ir::{EnumDef, EnumVariant};
+        let (mut type_defs, functions) = batch_result_ir();
+        type_defs[2].fields.push(FieldDef {
+            name: "format".into(),
+            ty: TypeRef::Optional(Box::new(TypeRef::Named("FormatMetadata".into()))),
+            optional: true,
+            ..FieldDef::default()
+        });
+        type_defs.push(TypeDef {
+            name: "HtmlMetadata".into(),
+            fields: vec![FieldDef {
+                name: "title".into(),
+                ty: TypeRef::Optional(Box::new(TypeRef::String)),
+                optional: true,
+                ..FieldDef::default()
+            }],
+            ..TypeDef::default()
+        });
+        let enums = vec![EnumDef {
+            name: "FormatMetadata".into(),
+            variants: vec![EnumVariant {
+                name: "Html".into(),
+                fields: vec![FieldDef {
+                    name: "_0".into(),
+                    ty: TypeRef::Named("HtmlMetadata".into()),
+                    ..FieldDef::default()
+                }],
+                ..EnumVariant::default()
+            }],
+            ..EnumDef::default()
+        }];
+        (type_defs, enums, functions)
+    }
+
+    #[test]
+    fn kotlin_android_docs_snippet_narrows_a_tagged_union_variant_instead_of_reading_a_property() {
+        let (type_defs, enums, functions) = union_ir();
+        let fixture = batch_result_fixture("results[0].metadata.format.html.title");
+        let mut e2e_config = batch_result_e2e_config();
+        for name in ["format", "html", "title"] {
+            e2e_config.result_fields.insert(name.to_string());
+        }
+        e2e_config
+            .fields_method_calls
+            .insert("results[0].metadata.format.html".to_string());
+        let config = ResolvedCrateConfig::default();
+        let body = KotlinAndroidE2eCodegen
+            .render_snippet_body_with_functions(&fixture, &e2e_config, &config, &type_defs, &enums, &functions, &[])
+            .expect("kotlin_android snippet renders");
+        assert!(
+            body.contains("as? FormatMetadata.Html)?.metadata?.title"),
+            "the variant must be reached by a cast, not a lowercase property:\n{body}"
+        );
+        assert!(!body.contains(".html"), "no `.html` property read may remain:\n{body}");
+    }
 }

@@ -37,6 +37,7 @@ fn binding_excluded_function_drops_the_non_rust_cell_but_keeps_rust() {
     }];
     let crate_config = ResolvedCrateConfig::default();
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],
@@ -107,6 +108,7 @@ fn non_excluded_function_still_enters_expected_and_generated() {
     }];
     let crate_config = ResolvedCrateConfig::default();
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],

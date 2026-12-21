@@ -56,6 +56,7 @@ fn report(python_override: &str, languages: &[&str], fixture: Fixture) -> Snippe
         ..SnippetConfig::default()
     };
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],

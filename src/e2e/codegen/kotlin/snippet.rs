@@ -298,7 +298,19 @@ pub(crate) fn render_in_session(
         class_name
     };
 
-    let presentation = session.resolve(fixture, e2e_config, lang);
+    let field_resolver = crate::e2e::field_access::FieldResolver::new(
+        e2e_config.effective_fields(call),
+        e2e_config.effective_fields_optional(call),
+        e2e_config.effective_result_fields(call),
+        e2e_config.effective_fields_array(call),
+        e2e_config.effective_fields_method_calls(call),
+    );
+    let field_resolver = session.enrich_variant_fields(
+        field_resolver,
+        crate::e2e::codegen::presentation::VariantAccessorBackend::Kotlin,
+        super::variant_accessors::build_variant_accessor_map,
+    );
+    let presentation = session.resolve_with(fixture, e2e_config, lang, &field_resolver);
     let result_var = call.effective_result_var();
     Ok(crate::e2e::template_env::render(
         "kotlin/snippet_body.jinja",

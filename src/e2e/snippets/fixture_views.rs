@@ -12,6 +12,7 @@ pub(super) struct SnippetRenderContext<'a> {
     pub(super) enums: &'a [EnumDef],
     pub(super) functions: &'a [crate::core::ir::FunctionDef],
     pub(super) errors: &'a [crate::core::ir::ErrorDef],
+    pub(super) excluded_type_names: &'a [String],
 }
 
 /// ~keep `errors` is `ApiSurface::errors`. Only a caller that holds it can let a snippet name the
@@ -38,6 +39,7 @@ pub fn generate_snippet_report(
             enums,
             functions,
             errors,
+            excluded_type_names: &[],
         };
         generate_snippet_report_with_extensions(fixtures, languages, snippets, &context, extensions)
     })
@@ -61,6 +63,10 @@ pub(in crate::e2e) fn generate_fixture_snippet_report(
     crate_config: &ResolvedCrateConfig,
     api: crate::e2e::fixture_api::FixtureApi<'_>,
 ) -> Result<SnippetGenerationReport> {
+    let excluded_type_names: Vec<String> = api
+        .excluded_type_paths
+        .map(|paths| paths.keys().cloned().collect())
+        .unwrap_or_default();
     let canonical = SnippetRenderContext {
         e2e,
         crate_config,
@@ -68,6 +74,7 @@ pub(in crate::e2e) fn generate_fixture_snippet_report(
         enums: api.enums,
         functions: api.functions,
         errors: api.errors,
+        excluded_type_names: &excluded_type_names,
     };
     let projected = api.projected().map(|api| SnippetRenderContext {
         type_defs: api.type_defs,

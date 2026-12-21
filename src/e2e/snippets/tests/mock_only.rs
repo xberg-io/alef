@@ -46,6 +46,7 @@ fn python_report(mock_only: bool, fixtures: &[Fixture]) -> Result<SnippetGenerat
         ..SnippetConfig::default()
     };
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],
@@ -184,6 +185,7 @@ fn a_per_fixture_sample_url_overrides_a_configured_corpus_base_for_that_fixture_
         ..SnippetConfig::default()
     };
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],
@@ -235,6 +237,7 @@ fn mock_only_alongside_a_configured_sample_base_url_fails_the_run() {
         ..SnippetConfig::default()
     };
     let context = SnippetRenderContext {
+        excluded_type_names: &[],
         e2e: &e2e,
         crate_config: &crate_config,
         type_defs: &[],

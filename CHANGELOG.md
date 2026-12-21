@@ -13,6 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Swift snippets classify binding-excluded types as opaque `RustBridge` aliases, so their fields
+  render as method calls instead of properties (#1175).
+- Kotlin snippets narrow tagged-union variants with `as?` and the variant's payload property
+  instead of reading a lowercase variant property, and the Kotlin validator treats an
+  unresolved reference as a missing dependency only when it comes from an `import`, so a real
+  compile error is reported as failed instead of unavailable (#1176).
+
 - E2E: the Elixir `test_helper.exs` no longer uses `System.put_env` for `[e2e.env]` (the NIF's libc
   `getenv` never sees it); it stops with a message naming the variables to export before
   `mix test` (#1160).

@@ -5,6 +5,15 @@ pub(super) trait OptionalFieldSet {
     fn contains(&self, name: &str) -> bool;
 }
 
+/// Treats every path as optional, for a chain rooted at an already-nullable receiver.
+pub(super) struct AlwaysOptional;
+
+impl OptionalFieldSet for AlwaysOptional {
+    fn contains(&self, _name: &str) -> bool {
+        true
+    }
+}
+
 impl OptionalFieldSet for HashSet<String> {
     fn contains(&self, name: &str) -> bool {
         HashSet::contains(self, name)
