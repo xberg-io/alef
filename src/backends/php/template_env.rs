@@ -13,6 +13,7 @@ static TEMPLATES: &[(&str, &str)] = &[
         "php_stream_body.rs.jinja",
         include_str!("templates/php_stream_body.rs.jinja"),
     ),
+    ("php_runtime.rs.jinja", include_str!("templates/php_runtime.rs.jinja")),
     (
         "php_stream_wrapper.php.jinja",
         include_str!("templates/php_stream_wrapper.php.jinja"),

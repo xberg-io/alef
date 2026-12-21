@@ -1,7 +1,4 @@
-let result = alef_magnus_run_without_gvl(move || {
-    let _async_guard = alef_magnus_enter_async_runtime();
-    alef_magnus_runtime().block_on(async { {{ core_call }}.await })
-});
+let result = alef_magnus_block_on(move || alef_magnus_runtime().block_on(async { {{ core_call }}.await }))?;
 {% if has_error -%}
 let result = result.map_err(alef_magnus_err)?;
 {% endif -%}

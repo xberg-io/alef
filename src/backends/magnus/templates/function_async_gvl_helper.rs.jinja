@@ -35,6 +35,34 @@ fn alef_magnus_is_detached_ruby_thread() -> bool {
         && ALEF_MAGNUS_ASYNC_RUNTIME_DEPTH.with(|depth| depth.get() == 0)
 }
 
+/// Starts a thread that serves a bridge dispatcher's queue while the dispatcher is busy.
+type AlefMagnusReliefStarter = std::rc::Rc<dyn Fn(&magnus::Ruby) -> AlefMagnusRelief>;
+
+std::thread_local! {
+    #[allow(dead_code)]
+    static ALEF_MAGNUS_DISPATCH_RELIEF: std::cell::RefCell<Option<AlefMagnusReliefStarter>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Stops the relief thread when the dispatcher's re-entrant call returns.
+#[allow(dead_code)]
+struct AlefMagnusRelief(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl Drop for AlefMagnusRelief {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::Release);
+    }
+}
+
+/// A host callback running on a dispatcher thread that re-enters the library would otherwise wait
+/// for a callback only that same thread can run. ~keep
+#[allow(dead_code)]
+fn alef_magnus_relieve_dispatcher() -> Option<AlefMagnusRelief> {
+    let start = ALEF_MAGNUS_DISPATCH_RELIEF.with(|slot| slot.borrow().clone())?;
+    let ruby = magnus::Ruby::get().ok()?;
+    Some(start(&ruby))
+}
+
 /// Run owned Rust work while the calling Ruby thread releases the GVL.
 ///
 /// Every binding wrapper converts its Ruby arguments to owned Rust data before this call and

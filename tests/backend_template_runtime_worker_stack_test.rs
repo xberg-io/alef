@@ -530,7 +530,7 @@ fn dart_trait_bridge_template_delegates_to_the_shared_runtime() {
 /// so it carries the stack guarantee for the whole PHP surface.
 #[test]
 fn php_shared_worker_runtime_is_built_with_an_explicit_worker_stack() {
-    let source = include_str!("../src/backends/php/gen_bindings/helpers/runtime.rs");
+    let source = include_str!("../src/backends/php/templates/php_runtime.rs.jinja");
     assert!(
         source.contains(MULTI_THREAD_BUILDER),
         "PHP shared worker runtime must use the multi-thread builder"

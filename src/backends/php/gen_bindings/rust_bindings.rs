@@ -267,7 +267,14 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
     let extension_name = config.php_extension_name();
     let php_namespace = php_autoload_namespace(config);
 
-    let adapter_bodies = crate::adapters::build_adapter_bodies(config, Language::Php)?;
+    let mut adapter_bodies = crate::adapters::build_adapter_bodies(config, Language::Php)?;
+    crate::adapters::lock_stream_receivers(
+        &mut adapter_bodies,
+        &config.adapters,
+        &mutex_types,
+        "self.inner.",
+        "self.inner.lock().unwrap_or_else(|e| e.into_inner()).",
+    );
 
     // ~keep Source order, not a hash set: the PHP backend is the only one that *iterates* these keys
     // to emit methods (`types::gen_opaque_struct_methods_with_exclude`), and an `AHashSet` is seeded

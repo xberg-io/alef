@@ -16,7 +16,7 @@ fn streaming_methods_compile_the_configured_core_dispatch() {
     for (path, expected) in paths {
         let config = adapter(AdapterPattern::Streaming, path);
         let adapter = StreamingAdapter::from_config(&config, "Sample", "sample").unwrap();
-        let body = gen_streaming_method_body(&adapter).unwrap();
+        let body = gen_streaming_method_body(&adapter, false).unwrap();
         assert!(
             body.contains("fn public_events("),
             "public alias must remain on the binding"
@@ -28,7 +28,7 @@ fn streaming_methods_compile_the_configured_core_dispatch() {
     let config = adapter(AdapterPattern::Streaming, "events()");
     let adapter = StreamingAdapter::from_config(&config, "Sample", "sample").unwrap();
     assert!(
-        gen_streaming_method_body(&adapter)
+        gen_streaming_method_body(&adapter, false)
             .unwrap_err()
             .to_string()
             .contains("parsing adapter Rust callable")

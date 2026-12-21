@@ -1,18 +1,55 @@
+/// The stack every async wrapper and stream iterator gets: a deep future overflows the far smaller
+/// stack of a Ruby thread or fiber. ~keep
+#[allow(dead_code)]
+const MAGNUS_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
+
 /// The single Tokio runtime every async Ruby wrapper and stream iterator drives.
 ///
-/// Building a runtime (and its worker threads) per call is slow. One process-wide runtime keeps
-/// the 16 MiB worker stack so a deep extraction future cannot overflow the ~2 MB default and
-/// abort the process with SIGBUS. `block_on` still polls the future on the calling thread, so the
-/// GVL-reacquisition contract of `alef_magnus_run_without_gvl` is unchanged. ~keep
+/// Keyed by process id: a forked child inherits the parent's runtime without its worker threads, so
+/// the first call in the child builds a new one and leaks the old. ~keep
 #[allow(dead_code)]
 fn alef_magnus_runtime() -> &'static tokio::runtime::Runtime {
-    static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
-    RUNTIME.get_or_init(|| {
-        const MAGNUS_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
+    static RUNTIME: std::sync::Mutex<Option<(u32, &'static tokio::runtime::Runtime)>> = std::sync::Mutex::new(None);
+    let process = std::process::id();
+    let mut slot = RUNTIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some((owner, runtime)) = *slot {
+        if owner == process {
+            return runtime;
+        }
+    }
+    let runtime: &'static tokio::runtime::Runtime = Box::leak(Box::new(
         tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .thread_stack_size(MAGNUS_RUNTIME_STACK_SIZE_BYTES)
             .build()
-            .expect("failed to build the shared Ruby runtime")
+            .expect("failed to build the shared Ruby runtime"),
+    ));
+    *slot = Some((process, runtime));
+    runtime
+}
+
+/// Run `drive`, which blocks on a future, with the GVL released and on a stack of its own.
+///
+/// The future is polled on the calling thread, so it need not be `Send` and may borrow. Nothing
+/// inside may call into Ruby: the VM does not know the other stack, and the async guard sends host
+/// callbacks to the bridge dispatcher instead. A panic is returned as a `RuntimeError`. ~keep
+#[allow(dead_code)]
+fn alef_magnus_block_on<T>(drive: impl FnOnce() -> T) -> Result<T, magnus::Error> {
+    let _relief = alef_magnus_relieve_dispatcher();
+    alef_magnus_run_without_gvl(move || {
+        let _async_guard = alef_magnus_enter_async_runtime();
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+            stacker::grow(MAGNUS_RUNTIME_STACK_SIZE_BYTES, drive)
+        }))
+    })
+    .map_err(|payload| {
+        let message = payload
+            .downcast_ref::<&str>()
+            .map(|message| (*message).to_string())
+            .or_else(|| payload.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "unknown error".to_string());
+        // SAFETY: `alef_magnus_run_without_gvl` returned, so this Ruby thread holds the GVL.
+        let ruby = unsafe { magnus::Ruby::get_unchecked() };
+        magnus::Error::new(ruby.exception_runtime_error(), format!("Rust panic: {message}"))
     })
 }

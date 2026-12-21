@@ -105,10 +105,8 @@ fn opaque_async_method_runs_block_on_without_the_gvl() {
         false,
     );
     assert!(
-        code.contains("alef_magnus_run_without_gvl(move ||")
-            && code.contains("alef_magnus_enter_async_runtime()")
-            && code.contains("alef_magnus_runtime().block_on("),
-        "an async instance method must run block_on detached and mark async runtime depth: {code}"
+        code.contains("alef_magnus_block_on(move ||") && code.contains("alef_magnus_runtime().block_on("),
+        "an async instance method must run block_on through the helper that detaches from the GVL: {code}"
     );
     assert!(
         code.contains("let result = result.map_err(alef_magnus_err)?;"),
