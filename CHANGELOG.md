@@ -45,6 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Elixir: a trait callback that calls back into the same plugin no longer deadlocks until the 10s
   timeout. A callback that throws or exits now fails its call at once, and the log names the module
   and method.
+- Elixir: without a `[crates.elixir]` section the NIF registered as `NativeModule.Native` and failed
+  to load.
 - Dart: carried skipped fields no longer move out of a core struct that implements `Drop` (E0509), and
   a carried struct keeps its durations, paths and nested `Option`s exactly instead of through the
   narrower mirror fields. Enum payloads and map values inside such a struct still use the mirror form.
