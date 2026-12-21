@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Elixir: a function or method that takes or returns a `dyn Trait` no trait bridge carries is left
+  out with a warning instead of generating a NIF crate that does not compile.
 - Elixir: `Jason.encode!` of a returned or default struct keeps serde's tag for internally tagged
   enum fields, including enums with only unit variants and enums nested in a variant payload, so the
   JSON is accepted again. Optional lists and maps of such enums no longer encode the wrapping value

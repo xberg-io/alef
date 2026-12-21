@@ -11,6 +11,7 @@ mod config_marshalling_tests;
 mod determinism;
 mod dto_term_decoding_tests;
 mod scheduler;
+mod trait_object_items;
 
 fn test_config() -> ResolvedCrateConfig {
     let toml = r#"
