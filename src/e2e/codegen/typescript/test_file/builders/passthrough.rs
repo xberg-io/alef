@@ -2,22 +2,28 @@
 //!
 //! An internally tagged enum whose payloads all flatten (a chat message list, say) has no
 //! `#[napi]` type: the binding deserializes the raw object. Its `.d.ts` union still declares the
-//! payload members in camelCase, so copying the fixture's serde keys through fails `tsc`.
+//! payload members in camelCase, so copying the fixture's serde keys through fails `tsc`. Only
+//! struct member names are translated: every value, map key and flattened entry reaches core as
+//! JSON, so it keeps its serde form.
 
 use super::*;
+use crate::core::ir::FieldDef;
 
-/// The literal for `value`, keyed and valued the way the `.d.ts` union declares it. `None` for
-/// every other passthrough enum shape, whose wire value must reach the binding unchanged.
-#[allow(clippy::too_many_arguments)]
+struct Wire<'a> {
+    docs_files: &'a [crate::e2e::fixture::FixtureDocsFileInput],
+    type_defs: &'a [TypeDef],
+    enums: &'a [EnumDef],
+}
+
+/// The literal for `value`, keyed the way the `.d.ts` union declares it. `None` for every other
+/// passthrough enum shape, whose wire value must reach the binding unchanged.
 pub(super) fn tagged_literal(
     value: &serde_json::Value,
     enum_def: &EnumDef,
-    enum_fields: &std::collections::HashMap<String, String>,
     docs_files: &[crate::e2e::fixture::FixtureDocsFileInput],
     pointer: &str,
     type_defs: &[TypeDef],
     enums: &[EnumDef],
-    referenced_enums: &mut std::collections::BTreeSet<String>,
 ) -> Option<String> {
     if !crate::backends::napi::is_fully_flattened_internal_enum(enum_def, type_defs) {
         return None;
@@ -33,35 +39,161 @@ pub(super) fn tagged_literal(
                 enum_def.serde_rename_all.as_deref(),
             ))
     })?;
-    let payload_type = variant.fields.first().map(|field| &field.ty);
-    let mut render = |members: serde_json::Map<String, serde_json::Value>| {
-        let literal = node_value_expression(
-            &serde_json::Value::Object(members),
-            "",
-            enum_fields,
-            docs_files,
-            pointer,
-            payload_type,
-            type_defs,
-            enums,
-            None,
-            referenced_enums,
-        );
-        Some(literal.strip_prefix('{')?.strip_suffix('}')?.trim().to_string())
+    let wire = Wire {
+        docs_files,
+        type_defs,
+        enums,
     };
-    // The tag keeps its place among the members, which are rendered in two runs around it.
-    let before = object.iter().take_while(|(key, _)| *key != tag);
-    let after = object.iter().skip_while(|(key, _)| *key != tag).skip(1);
+    let payload = variant.fields.first().and_then(|field| wire.struct_of(&field.ty));
     let tag_entry = format!(
         "{}: {}",
         js_object_key(&crate::codegen::json_wire_types::js_tag_key(enum_def)),
         json_to_js(tag_value)
     );
-    let entries = [
-        render(before.map(|(key, value)| (key.clone(), value.clone())).collect())?,
-        tag_entry,
-        render(after.map(|(key, value)| (key.clone(), value.clone())).collect())?,
-    ];
-    let entries: Vec<String> = entries.into_iter().filter(|entry| !entry.is_empty()).collect();
-    Some(format!("{{ {} }}", entries.join(", ")))
+    Some(wire.object(object, payload, pointer, Some((tag, tag_entry))))
+}
+
+impl<'a> Wire<'a> {
+    fn struct_of(&self, ty: &TypeRef) -> Option<&'a TypeDef> {
+        match ty {
+            TypeRef::Optional(inner) => self.struct_of(inner),
+            TypeRef::Named(name) => self.type_defs.iter().find(|definition| definition.name == *name),
+            _ => None,
+        }
+    }
+
+    /// An object literal for a struct, each member once and in fixture order. `tag` is the
+    /// discriminant member of a tagged payload, already rendered.
+    fn object(
+        &self,
+        object: &serde_json::Map<String, serde_json::Value>,
+        owner: Option<&'a TypeDef>,
+        pointer: &str,
+        tag: Option<(&str, String)>,
+    ) -> String {
+        let is_tag = |key: &str| tag.as_ref().is_some_and(|(tag_key, _)| *tag_key == key);
+        if let Some(definition) = owner {
+            let mut members = object.clone();
+            members.retain(|key, _| !is_tag(key));
+            let site = RefusalSite::Nested {
+                via: format!("member `{pointer}`"),
+            };
+            refuse_undeclared_json_keys(&members, &definition.name, self.type_defs, site);
+        }
+        let entries: Vec<String> = object
+            .iter()
+            .map(|(key, value)| match &tag {
+                Some((tag_key, entry)) if tag_key == key => entry.clone(),
+                _ => {
+                    let child = json_pointer_child(pointer, key);
+                    match owner.and_then(|definition| self.member(definition, key)) {
+                        Some((name, ty)) => format!("{}: {}", js_object_key(&name), self.value(value, ty, &child)),
+                        None => format!(
+                            "{}: {}",
+                            node_field_public_key(None, key),
+                            self.value(value, None, &child)
+                        ),
+                    }
+                }
+            })
+            .collect();
+        let literal = if entries.is_empty() {
+            "{}".to_string()
+        } else {
+            format!("{{ {} }}", entries.join(", "))
+        };
+        // The typings group flattened entries under one member, which the wire does not have.
+        if owner.is_some_and(|definition| definition.fields.iter().any(|field| field.serde_flatten)) {
+            format!("{literal} as never")
+        } else {
+            literal
+        }
+    }
+
+    /// The member name to write for wire key `key` of `owner`, and its type. A flattened struct
+    /// contributes its own members; a flattened map keeps the key, which is data.
+    fn member(&self, owner: &'a TypeDef, key: &str) -> Option<(String, Option<&'a TypeRef>)> {
+        if let Some(field) = resolve_owner_field(Some(owner), key).filter(|field| !field.serde_flatten) {
+            return Some((declared_name(owner, field), Some(&field.ty)));
+        }
+        let flattened = || owner.fields.iter().filter(|field| field.serde_flatten);
+        flattened()
+            .filter_map(|field| self.struct_of(&field.ty))
+            .find_map(|inner| {
+                resolve_owner_field(Some(inner), key)?;
+                self.member(inner, key)
+            })
+            .or_else(|| {
+                flattened().find_map(|field| match &field.ty {
+                    TypeRef::Map(_, value) => Some((key.to_string(), Some(value.as_ref()))),
+                    TypeRef::Json => Some((key.to_string(), None)),
+                    _ => None,
+                })
+            })
+    }
+
+    fn value(&self, value: &serde_json::Value, ty: Option<&'a TypeRef>, pointer: &str) -> String {
+        if let Some(file) = self.docs_files.iter().find(|file| file.field == pointer) {
+            return docs_file_expression(file);
+        }
+        let ty = match ty {
+            Some(TypeRef::Optional(inner)) => Some(inner.as_ref()),
+            other => other,
+        };
+        match (ty, value) {
+            (_, serde_json::Value::Null) => json_to_js(value),
+            (Some(TypeRef::Named(name)), _) => match (self.struct_of(&TypeRef::Named(name.clone())), value) {
+                (Some(definition), serde_json::Value::Object(object)) => {
+                    self.object(object, Some(definition), pointer, None)
+                }
+                // The typings name the enum, whose members napi spells its own way.
+                _ if self.enums.iter().any(|definition| definition.name == *name) => {
+                    format!("{} as never", json_to_js(value))
+                }
+                _ => json_to_js(value),
+            },
+            // The typings declare a `Uint8Array`; core reads the JSON.
+            (Some(TypeRef::Bytes), _) => format!("{} as never", json_to_js(value)),
+            (Some(TypeRef::Vec(inner)), serde_json::Value::Array(items)) => {
+                let items: Vec<String> = items
+                    .iter()
+                    .enumerate()
+                    .map(|(index, item)| {
+                        self.value(item, Some(inner), &json_pointer_child(pointer, &index.to_string()))
+                    })
+                    .collect();
+                format!("[{}]", items.join(", "))
+            }
+            (Some(TypeRef::Map(_, inner)), serde_json::Value::Object(object)) => {
+                let entries: Vec<String> = object
+                    .iter()
+                    .map(|(key, item)| {
+                        let child = json_pointer_child(pointer, key);
+                        format!("{}: {}", js_object_key(key), self.value(item, Some(inner), &child))
+                    })
+                    .collect();
+                format!("{{ {} }}", entries.join(", "))
+            }
+            _ => json_to_js(value),
+        }
+    }
+}
+
+/// The camelCased Rust name the typings declare, unless a sibling's wire name claims it, in which
+/// case the binding reads the camelCased wire name instead.
+fn declared_name(owner: &TypeDef, field: &FieldDef) -> String {
+    let camel_wire = |other: &FieldDef| {
+        let wire = crate::codegen::naming::wire_field_name(
+            &other.name,
+            other.serde_rename.as_deref(),
+            owner.serde_rename_all.as_deref(),
+        );
+        crate::codegen::naming::apply_serde_rename_all(&wire, Some("camelCase"))
+    };
+    let declared = crate::codegen::naming::to_node_name(&field.name);
+    let taken = owner
+        .fields
+        .iter()
+        .any(|other| other.name != field.name && camel_wire(other) == declared);
+    if taken { camel_wire(field) } else { declared }
 }

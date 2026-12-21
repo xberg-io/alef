@@ -14,6 +14,17 @@ pub fn emit_test_backend(
     fixture: &crate::e2e::fixture::Fixture,
     enums: &[crate::core::ir::EnumDef],
 ) -> TestBackendEmission {
+    emit_test_backend_with_opaque_types(trait_bridge, methods, fixture, enums, &Default::default())
+}
+
+/// [`emit_test_backend`] with the opaque handle names, which the binding never writes back.
+pub(in crate::e2e::codegen) fn emit_test_backend_with_opaque_types(
+    trait_bridge: &crate::core::config::TraitBridgeConfig,
+    methods: &[&crate::core::ir::MethodDef],
+    fixture: &crate::e2e::fixture::Fixture,
+    enums: &[crate::core::ir::EnumDef],
+    opaque_types: &std::collections::HashSet<String>,
+) -> TestBackendEmission {
     use crate::backends::swift::type_map::SwiftMapper;
     use crate::codegen::defaults::language_defaults;
     use crate::codegen::type_mapper::TypeMapper as _;
@@ -82,8 +93,7 @@ pub fn emit_test_backend(
         // write-back parameter type as `String?`, so the stub must match it instead of returning
         // `Void` from the Rust trait's unit return (#1115). Resolved through the same helper the
         // binding uses. ~keep
-        let writeback =
-            crate::codegen::generators::trait_bridge::writeback_param(method, &std::collections::HashSet::new());
+        let writeback = crate::codegen::generators::trait_bridge::writeback_param(method, opaque_types);
 
         // Return type: Named types are marshalled as String (JSON).
         let return_type = if let Some(wb) = writeback {

@@ -264,7 +264,7 @@ pub fn format_rust_content(project_root: &Path, path: &Path, content: &str) -> S
     {
         Ok(child) => child,
         Err(e) => {
-            warn!("rustfmt not available, writing {} unformatted: {e}", path.display());
+            warn!("rustfmt not available, could not format {}: {e}", path.display());
             return content.to_string();
         }
     };
@@ -279,14 +279,14 @@ pub fn format_rust_content(project_root: &Path, path: &Path, content: &str) -> S
         }
         Ok(output) => {
             warn!(
-                "rustfmt failed, writing {} unformatted: {}",
+                "rustfmt failed, could not format {}: {}",
                 path.display(),
                 String::from_utf8_lossy(&output.stderr)
             );
             content.to_string()
         }
         Err(e) => {
-            warn!("rustfmt process error, writing {} unformatted: {e}", path.display());
+            warn!("rustfmt process error, could not format {}: {e}", path.display());
             content.to_string()
         }
     }
@@ -310,7 +310,9 @@ mod tests {
         logs_assert(|lines: &[&str]| {
             lines
                 .iter()
-                .any(|line| line.contains("WARN") && line.contains("broken_binding.rs"))
+                .any(|line| {
+                    line.contains("WARN") && line.contains("could not format") && line.contains("broken_binding.rs")
+                })
                 .then_some(())
                 .ok_or_else(|| format!("no warning names the file: {lines:?}"))
         });

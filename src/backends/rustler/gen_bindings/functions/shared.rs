@@ -103,6 +103,7 @@ pub(super) fn hoist_opaque_argument_locks(
     core_call: &mut String,
 ) -> bool {
     let mut holds_lock = false;
+    let mut taken: AHashSet<String> = params.iter().map(|param| param.name.clone()).collect();
     for param in params {
         let TypeRef::Named(type_name) = &param.ty else {
             continue;
@@ -113,8 +114,12 @@ pub(super) fn hoist_opaque_argument_locks(
         let name = &param.name;
         let locked = format!("{name}.inner.read().unwrap_or_else(|e| e.into_inner()).clone()");
         if types_by_name.get(type_name.as_str()).is_some_and(|typ| typ.is_clone) {
-            preamble.push_str(&format!("let {name}_inner = {locked};\n"));
-            *core_call = core_call.replace(&format!("&{locked}"), &format!("&{name}_inner"));
+            let mut local = format!("{name}_inner");
+            while !taken.insert(local.clone()) {
+                local.push('_');
+            }
+            preamble.push_str(&format!("let {local} = {locked};\n"));
+            *core_call = core_call.replace(&format!("&{locked}"), &format!("&{local}"));
         } else {
             holds_lock = true;
         }

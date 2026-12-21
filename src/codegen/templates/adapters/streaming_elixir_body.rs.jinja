@@ -2,7 +2,14 @@
 /// drives it on the shared `alef_nif_runtime()`. Each call to `{{ next_fn }}` blocks the
 /// dirty-CPU scheduler thread on a single `stream.next()` poll.
 pub struct {{ handle_struct }} {
-    stream: std::sync::Mutex<Option<futures_util::stream::BoxStream<'static, std::result::Result<{{ core_import }}::{{ item_type }}, {{ core_import }}::{{ error_type }}>>>>,
+    /// `Ok(None)` is an exhausted stream. `Err` is a failed one, reported again on every later
+    /// poll so that a truncated stream never reads as complete.
+    stream: std::sync::Mutex<
+        std::result::Result<
+            Option<futures_util::stream::BoxStream<'static, std::result::Result<{{ core_import }}::{{ item_type }}, {{ core_import }}::{{ error_type }}>>>,
+            String,
+        >,
+    >,
 }
 
 #[rustler::resource_impl()]
@@ -16,11 +23,15 @@ pub fn {{ start_fn }}(
     {{ req_param_name }}: {{ req_param_type }},
 ) -> std::result::Result<rustler::ResourceArc<{{ handle_struct }}>, AlefNifError> {
     {{ bindings_block }}let inner = resource.inner.read().unwrap_or_else(|e| e.into_inner()).clone();
-    let stream = alef_nif_runtime().block_on(alef_nif_runtime().spawn(async move { {{ core_call }}.await }))
+    // Built and driven on a blocking-pool thread, so the opening future need not be `Send`. ~keep
+    let stream = alef_nif_runtime()
+        .block_on(alef_nif_runtime().spawn_blocking(move || {
+            alef_nif_runtime().block_on(async move { {{ core_call }}.await })
+        }))
         .map_err(|e| e.to_string())?
         .map_err(alef_nif_err)?;
     let handle = {{ handle_struct }} {
-        stream: std::sync::Mutex::new(Some(stream)),
+        stream: std::sync::Mutex::new(Ok(Some(stream))),
     };
     Ok(rustler::ResourceArc::new(handle))
 }
@@ -28,6 +39,7 @@ pub fn {{ start_fn }}(
 /// Pull the next chunk from a streaming handle. Returns the chunk JSON
 /// (decoded by the Elixir wrapper via `Jason.decode!/1`) or `nil` to
 /// signal end-of-stream. After end-of-stream the inner stream is dropped.
+/// A failed poll is an error, and so is every poll after it.
 #[rustler::nif(schedule = "DirtyCpu")]
 pub fn {{ next_fn }}(
     handle: rustler::ResourceArc<{{ handle_struct }}>,
@@ -35,21 +47,36 @@ pub fn {{ next_fn }}(
     use futures_util::StreamExt;
     let mut guard = handle.stream.lock().map_err(|e| e.to_string())?;
     // The poll runs on a runtime worker, so the task owns the stream until it hands it back. ~keep
-    let Some(mut stream) = guard.take() else {
-        return Ok(None);
+    let mut stream = match std::mem::replace(&mut *guard, Ok(None)) {
+        Ok(Some(stream)) => stream,
+        Ok(None) => return Ok(None),
+        Err(message) => {
+            *guard = Err(message.clone());
+            return Err(message.into());
+        }
     };
-    let (item, stream) = alef_nif_runtime().block_on(alef_nif_runtime().spawn(async move {
-            let item = stream.next().await;
-            (item, stream)
-        }))
-        .map_err(|e| e.to_string())?;
+    let polled = alef_nif_runtime().block_on(alef_nif_runtime().spawn(async move {
+        let item = stream.next().await;
+        (item, stream)
+    }));
+    let (item, stream) = match polled {
+        Ok(polled) => polled,
+        Err(error) => {
+            let message = error.to_string();
+            *guard = Err(message.clone());
+            return Err(message.into());
+        }
+    };
     match item {
         Some(Ok(chunk)) => {
-            *guard = Some(stream);
+            *guard = Ok(Some(stream));
             let json = serde_json::to_string(&chunk).map_err(|e| e.to_string())?;
             Ok(Some(json))
         }
-        Some(Err(e)) => Err(alef_nif_err(e)),
+        Some(Err(e)) => {
+            *guard = Err(e.to_string());
+            Err(alef_nif_err(e))
+        }
         None => Ok(None),
     }
 }

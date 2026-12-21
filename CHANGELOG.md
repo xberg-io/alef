@@ -198,6 +198,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   list) use the member names the `.d.ts` declares (`toolCalls`, `toolCallId`). The binding's JSON
   input also accepts the declared name of a serde-renamed field (`callType` for wire `type`), which
   it previously rejected or ignored.
+- Elixir/Rustler: a cloned opaque argument no longer takes the name of another parameter
+  (`client_inner`), which passed the clone in its place.
+- Elixir/Rustler streaming: a failed poll stays an error on every later `next` call instead of
+  reporting end of stream, the opaque type's stream wrapper raises `StreamError` instead of ending
+  the enumeration, and the opening future need not be `Send`.
+- E2E: Java, C#, Kotlin Android and Swift trait stubs keep `void` for a `&mut` opaque handle parameter, matching the
+  interface.
+- E2E and snippets: node literals for a tagged message keep nested enum values in their serde
+  spelling and leave flattened entries beside the tag, instead of emitting napi enum members and a
+  repeated `extra` property.
+- E2E: the Zig launcher runs a foreign-target test binary under the executor `-fqemu`, `-fwine`,
+  `-fwasmtime` or `-fdarling` enables, and a `MOCK_SERVER_URL` in the e2e `env` config no longer
+  replaces the mock server of a launched suite.
+- Codegen: a declared-name alias that two renamed sibling fields would share is given to neither.
+- The rustfmt failure warnings no longer claim a file is being written (`alef diff`/`verify`).
 
 ## [0.135.24] - 2026-12-15
 

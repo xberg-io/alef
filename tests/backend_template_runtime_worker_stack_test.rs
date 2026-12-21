@@ -216,14 +216,27 @@ fn main() {{
 "#,
         helper = include_str!("../src/backends/rustler/templates/nif_runtime_helper.rs.jinja"),
     );
+    run_fixture(&main_rs, "a deep future must not overflow the calling thread");
+}
+
+/// Build and run `main_rs` as a throwaway crate that depends on tokio alone.
+///
+/// ~keep The workspace lockfile is copied in so the offline resolve picks the tokio this test
+/// target was built with, which is therefore in the registry cache even on a cold one.
+fn run_fixture(main_rs: &str, expectation: &str) {
     let dir = tempfile::tempdir().expect("tempdir must succeed");
     std::fs::create_dir_all(dir.path().join("src")).expect("src dir");
     std::fs::write(
         dir.path().join("Cargo.toml"),
-        "[package]\nname = \"alef_nif_stack_fixture\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n\
+        "[package]\nname = \"alef_nif_fixture\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n\
          [dependencies]\ntokio = { version = \"1\", features = [\"rt-multi-thread\"] }\n",
     )
     .expect("Cargo.toml");
+    std::fs::copy(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.lock"),
+        dir.path().join("Cargo.lock"),
+    )
+    .expect("Cargo.lock");
     std::fs::write(dir.path().join("src/main.rs"), main_rs).expect("src/main.rs");
 
     let output = std::process::Command::new("cargo")
@@ -235,11 +248,150 @@ fn main() {{
         .expect("cargo run must run");
     assert!(
         output.status.success(),
-        "a deep future must not overflow the calling thread: {}\n{}",
+        "{expectation}: {}\n{}",
         output.status,
         String::from_utf8_lossy(&output.stderr),
     );
 }
+
+/// The stream opener may await a future that is not `Send`, and a poll that panics must stay a
+/// failure: a later poll reporting end of stream would pass a truncated result off as complete.
+/// The rustler, serde_json and futures_util items the template names are stood in for. ~keep
+#[test]
+fn elixir_rustler_stream_nifs_accept_non_send_openers_and_keep_poll_failures() {
+    let template = minijinja::Environment::new()
+        .render_str(
+            include_str!("../src/codegen/templates/adapters/streaming_elixir_body.rs.jinja"),
+            minijinja::context! {
+                owner_type => "Engine",
+                core_path => "open",
+                next_fn => "engine_open_next",
+                handle_struct => "EngineOpenHandle",
+                core_import => "core",
+                item_type => "Chunk",
+                error_type => "Error",
+                start_fn => "engine_open_start",
+                req_param_name => "request",
+                req_param_type => "String",
+                bindings_block => "",
+                core_call => "inner.open(request)",
+            },
+        )
+        .expect("template renders");
+    let nifs: String = template
+        .lines()
+        .filter(|line| !line.starts_with("#[rustler::"))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    let helper = include_str!("../src/backends/rustler/templates/nif_runtime_helper.rs.jinja");
+    let main_rs = format!(
+        r#"{helper}
+{STREAM_STUBS}
+{nifs}
+fn main() {{
+    let engine = rustler::ResourceArc::new(Engine {{ inner: std::sync::RwLock::new(Inner) }});
+    let handle = engine_open_start(engine, "x".into()).expect("open");
+    assert_eq!(engine_open_next(handle.clone()).expect("first chunk"), Some("1".to_string()));
+    assert!(engine_open_next(handle.clone()).is_err(), "a panicking poll is an error");
+    assert!(engine_open_next(handle).is_err(), "a failed stream never reports end of stream");
+}}
+"#
+    );
+    run_fixture(&main_rs, "stream NIF behaviour");
+}
+
+const STREAM_STUBS: &str = r#"
+mod rustler {
+    #[derive(Debug)]
+    pub struct ResourceArc<T>(std::sync::Arc<T>);
+    impl<T> ResourceArc<T> {
+        pub fn new(value: T) -> Self {
+            Self(std::sync::Arc::new(value))
+        }
+    }
+    impl<T> Clone for ResourceArc<T> {
+        fn clone(&self) -> Self {
+            Self(self.0.clone())
+        }
+    }
+    impl<T> std::ops::Deref for ResourceArc<T> {
+        type Target = T;
+        fn deref(&self) -> &T {
+            &self.0
+        }
+    }
+    pub trait Resource {}
+}
+
+mod futures_util {
+    pub mod stream {
+        pub type BoxStream<'a, T> = std::pin::Pin<Box<dyn Stream<Item = T> + Send + 'a>>;
+        pub trait Stream: Unpin {
+            type Item;
+            fn pull(&mut self) -> Option<Self::Item>;
+        }
+    }
+    pub trait StreamExt: stream::Stream {
+        fn next(&mut self) -> std::future::Ready<Option<Self::Item>> {
+            std::future::ready(self.pull())
+        }
+    }
+    impl<S: stream::Stream + ?Sized> StreamExt for S {}
+}
+
+mod serde_json {
+    pub fn to_string(value: &u8) -> Result<String, std::fmt::Error> {
+        Ok(value.to_string())
+    }
+}
+
+mod core {
+    pub type Chunk = u8;
+    pub type Error = std::fmt::Error;
+}
+
+#[derive(Debug)]
+pub struct AlefNifError(String);
+
+impl From<String> for AlefNifError {
+    fn from(message: String) -> Self {
+        Self(message)
+    }
+}
+
+fn alef_nif_err(error: core::Error) -> AlefNifError {
+    AlefNifError(error.to_string())
+}
+
+struct PanicsSecond(u8);
+
+impl futures_util::stream::Stream for PanicsSecond {
+    type Item = Result<core::Chunk, core::Error>;
+    fn pull(&mut self) -> Option<Self::Item> {
+        self.0 += 1;
+        assert!(self.0 < 2, "second poll panics");
+        Some(Ok(self.0))
+    }
+}
+
+#[derive(Clone)]
+struct Inner;
+
+impl Inner {
+    async fn open(
+        &self,
+        _request: String,
+    ) -> Result<futures_util::stream::BoxStream<'static, Result<core::Chunk, core::Error>>, core::Error> {
+        let not_send = std::rc::Rc::new(0u8);
+        tokio::task::yield_now().await;
+        Ok(Box::pin(PanicsSecond(*not_send)))
+    }
+}
+
+pub struct Engine {
+    inner: std::sync::RwLock<Inner>,
+}
+"#;
 
 #[test]
 fn elixir_rustler_trait_sync_body_uses_runtime_independent_reply_helpers() {

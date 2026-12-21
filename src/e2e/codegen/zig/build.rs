@@ -482,7 +482,7 @@ pub fn build(b: *std.Build) void {
             &run_name,
             has_file_fixtures,
             test_documents_path,
-            &sorted_env(env),
+            &sorted_env(env, needs_mock_server),
         );
 
         // Sequence test runs to prevent cache races. All tests (including download_test)
@@ -508,21 +508,29 @@ pub fn build(b: *std.Build) void {
                 &smoke_run,
                 has_file_fixtures,
                 test_documents_path,
-                &sorted_env(env),
+                &sorted_env(env, needs_mock_server),
             );
             content.push_str(&format!("    smoke_step.dependOn(&{smoke_run}.step);\n\n"));
         }
     }
 
     content.push_str("}\n");
+    if needs_mock_server {
+        content.push_str(MOCK_FOREIGN_EXECUTOR_FN);
+    }
     content
 }
 
 /// Environment variables as key/value pairs. `env` is a `BTreeMap`, so `iter()` already
 /// yields a stable alphabetical order -- the emitted `build.zig` is deterministic across
-/// runs without a separate sort. ~keep
-fn sorted_env(env: &std::collections::BTreeMap<String, String>) -> Vec<(&String, &String)> {
-    env.iter().collect()
+/// runs without a separate sort.
+///
+/// A launched run step drops `MOCK_SERVER_URL`: the launcher reads a preset value as a server
+/// owned by whoever runs the suite, which only the inherited environment can say. ~keep
+fn sorted_env(env: &std::collections::BTreeMap<String, String>, launched: bool) -> Vec<(&String, &String)> {
+    env.iter()
+        .filter(|(key, _)| !launched || key.as_str() != "MOCK_SERVER_URL")
+        .collect()
 }
 
 /// The `build.zig` step that compiles [`MOCK_LAUNCHER_FILE`] for the host.
@@ -538,6 +546,31 @@ const MOCK_LAUNCHER_COMPILE: &str = r#"    // Every test binary runs under this 
         }),
         .use_llvm = true,
     });
+"#;
+
+/// The `build.zig` helper naming the executor of a foreign test binary. Zig only applies `-fqemu`
+/// and its siblings to the run step's first argument, which here is the host launcher.
+const MOCK_FOREIGN_EXECUTOR_FN: &str = r#"
+// Zig wraps only argv[0] in an executor, and that is the launcher, so name the test binary's here. ~keep
+fn addForeignExecutorArgs(b: *std.Build, run: *std.Build.Step.Run, target: std.Build.ResolvedTarget) void {
+    const host = b.graph.host.result;
+    switch (std.zig.system.getExternalExecutor(b.graph.io, &target.result, .{
+        .host_cpu_arch = host.cpu.arch,
+        .host_os_tag = host.os.tag,
+        // `.static` skips a dynamic-linker probe that cannot change which executor applies. ~keep
+        .link_mode = .static,
+        .link_libc = true,
+    })) {
+        .qemu => |name| run.addThirdPartyEnabledArgQemu(.{ .enabled = name }),
+        .wine => |name| run.addThirdPartyEnabledArgWine(.{ .enabled = name }),
+        .darling => |name| run.addThirdPartyEnabledArgDarling(.{ .enabled = name }),
+        .wasmtime => |name| {
+            run.addThirdPartyEnabledArgWasmtime(.{ .enabled = name });
+            run.addThirdPartyEnabledArgWasmtime(.{ .enabled = "--dir=." });
+        },
+        else => {},
+    }
+}
 "#;
 
 /// File name of the launcher source emitted beside `build.zig` when a suite needs the mock server.

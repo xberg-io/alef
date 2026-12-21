@@ -26,6 +26,7 @@ use anyhow::Result;
 use super::E2eCodegen;
 
 pub use stubs::emit_test_backend;
+pub(super) use stubs::emit_test_backend_with_opaque_types;
 
 /// Kotlin Android e2e code generator.
 /// Emits a host-JVM test project that depends on the AAR-bundled Java facade

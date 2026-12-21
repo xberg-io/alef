@@ -373,3 +373,28 @@ fn should_accept_the_declared_name_of_a_serde_renamed_field_on_input() {
         "the .d.ts declares `callType`, so input must accept it: {in_decl}"
     );
 }
+
+/// Two renamed fields whose Rust names camelCase to the same text cannot both take it as an alias.
+#[test]
+fn a_declared_alias_two_sibling_fields_would_share_is_given_to_neither() {
+    let renamed = |name: &str, wire: &str| crate::core::ir::FieldDef {
+        name: name.into(),
+        serde_rename: Some(wire.into()),
+        ..Default::default()
+    };
+    let type_def = crate::core::ir::TypeDef {
+        name: "Payload".into(),
+        fields: vec![renamed("foo_bar", "first"), renamed("foo__bar", "second")],
+        ..Default::default()
+    };
+
+    for field in &type_def.fields {
+        let ident = field.serde_rename.as_deref().expect("renamed");
+        assert_eq!(
+            super::declared_js_alias(&type_def, field, ident),
+            None,
+            "{}",
+            field.name
+        );
+    }
+}
