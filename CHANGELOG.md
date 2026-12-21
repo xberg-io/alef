@@ -43,6 +43,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   synchronous method called during an async one throws the same error instead of trapping the instance.
 - Ruby: a synchronous method on a handle an async call holds raises `RuntimeError` instead of waiting,
   which never ended when a host callback of that call made it.
+- C# trait bridges keep the reply-pointer slot for an opaque `&mut` parameter, read a property without
+  parentheses, and no longer serialize into an omitted `outResult`; Java bridges keep the same slot.
+- Dart: unsigned range checks use one helper per DTO type, so a parameter named `item` is no longer
+  shadowed and shared subtrees no longer expand exponentially.
+- Kotlin Android: the JSON mapper keeps `null` map values.
+- Magnus trait bridges: a `&mut` DTO is updated after dispatch, and a `nil` or undecodable host value
+  no longer replaces it with a default.
+- Python: cache fingerprinting is not broken by an exported function named like a builtin, and hashes
+  writable buffers by content.
+- Elixir: tagged enum `to_json/1` applies `rename_all_fields`, unwraps tuple payloads, converts JSON,
+  binary and nested enum values, keeps the tag on struct payloads, exists when every data variant is
+  compiled out, and no longer emits compiler warnings; unit enum wire names are escaped, and
+  `Vec<Option<Enum>>` fields compile.
+- Swift: the plugin box's `ok` reply renders `null` for a missing result.
+- Node e2e tests no longer import a DTO that shares its name with a TypeScript global.
+- Docs: Elixir method and trait-bridge functions are documented as positional, PHP omitted-field
+  defaults are accurate, and Rust examples name `_` parameters and type wrapped callback arguments.
 - Dart: carried skipped fields no longer move out of a core struct that implements `Drop` (E0509), and
   a carried struct keeps its durations, paths and nested `Option`s exactly instead of through the
   narrower mirror fields. Enum payloads and map values inside such a struct still use the mirror form.

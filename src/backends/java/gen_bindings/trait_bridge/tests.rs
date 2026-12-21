@@ -1361,8 +1361,15 @@ fn writeback_opaque_mut_param_is_not_written_back() {
         &opaque,
     );
     assert!(
-        !files.bridge_content.contains("__alef_wb_json") && !files.bridge_content.contains("outDocument"),
+        !files.bridge_content.contains("__alef_wb_json"),
         "opaque handle must not use the JSON write-back channel;\nactual:\n{}",
+        files.bridge_content
+    );
+    assert!(
+        files
+            .bridge_content
+            .contains("MemorySegment document_in, MemorySegment outDocument"),
+        "the Rust vtable always passes the reply slot, so the handler must declare it;\nactual:\n{}",
         files.bridge_content
     );
     assert!(

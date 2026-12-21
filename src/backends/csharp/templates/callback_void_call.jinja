@@ -1,1 +1,5 @@
+{% if is_property %}
+            _ = {{ impl_expr }}.{{ method_pascal }};
+{% else %}
             {{ impl_expr }}.{{ method_pascal }}({{ param_call }});
+{% endif %}

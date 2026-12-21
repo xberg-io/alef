@@ -13,11 +13,7 @@ let val: magnus::Value = match {{ call }} {
     }
 };
 {%- if has_writeback %}
-if !val.is_nil() {
-{{ writeback_conversion }}}
-{%- if has_error %}
-Ok(())
-{%- endif %}
+{{ writeback_conversion }}
 {%- elif is_unit %}
 let _ = val;
 {%- if has_error %}

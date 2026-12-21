@@ -37,6 +37,7 @@ fn producer() -> String {
         &Default::default(),
         "sample_core",
         None,
+        &Default::default(),
     );
     assert!(
         module.contains("def text(text), do: {:text, %{text: text}}"),

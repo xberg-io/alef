@@ -629,7 +629,7 @@ pub(super) fn render_method(
         ffi_prefix,
         docs_override.as_ref().map(|override_| &override_.example),
     ));
-    push_parameters_table(&mut out, &method.params, &param_docs, lang, ffi_prefix, api);
+    push_parameters_table(&mut out, &method.params, &param_docs, lang, ffi_prefix, api, false);
     push_returns_with_override(
         &mut out,
         &ReturnsRender {

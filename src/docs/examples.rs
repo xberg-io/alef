@@ -35,11 +35,24 @@ pub(crate) fn render_function_example_with_api(
     if let Some(example) = authored_example_block(&func.doc, lang) {
         return example;
     }
-    let call = function_call_expression(func, lang, ffi_prefix, crate_name, api);
+    let call = function_call_expression(func, lang, ffi_prefix, crate_name, api, true);
+    function_example(func, lang, ffi_prefix, &call)
+}
+
+/// The Elixir example of a function a trait bridge keeps positional.
+pub(crate) fn render_positional_elixir_example(func: &FunctionDef, ffi_prefix: &str, api: &ApiSurface) -> String {
+    if let Some(example) = authored_example_block(&func.doc, Language::Elixir) {
+        return example;
+    }
+    let call = function_call_expression(func, Language::Elixir, ffi_prefix, &api.crate_name, api, false);
+    function_example(func, Language::Elixir, ffi_prefix, &call)
+}
+
+fn function_example(func: &FunctionDef, lang: Language, ffi_prefix: &str, call: &str) -> String {
     render_example_block(
         lang,
         render_call_statement(
-            &call,
+            call,
             &func.return_type,
             func.error_type.is_some(),
             func.is_async,
@@ -166,9 +179,10 @@ fn function_call_expression(
     ffi_prefix: &str,
     crate_name: &str,
     api: &ApiSurface,
+    keyword_opts_allowed: bool,
 ) -> String {
     let name = func_name(&func.name, lang, ffi_prefix);
-    let args = render_args_with_api(&func.params, lang, ffi_prefix, api);
+    let args = render_args_with_api(&func.params, lang, ffi_prefix, api, keyword_opts_allowed);
     // ~keep Every alef free function becomes a `public static` member of one wrapper class in
     // the emitted C# (`gen_wrapper_class` in backends/csharp/gen_bindings/mod.rs), never a
     // bare top-level function -- C# has no free functions. `csharp_wrapper_class_name` is the
@@ -255,11 +269,18 @@ fn static_method_call(
 }
 
 fn render_args(params: &[ParamDef], lang: Language, ffi_prefix: &str) -> String {
-    render_args_with_api(params, lang, ffi_prefix, &ApiSurface::default())
+    // Only free functions lower trailing parameters to keywords; a method takes them in order.
+    render_args_with_api(params, lang, ffi_prefix, &ApiSurface::default(), false)
 }
 
-fn render_args_with_api(params: &[ParamDef], lang: Language, ffi_prefix: &str, api: &ApiSurface) -> String {
-    if lang == Language::Elixir {
+fn render_args_with_api(
+    params: &[ParamDef],
+    lang: Language,
+    ffi_prefix: &str,
+    api: &ApiSurface,
+    keyword_opts_allowed: bool,
+) -> String {
+    if lang == Language::Elixir && keyword_opts_allowed {
         let shape = crate::docs::param_lowering::elixir_shape(params, api);
         if shape.use_keyword_opts {
             let required = params[..shape.required_count]
@@ -640,7 +661,7 @@ mod tests {
                 p
             })
             .collect();
-        render_args_with_api(&params, Language::Elixir, "demo", &ApiSurface::default())
+        render_args_with_api(&params, Language::Elixir, "demo", &ApiSurface::default(), true)
     }
 
     #[test]

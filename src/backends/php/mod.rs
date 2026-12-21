@@ -11,6 +11,25 @@ pub use gen_bindings::PhpBackend;
 pub(crate) use gen_bindings::types::{flat_field_name, is_tagged_data_enum, is_untagged_data_enum};
 pub use gen_bindings::types::{is_php_prop_scalar, php_field_can_be_constructor_param};
 
+/// The predicate the PHP extension applies to decide which field types its constructor accepts,
+/// over the enum and opaque names of `api`.
+pub(crate) fn constructor_param_filter(
+    api: &crate::core::ir::ApiSurface,
+) -> impl Fn(&crate::core::ir::TypeRef) -> bool {
+    let names = |keep: &dyn Fn(&crate::core::ir::EnumDef) -> bool| -> ahash::AHashSet<String> {
+        api.enums.iter().filter(|e| keep(e)).map(|e| e.name.clone()).collect()
+    };
+    let enum_names = names(&|e| !is_tagged_data_enum(e) && !is_untagged_data_enum(e));
+    let untagged_data_enum_names = names(&is_untagged_data_enum);
+    let opaque_types: ahash::AHashSet<String> = api
+        .types
+        .iter()
+        .filter(|t| t.is_opaque)
+        .map(|t| t.name.clone())
+        .collect();
+    move |ty| php_field_can_be_constructor_param(ty, &enum_names, &opaque_types, &untagged_data_enum_names)
+}
+
 pub(crate) const STREAM_RESULT_TYPE: &str =
     "std::result::Result<ext_php_rs::types::Zval, ext_php_rs::exception::PhpException>";
 

@@ -476,7 +476,7 @@ fn function_param_box_writeback_return_lines(method: &crate::core::ir::MethodDef
         vec![
             "do {".to_string(),
             format!("  let result = try {bridge_call}"),
-            r#"  return "{\"ok\": \(result ?? \"null\")}""#.to_string(),
+            r#"  return "{\"ok\": \(result ?? "null")}""#.to_string(),
             r#"} catch { return encodeErrEnvelope("\(error)") }"#.to_string(),
         ]
     } else {
@@ -844,7 +844,7 @@ mod writeback_box_tests {
             "{rendered}"
         );
         assert!(
-            rendered.contains(r#"return "{\"ok\": \(result ?? \"null\")}""#),
+            rendered.contains(r#"return "{\"ok\": \(result ?? "null")}""#),
             "{rendered}"
         );
     }

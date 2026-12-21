@@ -223,8 +223,7 @@ fn facade_jackson_config_uses_the_non_deprecated_default_property_inclusion_sett
     );
 
     assert!(
-        rendered
-            .contains(".setDefaultPropertyInclusion(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"),
+        rendered.contains("com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS"),
         "facade mapper must configure inclusion via the non-deprecated setter: {rendered}"
     );
     assert!(
