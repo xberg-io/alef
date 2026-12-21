@@ -145,6 +145,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - E2E: the Zig suite's mock server is started by a launcher (`mock_server_launcher.zig`) around each
   test binary. Zig 0.17 runs `build.zig` and the tests in separate processes, so the server spawned
   while configuring was gone before the tests ran.
+- Dart: generated snippets and e2e tests no longer import `frb_generated.dart` when the package
+  library already exports `RustLib` (`unnecessary_import` under `--fatal-infos`).
 
 ## [0.135.24] - 2026-12-15
 

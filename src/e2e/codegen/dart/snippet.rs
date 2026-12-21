@@ -129,6 +129,9 @@ pub(super) fn render_in_session(
         "dart/snippet_body.jinja",
         crate::alef_context! {
             package => package, module => module, bridge_module => bridge_module,
+            // The package library re-exports `RustLib` unless FRB is skipped, and importing
+            // it a second time is `unnecessary_import` under `--fatal-infos`. ~keep
+            import_rust_lib => config.dart.as_ref().is_some_and(|dart| dart.skip_frb),
             statements => statements, needs_json => needs_json,
             needs_io => needs_io,
             needs_typed_data => needs_typed_data,
@@ -247,7 +250,7 @@ mod tests {
         let body = render_snippet_body(&fixture, &e2e, &ResolvedCrateConfig::default(), &[], &[]).unwrap();
         assert!(body.contains("loadDocument()"));
         assert!(body.contains("Future<void> main() async"));
-        assert!(body.contains("show RustLib"));
+        assert!(!body.contains("frb_generated.dart"), "{body}");
         assert!(body.contains("await RustLib.init()"));
         assert!(body.contains("RustLib.dispose()"));
         assert!(!body.contains("test("));
@@ -405,8 +408,15 @@ mod tests {
             "{body}"
         );
         assert!(
+            !body.contains("frb_generated.dart"),
+            "the package library exports RustLib:\n{body}"
+        );
+
+        config.dart.as_mut().expect("dart config").skip_frb = true;
+        let body = render_snippet_body(&fixture, &e2e, &config, &[], &[]).expect("snippet");
+        assert!(
             body.contains("package:sample_harness_dep/src/sample_core_bridge_generated/frb_generated.dart"),
-            "{body}"
+            "without the FRB export the snippet imports RustLib itself:\n{body}"
         );
         assert!(!body.contains("sample_core.dart"), "{body}");
     }

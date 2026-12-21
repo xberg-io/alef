@@ -147,14 +147,14 @@ pub(super) fn render_test_file(
     }
     let _ = writeln!(out, "import 'package:{pkg_name}/{pkg_name}.dart';");
     // RustLib is the flutter_rust_bridge entrypoint; must be initialized before any FRB call.
-    // FRB places its generated dart sources under `lib/src/{module_name}_bridge_generated/`,
-    // where `module_name` is the snake_cased crate name (independent of the pubspec `name`,
-    // which may be a short alias). `RustLib` lives in `frb_generated.dart` and
-    // is not re-exported by the FRB barrel `lib.dart`, so we import it directly.
-    let _ = writeln!(
-        out,
-        "import 'package:{pkg_name}/src/{frb_module_name}_bridge_generated/frb_generated.dart' show RustLib;"
-    );
+    // The package library re-exports it unless FRB is skipped, where a second import is
+    // `unnecessary_import`. FRB sources live under `lib/src/{crate}_bridge_generated/`. ~keep
+    if config.dart.as_ref().is_some_and(|dart| dart.skip_frb) {
+        let _ = writeln!(
+            out,
+            "import 'package:{pkg_name}/src/{frb_module_name}_bridge_generated/frb_generated.dart' show RustLib;"
+        );
+    }
     // dart:async provides Completer (HTTP response handling + the mock-server
     // spawn harness, which awaits a Completer for the startup URL line).
     if has_http_fixtures || has_mock_url_refs {
