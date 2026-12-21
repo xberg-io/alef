@@ -291,3 +291,54 @@ fn php_bare_enum_default_does_not_make_a_named_constructor() {
     let rendered = format_field_default_for_type(&owner.fields[1], Language::Php, &api, TEST_PREFIX, Some(&owner));
     assert!(rendered.contains("where the binding provides it"), "{rendered}");
 }
+
+#[test]
+fn dart_duration_argument_uses_the_duration_type() {
+    let api = make_minimal_api("0.1.0");
+    let func = make_function(
+        "wait",
+        vec![make_param("timeout", TypeRef::Duration, false)],
+        TypeRef::Unit,
+        false,
+        None,
+    );
+
+    let example =
+        render_function_example_with_api(&func, Language::Dart, TEST_PREFIX, TEST_CRATE_NAME, &api, "DemoBridge");
+
+    assert!(
+        example.contains("await DemoBridge.wait(Duration(seconds: 1));"),
+        "{example}"
+    );
+}
+
+#[test]
+fn dart_ffi_style_example_calls_the_top_level_function() {
+    let cfg: crate::core::config::NewAlefConfig = toml::from_str(
+        r#"
+[workspace]
+languages = ["dart"]
+
+[[crates]]
+name = "mylib"
+sources = ["src/lib.rs"]
+
+[crates.dart]
+style = "ffi"
+"#,
+    )
+    .expect("valid toml");
+    let config = cfg.resolve().expect("resolve ok").remove(0);
+    let mut api = make_minimal_api("0.1.0");
+    api.functions
+        .push(make_function("run", vec![], TypeRef::Unit, false, None));
+
+    let files = crate::docs::generate_docs(&api, &config, &[Language::Dart], "docs").expect("docs generate");
+    let page = files
+        .iter()
+        .find(|file| file.path.ends_with("api-dart.md"))
+        .expect("Dart page");
+
+    assert!(page.content.contains("await run();"), "{}", page.content);
+    assert!(!page.content.contains("Bridge.run"), "{}", page.content);
+}

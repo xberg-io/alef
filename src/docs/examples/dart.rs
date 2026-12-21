@@ -22,7 +22,7 @@ pub(super) fn value<'a>(ty: &'a TypeRef, api: &'a ApiSurface, building: &mut Vec
         TypeRef::Bytes => sample_bytes_value(Language::Dart),
         TypeRef::Primitive(PrimitiveType::U64) => "BigInt.from(42)".to_string(),
         TypeRef::Primitive(primitive) => sample_primitive_value(primitive, Language::Dart),
-        TypeRef::Duration => "1000".to_string(),
+        TypeRef::Duration => "Duration(seconds: 1)".to_string(),
         TypeRef::Vec(_) => match DartMapper.map_type(ty).as_str() {
             typed if typed.starts_with("List<") => "[]".to_string(),
             typed => format!("{typed}(0)"),

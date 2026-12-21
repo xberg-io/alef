@@ -60,6 +60,15 @@ fn mut_writeback_return<'a>(func: &'a FunctionDef, api: &ApiSurface) -> std::bor
     }
 }
 
+/// The class a Dart example qualifies a call with. Only flutter_rust_bridge emits one; the FFI
+/// style declares top-level functions.
+fn dart_bridge_class(config: &ResolvedCrateConfig) -> String {
+    match crate::backends::dart::naming::dart_style(config) {
+        crate::core::config::DartStyle::Frb => config.dart_bridge_class_name(),
+        crate::core::config::DartStyle::Ffi => String::new(),
+    }
+}
+
 pub(super) fn render_function(
     func: &FunctionDef,
     lang: Language,
@@ -115,14 +124,7 @@ pub(super) fn render_function(
     out.push_str(&if bridged {
         render_positional_elixir_example(func, ffi_prefix, api)
     } else {
-        render_function_example_with_api(
-            func,
-            lang,
-            ffi_prefix,
-            &api.crate_name,
-            api,
-            &config.dart_bridge_class_name(),
-        )
+        render_function_example_with_api(func, lang, ffi_prefix, &api.crate_name, api, &dart_bridge_class(config))
     });
 
     push_parameters_table(&mut out, &func.params, &param_docs, lang, ffi_prefix, api, true);
