@@ -1,0 +1,22 @@
+/// Lock each distinct handle once: a call may name one object twice, and locking a `std::sync::Mutex`
+/// again on the same thread never returns. ~keep
+#[allow(dead_code)]
+fn alef_lock_distinct<'a, T, const N: usize>(
+    handles: [&'a std::sync::Arc<std::sync::Mutex<T>>; N],
+) -> [Option<std::sync::MutexGuard<'a, T>>; N] {
+    std::array::from_fn(|index| {
+        let repeated = handles[..index].iter().any(|earlier| std::sync::Arc::ptr_eq(earlier, handles[index]));
+        (!repeated).then(|| handles[index].lock().unwrap_or_else(std::sync::PoisonError::into_inner))
+    })
+}
+
+/// The value behind `handles[index]`, through the guard of its first occurrence.
+#[allow(dead_code)]
+fn alef_borrow_distinct<'g, T, const N: usize>(
+    handles: [&std::sync::Arc<std::sync::Mutex<T>>; N],
+    guards: &'g [Option<std::sync::MutexGuard<'_, T>>; N],
+    index: usize,
+) -> &'g T {
+    let first = handles.iter().position(|handle| std::sync::Arc::ptr_eq(handle, handles[index]));
+    guards[first.unwrap_or(index)].as_deref().expect("the first occurrence of a handle holds its guard")
+}

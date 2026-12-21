@@ -1,27 +1,59 @@
-/// The single Tokio runtime every generated R export drives.
+type AlefRJob = Box<dyn FnOnce() + Send>;
+
+#[derive(Default)]
+struct AlefRQueue {
+    /// How many `alef_r_block_on` calls are waiting on the R thread, one inside the other.
+    waiting: usize,
+    jobs: std::collections::VecDeque<AlefRJob>,
+}
+
+/// The runtime and the callback queue of one process.
+struct AlefRState {
+    runtime: tokio::runtime::Runtime,
+    queue: std::sync::Mutex<AlefRQueue>,
+    wake: std::sync::Condvar,
+}
+
+impl AlefRState {
+    fn queue(&self) -> std::sync::MutexGuard<'_, AlefRQueue> {
+        self.queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+/// Keyed by process id: a forked child (`parallel::mclapply`) inherits the parent's runtime without
+/// its threads, so the first call in the child builds a new one and leaks the old.
 ///
-/// Its threads have 16 MiB stacks so a deep extraction future cannot overflow and abort the R
+/// The threads have 16 MiB stacks so a deep extraction future cannot overflow and abort the R
 /// session. ~keep
-#[allow(dead_code)]
-fn alef_r_runtime() -> &'static tokio::runtime::Runtime {
-    static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
-    RUNTIME.get_or_init(|| {
-        const R_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
-        tokio::runtime::Builder::new_multi_thread()
+fn alef_r_state() -> &'static AlefRState {
+    static STATE: std::sync::Mutex<Option<(u32, &'static AlefRState)>> = std::sync::Mutex::new(None);
+    let process = std::process::id();
+    let mut slot = STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((owner, state)) = *slot
+        && owner == process
+    {
+        return state;
+    }
+    const R_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
+    let state: &'static AlefRState = Box::leak(Box::new(AlefRState {
+        runtime: tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .thread_stack_size(R_RUNTIME_STACK_SIZE_BYTES)
             .build()
-            .expect("failed to build the shared R runtime")
-    })
+            .expect("failed to build the shared R runtime"),
+        queue: std::sync::Mutex::default(),
+        wake: std::sync::Condvar::new(),
+    }));
+    *slot = Some((process, state));
+    state
 }
 
-enum AlefRMessage {
-    Call(Box<dyn FnOnce() + Send>),
-    Done,
+/// The single Tokio runtime every generated R export drives.
+#[allow(dead_code)]
+fn alef_r_runtime() -> &'static tokio::runtime::Runtime {
+    &alef_r_state().runtime
 }
 
-/// One inbox per `alef_r_block_on` currently waiting on the R thread, innermost last.
-static ALEF_R_INBOXES: std::sync::Mutex<Vec<std::sync::mpsc::Sender<AlefRMessage>>> = std::sync::Mutex::new(Vec::new());
 static ALEF_R_THREAD: std::sync::OnceLock<std::thread::ThreadId> = std::sync::OnceLock::new();
 
 /// Record the R interpreter's thread. Only ever call this from an R entry point. ~keep
@@ -31,19 +63,47 @@ fn alef_r_remember_thread() {
 }
 
 /// Tells the waiting R thread the future finished, also when it panicked.
-struct AlefRDone(std::sync::mpsc::Sender<AlefRMessage>);
+struct AlefRDone {
+    state: &'static AlefRState,
+    done: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
 
 impl Drop for AlefRDone {
     fn drop(&mut self) {
-        let _ = self.0.send(AlefRMessage::Done);
+        // Set under the queue lock so the waiter cannot miss the wake-up. ~keep
+        let queue = self.state.queue();
+        self.done.store(true, std::sync::atomic::Ordering::Release);
+        drop(queue);
+        self.state.wake.notify_all();
     }
+}
+
+/// Run queued callbacks on this thread until the future behind `done` has finished.
+///
+/// The queue is shared by all nesting levels, so a callback posted while an inner call finishes is
+/// picked up by the outer one. ~keep
+fn alef_r_serve(state: &AlefRState, done: &std::sync::atomic::AtomicBool) {
+    let mut queue = state.queue();
+    loop {
+        let finished = done.load(std::sync::atomic::Ordering::Acquire);
+        if finished && (queue.waiting > 1 || queue.jobs.is_empty()) {
+            break;
+        }
+        if let Some(job) = queue.jobs.pop_front() {
+            drop(queue);
+            job();
+            queue = state.queue();
+        } else {
+            queue = state.wake.wait(queue).unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+    }
+    queue.waiting -= 1;
 }
 
 /// Drive a future on the runtime while the R thread runs the R callbacks it asks for.
 ///
 /// The future is built and polled on a blocking-pool thread, so it need not be `Send` and does not
-/// use the R thread's stack. Callbacks may call back into the package: each nested call waits on its
-/// own inbox. ~keep
+/// use the R thread's stack. Callbacks may call back into the package. ~keep
 #[allow(dead_code)]
 fn alef_r_block_on<F, Fut>(make: F) -> Fut::Output
 where
@@ -52,21 +112,19 @@ where
     Fut::Output: Send + 'static,
 {
     alef_r_remember_thread();
-    let (sender, inbox) = std::sync::mpsc::channel();
-    let inboxes = || ALEF_R_INBOXES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    inboxes().push(sender.clone());
-    let done = AlefRDone(sender);
-    let task = alef_r_runtime().spawn_blocking(move || {
-        let _done = done;
-        alef_r_runtime().block_on(make())
+    let state = alef_r_state();
+    state.queue().waiting += 1;
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let notify = AlefRDone {
+        state,
+        done: done.clone(),
+    };
+    let task = state.runtime.spawn_blocking(move || {
+        let _notify = notify;
+        state.runtime.block_on(make())
     });
-    while let Ok(AlefRMessage::Call(callback)) = inbox.recv() {
-        callback();
-    }
-    inboxes().pop();
-    // Callbacks posted after `Done` are dropped here, which fails their callers.
-    drop(inbox);
-    match alef_r_runtime().block_on(task) {
+    alef_r_serve(state, &done);
+    match state.runtime.block_on(task) {
         Ok(output) => output,
         Err(error) => std::panic::resume_unwind(error.into_panic()),
     }
@@ -101,19 +159,18 @@ fn alef_r_call<T>(callback: impl FnOnce() -> T) -> T {
     if ALEF_R_THREAD.get().is_none_or(|thread| *thread == std::thread::current().id()) {
         return callback();
     }
-    let inbox = ALEF_R_INBOXES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .last()
-        .cloned()
-        .expect("R callback invoked while no R call is waiting for it");
     let (reply, outcome) = std::sync::mpsc::channel();
     let pending = AlefRPending { callback, reply };
     let job: Box<dyn FnOnce() + Send + '_> = Box::new(move || pending.run());
     // SAFETY: the borrows in `job` outlive it, because this function returns only after `outcome`
     // has resolved, which happens once `job` has run or been dropped.
     let job = unsafe { std::mem::transmute::<Box<dyn FnOnce() + Send + '_>, Box<dyn FnOnce() + Send + 'static>>(job) };
-    let _ = inbox.send(AlefRMessage::Call(job));
+    let state = alef_r_state();
+    let mut queue = state.queue();
+    assert!(queue.waiting > 0, "R callback invoked while no R call is waiting for it");
+    queue.jobs.push_back(job);
+    drop(queue);
+    state.wake.notify_all();
     let wait = || outcome.recv();
     // Hand the worker's core back so a nested call from the callback cannot starve. ~keep
     let outcome = if tokio::runtime::Handle::try_current()

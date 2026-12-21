@@ -2,12 +2,49 @@
 /// single-threaded wasm and aborts the whole instance. They wait their turn here instead. ~keep
 #[allow(dead_code)]
 async fn alef_wasm_turn<T>(handle: &std::sync::Arc<T>) -> futures::lock::OwnedMutexGuard<()> {
+    alef_wasm_turn_at(alef_wasm_key(handle)).await
+}
+
+/// The turns of every handle a call names, taken in address order and once each, so that calls
+/// naming the same objects in any order cannot deadlock. ~keep
+#[allow(dead_code)]
+async fn alef_wasm_turns(mut handles: Vec<usize>) -> Vec<futures::lock::OwnedMutexGuard<()>> {
+    handles.sort_unstable();
+    handles.dedup();
+    let mut turns = Vec::with_capacity(handles.len());
+    for key in handles {
+        turns.push(alef_wasm_turn_at(key).await);
+    }
+    turns
+}
+
+#[allow(dead_code)]
+fn alef_wasm_key<T>(handle: &std::sync::Arc<T>) -> usize {
+    std::sync::Arc::as_ptr(handle).addr()
+}
+
+/// Borrow a handle from a synchronous export, which cannot wait for a pending async call and would
+/// trap the instance by locking again, so it throws instead. ~keep
+#[allow(dead_code)]
+fn alef_wasm_lock<T>(
+    handle: &std::sync::Arc<std::sync::Mutex<T>>,
+) -> Result<std::sync::MutexGuard<'_, T>, wasm_bindgen::JsValue> {
+    match handle.try_lock() {
+        Ok(guard) => Ok(guard),
+        Err(std::sync::TryLockError::Poisoned(poisoned)) => Ok(poisoned.into_inner()),
+        Err(std::sync::TryLockError::WouldBlock) => {
+            Err(wasm_bindgen::JsValue::from_str("the object is busy with an async call"))
+        }
+    }
+}
+
+#[allow(dead_code)]
+async fn alef_wasm_turn_at(key: usize) -> futures::lock::OwnedMutexGuard<()> {
     std::thread_local! {
         static TURNS: std::cell::RefCell<std::collections::HashMap<usize, std::sync::Weak<futures::lock::Mutex<()>>>> =
             Default::default();
     }
     let turn = TURNS.with_borrow_mut(|turns| {
-        let key = std::sync::Arc::as_ptr(handle) as usize;
         if let Some(turn) = turns.get(&key).and_then(std::sync::Weak::upgrade) {
             return turn;
         }

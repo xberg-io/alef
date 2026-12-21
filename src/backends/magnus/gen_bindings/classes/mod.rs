@@ -12,6 +12,7 @@ use crate::backends::magnus::type_map::MagnusMapper;
 
 use super::functions::{ASYNC_RETURN_IS_FALLIBLE, gen_magnus_unimplemented_body};
 use super::method_result_wrap::non_opaque_method_result_wrap;
+use opaque_methods::{gen_opaque_async_instance_method, gen_opaque_instance_method};
 
 /// Check whether a struct has a `content` field of type `String` or `Option<String>`.
 /// When true, a `to_s` method should be generated so Ruby callers can use `result.to_s`
@@ -217,209 +218,6 @@ fn build_method_preamble(
         }
     }
     out
-}
-
-/// Generate an opaque sync instance method for Magnus (delegates to self.inner).
-#[allow(clippy::too_many_arguments)]
-fn gen_opaque_instance_method(
-    typ: &TypeDef,
-    method: &MethodDef,
-    mapper: &MagnusMapper,
-    type_name: &str,
-    opaque_types: &AHashSet<String>,
-    mutex_types: &AHashSet<String>,
-    core_import: &str,
-    needs_mutex: bool,
-) -> String {
-    use crate::codegen::shared;
-    let params = function_params(&method.params, &|ty| magnus_param_signature_type(ty, mapper));
-    let return_type = crate::backends::magnus::type_map::exposed_type(&method.return_type);
-    let return_annotation = mapper.wrap_return(&return_type, method.error_type.is_some());
-
-    let is_ref_mut_receiver = matches!(method.receiver, Some(crate::core::ir::ReceiverKind::RefMut));
-    let can_delegate = !method.sanitized
-        && (!is_ref_mut_receiver || needs_mutex)
-        && method
-            .params
-            .iter()
-            .all(|p| !p.sanitized && shared::is_delegatable_param(&p.ty, opaque_types))
-        && shared::is_delegatable_return(&method.return_type);
-
-    let body = if can_delegate {
-        let preamble = build_method_preamble(&method.params, opaque_types, core_import);
-        let needs_let_bindings = !preamble.is_empty();
-        let call_args = if needs_let_bindings {
-            generators::gen_call_args_with_let_bindings_json_str(&method.params, opaque_types)
-        } else {
-            generators::gen_call_args(&method.params, opaque_types)
-        };
-        let refs_preamble = preamble;
-        let is_owned_receiver = matches!(method.receiver, Some(ReceiverKind::Owned));
-        let has_mut_methods = typ
-            .methods
-            .iter()
-            .any(|m| matches!(m.receiver.as_ref(), Some(ReceiverKind::RefMut)));
-        // The detached closure must own its receiver: `&self` cannot hand the `Arc` field to a
-        // `move` closure, so bind it first and let the call borrow that local. A borrowed return
-        // cannot cross the closure boundary, so it keeps the GVL. ~keep
-        let (receiver_setup, inner_access) = if is_owned_receiver {
-            ("let inner = self.inner.as_ref().clone();\n        ", "inner")
-        } else if has_mut_methods {
-            (
-                "let inner = std::sync::Arc::clone(&self.inner);\n        ",
-                "inner.lock().unwrap()",
-            )
-        } else {
-            ("let inner = std::sync::Arc::clone(&self.inner);\n        ", "inner")
-        };
-        let core_call = format!("{inner_access}.{}({})", method.name, call_args);
-        let core_call = if method.returns_ref || method.returns_cow {
-            core_call
-        } else {
-            format!("alef_magnus_run_without_gvl(move || {core_call})")
-        };
-        let preamble = format!("{refs_preamble}{receiver_setup}");
-        if method.error_type.is_some() {
-            if matches!(method.return_type, TypeRef::Unit) {
-                format!("{preamble}{core_call}.map_err(alef_magnus_err)?;\n        Ok(())")
-            } else if let Some(bytes) = super::method_result_wrap::method_bytes_result(method, "result") {
-                format!("{preamble}let result = {core_call}.map_err(alef_magnus_err)?;\n        Ok({bytes})")
-            } else {
-                let wrap = generators::wrap_return_with_mutex(
-                    "result",
-                    &method.return_type,
-                    type_name,
-                    opaque_types,
-                    mutex_types,
-                    true,
-                    method.returns_ref,
-                    method.returns_cow,
-                );
-                format!("{preamble}let result = {core_call}.map_err(alef_magnus_err)?;\n        Ok({wrap})")
-            }
-        } else if let Some(bytes) = super::method_result_wrap::method_bytes_result(method, &format!("({core_call})")) {
-            format!("{preamble}{bytes}")
-        } else {
-            let wrapped = generators::wrap_return_with_mutex(
-                &core_call,
-                &method.return_type,
-                type_name,
-                opaque_types,
-                mutex_types,
-                true,
-                method.returns_ref,
-                method.returns_cow,
-            );
-            format!("{preamble}{wrapped}")
-        }
-    } else {
-        gen_magnus_unimplemented_body(&method.return_type, &method.name, method.error_type.is_some())
-    };
-    let trait_allow = if generators::is_trait_method_name(&method.name) {
-        "#[allow(clippy::should_implement_trait)]\n    "
-    } else {
-        ""
-    };
-    // A gated method keeps its gate: the scaffolded Ruby extension crate declares every referenced
-    // cfg feature as a default-on passthrough (`scaffold::languages::ruby`), so `rustc` resolves
-    // it, exactly as `prepend_cfg` already arranges for top-level functions. The matching
-    // `define_method` statement in `functions::module_init` carries the identical gate — emitting
-    // one without the other leaves `method!(Type::name, n)` naming a fn that was compiled out. ~keep
-    let method_cfg = method.rust_cfg_attribute();
-    format!(
-        "{method_cfg}{trait_allow}fn {}(&self, {params}) -> {return_annotation} {{\n        \
-         {body}\n    }}",
-        method.name
-    )
-}
-
-/// Generate an opaque async instance method for Magnus (block on runtime, delegates to self.inner).
-#[allow(clippy::too_many_arguments)]
-fn gen_opaque_async_instance_method(
-    typ: &TypeDef,
-    method: &MethodDef,
-    mapper: &MagnusMapper,
-    type_name: &str,
-    opaque_types: &AHashSet<String>,
-    mutex_types: &AHashSet<String>,
-    core_import: &str,
-    needs_mutex: bool,
-) -> String {
-    use crate::codegen::shared;
-    let params = function_params(&method.params, &|ty| magnus_param_signature_type(ty, mapper));
-    let return_type = crate::backends::magnus::type_map::exposed_type(&method.return_type);
-    let return_annotation = mapper.wrap_return(&return_type, ASYNC_RETURN_IS_FALLIBLE);
-
-    let is_ref_mut_receiver = matches!(method.receiver, Some(crate::core::ir::ReceiverKind::RefMut));
-    let can_delegate = !method.sanitized
-        && (!is_ref_mut_receiver || needs_mutex)
-        && method
-            .params
-            .iter()
-            .all(|p| !p.sanitized && shared::is_delegatable_param(&p.ty, opaque_types))
-        && shared::is_delegatable_return(&method.return_type);
-
-    let body = if can_delegate {
-        let preamble = build_method_preamble(&method.params, opaque_types, core_import);
-        let needs_let_bindings = !preamble.is_empty();
-        let call_args = if needs_let_bindings {
-            generators::gen_call_args_with_let_bindings_json_str(&method.params, opaque_types)
-        } else {
-            generators::gen_call_args(&method.params, opaque_types)
-        };
-        let refs_preamble = preamble;
-        let has_mut_methods = typ
-            .methods
-            .iter()
-            .any(|m| matches!(m.receiver.as_ref(), Some(ReceiverKind::RefMut)));
-        // The lock is taken inside the detached closure: waiting for it while holding the GVL
-        // stalls every Ruby thread, and deadlocks if the lock holder needs a host callback. ~keep
-        let (inner_setup, lock) = if has_mut_methods {
-            (
-                "let inner = std::sync::Arc::clone(&self.inner);\n        ",
-                "#[allow(unused_mut)]\n            let mut inner = inner.lock().unwrap();\n            ",
-            )
-        } else {
-            ("let inner = self.inner.clone();\n        ", "")
-        };
-        let core_call = format!("inner.{}({})", method.name, call_args);
-        let result_wrap = super::method_result_wrap::method_bytes_result(method, "result").unwrap_or_else(|| {
-            generators::wrap_return_with_mutex(
-                "result",
-                &method.return_type,
-                type_name,
-                opaque_types,
-                mutex_types,
-                true,
-                method.returns_ref,
-                method.returns_cow,
-            )
-        });
-        let drive = format!("{lock}alef_magnus_runtime().block_on(async {{ {core_call}.await }})");
-        let result =
-            format!("let result = alef_magnus_block_on(move || {{\n            {drive}\n        }})?;\n        ");
-        let unwrap_error = if method.error_type.is_some() {
-            "let result = result.map_err(alef_magnus_err)?;\n        "
-        } else {
-            ""
-        };
-        format!("{refs_preamble}{inner_setup}{result}{unwrap_error}Ok({result_wrap})")
-    } else {
-        gen_magnus_unimplemented_body(
-            &method.return_type,
-            &format!("{}_async", method.name),
-            ASYNC_RETURN_IS_FALLIBLE,
-        )
-    };
-    // See `gen_opaque_instance_method`. The registration side names `{method}_async`, and
-    // `module_init` gates that statement on this same `method.cfg`. ~keep
-    let method_cfg = method.rust_cfg_attribute();
-    format!(
-        "{method_cfg}fn {}_async(&self, {params}) -> {return_annotation} {{\n        \
-         {body}\n    \
-         }}",
-        method.name
-    )
 }
 
 /// Generate a Magnus-wrapped struct definition using the shared TypeMapper.
@@ -844,6 +642,7 @@ fn gen_async_instance_method(
 }
 
 mod gen_enum;
+mod opaque_methods;
 
 #[cfg(test)]
 pub(super) use gen_enum::gen_enum;
