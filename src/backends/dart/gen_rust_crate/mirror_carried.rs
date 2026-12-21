@@ -17,6 +17,9 @@ use crate::core::ir::{ApiSurface, FieldDef, TypeDef, TypeRef};
 const CARRIED_VALUE: &str = "__alef_carried_value";
 /// Closure parameter for one element of a stored container.
 const ITEM: &str = "__alef_item";
+/// Closure parameters for one entry of a stored map.
+const KEY: &str = "__alef_key";
+const VALUE: &str = "__alef_value";
 
 /// `None` is "not carried" (a value built in Dart). Every `Option` layer of the core value is
 /// stored as a zero-or-one element `Vec`: FRB rejects `Option<Option<T>>`, and `Some(None)` must
@@ -59,6 +62,7 @@ pub(super) fn core_shape(field: &FieldDef) -> TypeRef {
 pub(super) fn stored_type(ty: &TypeRef) -> String {
     match ty {
         TypeRef::Optional(inner) | TypeRef::Vec(inner) => format!("Vec<{}>", stored_type(inner)),
+        TypeRef::Map(key, value) => format!("Vec<({}, {})>", stored_type(key), stored_type(value)),
         TypeRef::Duration => "Vec<u64>".to_string(),
         TypeRef::Path => "Vec<u8>".to_string(),
         _ => frb_rust_type_inner(ty),
@@ -74,6 +78,16 @@ fn mapper(item: &str) -> String {
     }
 }
 
+/// The adapter converting each `(key, value)` entry, empty when neither side changes.
+fn map_entries(key: Option<String>, value: Option<String>) -> String {
+    if key.is_none() && value.is_none() {
+        return String::new();
+    }
+    let key = key.unwrap_or_else(|| KEY.to_string());
+    let value = value.unwrap_or_else(|| VALUE.to_string());
+    format!(".map(|({KEY}, {VALUE})| ({key}, {value}))")
+}
+
 /// Owned core value to storage value, or `None` when the two are identical.
 pub(super) fn encode(expr: &str, ty: &TypeRef, newtype: Option<&str>) -> Option<String> {
     Some(match ty {
@@ -84,6 +98,10 @@ pub(super) fn encode(expr: &str, ty: &TypeRef, newtype: Option<&str>) -> Option<
         TypeRef::Vec(inner) => {
             let item = encode(ITEM, inner, newtype)?;
             format!("{expr}.into_iter().map({}).collect::<Vec<_>>()", mapper(&item))
+        }
+        TypeRef::Map(key, value) if newtype.is_none() => {
+            let entries = map_entries(encode(KEY, key, None), encode(VALUE, value, None));
+            format!("{expr}.into_iter(){entries}.collect::<Vec<_>>()")
         }
         _ if newtype.is_some() => super::newtype_conversions::wrapper_from_core(expr, newtype?),
         TypeRef::Duration => format!(
@@ -109,6 +127,10 @@ pub(super) fn decode(expr: &str, ty: &TypeRef, newtype: Option<&str>) -> Option<
         TypeRef::Vec(inner) => {
             let item = decode(ITEM, inner, newtype)?;
             format!("{expr}.into_iter().map({}).collect()", mapper(&item))
+        }
+        TypeRef::Map(key, value) if newtype.is_none() => {
+            let entries = map_entries(decode(KEY, key, None), decode(VALUE, value, None));
+            format!("{expr}.into_iter(){entries}.collect()")
         }
         _ if newtype.is_some() => super::newtype_conversions::wrapper_to_core(expr, newtype?),
         TypeRef::Duration => format!(

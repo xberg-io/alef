@@ -1,0 +1,225 @@
+//! `bytes::Bytes` parameters, `Vec<Bytes>` fields and the Dart conversions that cannot transmute
+//! (alef#1178, alef#1179).
+
+use alef::backends::dart::DartBackend;
+use alef::backends::extendr::ExtendrBackend;
+use alef::backends::ffi::FfiBackend;
+use alef::backends::jni::JniBackend;
+use alef::backends::magnus::MagnusBackend;
+use alef::backends::napi::NapiBackend;
+use alef::backends::php::PhpBackend;
+use alef::backends::pyo3::Pyo3Backend;
+use alef::backends::rustler::RustlerBackend;
+use alef::backends::swift::SwiftBackend;
+use alef::backends::wasm::WasmBackend;
+use alef::core::backend::Backend;
+use alef::core::config::new_config::NewAlefConfig;
+use alef::core::ir::*;
+
+fn bytes_param(name: &str, optional: bool, is_ref: bool) -> ParamDef {
+    ParamDef {
+        name: name.into(),
+        ty: TypeRef::Bytes,
+        optional,
+        is_ref,
+        core_wrapper: CoreWrapper::Bytes,
+        ..Default::default()
+    }
+}
+
+fn function(name: &str, param: ParamDef) -> FunctionDef {
+    FunctionDef {
+        name: name.into(),
+        rust_path: format!("fixture::{name}"),
+        params: vec![param],
+        return_type: TypeRef::Primitive(PrimitiveType::U32),
+        ..Default::default()
+    }
+}
+
+fn api() -> ApiSurface {
+    ApiSurface {
+        crate_name: "fixture".into(),
+        functions: vec![
+            function("take", bytes_param("data", false, false)),
+            function("maybe", bytes_param("data", true, false)),
+            function("borrow", bytes_param("data", false, true)),
+        ],
+        ..Default::default()
+    }
+}
+
+fn emit<B: Backend>(backend: B, lang: &str, api: &ApiSurface) -> String {
+    let config: NewAlefConfig = toml::from_str(&format!(
+        "[workspace]\nlanguages = [\"{lang}\"]\n[[crates]]\nname = \"fixture\"\nsources = [\"src/lib.rs\"]\n"
+    ))
+    .unwrap();
+    let files = backend
+        .generate_bindings(api, &config.resolve().unwrap().remove(0))
+        .unwrap();
+    let source = files.iter().map(|file| file.content.as_str()).collect::<Vec<_>>();
+    source.join("\n").split_whitespace().collect::<Vec<_>>().join("")
+}
+
+fn outputs(api: &ApiSurface) -> Vec<(&'static str, String)> {
+    vec![
+        ("ffi", emit(FfiBackend, "ffi", api)),
+        ("jni", emit(JniBackend, "jni\", \"kotlin_android", api)),
+        ("pyo3", emit(Pyo3Backend, "python", api)),
+        ("napi", emit(NapiBackend, "node", api)),
+        ("wasm", emit(WasmBackend, "wasm", api)),
+        ("php", emit(PhpBackend, "php", api)),
+        ("magnus", emit(MagnusBackend, "ruby", api)),
+        ("rustler", emit(RustlerBackend, "elixir", api)),
+        ("extendr", emit(ExtendrBackend, "r", api)),
+        ("swift", emit(SwiftBackend, "swift", api)),
+        ("dart", emit(DartBackend, "dart", api)),
+    ]
+}
+
+/// The binding holds a `Vec<u8>` or a slice, so every call into the core has to convert.
+#[test]
+fn every_backend_converts_bytes_parameters_for_the_core_call() {
+    for (lang, source) in outputs(&api()) {
+        for (name, converted) in [("take", ".into()"), ("maybe", "Into::into"), ("borrow", ".into()")] {
+            let call = source
+                .split(&format!("::{name}("))
+                .nth(1)
+                .unwrap_or_else(|| panic!("{lang}: no call of `{name}`"));
+            let argument = &call[..call.len().min(80)];
+            assert!(argument.contains(converted), "{lang}: `{name}` passes `{argument}`");
+        }
+    }
+}
+
+fn value_type(name: &str, fields: Vec<FieldDef>) -> TypeDef {
+    TypeDef {
+        name: name.into(),
+        rust_path: format!("fixture::{name}"),
+        has_serde: true,
+        has_default: true,
+        is_clone: true,
+        fields,
+        ..Default::default()
+    }
+}
+
+fn field(name: &str, ty: TypeRef) -> FieldDef {
+    FieldDef {
+        name: name.into(),
+        ty,
+        ..Default::default()
+    }
+}
+
+fn holding(holder: TypeDef) -> ApiSurface {
+    let param = ParamDef {
+        name: "value".into(),
+        ty: TypeRef::Named(holder.name.clone()),
+        ..Default::default()
+    };
+    ApiSurface {
+        crate_name: "fixture".into(),
+        types: vec![value_type("Table", vec![field("title", TypeRef::String)]), holder],
+        functions: vec![function("process", param)],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn dart_converts_every_struct_whose_mirror_layout_differs() {
+    let arc = FieldDef {
+        core_wrapper: CoreWrapper::Arc,
+        ..field("value", TypeRef::Named("Table".into()))
+    };
+    let bytes = FieldDef {
+        core_wrapper: CoreWrapper::Bytes,
+        ..field("value", TypeRef::Bytes)
+    };
+    let shared_blobs = FieldDef {
+        vec_inner_core_wrapper: CoreWrapper::Arc,
+        ..field("value", TypeRef::Vec(Box::new(TypeRef::Bytes)))
+    };
+    let letter = field("value", TypeRef::Char);
+    for (case, shape) in [
+        ("arc", arc),
+        ("bytes", bytes),
+        ("vec arc bytes", shared_blobs),
+        ("char", letter),
+    ] {
+        let source = emit(DartBackend, "dart", &holding(value_type("Holder", vec![shape])));
+        assert!(!source.contains("transmute::<Holder"), "{case}: {source}");
+        assert!(source.contains("fixture::Holder::from(value)"), "{case}: {source}");
+    }
+}
+
+#[test]
+fn dart_wraps_each_shared_byte_element_in_an_arc() {
+    let blobs = FieldDef {
+        vec_inner_core_wrapper: CoreWrapper::Arc,
+        ..field("blobs", TypeRef::Vec(Box::new(TypeRef::Bytes)))
+    };
+    let source = emit(DartBackend, "dart", &holding(value_type("Holder", vec![blobs])));
+    assert!(source.contains("std::sync::Arc::new(x.into())"), "{source}");
+}
+
+#[test]
+fn dart_converts_durations_inside_map_values_and_enum_payloads() {
+    let waits = field(
+        "waits",
+        TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::Duration)),
+    );
+    let mut api = holding(value_type(
+        "Holder",
+        vec![waits, field("mode", TypeRef::Named("Mode".into()))],
+    ));
+    api.enums = vec![EnumDef {
+        name: "Mode".into(),
+        rust_path: "fixture::Mode".into(),
+        has_serde: true,
+        is_clone: true,
+        variants: vec![EnumVariant {
+            name: "Timed".into(),
+            fields: vec![field("wait", TypeRef::Duration)],
+            ..Default::default()
+        }],
+        ..Default::default()
+    }];
+    let source = emit(DartBackend, "dart", &api);
+    for expected in [
+        "v.as_millis()asi64",
+        "std::time::Duration::from_millis(vasu64)",
+        "wait.as_millis()asi64",
+        "std::time::Duration::from_millis(waitasu64)",
+    ] {
+        assert!(source.contains(expected), "missing `{expected}`: {source}");
+    }
+}
+
+#[test]
+fn a_skipped_vec_of_structs_is_modeled_but_a_vec_of_nested_newtypes_is_not() {
+    let source = r#"
+        #[derive(Clone, Default)]
+        pub struct Item { pub label: String, pub size: u32 }
+        #[derive(Clone, Default)]
+        pub struct Id(pub u32);
+        #[derive(Clone, Default)]
+        pub struct Holder {
+            #[cfg_attr(alef, alef(skip))]
+            pub items: Vec<Item>,
+            #[cfg_attr(alef, alef(skip))]
+            pub ids: Vec<Vec<Id>>,
+        }
+    "#;
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("lib.rs");
+    std::fs::write(&file, source).unwrap();
+    let api = alef::extract::extractor::extract(&[file.as_path()], "fixture", "0.0.0", None).unwrap();
+    let holder = api.types.iter().find(|ty| ty.name == "Holder").unwrap();
+    let modeled: Vec<bool> = holder
+        .fields
+        .iter()
+        .map(|field| field.core_field_wrapper_modeled)
+        .collect();
+    assert_eq!(modeled, [true, false]);
+}

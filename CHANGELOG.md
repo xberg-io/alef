@@ -38,10 +38,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Vec<Arc<Bytes>>` fields; the Swift methods of value structs accept `Data` (#1178).
 - C FFI: the `alef_take_factory_bytes` helper is emitted again for factory results whose byte field is
   `Option<bytes::Bytes>` (#1178).
+- Dart: structs whose mirror differs in layout from the core struct (`Arc<T>`, `Bytes`, `char`, maps,
+  boxed or wrapped fields) are converted instead of transmuted, which failed to compile or was
+  unsound (#1179).
+- Dart: durations and paths in map values and enum payloads compile and keep their exact values in
+  carried fields, a skipped `Vec<Struct>` field is no longer lost in a round trip, and the generated
+  crate no longer names the undeclared `bytes` crate or omits `serde_json` for method parameters.
 - Swift snippets print the text of `RustString` getters instead of the bridge class name.
 - Dart: carried skipped fields no longer move out of a core struct that implements `Drop` (E0509), and
   a carried struct keeps its durations, paths and nested `Option`s exactly instead of through the
-  narrower mirror fields. Enum payloads and map values inside such a struct still use the mirror form.
+  narrower mirror fields.
 - Rustler stream NIFs compile when the error or chunk type is not `Send`.
 - Node passthrough inputs: a skipped Rust field no longer suppresses a sibling's declared-name alias,
   and e2e literals keep map keys under nested or optional flattened fields and give fields that share

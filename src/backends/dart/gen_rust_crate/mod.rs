@@ -288,7 +288,7 @@ fn emit_lib_rs(
         .filter(|t| {
             t.fields.iter().any(|f| {
                 f.sanitized
-                    || opaque::has_duration_or_path_field(&f.ty)
+                    || opaque::mirror_layout_differs(f)
                     || crate::codegen::skipped_fields::is_carried_skipped_field(f)
             })
         })
@@ -301,7 +301,7 @@ fn emit_lib_rs(
                     e.variants.iter().any(|v| {
                         v.fields
                             .iter()
-                            .any(|f| f.sanitized || f.optional || opaque::has_duration_or_path_field(&f.ty))
+                            .any(|f| f.sanitized || f.optional || opaque::mirror_layout_differs(f))
                     })
                 })
                 .map(|e| e.name.clone()),

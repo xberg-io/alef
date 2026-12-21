@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use crate::codegen::generators::type_paths::resolve_type_path;
 use crate::codegen::naming::{PublicIdentifierKind, public_host_identifier};
 use crate::core::config::{AdapterConfig, Language, ResolvedCrateConfig};
-use crate::core::ir::{EnumDef, MethodDef, ReceiverKind, TypeDef, TypeRef};
+use crate::core::ir::{CoreWrapper, EnumDef, FieldDef, MethodDef, ReceiverKind, TypeDef, TypeRef};
 
 use super::{bridge_fn, conversions};
 
@@ -16,6 +16,26 @@ pub(super) fn has_duration_or_path_field(ty: &TypeRef) -> bool {
         TypeRef::Optional(inner) | TypeRef::Vec(inner) => has_duration_or_path_field(inner),
         _ => false,
     }
+}
+
+/// Whether the mirror field and the core field can differ in size or layout, so a struct holding
+/// it cannot be transmuted.
+pub(super) fn mirror_layout_differs(field: &FieldDef) -> bool {
+    fn differs(ty: &TypeRef) -> bool {
+        match ty {
+            TypeRef::Char | TypeRef::Map(_, _) => true,
+            TypeRef::Optional(inner) => differs(inner) || has_duration_or_path_field(inner),
+            TypeRef::Vec(inner) => {
+                matches!(**inner, TypeRef::Bytes) || differs(inner) || has_duration_or_path_field(inner)
+            }
+            other => has_duration_or_path_field(other),
+        }
+    }
+    differs(&field.ty)
+        || field.core_wrapper != CoreWrapper::None
+        || field.vec_inner_core_wrapper != CoreWrapper::None
+        || field.newtype_wrapper.is_some()
+        || field.is_boxed
 }
 
 /// Returns true if `f` has any param the Dart bridge cannot reconstruct.
@@ -401,11 +421,16 @@ fn emit_static_opaque_method_body(
                         param_name.clone()
                     }
                 }
+                TypeRef::Bytes if p.core_wrapper == CoreWrapper::Bytes => {
+                    crate::codegen::generators::core_bytes_from_owned(param_name, p.optional, p.is_ref)
+                }
                 TypeRef::Bytes => {
-                    if p.is_ref {
+                    if p.is_ref && p.optional {
+                        format!("{param_name}.as_deref()")
+                    } else if p.is_ref {
                         format!("&{param_name}")
                     } else {
-                        format!("::bytes::Bytes::from({param_name})")
+                        param_name.clone()
                     }
                 }
                 TypeRef::Primitive(prim) => {
@@ -593,11 +618,16 @@ fn emit_opaque_method_body(
                         param_name.clone()
                     }
                 }
+                TypeRef::Bytes if p.core_wrapper == CoreWrapper::Bytes => {
+                    crate::codegen::generators::core_bytes_from_owned(param_name, p.optional, p.is_ref)
+                }
                 TypeRef::Bytes => {
-                    if p.is_ref {
+                    if p.is_ref && p.optional {
+                        format!("{param_name}.as_deref()")
+                    } else if p.is_ref {
                         format!("&{param_name}")
                     } else {
-                        format!("::bytes::Bytes::from({param_name})")
+                        param_name.clone()
                     }
                 }
                 TypeRef::Primitive(prim) => {

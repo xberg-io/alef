@@ -1,6 +1,18 @@
 use super::{ResolvedNewtype, resolve_typeref};
-use crate::core::ir::{NewtypeContainer, NewtypeConversion, NewtypeWrapperMetadata, ParamDef, TypeRef};
+use crate::core::ir::{FieldDef, NewtypeContainer, NewtypeConversion, NewtypeWrapperMetadata, ParamDef, TypeRef};
 use ahash::AHashMap;
+
+pub(super) fn resolve_field(newtype_map: &AHashMap<String, (TypeRef, ResolvedNewtype)>, field: &mut FieldDef) {
+    let declared = field.ty.clone();
+    let mut resolved = resolve_typeref(newtype_map, &mut field.ty, true);
+    resolved.prepend_outer_optional(field.optional);
+    field.newtype_wrapper = resolved.encode();
+    // A newtype nested in a container can resolve without a recorded conversion, leaving a field
+    // type that no longer names the core one, so its value cannot be carried. ~keep
+    if field.newtype_wrapper.is_none() && field.ty != declared {
+        field.core_field_wrapper_modeled = false;
+    }
+}
 
 pub(super) fn resolve_function_typeref(
     newtype_map: &AHashMap<String, (TypeRef, ResolvedNewtype)>,

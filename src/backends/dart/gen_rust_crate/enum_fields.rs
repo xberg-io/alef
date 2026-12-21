@@ -26,6 +26,15 @@ pub(super) fn enum_variant_field_conv_to_core(binding: &str, field: &FieldDef) -
         TypeRef::String => binding.to_string(),
         TypeRef::Char => format!("{binding}.chars().next().unwrap_or_default()"),
         TypeRef::Path => format!("std::path::PathBuf::from({binding})"),
+        TypeRef::Duration => format!("std::time::Duration::from_millis({binding} as u64)"),
+        TypeRef::Map(_, value) if matches!(value.as_ref(), TypeRef::Duration | TypeRef::Path) => {
+            let value = if matches!(value.as_ref(), TypeRef::Path) {
+                "std::path::PathBuf::from(v)"
+            } else {
+                "std::time::Duration::from_millis(v as u64)"
+            };
+            format!("{binding}.into_iter().map(|(k, v)| (k.into(), {value})).collect()")
+        }
         TypeRef::Vec(inner) => match inner.as_ref() {
             TypeRef::Named(_) => {
                 let element = match crate::codegen::conversions::helpers::wrap_smart_pointer(
@@ -38,6 +47,10 @@ pub(super) fn enum_variant_field_conv_to_core(binding: &str, field: &FieldDef) -
                 format!("{binding}.into_iter().map({element}).collect()")
             }
             TypeRef::String => binding.to_string(),
+            TypeRef::Path => format!("{binding}.into_iter().map(std::path::PathBuf::from).collect()"),
+            TypeRef::Duration => {
+                format!("{binding}.into_iter().map(|x| std::time::Duration::from_millis(x as u64)).collect()")
+            }
             _ => format!("{binding}.into_iter().map(|x| x as _).collect::<Vec<_>>()"),
         },
         TypeRef::Primitive(PrimitiveType::Bool) => binding.to_string(),
@@ -78,6 +91,13 @@ pub(super) fn enum_variant_field_conv(binding: &str, field: &FieldDef, source_cr
         TypeRef::String => binding.to_string(),
         TypeRef::Char => format!("{binding}.to_string()"),
         TypeRef::Path => format!("{binding}.to_string_lossy().into_owned()"),
+        TypeRef::Duration => format!("{binding}.as_millis() as i64"),
+        TypeRef::Map(_, value) if matches!(value.as_ref(), TypeRef::Duration) => {
+            format!("{binding}.into_iter().map(|(k, v)| (k.into(), v.as_millis() as i64)).collect()")
+        }
+        TypeRef::Map(_, value) if matches!(value.as_ref(), TypeRef::Path) => {
+            format!("{binding}.into_iter().map(|(k, v)| (k.into(), v.to_string_lossy().into_owned())).collect()")
+        }
         TypeRef::Json => format!("serde_json::to_string(&{binding}).unwrap_or_default()"),
         TypeRef::Primitive(_) if field.newtype_wrapper.is_some() => format!("{binding}.0 as _"),
         TypeRef::Primitive(_) => format!("{binding} as _"),
@@ -99,6 +119,8 @@ fn vector_field_expression(binding: &str, inner: &TypeRef, vec_inner_core_wrappe
         }
         TypeRef::Primitive(_) => format!("{binding}.into_iter().map(|x| x as _).collect()"),
         TypeRef::String => binding.to_string(),
+        TypeRef::Duration => format!("{binding}.into_iter().map(|d| d.as_millis() as i64).collect()"),
+        TypeRef::Path => format!("{binding}.into_iter().map(|p| p.to_string_lossy().into_owned()).collect()"),
         _ => format!("{binding}.into_iter().map(|s| s.into()).collect()"),
     }
 }

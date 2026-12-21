@@ -80,6 +80,11 @@ fn api_has_json_or_enum_field(api: &ApiSurface) -> bool {
             .functions
             .iter()
             .any(|f| f.params.iter().any(|p| type_has_json(&p.ty)) || type_has_json(&f.return_type))
+        || api
+            .types
+            .iter()
+            .flat_map(|t| t.methods.iter())
+            .any(|m| m.params.iter().any(|p| type_has_json(&p.ty)) || type_has_json(&m.return_type))
     {
         return true;
     }
