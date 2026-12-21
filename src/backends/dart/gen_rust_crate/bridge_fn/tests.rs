@@ -1234,3 +1234,33 @@ fn shared_dto_subtrees_are_validated_by_one_helper_per_type() {
     assert_eq!(generated.matches("fn __alef_check_").count(), depth + 1, "{generated}");
     assert_eq!(generated.matches("__alef_check_level0(&").count(), 2, "{generated}");
 }
+
+#[test]
+fn dtos_whose_names_snake_case_alike_get_distinct_helpers() {
+    let types = vec![
+        unsigned_dto("HTTPConfig", vec![("count", TypeRef::Primitive(PrimitiveType::U64))]),
+        unsigned_dto("HttpConfig", vec![("count", TypeRef::Primitive(PrimitiveType::U32))]),
+    ];
+    let f = fallible_function(vec![
+        make_param("upper", TypeRef::Named("HTTPConfig".into()), false, false, false),
+        make_param("mixed", TypeRef::Named("HttpConfig".into()), false, false, false),
+    ]);
+
+    let generated = emit_with_types(&f, &types);
+
+    assert_eq!(
+        generated.matches("fn __alef_check_http_config(").count(),
+        1,
+        "{generated}"
+    );
+    assert_eq!(
+        generated.matches("fn __alef_check_http_config_1(").count(),
+        1,
+        "{generated}"
+    );
+    assert!(generated.contains("__alef_check_http_config(&upper)?;"), "{generated}");
+    assert!(
+        generated.contains("__alef_check_http_config_1(&mixed)?;"),
+        "{generated}"
+    );
+}

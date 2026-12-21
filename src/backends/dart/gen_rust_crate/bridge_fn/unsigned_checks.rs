@@ -80,8 +80,21 @@ pub(super) fn dto_has_unsigned(name: &str, types: &[TypeDef]) -> bool {
     false
 }
 
-fn helper_name(type_name: &str) -> String {
-    format!("__alef_check_{}", type_name.to_snake_case())
+/// Distinct DTO names that snake-case alike (`HTTPConfig`, `HttpConfig`) get a numbered suffix,
+/// ordered by exact name, so each type has its own helper in every function.
+fn helper_name(type_name: &str, types: &[TypeDef]) -> String {
+    let snake = type_name.to_snake_case();
+    let mut alike: Vec<&str> = types
+        .iter()
+        .map(|candidate| candidate.name.as_str())
+        .filter(|candidate| candidate.to_snake_case() == snake)
+        .collect();
+    alike.sort_unstable();
+    alike.dedup();
+    match alike.iter().position(|candidate| *candidate == type_name) {
+        Some(index) if index > 0 => format!("__alef_check_{snake}_{index}"),
+        _ => format!("__alef_check_{snake}"),
+    }
 }
 
 /// Append the helpers `param`'s DTO type needs (once per function) and the calls that run them.
@@ -93,7 +106,7 @@ pub(super) fn append_unsigned_field_checks(bindings: &mut Vec<String>, param: &P
         return;
     }
     append_helpers(bindings, type_name, types);
-    let helper = helper_name(type_name);
+    let helper = helper_name(type_name, types);
     let name = &param.name;
     let optional = param.optional || type_optional;
     bindings.push(match (many, optional) {
@@ -138,7 +151,7 @@ fn append_helpers(bindings: &mut Vec<String>, root: &str, types: &[TypeDef]) {
         }
         let helper = format!(
             "    fn {}(item: &{}) -> Result<(), String> {{ {} Ok(()) }}",
-            helper_name(&type_def.name),
+            helper_name(&type_def.name, types),
             type_def.name,
             checks.join(" ")
         );
@@ -203,7 +216,7 @@ fn value_checks(
         TypeRef::Named(name) if find(name, context.types).is_some() && dto_has_unsigned(name, context.types) => {
             // A field expression is a place; loop and `if let` bindings are already references.
             let borrow = if expr.starts_with("item.") { "&" } else { "" };
-            vec![format!("{}({borrow}{expr})?;", helper_name(name))]
+            vec![format!("{}({borrow}{expr})?;", helper_name(name, context.types))]
         }
         _ => Vec::new(),
     }
