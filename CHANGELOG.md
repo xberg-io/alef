@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Docs:** Dart reference examples for functions now analyze: they call through the bridge class, `await` the result and pass every required named argument of the structs and enum variants they construct (#1163).
 - **Elixir:** service handlers run outside their GenServer, so a handler that calls back into the service no longer deadlocks. A bare-callable registration now gets the wrapper module it starts, and `mix.exs` lists a source directory inside the package as a relative path so `service.ex` compiles.
 - **Elixir:** an internally tagged enum held in a struct field, a list or a parameter is accepted as serde's map form (atom or string keys), not only as an atom or `{atom, map}`. A single enum parameter was also JSON-encoded before reaching a NIF that takes a term, which raised `:invalid_variant`.
 - Elixir: a function or method that takes or returns a `dyn Trait` no trait bridge carries is left

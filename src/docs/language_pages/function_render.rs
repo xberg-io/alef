@@ -121,6 +121,7 @@ pub(super) fn render_function(
         &api.crate_name,
         api,
         elixir_bridged,
+        &config.dart_bridge_class_name(),
     ));
 
     push_parameters_table(&mut out, &func.params, &param_docs, lang, ffi_prefix, api);
