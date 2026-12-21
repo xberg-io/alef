@@ -238,9 +238,15 @@ pub(super) fn emit_java_stub_method_with_context(
 ) {
     use std::fmt::Write as _;
 
-    let ret_java = java_stub_type_with_context(&method.return_type, binding_pkg, excluded_types);
-    let default_val =
-        java_stub_default_from_fixture(method, &method.return_type, excluded_types, backend_input, defaults);
+    // The interface returns a `&mut` DTO parameter's updated value instead of `void`.
+    let writeback =
+        crate::codegen::generators::trait_bridge::writeback_param(method, &std::collections::HashSet::new());
+    let return_type = writeback.map_or(&method.return_type, |param| &param.ty);
+    let ret_java = java_stub_type_with_context(return_type, binding_pkg, excluded_types);
+    let default_val = match writeback {
+        Some(param) => param.name.to_lower_camel_case(),
+        None => java_stub_default_from_fixture(method, &method.return_type, excluded_types, backend_input, defaults),
+    };
 
     // Use java_stub_type_with_context for all parameter types to handle excluded types
     let params: Vec<String> = method

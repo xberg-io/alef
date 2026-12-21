@@ -6,6 +6,8 @@ mod class_scope_tests;
 mod named_return_tests;
 #[cfg(test)]
 mod nullable_return_tests;
+#[cfg(test)]
+mod writeback_tests;
 
 use crate::backends::csharp::trait_bridge::csharp_type_visible_pub;
 use crate::codegen::naming::{csharp_type_name, to_csharp_name};
@@ -195,7 +197,15 @@ fn emit_csharp_stub_method(
     // class declaration is at 4-space, and the emitter adds 4 more — giving 8+4=12
     // for methods and 4+4=8 for the class line in the final file.
     // ALWAYS emit sync stubs, regardless of is_async in the Rust trait.
-    if matches!(method.return_type, TypeRef::Unit) {
+    // The interface returns a `&mut` DTO parameter's updated value instead of `void`.
+    if let Some(updated) =
+        crate::codegen::generators::trait_bridge::writeback_param(method, &std::collections::HashSet::new())
+    {
+        let updated_ty = csharp_type_visible_pub(&updated.ty, visible_type_names);
+        let updated_name = updated.name.to_lower_camel_case();
+        let _ = writeln!(out, "        public {updated_ty} {method_cs}({param_list})");
+        let _ = writeln!(out, "            => {updated_name};");
+    } else if matches!(method.return_type, TypeRef::Unit) {
         let _ = writeln!(out, "        public void {method_cs}({param_list}) {{ }}");
     } else if method.params.is_empty() {
         // Zero-parameter methods with non-void return become properties in C#

@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Node/NAPI: structs with a carried skipped field no longer emit a whitespace-only line that made
   rustfmt reject the whole file, leaving `alef verify` reporting drift after a clean `alef all`. A
   rustfmt failure on a generated file is now a warning naming the file instead of a debug message.
+- Java/C# e2e trait-bridge stubs for a method with a `&mut T` parameter return the parameter, as
+  the generated interface now declares, instead of emitting a `void` method that does not compile.
 - Node/NAPI: static, instance and DTO methods copy `Buffer` parameters into `Vec<u8>` before the
   core call, as free functions do, so `impl Into<Bytes>` methods compile again. Swift's
   JSON-bridged method shims take byte parameters as `Vec<u8>`, matching their declaration.
@@ -119,7 +121,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Swift: e2e classification applies the binding's excluded type paths so property/method syntax
   matches emitted `RustBridge` typealiases (#1153), and post-processor boxes forward the host's
   returned document JSON in the `ok` envelope (#1154).
-- Java/C# trait bridges: written-back parameters place their `out` slot immediately after the
+- **BREAKING:** Java/C# trait bridges: written-back parameters place their `out` slot immediately after the
   parameter (and bytes-length companion) before trailing result/error slots, C# emits trailing
   `outError`, and both surfaces let the host return the updated document. Breaking for existing
   implementors: write-back trait interface methods now return the updated value instead of
