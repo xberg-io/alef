@@ -105,3 +105,8 @@ blake3 = "552a97ba7b07f45b35b4ec5e258cf0ef4d5f3add821a40cb3502eff5472e42d2"
 number = 33
 status = "accepted"
 blake3 = "81e93e45a956b834cb63a2e118b5066ff038da2d141dbbc4e75db2c18d9b146b"
+
+[adrs."adrs/0034-poll-ruby-and-php-futures-on-a-grown-stack-of-the-calling-thread.md"]
+number = 34
+status = "accepted"
+blake3 = "360faf51b913c043d07a0f0db8023e9ff1874d2084353e0fd66c4c5b52ed1268"

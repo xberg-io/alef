@@ -1,0 +1,154 @@
+//! The Ruby and PHP runtimes poll futures on the host's calling thread. Compile the emitted helpers
+//! and drive them as a host would: from a small-stack thread, with a non-`Send` future, and from a
+//! forked child of a process that already used the runtime.
+#![cfg(unix)]
+
+/// What both fixtures share: a deep future, and a check run in a forked child.
+const COMMON: &str = r#"
+#[inline(never)]
+fn descend(depth: usize) -> usize {
+    let frame = std::hint::black_box([1u8; 64 * 1024]);
+    if depth == 0 {
+        return usize::from(frame[0]);
+    }
+    descend(depth - 1) + usize::from(std::hint::black_box(frame)[1])
+}
+
+async fn deep_not_send() -> usize {
+    let held = std::rc::Rc::new(1);
+    tokio::task::yield_now().await;
+    descend(32) + *held
+}
+
+fn forked_child_succeeds(check: fn() -> bool) -> bool {
+    // SAFETY: the child only runs `check` and exits; `alarm` kills it if it hangs.
+    unsafe {
+        let child = libc::fork();
+        if child == 0 {
+            libc::alarm(10);
+            libc::_exit(i32::from(!check()));
+        }
+        let mut status = 0;
+        libc::waitpid(child, &mut status, 0);
+        libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0
+    }
+}
+"#;
+
+fn run_fixture(name: &str, main_rs: String) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::create_dir_all(dir.path().join("src")).expect("src dir");
+    std::fs::write(
+        dir.path().join("Cargo.toml"),
+        format!(
+            "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\n\
+             tokio = {{ version = \"1\", features = [\"rt-multi-thread\"] }}\nstacker = \"0.1\"\nlibc = \"0.2\"\n"
+        ),
+    )
+    .expect("Cargo.toml");
+    std::fs::write(dir.path().join("src/main.rs"), main_rs).expect("main.rs");
+    let output = std::process::Command::new("cargo")
+        .args(["run", "--offline", "--quiet"])
+        .current_dir(dir.path())
+        .env("CARGO_INCREMENTAL", "0")
+        .env("RUSTC_WRAPPER", "")
+        .output()
+        .expect("cargo run");
+    assert!(
+        output.status.success(),
+        "{name}: {}\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr),
+    );
+}
+
+#[test]
+fn ruby_runtime_helper_runs_deep_futures_reports_panics_and_survives_fork() {
+    let helper = include_str!("../src/backends/magnus/templates/magnus_runtime_helper.rs.jinja");
+    let main_rs = format!(
+        r#"mod magnus {{
+    #[derive(Debug)]
+    pub struct Error(pub String);
+    pub struct Ruby;
+    impl Error {{
+        pub fn new(_class: (), message: String) -> Self {{
+            Self(message)
+        }}
+    }}
+    impl Ruby {{
+        pub unsafe fn get_unchecked() -> Self {{
+            Self
+        }}
+        pub fn exception_runtime_error(&self) {{}}
+    }}
+}}
+
+fn alef_magnus_relieve_dispatcher() {{}}
+fn alef_magnus_enter_async_runtime() {{}}
+fn alef_magnus_run_without_gvl<F: FnOnce() -> T, T>(callback: F) -> T {{
+    callback()
+}}
+
+{helper}
+{COMMON}
+fn deep() -> Result<usize, magnus::Error> {{
+    alef_magnus_block_on(|| alef_magnus_runtime().block_on(deep_not_send()))
+}}
+
+fn spawned() -> bool {{
+    alef_magnus_block_on(|| {{
+        let runtime = alef_magnus_runtime();
+        runtime.block_on(runtime.spawn(async {{ 7 }}))
+    }})
+    .is_ok_and(|joined| joined.is_ok_and(|value| value == 7))
+}}
+
+fn main() {{
+    std::thread::Builder::new()
+        .stack_size(256 * 1024)
+        .spawn(|| {{
+            assert_eq!(deep().expect("deep future"), 34);
+            let error = alef_magnus_block_on(|| alef_magnus_runtime().block_on(async {{ panic!("boom") }}))
+                .map(|(): ()| ())
+                .expect_err("a panic is an error");
+            assert!(error.0.contains("boom"), "{{}}", error.0);
+            assert!(spawned(), "parent");
+            assert!(forked_child_succeeds(spawned), "forked child");
+        }})
+        .expect("spawn")
+        .join()
+        .expect("join");
+}}
+"#
+    );
+    run_fixture("alef_ruby_runtime_fixture", main_rs);
+}
+
+#[test]
+fn php_runtime_runs_deep_non_send_futures_and_survives_fork() {
+    let helper = include_str!("../src/backends/php/templates/php_runtime.rs.jinja");
+    let main_rs = format!(
+        r#"{helper}
+{COMMON}
+fn spawned() -> bool {{
+    WORKER_RUNTIME
+        .block_on(async {{ tokio::spawn(async {{ 7 }}).await }})
+        .is_ok_and(|value| value == 7)
+}}
+
+fn main() {{
+    std::thread::Builder::new()
+        .stack_size(256 * 1024)
+        .spawn(|| {{
+            assert_eq!(WORKER_RUNTIME.block_on(deep_not_send()), 34);
+            assert!(spawned(), "parent");
+            assert!(forked_child_succeeds(spawned), "forked child");
+        }})
+        .expect("spawn")
+        .join()
+        .expect("join");
+}}
+"#
+    );
+    run_fixture("alef_php_runtime_fixture", main_rs);
+}

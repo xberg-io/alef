@@ -105,7 +105,7 @@ impl {iter_name} {{
         use magnus::value::ReprValue;
         let inner = self.inner.clone();
         let runtime = self.runtime;
-        let chunk_opt = alef_magnus_run_without_gvl(move || {{
+        let chunk_opt = alef_magnus_block_on(move || {{
             runtime.block_on(async move {{
                 let mut guard = inner.lock().await;
                 match guard.as_mut() {{
@@ -113,7 +113,7 @@ impl {iter_name} {{
                     None => None,
                 }}
             }})
-        }});
+        }})?;
         let ruby = unsafe {{ Ruby::get_unchecked() }};
         match chunk_opt {{
             Some(Ok(chunk)) => {{
@@ -125,12 +125,12 @@ impl {iter_name} {{
                 // Drop the stream to release any resources.
                 let inner = self.inner.clone();
                 let runtime = self.runtime;
-                alef_magnus_run_without_gvl(move || {{
+                alef_magnus_block_on(move || {{
                     runtime.block_on(async move {{
                         let mut guard = inner.lock().await;
                         *guard = None;
                     }})
-                }});
+                }})?;
                 Ok(ruby.qnil().as_value())
             }}
         }}
@@ -164,14 +164,22 @@ impl {iter_name} {{
 
 /// Generate the streaming method on the owning opaque type. Returns the method
 /// fragment to be appended inside the type's `impl` block.
-pub(super) fn gen_streaming_method_body(adapter: &StreamingAdapter<'_>) -> anyhow::Result<String> {
+pub(super) fn gen_streaming_method_body(
+    adapter: &StreamingAdapter<'_>,
+    owner_is_locked: bool,
+) -> anyhow::Result<String> {
     let method_name = adapter.name;
     let core_method = adapter.core_path;
     let iter_name = &adapter.iterator_struct_name;
     let request_binding = adapter.request_binding_type;
     let request_core = adapter.request_core_path;
 
-    let core_call = crate::adapters::rust_callable::receiver_call(core_method, "inner", "&inner", "core_req")?;
+    let (receiver, borrowed) = if owner_is_locked {
+        ("inner.lock().unwrap()", "&mut *inner.lock().unwrap()")
+    } else {
+        ("inner", "&inner")
+    };
+    let core_call = crate::adapters::rust_callable::receiver_call(core_method, receiver, borrowed, "core_req")?;
     Ok(crate::backends::magnus::template_env::render(
         "streaming_method_body.rs.jinja",
         crate::alef_context! {
@@ -299,13 +307,13 @@ mod tests {
         let adapter = StreamingAdapter::from_config(&config, "MyModule", "my_crate").unwrap();
         let code = gen_iterator_struct(&adapter);
         assert_eq!(
-            code.matches("alef_magnus_run_without_gvl").count(),
+            code.matches("alef_magnus_block_on").count(),
             2,
             "both the next-chunk poll and the stream drop must run detached:\n{code}"
         );
         assert!(
             !code.contains("runtime.block_on(async move {{")
-                || code.contains("alef_magnus_run_without_gvl(move || {{\n            runtime.block_on"),
+                || code.contains("alef_magnus_block_on(move || {{\n            runtime.block_on"),
             "no block_on may run while the GVL is held:\n{code}"
         );
     }

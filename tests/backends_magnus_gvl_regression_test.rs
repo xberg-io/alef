@@ -38,18 +38,21 @@ fn extract_items_by_name(source: &str, wanted_fns: &[&str], wanted_type_substrin
                 .segments
                 .last()
                 .is_some_and(|seg| seg.ident == "thread_local"),
+            syn::Item::Const(item_const) => item_const.ident == "MAGNUS_RUNTIME_STACK_SIZE_BYTES",
             syn::Item::Type(item_type) => {
                 let name = item_type.ident.to_string();
-                wanted_type_substrings.iter().any(|needle| name.contains(needle))
+                name == "AlefMagnusReliefStarter" || wanted_type_substrings.iter().any(|needle| name.contains(needle))
             }
             syn::Item::Struct(item_struct) => {
                 let name = item_struct.ident.to_string();
                 name == "AlefMagnusAsyncRuntimeGuard"
+                    || name == "AlefMagnusRelief"
                     || wanted_type_substrings.iter().any(|needle| name.contains(needle))
             }
             syn::Item::Impl(item_impl) => {
                 let tokens = quote::quote!(#item_impl).to_string();
                 tokens.contains("AlefMagnusAsyncRuntimeGuard")
+                    || tokens.contains("Drop for AlefMagnusRelief")
                     || wanted_type_substrings.iter().any(|needle| tokens.contains(needle))
             }
             syn::Item::Fn(item_fn) => {
@@ -257,7 +260,14 @@ register_fn = "register_host"
     );
     let extracted = extract_items_by_name(
         &generated,
-        &["register_host", "run_sync", "run_async", "nested_async"],
+        &[
+            "register_host",
+            "run_sync",
+            "run_async",
+            "nested_async",
+            "alef_magnus_block_on",
+            "alef_magnus_relieve_dispatcher",
+        ],
         &["CallbackHost"],
     );
     assert!(
@@ -510,7 +520,20 @@ mod magnus {{
     }}
 }}
 
+// The fixture has no dependencies; the real stack switch is covered by `scripting_async_runtime_test`.
+mod stacker {{
+    pub fn grow<R>(_size: usize, callback: impl FnOnce() -> R) -> R {{
+        callback()
+    }}
+}}
+
 mod tokio {{
+    pub mod task {{
+        pub fn block_in_place<R>(callback: impl FnOnce() -> R) -> R {{
+            callback()
+        }}
+    }}
+
     pub mod runtime {{
         use std::cell::Cell;
         use std::future::Future;
@@ -519,6 +542,23 @@ mod tokio {{
 
         thread_local! {{
             static IN_SINGLE_THREAD_BLOCK_ON: Cell<bool> = const {{ Cell::new(false) }};
+        }}
+
+        #[derive(PartialEq)]
+        pub enum RuntimeFlavor {{
+            MultiThread,
+        }}
+
+        pub struct Handle;
+
+        impl Handle {{
+            pub fn try_current() -> Result<Self, ()> {{
+                Err(())
+            }}
+
+            pub fn runtime_flavor(&self) -> RuntimeFlavor {{
+                RuntimeFlavor::MultiThread
+            }}
         }}
 
         pub struct Builder;

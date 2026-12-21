@@ -66,6 +66,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "similar 3.3.0",
+ "stacker",
  "syn 3.0.10",
  "tar",
  "tempfile",

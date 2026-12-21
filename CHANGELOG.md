@@ -67,6 +67,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   segments, so every callback that returns a value failed with `returned error code 1` and no message.
 - Java: methods on opaque types returning a primitive or an optional string did not check the last
   error, so an error or a panic inside the future read as `0` or empty instead of throwing.
+- Python: with the default async runtime, a deep future no longer crashes the interpreter (the
+  workers now have 16 MiB stacks), and an async call in a child forked after first use raises
+  `RuntimeError` instead of hanging. The binding crate now depends on `tokio` whenever it has async
+  calls.
+- Python: a streaming adapter whose producer panics raises `RuntimeError` instead of ending the
+  iteration as if the stream were complete, and streaming on an owner with `async fn(&mut self)`
+  methods compiles.
+- Ruby and PHP: a deep future no longer overflows the calling thread or fiber. Futures are still
+  polled on that thread, on a 16 MiB stack of their own, so the binding crates gain a `stacker`
+  dependency. A child forked after first use builds its own runtime instead of hanging.
+- Ruby: a panic in an async call or stream raises `RuntimeError` instead of a fatal error that
+  cannot be rescued; a host callback that calls back into the same trait bridge no longer
+  deadlocks; a bridge registered before `fork` returns an error instead of hanging.
+- Ruby: async methods on opaque types compile when they return no `Result` or take `&mut self`,
+  wait for the object's lock without holding the GVL, and streaming on a mutex-wrapped owner
+  compiles (also in PHP).
+- PHP: an async method that returns an error throws the mapped exception from the PHP stack.
 - Fixed a test that still set the removed `readme.config` key and unformatted test code, which stopped CI
   before any test ran.
 - Node/NAPI: structs with a carried skipped field no longer emit a whitespace-only line that made

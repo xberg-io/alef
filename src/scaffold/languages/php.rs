@@ -238,7 +238,7 @@ pub(crate) fn scaffold_php_cargo(api: &ApiSurface, config: &ResolvedCrateConfig)
         format!("\n{all_deps}")
     };
     // does not use `#[async_trait]` after JSON-bridging. `ahash` is added when
-    let mut machete_ignored: Vec<&str> = vec!["tokio", "ahash"];
+    let mut machete_ignored: Vec<&str> = vec!["tokio", "ahash", "stacker"];
     if has_trait_bridges {
         machete_ignored.push("async-trait");
         machete_ignored.push("tracing");
@@ -303,6 +303,10 @@ pub(crate) fn scaffold_php_cargo(api: &ApiSurface, config: &ResolvedCrateConfig)
             tv::cargo::TOKIO,
             tv::cargo::TOKIO_FEATURES
         ));
+    }
+    // Async wrappers poll on a stack of their own. ~keep
+    if needs_tokio && !all_deps.lines().any(|line| line.starts_with("stacker =")) {
+        dep_entries.push(format!("stacker = \"{}\"", tv::cargo::STACKER));
     }
     if !core_dep_php.is_empty() {
         dep_entries.push(core_dep_php.clone());

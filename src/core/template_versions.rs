@@ -171,6 +171,9 @@ pub mod cargo {
     // renovate: datasource=crate depName=ahash
     pub const AHASH: &str = "0.8";
 
+    // renovate: datasource=crate depName=stacker
+    pub const STACKER: &str = "0.1";
+
     // renovate: datasource=crate depName=libc
     pub const LIBC: &str = "0.2";
 

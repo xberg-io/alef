@@ -183,7 +183,7 @@ fn async_service_entrypoints_keep_the_default_executor() {
         .unwrap()
         .content;
     assert!(
-        service.contains("pyo3_async_runtimes::tokio::get_runtime()"),
+        service.contains("crate::alef_default_runtime::get_runtime()?"),
         "{service}"
     );
     assert!(!service.contains("alef_async_runtime"), "{service}");

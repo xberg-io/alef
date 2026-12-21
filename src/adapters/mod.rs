@@ -8,7 +8,7 @@ pub mod streaming;
 pub mod sync_function;
 
 use crate::core::config::{AdapterConfig, AdapterPattern, Language, ResolvedCrateConfig};
-use ahash::AHashMap;
+use ahash::{AHashMap, AHashSet};
 
 /// Key: "TypeName.method_name" for methods, "function_name" for free functions.
 /// For streaming adapters, an additional entry "Owner.adapter_name.__stream_struct__"
@@ -31,6 +31,29 @@ pub fn stream_struct_key(adapter: &AdapterConfig) -> String {
 /// Get the key for looking up a streaming adapter's method body.
 pub fn stream_adapter_body_key(method_name: &str) -> String {
     format!("{}.__stream_body__", method_name)
+}
+
+/// Make streaming bodies take the lock of an owner that is wrapped in a mutex for its `&mut self`
+/// methods: `from` is the receiver the body names and `to` the locked one. The guard only has to
+/// live until the core returns the `'static` stream.
+pub(crate) fn lock_stream_receivers(
+    bodies: &mut AdapterBodies,
+    adapters: &[AdapterConfig],
+    locked_owners: &AHashSet<String>,
+    from: &str,
+    to: &str,
+) {
+    for adapter in adapters {
+        let Some(owner) = adapter.owner_type.as_deref() else {
+            continue;
+        };
+        if !matches!(adapter.pattern, AdapterPattern::Streaming) || !locked_owners.contains(owner) {
+            continue;
+        }
+        if let Some(body) = bodies.get_mut(&format!("{owner}.{}", adapter.name)) {
+            *body = body.replace(from, to);
+        }
+    }
 }
 
 /// Build a map of adapter-generated method/function bodies for a language.
