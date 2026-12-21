@@ -25,7 +25,10 @@ pub(crate) fn receiver_call(
 pub(crate) fn locked_receiver_call(core_path: &str, handle: &str, args: &str) -> anyhow::Result<String> {
     let guard = format!("{handle}.lock().unwrap_or_else(std::sync::PoisonError::into_inner)");
     let call = receiver_call(core_path, &guard, &format!("&mut {guard}"), args)?;
-    Ok(format!("alef_run_local(move || async move {{ {call}.await }})"))
+    let key = format!("std::sync::Arc::as_ptr(&{handle}).addr()");
+    Ok(format!(
+        "alef_run_local(vec![{key}], move || async move {{ {call}.await }})"
+    ))
 }
 
 /// A receiver call through an `Arc<std::sync::Mutex<_>>` handle in a binding whose futures need

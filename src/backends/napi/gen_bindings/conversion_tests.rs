@@ -295,7 +295,7 @@ fn promoted_required_method_and_constructor_parameters_return_invalid_arg() {
         "Js",
         &crate::adapters::AdapterBodies::new(),
         &ahash::AHashMap::new(),
-        &empty,
+        (&empty, &Default::default()),
         &HashMap::new(),
         &ahash::AHashSet::new(),
         None,

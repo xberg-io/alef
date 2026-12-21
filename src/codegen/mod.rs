@@ -24,6 +24,7 @@ pub mod field_init;
 pub mod fn_dedup;
 pub mod foreign_cfg_variants;
 pub mod generators;
+pub(crate) mod handle_locks;
 pub mod identifier_grammar;
 pub mod java_literal;
 pub mod json_wire_types;

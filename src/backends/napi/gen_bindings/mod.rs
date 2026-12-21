@@ -18,6 +18,7 @@ pub mod functions;
 pub(super) mod inputs;
 #[cfg(test)]
 mod integer_validation_tests;
+mod locked_handles;
 pub mod methods;
 #[cfg(test)]
 mod native_wrapper_regression_tests;
@@ -263,18 +264,8 @@ impl Backend for NapiBackend {
         config_opaque::exclude_capsule_opaque_types(&mut exclude_types, config, &capsule_types);
 
         let mut adapter_bodies = crate::adapters::build_adapter_bodies(config, Language::Node)?;
-        if !mutex_types.is_empty() {
-            builder.add_item(&functions::gen_run_local_helper());
-        }
-        for adapter in &config.adapters {
-            if matches!(adapter.pattern, crate::core::config::AdapterPattern::Streaming)
-                && let Some(owner) = &adapter.owner_type
-                && mutex_types.contains(owner)
-                && let Some(body) = adapter_bodies.get_mut(&format!("{owner}.{}", adapter.name))
-            {
-                *body = crate::adapters::streaming::node_locked_body(adapter, config)?;
-            }
-        }
+        let async_held =
+            locked_handles::add_mutex_support(&mut builder, &mut adapter_bodies, api, config, &mutex_types)?;
 
         let streaming_item_types: ahash::AHashMap<String, String> = config
             .adapters
@@ -366,7 +357,7 @@ impl Backend for NapiBackend {
                     &adapter_bodies,
                     &streaming_item_types,
                     &capsule_type_names,
-                    &mutex_types,
+                    (&mutex_types, &async_held),
                     &capsule_types,
                     &env_bound_types,
                     Some(&containers),

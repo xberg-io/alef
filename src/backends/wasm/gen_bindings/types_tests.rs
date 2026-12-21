@@ -420,7 +420,7 @@ fn opaque_static_async_methods_await_core_calls_and_preserve_fallibility() {
         &type_paths,
         "Wasm",
         &Default::default(),
-        &Default::default(),
+        (&Default::default(), &Default::default()),
         &Default::default(),
         &Default::default(),
         &[],

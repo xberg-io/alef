@@ -100,7 +100,10 @@ fn node_drives_locked_calls_off_the_send_runtime() {
     let lib = generated(&NapiBackend, "lib.rs");
 
     assert!(lib.contains("fn alef_init_async_runtime()"), "{lib}");
-    assert!(lib.contains("async fn alef_run_local<F, Fut>(make: F)"), "{lib}");
+    assert!(
+        lib.contains("async fn alef_run_local<F, Fut>(mut handles: Vec<usize>, make: F)"),
+        "{lib}"
+    );
     for call in [".add().await })", ".current().await })", ".count_stream("] {
         assert!(lib.contains(&format!("inner.{GUARD}{call}")), "{call}: {lib}");
     }
@@ -133,6 +136,48 @@ fn wasm_declares_the_crates_it_names_and_widens_the_linear_stack() {
         build_script.contains("-zstack-size={STACK_SIZE_BYTES}"),
         "{build_script}"
     );
+}
+
+#[test]
+fn synchronous_methods_of_an_awaited_handle_throw_instead_of_waiting() {
+    let mut api = api();
+    api.types[0].methods.push(MethodDef {
+        is_async: false,
+        ..method("peek", ReceiverKind::Ref)
+    });
+    let generate = |backend: &dyn Backend| {
+        let files = backend.generate_bindings(&api, &config()).expect("generates");
+        let lib = files.iter().find(|f| f.path.ends_with("lib.rs")).expect("lib.rs");
+        lib.content.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+
+    assert!(generate(&NapiBackend).contains("alef_lock_now(&self.inner)?.peek()"));
+    assert!(generate(&WasmBackend).contains("alef_wasm_lock(&self.inner)?.peek()"));
+}
+
+#[test]
+fn calls_naming_two_handles_lock_each_distinct_one_once() {
+    let mut api = api();
+    let counter = api.functions[0].params[0].clone();
+    api.functions[0].params = ["left", "right"]
+        .map(|name| ParamDef {
+            name: name.to_owned(),
+            ..counter.clone()
+        })
+        .to_vec();
+    let generate = |backend: &dyn Backend| {
+        let files = backend.generate_bindings(&api, &config()).expect("generates");
+        let lib = files.iter().find(|f| f.path.ends_with("lib.rs")).expect("lib.rs");
+        lib.content.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    let locks = "let left_guards = alef_lock_distinct(left_handles);";
+
+    let node = generate(&NapiBackend);
+    assert!(node.contains("alef_run_local(vec![alef_handle_key(&left_inner), alef_handle_key(&right_inner)]"));
+    assert!(node.contains(locks), "{node}");
+    let wasm = generate(&WasmBackend);
+    assert!(wasm.contains("alef_wasm_turns(vec![alef_wasm_key(&left.inner), alef_wasm_key(&right.inner)]).await;"));
+    assert!(wasm.contains(locks), "{wasm}");
 }
 
 /// flutter_rust_bridge's default handler has 2 MiB threads; declaring the handler replaces it.
