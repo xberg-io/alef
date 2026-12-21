@@ -1,0 +1,15 @@
+/// Build and drive a future that is not `Send` (it holds a `std::sync` guard across `.await`) on the
+/// runtime's blocking pool, whose threads share the workers' stack size. A panic resumes here.
+#[allow(dead_code)]
+async fn alef_run_local<F, Fut>(make: F) -> Fut::Output
+where
+    F: FnOnce() -> Fut + Send + 'static,
+    Fut: std::future::Future,
+    Fut::Output: Send + 'static,
+{
+    let runtime = tokio::runtime::Handle::current();
+    match tokio::task::spawn_blocking(move || runtime.block_on(make())).await {
+        Ok(output) => output,
+        Err(error) => std::panic::resume_unwind(error.into_panic()),
+    }
+}

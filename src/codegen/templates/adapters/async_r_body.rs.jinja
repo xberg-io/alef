@@ -1,3 +1,4 @@
-alef_r_runtime().block_on(async { {{ core_call }}.await })
+let inner = self.inner.clone();
+        alef_r_block_on(move || async move { {{ core_call }}.await })
         {{ map_expr }}
         .map_err(|e| extendr_api::Error::Other(e.to_string()))

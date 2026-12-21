@@ -38,7 +38,7 @@ fn shared_streaming_producers_use_core_paths_and_preserve_bare_method_calls() {
         (Language::Elixir, "inner", "core_req"),
         (Language::Wasm, "self.inner", "core_req"),
         (Language::Ffi, "client_ref", "request"),
-        (Language::R, "self.inner", "core_req"),
+        (Language::R, "inner", "core_req"),
         (Language::Dart, "inner", "core_req"),
     ];
     assert_eq!(cases.len(), 9);

@@ -2,8 +2,7 @@
 ///
 /// Wraps an R closure so it can be used as `Arc<dyn {{ trait_name }}>` from Rust.
 /// Because R is single-threaded, this bridge runs calls synchronously,
-/// blocking the current thread within an async wrapper. The Tokio runtime
-/// (if active) is blocked; otherwise a local runtime is created per call.
+/// handing each call to the R thread and waiting for its reply.
 pub struct {{ bridge_name }} {
     closure: Robj,
 }
@@ -24,8 +23,8 @@ impl {{ core_import }}::{{ trait_name }} for {{ bridge_name }} {
         &self{{ extra_param }},
         {{ wire_name }}: {{ req_path }},
     ) -> Pin<Box<dyn Future<Output = {{ output_type }}> + Send + '_>> {
-        // Create a clone of the closure for the async block (owned move).
-        let closure = self.closure.clone();
+        // The whole bridge is borrowed: cloning an `Robj` calls into R, which this thread may not.
+        let bridge = self;
 
         Box::pin(async move {
             let outcome: {{ wire_output }} = async move {
@@ -33,17 +32,8 @@ impl {{ core_import }}::{{ trait_name }} for {{ bridge_name }} {
                 let req_json = serde_json::to_string(&{{ wire_name }})
                     .map_err(|e| Box::new(e) as {{ box_err }})?;
 
-                // Call the R closure synchronously (R is single-threaded).
-                // If a Tokio runtime is active, block on it; otherwise create a local runtime.
-                let raw_result = if let Ok(handle) = tokio::runtime::Handle::try_current() {
-                    // We are already in an async context; use block_in_place to free the executor.
-                    tokio::task::block_in_place(|| {
-                        Self::call_r_closure_blocking_static(&closure, &req_json)
-                    })
-                } else {
-                    // No runtime: call directly.
-                    Self::call_r_closure_blocking_static(&closure, &req_json)
-                }?;
+                // R may only be called from the R thread.
+                let raw_result = crate::alef_r_call(|| Self::call_r_closure_blocking_static(&bridge.closure, &req_json))?;
 
                 // Deserialize the JSON result back into the wire response DTO.
                 let response: {{ resp_path }} = serde_json::from_str(&raw_result)
@@ -58,7 +48,7 @@ impl {{ core_import }}::{{ trait_name }} for {{ bridge_name }} {
 }
 
 impl {{ bridge_name }} {
-    /// Call the R closure and return JSON-serialized result (static so it can be called from the async block).
+    /// Call the R closure and return JSON-serialized result (on the R thread).
     fn call_r_closure_blocking_static(closure: &Robj, req_json: &str) -> Result<String, {{ box_err }}> {
         // Parse JSON string into R object via extendr
         let req_obj = extendr_api::call!(Robj::from(req_json))?

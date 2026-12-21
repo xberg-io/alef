@@ -99,6 +99,12 @@ impl Backend for ExtendrBackend {
         let mut builder = RustFileBuilder::new().with_generated_header();
         builder.add_inner_attribute("allow(dead_code, unused_imports, unused_variables)");
         builder.add_inner_attribute("allow(clippy::too_many_arguments, clippy::let_unit_value, clippy::needless_borrow, clippy::map_identity, clippy::just_underscores_and_digits, clippy::unused_unit, clippy::unnecessary_cast, clippy::unwrap_or_default, clippy::derivable_impls, clippy::needless_borrows_for_generic_args, clippy::unnecessary_fallible_conversions)");
+        // An async method on a `&mut self` handle holds its lock for the whole call. ~keep
+        if crate::backends::extendr::trait_bridge::uses_async_runtime(api)
+            && api.types.iter().any(|t| t.is_opaque && generators::type_needs_mutex(t))
+        {
+            builder.add_inner_attribute("allow(clippy::await_holding_lock)");
+        }
         if let Some(extra_attr) = crate::codegen::shared::format_extra_clippy_allows(
             &config.extra_clippy_allows,
             builder.inner_attributes_text(),
@@ -304,7 +310,7 @@ impl Backend for ExtendrBackend {
             crate::core::config::AdapterPattern::Streaming => !a.skip_languages.iter().any(|l| l == "r"),
             _ => false,
         });
-        if needs_adapter_runtime {
+        if needs_adapter_runtime || crate::backends::extendr::trait_bridge::uses_async_runtime(api) {
             builder.add_item(&crate::backends::extendr::template_env::render(
                 "r_runtime_helper.jinja",
                 crate::alef_context! {},
@@ -718,13 +724,8 @@ impl Backend for ExtendrBackend {
             }
         }
 
-        let mut emitted_send_robj_helper = false;
         for bridge_cfg in &active_trait_bridges {
             if let Some(trait_type) = api.types.iter().find(|t| t.is_trait && t.name == bridge_cfg.trait_name) {
-                if !emitted_send_robj_helper {
-                    builder.add_item(crate::backends::extendr::trait_bridge::gen_send_robj_helper());
-                    emitted_send_robj_helper = true;
-                }
                 let bridge = crate::backends::extendr::trait_bridge::gen_trait_bridge_with_accessor(
                     trait_type,
                     bridge_cfg,

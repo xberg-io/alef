@@ -23,7 +23,7 @@ impl ExtendrBackend {
             signature_prefix: "",
             signature_suffix: "",
             core_import,
-            async_pattern: AsyncPattern::TokioBlockOn,
+            async_pattern: AsyncPattern::RBlockOn,
             has_serde: true,
             type_name_prefix: "",
             option_duration_on_defaults: false,

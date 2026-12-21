@@ -20,6 +20,21 @@ pub(crate) fn receiver_call(
     Ok(call)
 }
 
+/// A receiver call on an `Arc<std::sync::Mutex<_>>` handle, driven by the generated
+/// `alef_run_local` helper: the guard lives across `.await`, so the future is not `Send`.
+pub(crate) fn locked_receiver_call(core_path: &str, handle: &str, args: &str) -> anyhow::Result<String> {
+    let guard = format!("{handle}.lock().unwrap_or_else(std::sync::PoisonError::into_inner)");
+    let call = receiver_call(core_path, &guard, &format!("&mut {guard}"), args)?;
+    Ok(format!("alef_run_local(move || async move {{ {call}.await }})"))
+}
+
+/// A receiver call through an `Arc<std::sync::Mutex<_>>` handle in a binding whose futures need
+/// not be `Send`.
+pub(crate) fn wasm_locked_receiver_call(core_path: &str, handle: &str, args: &str) -> anyhow::Result<String> {
+    let guard = format!("{handle}.lock().unwrap_or_else(std::sync::PoisonError::into_inner)");
+    receiver_call(core_path, &guard, &format!("&mut {guard}"), args)
+}
+
 #[cfg(test)]
 mod tests {
     use super::receiver_call;

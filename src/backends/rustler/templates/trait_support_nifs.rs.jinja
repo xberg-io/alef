@@ -17,8 +17,8 @@
 // If the target GenServer has already exited (e.g. it was `start_link`'d by a
 // test process that has since terminated), sending it a message is a silent
 // no-op in the BEAM — no reply ever arrives. Every bridge call site arms a
-// watchdog thread (`arm_trait_call_timeout`) that fails the call after
-// `TRAIT_CALL_TIMEOUT` if nobody has completed it yet, so a dead peer times
+// deadline (`arm_trait_call_timeout`) after which one watchdog thread fails the call once
+// `TRAIT_CALL_TIMEOUT` passes if nobody has completed it yet, so a dead peer times
 // out instead of leaking a dirty-CPU scheduler thread forever.
 
 /// Bound on how long a trait-bridge call waits for the Elixir-side GenServer
@@ -26,21 +26,36 @@
 /// dirty-CPU scheduler thread) when the target process has already exited.
 const TRAIT_CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// Spawn a watchdog that fails `reply_id` with a timeout error if it is still
-/// pending after `TRAIT_CALL_TIMEOUT`. A no-op if the call already completed
-/// (`complete_trait_call` / `fail_trait_call` remove the entry first).
+/// Fail `reply_id` with a timeout error if it is still pending after `TRAIT_CALL_TIMEOUT`.
+///
+/// One watchdog thread serves every call: the timeout is constant, so calls expire in the order
+/// they were armed. A call already completed is a no-op.
 fn arm_trait_call_timeout(reply_id: u64) {
-    std::thread::spawn(move || {
-        std::thread::sleep(TRAIT_CALL_TIMEOUT);
-        if let Ok(mut channels) = TRAIT_REPLY_CHANNELS.lock()
-            && let Some(tx) = channels.remove(&reply_id)
-        {
-            let _ = tx.send(Err(format!(
-                "trait call timed out after {:?} (host process may have exited without replying)",
-                TRAIT_CALL_TIMEOUT
-            )));
-        }
+    static WATCHDOG: std::sync::OnceLock<std::sync::mpsc::Sender<(std::time::Instant, u64)>> =
+        std::sync::OnceLock::new();
+    let watchdog = WATCHDOG.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<(std::time::Instant, u64)>();
+        std::thread::spawn(move || {
+            for (deadline, reply_id) in rx {
+                std::thread::sleep(deadline.saturating_duration_since(std::time::Instant::now()));
+                expire_trait_call(reply_id);
+            }
+        });
+        tx
     });
+    // The watchdog thread never exits, so the send cannot fail while this library is loaded.
+    let _ = watchdog.send((std::time::Instant::now() + TRAIT_CALL_TIMEOUT, reply_id));
+}
+
+fn expire_trait_call(reply_id: u64) {
+    if let Ok(mut channels) = TRAIT_REPLY_CHANNELS.lock()
+        && let Some(tx) = channels.remove(&reply_id)
+    {
+        let _ = tx.send(Err(format!(
+            "trait call timed out after {:?} (host process may have exited without replying)",
+            TRAIT_CALL_TIMEOUT
+        )));
+    }
 }
 
 #[rustler::nif]

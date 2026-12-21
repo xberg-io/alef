@@ -482,8 +482,7 @@ fn gen_r_body(adapter: &AdapterConfig, _config: &ResolvedCrateConfig) -> anyhow:
     };
 
     let args = call_args(adapter);
-    let core_call =
-        super::rust_callable::receiver_call(&adapter.core_path, "self.inner", "&self.inner", &args.join(", "))?;
+    let core_call = super::rust_callable::receiver_call(&adapter.core_path, "inner", "&inner", &args.join(", "))?;
 
     Ok(crate::codegen::template_env::render(
         "adapters/async_r_body.rs.jinja",

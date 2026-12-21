@@ -280,6 +280,14 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/enum_default_impl_cascade.jinja"),
     ),
     (
+        "async_runtime_init.rs.jinja",
+        include_str!("templates/async_runtime_init.rs.jinja"),
+    ),
+    (
+        "run_local_helper.rs.jinja",
+        include_str!("templates/run_local_helper.rs.jinja"),
+    ),
+    (
         "streaming_adapter_wrapper.rs.jinja",
         include_str!("templates/streaming_adapter_wrapper.rs.jinja"),
     ),

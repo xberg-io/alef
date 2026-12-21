@@ -84,6 +84,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   wait for the object's lock without holding the GVL, and streaming on a mutex-wrapped owner
   compiles (also in PHP).
 - PHP: an async method that returns an error throws the mapped exception from the PHP stack.
+- R: async methods and functions with numeric or opaque returns compile.
+- R: host callbacks run on the R thread instead of a Tokio thread, and a callback that calls back into the
+  package no longer deadlocks.
+- R: async futures no longer run on the R thread's stack, so deep calls stop segfaulting; one runtime
+  replaces the per-call runtimes of JSON-bridged functions and service entrypoints.
+- Elixir: an `async fn` whose core future is not `Send` compiles again; every async NIF body now builds and drives its future on the shared runtime's blocking pool.
+- Elixir: an async function taking a non-`Clone` opaque argument now compiles.
+- Elixir: register, unregister and clear NIFs of `super_trait` plugin bridges run on a dirty IO scheduler; registration no longer times out waiting for the host's `initialize` reply. Trait-call timeouts share one watchdog thread instead of spawning one per call.
+- Node: deep async calls no longer abort the process. The addon installs a Tokio runtime with 16 MiB threads into napi-rs (the previous 16 MiB pool was never used).
+- Node: async methods, streaming adapters and async functions on types with `&mut self` methods now compile.
+- WASM: deep async calls no longer trap; async crates get a `build.rs` that links a 16 MiB linear-memory stack.
+- WASM: overlapping async calls on one object with `&mut self` methods queue instead of panicking the instance.
+- WASM: the generated manifest declares `futures` and `async-trait` when the bindings use them, and streaming adapters and async functions on types with `&mut self` methods now compile.
+- Dart: deep async calls no longer abort the process. `async fn`, streams and callbacks run on one runtime with 16 MiB threads, installed by declaring `FLUTTER_RUST_BRIDGE_HANDLER` in the bridge crate.
+- Dart: the bridge manifest declares `serde_json` whenever a `create_<Type>_from_json` helper is generated.
 - Fixed a test that still set the removed `readme.config` key and unformatted test code, which stopped CI
   before any test ran.
 - Node/NAPI: structs with a carried skipped field no longer emit a whitespace-only line that made

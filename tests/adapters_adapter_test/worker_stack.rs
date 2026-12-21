@@ -8,7 +8,7 @@ use super::*;
 const SHARED_ASYNC_METHOD_RUNTIMES: &[(Language, &str)] = &[
     (Language::Ruby, "alef_magnus_runtime()"),
     (Language::Elixir, "alef_nif_runtime()"),
-    (Language::R, "alef_r_runtime()"),
+    (Language::R, "alef_r_block_on"),
 ];
 
 /// Streaming languages paired with the emitted artifact that actually carries their runtime and
@@ -18,7 +18,7 @@ const SHARED_ASYNC_METHOD_RUNTIMES: &[(Language, &str)] = &[
 /// leaves the method body a stub; the runtime lives in `*_start`. ~keep
 const SHARED_STREAMING_RUNTIMES: &[(Language, &str, &str)] = &[
     (Language::Ruby, "", "alef_magnus_runtime()"),
-    (Language::R, "", "alef_r_runtime()"),
+    (Language::R, "", "alef_r_block_on"),
     (Language::Elixir, ".__stream_struct__", "alef_nif_runtime()"),
 ];
 
@@ -45,8 +45,14 @@ fn assert_runtime_has_explicit_worker_stack(body: &str, context: &str) {
 /// A delegated body must name the helper and build nothing itself, or the per-call runtime the
 /// helper exists to remove has crept back in. ~keep
 fn assert_delegates_to_shared_runtime(body: &str, helper: &str, context: &str) {
+    // R's helper is a function that blocks; the others hand out the runtime to block on.
+    let call = if helper.ends_with("_block_on") {
+        format!("{helper}(")
+    } else {
+        format!("{helper}.block_on")
+    };
     assert!(
-        body.contains(&format!("{helper}.block_on")),
+        body.contains(&call),
         "{context}: body must drive `{helper}`. Got: {body}"
     );
     assert!(
@@ -134,10 +140,9 @@ fn streaming_adapters_delegate_to_their_shared_runtime() {
     }
 }
 
-/// Dart's streaming adapter still builds its own runtime per stream handle; this pins the worker
-/// stack it must keep until that path joins the shared runtime too. ~keep
+/// Dart streams are spawned (not blocked on) onto the runtime every `async fn` shares.
 #[test]
-fn dart_streaming_adapter_builds_a_runtime_with_an_explicit_worker_stack() {
+fn dart_streaming_adapter_delegates_to_the_shared_runtime() {
     let mut config = make_config(vec![Language::Dart]);
     config.adapters = vec![streaming_adapter()];
 
@@ -146,7 +151,8 @@ fn dart_streaming_adapter_builds_a_runtime_with_an_explicit_worker_stack() {
         .get("DataClient.stream_data")
         .unwrap_or_else(|| panic!("Dart: expected a streaming body. Keys: {:?}", bodies.keys()));
 
-    assert_runtime_has_explicit_worker_stack(body, "Dart streaming adapter");
+    assert!(body.contains("let _rt = alef_dart_runtime();"), "{body}");
+    assert!(!body.contains("tokio::runtime::Builder"), "{body}");
 }
 
 /// The delegation tests above only prove the call sites name a helper; the 16 MiB guarantee now
@@ -165,6 +171,10 @@ fn shared_runtime_helpers_widen_the_worker_stack() {
         (
             "r",
             include_str!("../../src/backends/extendr/templates/r_runtime_helper.jinja"),
+        ),
+        (
+            "dart",
+            include_str!("../../src/backends/dart/templates/dart_runtime.rs.jinja"),
         ),
         (
             "ffi",

@@ -312,6 +312,37 @@ pub(super) fn is_bytes_param(ty: &TypeRef) -> bool {
         || matches!(ty, TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Primitive(crate::core::ir::PrimitiveType::U8)))
 }
 
+/// The expression an async free function awaits. Opaque arguments are borrowed from the JS objects;
+/// a `Mutex`-held one forces the call into a `'static` closure, so every handle is cloned out first.
+/// ~keep
+pub(super) fn async_core_call(
+    core_fn_path: &str,
+    call_args: &str,
+    params: &[ParamDef],
+    opaque_types: &AHashSet<String>,
+    mutex_types: &AHashSet<String>,
+    let_bindings: &mut String,
+) -> String {
+    let borrowed_handle = |p: &ParamDef, types: &AHashSet<String>| {
+        p.is_ref && !p.optional && matches!(&p.ty, TypeRef::Named(n) if types.contains(n.as_str()))
+    };
+    if !params.iter().any(|p| borrowed_handle(p, mutex_types)) {
+        return format!("Box::pin({core_fn_path}({call_args}))");
+    }
+    let mut args = call_args.to_owned();
+    for p in params.iter().filter(|p| borrowed_handle(p, opaque_types)) {
+        let name = &p.name;
+        let_bindings.push_str(&format!("let {name}_inner = {name}.inner.clone();\n    "));
+        let borrowed = if borrowed_handle(p, mutex_types) {
+            format!("&{name}_inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)")
+        } else {
+            format!("{name}_inner.as_ref()")
+        };
+        args = args.replace(&format!("{name}.inner.as_ref()"), &borrowed);
+    }
+    format!("alef_run_local(move || async move {{ {core_fn_path}({args}).await }})")
+}
+
 #[cfg(test)]
 mod tests {
     use super::split_top_level_commas;

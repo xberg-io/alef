@@ -3,6 +3,10 @@ impl {{ wrapper }} {
     ///
     /// Validates that the R object provides all required methods.
     pub fn new(r_obj: extendr_api::Robj) -> std::result::Result<Self, String> {
+{% if remember_r_thread %}
+        // Constructed from R, so this is the thread later callbacks must run on.
+        crate::alef_r_remember_thread();
+{% endif %}
 {% for method in required_methods %}
         match r_obj.dollar("{{ method }}") {
             Ok(v) if !v.is_null() && !v.is_na() => {},

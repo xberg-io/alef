@@ -386,8 +386,8 @@ fn test_plugin_bridge_async_method_uses_spawn_blocking() {
         .expect("trait bridge generation should succeed");
 
     assert!(
-        code.code.contains("spawn_blocking"),
-        "async method body must use tokio::task::spawn_blocking"
+        code.code.contains("alef_trait_send(move ||") && !code.code.contains("tokio::task::spawn_blocking"),
+        "the send must work off a Tokio runtime, where tokio::task::spawn_blocking panics"
     );
     assert!(
         code.code.contains("async fn run("),
@@ -471,6 +471,27 @@ fn test_plugin_bridge_constructor_caches_name() {
     assert!(
         code.code.contains("LocalPid") || code.code.contains("plugin_name"),
         "constructor must accept a LocalPid and plugin_name for message passing"
+    );
+}
+
+/// Registering a `super_trait` plugin calls `initialize` on the host and waits for its reply, which
+/// a normal scheduler must not do.
+#[test]
+fn plugin_registration_that_calls_the_host_runs_on_a_dirty_io_scheduler() {
+    let trait_def = make_trait_def(
+        "TextBackend",
+        vec![make_method("process", TypeRef::String, true, false)],
+    );
+    let mut cfg = make_plugin_bridge_cfg("TextBackend");
+    cfg.super_trait = Some("Plugin".to_string());
+    let code = gen_trait_bridge(&trait_def, &cfg, "my_lib", "Error", "Error::from({msg})", &make_api())
+        .expect("trait bridge generation should succeed");
+
+    assert!(
+        code.code
+            .contains("#[rustler::nif(schedule = \"DirtyIo\")]\npub fn register_textbackend("),
+        "{}",
+        code.code
     );
 }
 

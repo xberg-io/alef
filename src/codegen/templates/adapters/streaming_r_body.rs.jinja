@@ -1,5 +1,6 @@
 use futures_util::StreamExt;
-    {{ bindings_block }}alef_r_runtime().block_on(async {
+    {{ bindings_block }}let inner = self.inner.clone();
+    alef_r_block_on(move || async move {
         let stream = {{ core_call }}.await
             .map_err(|e| extendr_api::Error::Other(e.to_string()))?;
         let chunks: Vec<{{ item_type }}> = stream

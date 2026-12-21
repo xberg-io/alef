@@ -215,8 +215,8 @@ impl Backend for NapiBackend {
         let has_async =
             api.functions.iter().any(|f| f.is_async) || api.types.iter().any(|t| t.methods.iter().any(|m| m.is_async));
 
-        if has_async {
-            builder.add_item(&functions::gen_tokio_runtime());
+        if has_async || !config.adapters.is_empty() || !api.services.is_empty() {
+            builder.add_item(&functions::gen_async_runtime_init());
         }
         // Shared by every generated `*Async` entry point; dead only when none is eligible.
         builder.add_item(&async_variants::gen_task_runtime());
@@ -262,7 +262,19 @@ impl Backend for NapiBackend {
             .unwrap_or_default();
         config_opaque::exclude_capsule_opaque_types(&mut exclude_types, config, &capsule_types);
 
-        let adapter_bodies = crate::adapters::build_adapter_bodies(config, Language::Node)?;
+        let mut adapter_bodies = crate::adapters::build_adapter_bodies(config, Language::Node)?;
+        if !mutex_types.is_empty() {
+            builder.add_item(&functions::gen_run_local_helper());
+        }
+        for adapter in &config.adapters {
+            if matches!(adapter.pattern, crate::core::config::AdapterPattern::Streaming)
+                && let Some(owner) = &adapter.owner_type
+                && mutex_types.contains(owner)
+                && let Some(body) = adapter_bodies.get_mut(&format!("{owner}.{}", adapter.name))
+            {
+                *body = crate::adapters::streaming::node_locked_body(adapter, config)?;
+            }
+        }
 
         let streaming_item_types: ahash::AHashMap<String, String> = config
             .adapters

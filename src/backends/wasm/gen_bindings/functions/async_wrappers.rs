@@ -161,7 +161,23 @@ pub(super) fn gen_async_free_function(
         source_crate_remaps,
         type_paths,
     ));
-    let call_args = wasm_call_args(&func.params, opaque_types, has_named);
+    let mut call_args = wasm_call_args(&func.params, opaque_types, has_named);
+    // A handle with `&mut self` methods is an `Arc<Mutex<_>>`; queue, then borrow through the guard. ~keep
+    for p in &func.params {
+        if p.is_ref && !p.optional && matches!(&p.ty, TypeRef::Named(n) if mutex_types.contains(n.as_str())) {
+            let_bindings.push_str(&format!(
+                "let _turn_{0} = alef_wasm_turn(&{0}.inner).await;\n    ",
+                p.name
+            ));
+            call_args = call_args.replace(
+                &format!("&{}.inner", p.name),
+                &format!(
+                    "&{}.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)",
+                    p.name
+                ),
+            );
+        }
+    }
     let core_call = format!("{core_fn_path}({call_args})");
     let result = apply_return_newtype_unwrap("result", &func.return_newtype_wrapper);
     let mapped_return = wasm_mapped_return_type(&func.return_type, &func.return_newtype_wrapper, mapper);

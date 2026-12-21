@@ -174,6 +174,18 @@ pub fn gen_method(
         }
     };
 
+    // The R surface has no wide integers; the sync path appends the same cast. ~keep
+    let async_result_wrap = if cfg.async_pattern == AsyncPattern::RBlockOn {
+        let cast = crate::codegen::generators::binding_helpers::primitive_return_cast_suffix(
+            &method.return_type,
+            cfg.cast_uints_to_i32,
+            cfg.cast_large_ints_to_f64,
+        );
+        format!("{async_result_wrap}{cast}")
+    } else {
+        async_result_wrap
+    };
+
     let adapter_key_inner = format!("{}.{}", type_name, method.name);
     let adapter_override = adapter_bodies.get(&adapter_key_inner).cloned();
 
@@ -195,7 +207,7 @@ pub fn gen_method(
                 }
                 AsyncPattern::NapiNativeAsync => ".map_err(alef_napi_err)",
                 AsyncPattern::WasmNativeAsync => ".map_err(alef_wasm_err)",
-                AsyncPattern::TokioBlockOn => {
+                AsyncPattern::TokioBlockOn | AsyncPattern::RBlockOn => {
                     ".map_err(|e| extendr_api::Error::Other(e.to_string().replace(\":\", \"_\").replace(\"/\", \"_\").replace(\"-\", \"_\").chars().take(255).collect::<String>()))"
                 }
                 _ => ".map_err(|e| e.to_string())",
@@ -242,7 +254,7 @@ pub fn gen_method(
                     }
                     AsyncPattern::NapiNativeAsync => ".map_err(alef_napi_err)",
                     AsyncPattern::WasmNativeAsync => ".map_err(alef_wasm_err)",
-                    AsyncPattern::TokioBlockOn => {
+                    AsyncPattern::TokioBlockOn | AsyncPattern::RBlockOn => {
                         ".map_err(|e| extendr_api::Error::Other(e.to_string().replace(\":\", \"_\").replace(\"/\", \"_\").replace(\"-\", \"_\").chars().take(255).collect::<String>()))"
                     }
                     _ => ".map_err(|e| e.to_string())",
@@ -518,7 +530,7 @@ pub fn gen_method(
                 }
                 AsyncPattern::NapiNativeAsync => ".map_err(alef_napi_err)",
                 AsyncPattern::WasmNativeAsync => ".map_err(alef_wasm_err)",
-                AsyncPattern::TokioBlockOn => {
+                AsyncPattern::TokioBlockOn | AsyncPattern::RBlockOn => {
                     ".map_err(|e| extendr_api::Error::Other(e.to_string().replace(\":\", \"_\").replace(\"/\", \"_\").replace(\"-\", \"_\").chars().take(255).collect::<String>()))"
                 }
                 _ => ".map_err(|e| e.to_string())",

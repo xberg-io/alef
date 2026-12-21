@@ -345,6 +345,8 @@ pub enum AsyncPattern {
     WasmNativeAsync,
     /// Block on Tokio runtime (Ruby, PHP)
     TokioBlockOn,
+    /// extendr: the generated `alef_r_block_on`, which keeps the R thread free for callbacks
+    RBlockOn,
 }
 
 /// Configuration for Rust binding code generation.
