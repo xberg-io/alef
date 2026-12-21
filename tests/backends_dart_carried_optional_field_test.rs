@@ -18,6 +18,24 @@ pub struct Options {
 pub fn echo(options: Options) -> Options {
     options
 }
+
+#[derive(Clone, Default)]
+pub struct CacheControl {
+    pub kind: String,
+}
+
+#[derive(Clone, Default)]
+pub struct Tool {
+    pub name: String,
+    #[cfg_attr(alef, alef(skip))]
+    pub cache_control: Option<CacheControl>,
+    #[cfg_attr(alef, alef(skip))]
+    pub dir: std::path::PathBuf,
+}
+
+pub fn apply(tool: Tool, cache_control: CacheControl) -> Tool {
+    Tool { cache_control: Some(cache_control), ..tool }
+}
 "#;
 
 const ALEF_CONFIG: &str = r#"
@@ -85,13 +103,31 @@ fn carried_optional_field_uses_frb_safe_storage_and_three_state_conversions() {
         "nested optional storage must not reach FRB:\n{lib}"
     );
     assert!(
-        lib.contains("__alef_carried_source_name: Some(v.source_name.clone().into_iter().collect())"),
+        lib.contains("__alef_carried_source_name: Some(v.source_name.map(|s| s.into()).into_iter().collect())"),
         "core-to-mirror must encode unset/None/Some into the three states:\n{lib}"
     );
     assert!(
         lib.contains("if let Some(__alef_carried_value) = v.__alef_carried_source_name {")
-            && lib.contains("__result.source_name = __alef_carried_value.into_iter().next();"),
+            && lib.contains("let __alef_carried_value = __alef_carried_value.into_iter().next();")
+            && lib.contains("__result.source_name = __alef_carried_value.map(Into::into);"),
         "mirror-to-core must distinguish unset from carried None:\n{lib}"
+    );
+}
+
+/// flutter_rust_bridge resolves a type by name: a core path in a mirror struct comes out of
+/// `frb_generated.rs` as the distinct mirror type, and the crate fails with E0308/E0599. ~keep
+#[test]
+fn carried_fields_are_stored_as_mirror_types() {
+    let root = fixture();
+    let lib = generate_rust_only(root.path());
+
+    assert!(
+        lib.contains("__alef_carried_cache_control: Option<Vec<CacheControl>>,"),
+        "a carried named field must be stored as its mirror type:\n{lib}"
+    );
+    assert!(
+        lib.contains("__alef_carried_dir: Option<String>,"),
+        "frb_generated.rs does not import std paths, so a carried path is stored as a string:\n{lib}"
     );
 }
 

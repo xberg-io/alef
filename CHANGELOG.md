@@ -137,6 +137,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   empty collection still serializes (#1166).
 - Dart: widened unsigned primitives in nested DTOs are range-checked before the mirror-to-core
   conversion, returning an error to the caller instead of wrapping (#1167).
+- Dart: a skipped field that is carried through the FRB mirror is stored as the mirror type, not the
+  core type, so a named, path or duration field no longer breaks the generated bridge crate
+  (E0308/E0599/E0425 in `frb_generated.rs`).
 
 ## [0.135.24] - 2026-12-15
 

@@ -204,17 +204,11 @@ pub(super) fn emit_from_impl_for_struct(out: &mut String, ty: &TypeDef, source_c
         }
     }
     for field in crate::codegen::skipped_fields::carried_skipped_fields(ty) {
-        let core_ty = crate::codegen::skipped_fields::carried_core_type(field, source_crate_name, None, &[]);
-        let expr = if super::mirror::frb_outer_option_inner(&core_ty).is_some() {
-            format!("Some(v.{}.clone().into_iter().collect())", field.name)
-        } else {
-            format!("Some(v.{}.clone())", field.name)
-        };
         emit_rust_struct_field(
             out,
             None,
             &crate::codegen::skipped_fields::carried_field_name(&field.name),
-            &expr,
+            &super::mirror_carried::from_core_expr(field, &field_from_expr(field, source_crate_name)),
         );
     }
 
@@ -457,7 +451,7 @@ pub(super) fn emit_from_mirror_to_core_struct(out: &mut String, ty: &TypeDef, so
         }
         let post_statements: Vec<String> = carried_fields
             .iter()
-            .map(|field| dart_carried_restore_statement(field, source_crate_name))
+            .map(|field| super::mirror_carried::restore_statement(field, source_crate_name))
             .collect();
         out.push_str(&crate::codegen::conversions::construction::gen_private_field_from_impl(
             &crate::codegen::conversions::construction::PrivateFieldImpl {
@@ -524,7 +518,7 @@ pub(super) fn emit_from_mirror_to_core_struct(out: &mut String, ty: &TypeDef, so
         out.push_str("        };\n");
         for field in &carried_fields {
             out.push_str("        ");
-            out.push_str(&dart_carried_restore_statement(field, source_crate_name));
+            out.push_str(&super::mirror_carried::restore_statement(field, source_crate_name));
             out.push('\n');
         }
         out.push_str("        __result\n    }\n}\n");
@@ -536,28 +530,12 @@ pub(super) fn emit_from_mirror_to_core_struct(out: &mut String, ty: &TypeDef, so
     }
 }
 
-fn dart_carried_restore_statement(field: &FieldDef, source_crate_name: &str) -> String {
-    let carry_name = crate::codegen::skipped_fields::carried_field_name(&field.name);
-    let core_ty = crate::codegen::skipped_fields::carried_core_type(field, source_crate_name, None, &[]);
-    if super::mirror::frb_outer_option_inner(&core_ty).is_some() {
-        format!(
-            "if let Some(__alef_carried_value) = v.{carry_name} {{ __result.{} = __alef_carried_value.into_iter().next(); }}",
-            field.name
-        )
-    } else {
-        format!(
-            "if let Some(__alef_carried_value) = v.{carry_name} {{ __result.{} = __alef_carried_value; }}",
-            field.name
-        )
-    }
-}
-
 /// Emit a `From<MirrorEnum> for SourceEnum` implementation.
 ///
 /// Unit-only enums: simple variant match. Data enums: reconstruct each variant.
 /// Build the conversion expression for one struct field in the mirror-to-core direction.
 /// This is the inverse of `field_from_expr` (which handles core-to-mirror).
-fn field_from_expr_to_core(field: &FieldDef, _source_crate_name: &str) -> String {
+pub(super) fn field_from_expr_to_core(field: &FieldDef, _source_crate_name: &str) -> String {
     let name = &field.name;
     if let Some(converted) = super::newtype_conversions::struct_to_core(&format!("v.{name}"), field) {
         return converted;
