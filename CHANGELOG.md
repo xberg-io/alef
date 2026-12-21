@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- C# trait bridges keep the reply-pointer slot for an opaque `&mut` parameter, read a property without
+  parentheses, and no longer serialize into an omitted `outResult`; Java bridges keep the same slot.
 - Dart: carried skipped fields no longer move out of a core struct that implements `Drop` (E0509), and
   a carried struct keeps its durations, paths and nested `Option`s exactly instead of through the
   narrower mirror fields. Enum payloads and map values inside such a struct still use the mirror form.
