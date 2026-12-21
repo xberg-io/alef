@@ -2,7 +2,6 @@ use crate::backends::rustler::template_env;
 use crate::codegen::cfg::is_host_owned_rust_path;
 use crate::codegen::conversions::{VariantDeclaration, enum_variant_declaration};
 use crate::codegen::doc_emission::doc_first_paragraph_joined;
-use crate::codegen::serde_enum_repr::{SerdeEnumRepr, serde_enum_repr};
 use crate::codegen::shared::binding_fields;
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::hash::{self, CommentStyle};
@@ -17,56 +16,6 @@ use super::json_values::{
     elixir_safe_atom, elixir_safe_attr_name, elixir_safe_param_name, elixir_safe_type_name,
     elixir_struct_field_typespec, elixir_typespec, elixir_variant_atom,
 };
-
-/// Rewrite a struct field value into the JSON-compatible value its type needs before Jason
-/// encodes it. Non-flat `NifTaggedEnum` values are atoms/tuples in Elixir, so a field referencing
-/// one goes through that enum module's generated `to_json/1` helper, recursing through
-/// `Option`, `Vec` and map values.
-fn elixir_enum_json_transform_expr(
-    expr: &str,
-    ty: &TypeRef,
-    optional: bool,
-    app_module: &str,
-    json_value_enums: &AHashSet<String>,
-) -> Option<String> {
-    let wrap_optional = |inner: String, source: &str| {
-        if optional {
-            format!("case {source} do\n            nil -> nil\n            __alef_value -> {inner}\n          end")
-        } else {
-            inner
-        }
-    };
-    match ty {
-        TypeRef::Named(name) if json_value_enums.contains(name) => {
-            let transformed = format!("{app_module}.{name}.to_json({expr})");
-            if optional {
-                Some(format!(
-                    "case {expr} do\n            nil -> nil\n            __alef_value -> {app_module}.{name}.to_json(__alef_value)\n          end"
-                ))
-            } else {
-                Some(transformed)
-            }
-        }
-        TypeRef::Optional(inner) => {
-            let transformed =
-                elixir_enum_json_transform_expr("__alef_value", inner, false, app_module, json_value_enums)?;
-            Some(format!(
-                "case {expr} do\n            nil -> nil\n            __alef_value -> {transformed}\n          end"
-            ))
-        }
-        TypeRef::Vec(inner) => {
-            let item = elixir_enum_json_transform_expr("__alef_item", inner, false, app_module, json_value_enums)?;
-            let mapped = format!("Enum.map({expr}, fn __alef_item -> {item} end)");
-            Some(wrap_optional(mapped, expr))
-        }
-        TypeRef::Map(_, value) => {
-            let item = elixir_enum_json_transform_expr("__alef_item", value, false, app_module, json_value_enums)?;
-            let mapped = format!("Map.new({expr}, fn {{__alef_key, __alef_item}} -> {{__alef_key, {item}}} end)");
-            Some(wrap_optional(mapped, expr))
-        }
-        _ => None,
-    }
-}
 
 /// Generate a `defmodule {AppModule}.{TypeName}` file with a `defstruct` for a non-opaque type.
 pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_struct_module(
@@ -543,7 +492,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_enum_module(
     // per `is_host_owned_rust_path`'s own doc) and `None` reads as "unknown", so
     // `enum_variant_declaration` never drops anything -- this test-only wrapper is a pure
     // pass-through of every declared variant, matching its behavior before cfg filtering existed. ~keep
-    gen_elixir_enum_module_with_known_types(enum_def, app_module, &AHashSet::new(), "", None)
+    gen_elixir_enum_module_with_known_types(enum_def, app_module, &AHashSet::new(), "", None, &AHashSet::new())
 }
 
 /// Whether `enum_def`'s data variants all carry a single tuple field of a Named type -- the
@@ -588,172 +537,6 @@ fn escape_elixir_string_literal(value: &str) -> String {
     crate::backends::rustler::elixir_escape::escape_elixir_string_literal(value)
 }
 
-/// Emit `defimpl Jason.Encoder` for a flat `NifStruct` enum.
-///
-/// The flat map exists only at the NIF boundary. A DTO that carries this enum is Jason-encoded
-/// into the serde JSON the NIF deserializes. The encoder therefore emits
-/// [`serde_enum_repr`]'s shape instead of the flat map. External tagging is the bare wire string
-/// or `{"Variant": payload}`. Internal and adjacent tagging key the variant under the tag, and
-/// untagged is the payload alone. A variant-level `#[serde(untagged)]` overrides the container
-/// representation for that variant only, so each clause selects its own shape.
-fn elixir_flat_enum_jason_encoder(
-    enum_def: &crate::core::ir::EnumDef,
-    app_module: &str,
-    declared_variants: &[&EnumVariant],
-) -> String {
-    let repr = serde_enum_repr(enum_def);
-    let discriminator = elixir_safe_atom(flat_data_enum_discriminator(enum_def));
-    let mut clauses = String::new();
-    let mut needs_merge_payload = false;
-
-    for variant in declared_variants {
-        let variant_repr = if variant.serde_untagged {
-            SerdeEnumRepr::Untagged
-        } else {
-            repr.clone()
-        };
-        let wire = escape_elixir_string_literal(&crate::codegen::naming::wire_variant_value(
-            &variant.name,
-            variant.serde_rename.as_deref(),
-            enum_def.serde_rename_all.as_deref(),
-        ));
-        let is_unit = variant.fields.is_empty();
-        let json = match &variant_repr {
-            SerdeEnumRepr::External if is_unit => format!("\"{wire}\""),
-            SerdeEnumRepr::External => format!("%{{\"{wire}\" => payload}}"),
-            SerdeEnumRepr::Internal { tag } => {
-                let tag = escape_elixir_string_literal(tag);
-                let tagged = format!("%{{\"{tag}\" => \"{wire}\"}}");
-                if is_unit {
-                    tagged
-                } else {
-                    needs_merge_payload = true;
-                    format!("merge_payload({tagged}, payload)")
-                }
-            }
-            SerdeEnumRepr::Adjacent { tag, content } => {
-                let tag = escape_elixir_string_literal(tag);
-                if is_unit {
-                    format!("%{{\"{tag}\" => \"{wire}\"}}")
-                } else {
-                    let content = escape_elixir_string_literal(content);
-                    format!("%{{\"{tag}\" => \"{wire}\", \"{content}\" => payload}}")
-                }
-            }
-            SerdeEnumRepr::Untagged if is_unit => "nil".to_string(),
-            SerdeEnumRepr::Untagged => "payload".to_string(),
-        };
-        if is_unit {
-            clauses.push_str(&format!(
-                "    def encode(%{{{discriminator}: \"{wire}\"}}, opts) do\n      Jason.Encoder.encode({json}, opts)\n    end\n"
-            ));
-        } else {
-            let payload_key = crate::codegen::naming::pascal_to_snake(&variant.name);
-            clauses.push_str(&format!(
-                "    def encode(%{{{discriminator}: \"{wire}\", {payload_key}: payload}}, opts) do\n      Jason.Encoder.encode({json}, opts)\n    end\n"
-            ));
-        }
-    }
-
-    template_env::render(
-        "elixir_flat_enum_jason_encoder.jinja",
-        crate::alef_context! {
-            app_module => app_module,
-            enum_name => &enum_def.name,
-            clauses => &clauses,
-            needs_merge_payload => needs_merge_payload,
-        },
-    )
-}
-
-/// Emit the module-local `to_json/1` converter for a non-flat `NifTaggedEnum` (a data enum
-/// whose Elixir runtime value is an atom for unit variants and `{:variant, payload}` for data
-/// variants). Jason cannot encode tuples and has no context for an atom's containing serde tag,
-/// so the parent struct encoder calls this helper on fields of this type. ~keep
-fn elixir_nonflat_enum_to_json(enum_def: &crate::core::ir::EnumDef, declared_variants: &[&EnumVariant]) -> String {
-    use crate::backends::rustler::elixir_escape::{elixir_atom_body, escape_elixir_string_literal};
-    use crate::codegen::naming::{wire_field_name, wire_variant_value};
-
-    let repr = serde_enum_repr(enum_def);
-    let mut out = String::from("\n  @doc false\n");
-    let mut has_data = false;
-    for variant in declared_variants {
-        let atom = elixir_variant_atom(&variant.name);
-        let wire = escape_elixir_string_literal(&wire_variant_value(
-            &variant.name,
-            variant.serde_rename.as_deref(),
-            enum_def.serde_rename_all.as_deref(),
-        ));
-        let variant_repr = if variant.serde_untagged {
-            SerdeEnumRepr::Untagged
-        } else {
-            repr.clone()
-        };
-        if variant.fields.is_empty() {
-            let json = match &variant_repr {
-                SerdeEnumRepr::External => format!("\"{wire}\""),
-                SerdeEnumRepr::Internal { tag } | SerdeEnumRepr::Adjacent { tag, .. } => {
-                    format!("%{{\"{}\" => \"{wire}\"}}", escape_elixir_string_literal(tag))
-                }
-                SerdeEnumRepr::Untagged => "nil".to_string(),
-            };
-            out.push_str(&format!("  def to_json(:{atom}), do: {json}\n"));
-            continue;
-        }
-        has_data = true;
-        let rename_entries: Vec<String> = variant
-            .fields
-            .iter()
-            .filter_map(|field| {
-                let wire_field = wire_field_name(&field.name, field.serde_rename.as_deref(), None);
-                (wire_field != field.name).then(|| {
-                    format!(
-                        ":{} => \"{}\"",
-                        elixir_atom_body(&field.name),
-                        escape_elixir_string_literal(&wire_field)
-                    )
-                })
-            })
-            .collect();
-        let renames = if rename_entries.is_empty() {
-            "%{}".to_string()
-        } else {
-            format!("%{{{}}}", rename_entries.join(", "))
-        };
-        let payload = format!("__alef_wire_payload(payload, {renames})");
-        let body = match &variant_repr {
-            SerdeEnumRepr::External => format!("%{{\"{wire}\" => {payload}}}"),
-            SerdeEnumRepr::Internal { tag } => format!(
-                "__alef_merge_tag({payload}, \"{}\", \"{wire}\")",
-                escape_elixir_string_literal(tag)
-            ),
-            SerdeEnumRepr::Adjacent { tag, content } => format!(
-                "%{{\"{}\" => \"{wire}\", \"{}\" => {payload}}}",
-                escape_elixir_string_literal(tag),
-                escape_elixir_string_literal(content)
-            ),
-            SerdeEnumRepr::Untagged => payload,
-        };
-        out.push_str(&format!("  def to_json({{:{atom}, payload}}) do\n    {body}\n  end\n"));
-    }
-    out.push_str("  def to_json(value), do: value\n");
-    if has_data {
-        out.push_str(
-            "\n  defp __alef_wire_payload(%{} = data, renames) do\n    \
-             Enum.reduce(data, %{}, fn {key, value}, acc ->\n      \
-             wire_key =\n        \
-             if is_atom(key), do: Map.get(renames, key, Atom.to_string(key)), else: to_string(key)\n\n      \
-             Map.put(acc, wire_key, value)\n    \
-             end)\n  \
-             end\n\n  \
-             defp __alef_wire_payload(value, _renames), do: value\n\n  \
-             defp __alef_merge_tag(%{} = payload, tag, wire), do: Map.put(payload, tag, wire)\n\n  \
-             defp __alef_merge_tag(_payload, tag, wire), do: %{tag => wire}\n",
-        );
-    }
-    out
-}
-
 /// `core_import`/`configured_features` decide which variants this Elixir-facing module
 /// documents and exposes, via the same [`enum_variant_declaration`] authority
 /// `gen_bindings::types::gen_enum` (this crate's own NIF declaration, `gen_bindings/types.rs`)
@@ -771,6 +554,7 @@ pub(crate) fn gen_elixir_enum_module_with_known_types(
     known_types: &AHashSet<String>,
     core_import: &str,
     configured_features: Option<&[String]>,
+    json_value_enums: &AHashSet<String>,
 ) -> String {
     let mut out = String::with_capacity(256);
 
@@ -899,6 +683,14 @@ pub(crate) fn gen_elixir_enum_module_with_known_types(
                     atom_literal => &atom_literal,
                     wire => &escape_elixir_string_literal(&wire),
                 },
+            ));
+        }
+        if is_tagged_object(enum_def) {
+            out.push_str(&elixir_nonflat_enum_to_json(
+                enum_def,
+                &declared_variants,
+                app_module,
+                json_value_enums,
             ));
         }
     } else {
@@ -1105,7 +897,12 @@ pub(crate) fn gen_elixir_enum_module_with_known_types(
                 &declared_variants,
             ));
         } else {
-            out.push_str(&elixir_nonflat_enum_to_json(enum_def, &declared_variants));
+            out.push_str(&elixir_nonflat_enum_to_json(
+                enum_def,
+                &declared_variants,
+                app_module,
+                json_value_enums,
+            ));
         }
     }
 
@@ -1115,6 +912,12 @@ pub(crate) fn gen_elixir_enum_module_with_known_types(
     ));
     out
 }
+
+mod enum_json;
+pub(crate) use enum_json::json_value_enum_names;
+use enum_json::{
+    elixir_enum_json_transform_expr, elixir_flat_enum_jason_encoder, elixir_nonflat_enum_to_json, is_tagged_object,
+};
 
 #[cfg(test)]
 mod enum_module_cfg_tests;

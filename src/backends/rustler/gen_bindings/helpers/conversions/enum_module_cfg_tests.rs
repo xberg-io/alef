@@ -43,8 +43,14 @@ fn sync_mode_enum() -> EnumDef {
 /// drop is conditional on `configured_features`, not a blanket "foreign means gone" rule.
 #[test]
 fn foreign_cfg_excluded_variant_vanishes_from_ex_module_unless_active() {
-    let excluded =
-        gen_elixir_enum_module_with_known_types(&sync_mode_enum(), "SampleApp", &AHashSet::new(), "mylib", Some(&[]));
+    let excluded = gen_elixir_enum_module_with_known_types(
+        &sync_mode_enum(),
+        "SampleApp",
+        &AHashSet::new(),
+        "mylib",
+        Some(&[]),
+        &AHashSet::new(),
+    );
     assert!(
         excluded.contains("@type t :: :manual | :automatic"),
         "the @type union must list exactly the two retained atoms, got:\n{excluded}"
@@ -65,6 +71,7 @@ fn foreign_cfg_excluded_variant_vanishes_from_ex_module_unless_active() {
         &AHashSet::new(),
         "mylib",
         Some(&active_features),
+        &AHashSet::new(),
     );
     assert!(
         active.contains("@type t :: :manual | :automatic | :testkit"),
@@ -111,7 +118,14 @@ fn foreign_cfg_excluded_variant_vanishes_from_data_enum_ex_module() {
         ..Default::default()
     };
 
-    let out = gen_elixir_enum_module_with_known_types(&en, "SampleApp", &AHashSet::new(), "mylib", Some(&[]));
+    let out = gen_elixir_enum_module_with_known_types(
+        &en,
+        "SampleApp",
+        &AHashSet::new(),
+        "mylib",
+        Some(&[]),
+        &AHashSet::new(),
+    );
     assert!(
         out.contains("Text"),
         "the always-present data variant must still be documented, got:\n{out}"
@@ -136,7 +150,14 @@ fn host_owned_cfg_variant_is_always_kept_in_the_ex_module() {
         ],
         ..Default::default()
     };
-    let out = gen_elixir_enum_module_with_known_types(&en, "SampleApp", &AHashSet::new(), "mylib", Some(&[]));
+    let out = gen_elixir_enum_module_with_known_types(
+        &en,
+        "SampleApp",
+        &AHashSet::new(),
+        "mylib",
+        Some(&[]),
+        &AHashSet::new(),
+    );
     assert!(
         out.contains("def trace, do: @trace"),
         "a host-owned cfg-gated variant must stay exposed even with no features configured, got:\n{out}"

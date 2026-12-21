@@ -12,7 +12,7 @@ pub(super) use conversions::gen_elixir_opaque_module;
 pub(super) use conversions::{
     flat_data_enum_discriminator, gen_elixir_opaque_module_with_types, gen_elixir_struct_module,
 };
-pub(crate) use conversions::{gen_elixir_enum_module_with_known_types, is_flat_data_enum};
+pub(crate) use conversions::{gen_elixir_enum_module_with_known_types, is_flat_data_enum, json_value_enum_names};
 pub(crate) use json_values::elixir_safe_param_name;
 pub(super) use json_values::{
     ElixirEnumDefault, ElixirFlatEnumDefault, elixir_default_marker_field_names, elixir_typespec,

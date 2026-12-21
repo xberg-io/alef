@@ -1,6 +1,7 @@
 use crate::backends::rustler::gen_bindings::helpers::{
     ElixirEnumDefault, ElixirFlatEnumDefault, flat_data_enum_discriminator, gen_elixir_enum_module_with_known_types,
     gen_elixir_opaque_module_with_types, gen_elixir_struct_module, gen_native_ex, is_flat_data_enum,
+    json_value_enum_names,
 };
 use crate::backends::rustler::template_env;
 use crate::core::backend::GeneratedFile;
@@ -219,14 +220,7 @@ fn push_struct_module_files(
         if typ.is_opaque || typ.fields.is_empty() {
             continue;
         }
-        let json_value_enums: AHashSet<String> = api
-            .enums
-            .iter()
-            .filter(|enum_def| {
-                enum_def.variants.iter().any(|variant| !variant.fields.is_empty()) && !is_flat_data_enum(enum_def)
-            })
-            .map(|enum_def| enum_def.name.clone())
-            .collect();
+        let json_value_enums = json_value_enum_names(api);
         let struct_content = gen_elixir_struct_module(
             typ,
             context.app_module,
@@ -295,6 +289,7 @@ fn push_enum_module_files(
     files: &mut Vec<GeneratedFile>,
 ) {
     let known_type_names: AHashSet<String> = api.types.iter().map(|typ| typ.name.clone()).collect();
+    let json_value_enums = json_value_enum_names(api);
     for enum_def in &api.enums {
         let enum_content = gen_elixir_enum_module_with_known_types(
             enum_def,
@@ -302,6 +297,7 @@ fn push_enum_module_files(
             &known_type_names,
             context.crate_name,
             Some(context.configured_features),
+            &json_value_enums,
         );
         let file_name = format!("{}.ex", enum_def.name.to_snake_case());
         files.push(GeneratedFile {
