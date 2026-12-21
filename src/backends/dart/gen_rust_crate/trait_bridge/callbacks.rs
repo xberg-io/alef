@@ -14,7 +14,7 @@ use crate::backends::dart::trait_methods::is_optional_callback_method;
 /// type so FRB generates a constructible Dart object without exposing the internal
 /// Rust struct as a public DTO.
 ///
-/// Example: `Box<dyn Fn(Vec<u8>, OcrConfig) -> DartFnFuture<HiddenDocumentBridge> + Send + Sync>`
+/// Example: `Arc<dyn Fn(Vec<u8>, OcrConfig) -> DartFnFuture<HiddenDocumentBridge> + Send + Sync>`
 pub(super) fn dart_fn_future_callback_type(
     method: &MethodDef,
     source_crate_name: &str,
@@ -29,7 +29,7 @@ pub(super) fn dart_fn_future_callback_type(
     }
 }
 
-/// The plain boxed closure type stored for a method, without the `Option` wrapper
+/// The shared closure type stored for a method, without the `Option` wrapper
 /// applied to Rust-defaulted optional callbacks.
 pub(super) fn dart_fn_future_boxed_callback_type(
     method: &MethodDef,
@@ -37,7 +37,7 @@ pub(super) fn dart_fn_future_boxed_callback_type(
     excluded_type_paths: &std::collections::BTreeMap<String, String>,
 ) -> String {
     let (params_str, dart_fn_ret) = dart_fn_future_params_and_ret(method, source_crate_name, excluded_type_paths);
-    format!("Box<dyn Fn({params_str}) -> {dart_fn_ret} + Send + Sync>")
+    format!("std::sync::Arc<dyn Fn({params_str}) -> {dart_fn_ret} + Send + Sync>")
 }
 
 /// Build the factory-parameter closure type for a non-`type_alias` trait bridge.
@@ -46,8 +46,8 @@ pub(super) fn dart_fn_future_boxed_callback_type(
 /// the Rust signature uses the bare `impl Fn(...) -> DartFnFuture<R> + Send + Sync
 /// + 'static` shape — `Box<dyn Fn(...)>` parameters render as opaque `BoxFn…`
 /// classes that cannot be constructed from Dart user code. Closure struct fields
-/// stay `Box<dyn Fn(...)>` (see `dart_fn_future_callback_type`); the factory
-/// boxes each `impl Fn` argument as it stores it.
+/// are `Arc<dyn Fn(...)>` (see `dart_fn_future_callback_type`); the factory
+/// wraps each `impl Fn` argument as it stores it.
 ///
 /// Example: `impl Fn(Vec<u8>, OcrConfig) -> DartFnFuture<HiddenDocumentBridge> + Send + Sync + 'static`
 pub(super) fn dart_fn_future_factory_param_type(

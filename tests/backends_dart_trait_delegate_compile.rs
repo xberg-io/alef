@@ -111,12 +111,15 @@ fn generated_delegate_compiles_and_forwards_required_methods() {
         "callback storage must stay private so FRB does not walk boxed DartFn fields:\n{lib}"
     );
 
-    let callback_struct = extract_brace_block(&lib, "struct RendererDartCallbacks {");
+    let callback_struct = format!(
+        "#[derive(Clone)]\n{}",
+        extract_brace_block(&lib, "struct RendererDartCallbacks {")
+    );
     let wrapper_impl = extract_brace_block(&lib, "impl demo_crate::Renderer for RendererDartCallbacks {");
     let delegate_struct = extract_delegate_struct(&lib);
     let delegate_impl = extract_brace_block(
         &lib,
-        "impl demo_crate::Renderer for RendererDartCallbacksDefaultCapabilities<'_> {",
+        "impl demo_crate::Renderer for RendererDartCallbacksDefaultCapabilities {",
     );
 
     let source = format!(
@@ -144,7 +147,7 @@ pub type DartFnFuture<T> = std::pin::Pin<Box<dyn std::future::Future<Output = T>
 
 mod demo_crate {{
     pub type Result<T> = std::result::Result<T, String>;
-    pub trait Renderer {{
+    pub trait Renderer: 'static {{
         fn render_result(&self, result: String) -> String;
         fn bump(&mut self, delta: String);
         fn consume(self) -> String;
@@ -168,10 +171,10 @@ fn main() {{
     use std::sync::{{atomic::{{AtomicUsize, Ordering}}, Arc}};
     let counter = Arc::new(AtomicUsize::new(0));
     let callbacks = RendererDartCallbacks {{
-        render_result: Box::new(|result: String| -> DartFnFuture<String> {{
+        render_result: std::sync::Arc::new(|result: String| -> DartFnFuture<String> {{
             Box::pin(async move {{ format!("rendered:{{result}}") }})
         }}),
-        bump: Box::new({{
+        bump: std::sync::Arc::new({{
             let counter = counter.clone();
             move |delta: String| -> DartFnFuture<()> {{
                 let counter = counter.clone();
@@ -180,7 +183,7 @@ fn main() {{
                 }})
             }}
         }}),
-        consume: Box::new({{
+        consume: std::sync::Arc::new({{
             let counter = counter.clone();
             move || -> DartFnFuture<String> {{
                 let counter = counter.clone();
@@ -197,20 +200,20 @@ fn main() {{
         <RendererDartCallbacks as demo_crate::Renderer>::capabilities(&callbacks),
         "rendered:default"
     );
-    let mut delegate = RendererDartCallbacksDefaultCapabilities(&callbacks);
+    let mut delegate = RendererDartCallbacksDefaultCapabilities(callbacks.clone());
     delegate.bump("abc".to_string());
     assert_eq!(counter.load(Ordering::SeqCst), 3);
-    let delegate = RendererDartCallbacksDefaultCapabilities(&callbacks);
+    let delegate = RendererDartCallbacksDefaultCapabilities(callbacks.clone());
     assert_eq!(delegate.consume(), "consumed");
     assert_eq!(counter.load(Ordering::SeqCst), 103);
 
     let overridden = RendererDartCallbacks {{
-        render_result: Box::new(|result: String| -> DartFnFuture<String> {{
+        render_result: std::sync::Arc::new(|result: String| -> DartFnFuture<String> {{
             Box::pin(async move {{ result }})
         }}),
-        bump: Box::new(|_: String| -> DartFnFuture<()> {{ Box::pin(async {{}}) }}),
-        consume: Box::new(|| -> DartFnFuture<String> {{ Box::pin(async {{ "unused".to_string() }}) }}),
-        capabilities: Some(Box::new(|| -> DartFnFuture<String> {{
+        bump: std::sync::Arc::new(|_: String| -> DartFnFuture<()> {{ Box::pin(async {{}}) }}),
+        consume: std::sync::Arc::new(|| -> DartFnFuture<String> {{ Box::pin(async {{ "unused".to_string() }}) }}),
+        capabilities: Some(std::sync::Arc::new(|| -> DartFnFuture<String> {{
             Box::pin(async {{ "override".to_string() }})
         }})),
     }};
@@ -268,7 +271,10 @@ fn defaulted_mut_and_owned_receivers_are_bridged_and_fall_back_to_the_rust_defau
     let lib = lib_for(vec![visit_text, finish]);
     syn::parse_file(&lib).expect("generated lib.rs must be syntactically valid");
 
-    let callback_struct = extract_brace_block(&lib, "struct RendererDartCallbacks {");
+    let callback_struct = format!(
+        "#[derive(Clone)]\n{}",
+        extract_brace_block(&lib, "struct RendererDartCallbacks {")
+    );
     for field in ["visit_text:", "finish:"] {
         assert!(
             callback_struct.contains(field),
@@ -290,7 +296,7 @@ fn defaulted_mut_and_owned_receivers_are_bridged_and_fall_back_to_the_rust_defau
         blocks.push(lib[start..end].to_string());
         blocks.push(extract_brace_block(
             &lib,
-            &format!("impl demo_crate::Renderer for {delegate}<'_> {{"),
+            &format!("impl demo_crate::Renderer for {delegate} {{"),
         ));
     }
     let generated = blocks.join("\n\n");
@@ -315,7 +321,7 @@ fn alef_dart_block_on<F: std::future::Future>(future: F) -> F::Output {{
 pub type DartFnFuture<T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'static>>;
 
 mod demo_crate {{
-    pub trait Renderer: std::fmt::Debug {{
+    pub trait Renderer: std::fmt::Debug + 'static {{
         fn visit_text(&mut self, value: String) -> String {{
             format!("rust-default:{{value}}")
         }}
@@ -343,10 +349,10 @@ fn main() {{
     assert_eq!(omitted.finish(), "rust-finish");
 
     let mut given = RendererDartCallbacks {{
-        visit_text: Some(Box::new(|value: String| -> DartFnFuture<String> {{
+        visit_text: Some(std::sync::Arc::new(|value: String| -> DartFnFuture<String> {{
             Box::pin(async move {{ format!("host:{{value}}") }})
         }})),
-        finish: Some(Box::new(|| -> DartFnFuture<String> {{ Box::pin(async {{ "host-finish".to_string() }}) }})),
+        finish: Some(std::sync::Arc::new(|| -> DartFnFuture<String> {{ Box::pin(async {{ "host-finish".to_string() }}) }})),
     }};
     assert_eq!(given.visit_text("b".to_string()), "host:b");
     assert_eq!(given.finish(), "host-finish");

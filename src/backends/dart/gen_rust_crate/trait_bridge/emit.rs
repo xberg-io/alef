@@ -18,7 +18,7 @@ use crate::backends::dart::trait_methods::{
 ///
 /// Produces the following items in the lib.rs:
 ///
-/// 1. `#[frb(opaque)] pub struct {Trait}DartImpl` — holds one `Box<dyn Fn(...)
+/// 1. `#[frb(opaque)] pub struct {Trait}DartImpl` — holds one `Arc<dyn Fn(...)
 ///    -> DartFnFuture<ret> + Send + Sync>` closure per own method. If the trait
 ///    has a `Plugin` super-trait, also holds `plugin_name: String` and
 ///    `plugin_version: String` fields.
@@ -102,6 +102,8 @@ pub(crate) fn emit_trait_bridge(
         out.push_str("/// dropping the factory (FRB v2 cannot generate callable Dart classes for\n");
         out.push_str("/// `Box<dyn Fn(...)>` opaque-struct fields).\n");
     }
+    // Default delegates own a clone, so they satisfy any lifetime bound the trait declares. ~keep
+    out.push_str("#[derive(Clone)]\n");
     out.push_str(&crate::backends::dart::template_env::render(
         "rust_mirror_struct_open.jinja",
         crate::alef_context! {
@@ -398,9 +400,9 @@ fn callback_field_init(
     let name = &method.name;
     if is_optional_callback_method(method) {
         let boxed = dart_fn_future_boxed_callback_type(method, source_crate_name, excluded_type_paths);
-        format!("        {name}: {name}.map(|__cb| Box::new(__cb) as {boxed}),\n")
+        format!("        {name}: {name}.map(|__cb| std::sync::Arc::new(__cb) as {boxed}),\n")
     } else {
-        format!("        {name}: Box::new({name}),\n")
+        format!("        {name}: std::sync::Arc::new({name}),\n")
     }
 }
 

@@ -702,6 +702,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/rust_trait_struct_field.jinja"),
     ),
     (
+        "rust_carried_path_helpers.rs.jinja",
+        include_str!("templates/rust_carried_path_helpers.rs.jinja"),
+    ),
+    (
         "rust_callbacks_debug_impl.rs.jinja",
         include_str!("templates/rust_callbacks_debug_impl.rs.jinja"),
     ),

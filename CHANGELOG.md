@@ -171,10 +171,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   conversion, returning an error to the caller instead of wrapping (#1167).
 - Dart: a skipped field that is carried through the FRB mirror is stored as the mirror type, not the
   core type, so a named, path or duration field no longer breaks the generated bridge crate
-  (E0308/E0599/E0425 in `frb_generated.rs`).
+  (E0308/E0599/E0425 in `frb_generated.rs`). A carried value itself keeps its exact value: every `Option` layer is kept
+  (`Some(None)` stays distinct from `None`), durations keep nanoseconds, paths keep non-UTF-8 bytes,
+  and containers of durations, chars or paths compile. Fields inside a carried struct still convert
+  like any other mirror field.
+- Dart: trait default delegates own a clone of the callbacks (now stored behind `Arc`), so a trait
+  with a `'static` bound compiles. The abstract class and factory docs no longer list
+  trait-returning methods, which the factory never accepted.
 - Elixir/Rustler: async NIFs run their future on the shared runtime (16 MiB stacks) instead of the
   BEAM dirty scheduler's own stack, so a deep future no longer kills the VM with SIGBUS. Core
-  futures must be `Send`, except where a lock guard is held, which runs on the blocking pool. A
+  futures must be `Send`. The one exception is a future that holds a lock guard the binding itself
+  takes for an opaque argument or receiver, which runs on the blocking pool; a core function that
+  holds its own `std::sync::MutexGuard` across an await still has to be `Send`. A
   panic in the future returns an error. The service `run` entrypoint imports the runtime helper it
   calls (E0425).
 - E2E: the Zig suite's mock server is started by a launcher (`mock_server_launcher.zig`) around each

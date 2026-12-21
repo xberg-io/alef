@@ -5,6 +5,7 @@ use heck::ToLowerCamelCase;
 use std::collections::BTreeSet;
 
 use super::render_type::render_type;
+use crate::backends::dart::gen_rust_crate::return_type_references_trait;
 use crate::backends::dart::ident::dart_safe_ident;
 use crate::backends::dart::template_env;
 use crate::backends::dart::trait_methods::{is_bridged_method, is_optional_callback_method};
@@ -67,7 +68,12 @@ fn emit_trait_abstract_class(
 ) {
     let trait_name = &trait_def.name;
 
-    let own_methods: Vec<&MethodDef> = trait_def.methods.iter().filter(|m| m.trait_source.is_none()).collect();
+    // The native bridge drops trait-returning methods, so the factory has no argument for them. ~keep
+    let own_methods: Vec<&MethodDef> = trait_def
+        .methods
+        .iter()
+        .filter(|m| m.trait_source.is_none() && !return_type_references_trait(&m.return_type, api))
+        .collect();
     let required_methods: Vec<&MethodDef> = own_methods
         .iter()
         .copied()
@@ -454,6 +460,21 @@ mod tests {
         assert!(
             body.contains("Future<bool> processImage(String mimeType);"),
             "non-colliding names must pass through unchanged:\n{body}"
+        );
+    }
+
+    #[test]
+    fn a_trait_returning_default_is_left_out_of_the_class_and_the_factory_doc() {
+        let mut fork = method("fork", vec![]);
+        fork.has_default_impl = true;
+        fork.receiver = Some(ReceiverKind::RefMut);
+        fork.return_type = TypeRef::Named("SampleBackend".to_string());
+
+        let body = emit(&trait_with_method(fork));
+
+        assert!(
+            !body.contains("fork"),
+            "the factory accepts no `fork` argument:\n{body}"
         );
     }
 

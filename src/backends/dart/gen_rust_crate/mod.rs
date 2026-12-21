@@ -47,6 +47,8 @@ mod streaming;
 mod trait_bridge;
 mod trait_types;
 
+pub(super) use trait_bridge::return_type_references_trait;
+
 use bridge_fn::emit_bridge_fn;
 use build_rs::{emit_build_rs, emit_frb_yaml};
 // Re-exported crate-wide, not merely imported: `scaffold::tests::repair` needs the manifest this
@@ -317,6 +319,15 @@ fn emit_lib_rs(
     {
         content.push('\n');
         emit_mirror_struct(&mut content, ty, source_crate_name);
+    }
+
+    let mirrored = api
+        .types
+        .iter()
+        .filter(|t| !exclude_types.contains(&t.name) && !t.is_trait && !t.binding_excluded);
+    if let Some(helpers) = mirror_carried::path_helpers(mirrored) {
+        content.push('\n');
+        content.push_str(&helpers);
     }
 
     let streaming_adapters: std::collections::HashMap<String, &AdapterConfig> = config

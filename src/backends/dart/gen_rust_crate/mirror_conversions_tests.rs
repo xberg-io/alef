@@ -111,8 +111,7 @@ fn mirror_round_trip_carries_explicitly_skipped_field() {
     let mut from_core = String::new();
     emit_from_impl_for_struct(&mut from_core, &ty, "source");
     assert!(
-        from_core.contains("__alef_carried_internal: Some(v.internal.map(|s| s.into()))")
-            || from_core.contains("__alef_carried_internal: Some(v.internal.into())"),
+        from_core.contains("__alef_carried_internal: Some(v.internal)"),
         "core-to-mirror must fill private skipped-field storage with the core value:\n{from_core}"
     );
 
@@ -120,7 +119,7 @@ fn mirror_round_trip_carries_explicitly_skipped_field() {
     emit_from_mirror_to_core_struct(&mut to_core, &ty, "source");
     assert!(
         to_core.contains(
-            "if let Some(__alef_carried_value) = v.__alef_carried_internal { __result.internal = __alef_carried_value.into(); }"
+            "if let Some(__alef_carried_value) = v.__alef_carried_internal { __result.internal = __alef_carried_value; }"
         ),
         "mirror-to-core must restore the carried skipped field:\n{to_core}"
     );
@@ -153,7 +152,7 @@ fn optional_skipped_field_uses_frb_safe_storage_and_three_state_round_trip() {
     let mut from_core = String::new();
     emit_from_impl_for_struct(&mut from_core, &ty, "source");
     assert!(
-        from_core.contains("__alef_carried_hidden: Some(v.hidden.map(|s| s.into()).into_iter().collect())"),
+        from_core.contains("__alef_carried_hidden: Some(v.hidden.into_iter().collect::<Vec<_>>())"),
         "core-to-mirror must encode unset/None/Some into the three states:\n{from_core}"
     );
 
@@ -161,7 +160,7 @@ fn optional_skipped_field_uses_frb_safe_storage_and_three_state_round_trip() {
     emit_from_mirror_to_core_struct(&mut to_core, &ty, "source");
     assert!(
         to_core.contains(
-            "if let Some(__alef_carried_value) = v.__alef_carried_hidden { let __alef_carried_value = __alef_carried_value.into_iter().next(); __result.hidden = __alef_carried_value.map(Into::into); }"
+            "if let Some(__alef_carried_value) = v.__alef_carried_hidden { __result.hidden = __alef_carried_value.into_iter().next(); }"
         ),
         "mirror-to-core must distinguish unset from carried None:\n{to_core}"
     );

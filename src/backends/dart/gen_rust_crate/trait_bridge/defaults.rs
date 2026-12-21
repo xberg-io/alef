@@ -28,10 +28,9 @@ pub(super) struct DefaultDelegateContext<'a, 'm> {
 /// back through the bridge, so when the bridge's callback is absent, calling the
 /// delegate's defaulted method runs the trait's genuine Rust default body.
 ///
-/// For a `&mut self` or owned `self` method the delegate cannot call the
-/// wrapper's trait impl (it only holds `&Wrapper`), so it reuses the callback
-/// dispatch body with `self.0` as receiver. That keeps the generated delegate
-/// compilable without fabricating a mutable or owned wrapper.
+/// The delegate owns a clone of the callbacks rather than borrowing them, so it also satisfies a
+/// `'static` bound, which the IR does not record. For a `&mut self` or owned `self` method it
+/// reuses the callback dispatch body with `self.0` as receiver.
 pub(super) fn emit_default_delegates(out: &mut String, context: &DefaultDelegateContext<'_, '_>) {
     for defaulted in context
         .own_methods
@@ -89,7 +88,7 @@ fn emit_forwarded_ref_method(out: &mut String, method: &MethodDef, context: &Def
         context.lifetime_type_names,
     );
     let ret = bridge_method_return_sig(method, context.source_crate_name, context.type_paths);
-    let args = std::iter::once("self.0".to_string())
+    let args = std::iter::once("&self.0".to_string())
         .chain(method.params.iter().map(|p| p.name.clone()))
         .collect::<Vec<_>>()
         .join(", ");

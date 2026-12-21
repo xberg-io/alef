@@ -129,10 +129,11 @@ pub(super) fn emit_trait_bridge_method_with_receiver(
     let optional_callback = is_optional_callback_method(method);
     if optional_callback {
         let delegate_name = default_delegate_name(bridge_name, method);
-        // The delegate borrows the callback struct; an owned `self` receiver must lend itself.
+        // The delegate owns the callbacks; only an owned `self` receiver can hand itself over.
         let delegate_target = match method.receiver {
-            Some(ReceiverKind::Owned) if receiver_expr == "self" => "&self",
-            _ => receiver_expr,
+            Some(ReceiverKind::Owned) if receiver_expr == "self" => receiver_expr.to_string(),
+            _ if receiver_expr == "self" => "Clone::clone(self)".to_string(),
+            _ => format!("Clone::clone(&{receiver_expr})"),
         };
         let fallback_args = method
             .params
