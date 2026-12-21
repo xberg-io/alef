@@ -1077,3 +1077,68 @@ fn json_parameter_rejects_invalid_text_and_names_the_parameter() {
         );
     }
 }
+
+/// A defaulted unsigned primitive inside a nested DTO is widened to i64 by FRB too, so the
+/// fallible bridge must reject an out-of-range value before the mirror-to-core `From` cast.
+#[test]
+fn nested_dto_unsigned_field_is_checked_before_fallible_core_call() {
+    let function = FunctionDef {
+        name: "configure".to_string(),
+        rust_path: "sample_crate::configure".to_string(),
+        params: vec![make_param(
+            "config",
+            TypeRef::Named("Config".to_string()),
+            false,
+            false,
+            false,
+        )],
+        return_type: TypeRef::Unit,
+        error_type: Some("Error".to_string()),
+        ..FunctionDef::default()
+    };
+    let child = TypeDef {
+        name: "CaptioningConfig".to_string(),
+        fields: vec![crate::core::ir::FieldDef {
+            name: "min_image_area".to_string(),
+            ty: TypeRef::Primitive(PrimitiveType::U32),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let parent = TypeDef {
+        name: "Config".to_string(),
+        fields: vec![crate::core::ir::FieldDef {
+            name: "captioning".to_string(),
+            ty: TypeRef::Named("CaptioningConfig".to_string()),
+            optional: true,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut generated = String::new();
+    emit_bridge_fn(
+        &mut generated,
+        &function,
+        "sample_crate",
+        &std::collections::HashMap::new(),
+        &std::collections::HashSet::new(),
+        &std::collections::HashSet::new(),
+        &[],
+        &[child, parent],
+        &[],
+    )
+    .expect("emit bridge");
+
+    assert!(
+        generated.contains("if let Some(value) = item.captioning.as_ref()"),
+        "nested optional config must be walked:\n{generated}"
+    );
+    assert!(
+        generated.contains("u32::try_from(value.min_image_area)"),
+        "nested widened unsigned field must be range-checked:\n{generated}"
+    );
+    assert!(
+        generated.contains("CaptioningConfig.min_image_area is outside the valid u32 range"),
+        "the error must name the nested field:\n{generated}"
+    );
+}

@@ -52,6 +52,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/android_facade_jackson_config.jinja"),
     ),
     (
+        "kotlin_android_json_mapper.jinja",
+        include_str!("templates/kotlin_android_json_mapper.jinja"),
+    ),
+    (
         "android_facade_dto_async_impl.jinja",
         include_str!("templates/android_facade_dto_async_impl.jinja"),
     ),

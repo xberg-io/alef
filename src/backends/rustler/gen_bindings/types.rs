@@ -222,6 +222,7 @@ pub(super) fn gen_rustler_config_impl(
     term_decoded_types: &AHashSet<String>,
     core_default: Option<&str>,
     default_marker_fields: &AHashSet<String>,
+    unit_enums: &AHashSet<String>,
 ) -> String {
     let mut out = String::with_capacity(512);
 
@@ -245,6 +246,7 @@ pub(super) fn gen_rustler_config_impl(
         term_decoded_types,
         core_default,
         default_marker_fields,
+        unit_enums,
     );
     out.push_str(term_decoder.trim_start());
 
@@ -827,6 +829,23 @@ pub(super) fn gen_enum(
             ));
         }
         out.push_str("}\n");
+        let wire_names: Vec<(String, String)> = declared_variants
+            .iter()
+            .map(|variant| (variant.name.clone(), variant_wire_name(variant, enum_def)))
+            .collect();
+        let accepted = wire_names
+            .iter()
+            .map(|(_, wire)| wire.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let arms = wire_names
+            .iter()
+            .map(|(variant, wire)| format!("            \"{wire}\" => Ok(Self::{variant}),"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        out.push_str(&format!(
+            "impl {name} {{\n    /// Decode an atom or the serde wire-name string for this unit enum.\n    pub fn from_term(value: rustler::Term<'_>) -> Result<Self, String> {{\n        if let Ok(value) = value.decode::<Self>() {{\n            return Ok(value);\n        }}\n        let wire: String = value\n            .decode()\n            .map_err(|_| \"expected an atom or string\".to_string())?;\n        match wire.as_str() {{\n{arms}\n            other => Err(format!(\"unknown variant `{{other}}`, expected one of: {accepted}\")),\n        }}\n    }}\n}}\n"
+        ));
     }
     out.push_str(&crate::codegen::generators::gen_redacted_enum_debug_impl(enum_def));
 

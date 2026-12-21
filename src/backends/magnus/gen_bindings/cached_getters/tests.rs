@@ -348,3 +348,22 @@ fn from_core_initialises_every_cache_companion() {
     );
     syn::parse_file(&code).unwrap_or_else(|error| panic!("generated impl must parse: {error}\n{code}"));
 }
+
+/// A cloned mirrored field must not copy cached Ruby handles: the clone's mark only visits its
+/// own cache, so the copied handle would be collected. `Clone` therefore returns an empty cache.
+#[test]
+fn cached_value_clone_starts_empty_instead_of_copying_handles() {
+    let rendered = crate::backends::magnus::template_env::render("cached_value.rs.jinja", crate::alef_context! {});
+    assert!(
+        rendered.contains("impl Clone for AlefCachedValue"),
+        "the cached value must implement Clone manually:\n{rendered}"
+    );
+    assert!(
+        rendered.contains("Self::default()"),
+        "a cloned cache must start empty and rebuild on demand:\n{rendered}"
+    );
+    assert!(
+        !rendered.contains("#[derive(Clone, Default)]"),
+        "deriving Clone would copy unmarked Ruby handles:\n{rendered}"
+    );
+}

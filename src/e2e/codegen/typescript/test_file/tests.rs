@@ -2299,3 +2299,87 @@ fn acknowledged_debt_on_a_non_streaming_call_keeps_its_failable_fallback() {
         "an example that still asserts something is not a refusal"
     );
 }
+
+/// Node trait-bridge stubs name non-enum return types in their return annotation and
+/// `as unknown as <Type>` cast. Those symbols may be TypeScript interfaces (no runtime value),
+/// so the generated test file must import them as `type` specifiers rather than value imports.
+#[test]
+fn node_trait_bridge_stub_imports_referenced_struct_type_as_type_only() {
+    use crate::core::config::{ResolvedCrateConfig, TraitBridgeConfig};
+    use crate::e2e::config::{ArgMapping, E2eConfig};
+    let fixture = Fixture {
+        id: "register_extractor".to_string(),
+        description: "register".to_string(),
+        args: vec![ArgMapping {
+            name: "backend".to_string(),
+            field: "backend".to_string(),
+            arg_type: "test_backend".to_string(),
+            optional: false,
+            owned: false,
+            element_type: None,
+            go_type: None,
+            vec_inner_is_ref: false,
+            trait_name: Some("Extractor".to_string()),
+        }],
+        assertions: vec![crate::e2e::fixture::Assertion {
+            assertion_type: "not_error".to_string(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut e2e = E2eConfig::default();
+    e2e.call.function = "registerExtractor".to_string();
+    let config = ResolvedCrateConfig {
+        trait_bridges: vec![TraitBridgeConfig {
+            trait_name: "Extractor".to_string(),
+            register_fn: Some("register_extractor".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let trait_type = TypeDef {
+        name: "Extractor".to_string(),
+        rust_path: "sample_crate::Extractor".to_string(),
+        is_trait: true,
+        methods: vec![crate::core::ir::MethodDef {
+            name: "process_image".to_string(),
+            return_type: TypeRef::Named("ExtractedDocument".to_string()),
+            is_async: true,
+            receiver: Some(crate::core::ir::ReceiverKind::Ref),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let document_type = make_type("ExtractedDocument", vec![make_field("content", TypeRef::String)]);
+    let type_defs = [trait_type, document_type];
+    let output = render_test_file(
+        "node",
+        "plugin_api",
+        &[&fixture],
+        "",
+        "@test/pkg",
+        "registerExtractor",
+        &[],
+        None,
+        None,
+        &e2e,
+        &type_defs,
+        &[],
+        &[],
+        "",
+        &config,
+        &[],
+    );
+    let import_line = output
+        .lines()
+        .find(|line| line.starts_with("import {") && line.contains("from \"@test/pkg\""))
+        .unwrap_or_else(|| panic!("expected generated module import line:\n{output}"));
+    assert!(
+        import_line.contains("type ExtractedDocument"),
+        "interface return type must be imported type-only:\n{output}"
+    );
+    assert!(
+        !import_line.split(", ").any(|item| item == "ExtractedDocument"),
+        "must not also value-import the interface:\n{output}"
+    );
+}

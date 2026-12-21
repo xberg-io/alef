@@ -124,6 +124,19 @@ fn elixir_rustler_trait_reply_helpers_run_without_or_inside_a_current_thread_run
 
 {helpers}
 
+struct NifRuntime;
+
+impl NifRuntime {{
+    fn spawn_blocking<F: FnOnce() + Send + 'static>(&self, f: F) {{
+        f();
+    }}
+}}
+
+fn alef_nif_runtime() -> &'static NifRuntime {{
+    static RUNTIME: NifRuntime = NifRuntime;
+    &RUNTIME
+}}
+
 mod tokio {{
     pub mod runtime {{
         use std::cell::Cell;

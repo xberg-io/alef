@@ -353,14 +353,6 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/vtable_method_slot.jinja"),
     ),
     (
-        "callback_header_options.jinja",
-        include_str!("templates/callback_header_options.jinja"),
-    ),
-    (
-        "callback_header_full.jinja",
-        include_str!("templates/callback_header_full.jinja"),
-    ),
-    (
         "callback_string_param.jinja",
         include_str!("templates/callback_string_param.jinja"),
     ),
@@ -519,14 +511,6 @@ static TEMPLATES: &[(&str, &str)] = &[
     (
         "plugin_void_callback.jinja",
         include_str!("templates/plugin_void_callback.jinja"),
-    ),
-    (
-        "callback_header_void.jinja",
-        include_str!("templates/callback_header_void.jinja"),
-    ),
-    (
-        "callback_header_primitive.jinja",
-        include_str!("templates/callback_header_primitive.jinja"),
     ),
     (
         "callback_registry_acquire.jinja",

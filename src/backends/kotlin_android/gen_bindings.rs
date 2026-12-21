@@ -229,6 +229,8 @@ pub fn emit(api: &ApiSurface, config: &ResolvedCrateConfig, kotlin_source_dir: &
         });
     }
 
+    module_facade::emit_shared_json_mapper(api, config, kotlin_source_dir, &package, &mut files);
+
     trait_interfaces::emit_trait_interfaces(api, config, kotlin_source_dir, &package, &mut files);
 
     module_facade::emit_module_kt(api, config, kotlin_source_dir, &package, &mut files);
@@ -262,6 +264,18 @@ fn emit_unsupported_components(kotlin_source_dir: &Path, package: &str) -> Gener
         content,
         generated_header: false,
     }
+}
+
+/// Render the shared Jackson mapper object file for the given package and object name.
+pub(crate) fn shared_json_mapper_content(package: &str, mapper_object: &str) -> String {
+    let body = template_env::render(
+        "kotlin_android_json_mapper.jinja",
+        crate::alef_context! {
+            mapper_object => mapper_object,
+            duration_millis_module => crate::backends::kotlin::duration_millis_jackson_module(8),
+        },
+    );
+    assemble_kt_content(package, &BTreeSet::new(), &body)
 }
 
 /// Assemble a complete `.kt` file from package, imports, and body.

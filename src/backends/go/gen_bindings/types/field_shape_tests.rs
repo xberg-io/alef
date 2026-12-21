@@ -374,6 +374,73 @@ fn optional_collection_fields_use_omitzero_so_an_empty_value_still_serialises() 
     }
 }
 
+/// A non-optional collection with a serde default is still a defaulted field: `omitzero` keeps
+/// `nil` omitted (core default applies) while an explicit empty slice stays `[]`.
+#[test]
+fn defaulted_non_optional_collection_uses_omitzero() {
+    let type_def = envelope_with(FieldDef {
+        name: "labels".into(),
+        ty: TypeRef::Vec(Box::new(TypeRef::String)),
+        default: Some("serde(default = \"Config::default_labels\")".into()),
+        typed_default: Some(crate::core::ir::DefaultValue::ListLiteral(vec![
+            crate::core::ir::DefaultValue::StringLiteral("logo".into()),
+        ])),
+        ..Default::default()
+    });
+    let output = gen_struct_type(
+        &type_def,
+        &HashSet::new(),
+        &HashSet::new(),
+        &HashSet::new(),
+        (&HashSet::from([type_def.name.as_str()]), &[], &[]),
+        &[],
+    );
+    assert!(output.contains("json:\"labels,omitzero\""), "{output}");
+}
+
+/// Function-call defaults on slices and maps are runtime-supplied and may be non-empty, so an
+/// explicit empty collection must still serialise.
+#[test]
+fn function_call_default_collections_use_omitzero() {
+    use crate::core::ir::DefaultValue;
+    let string_ty = || Box::new(TypeRef::String);
+    for (ty, default) in [
+        (
+            TypeRef::Vec(string_ty()),
+            DefaultValue::FunctionCall("default_labels".into()),
+        ),
+        (
+            TypeRef::Vec(string_ty()),
+            DefaultValue::PublicFunctionCall("default_labels".into()),
+        ),
+        (
+            TypeRef::Map(string_ty(), string_ty()),
+            DefaultValue::FunctionCall("default_extras".into()),
+        ),
+        (
+            TypeRef::Map(string_ty(), string_ty()),
+            DefaultValue::PublicFunctionCall("default_extras".into()),
+        ),
+    ] {
+        let type_def = envelope_with(FieldDef {
+            name: "labels".into(),
+            ty,
+            default: Some("serde(default = \"Config::default_labels\")".into()),
+            typed_default: Some(default),
+            ..Default::default()
+        });
+        let output = gen_struct_type(
+            &type_def,
+            &HashSet::new(),
+            &HashSet::new(),
+            &HashSet::new(),
+            (&HashSet::from([type_def.name.as_str()]), &[], &[]),
+            &[],
+        );
+        assert!(output.contains("json:\"labels,omitzero\""), "{output}");
+    }
+}
+
 /// A required collection keeps its existing tag: only optional ones need the nil/empty split.
 #[test]
 fn required_collection_fields_keep_omitempty_or_no_omission() {

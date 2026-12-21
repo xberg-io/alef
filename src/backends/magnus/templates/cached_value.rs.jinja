@@ -1,9 +1,18 @@
 /// Caches the Ruby object a mirrored field converts to, so a repeated getter does not rebuild the
 /// whole value (#1044). The held object is marked from `DataTypeFunctions::mark`, so the GC keeps
 /// it alive as long as its wrapper is alive.
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub struct AlefCachedValue {
     value: std::cell::RefCell<Option<magnus::value::Opaque<magnus::Value>>>,
+}
+
+impl Clone for AlefCachedValue {
+    /// A copied mirror field must not reuse the source's cached Ruby handles: the clone's own
+    /// parent `mark` only visits its own cache, so a shared handle would be unmarked and freed
+    /// after GC. A fresh clone starts empty and rebuilds on first access.
+    fn clone(&self) -> Self {
+        Self::default()
+    }
 }
 
 impl std::fmt::Debug for AlefCachedValue {

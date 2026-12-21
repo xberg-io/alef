@@ -690,12 +690,24 @@ fn writeback_callback_declares_out_param_and_marshals_document() {
     let content = gen_trait_bridges_file("SampleCrate", "sample_crate", &bridges, &visible_types).content;
 
     assert!(
-        content.contains("private delegate int ProcessFn(IntPtr userData, IntPtr document, IntPtr outDocument);"),
-        "delegate must declare the reply slot after the document;\nactual:\n{content}"
+        content.contains(
+            "private delegate int ProcessFn(IntPtr userData, IntPtr document, IntPtr outDocument, out IntPtr outError);"
+        ),
+        "delegate must declare the reply slot after the document and trailing outError;\nactual:\n{content}"
     );
     assert!(
-        content.contains("private int ProcessFnCallback(IntPtr userData, IntPtr document, IntPtr outDocument)"),
-        "callback must declare the reply slot after the document;\nactual:\n{content}"
+        content.contains(
+            "private int ProcessFnCallback(IntPtr userData, IntPtr document, IntPtr outDocument, out IntPtr outError)"
+        ),
+        "callback must declare the reply slot after the document and trailing outError;\nactual:\n{content}"
+    );
+    assert!(
+        content.contains("Document Process(Document Document)"),
+        "interface must let the host return the updated document;\nactual:\n{content}"
+    );
+    assert!(
+        content.contains("var methodResult = bridge._impl.Process(managed_document)"),
+        "callback must capture the host's returned document;\nactual:\n{content}"
     );
     assert!(
         content.contains("var processFn = new ProcessFn(ProcessFnCallback);"),
@@ -706,6 +718,31 @@ fn writeback_callback_declares_out_param_and_marshals_document() {
             && content.contains("outDocument,")
             && content.contains("Marshal.StringToCoTaskMemUTF8(__wb_json)"),
         "callback must marshal the mutated document into the reply slot;\nactual:\n{content}"
+    );
+}
+
+/// A written-back parameter that is not the last one must still place its `out` slot directly
+/// after that parameter (matching the C vtable), before later parameters and trailing outError.
+#[test]
+fn writeback_param_not_last_keeps_vtable_order() {
+    let mut trait_def = make_trait_def("PostProcessor");
+    let mut method = writeback_method(true);
+    method.params.push(crate::core::ir::ParamDef {
+        name: "config".to_string(),
+        ty: TypeRef::Named("Config".to_string()),
+        ..Default::default()
+    });
+    trait_def.methods = vec![method];
+    let bridge_cfg = make_bridge_cfg("PostProcessor", None);
+    let bridges = vec![("PostProcessor".to_string(), &bridge_cfg, &trait_def)];
+    let visible_types: HashSet<&str> = ["PostProcessor", "Document", "Config"].into_iter().collect();
+    let content = gen_trait_bridges_file("SampleCrate", "sample_crate", &bridges, &visible_types).content;
+
+    assert!(
+        content.contains(
+            "private int ProcessFnCallback(IntPtr userData, IntPtr document, IntPtr outDocument, IntPtr config, out IntPtr outError)"
+        ),
+        "outDocument must follow document, not config;\nactual:\n{content}"
     );
 }
 
@@ -1087,5 +1124,41 @@ fn required_non_shared_ref_method_keeps_defaulted_method_required() {
     assert!(
         adapters.contains("_impl.Capabilities"),
         "adapter must forward the defaulted method now required by the interface:\n{adapters}"
+    );
+}
+
+#[test]
+fn writeback_null_return_skips_out_slot() {
+    let mut trait_def = make_trait_def("PostProcessor");
+    trait_def.methods = vec![writeback_method(true)];
+    let bridge_cfg = make_bridge_cfg("PostProcessor", None);
+    let bridges = vec![("PostProcessor".to_string(), &bridge_cfg, &trait_def)];
+    let visible_types: HashSet<&str> = ["PostProcessor", "Document"].into_iter().collect();
+    let content = gen_trait_bridges_file("SampleCrate", "sample_crate", &bridges, &visible_types).content;
+
+    assert!(
+        content.contains("if (outDocument != IntPtr.Zero && methodResult != null)"),
+        "a null host return must leave the out slot untouched;\nactual:\n{content}"
+    );
+    assert!(
+        !content.contains("\"null\""),
+        "must not serialise a literal null document;\nactual:\n{content}"
+    );
+}
+
+#[test]
+fn writeback_opaque_mut_param_is_not_written_back() {
+    let mut trait_def = make_trait_def("PostProcessor");
+    trait_def.methods = vec![writeback_method(true)];
+    let bridge_cfg = make_bridge_cfg("PostProcessor", None);
+    let bridges = vec![("PostProcessor".to_string(), &bridge_cfg, &trait_def)];
+    let visible_types: HashSet<&str> = ["PostProcessor", "Document"].into_iter().collect();
+    let opaque: HashSet<String> = ["Document".to_string()].into_iter().collect();
+    let content =
+        gen_trait_bridges_file_with_opaque("SampleCrate", "sample_crate", &bridges, &visible_types, &opaque).content;
+
+    assert!(
+        !content.contains("outDocument") && !content.contains("__wb_json"),
+        "an opaque handle must not use the JSON write-back channel;\nactual:\n{content}"
     );
 }

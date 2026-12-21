@@ -154,13 +154,13 @@ fn rust_reference_renders_a_mutably_borrowed_trait_method_param() {
 fn rust_reference_example_passes_borrowed_params_borrowed() {
     let (rust, _) = rust_and_python_pages(&api_with_mutating_trait_method());
     assert!(
-        rust.contains("instance.process(&mut todo!(), &todo!());"),
+        rust.contains("instance.process(&mut document, &options);"),
         "the example must compile against the signature printed above it; got:\n{rust}"
     );
 
     let (rust, python) = rust_and_python_pages(&api_with_borrowed_function());
     assert!(
-        rust.contains(r#"convert("value", &todo!())"#),
+        rust.contains(r#"convert("value", &options)"#),
         "a free function's example must borrow what its signature borrows; got:\n{rust}"
     );
     assert!(
@@ -397,7 +397,7 @@ fn rust_reference_restores_a_rust_only_enum_function_param_and_example() {
         "enum examples must prefer a default unit, then a fallback unit, then Default; got:\n{rust}"
     );
     assert!(
-        rust.contains("rust_only_options(RustOnlyOptions::default());") && rust.contains("opaque_token(todo!());"),
+        rust.contains("rust_only_options(RustOnlyOptions::default());") && rust.contains("opaque_token(token);"),
         "non-enum source types need a valid default or typed placeholder; got:\n{rust}"
     );
     assert!(
@@ -410,7 +410,7 @@ fn rust_reference_restores_a_rust_only_enum_function_param_and_example() {
         .expect("qualified example call");
     syn::parse_str::<syn::Expr>(qualified_call.trim_end_matches(';')).expect("qualified example must parse as Rust");
     assert!(
-        rust.contains("ambiguous_policy(todo!());"),
+        rust.contains("ambiguous_policy(policy);"),
         "an ambiguous short type name must not select arbitrary construction metadata; got:\n{rust}"
     );
     assert!(

@@ -8,3 +8,4 @@ pub mod trait_bridge;
 mod type_map;
 
 pub use gen_bindings::RustlerBackend;
+pub(crate) use gen_bindings::{ElixirParamShape, elixir_param_shape};

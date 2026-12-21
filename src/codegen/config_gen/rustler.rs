@@ -139,6 +139,7 @@ pub fn gen_rustler_term_decoder(
         term_decoded_types,
         core_default,
         &AHashSet::new(),
+        &AHashSet::new(),
     )
 }
 
@@ -152,6 +153,7 @@ pub fn gen_rustler_term_decoder_with_markers(
     term_decoded_types: &AHashSet<String>,
     core_default: Option<&str>,
     default_marker_fields: &AHashSet<String>,
+    unit_enums: &AHashSet<String>,
 ) -> String {
     let has_marker_field = constructor_fields(typ)
         .filter(|f| !exclude_fields.contains(&f.name))
@@ -165,7 +167,7 @@ pub fn gen_rustler_term_decoder_with_markers(
                 key => field.name.to_snake_case(),
                 optional => field_is_optional(field),
                 uses_default_marker => default_marker_fields.contains(&field.name),
-                decode => term_field_decode(field, &expected, term_decoded_types),
+                decode => term_field_decode(field, &expected, term_decoded_types, unit_enums),
                 fallback => field_fallback(field, typ, core_default),
             }
         })
@@ -251,7 +253,12 @@ fn field_type_for_term(field: &FieldDef, type_mapper: &dyn Fn(&TypeRef) -> Strin
     }
 }
 
-fn term_field_decode(field: &FieldDef, expected: &str, term_decoded_types: &AHashSet<String>) -> String {
+fn term_field_decode(
+    field: &FieldDef,
+    expected: &str,
+    term_decoded_types: &AHashSet<String>,
+    unit_enums: &AHashSet<String>,
+) -> String {
     let key = field.name.to_snake_case();
     if let Some(nested) = nested_default_type(&field.ty, term_decoded_types) {
         let decoded = format!("{nested}::from_term(value)?");
@@ -261,25 +268,53 @@ fn term_field_decode(field: &FieldDef, expected: &str, term_decoded_types: &AHas
             decoded
         };
     }
-    // Only a `Vec<Named>` decodes element-wise through `from_term`. A `Vec<Option<Named>>` is left
-    // to the ordinary `Decoder` impl: the element-wise path would build `Vec<Nested>` where the
-    // field expects `Vec<Option<Nested>>`.
-    if let TypeRef::Vec(inner) = &field.ty
-        && let TypeRef::Named(nested) = inner.as_ref()
-        && term_decoded_types.contains(nested)
-    {
-        let nested = nested.as_str();
-        let decoded = format!(
-            "value.decode::<rustler::ListIterator>().map_err(|_| \"{key}: expected a list of {nested}\".to_string())?\
-             .map({nested}::from_term).collect::<Result<Vec<{nested}>, String>>()?"
-        );
-        return if field.optional {
+    if let Some(unit_enum) = unit_enum_type(&field.ty, unit_enums) {
+        let decoded = format!("{unit_enum}::from_term(value).map_err(|error| format!(\"{key}: {{error}}\"))?");
+        return if field_is_optional(field) {
             format!("Some({decoded})")
         } else {
             decoded
         };
     }
+    // Only a `Vec<Named>` decodes element-wise through `from_term`. A `Vec<Option<Named>>` is left
+    // to the ordinary `Decoder` impl: the element-wise path would build `Vec<Nested>` where the
+    // field expects `Vec<Option<Nested>>`.
+    if let TypeRef::Vec(inner) = &field.ty {
+        if let TypeRef::Named(nested) = inner.as_ref()
+            && term_decoded_types.contains(nested)
+        {
+            let nested = nested.as_str();
+            let decoded = format!(
+                "value.decode::<rustler::ListIterator>().map_err(|_| \"{key}: expected a list of {nested}\".to_string())?\
+                 .map({nested}::from_term).collect::<Result<Vec<{nested}>, String>>()?"
+            );
+            return if field.optional {
+                format!("Some({decoded})")
+            } else {
+                decoded
+            };
+        }
+        if let Some(unit_enum) = unit_enum_type(inner, unit_enums) {
+            let decoded = format!(
+                "value.decode::<rustler::ListIterator>().map_err(|_| \"{key}: expected a list of {unit_enum}\".to_string())?\
+                 .map({unit_enum}::from_term).collect::<Result<Vec<{unit_enum}>, String>>()?"
+            );
+            return if field.optional {
+                format!("Some({decoded})")
+            } else {
+                decoded
+            };
+        }
+    }
     format!("value.decode::<{expected}>().map_err(|_| \"{key}: expected {expected}\".to_string())?")
+}
+
+fn unit_enum_type<'a>(ty: &'a TypeRef, unit_enums: &AHashSet<String>) -> Option<&'a str> {
+    match ty {
+        TypeRef::Named(name) if unit_enums.contains(name) => Some(name.as_str()),
+        TypeRef::Optional(inner) => unit_enum_type(inner, unit_enums),
+        _ => None,
+    }
 }
 
 /// The mirror type name when a field's value is itself a `has_default` DTO we can decode natively.

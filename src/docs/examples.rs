@@ -6,7 +6,7 @@ use crate::core::ir::{ApiSurface, FunctionDef, MethodDef, ParamDef, PrimitiveTyp
 use crate::docs::naming::{func_name, lang_code_fence, method_name, type_name};
 use crate::docs::template_env;
 use crate::docs::type_mapping::doc_type;
-use heck::ToSnakeCase;
+use heck::{ToLowerCamelCase, ToSnakeCase};
 
 /// ~keep The C ABI's scalar generational-handle type name, mirroring
 /// `backends/ffi/type_map.rs` (`TypeRef::Named(_) => "AlefHandle"`). That module
@@ -259,6 +259,23 @@ fn render_args(params: &[ParamDef], lang: Language, ffi_prefix: &str) -> String 
 }
 
 fn render_args_with_api(params: &[ParamDef], lang: Language, ffi_prefix: &str, api: &ApiSurface) -> String {
+    if lang == Language::Elixir {
+        let shape = crate::docs::param_lowering::elixir_shape(params, api);
+        if shape.use_keyword_opts {
+            let required = params[..shape.required_count]
+                .iter()
+                .map(|param| sample_param_value(param, lang, ffi_prefix, api))
+                .collect::<Vec<_>>();
+            let keyword = shape.names[shape.required_count..]
+                .iter()
+                .zip(params[shape.required_count..].iter())
+                .map(|(name, param)| format!("{name}: {}", sample_param_value(param, lang, ffi_prefix, api)))
+                .collect::<Vec<_>>();
+            let mut parts = required;
+            parts.extend(keyword);
+            return parts.join(", ");
+        }
+    }
     params
         .iter()
         .map(|param| {
@@ -266,6 +283,9 @@ fn render_args_with_api(params: &[ParamDef], lang: Language, ffi_prefix: &str, a
             match lang {
                 Language::Ruby if param.optional => format!("{}: {value}", param.name.to_snake_case()),
                 Language::Python if param.optional => format!("{}={value}", param.name.to_snake_case()),
+                Language::Dart if crate::docs::param_lowering::dart_param_is_optional(param, api) => {
+                    format!("{}: {value}", param.name.to_lower_camel_case())
+                }
                 _ => value,
             }
         })
@@ -608,6 +628,40 @@ mod tests {
         let rendered = render_function_example(&function, Language::Rust, "Demo", "Demo");
 
         assert!(rendered.contains("parse_document(Some(\"value\"), Some(42)).await?"));
+    }
+
+    fn elixir_args(optional_flags: &[bool]) -> String {
+        let params: Vec<ParamDef> = optional_flags
+            .iter()
+            .enumerate()
+            .map(|(i, opt)| {
+                let mut p = param(&format!("p{i}"), TypeRef::String);
+                p.optional = *opt;
+                p
+            })
+            .collect();
+        render_args_with_api(&params, Language::Elixir, "demo", &ApiSurface::default())
+    }
+
+    #[test]
+    fn elixir_single_trailing_optional_renders_positionally() {
+        assert_eq!(elixir_args(&[false, true]), "\"value\", \"value\"");
+    }
+
+    #[test]
+    fn elixir_two_trailing_optionals_render_as_keywords() {
+        assert_eq!(
+            elixir_args(&[false, true, true]),
+            "\"value\", p1: \"value\", p2: \"value\""
+        );
+    }
+
+    #[test]
+    fn elixir_middle_optional_stays_positional_before_keywords() {
+        assert_eq!(
+            elixir_args(&[false, true, false, true, true]),
+            "\"value\", \"value\", \"value\", p3: \"value\", p4: \"value\""
+        );
     }
 
     #[test]

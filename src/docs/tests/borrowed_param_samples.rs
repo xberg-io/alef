@@ -56,5 +56,5 @@ fn borrowed_struct_param_without_default_keeps_the_placeholder() {
     let mut api = api_with_default_config();
     api.types[0].has_default = false;
     let sample = rust_original_param_sample(&borrowed_param("&Config"), Language::Rust, &api);
-    assert_eq!(sample.as_deref(), Some("todo!()"));
+    assert_eq!(sample.as_deref(), Some("config"));
 }

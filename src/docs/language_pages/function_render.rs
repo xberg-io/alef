@@ -151,8 +151,9 @@ pub(super) fn push_parameters_table(
     out.push_str("**Parameters:**\n\n");
     out.push_str("| Name | Type | Required | Description |\n");
     out.push_str("|------|------|----------|-------------|\n");
-    for param in params {
+    for (idx, param) in params.iter().enumerate() {
         let pname = field_name(&param.name, lang);
+        let optional = crate::docs::param_lowering::param_is_optional(params, idx, lang, api);
         let pty = if lang == Language::Rust {
             rust_param_type_in(param, ffi_prefix, api)
         } else if lang == Language::Zig {
@@ -160,10 +161,12 @@ pub(super) fn push_parameters_table(
             // rather than re-deriving whether a `Named` param is an opaque handle or a struct
             // DTO serialised to bytes.
             crate::backends::zig::zig_boundary_param_type(&param.ty, param.optional, api)
-        } else {
+        } else if lang == Language::Elixir {
             doc_type_with_optional(&param.ty, lang, param.optional, ffi_prefix)
+        } else {
+            doc_type_with_optional(&param.ty, lang, optional, ffi_prefix)
         };
-        let required = if param.optional { "No" } else { "Yes" };
+        let required = if optional { "No" } else { "Yes" };
         let pdoc = param_docs
             .get(param.name.as_str())
             .map(|s| clean_doc_inline_in_api(s, lang, api, None, ffi_prefix))

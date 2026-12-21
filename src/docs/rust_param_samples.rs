@@ -3,9 +3,18 @@ use crate::core::ir::{ApiSurface, ParamDef, TypeRef};
 
 pub(crate) fn rust_param_sample(param: &ParamDef, ffi_prefix: &str, api: &ApiSurface) -> String {
     let signature = crate::docs::rust_types::rust_param_type_in(param, ffi_prefix, api);
-    syn::parse_str::<syn::Type>(&signature)
+    let sample = syn::parse_str::<syn::Type>(&signature)
         .map(|ty| sample_syn_type(&ty, api))
-        .unwrap_or_else(|_| "todo!()".to_string())
+        .unwrap_or_else(|_| "todo!()".to_string());
+    name_unsampled(sample, &param.name)
+}
+
+fn name_unsampled(sample: String, param_name: &str) -> String {
+    if !sample.contains("todo!()") {
+        return sample;
+    }
+    let name = crate::core::keywords::rust_raw_ident(param_name);
+    sample.replace("todo!()", &name)
 }
 
 pub(crate) fn rust_original_param_sample(param: &ParamDef, lang: Language, api: &ApiSurface) -> Option<String> {
@@ -28,21 +37,24 @@ pub(crate) fn rust_original_param_sample(param: &ParamDef, lang: Language, api: 
         if let Some(path) = borrowed_path(original)
             && let Some(sample) = sample_for_original(path, api)
         {
-            return Some(sample);
+            return Some(name_unsampled(sample, &param.name));
         }
         if let Ok(source_type) = syn::parse_str::<syn::Type>(original) {
-            return Some(sample_syn_type(&source_type, api));
+            return Some(name_unsampled(sample_syn_type(&source_type, api), &param.name));
         }
     }
     if let Some(named) = named
         && let Some(sample) = sample_for_original(named, api)
     {
-        return Some(sample);
+        return Some(name_unsampled(sample, &param.name));
     }
-    Some("todo!()".to_string())
+    Some(name_unsampled("todo!()".to_string(), &param.name))
 }
 
 fn sample_syn_type(ty: &syn::Type, api: &ApiSurface) -> String {
+    if let Some(closure) = closure_sample(ty) {
+        return closure;
+    }
     match ty {
         syn::Type::Reference(reference) => sample_reference(reference, api),
         syn::Type::Path(type_path) => sample_path_type(&type_path.path, api),
@@ -51,6 +63,41 @@ fn sample_syn_type(ty: &syn::Type, api: &ApiSurface) -> String {
         syn::Type::Tuple(tuple) if tuple.elems.is_empty() => "()".to_string(),
         _ => "todo!()".to_string(),
     }
+}
+
+fn closure_sample(ty: &syn::Type) -> Option<String> {
+    match peel_grouped_type(ty) {
+        syn::Type::TraitObject(object) => closure_sample_from_bounds(&object.bounds),
+        syn::Type::ImplTrait(impltrait) => closure_sample_from_bounds(&impltrait.bounds),
+        _ => None,
+    }
+}
+
+fn closure_sample_from_bounds(
+    bounds: &syn::punctuated::Punctuated<syn::TypeParamBound, syn::Token![+]>,
+) -> Option<String> {
+    bounds.iter().find_map(|bound| match bound {
+        syn::TypeParamBound::Trait(bound) => closure_sample_from_path(&bound.path),
+        _ => None,
+    })
+}
+
+fn closure_sample_from_path(path: &syn::Path) -> Option<String> {
+    let segment = path.segments.last()?;
+    let name = segment.ident.to_string();
+    if !matches!(name.as_str(), "Fn" | "FnMut" | "FnOnce") {
+        return None;
+    }
+    let syn::PathArguments::Parenthesized(arguments) = &segment.arguments else {
+        return None;
+    };
+    if let syn::ReturnType::Type(_, ret) = &arguments.output
+        && !matches!(peel_grouped_type(ret), syn::Type::Tuple(tuple) if tuple.elems.is_empty())
+    {
+        return None;
+    }
+    let placeholders = vec!["_"; arguments.inputs.len()].join(", ");
+    Some(format!("|{placeholders}| {{}}"))
 }
 
 fn sample_reference(reference: &syn::TypeReference, api: &ApiSurface) -> String {
@@ -86,6 +133,9 @@ fn sample_path_type(path: &syn::Path, api: &ApiSurface) -> String {
             let Some(inner) = argument else {
                 return "todo!()".to_string();
             };
+            if let Some(closure) = closure_sample(inner) {
+                return format!("{path}::new({closure})");
+            }
             if is_unsized_type(inner) {
                 return "todo!()".to_string();
             }

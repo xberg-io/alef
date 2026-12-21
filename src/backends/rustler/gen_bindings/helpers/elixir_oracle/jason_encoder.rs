@@ -51,6 +51,7 @@ fn generated_struct_jason_encoder_preserves_explicit_nil_and_drops_only_markers(
             &HashMap::new(),
             &AHashSet::new(),
             &AHashSet::new(),
+            &AHashSet::new(),
         ),
     )
     .unwrap();

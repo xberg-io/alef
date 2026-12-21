@@ -1,5 +1,6 @@
 use super::super::*;
 use crate::core::ir::{EnumDef, EnumVariant, FieldDef, TypeRef};
+use ahash::AHashSet;
 
 /// A flat `NifStruct` enum decodes to a map, which Jason cannot encode (a struct without an
 /// implementation is a `Protocol.UndefinedError`). The generated encoder must emit the serde
@@ -155,5 +156,114 @@ fn gen_elixir_enum_module_flat_data_enum_jason_encoder_honours_variant_untagged(
     assert!(
         !result.contains("%{\"Text\" => payload}"),
         "the container's external shape must not wrap an untagged variant; got:\n{result}"
+    );
+}
+
+/// A struct without a Rust `Default` still mirrors a plain Elixir struct (a map at runtime),
+/// which Jason cannot encode without an implementation. Every non-opaque struct module needs
+/// its `Jason.Encoder`, and `serde_json::Value` fields arrive as JSON strings from Rustler so
+/// the encoder must decode them before handing the map to Jason.
+#[test]
+fn gen_elixir_struct_module_encodes_without_default_and_decodes_json_fields() {
+    let typ = crate::core::ir::TypeDef {
+        name: "Response".to_string(),
+        rust_path: "my_crate::Response".to_string(),
+        has_default: false,
+        has_serde: true,
+        fields: vec![
+            FieldDef {
+                name: "payload".to_string(),
+                ty: TypeRef::Json,
+                ..FieldDef::default()
+            },
+            FieldDef {
+                name: "extra".to_string(),
+                ty: TypeRef::Optional(Box::new(TypeRef::Json)),
+                optional: true,
+                ..FieldDef::default()
+            },
+        ],
+        ..Default::default()
+    };
+    let code = gen_elixir_struct_module(
+        &typ,
+        "SampleCrate",
+        &std::collections::HashMap::new(),
+        &AHashSet::new(),
+        &AHashSet::new(),
+        &AHashSet::new(),
+    );
+    assert!(
+        code.contains("defimpl Jason.Encoder do"),
+        "a struct without Default still needs a Jason.Encoder:\n{code}"
+    );
+    assert!(
+        code.contains("when key in [:payload, :extra] and is_binary(json)")
+            && code.contains("{key, Jason.decode!(json)}"),
+        "JSON fields must be decoded before Jason encodes them:\n{code}"
+    );
+}
+
+/// A non-flat data enum is an atom or `{variant, payload}` tuple at runtime, which Jason
+/// cannot encode. It exposes `to_json/1`; a struct containing that enum must route its field
+/// through the enum's helper inside its own encoder (including through Option/Vec wrappers).
+#[test]
+fn nonflat_tagged_enum_exposes_to_json_and_struct_encoder_uses_it() {
+    let enum_def = EnumDef {
+        name: "Policy".to_string(),
+        rust_path: "my_crate::Policy".to_string(),
+        variants: vec![
+            EnumVariant {
+                name: "Allow".to_string(),
+                ..EnumVariant::default()
+            },
+            EnumVariant {
+                name: "Deny".to_string(),
+                fields: vec![FieldDef {
+                    name: "reason".to_string(),
+                    ty: TypeRef::String,
+                    ..FieldDef::default()
+                }],
+                is_tuple: false,
+                ..EnumVariant::default()
+            },
+        ],
+        ..EnumDef::default()
+    };
+    let enum_code = gen_elixir_enum_module(&enum_def, "SampleCrate");
+    assert!(
+        enum_code.contains("def to_json(:allow), do: \"Allow\""),
+        "unit variant must encode to its serde wire string:\n{enum_code}"
+    );
+    assert!(
+        enum_code.contains("def to_json({:deny, payload}) do"),
+        "data variant must encode its tagged object:\n{enum_code}"
+    );
+
+    let mut json_enums = AHashSet::new();
+    json_enums.insert("Policy".to_string());
+    let typ = crate::core::ir::TypeDef {
+        name: "Settings".to_string(),
+        rust_path: "my_crate::Settings".to_string(),
+        has_default: false,
+        has_serde: true,
+        fields: vec![FieldDef {
+            name: "policy".to_string(),
+            ty: TypeRef::Named("Policy".to_string()),
+            ..FieldDef::default()
+        }],
+        ..Default::default()
+    };
+    let code = gen_elixir_struct_module(
+        &typ,
+        "SampleCrate",
+        &std::collections::HashMap::new(),
+        &AHashSet::new(),
+        &AHashSet::new(),
+        &json_enums,
+    );
+    assert!(
+        code.contains("SampleCrate.Policy.to_json(value)"),
+        "struct encoder must convert non-flat enum fields with the enum's to_json/1:\n{code}"
     );
 }

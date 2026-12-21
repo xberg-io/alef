@@ -287,15 +287,27 @@ fn go_struct_field_json_tag(
         field.serde_rename.as_deref(),
         typ.serde_rename_all.as_deref(),
     );
-    // An optional slice or map is `nil` for `None` and non-nil-empty for `Some([])`. `omitempty` drops
-    // both, so a caller could never send the empty collection that disables a defaulted list;
-    // `omitzero` (Go 1.24+) drops only the nil value. ~keep
+    // Optional slices/maps and defaulted collections with a non-empty serde default use
+    // `omitzero`: nil omits the key so the Rust default applies, while an explicit non-nil
+    // empty slice serializes as `[]`/`{}`. Function-call defaults may be non-empty at runtime.
+    // A bare `#[serde(default)]`/`Default::default()`
+    // collection keeps `omitempty`, matching serde's skip of the empty value.
+    use crate::core::ir::DefaultValue;
+    let non_empty_default = match &field.typed_default {
+        Some(DefaultValue::ListLiteral(items)) => !items.is_empty(),
+        Some(DefaultValue::FunctionCall(_) | DefaultValue::PublicFunctionCall(_)) => true,
+        _ => false,
+    };
     let mut collection_ty = &field.ty;
     while let TypeRef::Optional(inner) = collection_ty {
         collection_ty = inner;
     }
-    let option_collection = field.optional && matches!(collection_ty, TypeRef::Vec(_) | TypeRef::Map(_, _));
-    let omit_option = if option_collection { ",omitzero" } else { ",omitempty" };
+    let is_collection = matches!(collection_ty, TypeRef::Vec(_) | TypeRef::Map(_, _));
+    let omit_option = if is_collection && (field.optional || non_empty_default) {
+        ",omitzero"
+    } else {
+        ",omitempty"
+    };
     format!("json:\"{json_name}{}\"", if omit { omit_option } else { "" })
 }
 

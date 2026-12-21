@@ -264,7 +264,8 @@ impl NapiBridgeGenerator {
             return "()".to_string();
         }
         let parts = vec!["napi::sys::napi_value"; count];
-        format!("({}{})", parts.join(", "), if count == 1 { "," } else { "" })
+        let inner = format!("({}{})", parts.join(", "), if count == 1 { "," } else { "" });
+        format!("napi::bindgen_prelude::FnArgs<{inner}>")
     }
 
     /// Rewrite one `build_napi_args` expression (always ending in
@@ -856,12 +857,15 @@ impl NapiBridgeGenerator {
         .map(|expr| Self::to_raw_napi_value(&expr.replace("self.env()", "ctx.env")))
         .collect::<Vec<_>>();
         let arg_count = js_args_exprs.len();
+        // Wrap the returned tuple in `FnArgs` so napi spreads it into separate JS arguments.
+        // A bare tuple converts to one array argument; `FnArgs<..>` is the type whose
+        // `JsValuesTupleIntoVec` impl emits each element as its own argument.
         let args_tuple_expr = if arg_count == 0 {
             "()".to_string()
         } else if arg_count == 1 {
-            format!("({},)", js_args_exprs[0])
+            format!("napi::bindgen_prelude::FnArgs::from(({},))", js_args_exprs[0])
         } else {
-            format!("({})", js_args_exprs.join(", "))
+            format!("napi::bindgen_prelude::FnArgs::from(({}))", js_args_exprs.join(", "))
         };
 
         let build_expr = format!(

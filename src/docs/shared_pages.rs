@@ -9,7 +9,9 @@ use super::descriptions::{
 };
 use super::doc_cleaning::{clean_doc_in_api, clean_doc_inline_in_api, demote_headings_to_start_at};
 use super::enum_payload_fields::variant_field_descriptions;
-use super::formatting::{doc_type_with_optional, escape_table_cell, format_field_default};
+use super::formatting::{
+    doc_type_with_optional, escape_table_cell, field_host_type_optional, format_field_default_for_type,
+};
 use super::sorting::is_update_type;
 use super::{template_env, version_labels};
 
@@ -327,12 +329,14 @@ fn render_shared_field(
     api: &ApiSurface,
     owner_type: &str,
 ) -> String {
+    let owner = api.types.iter().find(|ty| ty.name == owner_type);
     let fty = if lang == Language::Rust {
         format_type_ref_rust(&field.ty, field.optional)
     } else {
-        doc_type_with_optional(&field.ty, lang, field.optional, "")
+        let optional = field_host_type_optional(field, lang);
+        doc_type_with_optional(&field.ty, lang, optional, "")
     };
-    let fdefault = format_field_default(field, lang, api, "");
+    let fdefault = format_field_default_for_type(field, lang, api, "", owner);
     let fdoc = {
         let raw = clean_doc_inline_in_api(&field.doc, lang, api, Some(owner_type), "");
         if raw.is_empty() {

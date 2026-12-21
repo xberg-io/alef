@@ -70,6 +70,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Swift: an infallible trait method whose JSON reply cannot be decoded warns and returns the
   default instead of panicking, and an invalid write-back reply leaves the caller's value
   unchanged (#1125).
+- Elixir/Rustler: trait callbacks no longer send off-runtime from a NIF scheduler thread,
+  unit-enum config fields decode from either an atom or their wire string, and `Jason.Encoder`
+  is emitted for nested structs while JSON fields are decoded before encoding; non-flat tagged
+  enums expose `to_json/1` for struct encoders (#1148, #1149, #1151, #1168, #1169).
+- Swift: e2e classification applies the binding's excluded type paths so property/method syntax
+  matches emitted `RustBridge` typealiases (#1153), and post-processor boxes forward the host's
+  returned document JSON in the `ok` envelope (#1154).
+- Java/C# trait bridges: written-back parameters place their `out` slot immediately after the
+  parameter (and bytes-length companion) before trailing result/error slots, C# emits trailing
+  `outError`, and both surfaces let the host return the updated document. Breaking for existing
+  implementors: write-back trait interface methods now return the updated value instead of
+  `void` (#1155).
+- Ruby/Magnus: post-processors write the returned document back into the `&mut` parameter, and
+  cloned mirrored configs start with an empty Ruby handle cache so copied handles stay marked
+  (#1156, #1164).
+- Kotlin Android: trait dispatchers share the fully configured Jackson mapper (including the
+  Duration codec) with the facade instead of building a bare mapper (#1157).
+- WASM: write-back trait methods assign the returned or in-place-mutated document to the
+  `&mut` parameter, and optional trait-method presence checks use the camelCase JS name (#1158,
+  #1161).
+- Node/NAPI: threadsafe trait callbacks wrap arguments in `FnArgs` so multi-argument host
+  methods receive separate arguments, and generated e2e files import referenced types type-only
+  when needed (#1152, #1150).
+- Zig e2e: the mock-server configuration block poisons Zig's build cache so regenerated tests
+  observe the current port (#1159).
+- Docs: Dart and Elixir signatures, examples and Required columns reflect the lowered host
+  signatures (named options and keyword `opts`; positional single trailing optionals and middle optionals render without keyword syntax), Rust examples replace `todo!()` with the
+  parameter name and sample no-op closures, Java field types match nullable/boxed record
+  components, and PHP core-only defaults are distinguished from host defaults (#1162, #1163,
+  #1170).
+- PyO3: the native converter cache checks a recursive mutable-container/nested-dataclass
+  fingerprint so in-place edits invalidate stale cached configs; cycles and unhashable leaves
+  are handled without raising (#1165).
+- Go: optional slices and maps, and defaulted slices and maps whose default is a non-empty
+  literal or a function call, use `omitzero`, so nil selects the Rust default while an explicit
+  empty collection still serializes (#1166).
+- Dart: widened unsigned primitives in nested DTOs are range-checked before the mirror-to-core
+  conversion, returning an error to the caller instead of wrapping (#1167).
 
 ## [0.135.24] - 2026-12-15
 

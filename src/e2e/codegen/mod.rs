@@ -713,6 +713,24 @@ pub trait E2eCodegen: Send + Sync {
         errors: &[crate::core::ir::ErrorDef],
     ) -> Result<Vec<GeneratedFile>>;
 
+    /// Like [`Self::generate`], but with the IR's excluded type names available so a generator
+    /// whose classification mirrors the binding can apply the exact same exclusions.
+    #[allow(clippy::too_many_arguments)]
+    fn generate_with_excluded_types(
+        &self,
+        groups: &[FixtureGroup],
+        e2e_config: &E2eConfig,
+        config: &ResolvedCrateConfig,
+        type_defs: &[TypeDef],
+        enums: &[crate::core::ir::EnumDef],
+        functions: &[crate::core::ir::FunctionDef],
+        errors: &[crate::core::ir::ErrorDef],
+        excluded_type_names: &[String],
+    ) -> Result<Vec<GeneratedFile>> {
+        let _ = excluded_type_names;
+        self.generate(groups, e2e_config, config, type_defs, enums, functions, errors)
+    }
+
     /// The assertion `type` values this backend can render.
     ///
     /// Defaults to the full schema-known set minus this language's row in
@@ -739,6 +757,23 @@ pub trait E2eCodegen: Send + Sync {
         functions: &[crate::core::ir::FunctionDef],
         errors: &[crate::core::ir::ErrorDef],
     ) -> Result<Vec<GeneratedFile>> {
+        self.generate_gated_with_excluded_types(groups, e2e_config, config, type_defs, enums, functions, errors, &[])
+    }
+
+    /// [`Self::generate_gated`] carrying the IR's excluded type names for generators that
+    /// mirror binding-side exclusions.
+    #[allow(clippy::too_many_arguments)]
+    fn generate_gated_with_excluded_types(
+        &self,
+        groups: &[FixtureGroup],
+        e2e_config: &E2eConfig,
+        config: &ResolvedCrateConfig,
+        type_defs: &[TypeDef],
+        enums: &[crate::core::ir::EnumDef],
+        functions: &[crate::core::ir::FunctionDef],
+        errors: &[crate::core::ir::ErrorDef],
+        excluded_type_names: &[String],
+    ) -> Result<Vec<GeneratedFile>> {
         assertion_types::ensure_supported_assertion_types(
             groups,
             e2e_config,
@@ -747,7 +782,16 @@ pub trait E2eCodegen: Send + Sync {
         )?;
         mock_assertions::ensure_capture_declared(groups, e2e_config, self.language_name())?;
         let errors = crate::codegen::binding_projection::project_errors(errors);
-        let generated = self.generate(groups, e2e_config, config, type_defs, enums, functions, &errors);
+        let generated = self.generate_with_excluded_types(
+            groups,
+            e2e_config,
+            config,
+            type_defs,
+            enums,
+            functions,
+            &errors,
+            excluded_type_names,
+        );
         // Drained unconditionally, on both the `Ok` and the `Err` path: a refusal recorded by an
         // expression builder too deep to return a `Result` (see `fixture_refusal`) must become
         // THIS backend's `Err` so `run_generators` isolates it, and must never survive into the

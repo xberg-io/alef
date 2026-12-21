@@ -508,7 +508,7 @@ fn test_render_dart_fn_sig_required_only() {
         false,
         None,
     );
-    let sig = render_dart_fn_sig(&func, TEST_PREFIX);
+    let sig = render_dart_fn_sig(&func, TEST_PREFIX, &crate::core::ir::ApiSurface::default());
     assert_eq!(sig, "Future<void> run(String input)");
 }
 
@@ -530,7 +530,7 @@ fn test_render_dart_fn_sig_optional_param_uses_named_braces() {
         false,
         None,
     );
-    let sig = render_dart_fn_sig(&func, TEST_PREFIX);
+    let sig = render_dart_fn_sig(&func, TEST_PREFIX, &crate::core::ir::ApiSurface::default());
     assert_eq!(sig, "Future<List<String>> search(String query, {int? limit})");
 }
 
@@ -549,7 +549,7 @@ fn test_render_dart_fn_sig_all_optional_params_use_single_named_braces_group() {
         false,
         None,
     );
-    let sig = render_dart_fn_sig(&func, TEST_PREFIX);
+    let sig = render_dart_fn_sig(&func, TEST_PREFIX, &crate::core::ir::ApiSurface::default());
     assert_eq!(sig, "Future<List<String>> search({String? query, int? limit})");
 }
 

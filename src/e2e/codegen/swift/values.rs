@@ -154,12 +154,16 @@ pub(super) fn backend_exclude_types(
     config: &crate::core::config::ResolvedCrateConfig,
     type_defs: &[crate::core::ir::TypeDef],
     enum_defs: &[crate::core::ir::EnumDef],
+    extra_excluded: &[String],
 ) -> HashSet<String> {
-    let mut excluded: HashSet<String> = config
-        .ffi
-        .as_ref()
-        .map(|ffi| ffi.exclude_types.iter().cloned().collect())
-        .unwrap_or_default();
+    let mut excluded: HashSet<String> = extra_excluded.iter().cloned().collect();
+    excluded.extend(
+        config
+            .ffi
+            .as_ref()
+            .map(|ffi| ffi.exclude_types.iter().cloned().collect::<HashSet<String>>())
+            .unwrap_or_default(),
+    );
     if let Some(swift) = &config.swift {
         excluded.extend(swift.exclude_types.iter().cloned());
     }
@@ -175,7 +179,46 @@ pub(super) fn backend_exclude_types(
             .filter(|en| en.binding_excluded)
             .map(|en| en.name.clone()),
     );
+    // The binding's `effective_exclude_types` also includes every type recorded in
+    // `api.excluded_type_paths` (from `[crates.exclude].types` and binding-excluded items);
+    // those names are still present in the IR slices handed to e2e codegen, so apply the same
+    // `[crates.exclude].types` matching rule here or the e2e classifier promotes types the
+    // binding emits as opaque `RustBridge` typealiases.
+    for entry in &config.exclude.types {
+        for ty in type_defs {
+            if exclude_entry_matches(entry, &ty.name, &ty.rust_path) {
+                excluded.insert(ty.name.clone());
+            }
+        }
+        for en in enum_defs {
+            if exclude_entry_matches(entry, &en.name, &en.rust_path) {
+                excluded.insert(en.name.clone());
+            }
+        }
+    }
     excluded
+}
+
+fn exclude_entry_matches(configured: &str, name: &str, rust_path: &str) -> bool {
+    if configured.contains("::") {
+        let configured = configured.replace('-', "_");
+        let rust_path = rust_path.replace('-', "_");
+        if rust_path == configured {
+            return true;
+        }
+        let mut segments = configured.split("::");
+        let Some(crate_name) = segments.next() else {
+            return false;
+        };
+        let Some(type_name) = segments.next() else {
+            return false;
+        };
+        segments.next().is_none()
+            && rust_path.starts_with(&format!("{crate_name}::"))
+            && rust_path.ends_with(&format!("::{type_name}"))
+    } else {
+        name == configured
+    }
 }
 
 /// Build the per-type Swift first-class/opaque classification map used by

@@ -38,11 +38,11 @@ let promise_val = func.apply(&self.inner, &args)
     .map_err(|_| {{ error_apply }})?;
 let promise: js_sys::Promise = promise_val.dyn_into()
     .map_err(|_| {{ error_promise }})?;
-let result = wasm_bindgen_futures::JsFuture::from(promise)
+let {{ result_var }} = wasm_bindgen_futures::JsFuture::from(promise)
     .await
     .map_err(|e| {{ error_promise_rejected }})?;
 {% else %}
-let result = match func.apply(&self.inner, &args) {
+let {{ result_var }} = match func.apply(&self.inner, &args) {
     Ok(v) => match wasm_bindgen_futures::JsFuture::from(js_sys::Promise::from(v)).await {
         Ok(r) => r,
         Err(_) => return Default::default(),
@@ -52,7 +52,51 @@ let result = match func.apply(&self.inner, &args) {
 {% endif %}
 
 // Convert result
-{% if return_unit %}
+{% if writeback_param %}
+let __alef_writeback_value: {{ writeback_ty }} = if let Some(__alef_json) = {{ result_var }}.as_string() {
+{% if has_error %}
+    serde_json::from_str::<{{ writeback_ty }}>(&__alef_json).map_err(|e| {{ error_deser }})?
+{% else %}
+    match serde_json::from_str::<{{ writeback_ty }}>(&__alef_json) {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::warn!(wrapper = "{{ wrapper }}", method = "{{ js_name }}", error = %e, "host returned an unparseable value; returning default");
+            return Default::default();
+        }
+    }
+{% endif %}
+} else if {{ result_var }}.is_null() || {{ result_var }}.is_undefined() {
+{% if has_error %}
+    serde_wasm_bindgen::from_value::<{{ writeback_ty }}>(args.get({{ writeback_arg_index }})).map_err(|e| {{ error_deser }})?
+{% else %}
+    match serde_wasm_bindgen::from_value::<{{ writeback_ty }}>(args.get({{ writeback_arg_index }})) {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::warn!(wrapper = "{{ wrapper }}", method = "{{ js_name }}", error = %e, "host returned an unconvertible document; returning default");
+            return Default::default();
+        }
+    }
+{% endif %}
+} else {
+{% if has_error %}
+    serde_wasm_bindgen::from_value::<{{ writeback_ty }}>({{ result_var }}).map_err(|e| {{ error_deser }})?
+{% else %}
+    match serde_wasm_bindgen::from_value::<{{ writeback_ty }}>({{ result_var }}) {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::warn!(wrapper = "{{ wrapper }}", method = "{{ js_name }}", error = %e, "host returned an unconvertible document; returning default");
+            return Default::default();
+        }
+    }
+{% endif %}
+};
+*{{ writeback_param }} = __alef_writeback_value;
+{% if has_error %}
+Ok(())
+{% else %}
+()
+{% endif %}
+{% elif return_unit %}
 {% if has_error %}
 Ok(())
 {% else %}
@@ -60,43 +104,43 @@ Ok(())
 {% endif %}
 {% elif return_string %}
 {% if has_error %}
-result.as_string()
+{{ result_var }}.as_string()
     .ok_or_else(|| {{ error_string_conv }})
 {% else %}
-result.as_string().unwrap_or_default()
+{{ result_var }}.as_string().unwrap_or_default()
 {% endif %}
 {% elif return_bool %}
 // Convert JS boolean to Rust bool
 {% if has_error %}
-result.as_bool()
+{{ result_var }}.as_bool()
     .ok_or_else(|| {{ error_result_conv }})
 {% else %}
-result.as_bool().unwrap_or_default()
+{{ result_var }}.as_bool().unwrap_or_default()
 {% endif %}
 {% elif return_number %}
 // Convert JS number to {{ ret_ty }}
 {% if has_error %}
-result.as_f64()
+{{ result_var }}.as_f64()
     .map(|n| n as {{ ret_ty }})
     .ok_or_else(|| {{ error_result_conv }})
 {% else %}
-result.as_f64().map(|n| n as {{ ret_ty }}).unwrap_or_default()
+{{ result_var }}.as_f64().map(|n| n as {{ ret_ty }}).unwrap_or_default()
 {% endif %}
 {% elif return_enum %}
 // Convert bare enum string (non-JSON) to {{ ret_ty }}
 {% if has_error %}
-result.as_string()
+{{ result_var }}.as_string()
     .ok_or_else(|| {{ error_result_conv }})
     .and_then(|s| serde_json::from_str::<{{ ret_ty }}>(&format!("\"{}\"", s)).map_err(|e| {{ error_deser }}))
 {% else %}
-result.as_string().and_then(|s| serde_json::from_str::<{{ ret_ty }}>(&format!("\"{}\"", s)).ok()).unwrap_or_default()
+{{ result_var }}.as_string().and_then(|s| serde_json::from_str::<{{ ret_ty }}>(&format!("\"{}\"", s)).ok()).unwrap_or_default()
 {% endif %}
 {% else %}
 {% if has_error %}
-result.as_string()
+{{ result_var }}.as_string()
     .ok_or_else(|| {{ error_result_conv }})
     .and_then(|s| serde_json::from_str::<{{ ret_ty }}>(&s).map_err(|e| {{ error_deser }}))
 {% else %}
-result.as_string().and_then(|s| serde_json::from_str::<{{ ret_ty }}>(&s).ok()).unwrap_or_default()
+{{ result_var }}.as_string().and_then(|s| serde_json::from_str::<{{ ret_ty }}>(&s).ok()).unwrap_or_default()
 {% endif %}
 {% endif %}

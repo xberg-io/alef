@@ -23,6 +23,18 @@ use function_render::render_function;
 use trait_bridge_render::render_trait_bridges;
 use type_render::render_type;
 
+#[cfg(test)]
+pub(crate) fn push_parameters_table_for_test(
+    out: &mut String,
+    params: &[crate::core::ir::ParamDef],
+    param_docs: &std::collections::HashMap<String, String>,
+    lang: Language,
+    ffi_prefix: &str,
+    api: &ApiSurface,
+) {
+    function_render::push_parameters_table(out, params, param_docs, lang, ffi_prefix, api);
+}
+
 pub(super) fn reference_path(lang: Language, output_dir: &str) -> PathBuf {
     PathBuf::from(format!("{output_dir}/api-{}.md", lang_slug(lang)))
 }

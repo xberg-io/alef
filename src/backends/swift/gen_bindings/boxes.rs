@@ -233,6 +233,12 @@ private func alefRecordTraitDefaultResult(_ value: Bool) {
         generated_header: false,
     });
 
+    let opaque_types: HashSet<String> = api
+        .types
+        .iter()
+        .filter(|t| t.is_opaque)
+        .map(|t| t.name.clone())
+        .collect();
     for bridge_cfg in config.trait_bridges_for(Language::Swift) {
         if bridge_cfg.bind_via != BridgeBinding::FunctionParam {
             continue;
@@ -299,7 +305,15 @@ private func alefRecordTraitDefaultResult(_ value: Bool) {
                 ));
             }
 
-            let return_ffi_type = swift_shim_return_ffi_type(method);
+            let has_writeback =
+                crate::codegen::generators::trait_bridge::writeback_param(method, &opaque_types).is_some();
+            // A write-back method returns the host's optional updated DTO as JSON, never
+            // Void/String-envelope, regardless of its declared `Unit` return.
+            let return_ffi_type = if has_writeback {
+                "String".to_string()
+            } else {
+                swift_shim_return_ffi_type(method)
+            };
 
             content.push_str(&crate::backends::swift::template_env::render(
                 "swift_function_param_box_method_open.swift.jinja",
@@ -335,7 +349,21 @@ private func alefRecordTraitDefaultResult(_ value: Bool) {
 
                 let call_args_str = call_args.join(", ");
                 let bridge_call = function_param_box_bridge_call(method, &method_camel, &call_args_str);
-                let body = if method_throws {
+                let body = if has_writeback {
+                    let return_lines = function_param_box_writeback_return_lines(method, &bridge_call);
+                    return_lines
+                        .iter()
+                        .map(|line| {
+                            crate::backends::swift::template_env::render(
+                                "swift_function_param_box_setup_line.swift.jinja",
+                                crate::alef_context! {
+                                    indent => "            ",
+                                    line => line,
+                                },
+                            )
+                        })
+                        .collect::<String>()
+                } else if method_throws {
                     match &method.return_type {
                         TypeRef::Unit => crate::backends::swift::template_env::render(
                             "swift_function_param_box_throwing_unit.swift.jinja",
@@ -386,7 +414,11 @@ private func alefRecordTraitDefaultResult(_ value: Bool) {
 
                 let call_args_str = call_args.join(", ");
                 let bridge_call = function_param_box_bridge_call(method, &method_camel, &call_args_str);
-                let return_lines = swift_shim_return_marshal(method, &bridge_call);
+                let return_lines = if has_writeback {
+                    function_param_box_writeback_return_lines(method, &bridge_call)
+                } else {
+                    swift_shim_return_marshal(method, &bridge_call)
+                };
                 for line in return_lines {
                     content.push_str(&crate::backends::swift::template_env::render(
                         "swift_function_param_box_setup_line.swift.jinja",
@@ -431,6 +463,24 @@ fn function_param_box_bridge_call(
         format!("alefTraitCallThrowing(\"{method_camel}\", bridge as AnyObject) {{ try {call} }}")
     } else {
         format!("alefTraitCall(\"{method_camel}\", bridge as AnyObject) {{ {call} }}")
+    }
+}
+
+/// Body lines for a box shim of a trait method with a `&mut` write-back parameter.
+///
+/// The protocol method returns the host's optional updated DTO as raw JSON text (`String?`),
+/// so the shim must forward that JSON verbatim (enveloped for a fallible method, bare or
+/// `"null"` for an infallible one) rather than discarding it as `Void`.
+fn function_param_box_writeback_return_lines(method: &crate::core::ir::MethodDef, bridge_call: &str) -> Vec<String> {
+    if method.error_type.is_some() {
+        vec![
+            "do {".to_string(),
+            format!("  let result = try {bridge_call}"),
+            r#"  return "{\"ok\": \(result ?? \"null\")}""#.to_string(),
+            r#"} catch { return encodeErrEnvelope("\(error)") }"#.to_string(),
+        ]
+    } else {
+        vec![format!(r#"return {bridge_call} ?? "null""#)]
     }
 }
 
@@ -752,5 +802,61 @@ print("nested default sentinel ok")
             "expected both decode attempts to use `try?`, got:\n{rendered}"
         );
         assert_eq!(call_args, "ctxDecoded");
+    }
+}
+
+#[cfg(test)]
+mod writeback_box_tests {
+    use super::*;
+
+    fn writeback_method(error_type: Option<&str>) -> crate::core::ir::MethodDef {
+        crate::core::ir::MethodDef {
+            name: "process".to_string(),
+            params: vec![
+                crate::core::ir::ParamDef {
+                    name: "result".to_string(),
+                    ty: TypeRef::Named("Document".to_string()),
+                    is_ref: true,
+                    is_mut: true,
+                    ..Default::default()
+                },
+                crate::core::ir::ParamDef {
+                    name: "config".to_string(),
+                    ty: TypeRef::Named("Config".to_string()),
+                    is_ref: true,
+                    ..Default::default()
+                },
+            ],
+            return_type: TypeRef::Unit,
+            error_type: error_type.map(str::to_string),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn fallible_writeback_box_forwards_returned_json_in_ok_envelope() {
+        let method = writeback_method(Some("Error"));
+        let lines =
+            function_param_box_writeback_return_lines(&method, "bridge.process(result: result, config: config)");
+        let rendered = lines.join("\n");
+        assert!(
+            rendered.contains("let result = try bridge.process(result: result, config: config)"),
+            "{rendered}"
+        );
+        assert!(
+            rendered.contains(r#"return "{\"ok\": \(result ?? \"null\")}""#),
+            "{rendered}"
+        );
+    }
+
+    #[test]
+    fn infallible_writeback_box_returns_host_json_or_null() {
+        let method = writeback_method(None);
+        let lines =
+            function_param_box_writeback_return_lines(&method, "bridge.process(result: result, config: config)");
+        assert_eq!(
+            lines,
+            vec![r#"return bridge.process(result: result, config: config) ?? "null""#.to_string()]
+        );
     }
 }
