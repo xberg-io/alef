@@ -281,10 +281,12 @@ fn defaulted_mut_and_owned_receivers_are_bridged_and_fall_back_to_the_rust_defau
     ];
     for name in ["VisitText", "Finish"] {
         let delegate = format!("RendererDartCallbacksDefault{name}");
-        let start = lib
+        let declaration = lib
             .find(&format!("struct {delegate}"))
             .expect("default delegate struct missing");
-        let end = lib[start..].find(";\n").expect("delegate struct terminator") + start + 1;
+        // Include the attributes above the struct: a `Debug` supertrait needs its derive.
+        let start = lib[..declaration].rfind("\n\n").expect("delegate preamble") + 2;
+        let end = lib[declaration..].find(";\n").expect("delegate struct terminator") + declaration + 1;
         blocks.push(lib[start..end].to_string());
         blocks.push(extract_brace_block(
             &lib,
@@ -313,7 +315,7 @@ fn alef_dart_block_on<F: std::future::Future>(future: F) -> F::Output {{
 pub type DartFnFuture<T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'static>>;
 
 mod demo_crate {{
-    pub trait Renderer {{
+    pub trait Renderer: std::fmt::Debug {{
         fn visit_text(&mut self, value: String) -> String {{
             format!("rust-default:{{value}}")
         }}
@@ -323,6 +325,12 @@ mod demo_crate {{
         {{
             "rust-finish".to_string()
         }}
+    }}
+}}
+
+impl std::fmt::Debug for RendererDartCallbacks {{
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{
+        f.write_str("RendererDartCallbacks")
     }}
 }}
 
