@@ -2,7 +2,7 @@
 //! sibling taking a trailing cancel-token handle, and the token API aborts the blocked call.
 
 use super::common::resolved_one;
-use crate::backends::ffi::gen_bindings::helpers::gen_ffi_cancel_token;
+use crate::backends::ffi::gen_bindings::helpers::{gen_ffi_cancel_token, gen_ffi_tokio_runtime};
 use crate::backends::ffi::template_env;
 use crate::core::backend::Backend;
 use crate::core::ir::{ApiSurface, FunctionDef, MethodDef, ParamDef, PrimitiveType, ReceiverKind, TypeDef, TypeRef};
@@ -277,10 +277,10 @@ fn a_streaming_only_surface_still_emits_and_shares_the_one_ffi_runtime() {
     );
 }
 
-/// The harness stands a thread-parking executor in for tokio, so the rendered token module is
-/// compiled and run exactly as generated while `rustc` needs no dependency graph. A future that
-/// never completes can only be unblocked by the token's own wake-up, so a missed wake-up hangs
-/// the harness until its watchdog kills it.
+/// The harness compiles the token module against the emitted runtime and a real tokio, so a
+/// cancelled call crosses the same handoff an export does. A future that never completes can only
+/// be unblocked by the token's own wake-up, so a missed wake-up hangs the harness until its
+/// watchdog kills it.
 fn run_harness(name: &str, main_body: &str) {
     let last_error = template_env::render(
         "last_error.jinja",
@@ -308,9 +308,11 @@ fn run_harness(name: &str, main_body: &str) {
         .expect("core registry helpers resume");
     registry.replace_range(start..resume, "");
     let token_module = gen_ffi_cancel_token("smp");
+    let runtime = gen_ffi_tokio_runtime();
 
     let source = format!(
-        r#"
+        r#"// Each scenario drives only part of the emitted items.
+#![allow(dead_code)]
 use std::cell::RefCell;
 use std::ffi::{{c_char, CString}};
 use std::future::Future;
@@ -320,41 +322,22 @@ use std::sync::Arc;
 use std::task::{{Context, Poll}};
 use std::time::Duration;
 
-mod tokio {{
-    pub mod runtime {{
-        pub struct Runtime;
-        impl Runtime {{
-            pub fn block_on<F: std::future::Future>(&self, future: F) -> F::Output {{
-                struct Unparker(std::thread::Thread);
-                impl std::task::Wake for Unparker {{
-                    fn wake(self: std::sync::Arc<Self>) {{ self.0.unpark(); }}
-                }}
-                let waker = std::task::Waker::from(std::sync::Arc::new(Unparker(std::thread::current())));
-                let mut cx = std::task::Context::from_waker(&waker);
-                let mut future = std::pin::pin!(future);
-                loop {{
-                    if let std::task::Poll::Ready(output) = future.as_mut().poll(&mut cx) {{
-                        return output;
-                    }}
-                    std::thread::park();
-                }}
-            }}
-        }}
-    }}
-}}
-
-fn get_ffi_runtime() -> &'static tokio::runtime::Runtime {{
-    static RUNTIME: tokio::runtime::Runtime = tokio::runtime::Runtime;
-    &RUNTIME
-}}
-
-fn alef_block_on<F: std::future::Future>(runtime: &tokio::runtime::Runtime, future: F) -> F::Output {{
-    runtime.block_on(future)
-}}
-
+{runtime}
 {last_error}
 {registry}
 {token_module}
+
+struct AlefYield(bool);
+impl Future for AlefYield {{
+    type Output = ();
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {{
+        if std::mem::replace(&mut self.0, true) {{
+            return Poll::Ready(());
+        }}
+        cx.waker().wake_by_ref();
+        Poll::Pending
+    }}
+}}
 
 struct Pending {{
     polls: Arc<AtomicUsize>,
@@ -406,29 +389,28 @@ fn main() {{
 "#
     );
 
+    run_fixture(name, &source);
+}
+
+fn run_fixture(name: &str, main_rs: &str) {
     let directory = tempfile::tempdir().expect("temporary directory");
-    let source_path = directory.path().join(format!("{name}.rs"));
-    let binary_path = directory.path().join(name);
-    std::fs::write(&source_path, &source).expect("write compile harness");
-    let compile = std::process::Command::new("rustc")
-        .current_dir(directory.path())
-        .args(["--edition=2024", "-o"])
-        .arg(&binary_path)
-        .arg(&source_path)
-        .output()
-        .expect("run rustc");
-    assert!(
-        compile.status.success(),
-        "{}\n---source---\n{source}",
-        String::from_utf8_lossy(&compile.stderr)
+    std::fs::create_dir(directory.path().join("src")).expect("src directory");
+    let manifest = format!(
+        "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\n\
+         tokio = {{ version = \"1\", features = [\"rt-multi-thread\"] }}\n"
     );
-    let run = std::process::Command::new(&binary_path)
+    std::fs::write(directory.path().join("Cargo.toml"), manifest).expect("write manifest");
+    std::fs::write(directory.path().join("src/main.rs"), main_rs).expect("write harness");
+    let run = std::process::Command::new(env!("CARGO"))
+        .args(["run", "--offline", "--quiet"])
         .current_dir(directory.path())
+        .env("CARGO_TARGET_DIR", directory.path().join("target"))
+        .env("RUSTC_WRAPPER", "")
         .output()
-        .expect("run compiled harness");
+        .expect("cargo run");
     assert!(
         run.status.success(),
-        "{}\n{}",
+        "{}\n{}\n---source---\n{main_rs}",
         String::from_utf8_lossy(&run.stdout),
         String::from_utf8_lossy(&run.stderr)
     );
@@ -616,6 +598,27 @@ fn a_queued_call_still_gets_the_lock_when_the_running_one_finishes_first() {
         assert!(waited < Duration::from_secs(5));
     }
     assert_eq!(error_code(), 0);
+    unsafe { smp_cancel_token_free(token) };
+    "#,
+    );
+}
+
+#[test]
+fn a_large_cancellable_future_fits_a_small_host_stack() {
+    run_harness(
+        "cancel-large-future",
+        r#"
+    const BYTES: usize = 96 * 1024;
+    let token = unsafe { smp_cancel_token_new() };
+    let host = std::thread::Builder::new().stack_size(512 * 1024).spawn(move || {
+        let state = alef_cancel_state(token).ok().flatten();
+        alef_block_on_in(get_ffi_runtime(), state.as_ref(), async {
+            let held = std::hint::black_box([1_u8; BYTES]);
+            AlefYield(false).await;
+            held.iter().map(|byte| usize::from(*byte)).sum::<usize>()
+        })
+    });
+    assert_eq!(host.unwrap().join().unwrap(), Some(BYTES));
     unsafe { smp_cancel_token_free(token) };
     "#,
     );

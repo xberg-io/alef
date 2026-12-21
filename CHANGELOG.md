@@ -45,11 +45,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - C FFI (and Go, Java, C#, Zig and C through it): async exports, streams and service entrypoints ran
   their future on the calling host thread, so a deep future segfaulted the host and a callback that
   called back into the library panicked with "Cannot start a runtime from within a runtime". Futures
-  now run on the 16 MiB threads of the one shared runtime while the caller waits; service entrypoints
-  no longer build a runtime per call. Callback streams still invoke the callback on the calling thread.
+  now run on dedicated 16 MiB threads, driven by the one shared runtime, while the caller waits, so
+  waiting calls cannot exhaust the blocking pool that callbacks and DNS lookups need; service
+  entrypoints no longer build a runtime per call. A call from inside a tokio `LocalSet` on a
+  multi-thread runtime still panics. Callback streams still invoke the callback on the calling thread.
 - JNI (Kotlin Android): async functions, methods, streams and service entrypoints ran their future on
-  the calling JVM thread, so a deep future crashed the JVM. They now run on the shared runtime's 16 MiB
-  threads, as in the C FFI.
+  the calling JVM thread, so a deep future crashed the JVM. They now run on dedicated 16 MiB threads,
+  as in the C FFI.
 - C FFI: a child forked after the runtime started could not use it, because the worker threads stay
   in the parent. Each process now builds its own runtime, and polling a stream opened before the fork
   fails with an error.
