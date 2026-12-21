@@ -219,7 +219,13 @@ pub(super) fn build_args_and_setup(
                     .find(|t| t.name == *trait_name)
                     .map(|t| t.methods.iter().collect())
                     .unwrap_or_default();
-                let emission = super::stubs::emit_test_backend(trait_bridge, &methods, fixture, enums);
+                let emission = super::stubs::emit_test_backend_with_opaque_types(
+                    trait_bridge,
+                    &methods,
+                    fixture,
+                    enums,
+                    &crate::e2e::codegen::recipe::opaque_type_names(type_defs),
+                );
                 setup_lines.push(emission.setup_block);
                 parts.push((idx, emission.arg_expr));
                 continue;
@@ -812,5 +818,86 @@ mod tests {
             swift_args_for(&[mode_enum()], TargetParams::Known(&params)),
             "\"fine-tune\""
         );
+    }
+
+    /// An opaque `&mut` handle is not written back, so the protocol returns nothing and the stub too.
+    #[test]
+    fn an_opaque_mutable_parameter_keeps_the_void_stub_signature() {
+        use crate::core::config::{ResolvedCrateConfig, TraitBridgeConfig};
+        use crate::core::ir::{MethodDef, ParamDef, ReceiverKind, TypeDef, TypeRef};
+
+        let param = |name: &str, ty: &str, is_mut: bool| ParamDef {
+            name: name.into(),
+            ty: TypeRef::Named(ty.into()),
+            is_ref: true,
+            is_mut,
+            ..Default::default()
+        };
+        let type_defs = [
+            TypeDef {
+                name: "PostProcessor".into(),
+                is_trait: true,
+                methods: vec![MethodDef {
+                    name: "process".into(),
+                    params: vec![param("doc", "Doc", true), param("cfg", "Settings", false)],
+                    return_type: TypeRef::Unit,
+                    receiver: Some(ReceiverKind::Ref),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+            TypeDef {
+                name: "Doc".into(),
+                is_opaque: true,
+                ..Default::default()
+            },
+        ];
+        let config = ResolvedCrateConfig {
+            trait_bridges: vec![TraitBridgeConfig {
+                trait_name: "PostProcessor".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let fixture: crate::e2e::fixture::Fixture = serde_json::from_value(
+            serde_json::json!({ "id": "register_post_processor", "description": "d", "input": {} }),
+        )
+        .expect("fixture");
+        let args = [crate::e2e::config::ArgMapping {
+            name: "backend".into(),
+            field: "input.backend".into(),
+            arg_type: "test_backend".into(),
+            optional: false,
+            owned: false,
+            element_type: None,
+            go_type: None,
+            vec_inner_is_ref: false,
+            trait_name: Some("PostProcessor".into()),
+        }];
+
+        let (setup, _) = build_args_and_setup(
+            &args,
+            &fixture.id,
+            false,
+            "register",
+            None,
+            None,
+            None,
+            None,
+            false,
+            "Sample",
+            &[],
+            &config,
+            &type_defs,
+            &fixture,
+            None,
+            None,
+            &[],
+            TargetParams::IrAbsent,
+        );
+        let setup = setup.join("\n");
+
+        assert!(setup.contains("func process("), "{setup}");
+        assert!(!setup.contains("-> String?"), "{setup}");
     }
 }

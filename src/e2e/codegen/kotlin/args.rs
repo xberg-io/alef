@@ -330,7 +330,19 @@ pub(super) fn build_args_and_setup(
             // `emit_test_backend` panics rather than return a placeholder when a
             // language has no real `test_backend` stub generator (e.g. Kotlin JVM
             // today) — see `TestBackendEmission`'s doc comment. ~keep
-            let emission = crate::e2e::codegen::emit_test_backend(lang, trait_bridge, &methods, fixture, enums, "");
+            // The shared dispatcher has no type registry, and the Android interface keeps `Unit`
+            // for an opaque handle only the registry can name. ~keep
+            let emission = if kotlin_android_style {
+                crate::e2e::codegen::kotlin_android::emit_test_backend_with_opaque_types(
+                    trait_bridge,
+                    &methods,
+                    fixture,
+                    enums,
+                    &crate::e2e::codegen::recipe::opaque_type_names(type_defs),
+                )
+            } else {
+                crate::e2e::codegen::emit_test_backend(lang, trait_bridge, &methods, fixture, enums, "")
+            };
             setup_lines.push(emission.setup_block);
             parts.push(emission.arg_expr);
             continue;

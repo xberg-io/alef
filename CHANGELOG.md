@@ -193,7 +193,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Elixir/Rustler streaming: a failed poll stays an error on every later `next` call instead of
   reporting end of stream, the opaque type's stream wrapper raises `StreamError` instead of ending
   the enumeration, and the opening future need not be `Send`.
-- E2E: Java and C# trait stubs keep `void` for a `&mut` opaque handle parameter, matching the
+- E2E: Java, C#, Kotlin Android and Swift trait stubs keep `void` for a `&mut` opaque handle parameter, matching the
   interface.
 - E2E and snippets: node literals for a tagged message keep nested enum values in their serde
   spelling and leave flattened entries beside the tag, instead of emitting napi enum members and a
