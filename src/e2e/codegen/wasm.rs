@@ -539,6 +539,7 @@ fn render_package_json(
             rollup => tv::npm::ROLLUP,
             vitest => tv::npm::VITEST,
             node_engine => tv::npm::NODE_ENGINE,
+            types_node => tv::npm::TYPES_NODE,
         },
     );
     match extras {

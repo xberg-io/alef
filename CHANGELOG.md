@@ -147,6 +147,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   while configuring was gone before the tests ran.
 - Dart: generated snippets and e2e tests no longer import `frb_generated.dart` when the package
   library already exports `RustLib` (`unnecessary_import` under `--fatal-infos`).
+- E2E: the wasm suite declares `@types/node` and names it in `tsconfig.json`, so tests using `zlib`
+  or `process` type-check (TS2591).
 
 ## [0.135.24] - 2026-12-15
 
