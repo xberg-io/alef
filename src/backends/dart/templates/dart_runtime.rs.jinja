@@ -1,0 +1,17 @@
+/// Process-wide stack budget for every thread that drives a future.
+///
+/// The shared runtime's threads, and the scoped wait thread used when a callback's caller is already
+/// inside a Tokio runtime, get this stack size, so a deep future cannot overflow into a SIGBUS. ~keep
+const DART_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
+
+/// The single Tokio runtime behind every `async fn`, stream and Dart callback. ~keep
+fn alef_dart_runtime() -> &'static tokio::runtime::Runtime {
+    static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
+    RUNTIME.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .thread_stack_size(DART_RUNTIME_STACK_SIZE_BYTES)
+            .build()
+            .expect("failed to build the shared Dart runtime")
+    })
+}

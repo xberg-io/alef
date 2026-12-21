@@ -522,7 +522,10 @@ fn dart_trait_bridge_template_delegates_to_the_shared_runtime() {
          budget, got:\n{source}"
     );
 
-    let helper = include_str!("../src/backends/dart/templates/dart_runtime_helper.rs.jinja");
+    let helper = concat!(
+        include_str!("../src/backends/dart/templates/dart_runtime.rs.jinja"),
+        include_str!("../src/backends/dart/templates/dart_runtime_helper.rs.jinja"),
+    );
     assert_template_widens_worker_stack("dart/dart_runtime_helper", helper);
     assert_stack_size_is_a_named_constant("dart/dart_runtime_helper", helper);
 }

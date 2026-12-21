@@ -34,6 +34,44 @@ pub(super) fn build_bodies(
     Ok(bodies)
 }
 
+/// Emit the turn queue async calls on `Arc<Mutex<_>>` handles wait in, and route their stream
+/// openers through it and the lock.
+pub(super) fn add_mutex_support(
+    builder: &mut crate::codegen::builder::RustFileBuilder,
+    bodies: &mut crate::adapters::AdapterBodies,
+    api: &crate::core::ir::ApiSurface,
+    config: &ResolvedCrateConfig,
+    mutex_types: &ahash::AHashSet<String>,
+) -> anyhow::Result<()> {
+    if !mutex_types.is_empty() && has_async_calls(api, config) {
+        builder.add_item(&crate::backends::wasm::template_env::render(
+            "wasm_turn_queue.rs.jinja",
+            crate::alef_context! {},
+        ));
+    }
+    for adapter in &config.adapters {
+        if matches!(adapter.pattern, AdapterPattern::Streaming)
+            && let Some(owner) = &adapter.owner_type
+            && mutex_types.contains(owner)
+            && let Some(body) = bodies.get_mut(&format!("{owner}.{}", adapter.name))
+        {
+            let locked = crate::adapters::streaming::wasm_locked_body(adapter, config)?;
+            *body = format!("let _turn = alef_wasm_turn(&self.inner).await;\n    {locked}");
+        }
+    }
+    Ok(())
+}
+
+/// Whether any generated export is `async`.
+fn has_async_calls(api: &crate::core::ir::ApiSurface, config: &ResolvedCrateConfig) -> bool {
+    api.functions.iter().any(|f| f.is_async)
+        || api.types.iter().any(|t| t.methods.iter().any(|m| m.is_async))
+        || config
+            .adapters
+            .iter()
+            .any(|a| matches!(a.pattern, AdapterPattern::Streaming))
+}
+
 fn body_with_mapper(adapter: &AdapterConfig, mapper: &WasmMapper) -> anyhow::Result<String> {
     let raw = adapter.returns.as_deref().unwrap_or("JsValue");
     let map_function = if raw == "bytes::Bytes" {

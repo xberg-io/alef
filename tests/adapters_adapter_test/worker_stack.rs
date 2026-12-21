@@ -134,10 +134,9 @@ fn streaming_adapters_delegate_to_their_shared_runtime() {
     }
 }
 
-/// Dart's streaming adapter still builds its own runtime per stream handle; this pins the worker
-/// stack it must keep until that path joins the shared runtime too. ~keep
+/// Dart streams are spawned (not blocked on) onto the runtime every `async fn` shares.
 #[test]
-fn dart_streaming_adapter_builds_a_runtime_with_an_explicit_worker_stack() {
+fn dart_streaming_adapter_delegates_to_the_shared_runtime() {
     let mut config = make_config(vec![Language::Dart]);
     config.adapters = vec![streaming_adapter()];
 
@@ -146,7 +145,8 @@ fn dart_streaming_adapter_builds_a_runtime_with_an_explicit_worker_stack() {
         .get("DataClient.stream_data")
         .unwrap_or_else(|| panic!("Dart: expected a streaming body. Keys: {:?}", bodies.keys()));
 
-    assert_runtime_has_explicit_worker_stack(body, "Dart streaming adapter");
+    assert!(body.contains("let _rt = alef_dart_runtime();"), "{body}");
+    assert!(!body.contains("tokio::runtime::Builder"), "{body}");
 }
 
 /// The delegation tests above only prove the call sites name a helper; the 16 MiB guarantee now
@@ -165,6 +165,10 @@ fn shared_runtime_helpers_widen_the_worker_stack() {
         (
             "r",
             include_str!("../../src/backends/extendr/templates/r_runtime_helper.jinja"),
+        ),
+        (
+            "dart",
+            include_str!("../../src/backends/dart/templates/dart_runtime.rs.jinja"),
         ),
         (
             "ffi",

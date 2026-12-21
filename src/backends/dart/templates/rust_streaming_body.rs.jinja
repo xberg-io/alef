@@ -1,15 +1,5 @@
 use futures_util::StreamExt;
-use std::sync::OnceLock;
-static FRB_STREAM_TOKIO_RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
-// The entire stream runs on a worker; deep consumer futures need a larger stack. ~keep
-const FRB_STREAM_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
-let _rt = FRB_STREAM_TOKIO_RT.get_or_init(|| {
-    tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .thread_stack_size(FRB_STREAM_RUNTIME_STACK_SIZE_BYTES)
-        .build()
-        .expect("failed to build tokio runtime for FRB streaming")
-});
+let _rt = alef_dart_runtime();
 let inner = self.inner.clone();
 {% for binding in bindings %}
 {{ binding }}

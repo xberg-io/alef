@@ -169,6 +169,19 @@ fn gen_python_body(adapter: &AdapterConfig, config: &ResolvedCrateConfig) -> any
 }
 
 fn gen_node_body(adapter: &AdapterConfig, config: &ResolvedCrateConfig) -> anyhow::Result<(String, Option<String>)> {
+    node_body(adapter, config, false)
+}
+
+/// The Node method body for an owner held as `Arc<Mutex<_>>`.
+pub(crate) fn node_locked_body(adapter: &AdapterConfig, config: &ResolvedCrateConfig) -> anyhow::Result<String> {
+    Ok(node_body(adapter, config, true)?.0)
+}
+
+fn node_body(
+    adapter: &AdapterConfig,
+    config: &ResolvedCrateConfig,
+    locked: bool,
+) -> anyhow::Result<(String, Option<String>)> {
     let prefix = config.node_type_prefix();
     let raw_item = adapter.item_type.as_deref().unwrap_or("()");
     let item_type = if raw_item == "()" {
@@ -180,7 +193,11 @@ fn gen_node_body(adapter: &AdapterConfig, config: &ResolvedCrateConfig) -> anyho
     let iter_name = iterator_name(adapter);
 
     let args = call_args(adapter);
-    let core_call = super::rust_callable::receiver_call(&adapter.core_path, "inner", "&inner", &args.join(", "))?;
+    let core_call = if locked {
+        super::rust_callable::locked_receiver_call(&adapter.core_path, "inner", &args.join(", "))?
+    } else {
+        super::rust_callable::receiver_call(&adapter.core_path, "inner", "&inner", &args.join(", "))?
+    };
 
     let let_bindings = core_let_bindings(adapter, &core_import);
     let bindings_block = if let_bindings.is_empty() {
@@ -338,6 +355,19 @@ fn gen_elixir_body(adapter: &AdapterConfig, config: &ResolvedCrateConfig) -> any
 }
 
 fn gen_wasm_body(adapter: &AdapterConfig, config: &ResolvedCrateConfig) -> anyhow::Result<(String, Option<String>)> {
+    wasm_body(adapter, config, false)
+}
+
+/// The wasm method body for an owner held as `Arc<Mutex<_>>`.
+pub(crate) fn wasm_locked_body(adapter: &AdapterConfig, config: &ResolvedCrateConfig) -> anyhow::Result<String> {
+    Ok(wasm_body(adapter, config, true)?.0)
+}
+
+fn wasm_body(
+    adapter: &AdapterConfig,
+    config: &ResolvedCrateConfig,
+    locked: bool,
+) -> anyhow::Result<(String, Option<String>)> {
     let prefix = config.wasm_type_prefix();
     let raw_item = adapter.item_type.as_deref().unwrap_or("JsValue");
     let item_type = if raw_item == "()" || raw_item == "JsValue" {
@@ -349,8 +379,11 @@ fn gen_wasm_body(adapter: &AdapterConfig, config: &ResolvedCrateConfig) -> anyho
     let iter_name = iterator_name(adapter);
 
     let args = call_args(adapter);
-    let core_call =
-        super::rust_callable::receiver_call(&adapter.core_path, "self.inner", "&self.inner", &args.join(", "))?;
+    let core_call = if locked {
+        super::rust_callable::wasm_locked_receiver_call(&adapter.core_path, "self.inner", &args.join(", "))?
+    } else {
+        super::rust_callable::receiver_call(&adapter.core_path, "self.inner", "&self.inner", &args.join(", "))?
+    };
 
     let let_bindings = core_let_bindings(adapter, &core_import);
     let bindings_block = if let_bindings.is_empty() {

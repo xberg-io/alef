@@ -215,7 +215,8 @@ impl Backend for WasmBackend {
         opaque_names_vec.extend(bridge_type_aliases.iter().cloned());
         let opaque_names_set: AHashSet<String> = opaque_names_vec.iter().cloned().collect();
 
-        let adapter_bodies = adapters::build_bodies(config, &mapper)?;
+        let mut adapter_bodies = adapters::build_bodies(config, &mapper)?;
+        adapters::add_mutex_support(&mut builder, &mut adapter_bodies, api, config, &mutex_types)?;
 
         let streaming_item_types: ahash::AHashMap<String, String> = config
             .adapters
@@ -857,8 +858,13 @@ impl Backend for WasmBackend {
         let cargo_toml_path = layout.root.join("Cargo.toml");
 
         let cargo_manifest = gen_cargo_toml_for_source(api, config, &content);
+        let build_script = cargo::gen_stack_size_build_script(&content).map(|content| GeneratedFile {
+            path: layout.root.join("build.rs"),
+            content,
+            generated_header: true,
+        });
 
-        Ok(vec![
+        let mut files = vec![
             GeneratedFile {
                 path: layout.src.join("lib.rs"),
                 content,
@@ -873,7 +879,9 @@ impl Backend for WasmBackend {
                 path: cargo_toml_path,
                 generated_header: true,
             },
-        ])
+        ];
+        files.extend(build_script);
+        Ok(files)
     }
 
     fn generate_service_api(

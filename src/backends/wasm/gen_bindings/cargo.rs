@@ -18,6 +18,28 @@ pub(super) fn gen_cargo_toml(api: &ApiSurface, config: &ResolvedCrateConfig) -> 
     gen_cargo_toml_for_source(api, config, "")
 }
 
+/// Whether `source` has a path rooted at `krate`; `wasm_bindgen_futures::` does not name `futures`.
+fn names_crate(source: &str, krate: &str) -> bool {
+    let path = format!("{krate}::");
+    source
+        .match_indices(&path)
+        .any(|(start, _)| !source[..start].ends_with(|c: char| c.is_alphanumeric() || c == '_'))
+}
+
+/// The wasm crate's build script, or `None` when nothing in `source` is async.
+///
+/// wasm-ld's default 1 MiB linear-memory stack traps ("memory access out of bounds") on a deep
+/// future, and a binding cannot move the poll to another stack. ~keep
+pub(super) fn gen_stack_size_build_script(source: &str) -> Option<String> {
+    source.contains("async fn").then(|| {
+        format!(
+            "{}{}",
+            hash::header(CommentStyle::DoubleSlash),
+            crate::backends::wasm::template_env::render("build_stack_size.rs.jinja", crate::alef_context! {})
+        )
+    })
+}
+
 pub(super) fn gen_cargo_toml_for_source(api: &ApiSurface, config: &ResolvedCrateConfig, source: &str) -> String {
     let core_crate_dir = config.core_crate_for_language(Language::Wasm);
     let crate_name = &config.name;
@@ -190,6 +212,13 @@ pub(super) fn gen_cargo_toml_for_source(api: &ApiSurface, config: &ResolvedCrate
             .contains("serde_json::")
             .then(|| ("serde_json".to_string(), r#""1""#.to_string())),
     );
+    // Streaming adapters and async trait bridges name these directly. ~keep
+    if names_crate(source, "futures") {
+        deps.push(("futures".to_string(), format!(r#""{}""#, tv::cargo::FUTURES)));
+    }
+    if names_crate(source, "async_trait") {
+        deps.push(("async-trait".to_string(), format!(r#""{}""#, tv::cargo::ASYNC_TRAIT)));
+    }
     let has_async_trait_bridges = config
         .trait_bridges_for(Language::Wasm)
         .filter_map(|bridge| super::trait_bridge_docs::active_bridge_trait(bridge, api))

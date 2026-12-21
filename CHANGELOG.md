@@ -26,6 +26,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Node: deep async calls no longer abort the process. The addon installs a Tokio runtime with 16 MiB threads into napi-rs (the previous 16 MiB pool was never used).
+- Node: async methods, streaming adapters and async functions on types with `&mut self` methods now compile.
+- WASM: deep async calls no longer trap; async crates get a `build.rs` that links a 16 MiB linear-memory stack.
+- WASM: overlapping async calls on one object with `&mut self` methods queue instead of panicking the instance.
+- WASM: the generated manifest declares `futures` and `async-trait` when the bindings use them, and streaming adapters and async functions on types with `&mut self` methods now compile.
+- Dart: deep async calls no longer abort the process. `async fn`, streams and callbacks run on one runtime with 16 MiB threads, installed by declaring `FLUTTER_RUST_BRIDGE_HANDLER` in the bridge crate.
+- Dart: the bridge manifest declares `serde_json` whenever a `create_<Type>_from_json` helper is generated.
 - Elixir: an `async fn` whose core future is not `Send` compiles again; every async NIF body now builds and drives its future on the shared runtime's blocking pool.
 - Elixir: an async function taking a non-`Clone` opaque argument now compiles.
 - Elixir: register, unregister and clear NIFs of `super_trait` plugin bridges run on a dirty IO scheduler; registration no longer times out waiting for the host's `initialize` reply. Trait-call timeouts share one watchdog thread instead of spawning one per call.

@@ -1,26 +1,3 @@
-/// Process-wide stack budget for code that drives Dart callback futures.
-///
-/// Both the shared runtime's worker threads and the scoped wait thread used when
-/// the calling thread is already inside a Tokio runtime get this stack size, so a
-/// deep extraction future cannot overflow into a SIGBUS. ~keep
-const DART_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
-
-/// The single Tokio runtime every generated Dart callback drives.
-///
-/// Building a runtime per callback (and, for the synchronous bridge, an OS thread
-/// just to hold it) is slow. One process-wide runtime keeps the widened worker
-/// stack so futures spawned on it cannot overflow. ~keep
-fn alef_dart_runtime() -> &'static tokio::runtime::Runtime {
-    static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
-    RUNTIME.get_or_init(|| {
-        tokio::runtime::Builder::new_multi_thread()
-            .enable_all()
-            .thread_stack_size(DART_RUNTIME_STACK_SIZE_BYTES)
-            .build()
-            .expect("failed to build the shared Dart runtime")
-    })
-}
-
 /// Run a blocking wait on a scoped thread with the widened callback stack.
 fn alef_dart_wait_on_widened_stack<F, T>(f: F) -> T
 where

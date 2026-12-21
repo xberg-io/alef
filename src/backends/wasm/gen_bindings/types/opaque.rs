@@ -224,6 +224,11 @@ fn gen_opaque_method(
             format!("self.inner.{}({})", method.name, call_args)
         };
         if method.is_async {
+            let let_bindings = if type_is_mutex_wrapped {
+                format!("let _turn = alef_wasm_turn(&self.inner).await;\n    {let_bindings}")
+            } else {
+                let_bindings
+            };
             let result = apply_return_newtype_unwrap("result", &method.return_newtype_wrapper);
             let result_wrap = wrap_jsvalue_mapped_return(&result, &return_type).unwrap_or_else(|| {
                 wasm_wrap_return(
