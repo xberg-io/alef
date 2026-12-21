@@ -40,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Kotlin Android: the JSON mapper keeps `null` map values.
 - Magnus trait bridges: a `&mut` DTO is updated after dispatch, and a `nil` or undecodable host value
   no longer replaces it with a default.
+- Python: cache fingerprinting is not broken by an exported function named like a builtin, and hashes
+  writable buffers by content.
 - Dart: carried skipped fields no longer move out of a core struct that implements `Drop` (E0509), and
   a carried struct keeps its durations, paths and nested `Option`s exactly instead of through the
   narrower mirror fields. Enum payloads and map values inside such a struct still use the mirror form.
