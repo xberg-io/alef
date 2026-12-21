@@ -127,6 +127,34 @@ fn should_await_an_async_static_constructor_and_export_its_cancellable_sibling()
 }
 
 #[test]
+fn should_await_a_zero_argument_infallible_async_export() {
+    let mut api = async_api(true);
+    api.types[0].methods.push(MethodDef {
+        name: "ping".to_string(),
+        return_type: TypeRef::Primitive(PrimitiveType::U32),
+        is_async: true,
+        is_static: true,
+        ..MethodDef::default()
+    });
+    api.functions.push(FunctionDef {
+        name: "tick".to_string(),
+        rust_path: "my_lib::tick".to_string(),
+        return_type: TypeRef::Primitive(PrimitiveType::U32),
+        is_async: true,
+        ..FunctionDef::default()
+    });
+
+    let source = generated_lib(&api, false);
+
+    for call in ["my_lib::tick().await", "my_lib::DefaultClient::ping().await"] {
+        assert!(
+            source.contains(&format!("alef_block_on(get_ffi_runtime(), async {{ {call} }})")),
+            "`{call}` must run on the runtime:\n{source}"
+        );
+    }
+}
+
+#[test]
 fn async_exports_gain_a_cancellable_sibling_with_a_trailing_token_and_the_primary_is_unchanged() {
     let source = generated_lib(&async_api(true), false);
 

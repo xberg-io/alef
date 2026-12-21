@@ -8,9 +8,7 @@ const FFI_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
 const FFI_RUNTIME_MAX_BLOCKING_THREADS: usize = 4096;
 
 fn get_ffi_runtime() -> &'static tokio::runtime::Runtime {
-    use std::sync::OnceLock;
-    static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
-    RUNTIME.get_or_init(|| {
+    alef_process_runtime(|| {
         tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .thread_stack_size(FFI_RUNTIME_STACK_SIZE_BYTES)

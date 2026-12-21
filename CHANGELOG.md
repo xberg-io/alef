@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Python: generated pyclasses with `from_json` now also have `to_json()`, declared in the `.pyi` stub, when the core type can be rebuilt faithfully from the binding (no private fields, sanitized fields or explicit `new` constructor, here or in nested structs) (xberg-io/xberg#4358).
 
+### Changed
+
+- **BREAKING:** C FFI (so also Go, Java, C#, Zig and C) and JNI: async exports now poll the future on
+  a library thread instead of the calling thread. Host callbacks invoked by that future run on library
+  threads, and core code no longer sees the caller's thread-locals. Callbacks of a callback-style
+  stream still run on the calling thread.
+
 ### Removed
 
 - **BREAKING:** `[workspace.format]`, `[workspace.format_overrides]` and the per-crate `format` / `format_overrides` keys are no longer silently ignored; `alef.toml` containing them now fails with an error naming the replacement. Delete the keys: formatting is always delegated to poly (configure it in `poly.toml`).
@@ -34,6 +41,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - JNI (Kotlin Android): async functions, methods, streams and service entrypoints ran their future on
   the calling JVM thread, so a deep future crashed the JVM. They now run on the shared runtime's 16 MiB
   threads, as in the C FFI.
+- C FFI: a child forked after the runtime started could not use it, because the worker threads stay
+  in the parent. Each process now builds its own runtime, and polling a stream opened before the fork
+  fails with an error.
+- C FFI: an `async` function or static method with no parameters and no error type was called without
+  being awaited, so the generated crate did not compile.
 - C FFI: an `async` static constructor no longer produces a crate that fails to compile, and has the
   `_cancellable` sibling the Go binding calls.
 - Go: a trait bridge whose methods pass only strings no longer imports `encoding/json` without using it.

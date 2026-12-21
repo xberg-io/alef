@@ -6,8 +6,7 @@ fn runtime() -> &'static Runtime {
     // ~keep Every blocking export holds one blocking-pool thread while it runs, and core code needs
     // further ones from the same pool. The default cap of 512 would deadlock that many callers.
     const SHARED_RUNTIME_MAX_BLOCKING_THREADS: usize = 4096;
-    static RT: OnceLock<Runtime> = OnceLock::new();
-    RT.get_or_init(|| {
+    alef_process_runtime(|| {
         tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .thread_stack_size(SHARED_RUNTIME_STACK_SIZE_BYTES)

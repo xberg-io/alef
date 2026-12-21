@@ -70,3 +70,58 @@ fn should_resume_a_panic_on_the_calling_thread() {
     let payload: Box<dyn std::any::Any + Send> = outcome.expect_err("the future panicked");
     assert_eq!(payload.downcast_ref::<&str>(), Some(&"inside future"));
 }
+
+#[cfg(unix)]
+mod fork {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    unsafe extern "C" {
+        fn fork() -> i32;
+        fn waitpid(pid: i32, status: *mut i32, options: i32) -> i32;
+        fn kill(pid: i32, signal: i32) -> i32;
+        fn _exit(status: i32) -> !;
+    }
+
+    const WNOHANG: i32 = 1;
+    const SIGKILL: i32 = 9;
+
+    fn spawn_and_sleep() -> u64 {
+        alef_block_on(get_ffi_runtime(), async {
+            tokio::spawn(async {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+                7
+            })
+            .await
+            .expect("task")
+        })
+    }
+
+    #[test]
+    fn should_serve_a_child_forked_after_the_runtime_started() {
+        assert_eq!(spawn_and_sleep(), 7);
+
+        // SAFETY: the child only runs the helper under test and leaves through `_exit`.
+        let child = unsafe { fork() };
+        if child == 0 {
+            let served = std::panic::catch_unwind(spawn_and_sleep).is_ok_and(|value| value == 7);
+            // SAFETY: ends the child without running the test harness's exit handlers.
+            unsafe { _exit(i32::from(!served)) };
+        }
+        assert!(child > 0, "fork failed");
+
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut status = 0;
+        // SAFETY: `status` outlives the call and `child` is this process's own child.
+        while unsafe { waitpid(child, &mut status, WNOHANG) } == 0 {
+            if Instant::now() > deadline {
+                // SAFETY: `child` is this process's own, still unreaped child.
+                unsafe { kill(child, SIGKILL) };
+                panic!("the forked child hung");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(status, 0, "the forked child failed");
+        assert_eq!(spawn_and_sleep(), 7, "the parent keeps working");
+    }
+}

@@ -209,6 +209,7 @@ fn gen_method_wrapper_impl(
     // switches on `inline_callee` and the call-emission block below is skipped entirely when
     // this holds, since the header already embeds the call. ~keep
     let can_inline_trivially = method.is_static
+        && !method.is_async
         && !cancellable
         && method.params.is_empty()
         && !will_be_unimplemented
@@ -986,6 +987,7 @@ fn gen_free_function_impl(
     // because `free_function_header.jinja` injects a `set_last_return_len(...)` statement into
     // the closure body for that case, so the body would no longer be just the call. ~keep
     let can_inline_trivially = func.params.is_empty()
+        && !func.is_async
         && !cancellable
         && !will_be_unimplemented
         && !is_bytes_result
