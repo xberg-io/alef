@@ -111,6 +111,10 @@ fn clone_out_of_optional_arc(expr: &str, name: &str, ty: &TypeRef) -> String {
         return format!("{source}.map(|v| (*v).clone().into())");
     }
     if let Some(rest) = expr.strip_prefix(&format!("{source}.as_ref()")) {
+        // `ToString::to_string` already accepts `&Arc<T>`; keep that output unchanged.
+        if rest == ".map(ToString::to_string)" {
+            return expr.to_string();
+        }
         return format!("{source}.as_deref(){rest}");
     }
     let leaf = match ty {
