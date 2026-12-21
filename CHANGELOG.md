@@ -140,6 +140,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dart: a skipped field that is carried through the FRB mirror is stored as the mirror type, not the
   core type, so a named, path or duration field no longer breaks the generated bridge crate
   (E0308/E0599/E0425 in `frb_generated.rs`).
+- Elixir/Rustler: async NIFs poll their future on a 16 MiB thread instead of the BEAM dirty
+  scheduler's own stack, so a deep future no longer kills the VM with SIGBUS.
 
 ## [0.135.24] - 2026-12-15
 

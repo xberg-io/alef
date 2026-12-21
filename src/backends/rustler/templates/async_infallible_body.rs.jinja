@@ -1,2 +1,2 @@
-{{ preamble }}let result = alef_nif_runtime().block_on(async { {{ core_call }}.await });
-{{ result_wrap }}
+{{ preamble }}let result = alef_nif_on_wide_stack(|| alef_nif_runtime().block_on(async { {{ core_call }}.await }));
+Ok({{ result_wrap }})
