@@ -493,9 +493,19 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
         &async_js_name,
         &params,
         &return_type,
-        &body.replace("alef_lock_now(&self.inner)?", "self.inner.lock().unwrap()"),
+        &blocking_worker_lock(&body),
         fallible,
         &method.rust_cfg_attribute(),
     );
     format!("{sync_item}\n\n{variant}")
+}
+
+/// The task of an async variant runs on a worker, where waiting for the handle is safe, so it
+/// takes the blocking lock. The body may have been serialized from tokens, which spaces the
+/// try-lock call out.
+fn blocking_worker_lock(body: &str) -> String {
+    static TRY_LOCK: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"alef_lock_now\s*\(\s*&\s*self\s*\.\s*inner\s*\)\s*\?").expect("static regex")
+    });
+    TRY_LOCK.replace_all(body, "self.inner.lock().unwrap()").into_owned()
 }

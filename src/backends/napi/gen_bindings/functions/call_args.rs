@@ -343,7 +343,8 @@ pub(super) fn async_core_call(
             args = args.replace(&format!("{name}.inner.as_ref()"), &format!("{name}_inner.as_ref()"));
         }
     }
-    let (statements, borrows) = borrow_handles(&locked);
+    let taken: Vec<&str> = params.iter().map(|p| p.name.as_str()).collect();
+    let (statements, borrows) = borrow_handles(&locked, &taken);
     for (handle, borrow) in locked.iter().zip(borrows) {
         args = args.replace(&format!("{}.inner.as_ref()", handle.name), &borrow);
     }

@@ -18,10 +18,21 @@ pub(crate) fn distinct_lock_helpers() -> String {
     super::template_env::render("generators/lock_distinct.rs.jinja", minijinja::Value::default())
 }
 
+/// `base`, extended with `_` until no name of `taken` (the enclosing parameters) equals it, so a
+/// generated local never shadows an argument the call still passes.
+pub(crate) fn fresh_name(base: &str, taken: &[&str]) -> String {
+    let mut name = base.to_owned();
+    while taken.contains(&name.as_str()) {
+        name.push('_');
+    }
+    name
+}
+
 /// The statements that take the locks and, per handle in order, the expression that borrows it.
 ///
-/// Only handles of one type can be the same object, so a type named once locks inline.
-pub(crate) fn borrow_handles(handles: &[HeldHandle<'_>]) -> (String, Vec<String>) {
+/// Only handles of one type can be the same object, so a type named once locks inline. `taken`
+/// holds the parameter names the locals must not shadow.
+pub(crate) fn borrow_handles(handles: &[HeldHandle<'_>], taken: &[&str]) -> (String, Vec<String>) {
     let mut statements = String::new();
     let borrows = handles
         .iter()
@@ -41,14 +52,16 @@ pub(crate) fn borrow_handles(handles: &[HeldHandle<'_>]) -> (String, Vec<String>
                 .iter()
                 .position(|other| other.name == handle.name)
                 .unwrap_or_default();
+            let handles_local = fresh_name(&format!("{first}_handles"), taken);
+            let guards_local = fresh_name(&format!("{first}_guards"), taken);
             if index == 0 {
                 let arcs: Vec<String> = same_type.iter().map(|other| format!("&{}", other.arc)).collect();
                 statements.push_str(&format!(
-                    "let {first}_handles = [{}]; let {first}_guards = alef_lock_distinct({first}_handles); ",
+                    "let {handles_local} = [{}]; let {guards_local} = alef_lock_distinct({handles_local}); ",
                     arcs.join(", ")
                 ));
             }
-            format!("alef_borrow_distinct({first}_handles, &{first}_guards, {index})")
+            format!("alef_borrow_distinct({handles_local}, &{guards_local}, {index})")
         })
         .collect();
     (statements, borrows)

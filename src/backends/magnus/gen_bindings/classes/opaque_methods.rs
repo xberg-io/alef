@@ -64,7 +64,8 @@ pub(super) fn gen_opaque_instance_method(
         };
         // An async call keeps the lock across its host callbacks, so a synchronous method raises
         // instead of waiting for it: waiting inside such a callback never ends. ~keep
-        let raises_when_busy = !is_owned_receiver && has_mut_methods && typ.methods.iter().any(|m| m.is_async);
+        let raises_when_busy =
+            !is_owned_receiver && has_mut_methods && typ.methods.iter().any(|m| m.is_async && !m.is_static);
         let core_call = format!("{inner_access}.{}({})", method.name, call_args);
         let core_call = if raises_when_busy && (method.returns_ref || method.returns_cow) {
             core_call.replacen(

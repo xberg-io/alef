@@ -35,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Review follow-ups to the locked-handle bindings: R's runtime lookup no longer blocks in a child forked
+  while a worker holds the state lock, Ruby only emits the busy check for an async instance method, the
+  Node `*Async` variant of a synchronous `&mut self` method waits for the handle instead of rejecting as
+  busy, and Node and WASM lock locals no longer shadow parameters named like `a_handles`.
 - R: a forked child (`parallel::mclapply`) builds its own runtime instead of hanging on the parent's, and
   an R callback posted while a nested call finishes reaches the outer call instead of being dropped.
 - Node: async calls on a handle with `&mut self` methods take turns without occupying a blocking thread,

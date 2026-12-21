@@ -3,6 +3,7 @@
 //! (Node) nor lock twice on one thread (wasm).
 
 use alef::backends::dart::DartBackend;
+use alef::backends::magnus::MagnusBackend;
 use alef::backends::napi::NapiBackend;
 use alef::backends::wasm::WasmBackend;
 use alef::core::backend::Backend;
@@ -189,4 +190,113 @@ fn dart_runs_async_exports_and_streams_on_one_widened_runtime() {
     assert!(lib.contains("alef_dart_runtime().spawn(future)"), "{lib}");
     assert!(lib.contains("let _rt = alef_dart_runtime();"), "{lib}");
     assert_eq!(lib.matches("new_multi_thread()").count(), 1, "{lib}");
+}
+
+fn ruby_config() -> ResolvedCrateConfig {
+    let cfg: NewAlefConfig = toml::from_str(
+        r#"
+[workspace]
+languages = ["ruby"]
+[[crates]]
+name = "test-lib"
+sources = ["src/lib.rs"]
+"#,
+    )
+    .expect("valid config");
+    cfg.resolve().expect("resolves").remove(0)
+}
+
+#[test]
+fn ruby_busy_check_needs_an_async_instance_method() {
+    let mut api = api();
+    api.functions.clear();
+    api.types[0].methods = vec![
+        MethodDef {
+            is_async: false,
+            ..method("bump", ReceiverKind::RefMut)
+        },
+        MethodDef {
+            is_static: true,
+            receiver: None,
+            ..method("open", ReceiverKind::Ref)
+        },
+    ];
+    let files = MagnusBackend
+        .generate_bindings(&api, &ruby_config())
+        .expect("generates");
+    let lib = files.iter().find(|f| f.path.ends_with("lib.rs")).expect("lib.rs");
+
+    assert!(!lib.content.contains("alef_magnus_lock_now"), "{}", lib.content);
+    assert!(!lib.content.contains("alef_magnus_busy"), "{}", lib.content);
+}
+
+#[test]
+fn node_async_variant_of_a_synchronous_method_waits_for_the_lock() {
+    let mut api = api();
+    api.types[0].methods.push(MethodDef {
+        is_async: false,
+        params: vec![ParamDef {
+            name: "value".to_owned(),
+            ty: TypeRef::Primitive(alef::core::ir::PrimitiveType::U64),
+            ..Default::default()
+        }],
+        ..method("set_limit", ReceiverKind::RefMut)
+    });
+    let files = NapiBackend.generate_bindings(&api, &config()).expect("generates");
+    let lib = files.iter().find(|f| f.path.ends_with("lib.rs")).expect("lib.rs");
+    let lib = lib.content.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (sync, variant) = lib.split_once("fn set_limit_async").expect("async variant");
+
+    assert!(sync.contains("alef_lock_now"), "{lib}");
+    assert!(
+        !variant.split("#[napi").next().unwrap().contains("alef_lock_now"),
+        "{lib}"
+    );
+}
+
+#[test]
+fn lock_locals_do_not_shadow_parameters() {
+    let mut api = api();
+    let counter = api.functions[0].params[0].clone();
+    api.functions[0].params = vec![
+        ParamDef {
+            name: "a".to_owned(),
+            ..counter.clone()
+        },
+        ParamDef {
+            name: "b".to_owned(),
+            ..counter.clone()
+        },
+        ParamDef {
+            name: "a_handles".to_owned(),
+            ty: TypeRef::Primitive(alef::core::ir::PrimitiveType::U32),
+            is_ref: false,
+            ..Default::default()
+        },
+        ParamDef {
+            name: "a_guards".to_owned(),
+            ty: TypeRef::Primitive(alef::core::ir::PrimitiveType::U32),
+            is_ref: false,
+            ..Default::default()
+        },
+        ParamDef {
+            name: "_turns".to_owned(),
+            ty: TypeRef::Primitive(alef::core::ir::PrimitiveType::U32),
+            is_ref: false,
+            ..Default::default()
+        },
+    ];
+    for backend in [&NapiBackend as &dyn Backend, &WasmBackend] {
+        let files = backend.generate_bindings(&api, &config()).expect("generates");
+        let lib = files.iter().find(|f| f.path.ends_with("lib.rs")).expect("lib.rs");
+        let lib = lib.content.split_whitespace().collect::<Vec<_>>().join(" ");
+        for local in ["let a_handles =", "let a_guards ="] {
+            assert!(!lib.contains(local), "{local} shadows a parameter: {lib}");
+        }
+    }
+    let files = WasmBackend.generate_bindings(&api, &config()).expect("generates");
+    let lib = files.iter().find(|f| f.path.ends_with("lib.rs")).expect("lib.rs");
+    let lib = lib.content.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(lib.contains("let _turns_ = alef_wasm_turns("), "{lib}");
+    assert!(!lib.contains("let _turns = alef_wasm_turns("), "{lib}");
 }
