@@ -138,7 +138,7 @@ fn streaming_config() -> ResolvedCrateConfig {
 }
 
 /// The pieces of the documented/emitted streaming shape this test compares, extracted by regex so
-/// the comparison survives cosmetic differences (the real method's `callbackFlow` body vs the
+/// the comparison survives cosmetic differences (the real method's `flow` body vs the
 /// docs' bare signature, an optional `@Throws` decorator) that are not part of the issue's "shape"
 /// concern -- except `return_type`, which is exactly the divergence under test.
 #[derive(Debug, PartialEq)]
@@ -150,7 +150,7 @@ struct StreamingShape {
 
 fn extract_backend_shape(engine_kt: &str) -> StreamingShape {
     let re =
-        regex::Regex::new(r"fun (\w+)\(([^)]*)\): ([\w.<>]+) = kotlinx\.coroutines\.flow\.callbackFlow \{").unwrap();
+        regex::Regex::new(r"fun (\w+)\(([^)]*)\): ([\w.<>]+) = kotlinx\.coroutines\.flow\.flow \{").unwrap();
     let caps = re
         .captures(engine_kt)
         .unwrap_or_else(|| panic!("no streaming method wrapper found in:\n{engine_kt}"));

@@ -39,6 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Go: a trait bridge whose methods pass only strings no longer imports `encoding/json` without using it.
 - C#: a trait-bridge callback returning a string, char or path handed Rust its JSON encoding, so the
   value arrived wrapped in quotes.
+- Kotlin (JVM): streaming methods called a `Bridge` object that was never imported and `native*`
+  methods the Java facade does not have, so the generated file did not compile. They now drain the
+  Java stream on `Dispatchers.IO`.
 - Java: trait-bridge callbacks wrote their result, error, name and version through zero-length
   segments, so every callback that returns a value failed with `returned error code 1` and no message.
 - Java: methods on opaque types returning a primitive or an optional string did not check the last

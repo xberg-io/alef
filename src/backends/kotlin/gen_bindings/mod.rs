@@ -356,10 +356,8 @@ fn emit_client_type_file(
         .collect();
     if !owned_streaming_adapters.is_empty() {
         imports.insert("import kotlinx.coroutines.Dispatchers".to_string());
-        imports.insert("import kotlinx.coroutines.withContext".to_string());
         imports.insert("import kotlinx.coroutines.flow.Flow".to_string());
-        imports.insert("import kotlinx.coroutines.flow.callbackFlow".to_string());
-        imports.insert("import kotlinx.coroutines.channels.awaitClose".to_string());
+        imports.insert("import kotlinx.coroutines.flow.flowOn".to_string());
     }
 
     let mut scan_imports: BTreeSet<String> = BTreeSet::new();
@@ -435,7 +433,7 @@ fn emit_client_type_file(
     }
 
     for adapter in &owned_streaming_adapters {
-        emit_streaming_client_method(adapter, class_name, java_package, &mut body);
+        emit_streaming_client_method(adapter, &mut body);
     }
 
     body.push_str(&template_env::render(
@@ -520,44 +518,6 @@ fn emit_client_method(m: &MethodDef, out: &mut String, imports: &mut BTreeSet<St
     ));
 }
 
-/// Emit a `Flow<ChunkType>` wrapper for a streaming adapter method using
-/// `callbackFlow`.
-///
-/// The generated method drives the three JNI native functions emitted on the
-/// Java facade class (`native{Owner}{Adapter}Start`, `native{Owner}{Adapter}Next`,
-/// `native{Owner}{Adapter}Free`) from within a `callbackFlow` block so Android
-/// callers can use idiomatic `collect { chunk -> … }` coroutine patterns.
-///
-/// The owner type and adapter name determine the JNI method names:
-/// - start: `native{PascalOwner}{PascalAdapter}Start(inner, requestJson)`
-/// - next:  `native{PascalOwner}{PascalAdapter}Next(streamHandle)`
-/// - free:  `native{PascalOwner}{PascalAdapter}Free(streamHandle)`
-///
-/// Generated form:
-/// ```kotlin
-///     fun chatStream(req: ChatCompletionRequest): kotlinx.coroutines.flow.Flow<ChatCompletionChunk> =
-///         kotlinx.coroutines.flow.callbackFlow {
-///             val handle: Long = withContext(Dispatchers.IO) {
-///                 Bridge.nativeDefaultClientChatStreamStart(inner, MAPPER.writeValueAsString(req))
-///             }
-///             try {
-///                 while (true) {
-///                     val chunkJson: String? = withContext(Dispatchers.IO) {
-///                         Bridge.nativeDefaultClientChatStreamNext(handle)
-///                     }
-///                     if (chunkJson == null) break
-///                     val chunk = MAPPER.readValue(chunkJson, ChatCompletionChunk::class.java)
-///                     send(chunk)
-///                 }
-///                 close()
-///             } catch (e: Throwable) {
-///                 close(e)
-///             }
-///             awaitClose {
-///                 Bridge.nativeDefaultClientChatStreamFree(handle)
-///             }
-///         }
-/// ```
 /// Walk a `TypeRef` and collect every `Named` simple-name into `out`.
 ///
 /// Used by `emit_jvm_client_class_with_package` to derive explicit per-type
@@ -578,20 +538,14 @@ fn collect_user_types(ty: &TypeRef, out: &mut BTreeSet<String>) {
     }
 }
 
+/// Emit a `Flow<ChunkType>` method that drains the `Stream` of the wrapped Java method on the IO
+/// dispatcher.
 fn emit_streaming_client_method(
     adapter: &crate::core::config::AdapterConfig,
-    class_name: &str,
-    java_package: &str,
     out: &mut String,
 ) {
     let method_name = to_lower_camel(&adapter.name);
     let item_type = adapter.item_type.as_deref().unwrap_or("Any");
-    let owner_pascal = to_pascal_case(class_name);
-    let adapter_pascal = to_pascal_case(&adapter.name);
-    let jni_start = format!("native{owner_pascal}{adapter_pascal}Start");
-    let jni_next = format!("native{owner_pascal}{adapter_pascal}Next");
-    let jni_free = format!("native{owner_pascal}{adapter_pascal}Free");
-
     let params: Vec<String> = adapter
         .params
         .iter()
@@ -602,13 +556,12 @@ fn emit_streaming_client_method(
         })
         .collect();
 
-    let first_param_name = adapter
+    let call_args = adapter
         .params
-        .first()
+        .iter()
         .map(|p| to_lower_camel(&p.name))
-        .unwrap_or_else(|| "request".to_string());
-
-    let java_fqn_inner = format!("{java_package}.{class_name}");
+        .collect::<Vec<_>>()
+        .join(", ");
 
     out.push_str(&template_env::render(
         "kotlin_streaming_client_method.jinja",
@@ -616,12 +569,7 @@ fn emit_streaming_client_method(
             method_name => method_name,
             params => params.join(", "),
             item_type => item_type,
-            java_fqn_inner => java_fqn_inner,
-            class_name => class_name,
-            jni_start => jni_start,
-            jni_next => jni_next,
-            jni_free => jni_free,
-            first_param_name => first_param_name,
+            call_args => call_args,
         },
     ));
 }
