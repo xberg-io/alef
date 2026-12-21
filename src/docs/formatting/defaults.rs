@@ -54,33 +54,34 @@ pub(crate) fn format_field_default_for_type(
     ffi_prefix: &str,
     owner: Option<&TypeDef>,
 ) -> String {
-    if field_has_config_default(field) && !field.optional {
-        if let Some(ty) = owner {
-            match lang {
-                Language::Java if java_record_component_nullable(field) => {
-                    use crate::backends::java::gen_bindings::helpers::{
-                        is_serde_default_marker, java_literal_default, serde_default_collection_literal,
-                    };
-                    let has_serde_default = is_serde_default_marker(field.default.as_deref());
-                    let collection_literal = serde_default_collection_literal(
-                        &field.ty,
-                        has_serde_default,
-                        field.serde_skip_serializing_if,
-                        field.typed_default.as_ref(),
-                    );
-                    let host_restores_literal = java_literal_default(&field.ty, field.typed_default.as_ref()).is_some()
-                        || collection_literal.is_some();
-                    if !host_restores_literal {
-                        let core = format_field_default(field, lang, api, ffi_prefix);
-                        return format!("`null` (core default: {core})");
-                    }
-                }
-                Language::Php if !php_host_constructor_defaults(ty, field) => {
+    if field_has_config_default(field)
+        && !field.optional
+        && let Some(ty) = owner
+    {
+        match lang {
+            Language::Java if java_record_component_nullable(field) => {
+                use crate::backends::java::gen_bindings::helpers::{
+                    is_serde_default_marker, java_literal_default, serde_default_collection_literal,
+                };
+                let has_serde_default = is_serde_default_marker(field.default.as_deref());
+                let collection_literal = serde_default_collection_literal(
+                    &field.ty,
+                    has_serde_default,
+                    field.serde_skip_serializing_if,
+                    field.typed_default.as_ref(),
+                );
+                let host_restores_literal = java_literal_default(&field.ty, field.typed_default.as_ref()).is_some()
+                    || collection_literal.is_some();
+                if !host_restores_literal {
                     let core = format_field_default(field, lang, api, ffi_prefix);
-                    return format!("— (core default: {core}, via `from_json()`)");
+                    return format!("`null` (core default: {core})");
                 }
-                _ => {}
             }
+            Language::Php if !php_host_constructor_defaults(ty, field) => {
+                let core = format_field_default(field, lang, api, ffi_prefix);
+                return format!("— (core default: {core}, via `from_json()`)");
+            }
+            _ => {}
         }
     }
     format_field_default(field, lang, api, ffi_prefix)

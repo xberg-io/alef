@@ -6,8 +6,10 @@ mod keyword_tables;
 mod type_shapes;
 
 #[cfg(test)]
+pub(crate) use defaults::format_field_default;
+#[cfg(test)]
 pub(crate) use defaults::format_typed_default;
-pub(crate) use defaults::{field_host_type_optional, format_field_default, format_field_default_for_type};
+pub(crate) use defaults::{field_host_type_optional, format_field_default_for_type};
 pub(crate) use identifiers::{
     IdentifierPosition, IdentifierViolation, identifier_violation, report_identifier_violation,
 };

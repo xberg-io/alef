@@ -149,6 +149,7 @@ pub fn gen_jni_dispatcher_file(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn gen_jni_dispatcher_file_with_exceptions(
     package: &str,
     trait_name: &str,
