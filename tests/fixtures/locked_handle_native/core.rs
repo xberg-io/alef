@@ -1,17 +1,25 @@
-pub struct Counter { hits: u32 }
+pub struct Counter {
+    hits: u32,
+}
 
 impl Counter {
-    pub fn new() -> Counter { Counter { hits: 0 } }
+    pub fn new() -> Counter {
+        Counter { hits: 0 }
+    }
     /// Stays pending, with the handle locked, long enough for the host to call again.
     pub async fn add(&mut self) -> u32 {
         pause().await;
         self.hits += 1;
         self.hits
     }
-    pub fn current(&self) -> u32 { self.hits }
+    pub fn current(&self) -> u32 {
+        self.hits
+    }
 }
 
-pub fn open() -> Counter { Counter::new() }
+pub fn open() -> Counter {
+    Counter::new()
+}
 
 #[cfg(not(target_arch = "wasm32"))]
 async fn pause() {

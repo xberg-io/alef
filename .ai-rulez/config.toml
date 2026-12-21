@@ -1,4 +1,3 @@
-
 version = "5.0"
 name = 'Alef'
 description = 'Polyglot binding generator that produces type-safe language bindings for Rust libraries with generator backends for C#, Dart, R/extendr, C FFI, Gleam, Go, Java, JNI, Kotlin, Kotlin Android, Ruby/Magnus, Node/NAPI, PHP, Python/PyO3, Elixir/Rustler, Swift, WASM, and Zig'
@@ -47,7 +46,6 @@ source = 'https://github.com/xberg-io/agent-conventions.git'
 version = "^1"
 path = 'modules/cicd'
 merge_strategy = 'local-override'
-
 
 [mcp]
 self_server_command = ["ai-rulez", "mcp"]
