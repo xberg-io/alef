@@ -1,2 +1,7 @@
-{{ preamble }}let result = alef_nif_on_wide_stack(|| alef_nif_runtime().block_on(async { {{ core_call }}.await }));
-Ok({{ result_wrap }})
+{{ preamble }}match alef_nif_runtime().block_on(alef_nif_runtime().{% if holds_lock %}spawn_blocking(move || alef_nif_runtime().block_on({% else %}spawn({% endif %}async move {
+    let result = {{ core_call }}.await;
+    Ok::<_, AlefNifError>({{ result_wrap }})
+}{% if holds_lock %})){% else %}){% endif %}) {
+    Ok(inner_result) => inner_result,
+    Err(error) => Err(AlefNifError::from(format!("thread panic during async operation: {error}"))),
+}

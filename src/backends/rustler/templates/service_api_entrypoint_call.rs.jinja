@@ -1,8 +1,11 @@
 {% if is_run %}
-    let result = alef_nif_on_wide_stack(|| alef_nif_runtime().block_on(owner.{{ ep_method }}({{ ep_params }})));
+    let result = crate::alef_nif_runtime().block_on(crate::alef_nif_runtime().spawn(async move {
+        owner.{{ ep_method }}({{ ep_params }}).await.is_ok()
+    }));
     match result {
-        Ok(_) => Ok(atoms::ok()),
-        Err(_e) => Err(NifError::Atom("error")),
+        Ok(true) => Ok(atoms::ok()),
+        Ok(false) => Err(NifError::Atom("error")),
+        Err(error) => Err(NifError::Term(Box::new(error.to_string()))),
     }
 {% else %}
     match owner.{{ ep_method }}({{ ep_params }}) {

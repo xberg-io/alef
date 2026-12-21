@@ -98,25 +98,29 @@ fn elixir_rustler_templates_delegate_to_the_shared_runtime() {
 /// `block_on` polls on the calling thread, a BEAM scheduler with a small stack, so the runtime's
 /// worker stack size does not cover the NIF's own future. Compile the emitted helper and bodies and
 /// drive a future needing several MiB from a thread with a scheduler-sized stack: without a wide
-/// stack the process dies with SIGBUS/SIGSEGV. ~keep
+/// stack the process dies with SIGBUS/SIGSEGV. A panic must come back as an error. ~keep
 #[test]
 fn elixir_rustler_async_bodies_run_a_deep_future_from_a_small_stack_thread() {
-    let render = |source: &str, core_call: &str, result_wrap: &str| {
-        source
-            .replace("{{ preamble }}", "")
-            .replace("{{ core_call }}", core_call)
-            .replace("{{ result_wrap }}", result_wrap)
+    let render = |source: &str, core_call: &str, holds_lock: bool| {
+        minijinja::Environment::new()
+            .render_str(
+                source,
+                minijinja::context! { preamble => "", core_call, result_wrap => "result", holds_lock },
+            )
+            .expect("template renders")
     };
-    let fallible = render(
-        include_str!("../src/backends/rustler/templates/async_result_body.rs.jinja"),
-        "try_deep(input)",
-        "result",
-    );
-    let infallible = render(
-        include_str!("../src/backends/rustler/templates/async_infallible_body.rs.jinja"),
-        "deep(input)",
-        "result",
-    );
+    let result_body = include_str!("../src/backends/rustler/templates/async_result_body.rs.jinja");
+    let infallible_body = include_str!("../src/backends/rustler/templates/async_infallible_body.rs.jinja");
+    let fallible = render(result_body, "try_deep(&input)", false);
+    let infallible = render(infallible_body, "deep(&input)", false);
+    let locking = render(infallible_body, "deep_not_send(&input)", true);
+    let panicking = render(infallible_body, "boom(&input)", false);
+    let adapter = minijinja::Environment::new()
+        .render_str(
+            include_str!("../src/codegen/templates/adapters/async_elixir_body.rs.jinja"),
+            minijinja::context! { core_call => "resource.inner.run()", map_expr => ".map(usize::from)" },
+        )
+        .expect("adapter renders");
     let main_rs = format!(
         r#"{helper}
 
@@ -150,12 +154,46 @@ async fn try_deep(input: &str) -> Result<usize, std::fmt::Error> {{
     Ok(deep(input).await)
 }}
 
-fn fallible(input: &str) -> Result<usize, AlefNifError> {{
+async fn deep_not_send(input: &str) -> usize {{
+    let held = std::rc::Rc::new(input.len());
+    tokio::task::yield_now().await;
+    deep(input).await + *held - input.len()
+}}
+
+async fn boom(input: &str) -> usize {{
+    panic!("boom {{input}}")
+}}
+
+fn fallible(input: String) -> Result<usize, AlefNifError> {{
 {fallible}
 }}
 
-fn infallible(input: &str) -> Result<usize, AlefNifError> {{
+fn infallible(input: String) -> Result<usize, AlefNifError> {{
 {infallible}
+}}
+
+fn locking(input: String) -> Result<usize, AlefNifError> {{
+{locking}
+}}
+
+fn panicking(input: String) -> Result<usize, AlefNifError> {{
+{panicking}
+}}
+
+struct Engine;
+
+impl Engine {{
+    async fn run(&self) -> Result<u8, std::fmt::Error> {{
+        Ok(u8::try_from(deep(&"x".repeat(16)).await).unwrap_or_default())
+    }}
+}}
+
+struct Resource {{
+    inner: Engine,
+}}
+
+fn adapted(resource: std::sync::Arc<Resource>) -> Result<usize, String> {{
+{adapter}
 }}
 
 fn main() {{
@@ -163,8 +201,13 @@ fn main() {{
         .stack_size(256 * 1024)
         .spawn(|| {{
             let input = "x".repeat(16);
-            assert_eq!(fallible(&input).expect("fallible body"), 17);
-            assert_eq!(infallible(&input).expect("infallible body"), 17);
+            assert_eq!(fallible(input.clone()).expect("fallible body"), 17);
+            assert_eq!(infallible(input.clone()).expect("infallible body"), 17);
+            assert_eq!(locking(input.clone()).expect("non-Send body"), 17);
+            let AlefNifError(message) = panicking(input).expect_err("a panic is an error");
+            assert!(message.contains("boom"), "{{message}}");
+            let resource = std::sync::Arc::new(Resource {{ inner: Engine }});
+            assert_eq!(adapted(resource).expect("adapter body"), 17);
         }})
         .expect("spawn")
         .join()

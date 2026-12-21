@@ -1,34 +1,17 @@
-/// Stack size of every thread that polls a NIF future.
-const NIF_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
-
 /// The single Tokio runtime every NIF body drives.
 ///
 /// Building a runtime (and its worker threads) per call is slow, and dropping one from inside a
 /// runtime context can panic. The 16 MiB worker stack keeps a deep extraction future from
-/// overflowing the ~2 MB default and aborting the process with SIGBUS. ~keep
+/// overflowing the ~2 MB default and aborting the process with SIGBUS. NIFs therefore spawn their
+/// futures onto it: `block_on` alone polls on the calling BEAM scheduler's small stack. ~keep
 fn alef_nif_runtime() -> &'static tokio::runtime::Runtime {
     static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
     RUNTIME.get_or_init(|| {
+        const NIF_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
         tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .thread_stack_size(NIF_RUNTIME_STACK_SIZE_BYTES)
             .build()
             .expect("failed to build the shared NIF runtime")
-    })
-}
-
-/// Run a `block_on` call on a thread with a wide stack.
-///
-/// `block_on` polls its future on the calling thread, here a BEAM scheduler with a small stack, so
-/// the runtime's worker stack size never applies and a deep future kills the VM with SIGBUS. A
-/// scoped thread keeps borrowed arguments and futures that are not `Send` working. ~keep
-fn alef_nif_on_wide_stack<T: Send>(body: impl FnOnce() -> T + Send) -> T {
-    std::thread::scope(|scope| {
-        std::thread::Builder::new()
-            .stack_size(NIF_RUNTIME_STACK_SIZE_BYTES)
-            .spawn_scoped(scope, body)
-            .expect("failed to spawn the NIF future thread")
-            .join()
-            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     })
 }

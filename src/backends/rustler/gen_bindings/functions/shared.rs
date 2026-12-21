@@ -1,6 +1,6 @@
 use crate::backends::rustler::template_env;
-use crate::core::ir::TypeDef;
-use ahash::AHashMap;
+use crate::core::ir::{ParamDef, TypeDef, TypeRef};
+use ahash::{AHashMap, AHashSet};
 
 /// Resolve the fully-qualified core path for a named type.
 ///
@@ -72,15 +72,54 @@ pub(super) fn render_wrapped_body(preamble: &str, wrap: &str) -> String {
     )
 }
 
-pub(super) fn render_async_body(template_name: &str, preamble: &str, core_call: &str, result_wrap: &str) -> String {
+/// `holds_lock` marks a future that keeps a `std::sync` guard across `.await`. It is not `Send`, so
+/// it is built and driven on a blocking-pool thread of the shared runtime instead of spawned.
+pub(super) fn render_async_body(
+    template_name: &str,
+    preamble: &str,
+    core_call: &str,
+    result_wrap: &str,
+    holds_lock: bool,
+) -> String {
     template_env::render(
         template_name,
         crate::alef_context! {
             preamble => preamble,
             core_call => core_call,
             result_wrap => result_wrap,
+            holds_lock => holds_lock,
         },
     )
+}
+
+/// Move the lock guard of every cloneable opaque argument out of the future: the guard is a
+/// temporary of the call expression, so left there it lives across `.await` and the future is not
+/// `Send`. Returns whether a guard must stay, because the core type cannot be cloned out of it.
+pub(super) fn hoist_opaque_argument_locks(
+    params: &[ParamDef],
+    opaque_types: &AHashSet<String>,
+    types_by_name: &AHashMap<&str, &TypeDef>,
+    preamble: &mut String,
+    core_call: &mut String,
+) -> bool {
+    let mut holds_lock = false;
+    for param in params {
+        let TypeRef::Named(type_name) = &param.ty else {
+            continue;
+        };
+        if !opaque_types.contains(type_name) {
+            continue;
+        }
+        let name = &param.name;
+        let locked = format!("{name}.inner.read().unwrap_or_else(|e| e.into_inner()).clone()");
+        if types_by_name.get(type_name.as_str()).is_some_and(|typ| typ.is_clone) {
+            preamble.push_str(&format!("let {name}_inner = {locked};\n"));
+            *core_call = core_call.replace(&format!("&{locked}"), &format!("&{name}_inner"));
+        } else {
+            holds_lock = true;
+        }
+    }
+    holds_lock
 }
 
 pub(super) fn render_method_call(template_name: &str, core_path: &str, method_name: &str, call_args: &str) -> String {

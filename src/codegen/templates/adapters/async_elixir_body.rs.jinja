@@ -1,3 +1,6 @@
-alef_nif_on_wide_stack(|| alef_nif_runtime().block_on(async { {{ core_call }}.await }))
-        {{ map_expr }}
-        .map_err(|e| e.to_string())
+alef_nif_runtime().block_on(alef_nif_runtime().spawn(async move {
+            {{ core_call }}.await
+                {{ map_expr }}
+                .map_err(|e| e.to_string())
+        }))
+        .unwrap_or_else(|e| Err(e.to_string()))

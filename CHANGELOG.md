@@ -172,8 +172,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dart: a skipped field that is carried through the FRB mirror is stored as the mirror type, not the
   core type, so a named, path or duration field no longer breaks the generated bridge crate
   (E0308/E0599/E0425 in `frb_generated.rs`).
-- Elixir/Rustler: async NIFs poll their future on a 16 MiB thread instead of the BEAM dirty
-  scheduler's own stack, so a deep future no longer kills the VM with SIGBUS.
+- Elixir/Rustler: async NIFs run their future on the shared runtime (16 MiB stacks) instead of the
+  BEAM dirty scheduler's own stack, so a deep future no longer kills the VM with SIGBUS. Core
+  futures must be `Send`, except where a lock guard is held, which runs on the blocking pool. A
+  panic in the future returns an error. The service `run` entrypoint imports the runtime helper it
+  calls (E0425).
 - E2E: the Zig suite's mock server is started by a launcher (`mock_server_launcher.zig`) around each
   test binary. Zig 0.17 runs `build.zig` and the tests in separate processes, so the server spawned
   while configuring was gone before the tests ran.
