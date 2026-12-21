@@ -26,6 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Bindings: `Arc`-wrapped struct fields now compile. `Option<Arc<T>>`, `Option<Arc<Vec<_>>>` and
+  `Vec<Arc<String>>` clone out of the `Arc` on the way to the host, delegated methods wrap `Arc<T>`,
+  `Vec<Arc<T>>`, `Arc<Vec<_>>`, `Arc<String>` and `Arc<Bytes>` fields back when rebuilding `self`
+  (pyo3, magnus, php, extendr), `Arc<Bytes>` converts through `Vec<u8>`, optional `bytes::Bytes`
+  fields map inside the `Option`, and the Dart mirror clones `Arc<String>`/`Arc<Vec<_>>` payloads.
 - Scaffolded FFI and PHP crates declare tokio with the runtime features they use instead of
   `full`, which enables `parking_lot` and hangs forked children on glibc (xberg-io/xberg#3849).
 - Swift snippets classify binding-excluded types as opaque `RustBridge` aliases, so their fields

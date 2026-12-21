@@ -656,6 +656,23 @@ fn field_core_conversion(
             format!("{}: Default::default()", field.name)
         }
     } else {
+        let is_arc_bytes = field.core_wrapper == CoreWrapper::Arc
+            && match &field.ty {
+                TypeRef::Optional(inner) => matches!(inner.as_ref(), TypeRef::Bytes),
+                ty => matches!(ty, TypeRef::Bytes),
+            };
+        // The binding's byte payload has no `Into<bytes::Bytes>`; it goes through `Vec<u8>` first.
+        let conversion = if is_arc_bytes {
+            apply_core_wrapper_to_core(
+                &conversion,
+                &field.name,
+                &CoreWrapper::Bytes,
+                &CoreWrapper::None,
+                field.optional,
+            )
+        } else {
+            conversion
+        };
         apply_core_wrapper_to_core(
             &conversion,
             &field.name,

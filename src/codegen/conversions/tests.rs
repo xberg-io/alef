@@ -1306,6 +1306,7 @@ fn test_enum_map_field_without_flatten_flag_keeps_iterator_template() {
     );
 }
 
+mod arc_fields;
 mod boxed_fields;
 mod nested_maps;
 mod nested_vec_named;

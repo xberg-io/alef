@@ -193,7 +193,7 @@ pub(super) fn emit_from_impl_for_struct(out: &mut String, ty: &TypeDef, source_c
             // at compile time. Emitting `#[cfg(...)]` here would gate on the dart
             emit_rust_struct_field(out, None, &field.name, &fallback);
         } else {
-            let expr = field_from_expr(field, source_crate_name);
+            let expr = clone_out_of_arc(field_from_expr(field, source_crate_name), field);
             let expr = if crate::codegen::private_accessors::is_private_accessor_field(ty, field) {
                 crate::codegen::private_accessors::read_through_accessor(&expr, "v", ty, &field.name)
             } else {
@@ -222,6 +222,25 @@ pub(super) fn emit_from_impl_for_struct(out: &mut String, ty: &TypeDef, source_c
         "rust_from_impl_close.jinja",
         crate::alef_context! {},
     ));
+}
+
+/// An `Arc<String>` or `Arc<Vec<_>>` field converts like its payload once cloned out of the `Arc`.
+/// Named and byte fields clone at their own arms.
+fn clone_out_of_arc(expr: String, field: &FieldDef) -> String {
+    let leaf = match &field.ty {
+        TypeRef::Optional(inner) => inner.as_ref(),
+        other => other,
+    };
+    if field.core_wrapper != CoreWrapper::Arc || !matches!(leaf, TypeRef::String | TypeRef::Vec(_)) {
+        return expr;
+    }
+    let name = &field.name;
+    let owned = if field.optional {
+        format!("v.{name}.as_deref().cloned()")
+    } else {
+        format!("(*v.{name}).clone()")
+    };
+    expr.replacen(&format!("v.{name}"), &owned, 1)
 }
 
 /// Build the conversion expression for one struct field (core → mirror direction).
@@ -365,6 +384,7 @@ fn vec_inner_from_expr(
         (TypeRef::Named(inner_name), _) => {
             format!("{inner_name}::from")
         }
+        (TypeRef::String, CoreWrapper::Arc | CoreWrapper::ArcMutex) => "|s| (*s).clone()".to_string(),
         (TypeRef::String, _) => {
             // friends) compile — the crate-level `#[allow(clippy::useless_conversion)]`
             "|s| s.into()".to_string()
