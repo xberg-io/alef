@@ -121,7 +121,7 @@ package = "dev.demo"
             "root optional wrappers must not emit Clippy's redundant-closure shape: {content}"
         );
         assert!(
-            content.contains("runtime().block_on(core_crate::async_secret(core_crate::SecretString::from(value)))"),
+            content.contains("alef_block_on(runtime(), core_crate::async_secret(core_crate::SecretString::from(value)))"),
             "async input must construct the wrapper before awaiting: {content}"
         );
         assert!(

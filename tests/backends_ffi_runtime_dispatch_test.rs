@@ -1,10 +1,11 @@
-//! Behaviour of the runtime helper emitted into generated FFI crates. `block_on` polls on the calling
+//! Behaviour of the runtime helpers emitted into generated FFI and JNI crates. `block_on` polls on the calling
 //! host thread, so a deep future overflows that thread's stack and a re-entrant call from a runtime
-//! thread panics. The template has no placeholders, so it is compiled here exactly as emitted.
+//! thread panics. The templates have no placeholders, so they are compiled here exactly as emitted.
 
 use std::sync::Mutex;
 
 include!("../src/backends/ffi/templates/ffi_tokio_runtime.jinja");
+include!("../src/codegen/templates/generators/wide_stack_block_on.rs.jinja");
 
 const SMALL_HOST_STACK_BYTES: usize = 512 * 1024;
 const DEEP_FRAMES: u32 = 96;

@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   called back into the library panicked with "Cannot start a runtime from within a runtime". Futures
   now run on the 16 MiB threads of the one shared runtime while the caller waits; service entrypoints
   no longer build a runtime per call. Callback streams still invoke the callback on the calling thread.
+- JNI (Kotlin Android): async functions, methods, streams and service entrypoints ran their future on
+  the calling JVM thread, so a deep future crashed the JVM. They now run on the shared runtime's 16 MiB
+  threads, as in the C FFI.
 - C FFI: an `async` static constructor no longer produces a crate that fails to compile, and has the
   `_cancellable` sibling the Go binding calls.
 - Go: a trait bridge whose methods pass only strings no longer imports `encoding/json` without using it.
