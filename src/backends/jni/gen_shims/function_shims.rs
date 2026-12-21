@@ -252,7 +252,11 @@ fn project_bytes_function_param(param: &ParamDef, rust_name: &str, return_null: 
     FunctionParamProjection {
         signature: render_param_decl(rust_name, "JString"),
         unmarshal: render_base64_bytes_unmarshal(rust_name, return_null, param.optional),
-        call_arg: bytes_call_arg(rust_name, param.optional, param.is_ref),
+        call_arg: if param.core_wrapper == CoreWrapper::Bytes {
+            core_bytes_from_owned(rust_name, param.optional, param.is_ref)
+        } else {
+            bytes_call_arg(rust_name, param.optional, param.is_ref)
+        },
     }
 }
 

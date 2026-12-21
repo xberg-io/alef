@@ -1,3 +1,4 @@
+use crate::codegen::conversions::bytes_vec::{bytes_list_to_core, is_bytes_list};
 use crate::codegen::generators::{AdapterBodies, RustBindingConfig};
 use crate::codegen::type_mapper::TypeMapper;
 use crate::core::ir::{
@@ -390,7 +391,12 @@ pub(super) fn rewrite_lossy_self_bytes_fields(mut generated: String, typ: &TypeD
             continue;
         }
         let source = format!("self.{}.clone()", field.name);
-        if let Some(expr) = bytes_field_conversion_expr(field, &source) {
+        let expr = if is_bytes_list(field) {
+            Some(bytes_list_to_core(&source, field))
+        } else {
+            bytes_field_conversion_expr(field, &source)
+        };
+        if let Some(expr) = expr {
             generated = replace_self_field_initializers(&generated, &field.name, &expr);
         }
     }
@@ -427,6 +433,10 @@ fn replace_self_field_initializers(generated: &str, field_name: &str, expr: &str
 /// converting core -> binding. Every nested value gets the same decode/encode step a scalar
 /// `Vec<u8>` field uses.
 fn bytes_field_conversion_expr(field: &FieldDef, source: &str) -> Option<String> {
+    // The shared conversion already handles a list of byte payloads in both directions. ~keep
+    if is_bytes_list(field) {
+        return None;
+    }
     let ty = if field.optional {
         match &field.ty {
             // `optional` and `TypeRef::Optional` together are `Option<Option<T>>` -- the shared

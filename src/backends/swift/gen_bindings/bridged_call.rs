@@ -17,6 +17,18 @@ pub(super) fn bridged_call(call: &str, throws: bool, is_async: bool) -> String {
     }
 }
 
+/// A statement copying the `Data` argument into the `RustVec<UInt8>` the extern accepts.
+pub(super) fn rust_byte_vector(local: &str, argument: &str, optional: bool) -> String {
+    let fill = "let v = RustVec<UInt8>(); for b in";
+    if optional {
+        format!(
+            "        let {local} = {argument}.map {{ data -> RustVec<UInt8> in {fill} data {{ v.push(value: b) }}; return v }}\n"
+        )
+    } else {
+        format!("        let {local}: RustVec<UInt8> = {{ {fill} {argument} {{ v.push(value: b) }}; return v }}()\n")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::bridged_call;

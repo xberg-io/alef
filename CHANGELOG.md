@@ -33,6 +33,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `bytes::Bytes`, `Option<Bytes>` and `&Bytes` function and method parameters now compile in the
+  FFI, Python, Node, PHP, WASM, Ruby, Elixir, JNI, R, Swift and Dart bindings, as do `Vec<Bytes>` and
+  `Vec<Arc<Bytes>>` fields; the Swift methods of value structs accept `Data` (#1178).
+- C FFI: the `alef_take_factory_bytes` helper is emitted again for factory results whose byte field is
+  `Option<bytes::Bytes>` (#1178).
 - Swift snippets print the text of `RustString` getters instead of the bridge class name.
 - Dart: carried skipped fields no longer move out of a core struct that implements `Drop` (E0509), and
   a carried struct keeps its durations, paths and nested `Option`s exactly instead of through the

@@ -1,0 +1,65 @@
+//! Field conversions for a list of byte payloads (`Vec<Vec<u8>>`, `Vec<bytes::Bytes>` and
+//! `Vec<Arc<bytes::Bytes>>`). The IR does not tell the element types apart, so one expression has to
+//! fit all of them: every element goes through `Vec<u8>` and the target type is left to inference.
+
+use crate::core::ir::{CoreWrapper, FieldDef, TypeRef};
+
+/// Whether the field is a (possibly optional) list of byte payloads that converts element by element.
+pub(crate) fn is_bytes_list(field: &FieldDef) -> bool {
+    let list = match &field.ty {
+        TypeRef::Optional(inner) => inner.as_ref(),
+        other => other,
+    };
+    matches!(list, TypeRef::Vec(element) if matches!(element.as_ref(), TypeRef::Bytes))
+        && !field.sanitized
+        && field.newtype_wrapper.is_none()
+        && field.core_wrapper == CoreWrapper::None
+}
+
+/// Binding-to-core expression for `source`, a list of binding byte payloads.
+pub(crate) fn bytes_list_to_core(source: &str, field: &FieldDef) -> String {
+    let element = if field.vec_inner_core_wrapper == CoreWrapper::Arc {
+        "|v| std::sync::Arc::new(Vec::<u8>::from(v).into())"
+    } else {
+        "|v| Vec::<u8>::from(v).into()"
+    };
+    map_list(source, element, field)
+}
+
+/// Core-to-binding expression for `source`, a list of core byte payloads. `to_vec` reaches the
+/// bytes through an `Arc` as well.
+pub(crate) fn bytes_list_from_core(source: &str, field: &FieldDef) -> String {
+    map_list(source, "|v| v.to_vec().into()", field)
+}
+
+fn map_list(source: &str, element: &str, field: &FieldDef) -> String {
+    let mapped = format!("into_iter().map({element}).collect()");
+    if field.optional || matches!(field.ty, TypeRef::Optional(_)) {
+        format!("{source}.map(|list| list.{mapped})")
+    } else {
+        format!("{source}.{mapped}")
+    }
+}
+
+/// `wasm-bindgen` has no nested-vector ABI, so the wasm binding holds the list in a `JsValue`.
+pub(crate) fn jsvalue_bytes_list_to_core(name: &str, field: &FieldDef) -> String {
+    let decode = "serde_wasm_bindgen::from_value::<Vec<Vec<u8>>>";
+    let decoded = if field.optional || matches!(field.ty, TypeRef::Optional(_)) {
+        format!("val.{name}.as_ref().and_then(|v| {decode}(v.clone()).ok())")
+    } else {
+        format!("{decode}(val.{name}.clone()).unwrap_or_default()")
+    };
+    bytes_list_to_core(&decoded, field)
+}
+
+/// The list as an array of `Uint8Array`, for a wasm binding's `JsValue` field.
+pub(crate) fn jsvalue_bytes_list_from_core(name: &str, field: &FieldDef) -> String {
+    let array = |source: &str| {
+        format!("js_sys::Array::from_iter({source}.iter().map(|v| js_sys::Uint8Array::from(&v[..]))).into()")
+    };
+    if field.optional || matches!(field.ty, TypeRef::Optional(_)) {
+        format!("val.{name}.as_ref().map(|list| {})", array("list"))
+    } else {
+        array(&format!("val.{name}"))
+    }
+}

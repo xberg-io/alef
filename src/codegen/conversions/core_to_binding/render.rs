@@ -1,4 +1,5 @@
 use crate::codegen::conversions::ConversionConfig;
+use crate::codegen::conversions::bytes_vec::{bytes_list_from_core, is_bytes_list, jsvalue_bytes_list_from_core};
 use crate::codegen::conversions::helpers::{
     apply_field_newtype_from_core, core_type_path_remapped, explicit_newtype_replaces_base_conversion,
     explicit_newtype_uses_wasm_jsvalue, field_references_excluded_type, is_newtype, is_tuple_type_name,
@@ -276,6 +277,17 @@ pub fn gen_from_core_to_binding_cfg(
                     &format!("val.{}.map(|v| v.to_vec().into())", field.name),
                     &format!("val.{}.map(Into::into)", field.name),
                 )
+        } else {
+            conversion
+        };
+        let conversion = if is_bytes_list(field) {
+            let list = if config.map_uses_jsvalue {
+                jsvalue_bytes_list_from_core(&field.name, field)
+            } else {
+                bytes_list_from_core(&format!("val.{}", field.name), field)
+            };
+            let list = if needs_some_wrap { format!("Some({list})") } else { list };
+            format!("{}: {list}", field.name)
         } else {
             conversion
         };

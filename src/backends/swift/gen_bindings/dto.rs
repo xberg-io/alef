@@ -981,6 +981,7 @@ fn emit_instance_method_for_first_class_struct(
 
     let mut param_decls = Vec::new();
     let mut param_names = Vec::new();
+    let mut byte_vectors = Vec::new();
     for param in &method.params {
         let param_swift_type = mapper.map_type(&param.ty);
         let param_swift_name = swift_case_ident(&param.name.to_lower_camel_case());
@@ -992,7 +993,18 @@ fn emit_instance_method_for_first_class_struct(
         };
 
         param_decls.push(format!("{param_swift_name}: {param_type}"));
-        param_names.push(param_swift_name);
+        if matches!(param.ty, TypeRef::Bytes) {
+            // The extern takes `RustVec<UInt8>`, which `Data` does not convert to. ~keep
+            let local = format!("{param_name}RustBytes", param_name = param.name.to_lower_camel_case());
+            byte_vectors.push(super::bridged_call::rust_byte_vector(
+                &local,
+                &param_swift_name,
+                param.optional,
+            ));
+            param_names.push(local);
+        } else {
+            param_names.push(param_swift_name);
+        }
     }
     let params_signature = param_decls.join(", ");
 
@@ -1014,6 +1026,9 @@ fn emit_instance_method_for_first_class_struct(
         "    public func {method_swift_name}({params_signature}) {throws_clause}{return_clause} {{\n",
     ));
 
+    for line in &byte_vectors {
+        out.push_str(line);
+    }
     out.push_str("        let jsonSelf = try JSONEncoder().encode(self)\n");
     out.push_str("        let selfString = String(data: jsonSelf, encoding: .utf8) ?? \"{}\"\n");
 

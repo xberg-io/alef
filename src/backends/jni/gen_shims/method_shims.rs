@@ -191,6 +191,9 @@ fn method_call_arg(
     if param.newtype_wrapper.is_some() {
         return method_newtype_call_arg(out, param, rust_name, produces_option);
     }
+    if param.core_wrapper == CoreWrapper::Bytes && is_byte_slice(base_type) {
+        return core_bytes_from_owned(rust_name, param.optional, param.is_ref);
+    }
     if produces_option {
         return if param.is_ref && is_byte_slice(base_type) {
             format!("{rust_name}.as_deref()")
