@@ -401,7 +401,7 @@ pub(crate) fn emit_default_construction_body(
         } else if matches!(f.ty, TypeRef::Bytes) {
             out.push_str(&crate::backends::swift::template_env::render(
                 "default_field_bytes_assign.jinja",
-                crate::alef_context! { name => &name },
+                crate::alef_context! { name => &name, value => bytes_field_value(&name, f) },
             ));
         } else if matches!(f.ty, TypeRef::Duration) {
             if f.optional {
@@ -598,7 +598,7 @@ pub(crate) fn emit_direct_field_inits(
                     )
                 }
             } else if matches!(f.ty, TypeRef::Bytes) {
-                format!("            {name}: {name}.into()")
+                format!("            {name}: {}", bytes_field_value(&name, f))
             } else if matches!(f.ty, TypeRef::Duration) {
                 if f.optional {
                     format!("            {name}: {name}.map(std::time::Duration::from_millis)")
@@ -610,6 +610,16 @@ pub(crate) fn emit_direct_field_inits(
             }
         })
         .collect()
+}
+
+/// The core value of a `Bytes` field built from the bridge's `Vec<u8>` / `Option<Vec<u8>>`.
+fn bytes_field_value(name: &str, field: &FieldDef) -> String {
+    match (field.optional, matches!(field.core_wrapper, CoreWrapper::Arc)) {
+        (false, false) => format!("{name}.into()"),
+        (false, true) => format!("std::sync::Arc::new({name}.into())"),
+        (true, false) => format!("{name}.map(Into::into)"),
+        (true, true) => format!("{name}.map(|v| std::sync::Arc::new(v.into()))"),
+    }
 }
 
 #[cfg(test)]

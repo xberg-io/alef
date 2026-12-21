@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Swift: constructors of `Default` structs with optional or `Arc`-wrapped `bytes::Bytes` fields
+  compile again; they map inside the `Option` and wrap the `Arc` instead of emitting `.into()`.
 - Bindings: `Arc`-wrapped struct fields now compile. `Option<Arc<T>>`, `Option<Arc<Vec<_>>>` and
   `Vec<Arc<String>>` clone out of the `Arc` on the way to the host, delegated methods wrap `Arc<T>`,
   `Vec<Arc<T>>`, `Arc<Vec<_>>`, `Arc<String>` and `Arc<Bytes>` fields back when rebuilding `self`
