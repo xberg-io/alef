@@ -145,6 +145,31 @@ fn main() {{
     run_fixture("alef_r_fork_fixture", main_rs);
 }
 
+/// A worker thread can hold the state lock when R forks; the child inherits it locked, with no
+/// thread left to release it, and must still rebuild its runtime.
+#[test]
+fn r_runtime_helper_serves_a_child_forked_while_the_state_lock_is_held() {
+    let helper = include_str!("../src/backends/extendr/templates/r_runtime_helper.jinja");
+    let main_rs = format!(
+        r#"#![allow(dead_code)] // COMMON holds checks the other fixtures use
+{helper}
+{COMMON}
+fn answers() -> bool {{
+    alef_r_block_on(|| async {{ alef_r_call(|| 7) }}) == 7
+}}
+
+fn main() {{
+    assert!(answers(), "parent");
+    ALEF_R_STATE_LOCK.store(std::process::id(), std::sync::atomic::Ordering::SeqCst);
+    assert!(forked_child_succeeds(answers), "forked child");
+    ALEF_R_STATE_LOCK.store(0, std::sync::atomic::Ordering::SeqCst);
+    assert!(answers(), "parent after fork");
+}}
+"#
+    );
+    run_fixture("alef_r_fork_locked_fixture", main_rs);
+}
+
 /// A nested call finishes while the R thread is busy with a callback of the outer call: a callback
 /// the outer future posts after that must reach the outer call instead of being dropped.
 #[test]

@@ -20,18 +20,56 @@ impl AlefRState {
     }
 }
 
+/// The process that holds the right to build the state, or 0. It is a process id rather than a
+/// mutex because a forked child inherits a held mutex without the thread that would release it.
+static ALEF_R_STATE_LOCK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static ALEF_R_STATE: std::sync::atomic::AtomicPtr<(u32, &'static AlefRState)> =
+    std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+
+struct AlefRStateLock;
+
+impl AlefRStateLock {
+    fn acquire(process: u32) -> Self {
+        use std::sync::atomic::Ordering;
+        loop {
+            let holder = ALEF_R_STATE_LOCK.load(Ordering::Acquire);
+            // A holder that is another process died with the fork: only this process's threads count.
+            if holder != process
+                && ALEF_R_STATE_LOCK
+                    .compare_exchange(holder, process, Ordering::Acquire, Ordering::Relaxed)
+                    .is_ok()
+            {
+                return Self;
+            }
+            std::thread::yield_now();
+        }
+    }
+}
+
+impl Drop for AlefRStateLock {
+    fn drop(&mut self) {
+        ALEF_R_STATE_LOCK.store(0, std::sync::atomic::Ordering::Release);
+    }
+}
+
 /// Keyed by process id: a forked child (`parallel::mclapply`) inherits the parent's runtime without
 /// its threads, so the first call in the child builds a new one and leaks the old.
 ///
 /// The threads have 16 MiB stacks so a deep extraction future cannot overflow and abort the R
 /// session. ~keep
 fn alef_r_state() -> &'static AlefRState {
-    static STATE: std::sync::Mutex<Option<(u32, &'static AlefRState)>> = std::sync::Mutex::new(None);
+    use std::sync::atomic::Ordering;
     let process = std::process::id();
-    let mut slot = STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some((owner, state)) = *slot
-        && owner == process
-    {
+    let current = || {
+        let slot = ALEF_R_STATE.load(Ordering::Acquire);
+        // SAFETY: a non-null slot points at a leaked, never freed entry.
+        unsafe { slot.as_ref() }.filter(|(owner, _)| *owner == process).map(|(_, state)| *state)
+    };
+    if let Some(state) = current() {
+        return state;
+    }
+    let _lock = AlefRStateLock::acquire(process);
+    if let Some(state) = current() {
         return state;
     }
     const R_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
@@ -44,7 +82,7 @@ fn alef_r_state() -> &'static AlefRState {
         queue: std::sync::Mutex::default(),
         wake: std::sync::Condvar::new(),
     }));
-    *slot = Some((process, state));
+    ALEF_R_STATE.store(Box::leak(Box::new((process, state))), Ordering::Release);
     state
 }
 
