@@ -173,3 +173,26 @@ fn unsampled_parameter_example_names_the_parameter() {
         Some("inputs")
     );
 }
+
+#[test]
+fn wildcard_parameter_gets_a_named_placeholder() {
+    let api = api_with_types();
+    let mut wildcard = param(TypeRef::Named("Opaque".into()), "Opaque");
+    wildcard.name = "_".to_string();
+    let sample = rust_original_param_sample(&wildcard, Language::Rust, &api).expect("sample");
+    assert_eq!(sample, "value");
+}
+
+#[test]
+fn wrapped_callback_keeps_its_input_types() {
+    let api = api_with_types();
+    for (original, expected) in [
+        ("Box<Mutex<dyn Fn(&str)>>", "Box::new(Mutex::new(|_: &str| {}))"),
+        ("Rc<RefCell<dyn Fn(&str)>>", "Rc::new(RefCell::new(|_: &str| {}))"),
+    ] {
+        let sample =
+            rust_original_param_sample(&param(TypeRef::String, original), Language::Rust, &api).expect("sample");
+        assert_eq!(sample, expected, "{original}");
+        assert_valid_expression(&sample);
+    }
+}

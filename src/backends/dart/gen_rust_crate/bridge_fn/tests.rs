@@ -495,7 +495,10 @@ fn direct_and_optional_dto_unsigned_fields_are_checked_before_conversion() {
     };
 
     for (parameter_type, expected_binding) in [
-        (TypeRef::Named("Finding".to_string()), "let item = &finding;"),
+        (
+            TypeRef::Named("Finding".to_string()),
+            "__alef_check_finding(&finding)?;",
+        ),
         (
             TypeRef::Optional(Box::new(TypeRef::Named("Finding".to_string()))),
             "if let Some(item) = &finding",
@@ -1130,15 +1133,134 @@ fn nested_dto_unsigned_field_is_checked_before_fallible_core_call() {
     .expect("emit bridge");
 
     assert!(
-        generated.contains("if let Some(value) = item.captioning.as_ref()"),
+        generated.contains("if let Some(value) = item.captioning.as_ref() { __alef_check_captioning_config(value)?; }"),
         "nested optional config must be walked:\n{generated}"
     );
     assert!(
-        generated.contains("u32::try_from(value.min_image_area)"),
+        generated.contains("u32::try_from(item.min_image_area)"),
         "nested widened unsigned field must be range-checked:\n{generated}"
     );
     assert!(
         generated.contains("CaptioningConfig.min_image_area is outside the valid u32 range"),
         "the error must name the nested field:\n{generated}"
+    );
+}
+
+fn unsigned_dto(name: &str, fields: Vec<(&str, TypeRef)>) -> TypeDef {
+    TypeDef {
+        name: name.to_string(),
+        fields: fields
+            .into_iter()
+            .map(|(name, ty)| crate::core::ir::FieldDef {
+                name: name.to_string(),
+                ty,
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    }
+}
+
+fn emit_with_types(f: &FunctionDef, types: &[TypeDef]) -> String {
+    let mut generated = String::new();
+    emit_bridge_fn(
+        &mut generated,
+        f,
+        "sample_crate",
+        &std::collections::HashMap::new(),
+        &types.iter().map(|t| t.name.clone()).collect(),
+        &std::collections::HashSet::new(),
+        &[],
+        types,
+        &[],
+    )
+    .expect("emit bridge");
+    generated
+}
+
+fn fallible_function(params: Vec<ParamDef>) -> FunctionDef {
+    FunctionDef {
+        name: "update".to_string(),
+        rust_path: "sample_crate::update".to_string(),
+        params,
+        return_type: TypeRef::Unit,
+        error_type: Some("Error".to_string()),
+        ..FunctionDef::default()
+    }
+}
+
+#[test]
+fn unsigned_validation_does_not_shadow_a_parameter_named_item() {
+    let types = [unsigned_dto(
+        "Item",
+        vec![("count", TypeRef::Primitive(PrimitiveType::U64))],
+    )];
+    let f = fallible_function(vec![make_param(
+        "item",
+        TypeRef::Named("Item".into()),
+        true,
+        true,
+        false,
+    )]);
+
+    let generated = emit_with_types(&f, &types);
+
+    assert!(generated.contains("__alef_check_item(&item)?;"), "{generated}");
+    assert!(!generated.contains("let item = &item"), "{generated}");
+}
+
+#[test]
+fn shared_dto_subtrees_are_validated_by_one_helper_per_type() {
+    let depth = 12;
+    let types: Vec<TypeDef> = (0..=depth)
+        .map(|level| {
+            let fields = if level == depth {
+                vec![("count", TypeRef::Primitive(PrimitiveType::U64))]
+            } else {
+                let next = TypeRef::Vec(Box::new(TypeRef::Named(format!("Level{}", level + 1))));
+                vec![("left", next.clone()), ("right", next)]
+            };
+            unsigned_dto(&format!("Level{level}"), fields)
+        })
+        .collect();
+    let f = fallible_function(vec![
+        make_param("first", TypeRef::Named("Level0".into()), false, false, false),
+        make_param("second", TypeRef::Named("Level0".into()), false, false, false),
+    ]);
+
+    let generated = emit_with_types(&f, &types);
+
+    assert_eq!(generated.matches("u64::try_from").count(), 1, "{generated}");
+    assert_eq!(generated.matches("fn __alef_check_").count(), depth + 1, "{generated}");
+    assert_eq!(generated.matches("__alef_check_level0(&").count(), 2, "{generated}");
+}
+
+#[test]
+fn dtos_whose_names_snake_case_alike_get_distinct_helpers() {
+    let types = vec![
+        unsigned_dto("HTTPConfig", vec![("count", TypeRef::Primitive(PrimitiveType::U64))]),
+        unsigned_dto("HttpConfig", vec![("count", TypeRef::Primitive(PrimitiveType::U32))]),
+    ];
+    let f = fallible_function(vec![
+        make_param("upper", TypeRef::Named("HTTPConfig".into()), false, false, false),
+        make_param("mixed", TypeRef::Named("HttpConfig".into()), false, false, false),
+    ]);
+
+    let generated = emit_with_types(&f, &types);
+
+    assert_eq!(
+        generated.matches("fn __alef_check_http_config(").count(),
+        1,
+        "{generated}"
+    );
+    assert_eq!(
+        generated.matches("fn __alef_check_http_config_1(").count(),
+        1,
+        "{generated}"
+    );
+    assert!(generated.contains("__alef_check_http_config(&upper)?;"), "{generated}");
+    assert!(
+        generated.contains("__alef_check_http_config_1(&mixed)?;"),
+        "{generated}"
     );
 }

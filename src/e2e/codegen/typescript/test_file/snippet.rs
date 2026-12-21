@@ -432,6 +432,18 @@ pub(super) fn references_identifier(code: &str, identifier: &str) -> bool {
     })
 }
 
+/// Like [`references_identifier`], but ignoring uses followed by `<`: for a name that is also a
+/// TypeScript global (`Promise<..>`, `Record<..>`) those are the generic global, not the DTO, while
+/// `Array<Record>` and `as unknown as Record` still name the DTO. ~keep
+pub(super) fn references_identifier_outside_generics(code: &str, identifier: &str) -> bool {
+    let is_identifier_char = |character: char| character.is_alphanumeric() || character == '_' || character == '$';
+    code.match_indices(identifier).any(|(start, matched)| {
+        let before_is_identifier = code[..start].chars().next_back().is_some_and(is_identifier_char);
+        let after = code[start + matched.len()..].chars().next();
+        !before_is_identifier && !after.is_some_and(|character| is_identifier_char(character) || character == '<')
+    })
+}
+
 fn infer_enum_fields(
     type_name: Option<&str>,
     type_defs: &[TypeDef],

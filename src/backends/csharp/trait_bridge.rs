@@ -14,95 +14,6 @@ use crate::core::ir::{PrimitiveType, TypeDef, TypeRef};
 use heck::{ToLowerCamelCase, ToPascalCase, ToSnakeCase};
 use std::collections::{BTreeSet, HashSet};
 
-/// Maps a TypeRef to its C# representation, substituting non-visible Named types with string.
-/// This prevents internal types like `PrivatePayload` or `SyncExtractor` from appearing
-/// in the generated trait interface signatures.
-/// Public re-export of [`csharp_type_visible`] for the dedicated visitor-bridge generator.
-pub(crate) fn csharp_type_visible_pub(ty: &TypeRef, visible_type_names: &HashSet<&str>) -> String {
-    csharp_type_visible(ty, visible_type_names)
-}
-
-fn csharp_type_visible(ty: &TypeRef, visible_type_names: &HashSet<&str>) -> String {
-    match ty {
-        TypeRef::Named(name) => {
-            if visible_type_names.contains(name.as_str()) {
-                csharp_type(ty).into_owned()
-            } else {
-                "string".to_string()
-            }
-        }
-        TypeRef::Optional(inner) => match inner.as_ref() {
-            TypeRef::Named(name) if !visible_type_names.contains(name.as_str()) => "string?".to_string(),
-            _ => {
-                let inner_type = csharp_type_visible(inner, visible_type_names);
-                format!("{}?", inner_type)
-            }
-        },
-        TypeRef::Vec(inner) => {
-            let inner_type = csharp_type_visible(inner, visible_type_names);
-            format!("List<{}>", inner_type)
-        }
-        TypeRef::Map(k, v) => {
-            let key_type = csharp_type_visible(k, visible_type_names);
-            let val_type = csharp_type_visible(v, visible_type_names);
-            format!("Dictionary<{}, {}>", key_type, val_type)
-        }
-        _ => csharp_type(ty).into_owned(),
-    }
-}
-
-/// Maps a TypeRef to its unmanaged C# type for use in [UnmanagedFunctionPointer] delegates.
-/// Managed types (arrays, classes, strings) become IntPtr; primitives remain as-is.
-fn csharp_unmanaged_type(ty: &TypeRef) -> String {
-    match ty {
-        TypeRef::Primitive(PrimitiveType::Bool) => "int".to_string(),
-        TypeRef::Primitive(_) => csharp_type(ty).to_string(),
-        TypeRef::Unit => csharp_type(ty).to_string(),
-        _ => "IntPtr".to_string(),
-    }
-}
-
-/// Mirror `ffi::trait_bridge::c_return_convention`'s out_result slot.
-fn csharp_slot_out_result(ty: &TypeRef) -> bool {
-    matches!(
-        ty,
-        TypeRef::String
-            | TypeRef::Char
-            | TypeRef::Path
-            | TypeRef::Json
-            | TypeRef::Named(_)
-            | TypeRef::Vec(_)
-            | TypeRef::Map(_, _)
-    )
-}
-
-/// Mirror `ffi::trait_bridge::c_return_convention`'s out_error slot.
-fn csharp_slot_out_error(ty: &TypeRef, has_error: bool) -> bool {
-    has_error
-        || matches!(
-            ty,
-            TypeRef::Named(_) | TypeRef::Vec(_) | TypeRef::Map(_, _) | TypeRef::String | TypeRef::Json
-        )
-}
-
-fn csharp_direct_primitive_type(p: &PrimitiveType) -> &'static str {
-    match p {
-        PrimitiveType::I8 => "sbyte",
-        PrimitiveType::I16 => "short",
-        PrimitiveType::I32 => "int",
-        PrimitiveType::I64 => "long",
-        PrimitiveType::U8 => "byte",
-        PrimitiveType::U16 => "ushort",
-        PrimitiveType::U32 => "uint",
-        PrimitiveType::U64 => "ulong",
-        PrimitiveType::Usize => "ulong",
-        PrimitiveType::Isize => "long",
-        PrimitiveType::F32 => "float",
-        PrimitiveType::F64 => "double",
-        PrimitiveType::Bool => "int",
-    }
-}
-
 /// Generate P/Invoke trait bridge declarations for NativeMethods.cs.
 ///
 /// For each trait bridge in the config, returns a C# P/Invoke declaration
@@ -512,7 +423,7 @@ fn gen_single_trait_bridge(
     let template_methods: Vec<_> = own_methods
         .iter()
         .map(|method| {
-            let writeback = writeback_param_name(method, opaque_types);
+            let reply_slot = native_reply_slot(method);
             let mut parts: Vec<String> = Vec::new();
             for p in &method.params {
                 let p_camel = p.name.to_lower_camel_case();
@@ -521,21 +432,13 @@ fn gen_single_trait_bridge(
                     let len_name = format!("{p_camel}Len");
                     parts.push(format!("UIntPtr {len_name}"));
                 }
-                if writeback.is_some_and(|wb| wb.name == p.name) {
+                if reply_slot.is_some_and(|slot| slot.name == p.name) {
                     parts.push(format!("IntPtr out{}", to_csharp_name(&p.name)));
                 }
             }
             let has_error = method.error_type.is_some();
-            let direct = !has_error && matches!(&method.return_type, TypeRef::Primitive(_) | TypeRef::Unit);
-            let delegate_return_type = if direct {
-                match &method.return_type {
-                    TypeRef::Primitive(p) => csharp_direct_primitive_type(p),
-                    TypeRef::Unit => "int",
-                    _ => "int",
-                }
-            } else {
-                "int"
-            };
+            let direct_return = csharp_direct_return_type(&method.return_type, has_error);
+            let delegate_return_type = direct_return.unwrap_or("int");
             let mut all_params = vec!["IntPtr userData".to_string()];
             all_params.extend(parts);
             if csharp_slot_out_result(&method.return_type) {
@@ -747,7 +650,8 @@ fn gen_single_trait_bridge(
 
         let has_error = method.error_type.is_some();
         let writeback = writeback_param_name(method, opaque_types);
-        let direct = !has_error && matches!(&method.return_type, TypeRef::Primitive(_) | TypeRef::Unit);
+        let direct_return = csharp_direct_return_type(&method.return_type, has_error);
+        let direct = direct_return.is_some();
         let slot_out_result = csharp_slot_out_result(&method.return_type);
         let slot_out_error = csharp_slot_out_error(&method.return_type, has_error);
 
@@ -759,7 +663,7 @@ fn gen_single_trait_bridge(
                 let len_name = format!("{p_camel}Len");
                 sig_parts.push(format!("UIntPtr {len_name}"));
             }
-            if writeback.is_some_and(|wb| wb.name == p.name) {
+            if native_reply_slot(method).is_some_and(|slot| slot.name == p.name) {
                 sig_parts.push(format!("IntPtr out{}", to_csharp_name(&p.name)));
             }
         }
@@ -772,15 +676,7 @@ fn gen_single_trait_bridge(
         if slot_out_error {
             params_with_userdata.push("out IntPtr outError".to_string());
         }
-        let callback_return_type = if direct {
-            match &method.return_type {
-                TypeRef::Primitive(p) => csharp_direct_primitive_type(p),
-                TypeRef::Unit => "int",
-                _ => "int",
-            }
-        } else {
-            "int"
-        };
+        let callback_return_type = direct_return.unwrap_or("int");
         callbacks.push_str(&format!(
             "    private {callback_return_type} {method_pascal}FnCallback({}) {{\n",
             params_with_userdata.join(", ")
@@ -882,7 +778,7 @@ fn gen_single_trait_bridge(
             } else {
                 callbacks.push_str(&render(
                     "callback_void_call.jinja",
-                    crate::alef_context! { method_pascal, param_call, impl_expr => &impl_receiver },
+                    crate::alef_context! { method_pascal, param_call, is_property => false, impl_expr => &impl_receiver },
                 ));
             }
             callbacks.push_str("            return 0;\n");
@@ -898,6 +794,11 @@ fn gen_single_trait_bridge(
             ));
             if matches!(&method.return_type, TypeRef::Primitive(PrimitiveType::Bool)) {
                 callbacks.push_str("            return methodResult ? 1 : 0;\n");
+            } else if matches!(&method.return_type, TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Primitive(PrimitiveType::Bool)))
+            {
+                callbacks.push_str("            return methodResult.GetValueOrDefault() ? 1 : 0;\n");
+            } else if matches!(&method.return_type, TypeRef::Optional(_)) {
+                callbacks.push_str("            return methodResult.GetValueOrDefault();\n");
             } else {
                 callbacks.push_str("            return methodResult;\n");
             }
@@ -914,10 +815,12 @@ fn gen_single_trait_bridge(
                     },
                 ));
                 push_writeback_out(&mut callbacks, wb);
-            } else if matches!(&method.return_type, TypeRef::Unit | TypeRef::Primitive(_)) {
+            } else if !slot_out_result {
+                // The native signature has no result channel, so the call runs for its effects.
+                let is_property = method.params.is_empty() && method.return_type != TypeRef::Unit;
                 callbacks.push_str(&render(
                     "callback_void_call.jinja",
-                    crate::alef_context! { method_pascal, param_call, impl_expr => &impl_receiver },
+                    crate::alef_context! { method_pascal, param_call, is_property, impl_expr => &impl_receiver },
                 ));
             } else {
                 let is_property = method.params.is_empty();
@@ -1052,11 +955,20 @@ fn gen_single_trait_bridge(
     slot_names
 }
 
-/// The `&mut` DTO parameter whose host-side mutation must be marshalled back, if any.
+/// The `&mut` parameter for which the Rust vtable passes a reply pointer. Every `Named`
+/// parameter crosses that ABI as JSON, so opaque types get the slot too and leave it unwritten.
+fn native_reply_slot(method: &crate::core::ir::MethodDef) -> Option<&crate::core::ir::ParamDef> {
+    crate::codegen::generators::trait_bridge::writeback_param(method, &HashSet::new())
+}
+
+/// The `&mut` DTO parameter whose host-side mutation must be marshalled back, if any. It needs
+/// a native reply slot too: two `&mut` parameters make the vtable's slot ambiguous, so none is
+/// passed and nothing can be written back.
 fn writeback_param_name<'a>(
     method: &'a crate::core::ir::MethodDef,
     opaque_types: &HashSet<String>,
 ) -> Option<&'a crate::core::ir::ParamDef> {
+    native_reply_slot(method)?;
     crate::codegen::generators::trait_bridge::writeback_param(method, opaque_types)
 }
 
@@ -1065,7 +977,13 @@ fn _to_json_string(_obj: &dyn std::any::Any) -> String {
 }
 
 mod registration_surface;
+mod slots;
 pub use registration_surface::registration_surface;
+pub(crate) use slots::csharp_type_visible_pub;
+use slots::{
+    csharp_direct_return_type, csharp_slot_out_error, csharp_slot_out_result, csharp_type_visible,
+    csharp_unmanaged_type,
+};
 
 #[cfg(test)]
 mod tests;

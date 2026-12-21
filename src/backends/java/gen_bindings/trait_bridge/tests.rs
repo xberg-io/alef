@@ -1361,13 +1361,61 @@ fn writeback_opaque_mut_param_is_not_written_back() {
         &opaque,
     );
     assert!(
-        !files.bridge_content.contains("__alef_wb_json") && !files.bridge_content.contains("outDocument"),
+        !files.bridge_content.contains("__alef_wb_json"),
         "opaque handle must not use the JSON write-back channel;\nactual:\n{}",
+        files.bridge_content
+    );
+    assert!(
+        files
+            .bridge_content
+            .contains("MemorySegment document_in, MemorySegment outDocument"),
+        "the Rust vtable always passes the reply slot, so the handler must declare it;\nactual:\n{}",
         files.bridge_content
     );
     assert!(
         files.interface_content.contains("void process(Handle document)"),
         "interface must keep a void return for an opaque handle;\nactual:\n{}",
+        files.interface_content
+    );
+}
+
+#[test]
+fn two_mut_params_with_one_opaque_declare_no_reply_slot_and_write_nothing() {
+    let mut_param = |name: &str, ty: &str| ParamDef {
+        name: name.to_string(),
+        ty: TypeRef::Named(ty.to_string()),
+        is_ref: true,
+        is_mut: true,
+        ..Default::default()
+    };
+    let trait_def = make_trait(
+        "PostProcessor",
+        vec![make_method(
+            "process",
+            TypeRef::Unit,
+            vec![mut_param("document", "Document"), mut_param("handle", "Handle")],
+        )],
+    );
+    let visible = all_named_visible(&trait_def.methods);
+    let opaque: HashSet<String> = ["Handle".to_string()].into_iter().collect();
+    let files = gen_trait_bridge_files_with_opaque(
+        &trait_def,
+        "krz",
+        "dev.sample_crate",
+        false,
+        None,
+        None,
+        &visible,
+        &HashSet::new(),
+        &[],
+        &opaque,
+    );
+    let bridge = &files.bridge_content;
+    assert!(!bridge.contains("outDocument"), "{bridge}");
+    assert!(!bridge.contains("__alef_wb_json"), "{bridge}");
+    assert!(
+        files.interface_content.contains("void process("),
+        "{}",
         files.interface_content
     );
 }

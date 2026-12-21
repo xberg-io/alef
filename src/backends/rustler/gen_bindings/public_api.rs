@@ -15,11 +15,15 @@ use crate::backends::rustler::gen_bindings::public_api_render::render_public_nif
 use crate::backends::rustler::gen_bindings::public_files::{self, PublicFileContext};
 use crate::backends::rustler::template_env;
 use crate::core::backend::GeneratedFile;
-use crate::core::config::{BridgeBinding, ResolvedCrateConfig};
+use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::ApiSurface;
 use ahash::{AHashMap, AHashSet};
 use heck::{ToPascalCase, ToSnakeCase};
 use std::path::PathBuf;
+
+#[path = "public_api/bridges.rs"]
+mod bridges;
+pub(crate) use bridges::has_bridge_param;
 
 /// Emit the `@doc` attribute for a public function, plus `@deprecated` when the
 /// IR marks it deprecated.
@@ -48,47 +52,6 @@ fn emit_function_doc(out: &mut String, doc: &str, version: &crate::core::ir::Ver
     }
 }
 
-/// The `bridge`-typed parameter's index, when a function takes a trait bridge directly.
-fn visitor_bridge_param_index(params: &[crate::core::ir::ParamDef], config: &ResolvedCrateConfig) -> Option<usize> {
-    params.iter().position(|p| {
-        config
-            .trait_bridges_for(crate::core::config::Language::Elixir)
-            .any(|b| {
-                b.param_name.as_deref() == Some(p.name.as_str())
-                    || named_param_type(&p.ty).is_some_and(|n| b.type_alias.as_deref() == Some(n))
-            })
-    })
-}
-
-/// The options parameter carrying a trait bridge in one of its fields, and that field's name.
-fn options_field_bridge(params: &[crate::core::ir::ParamDef], config: &ResolvedCrateConfig) -> Option<(usize, String)> {
-    params.iter().enumerate().find_map(|(idx, p)| {
-        let type_name = named_param_type(&p.ty)?;
-        config
-            .trait_bridges_for(crate::core::config::Language::Elixir)
-            .find(|b| b.bind_via == BridgeBinding::OptionsField && b.options_type.as_deref() == Some(type_name))
-            .map(|b| (idx, b.resolved_options_field().unwrap_or("visitor").to_string()))
-    })
-}
-
-fn named_param_type(ty: &crate::core::ir::TypeRef) -> Option<&str> {
-    use crate::core::ir::TypeRef;
-    match ty {
-        TypeRef::Named(name) => Some(name),
-        TypeRef::Optional(inner) => match inner.as_ref() {
-            TypeRef::Named(name) => Some(name),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
-/// Whether the facade carries a trait bridge through one of `params`, which keeps the function
-/// positional instead of folding trailing optionals into keyword `opts`.
-pub(crate) fn elixir_has_bridged_param(params: &[crate::core::ir::ParamDef], config: &ResolvedCrateConfig) -> bool {
-    visitor_bridge_param_index(params, config).is_some() || options_field_bridge(params, config).is_some()
-}
-
 /// Docs/backend shared view of how the Elixir public facade shapes a function's parameters.
 #[derive(Debug, Clone)]
 pub(crate) struct ElixirParamShape {
@@ -103,11 +66,7 @@ pub(crate) struct ElixirParamShape {
 }
 
 /// Compute the Elixir facade's parameter lowering for `params` against `api`.
-pub(crate) fn elixir_param_shape(
-    params: &[crate::core::ir::ParamDef],
-    api: &ApiSurface,
-    bridged: bool,
-) -> ElixirParamShape {
+pub(crate) fn elixir_param_shape(params: &[crate::core::ir::ParamDef], api: &ApiSurface) -> ElixirParamShape {
     let opaque_types: AHashSet<String> = api
         .types
         .iter()
@@ -139,7 +98,7 @@ pub(crate) fn elixir_param_shape(
         .count();
     let names: Vec<String> = params.iter().map(|p| elixir_safe_param_name(&p.name)).collect();
     let required_count = params.len() - trailing_optional_count;
-    let use_keyword_opts = !bridged && trailing_optional_count >= 2;
+    let use_keyword_opts = trailing_optional_count >= 2;
     let optional = params
         .iter()
         .enumerate()
@@ -291,8 +250,8 @@ pub(super) fn generate_public_api(
         let tagged_enum_params = tagged_enum_param_map(&func.params, &enum_lookup);
         tagged_enums_used.extend(tagged_enum_params.values().map(|param| param.enum_name.clone()));
 
-        let visitor_bridge_param_idx = visitor_bridge_param_index(&func.params, config);
-        let options_field_bridge = options_field_bridge(&func.params, config);
+        let visitor_bridge_param_idx = bridges::visitor_bridge_param_index(&func.params, config);
+        let options_field_bridge = bridges::options_field_bridge(&func.params, config);
 
         let visitor_bridge_idx =
             visitor_bridge_param_idx.or_else(|| options_field_bridge.as_ref().map(|(idx, _)| *idx));

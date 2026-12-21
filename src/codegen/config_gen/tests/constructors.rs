@@ -703,3 +703,30 @@ fn test_gen_rustler_kwargs_constructor_rejects_a_present_term_that_does_not_deco
         "every wrapper around the decode error must be closed before the `?`; got:\n{output}"
     );
 }
+
+#[test]
+fn term_decoder_does_not_collect_optional_enum_elements_into_a_plain_vec() {
+    let typ = TypeDef {
+        name: "Config".to_string(),
+        fields: vec![crate::core::ir::FieldDef {
+            name: "modes".to_string(),
+            ty: TypeRef::Vec(Box::new(TypeRef::Optional(Box::new(TypeRef::Named(
+                "Mode".to_string(),
+            ))))),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let unit_enums: ahash::AHashSet<String> = ["Mode".to_string()].into_iter().collect();
+    let output = crate::codegen::config_gen::rustler::gen_rustler_term_decoder_with_markers(
+        &typ,
+        &|_| "Vec<Option<Mode>>".to_string(),
+        &Default::default(),
+        &Default::default(),
+        None,
+        &Default::default(),
+        &unit_enums,
+    );
+    assert!(output.contains("value.decode::<Vec<Option<Mode>>>()"), "{output}");
+    assert!(!output.contains("Mode::from_term"), "{output}");
+}

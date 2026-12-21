@@ -1,4 +1,5 @@
 use crate::backends::wasm::type_map::WasmMapper;
+use crate::codegen::handle_locks::{distinct_lock_helpers, handles_held_across_await};
 use crate::codegen::type_mapper::TypeMapper;
 use crate::core::config::{AdapterConfig, AdapterPattern, Language, ResolvedCrateConfig};
 use crate::core::ir::TypeRef;
@@ -42,12 +43,13 @@ pub(super) fn add_mutex_support(
     api: &crate::core::ir::ApiSurface,
     config: &ResolvedCrateConfig,
     mutex_types: &ahash::AHashSet<String>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<ahash::AHashSet<String>> {
     if !mutex_types.is_empty() && has_async_calls(api, config) {
         builder.add_item(&crate::backends::wasm::template_env::render(
             "wasm_turn_queue.rs.jinja",
             crate::alef_context! {},
         ));
+        builder.add_item(&distinct_lock_helpers());
     }
     for adapter in &config.adapters {
         if matches!(adapter.pattern, AdapterPattern::Streaming)
@@ -59,7 +61,7 @@ pub(super) fn add_mutex_support(
             *body = format!("let _turn = alef_wasm_turn(&self.inner).await;\n    {locked}");
         }
     }
-    Ok(())
+    Ok(handles_held_across_await(api, config, mutex_types))
 }
 
 /// Whether any generated export is `async`.

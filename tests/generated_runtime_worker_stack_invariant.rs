@@ -218,6 +218,70 @@ fn is_stopped_handle_site(relative: &str, lines: &[&str], index: usize) -> bool 
         && !window.contains("block_on")
 }
 
+// The export threads of the C-family and JNI runtime are only the blocking pool of this runtime, which
+// `thread_stack_size` does size. Nothing may drive the runtime itself. ~keep
+fn is_blocking_pool_only_site(content: &str, lines: &[&str], index: usize) -> bool {
+    let end = (index + STACK_SIZE_LOOKAHEAD_LINES).min(lines.len());
+    let builder = lines[index..end].join("\n");
+    builder.contains(".thread_name(\"alef-export\")")
+        && builder.contains(STACK_SIZE_SETTER)
+        && content.contains("threads.spawn_blocking(")
+        && runtime_is_only_spawned_on(content)
+}
+
+/// Every use of the export runtime, under whatever name, must be `spawn_blocking`: the binding of
+/// `threads`, the accessor's definition and a direct `spawn_blocking` call are the only spellings
+/// that do not hand the runtime to something that could drive it. ~keep
+fn runtime_is_only_spawned_on(content: &str) -> bool {
+    content.lines().filter(|line| !is_comment_line(line)).all(|line| {
+        let line = line.trim();
+        let unquoted: String = line
+            .split('"')
+            .enumerate()
+            .filter_map(|(index, part)| (index % 2 == 0).then_some(part))
+            .collect::<Vec<_>>()
+            .join("\"\"");
+        let line = unquoted.as_str();
+        if line == "let threads = alef_export_threads();" || line.starts_with("fn alef_export_threads()") {
+            return true;
+        }
+        ["threads", "alef_export_threads"].iter().all(|name| {
+            line.match_indices(name).all(|(start, _)| {
+                let word_start = line[..start].chars().next_back().is_none_or(|c| !is_word_char(c));
+                let rest = &line[start + name.len()..];
+                let word_end = rest.chars().next().is_none_or(|c| !is_word_char(c));
+                if !(word_start && word_end) {
+                    return true;
+                }
+                let call = if *name == "threads" { "" } else { "()" };
+                rest.starts_with(&format!("{call}.spawn_blocking("))
+            })
+        })
+    })
+}
+
+fn is_word_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+#[test]
+fn blocking_pool_exception_rejects_unsized_or_driven_runtimes() {
+    let source = "Builder::new_current_thread()\n.thread_name(\"alef-export\")\n\
+                  .thread_stack_size(SIZE)\nlet threads = alef_export_threads();\nthreads.spawn_blocking(job);";
+    let exempt = |source: &str| is_blocking_pool_only_site(source, &source.lines().collect::<Vec<_>>(), 0);
+    assert!(exempt(source));
+    for invalid in [
+        source.replace(".thread_stack_size(SIZE)", ""),
+        source.replace("alef-export", "other"),
+        format!("{source}\nthreads.block_on(work);"),
+        format!("{source}\nalef_export_threads().block_on(work);"),
+        format!("{source}\nlet runtime = threads;\nruntime.block_on(work);"),
+        format!("{source}\nlet runtime = alef_export_threads();\nruntime.block_on(work);"),
+    ] {
+        assert!(!exempt(&invalid), "{invalid}");
+    }
+}
+
 #[test]
 fn stopped_handle_exception_rejects_live_or_driven_runtimes() {
     let path = "src/backends/pyo3/templates/managed_runtime.rs.jinja";
@@ -287,7 +351,10 @@ fn scan(files: &[PathBuf], repo_root: &Path) -> ScanReport {
                     .collect::<Vec<&str>>()
                     .join("\n");
                 let widened = window.contains(THREAD_BUILDER) && window.contains(THREAD_STACK_SIZE_SETTER);
-                if !widened && !is_stopped_handle_site(&relative, &lines, index) {
+                if !widened
+                    && !is_stopped_handle_site(&relative, &lines, index)
+                    && !is_blocking_pool_only_site(&content, &lines, index)
+                {
                     report.unwidened_calling_thread.push((relative.to_string(), location));
                 }
             }

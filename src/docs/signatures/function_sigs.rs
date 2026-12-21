@@ -231,7 +231,12 @@ pub(crate) fn render_php_fn_sig(func: &FunctionDef, ffi_prefix: &str) -> String 
     format!("public static function {}({}): {}", name, params.join(", "), ret)
 }
 
-pub(crate) fn render_elixir_fn_sig(func: &FunctionDef, api: &crate::core::ir::ApiSurface, bridged: bool) -> String {
+/// `keyword_opts_allowed` is false for a function a trait bridge keeps positional.
+pub(crate) fn render_elixir_fn_sig(
+    func: &FunctionDef,
+    api: &crate::core::ir::ApiSurface,
+    keyword_opts_allowed: bool,
+) -> String {
     let name = func_name(&func.name, Language::Elixir, "");
     report_identifier_violation(
         &name,
@@ -239,8 +244,8 @@ pub(crate) fn render_elixir_fn_sig(func: &FunctionDef, api: &crate::core::ir::Ap
         IdentifierPosition::Declaration,
         "a function signature",
     );
-    let shape = crate::docs::param_lowering::elixir_shape(&func.params, api, bridged);
-    if shape.use_keyword_opts {
+    let shape = crate::docs::param_lowering::elixir_shape(&func.params, api);
+    if shape.use_keyword_opts && keyword_opts_allowed {
         let mut required = shape.names[..shape.required_count].to_vec();
         let mut spec_params = required.clone();
         spec_params.push("keyword()".to_string());

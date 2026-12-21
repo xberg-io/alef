@@ -434,7 +434,7 @@ fn test_gen_elixir_enum_module_resolves_known_payload_types() {
         &known_types,
         "mylib",
         None,
-        &AHashSet::new(),
+        &ahash::AHashSet::new(),
     );
 
     assert!(

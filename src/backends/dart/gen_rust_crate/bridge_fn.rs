@@ -4,6 +4,9 @@ mod borrow_shapes;
 pub(super) mod borrowed_error_inputs;
 #[path = "bridge_fn/newtypes.rs"]
 mod newtypes;
+#[path = "bridge_fn/unsigned_checks.rs"]
+mod unsigned_checks;
+use unsigned_checks::{append_unsigned_field_checks, dto_parameter_shape, unsigned_primitive};
 
 use crate::codegen::mut_writeback;
 use crate::core::ir::{FunctionDef, ParamDef, PrimitiveType, TypeDef, TypeRef};
@@ -512,159 +515,6 @@ fn dart_call_arg_with_mirror_transmute(
     dart_call_arg(p)
 }
 
-fn append_unsigned_field_checks(bindings: &mut Vec<String>, param: &ParamDef, types: &[TypeDef]) {
-    let Some((type_name, many, type_optional)) = dto_parameter_shape(&param.ty) else {
-        return;
-    };
-    let Some(type_def) = types.iter().find(|candidate| candidate.name == *type_name) else {
-        return;
-    };
-    let mut counter = 0usize;
-    let mut visited = std::collections::HashSet::new();
-    visited.insert(type_def.name.clone());
-    let body = collect_unsigned_checks(type_def, "item", types, &mut counter, &mut visited);
-    if body.is_empty() {
-        return;
-    }
-    let body = body.join(" ");
-    let optional = param.optional || type_optional;
-    if many && optional {
-        bindings.push(format!(
-            "    if let Some(values) = &{} {{ for item in values {{ {body} }} }}",
-            param.name
-        ));
-    } else if many {
-        bindings.push(format!("    for item in &{} {{ {body} }}", param.name));
-    } else if optional {
-        bindings.push(format!("    if let Some(item) = &{} {{ {body} }}", param.name));
-    } else {
-        bindings.push(format!("    let item = &{}; {body}", param.name));
-    }
-}
-
-/// Build range checks for every unsigned primitive reachable from `type_def`, recursively through
-/// nested mirrored structs, optionals, vectors and maps. Mirrors and Dart carry most unsigned
-/// integers as widened `i64`; converting them with `as` would wrap, so fallible bridge calls
-/// reject out-of-range values before the mirror-to-core `From` conversion runs.
-fn collect_unsigned_checks(
-    type_def: &TypeDef,
-    base: &str,
-    types: &[TypeDef],
-    counter: &mut usize,
-    visited: &mut std::collections::HashSet<String>,
-) -> Vec<String> {
-    let mut checks = Vec::new();
-    for field in crate::codegen::shared::binding_fields(&type_def.fields) {
-        let expr = format!("{base}.{}", field.name);
-        let is_copy = unsigned_primitive(&field.ty).is_some();
-        let field_ty = if field.optional && !matches!(field.ty, TypeRef::Optional(_)) {
-            std::borrow::Cow::Owned(TypeRef::Optional(Box::new(field.ty.clone())))
-        } else {
-            std::borrow::Cow::Borrowed(&field.ty)
-        };
-        checks.extend(emit_value_unsigned_checks(
-            &field_ty,
-            &expr,
-            !is_copy,
-            &type_def.name,
-            &field.name,
-            types,
-            counter,
-            visited,
-        ));
-    }
-    checks
-}
-
-#[allow(clippy::too_many_arguments)]
-fn emit_value_unsigned_checks(
-    ty: &TypeRef,
-    expr: &str,
-    is_ref: bool,
-    owner_type: &str,
-    field_path: &str,
-    types: &[TypeDef],
-    counter: &mut usize,
-    visited: &mut std::collections::HashSet<String>,
-) -> Vec<String> {
-    let deref_expr = if is_ref { format!("*{expr}") } else { expr.to_string() };
-    match ty {
-        TypeRef::Primitive(prim) if is_unsigned_primitive(prim) => {
-            let target = primitive_name(prim);
-            vec![format!(
-                "{target}::try_from({deref_expr}).map_err(|_| \"{owner_type}.{field_path} is outside the valid {target} range\".to_string())?;"
-            )]
-        }
-        TypeRef::Optional(inner) => {
-            let name = next_counter_name("value", counter);
-            let inner_checks =
-                emit_value_unsigned_checks(inner, &name, is_ref, owner_type, field_path, types, counter, visited);
-            if inner_checks.is_empty() {
-                return Vec::new();
-            }
-            let body = inner_checks.join(" ");
-            if is_ref {
-                vec![format!("if let Some({name}) = {expr}.as_ref() {{ {body} }}")]
-            } else {
-                vec![format!("if let Some({name}) = {expr} {{ {body} }}")]
-            }
-        }
-        TypeRef::Vec(inner) => {
-            let item_name = next_counter_name("item", counter);
-            let item_checks =
-                emit_value_unsigned_checks(inner, &item_name, true, owner_type, field_path, types, counter, visited);
-            if item_checks.is_empty() {
-                return Vec::new();
-            }
-            vec![format!(
-                "for {item_name} in {expr}.iter() {{ {} }}",
-                item_checks.join(" ")
-            )]
-        }
-        TypeRef::Map(_, value) => {
-            let item_name = next_counter_name("item", counter);
-            let item_checks =
-                emit_value_unsigned_checks(value, &item_name, true, owner_type, field_path, types, counter, visited);
-            if item_checks.is_empty() {
-                return Vec::new();
-            }
-            vec![format!(
-                "for {item_name} in {expr}.values() {{ {} }}",
-                item_checks.join(" ")
-            )]
-        }
-        TypeRef::Named(name) => {
-            if visited.contains(name) {
-                return Vec::new();
-            }
-            let Some(nested) = types.iter().find(|candidate| candidate.name == *name) else {
-                return Vec::new();
-            };
-            visited.insert(name.clone());
-            let checks = collect_unsigned_checks(nested, expr, types, counter, visited);
-            visited.remove(name);
-            checks
-        }
-        _ => Vec::new(),
-    }
-}
-
-fn next_counter_name(prefix: &str, counter: &mut usize) -> String {
-    *counter += 1;
-    if *counter == 1 {
-        prefix.to_string()
-    } else {
-        format!("{prefix}_{}", *counter)
-    }
-}
-
-fn is_unsigned_primitive(prim: &PrimitiveType) -> bool {
-    matches!(
-        prim,
-        PrimitiveType::U8 | PrimitiveType::U16 | PrimitiveType::U32 | PrimitiveType::U64 | PrimitiveType::Usize
-    )
-}
-
 /// A JSON-typed parameter arrives as a string. The call converts it with `from_str(..).ok()`
 /// or `unwrap_or(Null)`, so invalid text would reach the core call as `None` or `null`. This
 /// binding rejects the text first and names the parameter.
@@ -695,41 +545,7 @@ fn parameter_needs_checked_conversion(param: &ParamDef, types: &[TypeDef]) -> bo
     if unsigned_primitive(&param.ty).is_some() || is_json_param(&param.ty) {
         return true;
     }
-    let Some((type_name, _, _)) = dto_parameter_shape(&param.ty) else {
-        return false;
-    };
-    let Some(type_def) = types.iter().find(|candidate| candidate.name == *type_name) else {
-        return false;
-    };
-    let mut counter = 0usize;
-    let mut visited = std::collections::HashSet::new();
-    visited.insert(type_def.name.clone());
-    !collect_unsigned_checks(type_def, "item", types, &mut counter, &mut visited).is_empty()
-}
-
-fn dto_parameter_shape(ty: &TypeRef) -> Option<(&str, bool, bool)> {
-    match ty {
-        TypeRef::Named(type_name) => Some((type_name, false, false)),
-        TypeRef::Optional(inner) => dto_parameter_shape(inner).map(|(name, many, _)| (name, many, true)),
-        TypeRef::Vec(inner) => {
-            dto_parameter_shape(inner).and_then(|(name, _, optional)| (!optional).then_some((name, true, false)))
-        }
-        _ => None,
-    }
-}
-
-fn unsigned_primitive(ty: &TypeRef) -> Option<&PrimitiveType> {
-    match ty {
-        TypeRef::Primitive(
-            primitive @ (PrimitiveType::U8
-            | PrimitiveType::U16
-            | PrimitiveType::U32
-            | PrimitiveType::U64
-            | PrimitiveType::Usize),
-        ) => Some(primitive),
-        TypeRef::Optional(inner) => unsigned_primitive(inner),
-        _ => None,
-    }
+    dto_parameter_shape(&param.ty).is_some_and(|(type_name, _, _)| unsigned_checks::dto_has_unsigned(type_name, types))
 }
 
 fn resolve_core_type(

@@ -5,7 +5,7 @@ pub(in crate::backends::rustler) mod functions;
 pub(crate) mod helpers;
 mod native;
 mod public_api;
-pub(crate) use public_api::{ElixirParamShape, elixir_has_bridged_param, elixir_param_shape};
+pub(crate) use public_api::{ElixirParamShape, elixir_param_shape, has_bridge_param};
 mod public_api_args;
 mod public_api_delegates;
 mod public_api_opaque_methods;

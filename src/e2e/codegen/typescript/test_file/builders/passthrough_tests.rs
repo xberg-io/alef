@@ -224,3 +224,42 @@ fn fields_sharing_a_declared_name_keep_their_wire_keys() {
 
     assert_eq!(literal, r#"{ first: "1", role: "data", second: "2" } as never"#);
 }
+
+fn flattened(name: &str, target: &str) -> FieldDef {
+    let ty = TypeRef::Optional(Box::new(TypeRef::Named(target.into())));
+    let mut flattened = field(name, ty);
+    flattened.serde_flatten = true;
+    flattened
+}
+
+#[test]
+fn a_self_referential_flattened_struct_still_reaches_its_map() {
+    let node = typ("Node", vec![flattened("next", "Node"), string_map("extra")]);
+
+    let literal = message_literal(
+        typ("DataMessage", vec![flattened("node", "Node")]),
+        vec![node],
+        serde_json::json!({ "a_key": "x", "role": "data" }),
+    );
+
+    assert_eq!(literal, r#"{ a_key: "x", role: "data" } as never"#);
+}
+
+/// A skipped field is not on the wire, so it declares no member and holds no map.
+#[test]
+fn a_skipped_flattened_field_contributes_no_member() {
+    let mut hidden = flattened("hidden", "Hidden");
+    hidden.serde_skip = true;
+    let mut hidden_map = string_map("hidden_map");
+    hidden_map.serde_skip = true;
+    let mut renamed = field("renamed", TypeRef::String);
+    renamed.serde_rename = Some("some_key".into());
+
+    let literal = message_literal(
+        typ("DataMessage", vec![hidden, hidden_map]),
+        vec![typ("Hidden", vec![renamed])],
+        serde_json::json!({ "some_key": "x", "role": "data" }),
+    );
+
+    assert_eq!(literal, r#"{ role: "data", someKey: "x" } as never"#);
+}

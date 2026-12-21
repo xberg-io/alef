@@ -197,8 +197,14 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_struct_module(
     let enum_transforms: Vec<(String, String)> = fields
         .iter()
         .filter_map(|field| {
-            let expr =
-                elixir_enum_json_transform_expr("value", &field.ty, field.optional, app_module, json_value_enums)?;
+            let expr = elixir_enum_json_transform_expr(
+                "value",
+                &field.ty,
+                field.optional,
+                app_module,
+                json_value_enums,
+                false,
+            )?;
             Some((format!(":{}", elixir_safe_atom(&field.name.to_snake_case())), expr))
         })
         .collect();
@@ -700,7 +706,10 @@ pub(crate) fn gen_elixir_enum_module_with_known_types(
                 escape_elixir_string_literal(&tag)
             ));
         }
-        if is_tagged_object(enum_def) {
+        // Every data variant of a tagged enum can be compiled out, while struct encoders still
+        // call `to_json/1` for fields of its type.
+        let has_data_variant = enum_def.variants.iter().any(|variant| !variant.fields.is_empty());
+        if (has_data_variant && !is_flat_data_enum(enum_def)) || (!has_data_variant && is_tagged_object(enum_def)) {
             out.push_str(&elixir_nonflat_enum_to_json(
                 enum_def,
                 &declared_variants,

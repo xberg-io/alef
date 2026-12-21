@@ -44,7 +44,7 @@ pub(in crate::backends::wasm::gen_bindings) fn gen_opaque_struct_methods(
     type_paths: &AHashMap<String, String>,
     prefix: &str,
     adapter_bodies: &crate::adapters::AdapterBodies,
-    mutex_types: &AHashSet<String>,
+    (mutex_types, async_held): (&AHashSet<String>, &AHashSet<String>),
     streaming_item_types: &ahash::AHashMap<String, String>,
     wasm_skipped_methods: &AHashSet<String>,
     trait_bridges: &[TraitBridgeConfig],
@@ -117,7 +117,7 @@ pub(in crate::backends::wasm::gen_bindings) fn gen_opaque_struct_methods(
                 type_paths,
                 prefix,
                 adapter_bodies,
-                mutex_types,
+                (mutex_types, async_held),
                 streaming_item_types,
             ));
         }
@@ -138,7 +138,7 @@ fn gen_opaque_method(
     type_paths: &AHashMap<String, String>,
     prefix: &str,
     adapter_bodies: &crate::adapters::AdapterBodies,
-    mutex_types: &AHashSet<String>,
+    (mutex_types, async_held): (&AHashSet<String>, &AHashSet<String>),
     streaming_item_types: &ahash::AHashMap<String, String>,
 ) -> String {
     let type_is_mutex_wrapped = mutex_types.contains(type_name);
@@ -204,6 +204,15 @@ fn gen_opaque_method(
 
     let needs_clone = matches!(method.receiver, Some(ReceiverKind::Owned));
 
+    // Only a type some async export holds can be found locked by a synchronous method. ~keep
+    let throws_when_busy =
+        can_delegate && !has_adapter && !method.is_async && stream_item.is_none() && async_held.contains(type_name);
+    let locked_inner = if throws_when_busy {
+        "alef_wasm_lock(&self.inner)?"
+    } else {
+        "self.inner.lock().unwrap()"
+    };
+
     let body = if let Some(body) = adapter_bodies.get(&adapter_key) {
         body.clone()
     } else if can_delegate {
@@ -211,15 +220,15 @@ fn gen_opaque_method(
             wasm_newtype_param_bindings(&method.params, mapper, core_import, source_crate_remaps, type_paths);
         let call_args = wasm_call_args(&method.params, opaque_types, false);
         let core_call = if is_ref_mut {
-            format!("self.inner.lock().unwrap().{}({})", method.name, call_args)
+            format!("{locked_inner}.{}({})", method.name, call_args)
         } else if needs_clone {
             if type_is_mutex_wrapped {
-                format!("self.inner.lock().unwrap().clone().{}({})", method.name, call_args)
+                format!("{locked_inner}.clone().{}({})", method.name, call_args)
             } else {
                 format!("(*self.inner).clone().{}({})", method.name, call_args)
             }
         } else if type_is_mutex_wrapped {
-            format!("self.inner.lock().unwrap().{}({})", method.name, call_args)
+            format!("{locked_inner}.{}({})", method.name, call_args)
         } else {
             format!("self.inner.{}({})", method.name, call_args)
         };
@@ -301,6 +310,16 @@ fn gen_opaque_method(
         "Result<JsValue, JsValue>".to_string()
     } else {
         return_annotation
+    };
+
+    // A body that borrows through `?` must return a `Result` even when the core call cannot fail.
+    let (body, return_annotation) = if throws_when_busy && method.error_type.is_none() {
+        (
+            format!("Ok({{\n    {body}\n    }})"),
+            mapper.wrap_return(&return_type, true),
+        )
+    } else {
+        (body, return_annotation)
     };
 
     let mut attrs = emit_rustdoc(&method.doc);

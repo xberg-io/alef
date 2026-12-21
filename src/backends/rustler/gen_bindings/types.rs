@@ -7,9 +7,12 @@ use crate::codegen::shared::binding_fields;
 use crate::codegen::type_mapper::TypeMapper;
 use crate::core::ir::{ApiSurface, EnumDef, EnumVariant, FieldDef, TypeDef, TypeRef};
 use ahash::AHashSet;
+use field_types::field_type_for_rustler;
 
+mod field_types;
 mod manual_codec;
 mod tagged_codec;
+mod unit_enum;
 mod wrap_return;
 pub(super) use wrap_return::gen_rustler_wrap_return;
 
@@ -257,50 +260,6 @@ pub(super) fn gen_rustler_config_impl(
     out
 }
 
-/// Map a field's TypeRef to a Rust type string suitable for use in a Rustler NifTaggedEnum variant.
-/// Named types are emitted by short name (the binding-layer mirror struct).
-/// Vec<Named> recurses so JSON arrays round-trip as actual arrays.
-/// Map and complex types collapse to String for JSON round-trip.
-fn field_type_for_rustler(field: &FieldDef) -> String {
-    let base = field_type_for_rustler_inner(&field.ty);
-    if field.optional && !matches!(field.ty, TypeRef::Optional(_)) {
-        format!("Option<{base}>")
-    } else {
-        base
-    }
-}
-
-fn field_type_for_rustler_inner(ty: &TypeRef) -> String {
-    use crate::core::ir::PrimitiveType;
-    match ty {
-        TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Json => "String".to_string(),
-        TypeRef::Bytes => "AlefBytes".to_string(),
-        TypeRef::Primitive(PrimitiveType::Bool) => "bool".to_string(),
-        TypeRef::Primitive(PrimitiveType::U8) => "u8".to_string(),
-        TypeRef::Primitive(PrimitiveType::U16) => "u16".to_string(),
-        TypeRef::Primitive(PrimitiveType::U32) => "u32".to_string(),
-        TypeRef::Primitive(PrimitiveType::U64) => "u64".to_string(),
-        TypeRef::Primitive(PrimitiveType::Usize) => "usize".to_string(),
-        TypeRef::Primitive(PrimitiveType::I8) => "i8".to_string(),
-        TypeRef::Primitive(PrimitiveType::I16) => "i16".to_string(),
-        TypeRef::Primitive(PrimitiveType::I32) => "i32".to_string(),
-        TypeRef::Primitive(PrimitiveType::I64) => "i64".to_string(),
-        TypeRef::Primitive(PrimitiveType::Isize) => "isize".to_string(),
-        TypeRef::Primitive(PrimitiveType::F32) => "f32".to_string(),
-        TypeRef::Primitive(PrimitiveType::F64) => "f64".to_string(),
-        TypeRef::Duration => "u64".to_string(),
-        TypeRef::Named(n) => n.clone(),
-        TypeRef::Vec(inner) => format!("Vec<{}>", field_type_for_rustler_inner(inner)),
-        TypeRef::Map(k, v) => format!(
-            "std::collections::HashMap<{}, {}>",
-            field_type_for_rustler_inner(k),
-            field_type_for_rustler_inner(v)
-        ),
-        TypeRef::Optional(inner) => format!("Option<{}>", field_type_for_rustler_inner(inner)),
-        TypeRef::Unit => "()".to_string(),
-    }
-}
-
 /// Return the serde wire name for a variant, applying serde_rename_all if set.
 fn variant_wire_name(variant: &crate::core::ir::EnumVariant, enum_def: &EnumDef) -> String {
     crate::codegen::naming::wire_variant_value(
@@ -500,7 +459,7 @@ pub(super) fn gen_rustler_flat_data_enum_from_core(
             continue;
         }
         let field_name = crate::codegen::naming::pascal_to_snake(&variant.name);
-        let wire_name = variant_wire_name(variant, enum_def);
+        let wire_name = variant_wire_name(variant, enum_def).escape_default().to_string();
 
         if variant.fields.is_empty() {
             out.push_str(&template_env::render(
@@ -624,7 +583,7 @@ pub(super) fn gen_rustler_flat_data_enum_to_core(enum_def: &EnumDef, core_import
             continue;
         }
         let field_name = crate::codegen::naming::pascal_to_snake(&variant.name);
-        let wire_name = variant_wire_name(variant, enum_def);
+        let wire_name = variant_wire_name(variant, enum_def).escape_default().to_string();
 
         if variant.fields.is_empty() {
             out.push_str(&template_env::render(
@@ -847,23 +806,7 @@ pub(super) fn gen_enum(
         if tagged_codec::uses_tagged_codec(enum_def) {
             out.push_str(&tagged_codec::gen_tagged_codec(enum_def, &declared_variants));
         }
-        let wire_names: Vec<(String, String)> = declared_variants
-            .iter()
-            .map(|variant| (variant.name.clone(), variant_wire_name(variant, enum_def)))
-            .collect();
-        let accepted = wire_names
-            .iter()
-            .map(|(_, wire)| wire.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
-        let arms = wire_names
-            .iter()
-            .map(|(variant, wire)| format!("            \"{wire}\" => Ok(Self::{variant}),"))
-            .collect::<Vec<_>>()
-            .join("\n");
-        out.push_str(&format!(
-            "impl {name} {{\n    /// Decode an atom or the serde wire-name string for this unit enum.\n    pub fn from_term(value: rustler::Term<'_>) -> Result<Self, String> {{\n        if let Ok(value) = value.decode::<Self>() {{\n            return Ok(value);\n        }}\n        let wire: String = value\n            .decode()\n            .map_err(|_| \"expected an atom or string\".to_string())?;\n        match wire.as_str() {{\n{arms}\n            other => Err(format!(\"unknown variant `{{other}}`, expected one of: {accepted}\")),\n        }}\n    }}\n}}\n"
-        ));
+        out.push_str(&unit_enum::gen_from_term(enum_def, &declared_variants));
     }
     out.push_str(&crate::codegen::generators::gen_redacted_enum_debug_impl(enum_def));
 

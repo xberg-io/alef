@@ -95,6 +95,8 @@ fn alef_block_on_in<F: std::future::Future>(
     state: Option<&std::sync::Arc<AlefCancelState>>,
     future: F,
 ) -> Option<F::Output> {
+    // Boxed before the race wraps it, which would copy it again on the caller's small stack.
+    let future = Box::pin(future);
     let Some(state) = state else {
         return Some(alef_block_on(runtime, future));
     };

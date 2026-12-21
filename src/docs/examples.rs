@@ -23,7 +23,7 @@ pub(crate) fn render_function_example(
     ffi_prefix: &str,
     crate_name: &str,
 ) -> String {
-    render_function_example_with_api(func, lang, ffi_prefix, crate_name, &ApiSurface::default(), false, "")
+    render_function_example_with_api(func, lang, ffi_prefix, crate_name, &ApiSurface::default(), "")
 }
 
 pub(crate) fn render_function_example_with_api(
@@ -32,25 +32,29 @@ pub(crate) fn render_function_example_with_api(
     ffi_prefix: &str,
     crate_name: &str,
     api: &ApiSurface,
-    elixir_bridged: bool,
     dart_bridge_class: &str,
 ) -> String {
     if let Some(example) = authored_example_block(&func.doc, lang) {
         return example;
     }
-    let call = function_call_expression(
-        func,
-        lang,
-        ffi_prefix,
-        crate_name,
-        api,
-        elixir_bridged,
-        dart_bridge_class,
-    );
+    let call = function_call_expression(func, lang, ffi_prefix, crate_name, api, true, dart_bridge_class);
+    function_example(func, lang, ffi_prefix, &call)
+}
+
+/// The Elixir example of a function a trait bridge keeps positional.
+pub(crate) fn render_positional_elixir_example(func: &FunctionDef, ffi_prefix: &str, api: &ApiSurface) -> String {
+    if let Some(example) = authored_example_block(&func.doc, Language::Elixir) {
+        return example;
+    }
+    let call = function_call_expression(func, Language::Elixir, ffi_prefix, &api.crate_name, api, false, "");
+    function_example(func, Language::Elixir, ffi_prefix, &call)
+}
+
+fn function_example(func: &FunctionDef, lang: Language, ffi_prefix: &str, call: &str) -> String {
     render_example_block(
         lang,
         render_call_statement(
-            &call,
+            call,
             &func.return_type,
             func.error_type.is_some(),
             // Every generated Dart function returns a `Future`, whatever the Rust one does.
@@ -178,11 +182,11 @@ fn function_call_expression(
     ffi_prefix: &str,
     crate_name: &str,
     api: &ApiSurface,
-    elixir_bridged: bool,
+    keyword_opts_allowed: bool,
     dart_bridge_class: &str,
 ) -> String {
     let name = func_name(&func.name, lang, ffi_prefix);
-    let args = render_args_with_api(&func.params, lang, ffi_prefix, api, elixir_bridged);
+    let args = render_args_with_api(&func.params, lang, ffi_prefix, api, keyword_opts_allowed);
     // ~keep Every alef free function becomes a `public static` member of one wrapper class in
     // the emitted C# (`gen_wrapper_class` in backends/csharp/gen_bindings/mod.rs), never a
     // bare top-level function -- C# has no free functions. `csharp_wrapper_class_name` is the
@@ -272,6 +276,7 @@ fn static_method_call(
 }
 
 fn render_args(params: &[ParamDef], lang: Language, ffi_prefix: &str) -> String {
+    // Only free functions lower trailing parameters to keywords; a method takes them in order.
     render_args_with_api(params, lang, ffi_prefix, &ApiSurface::default(), false)
 }
 
@@ -280,10 +285,10 @@ fn render_args_with_api(
     lang: Language,
     ffi_prefix: &str,
     api: &ApiSurface,
-    elixir_bridged: bool,
+    keyword_opts_allowed: bool,
 ) -> String {
-    if lang == Language::Elixir {
-        let shape = crate::docs::param_lowering::elixir_shape(params, api, elixir_bridged);
+    if lang == Language::Elixir && keyword_opts_allowed {
+        let shape = crate::docs::param_lowering::elixir_shape(params, api);
         if shape.use_keyword_opts {
             let required = params[..shape.required_count]
                 .iter()
@@ -666,7 +671,7 @@ mod tests {
                 p
             })
             .collect();
-        render_args_with_api(&params, Language::Elixir, "demo", &ApiSurface::default(), false)
+        render_args_with_api(&params, Language::Elixir, "demo", &ApiSurface::default(), true)
     }
 
     #[test]

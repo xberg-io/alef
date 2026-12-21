@@ -97,7 +97,7 @@ fn adapter_body_consumes_the_fallibly_converted_input() {
         "Js",
         &adapter_bodies,
         &ahash::AHashMap::new(),
-        &ahash::AHashSet::new(),
+        (&ahash::AHashSet::new(), &Default::default()),
         &std::collections::HashMap::new(),
         &ahash::AHashSet::new(),
         Some(&context),

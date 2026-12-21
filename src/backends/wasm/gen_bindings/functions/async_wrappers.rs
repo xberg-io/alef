@@ -4,7 +4,9 @@ use super::params::{wasm_call_args, wasm_mapped_param_type, wasm_newtype_param_b
 use super::returns::{type_has_default, wasm_mapped_return_type, wasm_wrap_return_fn, wrap_jsvalue_mapped_return};
 use crate::backends::wasm::type_map::WasmMapper;
 use crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap;
+use crate::codegen::handle_locks::{HeldHandle, borrow_handles, fresh_name};
 use crate::codegen::type_mapper::TypeMapper;
+use crate::core::ir::ParamDef;
 use crate::core::ir::{ApiSurface, FunctionDef, TypeRef};
 use ahash::AHashSet;
 
@@ -162,22 +164,7 @@ pub(super) fn gen_async_free_function(
         type_paths,
     ));
     let mut call_args = wasm_call_args(&func.params, opaque_types, has_named);
-    // A handle with `&mut self` methods is an `Arc<Mutex<_>>`; queue, then borrow through the guard. ~keep
-    for p in &func.params {
-        if p.is_ref && !p.optional && matches!(&p.ty, TypeRef::Named(n) if mutex_types.contains(n.as_str())) {
-            let_bindings.push_str(&format!(
-                "let _turn_{0} = alef_wasm_turn(&{0}.inner).await;\n    ",
-                p.name
-            ));
-            call_args = call_args.replace(
-                &format!("&{}.inner", p.name),
-                &format!(
-                    "&{}.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)",
-                    p.name
-                ),
-            );
-        }
-    }
+    lock_mutex_params(&func.params, mutex_types, &mut let_bindings, &mut call_args);
     let core_call = format!("{core_fn_path}({call_args})");
     let result = apply_return_newtype_unwrap("result", &func.return_newtype_wrapper);
     let mapped_return = wasm_mapped_return_type(&func.return_type, &func.return_newtype_wrapper, mapper);
@@ -217,4 +204,47 @@ pub(super) fn gen_async_free_function(
         },
     );
     format!("{input_dtos}{fn_code}")
+}
+
+/// A handle with `&mut self` methods is an `Arc<Mutex<_>>`; queue, then borrow through the guard. ~keep
+fn lock_mutex_params(
+    params: &[ParamDef],
+    mutex_types: &AHashSet<String>,
+    let_bindings: &mut String,
+    call_args: &mut String,
+) {
+    let held: Vec<HeldHandle<'_>> = params
+        .iter()
+        .filter(|p| p.is_ref && !p.optional)
+        .filter_map(|p| match &p.ty {
+            TypeRef::Named(type_name) if mutex_types.contains(type_name) => Some(HeldHandle {
+                name: &p.name,
+                type_name,
+                arc: format!("{}.inner", p.name),
+            }),
+            _ => None,
+        })
+        .collect();
+    let taken: Vec<&str> = params.iter().map(|p| p.name.as_str()).collect();
+    match held.as_slice() {
+        [] => return,
+        [only] => let_bindings.push_str(&format!(
+            "let {} = alef_wasm_turn(&{}).await;\n    ",
+            fresh_name(&format!("_turn_{}", only.name), &taken),
+            only.arc
+        )),
+        _ => {
+            let keys: Vec<String> = held.iter().map(|h| format!("alef_wasm_key(&{})", h.arc)).collect();
+            let_bindings.push_str(&format!(
+                "let {} = alef_wasm_turns(vec![{}]).await;\n    ",
+                fresh_name("_turns", &taken),
+                keys.join(", ")
+            ));
+        }
+    }
+    let (statements, borrows) = borrow_handles(&held, &taken);
+    let_bindings.push_str(&statements);
+    for (handle, borrow) in held.iter().zip(borrows) {
+        *call_args = call_args.replace(&format!("&{}", handle.arc), &borrow);
+    }
 }

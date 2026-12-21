@@ -13,7 +13,12 @@ fn name_unsampled(sample: String, param_name: &str) -> String {
     if !sample.contains("todo!()") {
         return sample;
     }
-    let name = crate::core::keywords::rust_raw_ident(param_name);
+    // `_` is a pattern, not a value an argument expression can name.
+    let name = if param_name == "_" {
+        "value".to_string()
+    } else {
+        crate::core::keywords::rust_raw_ident(param_name)
+    };
     sample.replace("todo!()", &name)
 }
 
@@ -52,7 +57,7 @@ pub(crate) fn rust_original_param_sample(param: &ParamDef, lang: Language, api: 
 }
 
 fn sample_syn_type(ty: &syn::Type, api: &ApiSurface) -> String {
-    if let Some(closure) = closure_sample(ty) {
+    if let Some(closure) = closure_sample(ty, false) {
         return closure;
     }
     match ty {
@@ -65,24 +70,27 @@ fn sample_syn_type(ty: &syn::Type, api: &ApiSurface) -> String {
     }
 }
 
-fn closure_sample(ty: &syn::Type) -> Option<String> {
+/// `typed` spells out the closure's argument types, for a position that gives it no expected
+/// signature to infer them from.
+fn closure_sample(ty: &syn::Type, typed: bool) -> Option<String> {
     match peel_grouped_type(ty) {
-        syn::Type::TraitObject(object) => closure_sample_from_bounds(&object.bounds),
-        syn::Type::ImplTrait(impltrait) => closure_sample_from_bounds(&impltrait.bounds),
+        syn::Type::TraitObject(object) => closure_sample_from_bounds(&object.bounds, typed),
+        syn::Type::ImplTrait(impltrait) => closure_sample_from_bounds(&impltrait.bounds, typed),
         _ => None,
     }
 }
 
 fn closure_sample_from_bounds(
     bounds: &syn::punctuated::Punctuated<syn::TypeParamBound, syn::Token![+]>,
+    typed: bool,
 ) -> Option<String> {
     bounds.iter().find_map(|bound| match bound {
-        syn::TypeParamBound::Trait(bound) => closure_sample_from_path(&bound.path),
+        syn::TypeParamBound::Trait(bound) => closure_sample_from_path(&bound.path, typed),
         _ => None,
     })
 }
 
-fn closure_sample_from_path(path: &syn::Path) -> Option<String> {
+fn closure_sample_from_path(path: &syn::Path, typed: bool) -> Option<String> {
     let segment = path.segments.last()?;
     let name = segment.ident.to_string();
     if !matches!(name.as_str(), "Fn" | "FnMut" | "FnOnce") {
@@ -96,8 +104,37 @@ fn closure_sample_from_path(path: &syn::Path) -> Option<String> {
     {
         return None;
     }
-    let placeholders = vec!["_"; arguments.inputs.len()].join(", ");
+    let placeholders = arguments
+        .inputs
+        .iter()
+        .map(|input| {
+            if typed {
+                format!("_: {}", type_text(&input.ty))
+            } else {
+                "_".to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
     Some(format!("|{placeholders}| {{}}"))
+}
+
+/// Source spelling of a callback argument type.
+fn type_text(ty: &syn::Type) -> String {
+    match peel_grouped_type(ty) {
+        syn::Type::Reference(reference) => {
+            let lifetime = reference.lifetime.as_ref().map(|lifetime| format!("{lifetime} "));
+            let mutability = if reference.mutability.is_some() { "mut " } else { "" };
+            let elem = type_text(&reference.elem);
+            format!("&{}{mutability}{elem}", lifetime.unwrap_or_default())
+        }
+        syn::Type::Slice(slice) => format!("[{}]", type_text(&slice.elem)),
+        other => quote::quote!(#other)
+            .to_string()
+            .replace(" :: ", "::")
+            .replace(" < ", "<")
+            .replace(" >", ">"),
+    }
 }
 
 fn sample_reference(reference: &syn::TypeReference, api: &ApiSurface) -> String {
@@ -133,7 +170,8 @@ fn sample_path_type(path: &syn::Path, api: &ApiSurface) -> String {
             let Some(inner) = argument else {
                 return "todo!()".to_string();
             };
-            if let Some(closure) = closure_sample(inner) {
+            let erases_signature = matches!(ident.as_str(), "Mutex" | "RwLock" | "RefCell" | "Cell");
+            if let Some(closure) = closure_sample(inner, erases_signature) {
                 return format!("{path}::new({closure})");
             }
             if is_unsized_type(inner) {

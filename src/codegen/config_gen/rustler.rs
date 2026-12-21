@@ -294,7 +294,10 @@ fn term_field_decode(
                 decoded
             };
         }
-        if let Some(unit_enum) = unit_enum_type(inner, unit_enums) {
+        // Bare elements only, for the same reason: `unit_enum_type` would see through `Option`.
+        if let TypeRef::Named(unit_enum) = inner.as_ref()
+            && unit_enums.contains(unit_enum)
+        {
             let decoded = format!(
                 "value.decode::<rustler::ListIterator>().map_err(|_| \"{key}: expected a list of {unit_enum}\".to_string())?\
                  .map({unit_enum}::from_term).collect::<Result<Vec<{unit_enum}>, String>>()?"
