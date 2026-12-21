@@ -470,7 +470,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_method_result_presence_wrapper
             crate::alef_context! { qualified => qualified, method_name => method_name.clone(), call_args => call_args },
         ));
     } else if method.is_async {
-        let call = format!("get_ffi_runtime().block_on(async {{ obj.{method_name}({call_args}).await }})");
+        let call = format!("alef_block_on(get_ffi_runtime(), async {{ obj.{method_name}({call_args}).await }})");
         out.push_str(&crate::backends::ffi::template_env::render(
             "call_with_result.jinja",
             crate::alef_context! { call => call },
@@ -544,7 +544,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_free_function_result_presence_
 
     let call_args = func.params.iter().map(presence_call_arg).collect::<Vec<_>>().join(", ");
     let call = if func.is_async {
-        format!("get_ffi_runtime().block_on(async {{ {core_fn_path}({call_args}).await }})")
+        format!("alef_block_on(get_ffi_runtime(), async {{ {core_fn_path}({call_args}).await }})")
     } else {
         format!("{core_fn_path}({call_args})")
     };

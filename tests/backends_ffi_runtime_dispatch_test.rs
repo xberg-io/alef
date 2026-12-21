@@ -1,0 +1,67 @@
+//! Behaviour of the runtime helper emitted into generated FFI crates. `block_on` polls on the calling
+//! host thread, so a deep future overflows that thread's stack and a re-entrant call from a runtime
+//! thread panics. The template has no placeholders, so it is compiled here exactly as emitted.
+
+use std::sync::Mutex;
+
+include!("../src/backends/ffi/templates/ffi_tokio_runtime.jinja");
+
+const SMALL_HOST_STACK_BYTES: usize = 512 * 1024;
+const DEEP_FRAMES: u32 = 96;
+
+fn burn_stack(depth: u32) -> u64 {
+    let mut frame = [0u8; 64 * 1024];
+    frame[depth as usize % frame.len()] = 1;
+    std::hint::black_box(&mut frame);
+    let below = if depth == 0 { 0 } else { burn_stack(depth - 1) };
+    below + u64::from(std::hint::black_box(&frame)[depth as usize % frame.len()])
+}
+
+fn on_small_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    std::thread::Builder::new()
+        .stack_size(SMALL_HOST_STACK_BYTES)
+        .spawn(work)
+        .expect("spawn host thread")
+        .join()
+        .expect("host thread")
+}
+
+#[test]
+fn should_run_a_deep_future_from_a_small_host_stack() {
+    let sum = on_small_thread(|| alef_block_on(get_ffi_runtime(), async { burn_stack(DEEP_FRAMES) }));
+
+    assert_eq!(sum, u64::from(DEEP_FRAMES) + 1);
+}
+
+#[test]
+fn should_drive_a_non_send_future_that_borrows_from_the_caller() {
+    let state = Mutex::new(1_u64);
+    let mut seen = 0_u64;
+
+    alef_block_on(get_ffi_runtime(), async {
+        let guard = state.lock().expect("lock");
+        tokio::task::yield_now().await;
+        seen = *guard;
+    });
+
+    assert_eq!(seen, 1);
+}
+
+#[test]
+fn should_allow_a_nested_call_from_a_runtime_worker() {
+    let sum = alef_block_on(get_ffi_runtime(), async {
+        tokio::spawn(async { alef_block_on(get_ffi_runtime(), async { 2_u64 }) })
+            .await
+            .expect("task")
+    });
+
+    assert_eq!(sum, 2);
+}
+
+#[test]
+fn should_resume_a_panic_on_the_calling_thread() {
+    let outcome = std::panic::catch_unwind(|| alef_block_on(get_ffi_runtime(), async { panic!("inside future") }));
+
+    let payload: Box<dyn std::any::Any + Send> = outcome.map(|()| ()).expect_err("the future panicked");
+    assert_eq!(payload.downcast_ref::<&str>(), Some(&"inside future"));
+}

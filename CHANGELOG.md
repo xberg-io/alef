@@ -26,6 +26,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- C FFI (and Go, Java, C#, Zig and C through it): async exports, streams and service entrypoints ran
+  their future on the calling host thread, so a deep future segfaulted the host and a callback that
+  called back into the library panicked with "Cannot start a runtime from within a runtime". Futures
+  now run on the 16 MiB threads of the one shared runtime while the caller waits; service entrypoints
+  no longer build a runtime per call. Callback streams still invoke the callback on the calling thread.
+- C FFI: an `async` static constructor no longer produces a crate that fails to compile, and has the
+  `_cancellable` sibling the Go binding calls.
+- Go: a trait bridge whose methods pass only strings no longer imports `encoding/json` without using it.
 - Fixed a test that still set the removed `readme.config` key and unformatted test code, which stopped CI
   before any test ran.
 - Node/NAPI: structs with a carried skipped field no longer emit a whitespace-only line that made

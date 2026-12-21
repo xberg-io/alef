@@ -96,13 +96,13 @@ fn alef_block_on_in<F: std::future::Future>(
     future: F,
 ) -> Option<F::Output> {
     let Some(state) = state else {
-        return Some(runtime.block_on(future));
+        return Some(alef_block_on(runtime, future));
     };
     if state.is_cancelled() {
         set_last_error(ALEF_FFI_CANCELLED_ERROR, "operation cancelled");
         return None;
     }
-    let outcome = runtime.block_on(alef_race_cancel(state, future));
+    let outcome = alef_block_on(runtime, alef_race_cancel(state, future));
     if outcome.is_none() {
         set_last_error(ALEF_FFI_CANCELLED_ERROR, "operation cancelled");
     }

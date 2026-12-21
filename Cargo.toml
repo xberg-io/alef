@@ -132,6 +132,8 @@ windows-sys = { version = "0.101", features = [
 cbindgen = "0.29"
 criterion = { version = "0.8", features = ["html_reports"] }
 insta = { version = "1.49", features = ["redactions"] }
+# Compiles the runtime helper of the generated FFI crates in its behaviour test. ~keep
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 tracing-test = "0.2"
 
 # Diagnostics must flow through `tracing`; genuine command results through the sanctioned

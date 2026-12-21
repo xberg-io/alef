@@ -2,6 +2,10 @@
 // future (a nested archive member, a multi-stage OCR pipeline), and a stack overflow
 // aborts the process with SIGBUS instead of raising a catchable panic.
 const FFI_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
+// ~keep Every blocking export holds one blocking-pool thread while it runs, and core code
+// (callback bridges, file and DNS work) needs further ones from the same pool. The default cap of
+// 512 would deadlock that many concurrent host threads.
+const FFI_RUNTIME_MAX_BLOCKING_THREADS: usize = 4096;
 
 fn get_ffi_runtime() -> &'static tokio::runtime::Runtime {
     use std::sync::OnceLock;
@@ -10,7 +14,54 @@ fn get_ffi_runtime() -> &'static tokio::runtime::Runtime {
         tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .thread_stack_size(FFI_RUNTIME_STACK_SIZE_BYTES)
+            .max_blocking_threads(FFI_RUNTIME_MAX_BLOCKING_THREADS)
             .build()
             .expect("Failed to create tokio runtime")
     })
+}
+
+struct AlefSend<T>(T);
+
+// SAFETY: only `alef_block_on` builds this, and the thread that owns the value is blocked for as
+// long as the other thread uses it, so the two never touch it at the same time.
+unsafe impl<T> Send for AlefSend<T> {}
+
+impl<T> AlefSend<T> {
+    fn into_inner(self) -> T {
+        self.0
+    }
+}
+
+// ~keep `Runtime::block_on` polls on the calling host thread, whose stack can be a few hundred KiB,
+// and panics when a host callback re-enters the library from a runtime thread. The future is driven
+// on a wide blocking-pool thread of the shared runtime instead, while the caller waits. The blocking
+// pool, not `spawn`, because the future may hold a lock guard and is then not `Send`.
+fn alef_block_on<F: std::future::Future>(runtime: &tokio::runtime::Runtime, future: F) -> F::Output {
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    let handle = runtime.handle().clone();
+    let future = AlefSend(future);
+    let job: Box<dyn FnOnce() + Send + '_> = Box::new(move || {
+        let future = future.into_inner();
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handle.block_on(future)));
+        let _ = sender.send(AlefSend(outcome));
+    });
+    // SAFETY: only the lifetime changes. This function does not return before `job` has sent its
+    // result or been dropped, so every borrow inside the future outlives its use.
+    let job = unsafe {
+        std::mem::transmute::<Box<dyn FnOnce() + Send + '_>, Box<dyn FnOnce() + Send + 'static>>(job)
+    };
+    runtime.spawn_blocking(job);
+    let in_multi_thread_runtime = tokio::runtime::Handle::try_current()
+        .is_ok_and(|current| current.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread);
+    let received = if in_multi_thread_runtime {
+        // A waiting worker must hand its core off, or nothing drives the timers and I/O.
+        tokio::task::block_in_place(|| receiver.recv())
+    } else {
+        receiver.recv()
+    };
+    match received.map(AlefSend::into_inner) {
+        Ok(Ok(output)) => output,
+        Ok(Err(panic)) => std::panic::resume_unwind(panic),
+        Err(_) => std::panic::panic_any("the FFI runtime dropped a call before running it"),
+    }
 }

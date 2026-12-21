@@ -30,37 +30,37 @@ clear_last_error();
 
     let rt = get_ffi_runtime();
 
-    let result = rt.block_on(async {
+    let mut stream = match alef_block_on(rt, async { {{ core_call }}.await }) {
+        Ok(stream) => Box::pin(stream),
+        Err(e) => {
+            set_last_error(99, &format!("{{ prefix }}_{{ name }}: failed to open stream: {e}"));
+            return -1;
+        }
+    };
+
+    let result: Result<(), String> = loop {
         use futures_util::StreamExt;
 
-        let mut stream = match {{ core_call }}.await {
-            Ok(s) => s,
-            Err(e) => return Err(format!("{{ prefix }}_{{ name }}: failed to open stream: {e}")),
-        };
-
-        loop {
-            match stream.next().await {
-                None => break,
-                Some(Err(e)) => return Err(format!("{{ prefix }}_{{ name }}: stream error: {e}")),
-                Some(Ok(chunk)) => {
-                    let chunk_json = match serde_json::to_string(&chunk) {
-                        Ok(s) => s,
-                        Err(e) => return Err(format!("{{ prefix }}_{{ name }}: failed to serialise chunk: {e}")),
-                    };
-                    match std::ffi::CString::new(chunk_json) {
-                        Ok(c_str) => {
-                            // SAFETY: `callback` is a valid function pointer supplied by the caller.
-                            // `c_str.as_ptr()` is valid for this block scope.
-                            // `user_data` is forwarded as-is; ownership stays with the caller.
-                            unsafe { callback(c_str.as_ptr(), user_data) };
-                        }
-                        Err(e) => return Err(format!("{{ prefix }}_{{ name }}: chunk JSON contained NUL byte: {e}")),
+        match alef_block_on(rt, stream.next()) {
+            None => break Ok(()),
+            Some(Err(e)) => break Err(format!("{{ prefix }}_{{ name }}: stream error: {e}")),
+            Some(Ok(chunk)) => {
+                let chunk_json = match serde_json::to_string(&chunk) {
+                    Ok(s) => s,
+                    Err(e) => break Err(format!("{{ prefix }}_{{ name }}: failed to serialise chunk: {e}")),
+                };
+                match std::ffi::CString::new(chunk_json) {
+                    Ok(c_str) => {
+                        // SAFETY: `callback` is a valid function pointer supplied by the caller.
+                        // `c_str.as_ptr()` is valid for this block scope.
+                        // `user_data` is forwarded as-is; ownership stays with the caller.
+                        unsafe { callback(c_str.as_ptr(), user_data) };
                     }
+                    Err(e) => break Err(format!("{{ prefix }}_{{ name }}: chunk JSON contained NUL byte: {e}")),
                 }
             }
         }
-        Ok(())
-    });
+    };
 
     match result {
         Ok(()) => 0,

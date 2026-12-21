@@ -597,7 +597,7 @@ fn gen_method_wrapper_impl(
             let call = if cancellable {
                 cancellable_block_on(&future, &cancelled_ret)
             } else {
-                format!("get_ffi_runtime().block_on(async {{ {future} }})")
+                format!("alef_block_on(get_ffi_runtime(), async {{ {future} }})")
             };
             if can_inline {
                 out.push_str(&crate::backends::ffi::template_env::render(
@@ -1357,7 +1357,7 @@ fn gen_free_function_impl(
             let call = if cancellable {
                 cancellable_block_on(&future, &cancelled_ret)
             } else {
-                format!("get_ffi_runtime().block_on(async {{ {future} }})")
+                format!("alef_block_on(get_ffi_runtime(), async {{ {future} }})")
             };
             if can_inline_fn {
                 out.push_str(&crate::backends::ffi::template_env::render(

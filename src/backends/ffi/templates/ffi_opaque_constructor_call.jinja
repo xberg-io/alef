@@ -1,1 +1,8 @@
-    let result = {{ qualified }}::{{ method_name }}({{ call_args }});
+{% if cancellable %}    let future = async { {{ qualified }}::{{ method_name }}({{ call_args }}).await };
+    let result = match alef_block_on_in(get_ffi_runtime(), alef_cancel.as_ref(), future) {
+        Some(value) => value,
+        None => return 0,
+    };
+{% elif is_async %}    let result = alef_block_on(get_ffi_runtime(), async { {{ qualified }}::{{ method_name }}({{ call_args }}).await });
+{% else %}    let result = {{ qualified }}::{{ method_name }}({{ call_args }});
+{% endif %}

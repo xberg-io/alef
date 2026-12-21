@@ -387,14 +387,18 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
         if typ.is_opaque {
             for method in &typ.methods {
                 if is_static_constructor(method, &typ.name) {
-                    builder.add_item(&gen_opaque_static_constructor(
-                        typ,
-                        method,
-                        prefix,
-                        &core_import,
-                        path_map,
-                        ffi_param_enums,
-                    ));
+                    let variants: &[bool] = if method.is_async { &[false, true] } else { &[false] };
+                    for &cancellable in variants {
+                        builder.add_item(&gen_opaque_static_constructor(
+                            typ,
+                            method,
+                            prefix,
+                            &core_import,
+                            path_map,
+                            ffi_param_enums,
+                            cancellable,
+                        ));
+                    }
                 }
             }
         }
@@ -605,7 +609,8 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
         api.functions.iter().any(|f| f.is_async) || api.types.iter().any(|t| t.methods.iter().any(|m| m.is_async));
     // A stream handle drives the shared runtime too, so a crate with streaming adapters but no
     // async unary call still needs the helper.
-    if has_async_functions || has_streaming_adapters {
+    let has_async_entrypoints = api.services.iter().any(|s| s.entrypoints.iter().any(|e| e.is_async));
+    if has_async_functions || has_streaming_adapters || has_async_entrypoints {
         builder.add_item(&gen_ffi_tokio_runtime());
     }
     if has_async_functions || has_streaming_adapters {
