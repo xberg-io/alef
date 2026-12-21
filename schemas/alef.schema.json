@@ -7750,7 +7750,7 @@
               "type": "null"
             }
           ],
-          "description": "Command(s) to run before the main test commands; aborts on failure. Also runs ahead of\n`e2e` (e.g. building the native library the e2e suite loads), since `before` commonly\nsets up state both phases depend on."
+          "description": "Command(s) to run before the main test commands; aborts on failure. Also runs ahead of\n`e2e` (e.g. building the native library the e2e suite loads), since `before` commonly\nsets up state both phases depend on. Skipped when `precondition` fails."
         },
         "command": {
           "anyOf": [
