@@ -35,6 +35,10 @@ fn should_run_a_deep_future_from_a_small_host_stack() {
 }
 
 #[test]
+#[allow(
+    clippy::await_holding_lock,
+    reason = "the guard across the await is the case under test"
+)]
 fn should_drive_a_non_send_future_that_borrows_from_the_caller() {
     let state = Mutex::new(1_u64);
     let mut seen = 0_u64;
@@ -63,6 +67,6 @@ fn should_allow_a_nested_call_from_a_runtime_worker() {
 fn should_resume_a_panic_on_the_calling_thread() {
     let outcome = std::panic::catch_unwind(|| alef_block_on(get_ffi_runtime(), async { panic!("inside future") }));
 
-    let payload: Box<dyn std::any::Any + Send> = outcome.map(|()| ()).expect_err("the future panicked");
+    let payload: Box<dyn std::any::Any + Send> = outcome.expect_err("the future panicked");
     assert_eq!(payload.downcast_ref::<&str>(), Some(&"inside future"));
 }

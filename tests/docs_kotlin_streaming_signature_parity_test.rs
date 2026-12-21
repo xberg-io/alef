@@ -149,8 +149,7 @@ struct StreamingShape {
 }
 
 fn extract_backend_shape(engine_kt: &str) -> StreamingShape {
-    let re =
-        regex::Regex::new(r"fun (\w+)\(([^)]*)\): ([\w.<>]+) = kotlinx\.coroutines\.flow\.flow \{").unwrap();
+    let re = regex::Regex::new(r"fun (\w+)\(([^)]*)\): ([\w.<>]+) = kotlinx\.coroutines\.flow\.flow \{").unwrap();
     let caps = re
         .captures(engine_kt)
         .unwrap_or_else(|| panic!("no streaming method wrapper found in:\n{engine_kt}"));

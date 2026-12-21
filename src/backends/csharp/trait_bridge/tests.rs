@@ -462,7 +462,10 @@ fn should_hand_a_string_result_to_rust_without_json_encoding_it() {
 
     let content = gen_trait_bridges_file("SampleCrate", "sample_crate", &bridges, &visible_types).content;
 
-    assert!(content.contains("methodResult"), "the method slot must be generated:\n{content}");
+    assert!(
+        content.contains("methodResult"),
+        "the method slot must be generated:\n{content}"
+    );
     assert!(
         !content.contains("ToJsonString(methodResult)"),
         "a JSON-encoded string reaches Rust with its quotes:\n{content}"

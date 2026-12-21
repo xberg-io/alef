@@ -38,11 +38,15 @@ fn runtime() -> &'static Runtime {
     // future (a nested archive member, a multi-stage OCR pipeline), and a stack overflow
     // aborts the process with SIGBUS instead of raising a catchable panic.
     const SHARED_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
+    // Every blocking export holds one blocking-pool thread while it runs, and core code needs
+    // further ones from the same pool. The default cap of 512 would deadlock that many callers.
+    const SHARED_RUNTIME_MAX_BLOCKING_THREADS: usize = 4096;
     static RT: OnceLock<Runtime> = OnceLock::new();
     RT.get_or_init(|| {
         tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .thread_stack_size(SHARED_RUNTIME_STACK_SIZE_BYTES)
+            .max_blocking_threads(SHARED_RUNTIME_MAX_BLOCKING_THREADS)
             .build()
             .expect("create tokio runtime")
     })
@@ -263,6 +267,51 @@ fn jni_dispatch_json(
     let jstr = unsafe { JString::from_raw(env, result.into_raw()) };
     jstring_to_string(env, jstr)
 }
+struct AlefSend<T>(T);
+
+// SAFETY: only `alef_block_on` builds this, and the thread that owns the value is blocked for as
+// long as the other thread uses it, so the two never touch it at the same time.
+unsafe impl<T> Send for AlefSend<T> {}
+
+impl<T> AlefSend<T> {
+    fn into_inner(self) -> T {
+        self.0
+    }
+}
+
+// `Runtime::block_on` polls on the calling host thread, whose stack can be a few hundred KiB, so
+// a deep future overflows it, and it panics when a host callback re-enters the library from a runtime
+// thread. The future is driven on a wide blocking-pool thread of the shared runtime instead, while the
+// caller waits. The blocking pool, not `spawn`, because a future holding a lock guard is not `Send`.
+fn alef_block_on<F: std::future::Future>(runtime: &tokio::runtime::Runtime, future: F) -> F::Output {
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    let handle = runtime.handle().clone();
+    let future = AlefSend(future);
+    let job: Box<dyn FnOnce() + Send + '_> = Box::new(move || {
+        let future = future.into_inner();
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handle.block_on(future)));
+        let _ = sender.send(AlefSend(outcome));
+    });
+    // SAFETY: only the lifetime changes. This function does not return before `job` has sent its
+    // result or been dropped, so every borrow inside the future outlives its use.
+    let job = unsafe {
+        std::mem::transmute::<Box<dyn FnOnce() + Send + '_>, Box<dyn FnOnce() + Send + 'static>>(job)
+    };
+    runtime.spawn_blocking(job);
+    let in_multi_thread_runtime = tokio::runtime::Handle::try_current()
+        .is_ok_and(|current| current.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread);
+    let received = if in_multi_thread_runtime {
+        // A waiting worker must hand its core off, or nothing drives the timers and I/O.
+        tokio::task::block_in_place(|| receiver.recv())
+    } else {
+        receiver.recv()
+    };
+    match received.map(AlefSend::into_inner) {
+        Ok(Ok(output)) => output,
+        Ok(Err(panic)) => std::panic::resume_unwind(panic),
+        Err(_) => std::panic::panic_any("the runtime dropped a call before running it"),
+    }
+}
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_dev_sample_1crate_demo_DemoBridge_nativeCreateClient(
     mut env: EnvUnowned,
@@ -277,7 +326,7 @@ pub unsafe extern "system" fn Java_dev_sample_1crate_demo_DemoBridge_nativeCreat
         Ok(s) => s,
         Err(e) => { throw_jni_error(env, &e.to_string()); return 0; }
     };
-    let result = runtime().block_on(core_crate::create_client(api_key));
+    let result = alef_block_on(runtime(), core_crate::create_client(api_key));
     match result {
         Err(e) => {
             throw_jni_error_from(env, &e);
@@ -319,7 +368,7 @@ pub unsafe extern "system" fn Java_dev_sample_1crate_demo_DemoBridge_nativeDemoC
         Ok(s) => s,
         Err(_) => req_str,
     };
-    let v = runtime().block_on(client.do_thing(input));
+    let v = alef_block_on(runtime(), client.do_thing(input));
     string_to_jstring(env, v)
     }) else {
         return std::ptr::null_mut();
@@ -344,7 +393,7 @@ pub unsafe extern "system" fn Java_dev_sample_1crate_demo_DemoBridge_nativeDemoC
     // valid until nativeFree is called. The Kotlin AutoCloseable.close() guarantee
     // ensures the handle outlives this call.
     let client: &core_crate::DemoClient = unsafe { &*(handle as *const core_crate::DemoClient) };
-    let v = runtime().block_on(client.ping());
+    let v = alef_block_on(runtime(), client.ping());
     v
     }) else {
         return false;
@@ -369,7 +418,7 @@ pub unsafe extern "system" fn Java_dev_sample_1crate_demo_DemoBridge_nativeDemoC
     // valid until nativeFree is called. The Kotlin AutoCloseable.close() guarantee
     // ensures the handle outlives this call.
     let client: &core_crate::DemoClient = unsafe { &*(handle as *const core_crate::DemoClient) };
-    let v = runtime().block_on(client.fetch_blob());
+    let v = alef_block_on(runtime(), client.fetch_blob());
     match env.byte_array_from_slice(&v) {
         Ok(arr) => { use jni::objects::JObject; JObject::from(arr).into_raw() as jbyteArray }
         Err(_) => std::ptr::null_mut(),

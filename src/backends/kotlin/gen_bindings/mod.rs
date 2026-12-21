@@ -540,10 +540,7 @@ fn collect_user_types(ty: &TypeRef, out: &mut BTreeSet<String>) {
 
 /// Emit a `Flow<ChunkType>` method that drains the `Stream` of the wrapped Java method on the IO
 /// dispatcher.
-fn emit_streaming_client_method(
-    adapter: &crate::core::config::AdapterConfig,
-    out: &mut String,
-) {
+fn emit_streaming_client_method(adapter: &crate::core::config::AdapterConfig, out: &mut String) {
     let method_name = to_lower_camel(&adapter.name);
     let item_type = adapter.item_type.as_deref().unwrap_or("Any");
     let params: Vec<String> = adapter
