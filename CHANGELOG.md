@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Generated Homebrew bats assertions fail the test on macOS's bash 3.2. A failed `[[ ]]` that was not the
+  last command was ignored there, so a suite could pass with failing checks.
 - Fixed a test that still set the removed `readme.config` key and unformatted test code, which stopped CI
   before any test ran.
 - Node/NAPI: structs with a carried skipped field no longer emit a whitespace-only line that made

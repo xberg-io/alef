@@ -2,4 +2,4 @@
   # ~keep Fixture expectations are literal data, not shell expressions.
   # shellcheck disable=SC2016
 {% endif %}
-  [[ "$val_{{ identifier }}" == '{{ expected }}' ]]
+  [[ "$val_{{ identifier }}" == '{{ expected }}' ]] || return 1

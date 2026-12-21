@@ -3,15 +3,15 @@
   # shellcheck disable=SC2016
 {% endif %}
 {% if kind == "equals" %}
-  [[ "${{ actual }}" == {{ expected }} ]]
+  [[ "${{ actual }}" == {{ expected }} ]] || return 1
 {% elif kind == "contains" %}
-  [[ "${{ actual }}" == *{{ expected }}* ]]
+  [[ "${{ actual }}" == *{{ expected }}* ]] || return 1
 {% elif kind == "not_contains" %}
-  [[ "${{ actual }}" != *{{ expected }}* ]]
+  [[ "${{ actual }}" != *{{ expected }}* ]] || return 1
 {% elif kind == "not_empty" %}
-  [[ -n "${{ actual }}" && "${{ actual }}" != null && "${{ actual }}" != '[]' && "${{ actual }}" != '{}' ]]
+  [[ -n "${{ actual }}" && "${{ actual }}" != null && "${{ actual }}" != '[]' && "${{ actual }}" != '{}' ]] || return 1
 {% elif kind == "is_empty" %}
-  [[ -z "${{ actual }}" ]]
+  [[ -z "${{ actual }}" ]] || return 1
 {% else %}
-  jq -en --arg actual "${{ actual }}" --arg expected {{ expected }} '($actual | tonumber) {{ operator }} ($expected | tonumber)' >/dev/null
+  jq -en --arg actual "${{ actual }}" --arg expected {{ expected }} '($actual | tonumber) {{ operator }} ($expected | tonumber)' >/dev/null || return 1
 {% endif %}
