@@ -110,3 +110,8 @@ blake3 = "81e93e45a956b834cb63a2e118b5066ff038da2d141dbbc4e75db2c18d9b146b"
 number = 34
 status = "accepted"
 blake3 = "360faf51b913c043d07a0f0db8023e9ff1874d2084353e0fd66c4c5b52ed1268"
+
+[adrs."adrs/0035-poll-c-family-and-jni-futures-on-runtime-worker-stacks.md"]
+number = 35
+status = "accepted"
+blake3 = "86b3a43a74864bd2cb3dd22880ac92d132f0fdf349dca6dfabca3c24652eca27"
