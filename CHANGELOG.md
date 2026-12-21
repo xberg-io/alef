@@ -142,6 +142,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (E0308/E0599/E0425 in `frb_generated.rs`).
 - Elixir/Rustler: async NIFs poll their future on a 16 MiB thread instead of the BEAM dirty
   scheduler's own stack, so a deep future no longer kills the VM with SIGBUS.
+- E2E: the Zig suite's mock server is started by a launcher (`mock_server_launcher.zig`) around each
+  test binary. Zig 0.17 runs `build.zig` and the tests in separate processes, so the server spawned
+  while configuring was gone before the tests ran.
 
 ## [0.135.24] - 2026-12-15
 
