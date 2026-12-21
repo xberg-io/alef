@@ -218,6 +218,34 @@ fn is_stopped_handle_site(relative: &str, lines: &[&str], index: usize) -> bool 
         && !window.contains("block_on")
 }
 
+// The export threads of the C-family and JNI runtime are only the blocking pool of this runtime, which
+// `thread_stack_size` does size. Nothing may drive the runtime itself. ~keep
+fn is_blocking_pool_only_site(content: &str, lines: &[&str], index: usize) -> bool {
+    let end = (index + STACK_SIZE_LOOKAHEAD_LINES).min(lines.len());
+    let builder = lines[index..end].join("\n");
+    builder.contains(".thread_name(\"alef-export\")")
+        && builder.contains(STACK_SIZE_SETTER)
+        && content.contains("threads.spawn_blocking(")
+        && !content.contains("threads.block_on(")
+        && !content.contains("alef_export_threads().block_on(")
+}
+
+#[test]
+fn blocking_pool_exception_rejects_unsized_or_driven_runtimes() {
+    let source = "Builder::new_current_thread()\n.thread_name(\"alef-export\")\n\
+                  .thread_stack_size(SIZE)\nthreads.spawn_blocking(job);";
+    let exempt = |source: &str| is_blocking_pool_only_site(source, &source.lines().collect::<Vec<_>>(), 0);
+    assert!(exempt(source));
+    for invalid in [
+        source.replace(".thread_stack_size(SIZE)", ""),
+        source.replace("alef-export", "other"),
+        format!("{source}\nthreads.block_on(work);"),
+        format!("{source}\nalef_export_threads().block_on(work);"),
+    ] {
+        assert!(!exempt(&invalid), "{invalid}");
+    }
+}
+
 #[test]
 fn stopped_handle_exception_rejects_live_or_driven_runtimes() {
     let path = "src/backends/pyo3/templates/managed_runtime.rs.jinja";
@@ -287,7 +315,10 @@ fn scan(files: &[PathBuf], repo_root: &Path) -> ScanReport {
                     .collect::<Vec<&str>>()
                     .join("\n");
                 let widened = window.contains(THREAD_BUILDER) && window.contains(THREAD_STACK_SIZE_SETTER);
-                if !widened && !is_stopped_handle_site(&relative, &lines, index) {
+                if !widened
+                    && !is_stopped_handle_site(&relative, &lines, index)
+                    && !is_blocking_pool_only_site(&content, &lines, index)
+                {
                     report.unwidened_calling_thread.push((relative.to_string(), location));
                 }
             }

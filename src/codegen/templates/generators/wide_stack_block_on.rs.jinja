@@ -1,39 +1,68 @@
 /// The process-wide runtime, built on first use.
-///
-// ~keep Keyed by process id: a forked child inherits the runtime without its worker threads, so it
-// builds its own and leaks the parent's. No lock, because one held by another thread during `fork`
-// stays held in the child.
 fn alef_process_runtime(build: fn() -> tokio::runtime::Runtime) -> &'static tokio::runtime::Runtime {
-    use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
-    static RUNTIME: AtomicPtr<(u32, tokio::runtime::Runtime)> = AtomicPtr::new(std::ptr::null_mut());
-    static BUILDER: AtomicU32 = AtomicU32::new(0);
+    static RUNTIME: std::sync::atomic::AtomicPtr<(u32, tokio::runtime::Runtime)> =
+        std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+    static BUILDER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    alef_per_process(&RUNTIME, &BUILDER, build)
+}
 
-    struct Abandon;
+/// The threads that export calls poll their futures on.
+///
+// ~keep A pool apart from the shared runtime's: a future takes blocking threads of that runtime
+// (callbacks, DNS, files), so exports waiting on its pool would fill it and deadlock. Uncapped,
+// because a callback that calls back into the library holds one thread per level. Idle threads are
+// reused and exit after tokio's keep-alive. No worker or driver ever runs on this runtime.
+fn alef_export_threads() -> &'static tokio::runtime::Runtime {
+    const STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
+    static THREADS: std::sync::atomic::AtomicPtr<(u32, tokio::runtime::Runtime)> =
+        std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+    static BUILDER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    alef_per_process(&THREADS, &BUILDER, || {
+        tokio::runtime::Builder::new_current_thread()
+            .thread_name("alef-export")
+            .thread_stack_size(STACK_SIZE_BYTES)
+            .max_blocking_threads(i32::MAX as usize)
+            .build()
+            .expect("Failed to create the export threads")
+    })
+}
+
+// ~keep Keyed by process id: a forked child inherits a runtime without its threads, so it builds its
+// own and leaks the parent's. No lock, because one held by another thread during `fork` stays held
+// in the child.
+fn alef_per_process(
+    published: &'static std::sync::atomic::AtomicPtr<(u32, tokio::runtime::Runtime)>,
+    building: &'static std::sync::atomic::AtomicU32,
+    build: fn() -> tokio::runtime::Runtime,
+) -> &'static tokio::runtime::Runtime {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    struct Abandon(&'static AtomicU32);
     impl Drop for Abandon {
         fn drop(&mut self) {
-            BUILDER.store(0, Ordering::Release);
+            self.0.store(0, Ordering::Release);
         }
     }
 
     let process = std::process::id();
     loop {
         // SAFETY: a published runtime is leaked, never freed.
-        if let Some((owner, runtime)) = unsafe { RUNTIME.load(Ordering::Acquire).as_ref() }
+        if let Some((owner, runtime)) = unsafe { published.load(Ordering::Acquire).as_ref() }
             && *owner == process
         {
             return runtime;
         }
-        let builder = BUILDER.load(Ordering::Acquire);
+        let builder = building.load(Ordering::Acquire);
         if builder != process
-            && BUILDER
+            && building
                 .compare_exchange(builder, process, Ordering::AcqRel, Ordering::Acquire)
                 .is_ok()
         {
-            let abandon = Abandon;
-            let published = Box::leak(Box::new((process, build())));
+            let abandon = Abandon(building);
+            let built = Box::leak(Box::new((process, build())));
             std::mem::forget(abandon);
-            RUNTIME.store(published, Ordering::Release);
-            return &published.1;
+            published.store(built, Ordering::Release);
+            return &built.1;
         }
         std::thread::yield_now();
     }
@@ -86,11 +115,31 @@ impl<T> Drop for AlefReply<T> {
     }
 }
 
+/// Aborts if dropped by an unwind.
+///
+// ~keep Armed while a job that borrows from the caller's frame may be queued: tokio panics in
+// `spawn_blocking` when the OS refuses a first thread and leaves the job in its queue, so neither
+// unwinding nor waiting is possible.
+struct AlefAbortOnUnwind;
+
+impl Drop for AlefAbortOnUnwind {
+    fn drop(&mut self) {
+        std::process::abort();
+    }
+}
+
 // ~keep `Runtime::block_on` polls on the calling host thread, whose stack can be a few hundred KiB, so
 // a deep future overflows it, and it panics when a host callback re-enters the library from a runtime
-// thread. The future is driven on a wide blocking-pool thread of the shared runtime instead, while the
-// caller waits. The blocking pool, not `spawn`, because a future holding a lock guard is not `Send`.
+// thread. The future is driven on a wide export thread instead, while the caller waits. Not `spawn`,
+// because a future holding a lock guard is not `Send`.
+//
+// Limits: each call in flight, nested ones included, holds one export thread, so the OS thread limit
+// bounds concurrency. A callback that blocks while it calls back also holds a blocking thread of the
+// shared runtime, whose cap bounds how many can wait for a further one. A call from inside a tokio
+// `LocalSet` on a multi-thread runtime panics, because `block_in_place` is forbidden there.
 fn alef_block_on<F: std::future::Future>(runtime: &tokio::runtime::Runtime, future: F) -> F::Output {
+    // Boxed before anything else moves it: the host thread's stack can be small.
+    let future = Box::pin(future);
     let slot = std::sync::Arc::new(AlefSlot {
         state: std::sync::Mutex::new((None, false)),
         closed: std::sync::Condvar::new(),
@@ -103,19 +152,28 @@ fn alef_block_on<F: std::future::Future>(runtime: &tokio::runtime::Runtime, futu
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handle.block_on(future)));
         reply.send(AlefSend(outcome));
     });
-    // SAFETY: only the lifetime changes. This function does not return before `job` has sent its
-    // result or been dropped, so every borrow inside the future outlives its use.
+    // SAFETY: only the lifetime changes. Once `job` is queued, this function neither returns nor
+    // unwinds before `job` has sent its result or been dropped (`AlefAbortOnUnwind`), so every
+    // borrow inside the future outlives its use.
     let job = unsafe {
         std::mem::transmute::<Box<dyn FnOnce() + Send + '_>, Box<dyn FnOnce() + Send + 'static>>(job)
     };
-    runtime.spawn_blocking(job);
+    let threads = alef_export_threads();
+    // ~keep The job is queued inside `block_in_place`, so its panic leaves nothing running.
+    let run = move || {
+        let armed = AlefAbortOnUnwind;
+        threads.spawn_blocking(job);
+        let received = slot.wait();
+        std::mem::forget(armed);
+        received
+    };
     let in_multi_thread_runtime = tokio::runtime::Handle::try_current()
         .is_ok_and(|current| current.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread);
     let received = if in_multi_thread_runtime {
         // A waiting worker must hand its core off, or nothing drives the timers and I/O.
-        tokio::task::block_in_place(|| slot.wait())
+        tokio::task::block_in_place(run)
     } else {
-        slot.wait()
+        run()
     };
     match received.map(AlefSend::into_inner) {
         Some(Ok(output)) => output,

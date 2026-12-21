@@ -3,8 +3,8 @@ fn runtime() -> &'static Runtime {
     // future (a nested archive member, a multi-stage OCR pipeline), and a stack overflow
     // aborts the process with SIGBUS instead of raising a catchable panic.
     const SHARED_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
-    // ~keep Every blocking export holds one blocking-pool thread while it runs, and core code needs
-    // further ones from the same pool. The default cap of 512 would deadlock that many callers.
+    // ~keep Core code runs on this pool, and a callback that calls back into the library holds one
+    // of its threads per level. Exports wait elsewhere.
     const SHARED_RUNTIME_MAX_BLOCKING_THREADS: usize = 4096;
     alef_process_runtime(|| {
         tokio::runtime::Builder::new_multi_thread()
