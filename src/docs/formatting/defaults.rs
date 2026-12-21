@@ -77,9 +77,9 @@ pub(crate) fn format_field_default_for_type(
                     return format!("`null` (core default: {core})");
                 }
             }
-            Language::Php if !php_host_constructor_defaults(ty, field) => {
+            Language::Php if !php_host_constructor_defaults(ty, field, api) => {
                 let core = format_field_default(field, lang, api, ffi_prefix);
-                return format!("— (core default: {core}, via `from_json()`)");
+                return format!("— (core default: {core}; applied by `from_json()` where the binding provides it)");
             }
             _ => {}
         }
@@ -87,11 +87,19 @@ pub(crate) fn format_field_default_for_type(
     format_field_default(field, lang, api, ffi_prefix)
 }
 
-fn php_host_constructor_defaults(ty: &TypeDef, field: &FieldDef) -> bool {
+fn php_host_constructor_defaults(ty: &TypeDef, field: &FieldDef, api: &ApiSurface) -> bool {
     field.optional
         || ty.constructor_extension_value(field).is_some()
         || crate::codegen::private_accessors::is_private_accessor_field(ty, field)
         || (ty.has_default && matches!(field.ty, TypeRef::Duration))
+        || php_named_constructor_fills(ty, field, api)
+}
+
+/// Whether PHP has a named constructor that cannot take `field`, and so fills it from the core
+/// `Default`. The constructor exists when some required field is representable as a parameter.
+fn php_named_constructor_fills(ty: &TypeDef, field: &FieldDef, api: &ApiSurface) -> bool {
+    let is_param = crate::backends::php::constructor_param_filter(api);
+    ty.has_default && !is_param(&field.ty) && ty.fields.iter().any(|other| !other.optional && is_param(&other.ty))
 }
 
 pub(crate) fn format_field_default(field: &FieldDef, lang: Language, api: &ApiSurface, ffi_prefix: &str) -> String {

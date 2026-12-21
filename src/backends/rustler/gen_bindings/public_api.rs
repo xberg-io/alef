@@ -15,11 +15,15 @@ use crate::backends::rustler::gen_bindings::public_api_render::render_public_nif
 use crate::backends::rustler::gen_bindings::public_files::{self, PublicFileContext};
 use crate::backends::rustler::template_env;
 use crate::core::backend::GeneratedFile;
-use crate::core::config::{BridgeBinding, ResolvedCrateConfig};
+use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::ApiSurface;
 use ahash::{AHashMap, AHashSet};
 use heck::{ToPascalCase, ToSnakeCase};
 use std::path::PathBuf;
+
+#[path = "public_api/bridges.rs"]
+mod bridges;
+pub(crate) use bridges::has_bridge_param;
 
 /// Emit the `@doc` attribute for a public function, plus `@deprecated` when the
 /// IR marks it deprecated.
@@ -238,52 +242,8 @@ pub(super) fn generate_public_api(
         let tagged_enum_params = tagged_enum_param_map(&func.params, &enum_lookup);
         tagged_enums_used.extend(tagged_enum_params.values().map(|param| param.enum_name.clone()));
 
-        let visitor_bridge_param_idx: Option<usize> = func.params.iter().position(|p| {
-            config
-                .trait_bridges_for(crate::core::config::Language::Elixir)
-                .any(|b| {
-                    b.param_name.as_deref() == Some(p.name.as_str()) || {
-                        let named = match &p.ty {
-                            crate::core::ir::TypeRef::Named(n) => Some(n.as_str()),
-                            crate::core::ir::TypeRef::Optional(inner) => {
-                                if let crate::core::ir::TypeRef::Named(n) = inner.as_ref() {
-                                    Some(n.as_str())
-                                } else {
-                                    None
-                                }
-                            }
-                            _ => None,
-                        };
-                        named.map(|n| b.type_alias.as_deref() == Some(n)).unwrap_or(false)
-                    }
-                })
-        });
-
-        let options_field_bridge: Option<(usize, String)> = func.params.iter().enumerate().find_map(|(idx, p)| {
-            let type_name = match &p.ty {
-                crate::core::ir::TypeRef::Named(n) => Some(n.as_str()),
-                crate::core::ir::TypeRef::Optional(inner) => {
-                    if let crate::core::ir::TypeRef::Named(n) = inner.as_ref() {
-                        Some(n.as_str())
-                    } else {
-                        None
-                    }
-                }
-                _ => None,
-            };
-            config
-                .trait_bridges_for(crate::core::config::Language::Elixir)
-                .find_map(|b| {
-                    if b.bind_via == BridgeBinding::OptionsField
-                        && type_name.is_some_and(|n| b.options_type.as_deref() == Some(n))
-                    {
-                        let field = b.resolved_options_field().unwrap_or("visitor").to_string();
-                        Some((idx, field))
-                    } else {
-                        None
-                    }
-                })
-        });
+        let visitor_bridge_param_idx = bridges::visitor_bridge_param_index(&func.params, config);
+        let options_field_bridge = bridges::options_field_bridge(&func.params, config);
 
         let visitor_bridge_idx =
             visitor_bridge_param_idx.or_else(|| options_field_bridge.as_ref().map(|(idx, _)| *idx));

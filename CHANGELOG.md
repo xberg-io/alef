@@ -48,6 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Vec<Option<Enum>>` fields compile.
 - Swift: the plugin box's `ok` reply renders `null` for a missing result.
 - Node e2e tests no longer import a DTO that shares its name with a TypeScript global.
+- Docs: Elixir method and trait-bridge functions are documented as positional, PHP omitted-field
+  defaults are accurate, and Rust examples name `_` parameters and type wrapped callback arguments.
 - Dart: carried skipped fields no longer move out of a core struct that implements `Drop` (E0509), and
   a carried struct keeps its durations, paths and nested `Option`s exactly instead of through the
   narrower mirror fields. Enum payloads and map values inside such a struct still use the mirror form.

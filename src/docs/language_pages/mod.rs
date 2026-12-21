@@ -31,8 +31,19 @@ pub(crate) fn push_parameters_table_for_test(
     lang: Language,
     ffi_prefix: &str,
     api: &ApiSurface,
+    free_function: bool,
 ) {
-    function_render::push_parameters_table(out, params, param_docs, lang, ffi_prefix, api);
+    function_render::push_parameters_table(out, params, param_docs, lang, ffi_prefix, api, free_function);
+}
+
+#[cfg(test)]
+pub(crate) fn render_function_for_test(
+    func: &FunctionDef,
+    lang: Language,
+    config: &ResolvedCrateConfig,
+    api: &ApiSurface,
+) -> String {
+    render_function(func, lang, config, api, "")
 }
 
 pub(super) fn reference_path(lang: Language, output_dir: &str) -> PathBuf {
