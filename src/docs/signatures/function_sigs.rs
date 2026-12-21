@@ -231,7 +231,7 @@ pub(crate) fn render_php_fn_sig(func: &FunctionDef, ffi_prefix: &str) -> String 
     format!("public static function {}({}): {}", name, params.join(", "), ret)
 }
 
-pub(crate) fn render_elixir_fn_sig(func: &FunctionDef, api: &crate::core::ir::ApiSurface) -> String {
+pub(crate) fn render_elixir_fn_sig(func: &FunctionDef, api: &crate::core::ir::ApiSurface, bridged: bool) -> String {
     let name = func_name(&func.name, Language::Elixir, "");
     report_identifier_violation(
         &name,
@@ -239,7 +239,7 @@ pub(crate) fn render_elixir_fn_sig(func: &FunctionDef, api: &crate::core::ir::Ap
         IdentifierPosition::Declaration,
         "a function signature",
     );
-    let shape = crate::docs::param_lowering::elixir_shape(&func.params, api);
+    let shape = crate::docs::param_lowering::elixir_shape(&func.params, api, bridged);
     if shape.use_keyword_opts {
         let mut required = shape.names[..shape.required_count].to_vec();
         let mut spec_params = required.clone();

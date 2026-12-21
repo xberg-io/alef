@@ -32,7 +32,7 @@ fn dart_optional_config_is_named_in_signature_example_and_table() {
     );
     let sig = render_function_signature(&func, Language::Dart, TEST_PREFIX, TEST_CRATE_NAME, &api);
     assert!(sig.contains("{ExtractionConfig? config}"), "{sig}");
-    let example = render_function_example_with_api(&func, Language::Dart, TEST_PREFIX, TEST_CRATE_NAME, &api);
+    let example = render_function_example_with_api(&func, Language::Dart, TEST_PREFIX, TEST_CRATE_NAME, &api, false);
     assert!(example.contains("config: ExtractionConfig"), "{example}");
     let mut table = String::new();
     crate::docs::language_pages::push_parameters_table_for_test(
@@ -63,7 +63,7 @@ fn elixir_keyword_opts_function_uses_keyword_signature_example_and_required_colu
     );
     let sig = render_function_signature(&func, Language::Elixir, TEST_PREFIX, TEST_CRATE_NAME, &api);
     assert!(sig.contains(r"def extract(opts \\ [])"), "{sig}");
-    let example = render_function_example_with_api(&func, Language::Elixir, TEST_PREFIX, TEST_CRATE_NAME, &api);
+    let example = render_function_example_with_api(&func, Language::Elixir, TEST_PREFIX, TEST_CRATE_NAME, &api, false);
     assert!(example.contains("extract(input: %{}, config: %{})"), "{example}");
     let mut table = String::new();
     crate::docs::language_pages::push_parameters_table_for_test(
@@ -113,4 +113,39 @@ fn java_host_field_type_is_nullable_boxed_and_php_default_is_core_only() {
     assert!(rendered.contains("from_json()"), "{rendered}");
     assert!(rendered.contains("1000"), "{rendered}");
     let _ = &mut api;
+}
+
+/// The facade drops keyword `opts` for a function whose parameter carries a trait bridge and
+/// emits positional arities, so the reference page must not show keywords for it.
+#[test]
+fn elixir_bridged_options_param_stays_positional_in_signature_and_example() {
+    let mut api = make_minimal_api("0.1.0");
+    defaultable_config(&mut api, "ExtractInput");
+    defaultable_config(&mut api, "ExtractionConfig");
+    api.functions.push(make_function(
+        "extract",
+        vec![
+            make_param("input", TypeRef::Named("ExtractInput".to_string()), false),
+            make_param("config", TypeRef::Named("ExtractionConfig".to_string()), false),
+        ],
+        TypeRef::Named("ExtractionResult".to_string()),
+        true,
+        None,
+    ));
+    let mut config = crate::docs::test_helpers::make_test_config();
+    config.replace_trait_bridges(vec![crate::core::config::TraitBridgeConfig {
+        trait_name: "Visitor".to_string(),
+        bind_via: crate::core::config::BridgeBinding::OptionsField,
+        options_type: Some("ExtractionConfig".to_string()),
+        ..Default::default()
+    }]);
+
+    let files = crate::docs::generate_docs(&api, &config, &[Language::Elixir], "docs").expect("docs generate");
+    let page = files
+        .iter()
+        .find(|file| file.path.ends_with("api-elixir.md"))
+        .expect("Elixir page");
+
+    assert!(page.content.contains("def extract(input, config)"), "{}", page.content);
+    assert!(page.content.contains("extract(%{}, %{})"), "{}", page.content);
 }

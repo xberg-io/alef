@@ -22,7 +22,7 @@ pub(crate) fn render_function_example(
     ffi_prefix: &str,
     crate_name: &str,
 ) -> String {
-    render_function_example_with_api(func, lang, ffi_prefix, crate_name, &ApiSurface::default())
+    render_function_example_with_api(func, lang, ffi_prefix, crate_name, &ApiSurface::default(), false)
 }
 
 pub(crate) fn render_function_example_with_api(
@@ -31,11 +31,12 @@ pub(crate) fn render_function_example_with_api(
     ffi_prefix: &str,
     crate_name: &str,
     api: &ApiSurface,
+    elixir_bridged: bool,
 ) -> String {
     if let Some(example) = authored_example_block(&func.doc, lang) {
         return example;
     }
-    let call = function_call_expression(func, lang, ffi_prefix, crate_name, api);
+    let call = function_call_expression(func, lang, ffi_prefix, crate_name, api, elixir_bridged);
     render_example_block(
         lang,
         render_call_statement(
@@ -166,9 +167,10 @@ fn function_call_expression(
     ffi_prefix: &str,
     crate_name: &str,
     api: &ApiSurface,
+    elixir_bridged: bool,
 ) -> String {
     let name = func_name(&func.name, lang, ffi_prefix);
-    let args = render_args_with_api(&func.params, lang, ffi_prefix, api);
+    let args = render_args_with_api(&func.params, lang, ffi_prefix, api, elixir_bridged);
     // ~keep Every alef free function becomes a `public static` member of one wrapper class in
     // the emitted C# (`gen_wrapper_class` in backends/csharp/gen_bindings/mod.rs), never a
     // bare top-level function -- C# has no free functions. `csharp_wrapper_class_name` is the
@@ -255,12 +257,18 @@ fn static_method_call(
 }
 
 fn render_args(params: &[ParamDef], lang: Language, ffi_prefix: &str) -> String {
-    render_args_with_api(params, lang, ffi_prefix, &ApiSurface::default())
+    render_args_with_api(params, lang, ffi_prefix, &ApiSurface::default(), false)
 }
 
-fn render_args_with_api(params: &[ParamDef], lang: Language, ffi_prefix: &str, api: &ApiSurface) -> String {
+fn render_args_with_api(
+    params: &[ParamDef],
+    lang: Language,
+    ffi_prefix: &str,
+    api: &ApiSurface,
+    elixir_bridged: bool,
+) -> String {
     if lang == Language::Elixir {
-        let shape = crate::docs::param_lowering::elixir_shape(params, api);
+        let shape = crate::docs::param_lowering::elixir_shape(params, api, elixir_bridged);
         if shape.use_keyword_opts {
             let required = params[..shape.required_count]
                 .iter()
@@ -640,7 +648,7 @@ mod tests {
                 p
             })
             .collect();
-        render_args_with_api(&params, Language::Elixir, "demo", &ApiSurface::default())
+        render_args_with_api(&params, Language::Elixir, "demo", &ApiSurface::default(), false)
     }
 
     #[test]

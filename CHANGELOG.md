@@ -47,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and method.
 - Elixir: without a `[crates.elixir]` section the NIF registered as `NativeModule.Native` and failed
   to load.
+- Docs: the Elixir reference page shows positional parameters, not keyword `opts`, for a function
+  that carries a trait bridge in a parameter or options field (#1163).
 - Dart: carried skipped fields no longer move out of a core struct that implements `Drop` (E0509), and
   a carried struct keeps its durations, paths and nested `Option`s exactly instead of through the
   narrower mirror fields. Enum payloads and map values inside such a struct still use the mirror form.

@@ -10,6 +10,7 @@ use crate::docs::examples::render_function_example_with_api;
 use crate::docs::formatting::{doc_type_with_optional, escape_table_cell, format_error_phrase};
 use crate::docs::naming::{field_name, func_name, lang_code_fence};
 use crate::docs::rust_types::{rust_param_type_in, rust_return_type_in};
+use crate::docs::signatures::render_elixir_fn_sig;
 use crate::docs::signatures::render_function_signature;
 use crate::docs::{doc_type, template_env, version_labels};
 
@@ -63,7 +64,7 @@ fn mut_writeback_return<'a>(func: &'a FunctionDef, api: &ApiSurface) -> std::bor
 pub(super) fn render_function(
     func: &FunctionDef,
     lang: Language,
-    _config: &ResolvedCrateConfig,
+    config: &ResolvedCrateConfig,
     api: &ApiSurface,
     ffi_prefix: &str,
 ) -> String {
@@ -100,7 +101,13 @@ pub(super) fn render_function(
 
     out.push_str("**Signature:**\n\n");
     let lang_code = lang_code_fence(lang);
-    let sig = render_function_signature(func, lang, ffi_prefix, &api.crate_name, api);
+    let elixir_bridged =
+        lang == Language::Elixir && crate::backends::rustler::elixir_has_bridged_param(&func.params, config);
+    let sig = if elixir_bridged {
+        render_elixir_fn_sig(func, api, elixir_bridged)
+    } else {
+        render_function_signature(func, lang, ffi_prefix, &api.crate_name, api)
+    };
     out.push_str(&template_env::render(
         "code_block.jinja",
         crate::alef_context! { lang_code => lang_code, body => sig },
@@ -113,6 +120,7 @@ pub(super) fn render_function(
         ffi_prefix,
         &api.crate_name,
         api,
+        elixir_bridged,
     ));
 
     push_parameters_table(&mut out, &func.params, &param_docs, lang, ffi_prefix, api);

@@ -48,6 +48,47 @@ fn emit_function_doc(out: &mut String, doc: &str, version: &crate::core::ir::Ver
     }
 }
 
+/// The `bridge`-typed parameter's index, when a function takes a trait bridge directly.
+fn visitor_bridge_param_index(params: &[crate::core::ir::ParamDef], config: &ResolvedCrateConfig) -> Option<usize> {
+    params.iter().position(|p| {
+        config
+            .trait_bridges_for(crate::core::config::Language::Elixir)
+            .any(|b| {
+                b.param_name.as_deref() == Some(p.name.as_str())
+                    || named_param_type(&p.ty).is_some_and(|n| b.type_alias.as_deref() == Some(n))
+            })
+    })
+}
+
+/// The options parameter carrying a trait bridge in one of its fields, and that field's name.
+fn options_field_bridge(params: &[crate::core::ir::ParamDef], config: &ResolvedCrateConfig) -> Option<(usize, String)> {
+    params.iter().enumerate().find_map(|(idx, p)| {
+        let type_name = named_param_type(&p.ty)?;
+        config
+            .trait_bridges_for(crate::core::config::Language::Elixir)
+            .find(|b| b.bind_via == BridgeBinding::OptionsField && b.options_type.as_deref() == Some(type_name))
+            .map(|b| (idx, b.resolved_options_field().unwrap_or("visitor").to_string()))
+    })
+}
+
+fn named_param_type(ty: &crate::core::ir::TypeRef) -> Option<&str> {
+    use crate::core::ir::TypeRef;
+    match ty {
+        TypeRef::Named(name) => Some(name),
+        TypeRef::Optional(inner) => match inner.as_ref() {
+            TypeRef::Named(name) => Some(name),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Whether the facade carries a trait bridge through one of `params`, which keeps the function
+/// positional instead of folding trailing optionals into keyword `opts`.
+pub(crate) fn elixir_has_bridged_param(params: &[crate::core::ir::ParamDef], config: &ResolvedCrateConfig) -> bool {
+    visitor_bridge_param_index(params, config).is_some() || options_field_bridge(params, config).is_some()
+}
+
 /// Docs/backend shared view of how the Elixir public facade shapes a function's parameters.
 #[derive(Debug, Clone)]
 pub(crate) struct ElixirParamShape {
@@ -62,7 +103,11 @@ pub(crate) struct ElixirParamShape {
 }
 
 /// Compute the Elixir facade's parameter lowering for `params` against `api`.
-pub(crate) fn elixir_param_shape(params: &[crate::core::ir::ParamDef], api: &ApiSurface) -> ElixirParamShape {
+pub(crate) fn elixir_param_shape(
+    params: &[crate::core::ir::ParamDef],
+    api: &ApiSurface,
+    bridged: bool,
+) -> ElixirParamShape {
     let opaque_types: AHashSet<String> = api
         .types
         .iter()
@@ -94,7 +139,7 @@ pub(crate) fn elixir_param_shape(params: &[crate::core::ir::ParamDef], api: &Api
         .count();
     let names: Vec<String> = params.iter().map(|p| elixir_safe_param_name(&p.name)).collect();
     let required_count = params.len() - trailing_optional_count;
-    let use_keyword_opts = trailing_optional_count >= 2;
+    let use_keyword_opts = !bridged && trailing_optional_count >= 2;
     let optional = params
         .iter()
         .enumerate()
@@ -238,52 +283,8 @@ pub(super) fn generate_public_api(
         let tagged_enum_params = tagged_enum_param_map(&func.params, &enum_lookup);
         tagged_enums_used.extend(tagged_enum_params.values().map(|param| param.enum_name.clone()));
 
-        let visitor_bridge_param_idx: Option<usize> = func.params.iter().position(|p| {
-            config
-                .trait_bridges_for(crate::core::config::Language::Elixir)
-                .any(|b| {
-                    b.param_name.as_deref() == Some(p.name.as_str()) || {
-                        let named = match &p.ty {
-                            crate::core::ir::TypeRef::Named(n) => Some(n.as_str()),
-                            crate::core::ir::TypeRef::Optional(inner) => {
-                                if let crate::core::ir::TypeRef::Named(n) = inner.as_ref() {
-                                    Some(n.as_str())
-                                } else {
-                                    None
-                                }
-                            }
-                            _ => None,
-                        };
-                        named.map(|n| b.type_alias.as_deref() == Some(n)).unwrap_or(false)
-                    }
-                })
-        });
-
-        let options_field_bridge: Option<(usize, String)> = func.params.iter().enumerate().find_map(|(idx, p)| {
-            let type_name = match &p.ty {
-                crate::core::ir::TypeRef::Named(n) => Some(n.as_str()),
-                crate::core::ir::TypeRef::Optional(inner) => {
-                    if let crate::core::ir::TypeRef::Named(n) = inner.as_ref() {
-                        Some(n.as_str())
-                    } else {
-                        None
-                    }
-                }
-                _ => None,
-            };
-            config
-                .trait_bridges_for(crate::core::config::Language::Elixir)
-                .find_map(|b| {
-                    if b.bind_via == BridgeBinding::OptionsField
-                        && type_name.is_some_and(|n| b.options_type.as_deref() == Some(n))
-                    {
-                        let field = b.resolved_options_field().unwrap_or("visitor").to_string();
-                        Some((idx, field))
-                    } else {
-                        None
-                    }
-                })
-        });
+        let visitor_bridge_param_idx = visitor_bridge_param_index(&func.params, config);
+        let options_field_bridge = options_field_bridge(&func.params, config);
 
         let visitor_bridge_idx =
             visitor_bridge_param_idx.or_else(|| options_field_bridge.as_ref().map(|(idx, _)| *idx));
