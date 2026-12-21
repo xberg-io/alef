@@ -201,3 +201,40 @@ fn php_constructor_omitted_field_reports_the_value_the_constructor_supplies() {
     let rendered = format_field_default_for_type(&owner.fields[1], Language::Php, &api, TEST_PREFIX, Some(&owner));
     assert!(!rendered.contains("from_json"), "{rendered}");
 }
+
+#[test]
+fn php_bare_enum_default_does_not_make_a_named_constructor() {
+    let mut api = make_minimal_api("0.1.0");
+    api.enums.push(crate::core::ir::EnumDef {
+        name: "Mode".to_string(),
+        variants: vec![crate::core::ir::EnumVariant {
+            name: "Fast".to_string(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    let mut mode = make_field(
+        "mode",
+        TypeRef::Named("Mode".to_string()),
+        false,
+        Some(DefaultValue::EnumVariant("Fast".to_string())),
+    );
+    mode.default = Some("/* serde(default) */".to_string());
+    let owner = TypeDef {
+        name: "Config".to_string(),
+        has_default: true,
+        has_serde: true,
+        fields: vec![
+            mode,
+            make_field(
+                "extra",
+                TypeRef::Vec(Box::new(TypeRef::Json)),
+                false,
+                Some(DefaultValue::Empty),
+            ),
+        ],
+        ..Default::default()
+    };
+    let rendered = format_field_default_for_type(&owner.fields[1], Language::Php, &api, TEST_PREFIX, Some(&owner));
+    assert!(rendered.contains("where the binding provides it"), "{rendered}");
+}
