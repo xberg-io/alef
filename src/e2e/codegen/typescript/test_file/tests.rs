@@ -2383,3 +2383,82 @@ fn node_trait_bridge_stub_imports_referenced_struct_type_as_type_only() {
         "must not also value-import the interface:\n{output}"
     );
 }
+
+#[test]
+fn node_trait_bridge_stub_does_not_import_a_dto_that_shadows_a_typescript_global() {
+    use crate::core::config::{ResolvedCrateConfig, TraitBridgeConfig};
+    use crate::e2e::config::{ArgMapping, E2eConfig};
+    let fixture = Fixture {
+        id: "register_extractor".to_string(),
+        description: "register".to_string(),
+        args: vec![ArgMapping {
+            name: "backend".to_string(),
+            field: "backend".to_string(),
+            arg_type: "test_backend".to_string(),
+            optional: false,
+            owned: false,
+            element_type: None,
+            go_type: None,
+            vec_inner_is_ref: false,
+            trait_name: Some("Extractor".to_string()),
+        }],
+        assertions: vec![crate::e2e::fixture::Assertion {
+            assertion_type: "not_error".to_string(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut e2e = E2eConfig::default();
+    e2e.call.function = "registerExtractor".to_string();
+    let config = ResolvedCrateConfig {
+        trait_bridges: vec![TraitBridgeConfig {
+            trait_name: "Extractor".to_string(),
+            register_fn: Some("register_extractor".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let trait_type = TypeDef {
+        name: "Extractor".to_string(),
+        rust_path: "sample_crate::Extractor".to_string(),
+        is_trait: true,
+        methods: vec![crate::core::ir::MethodDef {
+            name: "process_image".to_string(),
+            return_type: TypeRef::Named("ExtractedDocument".to_string()),
+            is_async: true,
+            receiver: Some(crate::core::ir::ReceiverKind::Ref),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let document_type = make_type("ExtractedDocument", vec![make_field("content", TypeRef::String)]);
+    let promise_type = make_type("Promise", vec![make_field("content", TypeRef::String)]);
+    let type_defs = [trait_type, document_type, promise_type];
+    let output = render_test_file(
+        "node",
+        "plugin_api",
+        &[&fixture],
+        "",
+        "@test/pkg",
+        "registerExtractor",
+        &[],
+        None,
+        None,
+        &e2e,
+        &type_defs,
+        &[],
+        &[],
+        "",
+        &config,
+        &[],
+    );
+    let import_line = output
+        .lines()
+        .find(|line| line.starts_with("import {") && line.contains("from \"@test/pkg\""))
+        .unwrap_or_else(|| panic!("expected generated module import line:\n{output}"));
+    assert!(import_line.contains("type ExtractedDocument"), "{output}");
+    assert!(
+        !import_line.contains("type Promise"),
+        "a DTO named after the global `Promise<..>` annotation must not be imported:\n{output}"
+    );
+}
