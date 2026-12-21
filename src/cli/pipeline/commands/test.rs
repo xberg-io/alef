@@ -224,17 +224,15 @@ fn prepare_suites(
     before: &mut dyn FnMut(Language, &TestConfig) -> anyhow::Result<()>,
     post_build: &mut dyn FnMut(Language, &BuildConfig) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
-    let phases: Vec<(Language, BuildConfig, BuildConfig)> = languages
+    let phases: Vec<(Language, TestConfig, BuildConfig, BuildConfig)> = languages
         .iter()
         .filter(|_| e2e)
         .filter_map(|&lang| {
             let lang_test = config.test_config_for_language(lang);
-            if lang_test.e2e.is_none() || !check_e2e_precondition(lang, &lang_test) {
-                return None;
-            }
+            lang_test.e2e.as_ref()?;
             let bc = registry::try_get_backend(lang)?.build_config_with_config(config)?;
             let (source_steps, output_steps) = split_post_build(bc);
-            Some((lang, source_steps, output_steps))
+            Some((lang, lang_test, source_steps, output_steps))
         })
         .collect();
     let mut run_steps = |lang: Language, bc: &BuildConfig| -> anyhow::Result<()> {
@@ -244,8 +242,18 @@ fn prepare_suites(
         post_build(lang, bc).with_context(|| format!("post-build failed for {lang}"))
     };
 
-    for (lang, source_steps, _) in &phases {
-        run_steps(*lang, source_steps)?;
+    // `before` may build what `e2e_precondition` looks for, so a suite that is gated off now still
+    // gets its source steps; their failure only counts if the hook then opens the gate. ~keep
+    let mut deferred = Vec::new();
+    for (lang, lang_test, source_steps, _) in &phases {
+        if check_e2e_precondition(*lang, lang_test) {
+            run_steps(*lang, source_steps)?;
+        } else if lang_test.before.is_some()
+            && check_precondition(*lang, lang_test.precondition.as_deref())
+            && let Err(error) = run_steps(*lang, source_steps)
+        {
+            deferred.push((*lang, error));
+        }
     }
     for &lang in languages {
         let lang_test = config.test_config_for_language(lang);
@@ -256,7 +264,13 @@ fn prepare_suites(
         }
         before(lang, &lang_test).with_context(|| format!("before hook failed for {lang}"))?;
     }
-    for (lang, _, output_steps) in &phases {
+    for (lang, lang_test, _, output_steps) in &phases {
+        if !check_e2e_precondition(*lang, lang_test) {
+            continue;
+        }
+        if let Some(position) = deferred.iter().position(|(failed, _)| failed == lang) {
+            return Err(deferred.swap_remove(position).1);
+        }
         run_steps(*lang, output_steps)?;
     }
     Ok(())
@@ -621,6 +635,70 @@ e2e = "true"
         .expect("setup succeeds");
 
         assert_eq!(events.into_inner(), vec!["salt", "before", "stage"]);
+    }
+
+    /// An `e2e_precondition` that checks for what `before` builds passes only after the hook, and
+    /// the suite it then admits needs the same post-build steps as any other.
+    #[cfg(unix)]
+    #[test]
+    fn a_gate_the_before_hook_satisfies_keeps_the_post_build_steps() {
+        let marker = marker_path("late_gate");
+        let _ = std::fs::remove_file(&marker);
+        let toml = format!(
+            r#"
+[workspace]
+languages = ["dart"]
+
+[[crates]]
+name = "test-lib"
+sources = ["src/lib.rs"]
+
+[crates.test.dart]
+command = "true"
+before = "true"
+e2e_precondition = "test -f '{}'"
+e2e = "true"
+"#,
+            marker.display()
+        );
+        let cfg: NewAlefConfig = toml::from_str(&toml).unwrap();
+        let config = cfg.resolve().unwrap().remove(0);
+        let run = |build_succeeds: bool| {
+            let _ = std::fs::remove_file(&marker);
+            let events = std::cell::RefCell::new(Vec::new());
+            prepare_suites(
+                &config,
+                &[Language::Dart],
+                true,
+                &mut |_, _| {
+                    events.borrow_mut().push("before");
+                    if build_succeeds {
+                        std::fs::write(&marker, "built")?;
+                    }
+                    Ok(())
+                },
+                &mut |_, bc| {
+                    for step in &bc.post_build {
+                        events.borrow_mut().push(match step {
+                            PostBuildStep::SaltFrbContentHash { .. } => "salt",
+                            PostBuildStep::StageDartNatives { .. } => "stage",
+                            _ => continue,
+                        });
+                    }
+                    if build_succeeds {
+                        Ok(())
+                    } else {
+                        anyhow::bail!("codegen tool absent")
+                    }
+                },
+            )
+            .map(|()| events.into_inner())
+        };
+
+        assert_eq!(run(true).expect("setup succeeds"), vec!["salt", "before", "stage"]);
+        // A suite that stays gated off must not fail on steps it never needed.
+        assert_eq!(run(false).expect("skipped suite"), vec!["salt", "before"]);
+        std::fs::remove_dir_all(marker.parent().unwrap()).ok();
     }
 
     /// A failing `precondition` means the hook's tooling is absent; only the ungated `e2e`

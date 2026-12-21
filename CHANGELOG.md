@@ -178,6 +178,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dart: trait default delegates own a clone of the callbacks (now stored behind `Arc`), so a trait
   with a `'static` bound compiles. The abstract class and factory docs no longer list
   trait-returning methods, which the factory never accepted.
+- `alef test --e2e` keeps the post-build steps of a suite whose `e2e_precondition` only passes
+  after the `before` hook has built what it looks for.
 - Elixir/Rustler: async NIFs run their future on the shared runtime (16 MiB stacks) instead of the
   BEAM dirty scheduler's own stack, so a deep future no longer kills the VM with SIGBUS. Core
   futures must be `Send`. The one exception is a future that holds a lock guard the binding itself
