@@ -227,6 +227,7 @@ pub(super) fn java_stub_default_from_fixture(
 /// Like `emit_java_stub_method` but with excluded_types substitution.
 /// Excluded types are rendered as `String` in signatures and default to `"null"` (JSON-valid).
 /// Attempts to extract method defaults from fixture.input.backend if available.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn emit_java_stub_method_with_context(
     out: &mut String,
     method_java: &str,
@@ -234,13 +235,19 @@ pub(super) fn emit_java_stub_method_with_context(
     defaults: &dyn crate::codegen::defaults::LanguageDefaults,
     binding_pkg: &str,
     excluded_types: &std::collections::HashSet<&str>,
+    opaque_types: &std::collections::HashSet<String>,
     backend_input: Option<&serde_json::Map<String, serde_json::Value>>,
 ) {
     use std::fmt::Write as _;
 
-    let ret_java = java_stub_type_with_context(&method.return_type, binding_pkg, excluded_types);
-    let default_val =
-        java_stub_default_from_fixture(method, &method.return_type, excluded_types, backend_input, defaults);
+    // The interface returns a `&mut` DTO parameter's updated value instead of `void`.
+    let writeback = crate::codegen::generators::trait_bridge::writeback_param(method, opaque_types);
+    let return_type = writeback.map_or(&method.return_type, |param| &param.ty);
+    let ret_java = java_stub_type_with_context(return_type, binding_pkg, excluded_types);
+    let default_val = match writeback {
+        Some(param) => param.name.to_lower_camel_case(),
+        None => java_stub_default_from_fixture(method, &method.return_type, excluded_types, backend_input, defaults),
+    };
 
     // Use java_stub_type_with_context for all parameter types to handle excluded types
     let params: Vec<String> = method
@@ -286,7 +293,8 @@ pub fn emit_test_backend(
     fixture: &crate::e2e::fixture::Fixture,
     binding_pkg: &str,
 ) -> TestBackendEmission {
-    emit_test_backend_with_context(trait_bridge, methods, fixture, binding_pkg, &Default::default(), "")
+    let (excluded, opaque) = Default::default();
+    emit_test_backend_with_context(trait_bridge, methods, fixture, binding_pkg, &excluded, &opaque, "")
 }
 
 /// Like `emit_test_backend` but with excluded_types context.
@@ -302,6 +310,7 @@ pub(super) fn emit_test_backend_with_context(
     fixture: &crate::e2e::fixture::Fixture,
     binding_pkg: &str,
     excluded_types: &std::collections::HashSet<&str>,
+    opaque_types: &std::collections::HashSet<String>,
     binding_class: &str,
 ) -> TestBackendEmission {
     use crate::codegen::defaults::language_defaults;
@@ -353,6 +362,7 @@ pub(super) fn emit_test_backend_with_context(
                     &*defaults,
                     binding_pkg,
                     excluded_types,
+                    opaque_types,
                     backend_input,
                 );
             }
@@ -387,6 +397,7 @@ pub(super) fn emit_test_backend_with_context(
                 &*defaults,
                 binding_pkg,
                 excluded_types,
+                opaque_types,
                 backend_input,
             );
         }
@@ -739,7 +750,8 @@ mod test_backend_tests {
         let mut excluded = std::collections::HashSet::new();
         excluded.insert("ProcessingConfig");
 
-        let emission = super::emit_test_backend_with_context(&bridge, &methods, &fixture, "", &excluded, "");
+        let emission =
+            super::emit_test_backend_with_context(&bridge, &methods, &fixture, "", &excluded, &Default::default(), "");
         let output = &emission.setup_block;
 
         // Named types (trait-bridge JSON-marshalled) must use JSON-valid default "null", not ""
@@ -785,7 +797,8 @@ mod test_backend_tests {
         let fixture = make_fixture("register_embedding_backend");
         let excluded = std::collections::HashSet::new();
 
-        let emission = super::emit_test_backend_with_context(&bridge, &methods, &fixture, "", &excluded, "");
+        let emission =
+            super::emit_test_backend_with_context(&bridge, &methods, &fixture, "", &excluded, &Default::default(), "");
         let output = &emission.setup_block;
 
         // Numeric defaults must be 1, not 0 (downstream rejects 0 for counts)
@@ -858,7 +871,8 @@ mod test_backend_tests {
         };
         let excluded = std::collections::HashSet::new();
 
-        let emission = super::emit_test_backend_with_context(&bridge, &methods, &fixture, "", &excluded, "");
+        let emission =
+            super::emit_test_backend_with_context(&bridge, &methods, &fixture, "", &excluded, &Default::default(), "");
         let output = &emission.setup_block;
 
         // The stub must extract and use the fixture value 768, not the default 1

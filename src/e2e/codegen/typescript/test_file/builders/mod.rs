@@ -1,5 +1,6 @@
 mod enum_members;
 mod flattened_map;
+mod passthrough;
 
 use super::*;
 pub(in crate::e2e::codegen::typescript::test_file) use enum_members::node_enum_string_literal;
@@ -1004,6 +1005,15 @@ pub(in crate::e2e::codegen::typescript::test_file) fn ts_builder_expression_inne
     .to_string()
 }
 
+fn docs_file_expression(file: &crate::e2e::fixture::FixtureDocsFileInput) -> String {
+    crate::e2e::template_env::render(
+        "typescript/docs_file_expression.jinja",
+        crate::alef_context! { path => escape_js(&file.path) },
+    )
+    .trim_end()
+    .to_string()
+}
+
 /// `owner_type` is the IR name of the struct that declares `field`, when known —
 /// see `resolve_enum_type` for why this disambiguates same-named fields on
 /// unrelated structs.
@@ -1021,23 +1031,19 @@ fn node_value_expression(
     referenced_enums: &mut std::collections::BTreeSet<String>,
 ) -> String {
     if let Some(file) = docs_files.iter().find(|file| file.field == pointer) {
-        return crate::e2e::template_env::render(
-            "typescript/docs_file_expression.jinja",
-            crate::alef_context! { path => escape_js(&file.path) },
-        )
-        .trim_end()
-        .to_string();
+        return docs_file_expression(file);
     }
     let field_type = field_type.map(|field_type| match field_type {
         crate::core::ir::TypeRef::Optional(inner) => inner.as_ref(),
         other => other,
     });
     if let Some(TypeRef::Named(name)) = field_type
-        && enums.iter().any(|definition| {
+        && let Some(enum_def) = enums.iter().find(|definition| {
             definition.name == *name && crate::backends::napi::is_json_passthrough_data_enum(definition, type_defs)
         })
     {
-        return json_to_js(value);
+        return passthrough::tagged_literal(value, enum_def, docs_files, pointer, type_defs, enums)
+            .unwrap_or_else(|| json_to_js(value));
     }
     if matches!(field_type, Some(crate::core::ir::TypeRef::Json)) {
         return json_to_js(value);
@@ -1264,6 +1270,9 @@ mod wire_name_tests;
 
 #[cfg(test)]
 mod map_json_tests;
+
+#[cfg(test)]
+mod passthrough_tests;
 
 #[cfg(test)]
 mod untagged_input_tests;

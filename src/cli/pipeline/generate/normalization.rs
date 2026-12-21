@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use tracing::debug;
+use tracing::warn;
 
 /// Normalize content the same way `write_files` does before hashing.
 ///
@@ -264,7 +264,7 @@ pub fn format_rust_content(project_root: &Path, path: &Path, content: &str) -> S
     {
         Ok(child) => child,
         Err(e) => {
-            debug!("rustfmt not available: {e}");
+            warn!("rustfmt not available, could not format {}: {e}", path.display());
             return content.to_string();
         }
     };
@@ -278,12 +278,43 @@ pub fn format_rust_content(project_root: &Path, path: &Path, content: &str) -> S
             String::from_utf8(output.stdout).unwrap_or_else(|_| content.to_string())
         }
         Ok(output) => {
-            debug!("rustfmt failed: {}", String::from_utf8_lossy(&output.stderr));
+            warn!(
+                "rustfmt failed, could not format {}: {}",
+                path.display(),
+                String::from_utf8_lossy(&output.stderr)
+            );
             content.to_string()
         }
         Err(e) => {
-            debug!("rustfmt process error: {e}");
+            warn!("rustfmt process error, could not format {}: {e}", path.display());
             content.to_string()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_rust_content;
+    use tracing_test::traced_test;
+
+    /// An unformattable render is written as is, so `alef verify` reports it as drift from then on;
+    /// the user has to be told which file and why.
+    #[traced_test]
+    #[test]
+    fn a_rustfmt_failure_warns_with_the_file_name() {
+        let root = tempfile::tempdir().expect("temp project");
+        let path = root.path().join("broken_binding.rs");
+        let content = "fn broken( {\n";
+
+        assert_eq!(format_rust_content(root.path(), &path, content), content);
+        logs_assert(|lines: &[&str]| {
+            lines
+                .iter()
+                .any(|line| {
+                    line.contains("WARN") && line.contains("could not format") && line.contains("broken_binding.rs")
+                })
+                .then_some(())
+                .ok_or_else(|| format!("no warning names the file: {lines:?}"))
+        });
     }
 }

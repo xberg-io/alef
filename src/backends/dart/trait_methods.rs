@@ -15,27 +15,38 @@ pub(crate) fn is_static_trait_method(method: &MethodDef) -> bool {
     method.is_static || method.receiver.is_none()
 }
 
-/// Whether the method can be forwarded through a shared `&self` bridge delegate.
+/// Whether a default delegate can forward the method as `Trait::method(self.0, ...)`. Other
+/// receivers only share access to the callback struct, so they repeat the callback dispatch.
 pub(crate) fn has_shared_receiver(method: &MethodDef) -> bool {
     !is_static_trait_method(method) && matches!(method.receiver, Some(ReceiverKind::Ref))
 }
 
 /// A Rust-defaulted method that can be exposed as an optional Dart callback.
 ///
-/// Async methods, fallible methods (`error_type`), Plugin super-traits and
-/// `type_alias` bridges are supported by the guard/delegate machinery. Borrowed
-/// returns and non-`&self` receivers are not: they stay out of the bridged surface
-/// so callers inherit the trait's Rust default implementation.
+/// The receiver kind is irrelevant: a callback is read through shared access to the callback
+/// struct, and the omitted-callback fallback runs the default body on a delegate value the
+/// generated method owns, which satisfies `&self`, `&mut self` and `self` alike. Borrowed
+/// returns cannot outlive that delegate, so they stay unbridged (see [`unbridged_reason`]).
 pub(crate) fn is_optional_callback_method(method: &MethodDef) -> bool {
-    method.has_default_impl && has_shared_receiver(method) && !method.returns_ref
+    method.has_default_impl && !is_static_trait_method(method) && !method.returns_ref
+}
+
+/// Why a method gets no Dart callback, or `None` when it is bridged. Generation reports every
+/// such method: a host has no way to implement it.
+pub(crate) fn unbridged_reason(method: &MethodDef) -> Option<&'static str> {
+    if is_static_trait_method(method) {
+        Some("a static trait function has no instance to carry a callback")
+    } else if method.has_default_impl && method.returns_ref {
+        Some("a defaulted method returning a borrow cannot fall back to the Rust default; the default always runs")
+    } else {
+        None
+    }
 }
 
 /// Whether a trait method participates in the Dart callback bridge at all.
 ///
-/// Required instance methods must be bridged. Defaulted methods participate only
-/// when they are optional-callback-capable; every other defaulted shape is omitted
-/// so Rust's default body runs, and static methods are excluded because a static
-/// trait function has no `self` to reach a per-instance callback field.
+/// Required instance methods must be bridged. Defaulted methods participate only when they are
+/// optional-callback-capable; otherwise Rust's default body runs. Static methods are excluded.
 pub(crate) fn is_bridged_method(method: &MethodDef) -> bool {
     !is_static_trait_method(method) && (!method.has_default_impl || is_optional_callback_method(method))
 }
@@ -54,29 +65,28 @@ mod tests {
     }
 
     #[test]
-    fn defaulted_shared_reference_methods_are_optional_callbacks() {
-        assert!(is_optional_callback_method(&method(Some(ReceiverKind::Ref), true)));
-        assert!(is_bridged_method(&method(Some(ReceiverKind::Ref), true)));
+    fn defaulted_instance_methods_are_optional_callbacks_for_every_receiver() {
+        for receiver in [ReceiverKind::Ref, ReceiverKind::RefMut, ReceiverKind::Owned] {
+            let defaulted = method(Some(receiver), true);
+            assert!(is_optional_callback_method(&defaulted));
+            assert!(is_bridged_method(&defaulted));
+            assert_eq!(unbridged_reason(&defaulted), None);
+        }
     }
 
     #[test]
-    fn non_forwardable_defaulted_shapes_stay_out_of_the_bridge() {
-        for method in [
-            method(Some(ReceiverKind::RefMut), true),
-            method(Some(ReceiverKind::Owned), true),
-            method(None, true),
-            MethodDef {
-                is_static: true,
-                ..method(Some(ReceiverKind::Ref), true)
-            },
-        ] {
-            assert!(!is_optional_callback_method(&method));
-            assert!(!is_bridged_method(&method));
-        }
+    fn static_and_borrow_returning_defaults_are_unbridged_with_a_reason() {
         let mut returns_ref = method(Some(ReceiverKind::Ref), true);
         returns_ref.returns_ref = true;
-        assert!(!is_optional_callback_method(&returns_ref));
-        assert!(!is_bridged_method(&returns_ref));
+        let explicit_static = MethodDef {
+            is_static: true,
+            ..method(Some(ReceiverKind::Ref), true)
+        };
+        for method in [method(None, true), explicit_static, returns_ref] {
+            assert!(!is_optional_callback_method(&method));
+            assert!(!is_bridged_method(&method));
+            assert!(unbridged_reason(&method).is_some());
+        }
     }
 
     #[test]

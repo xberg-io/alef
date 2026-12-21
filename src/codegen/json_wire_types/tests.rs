@@ -351,3 +351,50 @@ fn should_route_every_non_flattened_field_through_the_shared_absent_predicate() 
     assert!(mirrors_the_emitted_predicate(&Some(None::<u8>)));
     assert!(!mirrors_the_emitted_predicate(&Some(Some(7u8))));
 }
+
+#[test]
+fn should_accept_the_declared_name_of_a_serde_renamed_field_on_input() {
+    let mut call_type = string_field("call_type");
+    call_type.serde_rename = Some("type".to_string());
+    let type_def = struct_named("ToolCall", vec![string_field("id"), call_type]);
+    let api = ApiSurface {
+        types: vec![type_def],
+        ..ApiSurface::default()
+    };
+    let mut wire = JsonWireTypes::new(&api, "Js");
+    let tool_call = wire.struct_by_name("ToolCall").expect("ToolCall registered");
+
+    wire.register_struct(tool_call, Family::In);
+
+    let decls = wire.declarations();
+    let in_decl = decl_for(&decls, "pub struct __AlefWireInJsToolCall");
+    assert!(
+        in_decl.contains("alias = \"callType\")]\n    pub r#type:"),
+        "the .d.ts declares `callType`, so input must accept it: {in_decl}"
+    );
+}
+
+/// Two renamed fields whose Rust names camelCase to the same text cannot both take it as an alias.
+#[test]
+fn a_declared_alias_two_sibling_fields_would_share_is_given_to_neither() {
+    let renamed = |name: &str, wire: &str| crate::core::ir::FieldDef {
+        name: name.into(),
+        serde_rename: Some(wire.into()),
+        ..Default::default()
+    };
+    let type_def = crate::core::ir::TypeDef {
+        name: "Payload".into(),
+        fields: vec![renamed("foo_bar", "first"), renamed("foo__bar", "second")],
+        ..Default::default()
+    };
+
+    for field in &type_def.fields {
+        let ident = field.serde_rename.as_deref().expect("renamed");
+        assert_eq!(
+            super::declared_js_alias(&type_def, field, ident),
+            None,
+            "{}",
+            field.name
+        );
+    }
+}

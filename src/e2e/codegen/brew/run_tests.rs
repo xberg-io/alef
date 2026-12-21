@@ -389,7 +389,7 @@ mod tests {
     #[cfg(unix)]
     fn three_assertion_category(first_expected: &str) -> String {
         format!(
-            "@test \"three assertions\" {{\n  [[ 2 == {first_expected} ]]\n  [[ ok == ok ]]\n  [[ ok == ok ]]\n}}\n"
+            "@test \"three assertions\" {{\n  [[ 2 == {first_expected} ]] || return 1\n  [[ ok == ok ]] || return 1\n  [[ ok == ok ]] || return 1\n}}\n"
         )
     }
 

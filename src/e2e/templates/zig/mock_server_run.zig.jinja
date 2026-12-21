@@ -1,0 +1,10 @@
+    const {{ run_var }} = b.addRunArtifact(mock_server_launcher);
+    // The launcher prefers ALEF_E2E_MOCK_SERVER, which the e2e runner exports.
+    {{ run_var }}.addDirectoryArg(b.path("../rust/target/release"));
+    {{ run_var }}.addDirectoryArg(b.path("../../fixtures"));
+    {{ run_var }}.addArg("{{ alt_host }}");
+    addForeignExecutorArgs(b, {{ run_var }}, target);
+    {{ run_var }}.addArtifactArg({{ test_name }}_tests);
+    {{ run_var }}.enableTestRunnerMode();
+    // The fixtures the server replays are not inputs Zig hashes.
+    {{ run_var }}.has_side_effects = true;

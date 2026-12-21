@@ -10,13 +10,15 @@ use super::defaults::{DefaultDelegateContext, emit_default_delegates};
 use super::forwarders::{emit_clear_forwarder, emit_register_forwarder, emit_unregister_forwarder};
 use super::methods::{emit_static_trait_method_stub, emit_trait_bridge_method};
 use crate::backends::dart::gen_rust_crate::conversions::frb_rust_type_excluded_aware;
-use crate::backends::dart::trait_methods::{is_bridged_method, is_optional_callback_method, is_static_trait_method};
+use crate::backends::dart::trait_methods::{
+    is_bridged_method, is_optional_callback_method, is_static_trait_method, unbridged_reason,
+};
 
 /// Emit a FRB trait bridge for one configured trait.
 ///
 /// Produces the following items in the lib.rs:
 ///
-/// 1. `#[frb(opaque)] pub struct {Trait}DartImpl` — holds one `Box<dyn Fn(...)
+/// 1. `#[frb(opaque)] pub struct {Trait}DartImpl` — holds one `Arc<dyn Fn(...)
 ///    -> DartFnFuture<ret> + Send + Sync>` closure per own method. If the trait
 ///    has a `Plugin` super-trait, also holds `plugin_name: String` and
 ///    `plugin_version: String` fields.
@@ -56,6 +58,7 @@ pub(crate) fn emit_trait_bridge(
         .copied()
         .filter(|method| is_bridged_method(method))
         .collect();
+    warn_unbridged_methods(trait_def, api);
 
     let has_plugin_super = trait_def
         .super_traits
@@ -99,6 +102,8 @@ pub(crate) fn emit_trait_bridge(
         out.push_str("/// dropping the factory (FRB v2 cannot generate callable Dart classes for\n");
         out.push_str("/// `Box<dyn Fn(...)>` opaque-struct fields).\n");
     }
+    // Default delegates own a clone, so they satisfy any lifetime bound the trait declares. ~keep
+    out.push_str("#[derive(Clone)]\n");
     out.push_str(&crate::backends::dart::template_env::render(
         "rust_mirror_struct_open.jinja",
         crate::alef_context! {
@@ -368,6 +373,25 @@ pub(crate) fn emit_trait_bridge(
     emit_clear_forwarder(out, bridge_config, source_crate_name);
 }
 
+/// Report every trait method the Dart host cannot implement, so none disappears silently.
+fn warn_unbridged_methods(trait_def: &TypeDef, api: &ApiSurface) {
+    for method in trait_def.methods.iter().filter(|m| m.trait_source.is_none()) {
+        let reason = if return_type_references_trait(&method.return_type, api) {
+            Some("its return type names a trait, which cannot cross the bridge")
+        } else {
+            unbridged_reason(method)
+        };
+        if let Some(reason) = reason {
+            tracing::warn!(
+                language = "dart",
+                r#trait = %trait_def.name,
+                method = %method.name,
+                "trait method is not bridged to Dart: {reason}"
+            );
+        }
+    }
+}
+
 fn callback_field_init(
     method: &MethodDef,
     source_crate_name: &str,
@@ -376,8 +400,45 @@ fn callback_field_init(
     let name = &method.name;
     if is_optional_callback_method(method) {
         let boxed = dart_fn_future_boxed_callback_type(method, source_crate_name, excluded_type_paths);
-        format!("        {name}: {name}.map(|__cb| Box::new(__cb) as {boxed}),\n")
+        format!("        {name}: {name}.map(|__cb| std::sync::Arc::new(__cb) as {boxed}),\n")
     } else {
-        format!("        {name}: Box::new({name}),\n")
+        format!("        {name}: std::sync::Arc::new({name}),\n")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::ir::ReceiverKind;
+    use tracing_test::traced_test;
+
+    #[traced_test]
+    #[test]
+    fn a_method_the_host_cannot_implement_is_reported_by_name() {
+        let borrowed = MethodDef {
+            name: "borrowed_names".to_string(),
+            receiver: Some(ReceiverKind::Ref),
+            has_default_impl: true,
+            returns_ref: true,
+            ..Default::default()
+        };
+        let mutating = MethodDef {
+            name: "visit_text".to_string(),
+            receiver: Some(ReceiverKind::RefMut),
+            has_default_impl: true,
+            ..Default::default()
+        };
+        let trait_def = TypeDef {
+            name: "Visitor".to_string(),
+            methods: vec![borrowed, mutating],
+            is_trait: true,
+            ..Default::default()
+        };
+
+        warn_unbridged_methods(&trait_def, &ApiSurface::default());
+
+        assert!(logs_contain("trait method is not bridged to Dart"));
+        assert!(logs_contain("borrowed_names"));
+        assert!(!logs_contain("visit_text"));
     }
 }

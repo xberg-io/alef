@@ -558,3 +558,82 @@ fn empty_mock_url_lists_have_explicit_string_element_types() {
         );
     }
 }
+
+/// An opaque `&mut` handle is not written back, so the interface keeps `Unit` and the stub with it.
+#[test]
+fn an_opaque_mutable_parameter_keeps_the_unit_stub_signature() {
+    use crate::core::config::{ResolvedCrateConfig, TraitBridgeConfig};
+    use crate::core::ir::{MethodDef, ParamDef, ReceiverKind, TypeDef, TypeRef};
+
+    let param = |name: &str, ty: &str, is_mut: bool| ParamDef {
+        name: name.into(),
+        ty: TypeRef::Named(ty.into()),
+        is_ref: true,
+        is_mut,
+        ..Default::default()
+    };
+    let type_defs = [
+        TypeDef {
+            name: "PostProcessor".into(),
+            is_trait: true,
+            methods: vec![MethodDef {
+                name: "process".into(),
+                params: vec![param("doc", "Doc", true), param("cfg", "Settings", false)],
+                return_type: TypeRef::Unit,
+                receiver: Some(ReceiverKind::Ref),
+                ..Default::default()
+            }],
+            ..Default::default()
+        },
+        TypeDef {
+            name: "Doc".into(),
+            is_opaque: true,
+            ..Default::default()
+        },
+    ];
+    let config = ResolvedCrateConfig {
+        trait_bridges: vec![TraitBridgeConfig {
+            trait_name: "PostProcessor".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let fixture: crate::e2e::fixture::Fixture =
+        serde_json::from_value(serde_json::json!({ "id": "register_post_processor", "description": "d", "input": {} }))
+            .expect("fixture");
+    let args = [crate::e2e::config::ArgMapping {
+        name: "backend".into(),
+        field: "input.backend".into(),
+        arg_type: "test_backend".into(),
+        optional: false,
+        owned: false,
+        element_type: None,
+        go_type: None,
+        vec_inner_is_ref: false,
+        trait_name: Some("PostProcessor".into()),
+    }];
+
+    let (setup, _) = crate::e2e::codegen::kotlin::args::build_args_and_setup(
+        &args,
+        crate::e2e::codegen::kotlin::args::KotlinArgsContext {
+            fixture: &fixture,
+            class_name: "Sample",
+            options_type: None,
+            fixture_id: &fixture.id,
+            kotlin_android_style: true,
+            config: &config,
+            type_defs: &type_defs,
+            owner_handle_is_receiver: false,
+            enums: &[],
+            target_params: crate::e2e::codegen::call_ir::TargetParams::IrAbsent,
+            adapter_request_type: None,
+        },
+    )
+    .expect("args build succeeds");
+    let setup = setup.join("\n");
+
+    assert!(
+        setup.contains("override fun process(doc: Doc, cfg: Settings): Unit {}"),
+        "{setup}"
+    );
+}

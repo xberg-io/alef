@@ -82,6 +82,22 @@ impl VendoredSchemaFinding {
     }
 }
 
+/// Fail `alef verify` for a vendored schema describing another surface, naming that cause. It is
+/// not a binding, version or snippet problem, and no generation command rewrites the file.
+pub(super) fn ensure_vendored_schema_current(
+    finding: Option<&VendoredSchemaFinding>,
+    report_only: bool,
+) -> anyhow::Result<()> {
+    let Some(finding) = finding.filter(|finding| !report_only && finding.describes_a_different_surface()) else {
+        return Ok(());
+    };
+    let path = finding.path.display();
+    anyhow::bail!(
+        "the vendored alef config schema `{path}` describes a different alef.toml surface than this alef. \
+         Fix: alef schema --output {path}"
+    )
+}
+
 /// Classify the vendored schema at `base_dir`'s [`DEFAULT_SCHEMA_PATH`], if there is one.
 ///
 /// `None` when the file does not exist (nothing vendored, nothing to be wrong), when it matches,

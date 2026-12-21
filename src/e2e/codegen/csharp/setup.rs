@@ -272,8 +272,14 @@ pub(super) fn build_args_and_setup(
                     &methods,
                     &enum_names,
                 );
-                let emission =
-                    emit_test_backend_with_class_name(trait_bridge, &methods, fixture, class_name, &excluded_named);
+                let emission = emit_test_backend_with_class_name(
+                    trait_bridge,
+                    &methods,
+                    fixture,
+                    class_name,
+                    &excluded_named,
+                    &crate::e2e::codegen::recipe::opaque_type_names(type_defs),
+                );
                 // setup_block is a private nested class declaration — must be at class
                 // scope in C#, not inside the method body.
                 class_decls.push(emission.setup_block);

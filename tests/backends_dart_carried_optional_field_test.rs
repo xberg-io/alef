@@ -7,6 +7,45 @@
 use std::path::Path;
 use std::process::{Command, Output};
 
+/// Every carried shape whose mirror form differs from the core form.
+const SHAPES: &str = r#"
+#[derive(Clone, Default, Debug, PartialEq)]
+pub struct Inner {
+    pub kind: String,
+}
+
+#[derive(Clone, Default, Debug, PartialEq)]
+pub struct Shapes {
+    pub name: String,
+    #[cfg_attr(alef, alef(skip))]
+    pub twice: Option<Option<String>>,
+    #[cfg_attr(alef, alef(skip))]
+    pub elapsed: std::time::Duration,
+    #[cfg_attr(alef, alef(skip))]
+    pub delays: Vec<std::time::Duration>,
+    #[cfg_attr(alef, alef(skip))]
+    pub maybe_delays: Option<Vec<std::time::Duration>>,
+    #[cfg_attr(alef, alef(skip))]
+    pub holes: Vec<Option<std::time::Duration>>,
+    #[cfg_attr(alef, alef(skip))]
+    pub dir: std::path::PathBuf,
+    #[cfg_attr(alef, alef(skip))]
+    pub dirs: Option<Vec<std::path::PathBuf>>,
+    #[cfg_attr(alef, alef(skip))]
+    pub letters: Vec<char>,
+    #[cfg_attr(alef, alef(skip))]
+    pub counts: Option<Vec<u32>>,
+    #[cfg_attr(alef, alef(skip))]
+    pub grid: Vec<Vec<u16>>,
+    #[cfg_attr(alef, alef(skip))]
+    pub nested: Option<Option<Inner>>,
+}
+
+pub fn echo(shapes: Shapes) -> Shapes {
+    shapes
+}
+"#;
+
 const CORE: &str = r#"
 #[derive(Clone, Default)]
 pub struct Options {
@@ -17,6 +56,24 @@ pub struct Options {
 
 pub fn echo(options: Options) -> Options {
     options
+}
+
+#[derive(Clone, Default)]
+pub struct CacheControl {
+    pub kind: String,
+}
+
+#[derive(Clone, Default)]
+pub struct Tool {
+    pub name: String,
+    #[cfg_attr(alef, alef(skip))]
+    pub cache_control: Option<CacheControl>,
+    #[cfg_attr(alef, alef(skip))]
+    pub dir: std::path::PathBuf,
+}
+
+pub fn apply(tool: Tool, cache_control: CacheControl) -> Tool {
+    Tool { cache_control: Some(cache_control), ..tool }
 }
 "#;
 
@@ -33,6 +90,10 @@ version_from = "Cargo.toml"
 "#;
 
 fn fixture() -> tempfile::TempDir {
+    fixture_for(CORE)
+}
+
+fn fixture_for(core: &str) -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(root.path().join("src")).unwrap();
     std::fs::write(
@@ -40,7 +101,7 @@ fn fixture() -> tempfile::TempDir {
         "[package]\nname = \"sample\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
     )
     .unwrap();
-    std::fs::write(root.path().join("src/lib.rs"), CORE).unwrap();
+    std::fs::write(root.path().join("src/lib.rs"), core).unwrap();
     std::fs::write(
         root.path().join("alef.toml"),
         ALEF_CONFIG.replace("__ALEF_VERSION__", env!("CARGO_PKG_VERSION")),
@@ -84,14 +145,22 @@ fn carried_optional_field_uses_frb_safe_storage_and_three_state_conversions() {
         !lib.contains("Option<Option<String>>"),
         "nested optional storage must not reach FRB:\n{lib}"
     );
+}
+
+/// flutter_rust_bridge resolves a type by name: a core path in a mirror struct comes out of
+/// `frb_generated.rs` as the distinct mirror type, and the crate fails with E0308/E0599. ~keep
+#[test]
+fn carried_fields_are_stored_as_mirror_types() {
+    let root = fixture();
+    let lib = generate_rust_only(root.path());
+
     assert!(
-        lib.contains("__alef_carried_source_name: Some(v.source_name.clone().into_iter().collect())"),
-        "core-to-mirror must encode unset/None/Some into the three states:\n{lib}"
+        lib.contains("__alef_carried_cache_control: Option<Vec<CacheControl>>,"),
+        "a carried named field must be stored as its mirror type:\n{lib}"
     );
     assert!(
-        lib.contains("if let Some(__alef_carried_value) = v.__alef_carried_source_name {")
-            && lib.contains("__result.source_name = __alef_carried_value.into_iter().next();"),
-        "mirror-to-core must distinguish unset from carried None:\n{lib}"
+        lib.contains("__alef_carried_dir: Option<Vec<u8>>,"),
+        "frb_generated.rs does not import std paths, so a carried path is stored as its bytes:\n{lib}"
     );
 }
 
@@ -144,4 +213,92 @@ fn frb_codegen_accepts_the_carried_optional_skip_field() {
         "flutter_rust_bridge_codegen must accept the carried optional field:\n{}",
         output_text(&output)
     );
+}
+
+/// The generated mirror item starting at `marker`, without its `#[frb(..)]` attributes.
+#[cfg(unix)]
+fn extract_item(lib: &str, marker: &str) -> String {
+    let start = lib.find(marker).unwrap_or_else(|| panic!("`{marker}` missing:\n{lib}"));
+    let end = lib[start..].find("\n}\n").expect("closing brace") + start + 3;
+    lib[start..end]
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("#[frb"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Compile the generated mirror structs and conversions against the core types and round-trip
+/// values that a lossy or type-incorrect storage encoding cannot preserve.
+#[cfg(unix)]
+#[test]
+fn every_carried_shape_compiles_and_round_trips_losslessly() {
+    let root = fixture_for(SHAPES);
+    let lib = generate_rust_only(root.path());
+    let mut items = vec![
+        extract_item(&lib, "pub struct Inner {"),
+        extract_item(&lib, "pub struct Shapes {"),
+        extract_item(&lib, "impl From<sample::Inner> for Inner {"),
+        extract_item(&lib, "impl From<sample::Shapes> for Shapes {"),
+        extract_item(&lib, "impl From<Inner> for sample::Inner {"),
+        extract_item(&lib, "impl From<Shapes> for sample::Shapes {"),
+    ];
+    items.extend(
+        ["fn __alef_path_into_bytes(", "fn __alef_path_from_bytes("]
+            .iter()
+            .filter(|marker| lib.contains(*marker))
+            .map(|marker| {
+                let start = lib.find(marker).unwrap();
+                let end = lib[start..].find("\n}\n").unwrap() + start + 3;
+                lib[start..end].to_string()
+            }),
+    );
+    let core = SHAPES.replace("#[cfg_attr(alef, alef(skip))]", "");
+    let source = format!(
+        r#"
+mod sample {{
+{core}
+}}
+
+{items}
+
+fn main() {{
+    use std::{{ffi::OsStr, os::unix::ffi::OsStrExt, path::PathBuf, time::Duration}};
+    let raw = || PathBuf::from(OsStr::from_bytes(b"/tmp/\xff\xfe"));
+    let tiny = Duration::new(u64::MAX, 999_999_999);
+    for (twice, nested) in [(None, None), (Some(None), Some(None)), (Some(Some("x".to_string())), Some(Some(sample::Inner::default())))] {{
+        let core = sample::Shapes {{
+            name: "n".to_string(),
+            twice,
+            elapsed: Duration::from_nanos(1),
+            delays: vec![tiny, Duration::from_nanos(1)],
+            maybe_delays: Some(vec![tiny]),
+            holes: vec![None, Some(tiny)],
+            dir: raw(),
+            dirs: Some(vec![raw()]),
+            letters: vec!['a', 'é'],
+            counts: Some(vec![u32::MAX]),
+            grid: vec![vec![u16::MAX], vec![]],
+            nested,
+        }};
+        assert_eq!(sample::Shapes::from(Shapes::from(core.clone())), core);
+    }}
+    println!("round_trip_ok");
+}}
+"#,
+        items = items.join("\n\n"),
+    );
+    let probe = root.path().join("probe.rs");
+    let binary = root.path().join("probe");
+    std::fs::write(&probe, source).unwrap();
+    let compile = Command::new("rustc")
+        .args(["--edition=2024", "-A", "warnings"])
+        .arg(&probe)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .unwrap();
+    assert!(compile.status.success(), "{}\n{lib}", output_text(&compile));
+    let run = Command::new(&binary).output().unwrap();
+    assert!(run.status.success(), "{}", output_text(&run));
+    assert!(String::from_utf8_lossy(&run.stdout).contains("round_trip_ok"));
 }

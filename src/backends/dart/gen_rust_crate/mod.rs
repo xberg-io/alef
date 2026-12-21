@@ -28,6 +28,7 @@ mod error_bridge;
 pub(crate) mod error_fields;
 mod helpers;
 mod mirror;
+mod mirror_carried;
 mod mirror_conversions;
 #[cfg(test)]
 mod mirror_conversions_tests;
@@ -45,6 +46,8 @@ mod schema_salt_tests;
 mod streaming;
 mod trait_bridge;
 mod trait_types;
+
+pub(super) use trait_bridge::return_type_references_trait;
 
 use bridge_fn::emit_bridge_fn;
 use build_rs::{emit_build_rs, emit_frb_yaml};
@@ -95,7 +98,14 @@ pub(crate) fn dart_core_dep_key(config: &ResolvedCrateConfig) -> String {
 pub fn emit(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
     // cfg itself) with no `#[cfg]` gate, so two same-named entries under disjoint cfg gates would
     let deduped_api = api.with_deduped_functions();
-    let api = &deduped_api;
+    let mut api = deduped_api;
+    let exclude_types: std::collections::HashSet<String> = config
+        .dart
+        .as_ref()
+        .map(|c| c.exclude_types.iter().cloned().collect())
+        .unwrap_or_default();
+    mirror_carried::drop_unmirrored_carries(&mut api, &exclude_types);
+    let api = &api;
 
     let rust_dir = resolve_output_dir(None, &config.name, "packages/dart/rust");
     let module_name = dart_module_name(&config.name);
@@ -105,11 +115,6 @@ pub fn emit(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Ve
         .dart
         .as_ref()
         .map(|c| c.exclude_functions.iter().cloned().collect())
-        .unwrap_or_default();
-    let exclude_types: std::collections::HashSet<String> = config
-        .dart
-        .as_ref()
-        .map(|c| c.exclude_types.iter().cloned().collect())
         .unwrap_or_default();
     let stub_methods: Vec<String> = config.dart.as_ref().map(|c| c.stub_methods.clone()).unwrap_or_default();
 
@@ -313,7 +318,16 @@ fn emit_lib_rs(
         .filter(|t| !exclude_types.contains(&t.name) && !t.is_trait && !t.binding_excluded)
     {
         content.push('\n');
-        emit_mirror_struct(&mut content, ty, source_crate_name, &type_paths_for_impls);
+        emit_mirror_struct(&mut content, ty, source_crate_name);
+    }
+
+    let mirrored = api
+        .types
+        .iter()
+        .filter(|t| !exclude_types.contains(&t.name) && !t.is_trait && !t.binding_excluded);
+    if let Some(helpers) = mirror_carried::path_helpers(mirrored) {
+        content.push('\n');
+        content.push_str(&helpers);
     }
 
     let streaming_adapters: std::collections::HashMap<String, &AdapterConfig> = config

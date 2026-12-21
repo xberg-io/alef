@@ -1,0 +1,38 @@
+/// Byte form of a carried path, so a path that is not UTF-8 survives the round trip.
+#[allow(dead_code)]
+fn __alef_path_into_bytes(path: std::path::PathBuf) -> Vec<u8> {
+    #[cfg(unix)]
+    {
+        std::os::unix::ffi::OsStringExt::into_vec(path.into_os_string())
+    }
+    #[cfg(windows)]
+    {
+        std::os::windows::ffi::OsStrExt::encode_wide(path.as_os_str())
+            .flat_map(u16::to_le_bytes)
+            .collect()
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        path.to_string_lossy().into_owned().into_bytes()
+    }
+}
+
+#[allow(dead_code)]
+fn __alef_path_from_bytes(bytes: Vec<u8>) -> std::path::PathBuf {
+    #[cfg(unix)]
+    {
+        <std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(bytes).into()
+    }
+    #[cfg(windows)]
+    {
+        let wide: Vec<u16> = bytes
+            .chunks_exact(2)
+            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .collect();
+        <std::ffi::OsString as std::os::windows::ffi::OsStringExt>::from_wide(&wide).into()
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        String::from_utf8_lossy(&bytes).into_owned().into()
+    }
+}

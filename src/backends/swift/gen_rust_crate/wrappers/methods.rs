@@ -508,6 +508,7 @@ pub(crate) fn emit_first_class_dto_method_wrappers(
                 TypeRef::Primitive(prim) => format!("{:?}", prim).to_lowercase(),
                 TypeRef::String => "String".to_string(),
                 TypeRef::Named(n) => n.clone(),
+                TypeRef::Bytes => "Vec<u8>".to_string(),
                 _ => "String".to_string(),
             };
             // `#[swift_bridge::bridge]` declaration and this impl stay in agreement.

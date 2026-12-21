@@ -1,5 +1,7 @@
 use super::default_deserialization::{render_fallible_deser_line, render_term_deser_line, vec_deser_lines};
-use super::shared::{render_async_body, render_named_deser_line, render_preamble, resolve_core_type_path};
+use super::shared::{
+    hoist_opaque_argument_locks, render_async_body, render_named_deser_line, render_preamble, resolve_core_type_path,
+};
 use crate::backends::rustler::gen_bindings::types::gen_rustler_wrap_return;
 use crate::backends::rustler::template_env;
 use crate::backends::rustler::type_map::RustlerMapper;
@@ -259,7 +261,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_function(
             })
             .collect();
 
-        let preamble = render_preamble(&deser_lines);
+        let mut preamble = render_preamble(&deser_lines);
 
         let core_fn_path = {
             let path = func.rust_path.replace('-', "_");
@@ -269,7 +271,9 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_function(
                 format!("{core_import}::{}", func.name)
             }
         };
-        let core_call = format!("{core_fn_path}({})", call_args.join(", "));
+        let mut core_call = format!("{core_fn_path}({})", call_args.join(", "));
+        let holds_lock =
+            hoist_opaque_argument_locks(&func.params, opaque_types, types_by_name, &mut preamble, &mut core_call);
         let result_wrap = gen_rustler_wrap_return(
             "result",
             &func.return_type,
@@ -279,9 +283,21 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_function(
             func.returns_cow,
         );
         if func.error_type.is_some() {
-            render_async_body("async_result_body.rs.jinja", &preamble, &core_call, &result_wrap)
+            render_async_body(
+                "async_result_body.rs.jinja",
+                &preamble,
+                &core_call,
+                &result_wrap,
+                holds_lock,
+            )
         } else {
-            render_async_body("async_infallible_body.rs.jinja", &preamble, &core_call, &result_wrap)
+            render_async_body(
+                "async_infallible_body.rs.jinja",
+                &preamble,
+                &core_call,
+                &result_wrap,
+                holds_lock,
+            )
         }
     } else {
         crate::backends::rustler::gen_bindings::helpers::gen_rustler_unimplemented_body(

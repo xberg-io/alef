@@ -506,34 +506,83 @@ fn build_zig_bakes_configured_alt_host_into_the_mock_server_spawn() {
     );
 
     assert!(
-        content.contains("_alef_spawn_env.put(\"ALEF_MOCK_ALT_HOST\", \"alt-host-from-config.test\")"),
-        "build.zig must bake the configured alt_host into the mock-server spawn env, got:\n{content}"
+        content.contains("basic_run.addArg(\"alt-host-from-config.test\");"),
+        "build.zig must hand the configured alt_host to the mock-server launcher, got:\n{content}"
     );
+    // Zig runs `build.zig` and the test steps in separate processes, so the server has to be
+    // owned by a process that lives as long as the test binary.
     assert!(
-        content.contains("@hasField(std.Build, \"root\")") && !content.contains("pathFromRoot"),
-        "mock-server paths must use the Zig 0.16/0.17 build-root compatibility branch, got:\n{content}"
-    );
-    assert!(
-        content.contains("std.process.Environ.Map.init(_alloc)")
-            && content.contains("putAll(&b.graph.environ_map)")
-            && content.contains(".environ_map = &_alef_spawn_env,")
-            && !content.contains("getEnvMap")
-            && !content.contains(".env_map ="),
-        "mock-server spawn must build its env from `b.graph.environ_map` (no `getEnvMap`/`env_map`, both \
-         gone from Zig 0.16 and 0.17 std), got:\n{content}"
+        content.contains("const basic_run = b.addRunArtifact(mock_server_launcher);")
+            && content.contains("basic_run.addArtifactArg(basic_tests);")
+            && content.contains("basic_run.enableTestRunnerMode();")
+            && !content.contains("std.process.spawn"),
+        "test binaries must run under the launcher, never beside a configure-time spawn, got:\n{content}"
     );
 }
 
-/// Configure-time mock-server spawn is invisible to Zig's configuration cache, so the emitted
-/// block must poison it or a later `zig build test` reuses the previous run's port.
+fn render_mock_suite(env: &BTreeMap<String, String>, needs_mock_server: bool) -> String {
+    render_build_zig(
+        &["basic_test.zig".to_string()],
+        "demo_client",
+        "demo_client",
+        "demo_client_ffi",
+        "demo_client.h",
+        "../../crates/demo-client-ffi",
+        ZigBuildFlags {
+            has_file_fixtures: false,
+            needs_mock_server,
+        },
+        "test_documents",
+        DependencyMode::Local,
+        false,
+        env,
+        &[],
+        &[],
+        "127.0.0.2",
+    )
+}
+
+/// The launcher takes a preset `MOCK_SERVER_URL` to mean the server is owned outside the suite, so
+/// general e2e environment configuration must not set it on a launched run step.
 #[test]
-fn mock_server_spawn_block_poisons_the_configuration_cache() {
-    let block = super::render_zig_mock_server_spawn("127.0.0.1");
-    let poison = block
-        .find("b.graph.poisonCache();")
-        .expect("block must poison the cache");
-    let spawn = block
-        .find("const _alloc = b.allocator;")
-        .expect("block must allocate before spawning");
-    assert!(poison < spawn, "{block}");
+fn configured_mock_server_url_does_not_reach_a_launched_run_step() {
+    let env = BTreeMap::from([
+        ("MOCK_SERVER_URL".to_string(), "http://configured.test".to_string()),
+        ("OTHER".to_string(), "kept".to_string()),
+    ]);
+
+    let launched = render_mock_suite(&env, true);
+    assert!(!launched.contains("configured.test"), "{launched}");
+    assert!(
+        launched.contains("basic_run.setEnvironmentVariable(\"OTHER\", \"kept\");"),
+        "{launched}"
+    );
+
+    let direct = render_mock_suite(&env, false);
+    assert!(direct.contains("configured.test"), "{direct}");
+}
+
+/// Zig picks an executor from the run step's first argument, which is the host launcher, so the
+/// build script has to name the executor for a foreign test binary itself.
+#[test]
+fn launched_foreign_test_binaries_get_the_zig_executor_prefix() {
+    let launched = render_mock_suite(&BTreeMap::new(), true);
+    let executor = launched
+        .find("addForeignExecutorArgs(b, basic_run, target);")
+        .expect("the run step names an executor");
+    let binary = launched
+        .find("basic_run.addArtifactArg(basic_tests);")
+        .expect("test binary");
+    assert!(executor < binary, "the executor precedes the test binary:\n{launched}");
+    for needle in [
+        "fn addForeignExecutorArgs(",
+        "std.zig.system.getExternalExecutor(",
+        "addThirdPartyEnabledArgQemu",
+        "addThirdPartyEnabledArgWine",
+        "addThirdPartyEnabledArgWasmtime",
+        "addThirdPartyEnabledArgDarling",
+    ] {
+        assert!(launched.contains(needle), "missing {needle}:\n{launched}");
+    }
+    assert!(!render_mock_suite(&BTreeMap::new(), false).contains("addForeignExecutorArgs"));
 }

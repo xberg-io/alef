@@ -196,6 +196,11 @@ struct UnmarkedVersionConst {
 /// entry here would freeze silently -- the exact failure mode this file exists to catch. ~keep
 const KNOWN_UNMARKED_VERSION_CONSTS: &[UnmarkedVersionConst] = &[
     UnmarkedVersionConst {
+        name: "TOKIO_FEATURES",
+        reason: UnmarkedReason::NotAVersion,
+        detail: "a Cargo feature list, not a version",
+    },
+    UnmarkedVersionConst {
         name: "PIE_VERSION",
         reason: UnmarkedReason::CoupledToDigest,
         detail: "paired with PIE_PHAR_SHA256; an auto-bump without the matching digest would \

@@ -132,6 +132,9 @@ windows-sys = { version = "0.101", features = [
 cbindgen = "0.29"
 criterion = { version = "0.8", features = ["html_reports"] }
 insta = { version = "1.49", features = ["redactions"] }
+# Not used by alef itself: the offline fixture crates of the runtime template tests resolve it
+# from the registry cache, which building this test target fills. ~keep
+tokio = { version = "1", features = ["rt-multi-thread"] }
 tracing-test = "0.2"
 
 # Diagnostics must flow through `tracing`; genuine command results through the sanctioned

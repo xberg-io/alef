@@ -189,7 +189,9 @@ fn gen_lossy_binding_to_core_fields_inner(
                 }
             }
             TypeRef::Bytes => {
-                if field.core_wrapper == CoreWrapper::Bytes {
+                if field.core_wrapper == CoreWrapper::Bytes && field.optional {
+                    format!("self.{name}.clone().map(Into::into)")
+                } else if field.core_wrapper == CoreWrapper::Bytes {
                     format!("self.{name}.clone().into()")
                 } else {
                     format!("self.{name}.clone()")
@@ -345,6 +347,7 @@ fn gen_lossy_binding_to_core_fields_inner(
         } else {
             expr
         };
+        let expr = crate::codegen::conversions::wrap_self_field_in_arc(expr, field);
         // ~keep Convert the binding value before boxing because Box<Core> cannot convert from Binding.
         let expr = if field.is_boxed && matches!(&field.ty, TypeRef::Named(_)) {
             if field.optional {

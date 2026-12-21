@@ -143,3 +143,38 @@ fn creates_missing_parent_directories() {
         "file must exist under the newly created parent directory"
     );
 }
+
+/// `alef build` and `alef test` rewrite the header from fresh swift-bridge output with no later
+/// stamping pass. A header that carried `alef:hash:` must still carry a matching one afterwards,
+/// or `alef verify` reports it stale after every Swift build.
+#[test]
+fn rewriting_a_stamped_header_keeps_a_matching_hash_line() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("Sources/RustBridgeC/RustBridgeC.h");
+    let marker = crate::core::hash::SWIFT_C_UMBRELLA_HEADER_MARKER;
+    let before = format!("{marker}\nvoid __swift_bridge__$old(void);\n");
+    let stamped = crate::core::hash::inject_hash_line(&before, &crate::core::hash::compute_file_hash(&before));
+    std::fs::create_dir_all(path.parent().expect("parent")).expect("create parent");
+    std::fs::write(&path, stamped).expect("seed stamped header");
+
+    write_materialized_files(
+        vec![GeneratedFile {
+            path: path.clone(),
+            content: format!("{marker}\nvoid __swift_bridge__$new(void);\n"),
+            generated_header: false,
+        }],
+        dir.path(),
+    )
+    .expect("write materialized files");
+
+    let written = read(&path);
+    assert!(
+        written.contains("__swift_bridge__$new"),
+        "fresh content must land:\n{written}"
+    );
+    assert_eq!(
+        crate::core::hash::extract_hash(&written),
+        Some(crate::core::hash::compute_file_hash(&written)),
+        "the hash line must survive and match the new body:\n{written}"
+    );
+}

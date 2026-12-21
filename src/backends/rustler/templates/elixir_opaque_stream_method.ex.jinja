@@ -16,8 +16,11 @@
               {:ok, chunk} ->
                 {chunk, h}
 
-              {:error, _} ->
-                nil
+              {:error, reason} ->
+                raise {{ exception_module }},
+                  message: "{{ method_name }} stream failed: #{inspect(reason)}",
+                  reason: reason,
+                  adapter: :{{ method_name }}
             end
           end)
 

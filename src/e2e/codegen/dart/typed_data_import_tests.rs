@@ -140,7 +140,7 @@ fn omitted_non_forwardable_method_does_not_require_dart_typed_data() {
         TypeRef::Vec(Box::new(TypeRef::Primitive(PrimitiveType::F64))),
     );
     omitted.has_default_impl = true;
-    omitted.receiver = Some(ReceiverKind::RefMut);
+    omitted.returns_ref = true;
     let required = method_returning("supported", TypeRef::Primitive(PrimitiveType::Bool));
 
     let emission = stub_emission(&[&required, &omitted]);

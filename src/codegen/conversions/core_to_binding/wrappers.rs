@@ -16,7 +16,8 @@ pub(super) fn apply_core_wrapper_from_core(
             .replace(
                 "map(|v| v.into_iter().map(Into::into)",
                 "map(|v| v.into_iter().map(|v| (*v).clone().into())",
-            );
+            )
+            .replace(".into_iter().collect()", ".into_iter().map(|v| (*v).clone()).collect()");
     }
 
     match core_wrapper {
@@ -43,12 +44,7 @@ pub(super) fn apply_core_wrapper_from_core(
             }
             if let Some(expr) = conversion.strip_prefix(&format!("{name}: ")) {
                 if optional {
-                    let simple_passthrough = format!("val.{name}");
-                    if expr == simple_passthrough {
-                        format!("{name}: val.{name}.map(|v| (*v).clone().into())")
-                    } else {
-                        format!("{name}: {expr}")
-                    }
+                    format!("{name}: {}", clone_out_of_optional_arc(expr, name, ty))
                 } else {
                     let string_passthrough = format!("val.{name}.to_string()");
                     let unwrapped = if expr == string_passthrough {
@@ -101,5 +97,36 @@ pub(super) fn apply_core_wrapper_from_core(
                 conversion.to_string()
             }
         }
+    }
+}
+
+/// Rewrite an `Option<T>` conversion of `val.{name}` for a core field that is `Option<Arc<T>>`.
+///
+/// Borrowing conversions reach `T` through `as_deref`. A by-value closure or `Into` needs an owned
+/// `T`, except for leaves whose conversion only calls `&self` methods, which auto-deref already
+/// handles without a clone.
+fn clone_out_of_optional_arc(expr: &str, name: &str, ty: &TypeRef) -> String {
+    let source = format!("val.{name}");
+    if expr == source {
+        return format!("{source}.map(|v| (*v).clone().into())");
+    }
+    if let Some(rest) = expr.strip_prefix(&format!("{source}.as_ref()")) {
+        // `ToString::to_string` already accepts `&Arc<T>`; keep that output unchanged.
+        if rest == ".map(ToString::to_string)" {
+            return expr.to_string();
+        }
+        return format!("{source}.as_deref(){rest}");
+    }
+    let leaf = match ty {
+        TypeRef::Optional(inner) => inner.as_ref(),
+        other => other,
+    };
+    let borrows = matches!(
+        leaf,
+        TypeRef::String | TypeRef::Char | TypeRef::Bytes | TypeRef::Path | TypeRef::Duration
+    );
+    match expr.strip_prefix(&format!("{source}.map(")) {
+        Some(rest) if !borrows => format!("{source}.as_deref().cloned().map({rest}"),
+        _ => expr.to_string(),
     }
 }

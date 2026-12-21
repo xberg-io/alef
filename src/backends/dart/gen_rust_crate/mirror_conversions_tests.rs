@@ -111,7 +111,7 @@ fn mirror_round_trip_carries_explicitly_skipped_field() {
     let mut from_core = String::new();
     emit_from_impl_for_struct(&mut from_core, &ty, "source");
     assert!(
-        from_core.contains("__alef_carried_internal: Some(v.internal.clone())"),
+        from_core.contains("__alef_carried_internal: Some(v.internal)"),
         "core-to-mirror must fill private skipped-field storage with the core value:\n{from_core}"
     );
 
@@ -135,7 +135,7 @@ fn optional_skipped_field_uses_frb_safe_storage_and_three_state_round_trip() {
     let ty = typ("CarriedOption", true, false, vec![field("name", false), hidden]);
 
     let mut mirror = String::new();
-    super::mirror::emit_mirror_struct(&mut mirror, &ty, "source", &std::collections::HashMap::new());
+    super::mirror::emit_mirror_struct(&mut mirror, &ty, "source");
     assert!(
         mirror.contains("#[frb(name = \"alefCarriedHidden\")]"),
         "the carried storage must use a public Dart identifier accessible from frb_generated.dart:\n{mirror}"
@@ -152,7 +152,7 @@ fn optional_skipped_field_uses_frb_safe_storage_and_three_state_round_trip() {
     let mut from_core = String::new();
     emit_from_impl_for_struct(&mut from_core, &ty, "source");
     assert!(
-        from_core.contains("__alef_carried_hidden: Some(v.hidden.clone().into_iter().collect())"),
+        from_core.contains("__alef_carried_hidden: Some(v.hidden.into_iter().collect::<Vec<_>>())"),
         "core-to-mirror must encode unset/None/Some into the three states:\n{from_core}"
     );
 
@@ -473,29 +473,24 @@ fn nested_type_only_in_carried_skipped_field_is_eligible_and_moved_directly() {
     let mut from_core = String::new();
     emit_from_impl_for_struct(&mut from_core, &parent, "source");
     assert!(
-        from_core.contains("__alef_carried_nested: Some(v.nested.clone())"),
-        "core-to-mirror must move the core nested value directly:\n{from_core}"
-    );
-    assert!(
-        !from_core.contains("v.nested.into()"),
-        "carried core storage must not call a mirror conversion:\n{from_core}"
+        from_core.contains("__alef_carried_nested: Some(Nested::from(v.nested))"),
+        "core-to-mirror must convert to the nested mirror:\n{from_core}"
     );
 
     let mut to_core = String::new();
     emit_from_mirror_to_core_struct(&mut to_core, &parent, "source");
     assert!(
         to_core.contains(
-            "if let Some(__alef_carried_value) = v.__alef_carried_nested { __result.nested = __alef_carried_value; }"
+            "if let Some(__alef_carried_value) = v.__alef_carried_nested { __result.nested = __alef_carried_value.into(); }"
         ),
-        "mirror-to-core must restore direct core storage:\n{to_core}"
+        "mirror-to-core must convert back from the nested mirror:\n{to_core}"
     );
 
-    let paths = crate::codegen::generators::type_paths::build_type_path_lookup(&api);
     let mut mirror = String::new();
-    super::mirror::emit_mirror_struct(&mut mirror, &parent, "source", &paths);
+    super::mirror::emit_mirror_struct(&mut mirror, &parent, "source");
     assert!(
-        mirror.contains("__alef_carried_nested: Option<source::Nested>,"),
-        "mirror storage must use the core nested type:\n{mirror}"
+        mirror.contains("__alef_carried_nested: Option<Nested>,"),
+        "FRB resolves types by name, so the storage must be spelled as the mirror:\n{mirror}"
     );
     syn::parse_file(&format!("{mirror}\n{from_core}\n{to_core}"))
         .expect("generated mirror and conversions must be valid Rust");

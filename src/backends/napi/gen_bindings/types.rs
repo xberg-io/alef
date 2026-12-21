@@ -15,8 +15,8 @@ use heck::{ToPascalCase, ToSnakeCase};
 
 use super::enums::string_enum_js_values;
 use super::functions::{
-    async_unit_returns_result, napi_apply_primitive_casts_to_call_args, napi_gen_call_args,
-    napi_newtype_param_bindings, napi_wrap_return, promoted_required, wrap_promoted_required_body,
+    async_unit_returns_result, napi_apply_primitive_casts_to_call_args, napi_gen_call_args, napi_method_param_bindings,
+    napi_wrap_return, promoted_required, wrap_promoted_required_body,
 };
 
 mod opaque_methods;
@@ -534,7 +534,7 @@ fn gen_napi_manual_object_impls(
          let __alef_carry = {carry_struct} {{ {carry_shorthand} }};\n        \
          let __alef_external = unsafe {{\n            \
          <napi::bindgen_prelude::External<{carry_struct}> as napi::bindgen_prelude::ToNapiValue>::to_napi_value(\n                \
-         env,\n                napi::bindgen_prelude::External::new(__alef_carry),\n            \n)?\n        }};\n        \
+         env,\n                napi::bindgen_prelude::External::new(__alef_carry),\n            )?\n        }};\n        \
          let __alef_descriptor = napi::sys::napi_property_descriptor {{\n            \
          utf8name: b\"{hidden_property_bytes}\".as_ptr() as *const std::ffi::c_char,\n            \
          name: std::ptr::null_mut(),\n            method: None,\n            getter: None,\n            setter: None,\n            \
@@ -645,7 +645,7 @@ pub(super) fn gen_static_method(
             method.error_type.is_some(),
             &return_wrap,
             false,
-            &napi_newtype_param_bindings(&method.params),
+            &napi_method_param_bindings(&method.params, true),
             matches!(method.return_type, TypeRef::Unit),
             Some(&return_type),
         )
@@ -685,7 +685,7 @@ pub(super) fn gen_static_method(
     };
 
     let body = if can_delegate_static && !method.is_async {
-        format!("{}{body}", napi_newtype_param_bindings(&method.params))
+        format!("{}{body}", napi_method_param_bindings(&method.params, false))
     } else {
         body
     };
@@ -840,7 +840,7 @@ pub(super) fn gen_dto_method_fns(
             (napi_gen_call_args(&method.params, opaque_types), String::new())
         };
         let call_args_str = super::inputs::call_args(call_args_str, inputs, &method.params);
-        dto_let_bindings.push_str(&napi_newtype_param_bindings(&method.params));
+        dto_let_bindings.push_str(&napi_method_param_bindings(&method.params, method.is_async));
 
         let body = if is_static {
             let core_call = if method.name == "from" && method.params.len() == 1 {

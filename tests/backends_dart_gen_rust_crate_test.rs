@@ -915,7 +915,9 @@ fn lib_rs_trait_bridge_makes_defaulted_method_optional_and_delegates_to_default(
     let lib = find_file(&files, "packages/dart/rust/src/lib.rs").expect("lib.rs not found");
 
     assert!(
-        lib.contains("capabilities: Option<Box<dyn Fn() -> DartFnFuture<RendererCapabilities> + Send + Sync>>,"),
+        lib.contains(
+            "capabilities: Option<std::sync::Arc<dyn Fn() -> DartFnFuture<RendererCapabilities> + Send + Sync>>,"
+        ),
         "defaulted callback field must be optional: {lib}"
     );
     assert!(
@@ -923,11 +925,11 @@ fn lib_rs_trait_bridge_makes_defaulted_method_optional_and_delegates_to_default(
         "defaulted factory callback must be an optional named callback: {lib}"
     );
     assert!(
-        lib.contains("capabilities: capabilities.map(|__cb| Box::new(__cb) as Box<dyn Fn() -> DartFnFuture<RendererCapabilities> + Send + Sync>),"),
-        "optional callback must be boxed only when supplied: {lib}"
+        lib.contains("capabilities: capabilities.map(|__cb| std::sync::Arc::new(__cb) as std::sync::Arc<dyn Fn() -> DartFnFuture<RendererCapabilities> + Send + Sync>),"),
+        "optional callback must be wrapped only when supplied: {lib}"
     );
     assert!(
-        lib.contains("render_result: Box<dyn Fn(String) -> DartFnFuture<String> + Send + Sync>,"),
+        lib.contains("render_result: std::sync::Arc<dyn Fn(String) -> DartFnFuture<String> + Send + Sync>,"),
         "required callback field must stay required: {lib}"
     );
     assert!(
@@ -939,15 +941,15 @@ fn lib_rs_trait_bridge_makes_defaulted_method_optional_and_delegates_to_default(
         "bridge impl must guard the missing optional callback: {lib}"
     );
     assert!(
-        lib.contains("return RendererDartCallbacksDefaultCapabilities(self).capabilities();"),
+        lib.contains("return RendererDartCallbacksDefaultCapabilities(Clone::clone(self)).capabilities();"),
         "missing callback must reach the trait's Rust default body through the delegate: {lib}"
     );
     assert!(
-        lib.contains("struct RendererDartCallbacksDefaultCapabilities<'a>(&'a RendererDartCallbacks);"),
+        lib.contains("struct RendererDartCallbacksDefaultCapabilities(RendererDartCallbacks);"),
         "default delegate struct missing: {lib}"
     );
     let delegate_impl_start = lib
-        .find("impl demo_crate::Renderer for RendererDartCallbacksDefaultCapabilities<'_>")
+        .find("impl demo_crate::Renderer for RendererDartCallbacksDefaultCapabilities")
         .expect("default delegate trait impl missing");
     let delegate_impl = &lib[delegate_impl_start..];
     assert!(
@@ -1013,7 +1015,7 @@ fn lib_rs_default_delegate_forwards_mut_owned_and_static_required_methods_safely
     syn::parse_file(lib).expect("generated delegate lib.rs must be syntactically valid Rust");
 
     let delegate_start = lib
-        .find("impl demo_crate::Renderer for RendererDartCallbacksDefaultCapabilities<'_>")
+        .find("impl demo_crate::Renderer for RendererDartCallbacksDefaultCapabilities")
         .expect("default delegate trait impl missing");
     let delegate_impl = &lib[delegate_start..];
     assert!(
@@ -1034,13 +1036,15 @@ fn lib_rs_default_delegate_forwards_mut_owned_and_static_required_methods_safely
         "required static trait function must have a receiver-free stub instead of &self: {lib}"
     );
     assert!(
-        !lib.contains("version: Option<") && !lib.contains("version: Box<dyn Fn") && !lib.contains("version: impl Fn"),
+        !lib.contains("version: Option<")
+            && !lib.contains("version: std::sync::Arc<dyn Fn")
+            && !lib.contains("version: impl Fn"),
         "static trait methods must stay out of the callback factory surface: {lib}"
     );
 }
 
 #[test]
-fn lib_rs_trait_bridge_supports_defaulted_async_and_fallible_methods_only() {
+fn lib_rs_trait_bridge_supports_defaulted_methods_of_every_receiver_and_shape() {
     let mut async_default = make_method("async_default", vec![], TypeRef::String, true);
     async_default.has_default_impl = true;
     let mut fallible_default = make_method("fallible_default", vec![], TypeRef::String, true);
@@ -1105,11 +1109,11 @@ fn lib_rs_trait_bridge_supports_defaulted_async_and_fallible_methods_only() {
     syn::parse_file(lib).expect("generated shape lib.rs must be syntactically valid Rust");
 
     assert!(
-        lib.contains("async_default: Option<Box<dyn Fn() -> DartFnFuture<String> + Send + Sync>>,"),
+        lib.contains("async_default: Option<std::sync::Arc<dyn Fn() -> DartFnFuture<String> + Send + Sync>>,"),
         "async defaulted method must be an optional callback: {lib}"
     );
     assert!(
-        lib.contains("fallible_default: Option<Box<dyn Fn() -> DartFnFuture<String> + Send + Sync>>,"),
+        lib.contains("fallible_default: Option<std::sync::Arc<dyn Fn() -> DartFnFuture<String> + Send + Sync>>,"),
         "fallible defaulted method must be an optional callback: {lib}"
     );
     assert!(
@@ -1118,7 +1122,8 @@ fn lib_rs_trait_bridge_supports_defaulted_async_and_fallible_methods_only() {
     );
     assert!(
         lib.contains("let Some(__callback) = self.async_default.as_ref() else {")
-            && lib.contains("return RendererDartCallbacksDefaultAsyncDefault(self).async_default().await;"),
+            && lib
+                .contains("return RendererDartCallbacksDefaultAsyncDefault(Clone::clone(self)).async_default().await;"),
         "async defaulted method must guard and await the optional fallback: {lib}"
     );
     assert!(
@@ -1126,13 +1131,27 @@ fn lib_rs_trait_bridge_supports_defaulted_async_and_fallible_methods_only() {
             && lib.contains("fallible_default(&self) -> demo_crate::Result<String>"),
         "async and fallible defaulted methods must keep their trait shapes: {lib}"
     );
-    for name in ["mut_default", "owned_default", "static_default", "borrowed_default"] {
+    for name in ["mut_default", "owned_default"] {
         assert!(
-            !lib.contains(&format!("{name}: Option<"))
-                && !lib.contains(&format!("{name}: Box<dyn Fn"))
-                && !lib.contains(&format!("{name}: impl Fn"))
-                && !lib.contains(&format!("fn {name}(")),
-            "non-forwardable defaulted method `{name}` must be omitted so the Rust default runs: {lib}"
+            lib.contains(&format!("{name}: Option<std::sync::Arc<dyn Fn"))
+                && lib.contains(&format!("{name}: Option<impl Fn")),
+            "defaulted method `{name}` must be an optional callback and factory parameter: {lib}"
+        );
+    }
+    assert!(
+        lib.contains("fn mut_default(&mut self) -> String {")
+            && lib.contains("return RendererDartCallbacksDefaultMutDefault(Clone::clone(self)).mut_default();"),
+        "`&mut self` default must be overridable and fall back to the Rust default: {lib}"
+    );
+    assert!(
+        lib.contains("fn owned_default(self) -> String {")
+            && lib.contains("return RendererDartCallbacksDefaultOwnedDefault(self).owned_default();"),
+        "owned-`self` default must be overridable and fall back to the Rust default: {lib}"
+    );
+    for name in ["static_default", "borrowed_default"] {
+        assert!(
+            !lib.contains(&format!("{name}: Option<")) && !lib.contains(&format!("fn {name}(")),
+            "unbridgeable defaulted method `{name}` must be omitted so the Rust default runs: {lib}"
         );
     }
     assert!(
@@ -1197,12 +1216,12 @@ fn lib_rs_type_alias_and_plugin_bridges_support_defaulted_optional_callbacks() {
         "type_alias factory optional callback must use Option<impl Fn>: {lib}"
     );
     assert!(
-        lib.contains("capabilities: capabilities.map(|__cb| Box::new(__cb) as Box<dyn Fn() -> DartFnFuture<String> + Send + Sync>),"),
+        lib.contains("capabilities: capabilities.map(|__cb| std::sync::Arc::new(__cb) as std::sync::Arc<dyn Fn() -> DartFnFuture<String> + Send + Sync>),"),
         "type_alias factory must box optional callback when supplied: {lib}"
     );
     assert!(
-        lib.contains("impl demo_crate::plugins::Plugin for RendererDartImplDefaultCapabilities<'_>")
-            || lib.contains("impl demo_crate::plugins::Plugin for RendererDartCallbacksDefaultCapabilities<'_>"),
+        lib.contains("impl demo_crate::plugins::Plugin for RendererDartImplDefaultCapabilities")
+            || lib.contains("impl demo_crate::plugins::Plugin for RendererDartCallbacksDefaultCapabilities"),
         "default delegate for a Plugin super-trait must forward plugin lifecycle: {lib}"
     );
     assert!(
@@ -1385,11 +1404,11 @@ fn lib_rs_trait_bridge_preserves_excluded_named_type_contract_via_json_bridge() 
         "missing opaque JSON carrier for excluded type: {lib}"
     );
     assert!(
-        lib.contains("extract_bytes: Box<dyn Fn(Vec<u8>) -> DartFnFuture<HiddenDocumentBridge>"),
+        lib.contains("extract_bytes: std::sync::Arc<dyn Fn(Vec<u8>) -> DartFnFuture<HiddenDocumentBridge>"),
         "excluded return must use its bridge carrier: {lib}"
     );
     assert!(
-        lib.contains("render: Box<dyn Fn(HiddenDocumentBridge) -> DartFnFuture<String>"),
+        lib.contains("render: std::sync::Arc<dyn Fn(HiddenDocumentBridge) -> DartFnFuture<String>"),
         "excluded param must use its bridge carrier: {lib}"
     );
     assert!(

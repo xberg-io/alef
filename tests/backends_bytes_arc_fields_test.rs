@@ -207,3 +207,48 @@ fn swift_and_dart_mirror_bytes_and_arc_fields() {
         ],
     );
 }
+
+/// The Dart mirror owns plain `String`/`Vec`, so an `Arc` around either is cloned out of first.
+#[test]
+fn dart_clones_string_and_vec_payloads_out_of_an_arc() {
+    let field = |name: &str, ty: TypeRef, optional: bool| FieldDef {
+        name: name.into(),
+        ty,
+        optional,
+        core_wrapper: CoreWrapper::Arc,
+        ..Default::default()
+    };
+    let mut surface = api();
+    surface.types[1].fields = vec![
+        field("title", TypeRef::String, false),
+        field("subtitle", TypeRef::String, true),
+        field("names", TypeRef::Vec(Box::new(TypeRef::String)), false),
+        FieldDef {
+            name: "tags".into(),
+            ty: TypeRef::Vec(Box::new(TypeRef::String)),
+            vec_inner_core_wrapper: CoreWrapper::Arc,
+            ..Default::default()
+        },
+    ];
+    let config: NewAlefConfig = toml::from_str(
+        "[workspace]\nlanguages = [\"dart\"]\n[[crates]]\nname = \"fixture\"\nsources = [\"src/lib.rs\"]\n",
+    )
+    .unwrap();
+    let dart: String = DartBackend
+        .generate_bindings(&surface, &config.resolve().unwrap().remove(0))
+        .unwrap()
+        .into_iter()
+        .map(|file| file.content)
+        .collect();
+
+    assert_has(
+        "dart",
+        &dart,
+        &[
+            "title: (*v.title).clone().into()",
+            "subtitle: v.subtitle.as_deref().cloned().map(|s| s.into())",
+            "names: (*v.names).clone().into_iter().map(|s| s.into()).collect::<Vec<_>>()",
+            "tags: v.tags.into_iter().map(|s| (*s).clone()).collect::<Vec<_>>()",
+        ],
+    );
+}

@@ -219,16 +219,18 @@ fn every_add_test_block_sets_use_llvm_true() {
     let content = render_build_zig(groups);
 
     let add_test_count = content.matches("b.addTest(.{").count();
-    let use_llvm_count = content.matches(".use_llvm = true,").count();
     assert!(
         add_test_count >= 3,
         "expected at least three addTest blocks for three fixture groups:\n{content}"
     );
-    assert_eq!(
-        use_llvm_count, add_test_count,
-        "every addTest block must set .use_llvm = true; \
-         found {use_llvm_count} .use_llvm entries for {add_test_count} addTest blocks:\n{content}"
-    );
+    // Checked block by block: other artifacts (the mock-server launcher) set it too. ~keep
+    for block in content.split("b.addTest(.{").skip(1) {
+        let block = &block[..block.find("});").expect("addTest block is closed")];
+        assert!(
+            block.contains(".use_llvm = true,"),
+            "every addTest block must set .use_llvm = true:\n{block}\nin:\n{content}"
+        );
+    }
 }
 
 #[test]
@@ -261,27 +263,21 @@ fn every_test_artifact_runs_via_addrunartifact_directly() {
          that have no test_documents/ directory:\n{content}"
     );
 
+    // These fixtures need the mock server, so the run step executes the launcher, which is handed
+    // the test artifact itself rather than an installed copy. ~keep
+    let run_step = "const redirect_run = b.addRunArtifact(mock_server_launcher);";
+    let artifact_arg = "redirect_run.addArtifactArg(redirect_tests);";
+    let depend = "test_step.dependOn(&redirect_run.step);";
+    let position = |needle: &str| {
+        content
+            .find(needle)
+            .unwrap_or_else(|| panic!("missing `{needle}` in:\n{content}"))
+    };
     assert!(
-        content.contains("const redirect_run = b.addRunArtifact(redirect_tests);"),
-        "redirect run step must be created via addRunArtifact:\n{content}"
-    );
-    assert!(
-        content.contains("test_step.dependOn(&redirect_run.step);"),
-        "redirect run step must be wired into the test_step:\n{content}"
-    );
-
-    let add_test_pos = content
-        .find("const redirect_tests = b.addTest(")
-        .expect("redirect addTest present");
-    let run_pos = content
-        .find("const redirect_run = b.addRunArtifact(redirect_tests);")
-        .expect("redirect run present");
-    let depend_pos = content
-        .find("test_step.dependOn(&redirect_run.step);")
-        .expect("redirect test_step dependency present");
-    assert!(
-        add_test_pos < run_pos && run_pos < depend_pos,
-        "expected addTest -> addRunArtifact -> test_step.dependOn(run) order:\n{content}"
+        position("const redirect_tests = b.addTest(") < position(run_step)
+            && position(run_step) < position(artifact_arg)
+            && position(artifact_arg) < position(depend),
+        "expected addTest -> addRunArtifact -> addArtifactArg -> test_step.dependOn(run) order:\n{content}"
     );
 }
 

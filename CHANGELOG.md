@@ -26,6 +26,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Generated Homebrew bats assertions fail the test on macOS's bash 3.2. A failed `[[ ]]` that was not the
+  last command was ignored there, so a suite could pass with failing checks.
+- Fixed a test that still set the removed `readme.config` key and unformatted test code, which stopped CI
+  before any test ran.
+- Node/NAPI: structs with a carried skipped field no longer emit a whitespace-only line that made
+  rustfmt reject the whole file, leaving `alef verify` reporting drift after a clean `alef all`. A
+  rustfmt failure on a generated file is now a warning naming the file instead of a debug message.
+- Java/C# e2e trait-bridge stubs for a method with a `&mut T` parameter return the parameter, as
+  the generated interface now declares, instead of emitting a `void` method that does not compile.
+- Node/NAPI: static, instance and DTO methods copy `Buffer` parameters into `Vec<u8>` before the
+  core call, as free functions do, so `impl Into<Bytes>` methods compile again. Swift's
+  JSON-bridged method shims take byte parameters as `Vec<u8>`, matching their declaration.
+- Swift: constructors of `Default` structs with optional or `Arc`-wrapped `bytes::Bytes` fields
+  compile again; they map inside the `Option` and wrap the `Arc` instead of emitting `.into()`.
+- Bindings: `Arc`-wrapped struct fields now compile. `Option<Arc<T>>`, `Option<Arc<Vec<_>>>` and
+  `Vec<Arc<String>>` clone out of the `Arc` on the way to the host, delegated methods wrap `Arc<T>`,
+  `Vec<Arc<T>>`, `Arc<Vec<_>>`, `Arc<String>` and `Arc<Bytes>` fields back when rebuilding `self`
+  (pyo3, magnus, php, extendr), `Arc<Bytes>` converts through `Vec<u8>`, optional `bytes::Bytes`
+  fields map inside the `Option`, and the Dart mirror clones `Arc<String>`/`Arc<Vec<_>>` payloads.
+- `alef verify` failing on a stale vendored `schemas/alef.schema.json` now says so, instead of
+  "generated bindings, versions, or snippet coverage are out of date".
+- `alef test` no longer runs a language's `before` hook after logging that its `precondition`
+  failed. An `e2e` command selected without that precondition still runs, without the hook.
+- `alef build` and `alef test` no longer strip the `alef:hash:` line from `RustBridgeC.h` when
+  they refresh it from a Swift build, which left `alef verify` reporting the tree as stale.
+- `alef test --e2e` runs the Dart post-build (FRB codegen and content-hash salting) before the
+  `before` hook that compiles it, instead of after, which left a stale library that failed with
+  "Content hash on Dart side is different from Rust side".
+- Dart trait bridges no longer silently drop Rust-defaulted `&mut self` and owned-`self` methods
+  (a visitor trait with only such methods produced a factory with no callbacks). They are optional
+  callbacks that fall back to the Rust default body. Methods that still cannot be bridged (static,
+  defaulted with a borrowed return, or returning a trait) are now reported with a warning.
+- Dart trait bridges for a trait with a `Debug` supertrait and a defaulted method compile again;
+  the generated default delegate now derives `Debug`.
 - Scaffolded FFI and PHP crates declare tokio with the runtime features they use instead of
   `full`, which enables `parking_lot` and hangs forked children on glibc (xberg-io/xberg#3849).
 - Swift snippets classify binding-excluded types as opaque `RustBridge` aliases, so their fields
@@ -106,7 +140,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Swift: e2e classification applies the binding's excluded type paths so property/method syntax
   matches emitted `RustBridge` typealiases (#1153), and post-processor boxes forward the host's
   returned document JSON in the `ok` envelope (#1154).
-- Java/C# trait bridges: written-back parameters place their `out` slot immediately after the
+- **BREAKING:** Java/C# trait bridges: written-back parameters place their `out` slot immediately after the
   parameter (and bytes-length companion) before trailing result/error slots, C# emits trailing
   `outError`, and both surfaces let the host return the updated document. Breaking for existing
   implementors: write-back trait interface methods now return the updated value instead of
@@ -137,6 +171,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   empty collection still serializes (#1166).
 - Dart: widened unsigned primitives in nested DTOs are range-checked before the mirror-to-core
   conversion, returning an error to the caller instead of wrapping (#1167).
+- Dart: a skipped field that is carried through the FRB mirror is stored as the mirror type, not the
+  core type, so a named, path or duration field no longer breaks the generated bridge crate
+  (E0308/E0599/E0425 in `frb_generated.rs`). A carried value itself keeps its exact value: every `Option` layer is kept
+  (`Some(None)` stays distinct from `None`), durations keep nanoseconds, paths keep non-UTF-8 bytes,
+  and containers of durations, chars or paths compile. Fields inside a carried struct still convert
+  like any other mirror field.
+- Dart: trait default delegates own a clone of the callbacks (now stored behind `Arc`), so a trait
+  with a `'static` bound compiles. The abstract class and factory docs no longer list
+  trait-returning methods, which the factory never accepted.
+- `alef test --e2e` keeps the post-build steps of a suite whose `e2e_precondition` only passes
+  after the `before` hook has built what it looks for.
+- Elixir/Rustler: async NIFs run their future on the shared runtime (16 MiB stacks) instead of the
+  BEAM dirty scheduler's own stack, so a deep future no longer kills the VM with SIGBUS. Core
+  futures must be `Send`. The one exception is a future that holds a lock guard the binding itself
+  takes for an opaque argument or receiver, which runs on the blocking pool; a core function that
+  holds its own `std::sync::MutexGuard` across an await still has to be `Send`. A
+  panic in the future returns an error. The service `run` entrypoint imports the runtime helper it
+  calls (E0425).
+- E2E: the Zig suite's mock server is started by a launcher (`mock_server_launcher.zig`) around each
+  test binary. Zig 0.17 runs `build.zig` and the tests in separate processes, so the server spawned
+  while configuring was gone before the tests ran.
+- Dart: generated snippets and e2e tests no longer import `frb_generated.dart` when the package
+  library already exports `RustLib` (`unnecessary_import` under `--fatal-infos`).
+- E2E: the wasm suite declares `@types/node` and names it in `tsconfig.json`, so tests using `zlib`
+  or `process` type-check (TS2591).
+- E2E and snippets: node literals for an internally tagged enum passed as a JSON value (a message
+  list) use the member names the `.d.ts` declares (`toolCalls`, `toolCallId`). The binding's JSON
+  input also accepts the declared name of a serde-renamed field (`callType` for wire `type`), which
+  it previously rejected or ignored.
+- Elixir/Rustler: a cloned opaque argument no longer takes the name of another parameter
+  (`client_inner`), which passed the clone in its place.
+- Elixir/Rustler streaming: a failed poll stays an error on every later `next` call instead of
+  reporting end of stream, the opaque type's stream wrapper raises `StreamError` instead of ending
+  the enumeration, and the opening future need not be `Send`.
+- E2E: Java, C#, Kotlin Android and Swift trait stubs keep `void` for a `&mut` opaque handle parameter, matching the
+  interface.
+- E2E and snippets: node literals for a tagged message keep nested enum values in their serde
+  spelling and leave flattened entries beside the tag, instead of emitting napi enum members and a
+  repeated `extra` property.
+- E2E: the Zig launcher runs a foreign-target test binary under the executor `-fqemu`, `-fwine`,
+  `-fwasmtime` or `-fdarling` enables, and a `MOCK_SERVER_URL` in the e2e `env` config no longer
+  replaces the mock server of a launched suite.
+- Codegen: a declared-name alias that two renamed sibling fields would share is given to neither.
+- The rustfmt failure warnings no longer claim a file is being written (`alef diff`/`verify`).
 
 ## [0.135.24] - 2026-12-15
 

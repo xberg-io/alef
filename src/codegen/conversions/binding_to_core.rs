@@ -9,6 +9,7 @@ pub use render::{
     gen_from_binding_to_core_cfg, gen_from_lifetime_type_constructor,
 };
 pub use wrappers::apply_core_wrapper_to_core;
+pub(crate) use wrappers::wrap_self_field_in_arc;
 
 #[cfg(test)]
 mod builder_field_tests;

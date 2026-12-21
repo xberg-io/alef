@@ -1,4 +1,4 @@
-use crate::core::ir::CoreWrapper;
+use crate::core::ir::{CoreWrapper, FieldDef, TypeRef};
 
 /// Apply CoreWrapper transformations to a binding→core conversion expression.
 /// Wraps the value expression with Arc::new(), .into() for Cow, etc.
@@ -18,6 +18,10 @@ pub fn apply_core_wrapper_to_core(
             .replace(
                 "map(|v| v.into_iter().map(Into::into)",
                 "map(|v| v.into_iter().map(|v| std::sync::Arc::new(v.into()))",
+            )
+            .replace(
+                ".into_iter().collect()",
+                ".into_iter().map(std::sync::Arc::new).collect()",
             );
     }
 
@@ -102,5 +106,44 @@ pub fn apply_core_wrapper_to_core(
                 conversion.to_string()
             }
         }
+    }
+}
+
+/// Add the `Arc` layers of a core field to a `self.{name}.clone()` conversion, as written into the
+/// `core_self` literal that delegated methods build.
+pub(crate) fn wrap_self_field_in_arc(expr: String, field: &FieldDef) -> String {
+    let name = &field.name;
+    let source = format!("self.{name}.clone()");
+    let leaf = match &field.ty {
+        TypeRef::Optional(inner) => inner.as_ref(),
+        other => other,
+    };
+    if field.vec_inner_core_wrapper == CoreWrapper::Arc {
+        let TypeRef::Vec(element) = leaf else {
+            return expr;
+        };
+        let wrap = match element.as_ref() {
+            TypeRef::Named(_) => "|v| std::sync::Arc::new(v.into())",
+            TypeRef::Bytes => "|v| std::sync::Arc::new(Vec::<u8>::from(v).into())",
+            _ => "std::sync::Arc::new",
+        };
+        return match (expr == source, field.optional) {
+            (true, true) => format!("{source}.map(|v| v.into_iter().map({wrap}).collect())"),
+            (true, false) => format!("{source}.into_iter().map({wrap}).collect()"),
+            (false, _) => expr.replace("map(Into::into).collect()", &format!("map({wrap}).collect()")),
+        };
+    }
+    if field.core_wrapper != CoreWrapper::Arc {
+        return expr;
+    }
+    let inner = match (leaf, field.optional) {
+        (TypeRef::Bytes, true) => format!("{source}.map(|v| Vec::<u8>::from(v).into())"),
+        (TypeRef::Bytes, false) => format!("Vec::<u8>::from({source}).into()"),
+        _ => expr,
+    };
+    if field.optional {
+        format!("{inner}.map(std::sync::Arc::new)")
+    } else {
+        format!("std::sync::Arc::new({inner})")
     }
 }

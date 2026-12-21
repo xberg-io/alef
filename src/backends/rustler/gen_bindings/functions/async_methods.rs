@@ -1,6 +1,6 @@
 use super::args::gen_rustler_method_call_args;
 use super::default_deserialization::{build_default_deser_preamble, render_json_string_param};
-use super::shared::{render_async_body, render_method_call};
+use super::shared::{hoist_opaque_argument_locks, render_async_body, render_method_call};
 use crate::backends::rustler::gen_bindings::types::gen_rustler_wrap_return;
 use crate::backends::rustler::template_env;
 use crate::backends::rustler::type_map::RustlerMapper;
@@ -167,6 +167,14 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_method(
         } else {
             render_method_call("rust_method_static_call.rs.jinja", core_path, &method.name, &call_args)
         };
+        let mut core_call = core_call;
+        guard_held_across_await |= hoist_opaque_argument_locks(
+            &method.params,
+            opaque_types,
+            types_by_name,
+            &mut deser_preamble,
+            &mut core_call,
+        );
         let return_was_sanitized = method.sanitized && matches!(&method.return_type, TypeRef::String);
         let result_wrap = if return_was_sanitized {
             "serde_json::to_string(&result).map_err(|e| e.to_string())?".to_string()
@@ -180,16 +188,18 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_method(
                 method.returns_cow,
             )
         };
-        if method.error_type.is_some() {
-            render_async_body("async_result_body.rs.jinja", &deser_preamble, &core_call, &result_wrap)
+        let template_name = if method.error_type.is_some() {
+            "async_result_body.rs.jinja"
         } else {
-            render_async_body(
-                "async_infallible_body.rs.jinja",
-                &deser_preamble,
-                &core_call,
-                &result_wrap,
-            )
-        }
+            "async_infallible_body.rs.jinja"
+        };
+        render_async_body(
+            template_name,
+            &deser_preamble,
+            &core_call,
+            &result_wrap,
+            guard_held_across_await,
+        )
     } else {
         let adapter_key = format!("{struct_name}.{}", method.name);
         if let Some(body) = adapter_bodies.get(&adapter_key) {

@@ -10,6 +10,17 @@ pub fn emit_test_backend(
     fixture: &crate::e2e::fixture::Fixture,
     enums: &[crate::core::ir::EnumDef],
 ) -> crate::e2e::codegen::TestBackendEmission {
+    emit_test_backend_with_opaque_types(trait_bridge, methods, fixture, enums, &Default::default())
+}
+
+/// [`emit_test_backend`] with the opaque handle names, which the binding never writes back.
+pub(in crate::e2e::codegen) fn emit_test_backend_with_opaque_types(
+    trait_bridge: &crate::core::config::TraitBridgeConfig,
+    methods: &[&crate::core::ir::MethodDef],
+    fixture: &crate::e2e::fixture::Fixture,
+    enums: &[crate::core::ir::EnumDef],
+    opaque_types: &std::collections::HashSet<String>,
+) -> crate::e2e::codegen::TestBackendEmission {
     use crate::backends::kotlin::type_map::KotlinMapper;
     use crate::codegen::defaults::language_defaults;
     use crate::codegen::type_mapper::TypeMapper as _;
@@ -110,9 +121,7 @@ pub fn emit_test_backend(
         // generated `I{Trait}` interface so the bridge can write it back; `null` means the
         // host left it unchanged. The stub must declare the same return type or it no longer
         // overrides the interface member. Resolved through the helper the binding uses. ~keep
-        if let Some(wb) =
-            crate::codegen::generators::trait_bridge::writeback_param(method, &std::collections::HashSet::new())
-        {
+        if let Some(wb) = crate::codegen::generators::trait_bridge::writeback_param(method, opaque_types) {
             let wb_type = mapper.map_type(&wb.ty);
             let suspend = if method.is_async { "suspend " } else { "" };
             let _ = writeln!(

@@ -142,7 +142,7 @@ fn render_php_lossy_binding_fields(typ: &TypeDef, context: PhpFieldExprContext, 
                 },
             ));
         } else {
-            let expr = gen_php_field_expr(field, context);
+            let expr = crate::codegen::conversions::wrap_self_field_in_arc(gen_php_field_expr(field, context), field);
             out.push_str(&crate::backends::php::template_env::render(
                 "php_struct_field_assignment.jinja",
                 crate::alef_context! {
@@ -260,7 +260,13 @@ fn gen_php_field_expr_by_type(ty: &TypeRef, context: PhpFieldExprByTypeContext) 
         TypeRef::Primitive(_) => format!("self.{name}"),
         TypeRef::Duration => gen_php_duration_expr(name, optional, has_default, core_path),
         TypeRef::String | TypeRef::Char => gen_php_string_like_expr(name, optional, core_wrapper),
-        TypeRef::Bytes => format!("self.{name}.clone().into()"),
+        TypeRef::Bytes => {
+            if optional {
+                format!("self.{name}.clone().map(Into::into)")
+            } else {
+                format!("self.{name}.clone().into()")
+            }
+        }
         TypeRef::Path => {
             if optional {
                 format!("self.{name}.clone().map(Into::into)")

@@ -193,7 +193,7 @@ pub(super) fn emit_from_impl_for_struct(out: &mut String, ty: &TypeDef, source_c
             // at compile time. Emitting `#[cfg(...)]` here would gate on the dart
             emit_rust_struct_field(out, None, &field.name, &fallback);
         } else {
-            let expr = field_from_expr(field, source_crate_name);
+            let expr = clone_out_of_arc(field_from_expr(field, source_crate_name), field);
             let expr = if crate::codegen::private_accessors::is_private_accessor_field(ty, field) {
                 crate::codegen::private_accessors::read_through_accessor(&expr, "v", ty, &field.name)
             } else {
@@ -204,17 +204,11 @@ pub(super) fn emit_from_impl_for_struct(out: &mut String, ty: &TypeDef, source_c
         }
     }
     for field in crate::codegen::skipped_fields::carried_skipped_fields(ty) {
-        let core_ty = crate::codegen::skipped_fields::carried_core_type(field, source_crate_name, None, &[]);
-        let expr = if super::mirror::frb_outer_option_inner(&core_ty).is_some() {
-            format!("Some(v.{}.clone().into_iter().collect())", field.name)
-        } else {
-            format!("Some(v.{}.clone())", field.name)
-        };
         emit_rust_struct_field(
             out,
             None,
             &crate::codegen::skipped_fields::carried_field_name(&field.name),
-            &expr,
+            &super::mirror_carried::from_core_expr(field),
         );
     }
 
@@ -222,6 +216,25 @@ pub(super) fn emit_from_impl_for_struct(out: &mut String, ty: &TypeDef, source_c
         "rust_from_impl_close.jinja",
         crate::alef_context! {},
     ));
+}
+
+/// An `Arc<String>` or `Arc<Vec<_>>` field converts like its payload once cloned out of the `Arc`.
+/// Named and byte fields clone at their own arms.
+fn clone_out_of_arc(expr: String, field: &FieldDef) -> String {
+    let leaf = match &field.ty {
+        TypeRef::Optional(inner) => inner.as_ref(),
+        other => other,
+    };
+    if field.core_wrapper != CoreWrapper::Arc || !matches!(leaf, TypeRef::String | TypeRef::Vec(_)) {
+        return expr;
+    }
+    let name = &field.name;
+    let owned = if field.optional {
+        format!("v.{name}.as_deref().cloned()")
+    } else {
+        format!("(*v.{name}).clone()")
+    };
+    expr.replacen(&format!("v.{name}"), &owned, 1)
 }
 
 /// Build the conversion expression for one struct field (core → mirror direction).
@@ -365,6 +378,7 @@ fn vec_inner_from_expr(
         (TypeRef::Named(inner_name), _) => {
             format!("{inner_name}::from")
         }
+        (TypeRef::String, CoreWrapper::Arc | CoreWrapper::ArcMutex) => "|s| (*s).clone()".to_string(),
         (TypeRef::String, _) => {
             // friends) compile — the crate-level `#[allow(clippy::useless_conversion)]`
             "|s| s.into()".to_string()
@@ -457,7 +471,7 @@ pub(super) fn emit_from_mirror_to_core_struct(out: &mut String, ty: &TypeDef, so
         }
         let post_statements: Vec<String> = carried_fields
             .iter()
-            .map(|field| dart_carried_restore_statement(field, source_crate_name))
+            .map(|field| super::mirror_carried::restore_statement(field))
             .collect();
         out.push_str(&crate::codegen::conversions::construction::gen_private_field_from_impl(
             &crate::codegen::conversions::construction::PrivateFieldImpl {
@@ -524,7 +538,7 @@ pub(super) fn emit_from_mirror_to_core_struct(out: &mut String, ty: &TypeDef, so
         out.push_str("        };\n");
         for field in &carried_fields {
             out.push_str("        ");
-            out.push_str(&dart_carried_restore_statement(field, source_crate_name));
+            out.push_str(&super::mirror_carried::restore_statement(field));
             out.push('\n');
         }
         out.push_str("        __result\n    }\n}\n");
@@ -533,22 +547,6 @@ pub(super) fn emit_from_mirror_to_core_struct(out: &mut String, ty: &TypeDef, so
             "rust_from_impl_close.jinja",
             crate::alef_context! {},
         ));
-    }
-}
-
-fn dart_carried_restore_statement(field: &FieldDef, source_crate_name: &str) -> String {
-    let carry_name = crate::codegen::skipped_fields::carried_field_name(&field.name);
-    let core_ty = crate::codegen::skipped_fields::carried_core_type(field, source_crate_name, None, &[]);
-    if super::mirror::frb_outer_option_inner(&core_ty).is_some() {
-        format!(
-            "if let Some(__alef_carried_value) = v.{carry_name} {{ __result.{} = __alef_carried_value.into_iter().next(); }}",
-            field.name
-        )
-    } else {
-        format!(
-            "if let Some(__alef_carried_value) = v.{carry_name} {{ __result.{} = __alef_carried_value; }}",
-            field.name
-        )
     }
 }
 

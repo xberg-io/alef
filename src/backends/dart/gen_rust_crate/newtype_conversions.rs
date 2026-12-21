@@ -16,6 +16,22 @@ pub(super) fn enum_to_core(expr: &str, field: &FieldDef) -> Option<String> {
     convert_struct_field(expr, field, Direction::ToCore)
 }
 
+/// Convert one core wrapper value of a carried field to its stored leaf.
+pub(super) fn wrapper_from_core(expr: &str, wrapper: &str) -> String {
+    match explicit_paths(wrapper).as_deref() {
+        Some([metadata, ..]) => convert_wrapper(expr, metadata, Direction::FromCore),
+        _ => format!("({expr}).0"),
+    }
+}
+
+/// The inverse of [`wrapper_from_core`].
+pub(super) fn wrapper_to_core(expr: &str, wrapper: &str) -> String {
+    match explicit_paths(wrapper).as_deref() {
+        Some([metadata, ..]) => convert_wrapper(expr, metadata, Direction::ToCore),
+        _ => format!("{wrapper}({expr} as _)"),
+    }
+}
+
 fn explicit_paths(wrapper: &str) -> Option<Vec<NewtypeWrapperMetadata>> {
     let decoded = NewtypeWrapper::decode(wrapper).expect("newtype metadata must be validated before codegen");
     let paths = decoded.explicit_paths();
