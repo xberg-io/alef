@@ -599,12 +599,12 @@ pub(super) fn run(context: &DispatchContext, report_only: bool) -> Result<Option
             || has_abi_disagreement
             || has_frb_generated_drift
             || has_dart_bridge_field_drift
-            || has_stage_failures
-            || has_schema_surface_drift,
+            || has_stage_failures,
         has_version_issues,
         snippet_coverage_issues.len(),
         report_only,
     )?;
+    super::super::verify_schema::ensure_vendored_schema_current(vendored_schema.as_ref(), report_only)?;
     super::ensure_required_records_tracked(&untracked_records, report_only)?;
     super::ensure_generation_record_parsed(unreadable_generation_record.as_deref(), report_only)?;
     super::ensure_generation_completed(&incomplete_crates, report_only)?;

@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `alef verify` failing on a stale vendored `schemas/alef.schema.json` now says so, instead of
+  "generated bindings, versions, or snippet coverage are out of date".
 - `alef test` no longer runs a language's `before` hook after logging that its `precondition`
   failed. An `e2e` command selected without that precondition still runs, without the hook.
 - `alef build` and `alef test` no longer strip the `alef:hash:` line from `RustBridgeC.h` when
