@@ -34,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - C FFI: an `async` static constructor no longer produces a crate that fails to compile, and has the
   `_cancellable` sibling the Go binding calls.
 - Go: a trait bridge whose methods pass only strings no longer imports `encoding/json` without using it.
+- Java: trait-bridge callbacks wrote their result, error, name and version through zero-length
+  segments, so every callback that returns a value failed with `returned error code 1` and no message.
+- Java: methods on opaque types returning a primitive or an optional string did not check the last
+  error, so an error or a panic inside the future read as `0` or empty instead of throwing.
 - Fixed a test that still set the removed `readme.config` key and unformatted test code, which stopped CI
   before any test ran.
 - Node/NAPI: structs with a carried skipped field no longer emit a whitespace-only line that made

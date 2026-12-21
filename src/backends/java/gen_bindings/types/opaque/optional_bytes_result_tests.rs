@@ -68,3 +68,23 @@ fn bare_bytes_return_is_not_wrapped() {
         "a byte[] method must not wrap its result, got:\n{generated}"
     );
 }
+
+/// A primitive or optional-string return carries no in-band failure signal, so an error or a panic
+/// inside the future reads as `0` or empty unless the last error is checked.
+#[test]
+fn should_check_the_last_error_after_a_return_that_cannot_signal_failure() {
+    use crate::core::ir::PrimitiveType;
+
+    for return_type in [
+        TypeRef::Primitive(PrimitiveType::U64),
+        TypeRef::Optional(Box::new(TypeRef::Primitive(PrimitiveType::U64))),
+        TypeRef::Optional(Box::new(TypeRef::String)),
+    ] {
+        let generated = render(return_type.clone());
+
+        assert!(
+            generated.contains("checkLastFfiError();"),
+            "{return_type:?} swallows native errors:\n{generated}"
+        );
+    }
+}

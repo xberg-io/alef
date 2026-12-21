@@ -1098,10 +1098,21 @@ fn writeback_process_stub_declares_out_document_and_marshals_it() {
         "function descriptor must carry the extra reply pointer;\nactual:\n{}",
         files.bridge_content
     );
+    // An upcall receives its out-pointers as zero-length segments, so an unwidened `set` throws.
+    for slot in ["outDocument.set(", "outError.set(", "outName.set(", "outVersion.set(", "outResult.set("] {
+        assert!(
+            !files.bridge_content.contains(slot),
+            "`{slot}..)` writes through a zero-length segment;\nactual:\n{}",
+            files.bridge_content
+        );
+    }
     assert!(
         files
             .bridge_content
-            .contains("outDocument.set(ValueLayout.ADDRESS, 0, arena.allocateFrom(__alef_wb_json))"),
+            .contains(
+                "outDocument.reinterpret(ValueLayout.ADDRESS.byteSize()).set(ValueLayout.ADDRESS, 0, \
+                 arena.allocateFrom(__alef_wb_json))"
+            ),
         "handler must marshal the mutated document into the reply slot;\nactual:\n{}",
         files.bridge_content
     );
