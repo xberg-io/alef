@@ -125,6 +125,86 @@ fn main() {{
 }
 
 #[test]
+fn r_runtime_helper_serves_a_forked_child() {
+    let helper = include_str!("../src/backends/extendr/templates/r_runtime_helper.jinja");
+    let main_rs = format!(
+        r#"#![allow(dead_code)] // COMMON holds checks the other fixtures use
+{helper}
+{COMMON}
+fn answers() -> bool {{
+    alef_r_block_on(|| async {{ alef_r_call(|| 7) }}) == 7
+}}
+
+fn main() {{
+    assert!(answers(), "parent");
+    assert!(forked_child_succeeds(answers), "forked child");
+    assert!(answers(), "parent after fork");
+}}
+"#
+    );
+    run_fixture("alef_r_fork_fixture", main_rs);
+}
+
+/// A nested call finishes while the R thread is busy with a callback of the outer call: a callback
+/// the outer future posts after that must reach the outer call instead of being dropped.
+#[test]
+fn r_runtime_helper_keeps_callbacks_posted_while_a_nested_call_finishes() {
+    let helper = include_str!("../src/backends/extendr/templates/r_runtime_helper.jinja");
+    let main_rs = format!(
+        r#"{helper}
+use std::sync::Arc;
+use std::sync::atomic::{{AtomicBool, Ordering}};
+use std::time::Duration;
+
+fn until(flag: &AtomicBool) {{
+    while !flag.load(Ordering::SeqCst) {{
+        std::thread::yield_now();
+    }}
+}}
+
+fn main() {{
+    let nested_open = Arc::new(AtomicBool::new(false));
+    let serving = Arc::new(AtomicBool::new(false));
+    let total = alef_r_block_on(move || async move {{
+        let outer = tokio::task::spawn_blocking({{
+            let (opened, serving) = (nested_open.clone(), serving.clone());
+            move || {{
+                alef_r_call(|| {{
+                    alef_r_block_on(move || async move {{
+                        opened.store(true, Ordering::SeqCst);
+                        until(&serving);
+                        1
+                    }})
+                }})
+            }}
+        }});
+        let first = tokio::task::spawn_blocking({{
+            let serving = serving.clone();
+            move || {{
+                until(&nested_open);
+                // The nested call runs this and finishes meanwhile.
+                alef_r_call(move || {{
+                    serving.store(true, Ordering::SeqCst);
+                    std::thread::sleep(Duration::from_millis(200));
+                    2
+                }})
+            }}
+        }});
+        let second = tokio::task::spawn_blocking(move || {{
+            until(&serving);
+            std::thread::sleep(Duration::from_millis(100));
+            alef_r_call(|| 4)
+        }});
+        outer.await.expect("outer") + first.await.expect("first") + second.await.expect("second")
+    }});
+    assert_eq!(total, 7);
+}}
+"#
+    );
+    run_fixture("alef_r_nested_fixture", main_rs);
+}
+
+#[test]
 fn php_runtime_runs_deep_non_send_futures_and_survives_fork() {
     let helper = include_str!("../src/backends/php/templates/php_runtime.rs.jinja");
     let main_rs = format!(

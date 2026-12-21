@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- R: a forked child (`parallel::mclapply`) builds its own runtime instead of hanging on the parent's, and
+  an R callback posted while a nested call finishes reaches the outer call instead of being dropped.
 - Dart: carried skipped fields no longer move out of a core struct that implements `Drop` (E0509), and
   a carried struct keeps its durations, paths and nested `Option`s exactly instead of through the
   narrower mirror fields. Enum payloads and map values inside such a struct still use the mirror form.
