@@ -84,6 +84,10 @@ run = "mise run test:run -- --lib swift_callback_link_tests -- --ignored --test-
 description = "Qualify owned opaque Swift vector input lifetimes"
 run = "bash scripts/ci/run-swift-owned-vector-inputs.sh"
 
+[tasks."gate:locked-handle-native"]
+description = "Drive the generated Node, wasm and Ruby locked-handle bindings from their hosts"
+run = "python scripts/ci/run_locked_handle_gate.py"
+
 [tasks."test:lib:sync"]
 description = "Synchronize the pinned shared Bats library"
 run = "python3 scripts/sync_bats_lib.py"

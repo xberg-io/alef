@@ -154,3 +154,33 @@ fn ruby_synchronous_methods_raise_while_an_async_call_holds_the_handle() {
     );
     assert_eq!(run(Command::new("ruby").arg("probe.rb").current_dir(&binding)), "ok\n");
 }
+
+/// The tests above are ignored, so only the CI gate runs them: it must stay in the job that
+/// installs their toolchains on every OS, and name each of them.
+#[test]
+fn ci_runs_every_ignored_test_of_this_file() {
+    let workflow: serde_json::Value =
+        serde_saphyr::from_str(include_str!("../.github/workflows/ci.yml")).expect("CI workflow YAML");
+    let steps = workflow["jobs"]["test"]["steps"].as_array().expect("test steps");
+    let gates: Vec<_> = steps
+        .iter()
+        .filter(|step| step["run"].as_str() == Some("mise run gate:locked-handle-native"))
+        .collect();
+    assert_eq!(gates.len(), 1, "the test job must run the gate exactly once");
+    assert!(gates[0]["if"].is_null() && gates[0]["continue-on-error"].is_null());
+    assert!(include_str!("../mise.toml").contains("python scripts/ci/run_locked_handle_gate.py"));
+
+    let gate = include_str!("../scripts/ci/run_locked_handle_gate.py");
+    let ignored: Vec<_> = include_str!("locked_handle_native.rs")
+        .split("\n#[ignore")
+        .skip(1)
+        .map(|rest| {
+            let name = rest.split_once("\nfn ").expect("an ignored test function").1;
+            name.split_once('(').expect("a parameter list").0
+        })
+        .collect();
+    assert_eq!(ignored.len(), 3, "{ignored:?}");
+    for name in ignored {
+        assert!(gate.contains(&format!("\"{name}\"")), "the gate does not run {name}");
+    }
+}

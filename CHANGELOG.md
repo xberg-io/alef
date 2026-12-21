@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- CI drives the generated Node, wasm and Ruby locked-handle bindings from their hosts (Ruby on Linux
+  and macOS only) and fails unless each selected test executed.
 - Regression coverage for `bytes::Bytes` (bare and optional) and `Arc<T>` / `Vec<Arc<T>>` fields across the pyo3, napi, wasm, magnus, rustler, php, extendr, ffi, swift and dart generators and the extractor (#1178, #1179).
 
 ### Fixed
