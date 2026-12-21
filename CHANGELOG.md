@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- E2E: the Elixir `test_helper.exs` no longer uses `System.put_env` for `[e2e.env]` (the NIF's libc
+  `getenv` never sees it); it stops with a message naming the variables to export before
+  `mix test` (#1160).
 - Rust reference docs restore full source return types for free functions, traits and inherent
   and trait-impl methods (including excluded generic `Poll`/`Future` returns), preserve
   source parameter types for lossy `impl Trait` / `bytes::Bytes` / wrapper resolutions, with

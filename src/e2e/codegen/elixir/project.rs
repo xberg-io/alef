@@ -5,8 +5,9 @@ use std::fmt::Write as FmtWrite;
 // render_app_harness has been moved to a consumer extension
 // (the e2e extension). Do not add it back here.
 
-/// Emit an Elixir snippet that sets every `[e2e.env]` entry into the environment
-/// using `System.get_env` to check first so a parent runner can override at spawn time.
+/// Emit an Elixir snippet that stops the suite when an `[e2e.env]` variable is missing from the
+/// OS environment. `System.put_env` only updates the BEAM's own copy, which a NIF's libc
+/// `getenv` never sees, so the values must be exported before `mix test` starts.
 /// Returns empty when no env vars are configured.
 ///
 /// `env` is a `BTreeMap`, so this already iterates in key order -- no separate sort needed. ~keep
@@ -14,14 +15,22 @@ fn render_env_setup_block(e2e_config: &E2eConfig) -> String {
     if e2e_config.env.is_empty() {
         return String::new();
     }
+    let pairs: Vec<String> = e2e_config
+        .env
+        .iter()
+        .map(|(k, v)| format!("{{\"{k}\", \"{v}\"}}"))
+        .collect();
     let mut out = String::new();
-    for (k, v) in &e2e_config.env {
-        out.push_str(&format!(
-            "unless System.get_env(\"{}\") do\n  System.put_env(\"{}\", \"{}\")\nend\n",
-            k, k, v
-        ));
-    }
-    out.push('\n');
+    out.push_str("# Native code reads the OS environment, which System.put_env cannot change.\n");
+    out.push_str(&format!(
+        "missing = for {{k, v}} <- [{}], System.get_env(k) == nil, do: \"#{{k}}=#{{v}}\"\n\n",
+        pairs.join(", ")
+    ));
+    out.push_str("if missing != [] do\n");
+    out.push_str(
+        "  Mix.raise(\"Set these environment variables before running mix test: \" <> Enum.join(missing, \" \"))\n",
+    );
+    out.push_str("end\n\n");
     out
 }
 
@@ -59,8 +68,8 @@ fn render_test_documents_env(e2e_config: &E2eConfig) -> String {
 /// via `Extension::emit_e2e`.
 pub(super) fn render_test_helper(has_http_tests: bool, e2e_config: &E2eConfig) -> String {
     // Environment variables (including E2E_ALLOW_PRIVATE_NETWORK) must be set BEFORE
-    // the Rustler NIF loads (at first module init). render_env_setup_block emits all [e2e.env]
-    // vars with System.get_env guards, ensuring they're set early.
+    // the Rustler NIF loads (at first module init). render_env_setup_block fails fast when
+    // an [e2e.env] var is absent from the OS environment.
     let env_setup = render_env_setup_block(e2e_config);
     let test_documents_env = render_test_documents_env(e2e_config);
 
