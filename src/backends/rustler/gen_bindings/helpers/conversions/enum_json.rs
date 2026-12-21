@@ -31,6 +31,41 @@ pub(super) fn is_tagged_object(enum_def: &EnumDef) -> bool {
     )
 }
 
+/// Internally tagged enums, whose runtime atom or tuple has lost the tag when it is returned on
+/// its own rather than inside a struct with a `Jason.Encoder`.
+pub(crate) fn tagged_return_enum_names(api: &ApiSurface) -> AHashSet<String> {
+    api.enums
+        .iter()
+        .filter(|enum_def| {
+            matches!(serde_enum_repr(enum_def), SerdeEnumRepr::Internal { .. }) && !is_flat_data_enum(enum_def)
+        })
+        .map(|enum_def| enum_def.name.clone())
+        .collect()
+}
+
+/// The pipeline step turning a NIF call's result into serde's map form, when `return_type`
+/// holds one of `enums`. `ok_tuple` says the call yields `{:ok, value}` or an error tuple.
+pub(crate) fn elixir_enum_return_pipe(
+    return_type: &TypeRef,
+    ok_tuple: bool,
+    app_module: &str,
+    enums: &AHashSet<String>,
+) -> Option<String> {
+    let converted = elixir_enum_json_transform_expr("value", return_type, false, app_module, enums)?;
+    Some(if ok_tuple {
+        format!("|> then(fn\n      {{:ok, value}} -> {{:ok, {converted}}}\n      error -> error\n    end)")
+    } else {
+        format!("|> then(fn value -> {converted} end)")
+    })
+}
+
+/// `spec` with each of `enums`' types widened to the map a returned value is converted to.
+pub(crate) fn elixir_enum_return_spec(spec: &str, app_module: &str, enums: &AHashSet<String>) -> String {
+    enums.iter().fold(spec.to_string(), |spec, name| {
+        spec.replace(&format!("{app_module}.{name}.t()"), "map()")
+    })
+}
+
 /// The variant payload with every nested enum value replaced by its JSON form.
 fn payload_with_converted_enums(
     variant: &EnumVariant,

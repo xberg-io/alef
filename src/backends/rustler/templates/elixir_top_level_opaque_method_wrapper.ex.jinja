@@ -30,4 +30,5 @@
       {:error, error} -> raise ArgumentError, error
     end
 {% else %}    {{ native_mod }}.{{ func_name }}({{ call_args }})
+{% endif %}{% if pipe %}    {{ pipe }}
 {% endif %}  end

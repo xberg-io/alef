@@ -1,7 +1,7 @@
 use crate::backends::rustler::gen_bindings::helpers::{
     ElixirEnumDefault, ElixirFlatEnumDefault, flat_data_enum_discriminator, gen_elixir_enum_module_with_known_types,
     gen_elixir_opaque_module_with_types, gen_elixir_struct_module, gen_native_ex, is_flat_data_enum,
-    json_value_enum_names,
+    json_value_enum_names, tagged_return_enum_names,
 };
 use crate::backends::rustler::template_env;
 use crate::core::backend::GeneratedFile;
@@ -258,6 +258,7 @@ fn push_opaque_module_files(
         context.exclude_types,
         &super::helpers::collect_types_for_nif_derives(api, context.exclude_types),
     );
+    let return_enums = tagged_return_enum_names(api);
     for typ in api
         .types
         .iter()
@@ -270,6 +271,7 @@ fn push_opaque_module_files(
             context.opaque_types,
             &default_types,
             &term_decoded_types,
+            &return_enums,
         );
         let file_name = format!("{}.ex", typ.name.to_snake_case());
         files.push(GeneratedFile {

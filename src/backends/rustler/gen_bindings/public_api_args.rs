@@ -103,12 +103,11 @@ pub(in crate::backends::rustler::gen_bindings) fn method_deserialization_introdu
     can_delegate && has_fallible_deserialization_params(&method.params, opaque_types, default_types)
 }
 
-/// Map a param index → tagged-enum name when the param's type (or its `Vec<_>` element)
-/// is a serde-tagged enum (`#[serde(tag = "...")]`). Used by the wrapper to insert a
+/// Map a param index → tagged-enum name when the param is a `Vec` of a serde-tagged enum
+/// (`#[serde(tag = "...")]`), which the NIF takes as JSON. A single enum reaches the NIF as a term. Used by the wrapper to insert a
 /// per-enum `encode_<EnumName>/1` helper call before `Jason.encode!`, so callers can pass
 /// idiomatic Elixir tuples (`{:click, %{...}}`) or bare atoms (`:scrape`) for unit variants.
 ///
-/// The flag `is_vec` indicates whether the param is `Vec<T>` (true) or bare `T` (false).
 pub(in crate::backends::rustler::gen_bindings) fn tagged_enum_param_map(
     params: &[ParamDef],
     enum_lookup: &AHashMap<String, &EnumDef>,
@@ -117,21 +116,18 @@ pub(in crate::backends::rustler::gen_bindings) fn tagged_enum_param_map(
         .iter()
         .enumerate()
         .filter_map(|(idx, param)| {
-            let (inner_name, is_vec) = match &param.ty {
-                TypeRef::Vec(inner) => match inner.as_ref() {
-                    TypeRef::Named(n) => (n.as_str(), true),
-                    _ => return None,
-                },
-                TypeRef::Named(n) => (n.as_str(), false),
-                _ => return None,
+            let TypeRef::Vec(inner) = &param.ty else {
+                return None;
             };
-            let enum_def = enum_lookup.get(inner_name)?;
+            let TypeRef::Named(inner_name) = inner.as_ref() else {
+                return None;
+            };
+            let enum_def = enum_lookup.get(inner_name.as_str())?;
             if enum_def.serde_tag.is_some() {
                 Some((
                     idx,
                     TaggedEnumParam {
                         enum_name: enum_def.name.clone(),
-                        is_vec,
                     },
                 ))
             } else {
@@ -144,7 +140,6 @@ pub(in crate::backends::rustler::gen_bindings) fn tagged_enum_param_map(
 #[derive(Debug, Clone)]
 pub(in crate::backends::rustler::gen_bindings) struct TaggedEnumParam {
     pub enum_name: String,
-    pub is_vec: bool,
 }
 
 pub(in crate::backends::rustler::gen_bindings) fn nif_arg(
@@ -155,11 +150,7 @@ pub(in crate::backends::rustler::gen_bindings) fn nif_arg(
 ) -> String {
     if let Some(te) = tagged_enum_params.get(&index) {
         let helper = encoder_fn_name(&te.enum_name);
-        if te.is_vec {
-            format!("Jason.encode!(Enum.map({param}, &{helper}/1))")
-        } else {
-            format!("Jason.encode!({helper}({param}))")
-        }
+        format!("Jason.encode!(Enum.map({param}, &{helper}/1))")
     } else if json_encode_params.contains(&index) {
         format!("(cond do is_nil({param}) -> nil; is_binary({param}) -> {param}; true -> Jason.encode!({param}) end)")
     } else {
@@ -175,11 +166,7 @@ pub(in crate::backends::rustler::gen_bindings) fn keyword_nif_arg(
 ) -> String {
     if let Some(te) = tagged_enum_params.get(&index) {
         let helper = encoder_fn_name(&te.enum_name);
-        let mapped = if te.is_vec {
-            format!("Jason.encode!(Enum.map(v, &{helper}/1))")
-        } else {
-            format!("Jason.encode!({helper}(v))")
-        };
+        let mapped = format!("Jason.encode!(Enum.map(v, &{helper}/1))");
         format!("case Keyword.get(opts, :{param}) do nil -> nil; v -> {mapped} end")
     } else if json_encode_params.contains(&index) {
         format!("case Keyword.get(opts, :{param}) do nil -> nil; v -> Jason.encode!(v) end")

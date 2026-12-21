@@ -9,6 +9,9 @@ use crate::core::ir::{ApiSurface, EnumDef, EnumVariant, FieldDef, TypeDef, TypeR
 use ahash::AHashSet;
 
 mod manual_codec;
+mod tagged_codec;
+mod wrap_return;
+pub(super) use wrap_return::gen_rustler_wrap_return;
 
 /// Whether `variant`'s `#[cfg(...)]` is safe to re-emit verbatim on its match arm.
 ///
@@ -740,11 +743,19 @@ pub(super) fn gen_enum(
                 },
             ));
         }
-        if crate::codegen::generators::enum_has_sensitive_representation(enum_def) {
-            out.push_str("#[derive(Clone, serde::Serialize, serde::Deserialize, rustler::NifTaggedEnum)]\n");
+        let debug = if crate::codegen::generators::enum_has_sensitive_representation(enum_def) {
+            ""
         } else {
-            out.push_str("#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, rustler::NifTaggedEnum)]\n");
-        }
+            "Debug, "
+        };
+        let codec = if tagged_codec::uses_tagged_codec(enum_def) {
+            ""
+        } else {
+            ", rustler::NifTaggedEnum"
+        };
+        out.push_str(&format!(
+            "#[derive({debug}Clone, serde::Serialize, serde::Deserialize{codec})]\n"
+        ));
         if let Some(tag) = &enum_def.serde_tag {
             out.push_str(&template_env::render(
                 "nif_tagged_enum_serde_tag.jinja",
@@ -812,12 +823,16 @@ pub(super) fn gen_enum(
             }
         }
         out.push_str("}\n");
+        if tagged_codec::uses_tagged_codec(enum_def) {
+            out.push_str(&tagged_codec::gen_tagged_codec(enum_def, &declared_variants));
+        }
     } else {
         out.push_str(&template_env::render(
             "nif_unit_enum_header.jinja",
             crate::alef_context! {
                 name => name,
                 has_sensitive => crate::codegen::generators::enum_has_sensitive_representation(enum_def),
+                derive_codec => !tagged_codec::uses_tagged_codec(enum_def),
             },
         ));
         for variant in &declared_variants {
@@ -829,6 +844,9 @@ pub(super) fn gen_enum(
             ));
         }
         out.push_str("}\n");
+        if tagged_codec::uses_tagged_codec(enum_def) {
+            out.push_str(&tagged_codec::gen_tagged_codec(enum_def, &declared_variants));
+        }
         let wire_names: Vec<(String, String)> = declared_variants
             .iter()
             .map(|variant| (variant.name.clone(), variant_wire_name(variant, enum_def)))
@@ -889,133 +907,6 @@ pub(super) fn gen_enum(
     }
 
     out
-}
-
-/// Wrap a return expression for Rustler (opaque types get ResourceArc wrapping).
-pub(super) fn gen_rustler_wrap_return(
-    expr: &str,
-    return_type: &TypeRef,
-    _type_name: &str,
-    opaque_types: &AHashSet<String>,
-    returns_ref: bool,
-    returns_cow: bool,
-) -> String {
-    match return_type {
-        TypeRef::Named(n) if opaque_types.contains(n.as_str()) => {
-            if returns_ref {
-                format!("ResourceArc::new({n} {{ inner: Arc::new(std::sync::RwLock::new({expr}.clone())) }})")
-            } else if returns_cow {
-                format!("ResourceArc::new({n} {{ inner: Arc::new(std::sync::RwLock::new({expr}.into_owned())) }})")
-            } else {
-                format!("ResourceArc::new({n} {{ inner: Arc::new(std::sync::RwLock::new({expr})) }})")
-            }
-        }
-        TypeRef::Named(_) => {
-            if returns_cow {
-                format!("{expr}.into_owned().into()")
-            } else if returns_ref {
-                format!("{expr}.clone().into()")
-            } else {
-                format!("{expr}.into()")
-            }
-        }
-        TypeRef::String | TypeRef::Char => {
-            if returns_cow {
-                format!("{expr}.into_owned()")
-            } else if returns_ref {
-                format!("{expr}.into()")
-            } else {
-                expr.to_string()
-            }
-        }
-        TypeRef::Bytes if returns_cow => format!("{expr}.into_owned().into()"),
-        TypeRef::Bytes => format!("{expr}.to_vec().into()"),
-        TypeRef::Path => format!("{expr}.to_string_lossy().to_string()"),
-        TypeRef::Duration => format!("{expr}.as_millis() as u64"),
-        TypeRef::Json => format!("{expr}.to_string()"),
-        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Bytes) => {
-            if returns_ref {
-                format!("{expr}.iter().map(|v| v.to_vec().into()).collect()")
-            } else {
-                format!("{expr}.into_iter().map(|v| v.into()).collect()")
-            }
-        }
-        TypeRef::Vec(inner) => match inner.as_ref() {
-            TypeRef::Named(n) if opaque_types.contains(n.as_str()) => {
-                if returns_ref {
-                    format!(
-                        "{expr}.iter().cloned().map(|v| ResourceArc::new({n} {{ inner: Arc::new(std::sync::RwLock::new(v)) }})).collect()"
-                    )
-                } else {
-                    format!(
-                        "{expr}.into_iter().map(|v| ResourceArc::new({n} {{ inner: Arc::new(std::sync::RwLock::new(v)) }})).collect()"
-                    )
-                }
-            }
-            TypeRef::Named(_) if returns_ref => {
-                format!("{expr}.iter().cloned().map(Into::into).collect()")
-            }
-            TypeRef::Named(_) => {
-                format!("{expr}.into_iter().map(Into::into).collect()")
-            }
-            TypeRef::String | TypeRef::Char if returns_ref => {
-                format!("{expr}.iter().map(|s| s.to_string()).collect()")
-            }
-            _ => expr.to_string(),
-        },
-        TypeRef::Map(_, value) if matches!(value.as_ref(), TypeRef::Bytes) => {
-            if returns_ref {
-                format!("{expr}.iter().map(|(k, v)| (k.clone(), v.to_vec().into())).collect()")
-            } else {
-                format!("{expr}.into_iter().map(|(k, v)| (k, v.into())).collect()")
-            }
-        }
-        TypeRef::Map(_, _) => {
-            if returns_ref {
-                format!("{expr}.iter().map(|(k, v)| (k.clone(), v.clone())).collect()")
-            } else {
-                expr.to_string()
-            }
-        }
-        TypeRef::Optional(inner) => match inner.as_ref() {
-            TypeRef::Bytes if returns_cow => format!("{expr}.map(|v| v.into_owned().into())"),
-            TypeRef::Bytes => format!("{expr}.map(|v| v.to_vec().into())"),
-            TypeRef::String | TypeRef::Char if returns_cow => format!("{expr}.map(|v| v.into_owned())"),
-            TypeRef::String | TypeRef::Char if returns_ref => format!("{expr}.map(|v| v.into())"),
-            TypeRef::Vec(vector_inner) if matches!(vector_inner.as_ref(), TypeRef::Bytes) => {
-                if returns_ref {
-                    format!("{expr}.map(|v| v.iter().map(|item| item.to_vec().into()).collect())")
-                } else {
-                    format!("{expr}.map(|v| v.into_iter().map(|item| item.into()).collect())")
-                }
-            }
-            TypeRef::Path => format!("{expr}.map(|v| v.to_string_lossy().to_string())"),
-            TypeRef::Named(n) if opaque_types.contains(n.as_str()) => {
-                if returns_ref {
-                    format!(
-                        "{expr}.map(|v| ResourceArc::new({n} {{ inner: Arc::new(std::sync::RwLock::new(v.clone())) }}))"
-                    )
-                } else if returns_cow {
-                    format!(
-                        "{expr}.map(|v| ResourceArc::new({n} {{ inner: Arc::new(std::sync::RwLock::new(v.into_owned())) }}))"
-                    )
-                } else {
-                    format!("{expr}.map(|v| ResourceArc::new({n} {{ inner: Arc::new(std::sync::RwLock::new(v)) }}))")
-                }
-            }
-            TypeRef::Named(_) => {
-                if returns_cow {
-                    format!("{expr}.map(|v| v.into_owned().into())")
-                } else if returns_ref {
-                    format!("{expr}.map(|v| v.clone().into())")
-                } else {
-                    format!("{expr}.map(|v| v.into())")
-                }
-            }
-            _ => expr.to_string(),
-        },
-        _ => expr.to_string(),
-    }
 }
 
 #[cfg(test)]

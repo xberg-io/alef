@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING (elixir):** a function or method returning an internally tagged enum (`#[serde(tag = "...")]`), bare or inside `Option`, `Vec`, a map or `{:ok, _}`, now returns serde's string-keyed map (`%{"mode" => "auto"}`) instead of `:auto` or `{:scanned_pages, map}`; the atom form had lost the tag, so it did not encode to JSON. `<Enum>.wire_value/1` reads the new shape.
 - **BREAKING:** Elixir/Rustler: structs with defaults are now returned (and passed to trait
   callbacks) as `%Module.Type{}` structs instead of plain maps. `result.field` and map patterns keep
   working; `result[:field]`, `Enum` functions and `==` against a plain map do not (#1151).
@@ -38,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Elixir:** an internally tagged enum held in a struct field, a list or a parameter is accepted as serde's map form (atom or string keys), not only as an atom or `{atom, map}`. A single enum parameter was also JSON-encoded before reaching a NIF that takes a term, which raised `:invalid_variant`.
 - Elixir: a function or method that takes or returns a `dyn Trait` no trait bridge carries is left
   out with a warning instead of generating a NIF crate that does not compile.
 - Elixir: `Jason.encode!` of a returned or default struct keeps serde's tag for internally tagged

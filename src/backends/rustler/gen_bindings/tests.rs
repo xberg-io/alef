@@ -11,6 +11,7 @@ mod config_marshalling_tests;
 mod determinism;
 mod dto_term_decoding_tests;
 mod scheduler;
+mod tagged_enum_values;
 mod trait_object_items;
 
 fn test_config() -> ResolvedCrateConfig {

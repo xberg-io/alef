@@ -7,6 +7,7 @@ pub(super) fn render_public_nif_call(
     unwrap_result: bool,
     multiline: bool,
     indent: &str,
+    pipe: Option<&str>,
 ) -> String {
     template_env::render(
         "elixir_public_nif_call.ex.jinja",
@@ -17,6 +18,7 @@ pub(super) fn render_public_nif_call(
             unwrap_result => unwrap_result,
             multiline => multiline,
             indent => indent,
+            pipe => pipe,
         },
     )
 }

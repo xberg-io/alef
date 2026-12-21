@@ -12,3 +12,5 @@
 {{ indent }})
 {% else %}{{ indent }}{{ native_mod }}.{{ func_name }}({{ args }})
 {% endif %}
+{% if pipe %}{{ indent }}{{ pipe }}
+{% endif %}
