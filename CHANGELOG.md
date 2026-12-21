@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `alef test` no longer runs a language's `before` hook after logging that its `precondition`
+  failed. An `e2e` command selected without that precondition still runs, without the hook.
 - `alef build` and `alef test` no longer strip the `alef:hash:` line from `RustBridgeC.h` when
   they refresh it from a Swift build, which left `alef verify` reporting the tree as stale.
 - `alef test --e2e` runs the Dart post-build (FRB codegen and content-hash salting) before the

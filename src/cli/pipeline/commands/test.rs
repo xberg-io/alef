@@ -249,6 +249,11 @@ fn prepare_suites(
     }
     for &lang in languages {
         let lang_test = config.test_config_for_language(lang);
+        // `precondition` guards what `before` needs; a suite selected only for its `e2e`
+        // command must not run the hook the failed precondition ruled out. ~keep
+        if !check_precondition(lang, lang_test.precondition.as_deref()) {
+            continue;
+        }
         before(lang, &lang_test).with_context(|| format!("before hook failed for {lang}"))?;
     }
     for (lang, _, output_steps) in &phases {
@@ -616,6 +621,26 @@ e2e = "true"
         .expect("setup succeeds");
 
         assert_eq!(events.into_inner(), vec!["salt", "before", "stage"]);
+    }
+
+    /// A failing `precondition` means the hook's tooling is absent; only the ungated `e2e`
+    /// command still runs.
+    #[cfg(unix)]
+    #[test]
+    fn a_failing_precondition_skips_the_before_hook() {
+        let marker = marker_path("before_gate");
+        let before_cmd = shell_append_cmd(&marker, "before");
+        let e2e_cmd = shell_append_cmd(&marker, "e2e");
+        let config = make_config_with_e2e(
+            &format!("precondition = \"false\"\nbefore = \"{before_cmd}\""),
+            &e2e_cmd,
+        );
+
+        test(&config, &[Language::Python], true, false).expect("ungated e2e still runs");
+
+        let ran = std::fs::read_to_string(&marker).expect("read marker");
+        std::fs::remove_dir_all(marker.parent().unwrap()).ok();
+        assert_eq!(ran, "e2e\n");
     }
 
     #[test]
