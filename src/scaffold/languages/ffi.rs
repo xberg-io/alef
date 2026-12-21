@@ -336,8 +336,9 @@ pub(crate) fn scaffold_ffi(api: &ApiSurface, config: &ResolvedCrateConfig) -> an
             .any(|ty| ty.methods.iter().any(|method| method.is_async));
     if needs_tokio && !extra_dep_lines.iter().any(|line| line.starts_with("tokio =")) {
         dep_entries.push(format!(
-            "tokio = {{ version = \"{}\", features = [\"full\"] }}",
-            tv::cargo::TOKIO
+            "tokio = {{ version = \"{}\", features = [{}] }}",
+            tv::cargo::TOKIO,
+            tv::cargo::TOKIO_FEATURES
         ));
     }
     if !core_dep_line.is_empty() {
