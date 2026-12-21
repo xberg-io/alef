@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING:** Elixir/Rustler: structs with defaults are now returned (and passed to trait
   callbacks) as `%Module.Type{}` structs instead of plain maps. `result.field` and map patterns keep
   working; `result[:field]`, `Enum` functions and `==` against a plain map do not (#1151).
+- Elixir/Rustler: a trait bridge runs each callback in its own process, so callbacks of one plugin
+  can run concurrently and no longer run inside the bridge GenServer.
 - **BREAKING:** C FFI (so also Go, Java, C#, Zig and C) and JNI: async exports now poll the future on
   a library thread instead of the calling thread. Host callbacks invoked by that future run on library
   threads, and core code no longer sees the caller's thread-locals. Callbacks of a callback-style
@@ -40,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   enum fields, including enums with only unit variants and enums nested in a variant payload, so the
   JSON is accepted again. Optional lists and maps of such enums no longer encode the wrapping value
   or raise unused-variable warnings (#1151).
+- Elixir: a trait callback that calls back into the same plugin no longer deadlocks until the 10s
+  timeout. A callback that throws or exits now fails its call at once, and the log names the module
+  and method.
 - Dart: carried skipped fields no longer move out of a core struct that implements `Drop` (E0509), and
   a carried struct keeps its durations, paths and nested `Option`s exactly instead of through the
   narrower mirror fields. Enum payloads and map values inside such a struct still use the mirror form.
