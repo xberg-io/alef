@@ -235,6 +235,9 @@ pub mod cargo {
 
     // renovate: datasource=crate depName=tokio
     pub const TOKIO: &str = "1";
+    /// Runtime features the generated FFI and PHP crates use. Tokio's `full` set is avoided: it enables
+    /// `parking_lot`, whose global wait queue survives `fork()` and hangs forked children on glibc.
+    pub const TOKIO_FEATURES: &str = r#""rt", "rt-multi-thread", "sync", "time", "macros""#;
 
     // renovate: datasource=crate depName=flutter_rust_bridge
     pub const FLUTTER_RUST_BRIDGE: &str = "2.13.0";

@@ -699,7 +699,7 @@ version = "3.1.0"
 }
 
 /// An async function makes the FFI scaffold want a tokio dependency. A per-crate
-/// `extra_dependencies` line for the same name must replace the scaffold's `["full"]` default
+/// `extra_dependencies` line for the same name must replace the scaffold's default feature set
 /// instead of being emitted beside it (alef#1102).
 #[test]
 fn test_ffi_extra_dependencies_replace_the_tokio_default() {
@@ -755,4 +755,46 @@ tokio = { version = "1", features = ["rt-multi-thread", "time", "net"] }
         "the dependency must appear exactly once:\n{}",
         cargo_toml.content
     );
+}
+
+/// Tokio's `full` feature enables `parking_lot`, whose wait queue survives `fork()` and hangs
+/// forked children; the scaffolded FFI and PHP manifests list the runtime features they use.
+#[test]
+fn test_ffi_and_php_tokio_default_avoids_the_full_feature_set() {
+    let raw: crate::core::config::NewAlefConfig = toml::from_str(
+        r#"
+[workspace]
+languages = ["ffi", "php"]
+
+[[crates]]
+name = "my-lib"
+sources = ["src/lib.rs"]
+
+[crates.ffi]
+prefix = "mylib"
+"#,
+    )
+    .expect("valid config");
+    let config = raw.resolve().expect("resolved config").remove(0);
+
+    let mut api = test_api();
+    api.functions.push(crate::core::ir::FunctionDef {
+        name: "fetch".to_string(),
+        rust_path: "my_lib::fetch".to_string(),
+        is_async: true,
+        return_type: crate::core::ir::TypeRef::Unit,
+        ..Default::default()
+    });
+
+    let all_files = scaffold(&api, &config, &[Language::Ffi, Language::Php]).expect("scaffold");
+    let manifests: Vec<_> = language_files(&all_files)
+        .into_iter()
+        .filter(|f| f.path.ends_with("Cargo.toml") && f.content.contains("tokio = "))
+        .collect();
+    assert_eq!(manifests.len(), 2, "expected the FFI and PHP manifests to declare tokio");
+    for manifest in manifests {
+        let tokio_line = manifest.content.lines().find(|l| l.starts_with("tokio = ")).unwrap();
+        assert!(!tokio_line.contains("full"), "tokio must not enable `full`: {tokio_line}");
+        assert!(tokio_line.contains(r#""rt-multi-thread""#), "got {tokio_line}");
+    }
 }

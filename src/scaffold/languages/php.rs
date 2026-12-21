@@ -299,8 +299,9 @@ pub(crate) fn scaffold_php_cargo(api: &ApiSurface, config: &ResolvedCrateConfig)
             .any(|ty| ty.methods.iter().any(|method| method.is_async));
     if needs_tokio && !all_deps.lines().any(|line| line.starts_with("tokio =")) {
         dep_entries.push(format!(
-            "tokio = {{ version = \"{}\", features = [\"full\"] }}",
-            tv::cargo::TOKIO
+            "tokio = {{ version = \"{}\", features = [{}] }}",
+            tv::cargo::TOKIO,
+            tv::cargo::TOKIO_FEATURES
         ));
     }
     if !core_dep_php.is_empty() {
