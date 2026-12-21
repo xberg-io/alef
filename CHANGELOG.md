@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- CI drives the generated Node, wasm and Ruby locked-handle bindings from their hosts (Ruby on Linux
+  and macOS only) and fails unless each selected test executed.
 - Regression coverage for `bytes::Bytes` (bare and optional) and `Arc<T>` / `Vec<Arc<T>>` fields across the pyo3, napi, wasm, magnus, rustler, php, extendr, ffi, swift and dart generators and the extractor (#1178, #1179).
 
 ### Fixed
@@ -45,6 +47,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   carried fields, a skipped `Vec<Struct>` field is no longer lost in a round trip, and the generated
   crate no longer names the undeclared `bytes` crate or omits `serde_json` for method parameters.
 - Swift snippets print the text of `RustString` getters instead of the bridge class name.
+- Review follow-ups to the locked-handle bindings: R's runtime lookup no longer blocks in a child forked
+  while a worker holds the state lock, Ruby only emits the busy check for an async instance method, the
+  Node `*Async` variant of a synchronous `&mut self` method waits for the handle instead of rejecting as
+  busy, and Node and WASM lock locals no longer shadow parameters named like `a_handles`.
+- R: a forked child (`parallel::mclapply`) builds its own runtime instead of hanging on the parent's, and
+  an R callback posted while a nested call finishes reaches the outer call instead of being dropped.
+- Node: async calls on a handle with `&mut self` methods take turns without occupying a blocking thread,
+  and a call naming one handle twice, or two handles in either order, no longer deadlocks. A synchronous
+  method on a handle an async call holds now throws "the object is busy with an async call" instead of
+  blocking the event loop.
+- WASM: an async function naming one handle twice, or two handles in either order, now settles, and a
+  synchronous method called during an async one throws the same error instead of trapping the instance.
+- Ruby: a synchronous method on a handle an async call holds raises `RuntimeError` instead of waiting,
+  which never ended when a host callback of that call made it.
+- C# trait bridges keep the reply-pointer slot for an opaque `&mut` parameter, read a property without
+  parentheses, and no longer serialize into an omitted `outResult`; Java bridges keep the same slot.
+  An infallible `Duration` or `Option<primitive>` return crosses as the native return value, and two
+  `&mut` parameters declare no reply slot and write nothing back, as the vtable passes none.
+- Dart: unsigned range checks use one helper per DTO type, so a parameter named `item` is no longer
+  shadowed and shared subtrees no longer expand exponentially. DTOs whose names snake-case alike
+  keep distinct helpers.
+- Kotlin Android: the JSON mapper keeps `null` map values.
+- Magnus trait bridges: a `&mut` DTO is updated after dispatch, and a `nil` or undecodable host value
+  no longer replaces it with a default.
+- Python: cache fingerprinting is not broken by an exported function named like a builtin, and hashes
+  writable buffers by content.
+- Elixir: tagged enum `to_json/1` applies `rename_all_fields`, unwraps tuple payloads, converts JSON,
+  binary and nested enum values, keeps the tag on struct payloads, exists when every data variant is
+  compiled out, and no longer emits compiler warnings; unit enum wire names are escaped, and
+  `Vec<Option<Enum>>` fields compile, as do optional container fields of such enums without an unused binding.
+- Swift: the plugin box's `ok` reply renders `null` for a missing result.
+- Node e2e tests no longer import a DTO that shares its name with a TypeScript global used generically (`Promise<..>`, `Record<..>`), but still import it inside wrapped return types.
+- Docs: Elixir method and trait-bridge functions are documented as positional, PHP omitted-field
+  defaults (including types whose only required field is a bare serde enum default) are accurate, and Rust examples name `_` parameters and type wrapped callback arguments.
 - Dart: carried skipped fields no longer move out of a core struct that implements `Drop` (E0509), and
   a carried struct keeps its durations, paths and nested `Option`s exactly instead of through the
   narrower mirror fields.
@@ -57,11 +93,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - C FFI (and Go, Java, C#, Zig and C through it): async exports, streams and service entrypoints ran
   their future on the calling host thread, so a deep future segfaulted the host and a callback that
   called back into the library panicked with "Cannot start a runtime from within a runtime". Futures
-  now run on the 16 MiB threads of the one shared runtime while the caller waits; service entrypoints
-  no longer build a runtime per call. Callback streams still invoke the callback on the calling thread.
+  now run on dedicated 16 MiB threads, driven by the one shared runtime, while the caller waits, so
+  waiting calls cannot exhaust the blocking pool that callbacks and DNS lookups need; service
+  entrypoints no longer build a runtime per call. A call from inside a tokio `LocalSet` on a
+  multi-thread runtime still panics. Callback streams still invoke the callback on the calling thread.
 - JNI (Kotlin Android): async functions, methods, streams and service entrypoints ran their future on
-  the calling JVM thread, so a deep future crashed the JVM. They now run on the shared runtime's 16 MiB
-  threads, as in the C FFI.
+  the calling JVM thread, so a deep future crashed the JVM. They now run on dedicated 16 MiB threads,
+  as in the C FFI.
 - C FFI: a child forked after the runtime started could not use it, because the worker threads stay
   in the parent. Each process now builds its own runtime, and polling a stream opened before the fork
   fails with an error.

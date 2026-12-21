@@ -6,11 +6,11 @@ use crate::docs::doc_cleaning::{
 };
 #[cfg(test)]
 use crate::docs::examples::render_function_example;
-use crate::docs::examples::render_function_example_with_api;
+use crate::docs::examples::{render_function_example_with_api, render_positional_elixir_example};
 use crate::docs::formatting::{doc_type_with_optional, escape_table_cell, format_error_phrase};
 use crate::docs::naming::{field_name, func_name, lang_code_fence};
 use crate::docs::rust_types::{rust_param_type_in, rust_return_type_in};
-use crate::docs::signatures::render_function_signature;
+use crate::docs::signatures::{render_elixir_fn_sig, render_function_signature};
 use crate::docs::{doc_type, template_env, version_labels};
 
 pub(super) fn push_version_annotation(out: &mut String, version: &VersionAnnotation) {
@@ -63,7 +63,7 @@ fn mut_writeback_return<'a>(func: &'a FunctionDef, api: &ApiSurface) -> std::bor
 pub(super) fn render_function(
     func: &FunctionDef,
     lang: Language,
-    _config: &ResolvedCrateConfig,
+    config: &ResolvedCrateConfig,
     api: &ApiSurface,
     ffi_prefix: &str,
 ) -> String {
@@ -100,22 +100,25 @@ pub(super) fn render_function(
 
     out.push_str("**Signature:**\n\n");
     let lang_code = lang_code_fence(lang);
-    let sig = render_function_signature(func, lang, ffi_prefix, &api.crate_name, api);
+    let bridged = lang == Language::Elixir && crate::backends::rustler::has_bridge_param(&func.params, config);
+    let sig = if bridged {
+        render_elixir_fn_sig(func, api, false)
+    } else {
+        render_function_signature(func, lang, ffi_prefix, &api.crate_name, api)
+    };
     out.push_str(&template_env::render(
         "code_block.jinja",
         crate::alef_context! { lang_code => lang_code, body => sig },
     ));
     out.push('\n');
 
-    out.push_str(&render_function_example_with_api(
-        func,
-        lang,
-        ffi_prefix,
-        &api.crate_name,
-        api,
-    ));
+    out.push_str(&if bridged {
+        render_positional_elixir_example(func, ffi_prefix, api)
+    } else {
+        render_function_example_with_api(func, lang, ffi_prefix, &api.crate_name, api)
+    });
 
-    push_parameters_table(&mut out, &func.params, &param_docs, lang, ffi_prefix, api);
+    push_parameters_table(&mut out, &func.params, &param_docs, lang, ffi_prefix, api, true);
 
     push_returns(
         &mut out,
@@ -144,6 +147,7 @@ pub(super) fn push_parameters_table(
     lang: Language,
     ffi_prefix: &str,
     api: &ApiSurface,
+    free_function: bool,
 ) {
     if params.is_empty() {
         return;
@@ -153,7 +157,12 @@ pub(super) fn push_parameters_table(
     out.push_str("|------|------|----------|-------------|\n");
     for (idx, param) in params.iter().enumerate() {
         let pname = field_name(&param.name, lang);
-        let optional = crate::docs::param_lowering::param_is_optional(params, idx, lang, api);
+        // An Elixir method has no keyword lowering or generated arities.
+        let optional = if lang == Language::Elixir && !free_function {
+            param.optional
+        } else {
+            crate::docs::param_lowering::param_is_optional(params, idx, lang, api)
+        };
         let pty = if lang == Language::Rust {
             rust_param_type_in(param, ffi_prefix, api)
         } else if lang == Language::Zig {

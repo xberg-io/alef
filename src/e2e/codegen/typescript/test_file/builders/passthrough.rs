@@ -8,6 +8,7 @@
 
 use super::*;
 use crate::core::ir::FieldDef;
+use std::collections::HashSet;
 
 /// An object member, and the type of its value.
 struct Member<'a> {
@@ -127,16 +128,26 @@ impl<'a> Wire<'a> {
     /// members; a flattened map keeps the key, which is data. A declared field, at any depth, wins
     /// over a map.
     fn member(&self, owner: &'a TypeDef, key: &str) -> Option<Member<'a>> {
-        self.declared_member(owner, key)
-            .or_else(|| self.catch_all_member(owner, key))
+        self.declared_member(owner, key, &mut HashSet::new())
+            .or_else(|| self.catch_all_member(owner, key, &mut HashSet::new()))
+    }
+
+    fn flattened_fields(owner: &'a TypeDef) -> impl Iterator<Item = &'a FieldDef> {
+        owner
+            .fields
+            .iter()
+            .filter(|field| field.serde_flatten && !field.serde_skip)
     }
 
     fn flattened_structs(&self, owner: &'a TypeDef) -> impl Iterator<Item = &'a TypeDef> {
-        let flattened = owner.fields.iter().filter(|field| field.serde_flatten);
-        flattened.filter_map(|field| self.struct_of(&field.ty))
+        Self::flattened_fields(owner).filter_map(|field| self.struct_of(&field.ty))
     }
 
-    fn declared_member(&self, owner: &'a TypeDef, key: &str) -> Option<Member<'a>> {
+    /// `visited` ends the walk at a struct that flattens itself, directly or through others.
+    fn declared_member(&self, owner: &'a TypeDef, key: &str, visited: &mut HashSet<&'a str>) -> Option<Member<'a>> {
+        if !visited.insert(owner.name.as_str()) {
+            return None;
+        }
         if let Some(field) = resolve_owner_field(Some(owner), key).filter(|field| !field.serde_flatten) {
             let (name, ambiguous) = declared_name(owner, field);
             return Some(Member {
@@ -146,19 +157,19 @@ impl<'a> Wire<'a> {
             });
         }
         self.flattened_structs(owner)
-            .find_map(|inner| self.declared_member(inner, key))
+            .find_map(|inner| self.declared_member(inner, key, visited))
     }
 
-    fn catch_all_member(&self, owner: &'a TypeDef, key: &str) -> Option<Member<'a>> {
+    fn catch_all_member(&self, owner: &'a TypeDef, key: &str, visited: &mut HashSet<&'a str>) -> Option<Member<'a>> {
+        if !visited.insert(owner.name.as_str()) {
+            return None;
+        }
         let data = |ty| Member {
             name: key.to_string(),
             ty,
             ambiguous: false,
         };
-        owner
-            .fields
-            .iter()
-            .filter(|field| field.serde_flatten)
+        Self::flattened_fields(owner)
             .find_map(|field| {
                 let ty = match &field.ty {
                     TypeRef::Optional(inner) => inner.as_ref(),
@@ -172,7 +183,7 @@ impl<'a> Wire<'a> {
             })
             .or_else(|| {
                 self.flattened_structs(owner)
-                    .find_map(|inner| self.catch_all_member(inner, key))
+                    .find_map(|inner| self.catch_all_member(inner, key, visited))
             })
     }
 

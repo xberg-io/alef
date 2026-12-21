@@ -21,6 +21,17 @@ pub struct Inner {
     pub at: std::path::PathBuf,
     pub until: Option<std::time::Duration>,
     pub deep: Deep,
+    pub r#type: std::time::Duration,
+}
+
+/// Holds the name the storage struct of `Inner` would take.
+#[derive(Clone, Default, Debug, PartialEq)]
+pub struct AlefCarriedInner {
+    pub tag: String,
+}
+
+pub fn tag(value: AlefCarriedInner) -> AlefCarriedInner {
+    value
 }
 
 #[derive(Clone, Default, Debug, PartialEq)]
@@ -275,13 +286,15 @@ fn every_carried_shape_compiles_and_round_trips_losslessly() {
                 format!("impl From<{name}> for sample::{name} {{"),
             ]
         })
-        .chain(["Deep", "Inner"].iter().flat_map(|name| {
+        .chain([("Deep", "AlefCarriedDeep"), ("Inner", "AlefCarriedInner2")].iter().flat_map(|(name, storage)| {
             [
-                format!("pub struct AlefCarried{name} {{"),
-                format!("impl From<sample::{name}> for AlefCarried{name} {{"),
-                format!("impl From<AlefCarried{name}> for sample::{name} {{"),
+                format!("pub struct {storage} {{"),
+                format!("impl From<sample::{name}> for {storage} {{"),
+                format!("impl From<{storage}> for sample::{name} {{"),
             ]
         }))
+        // The source type keeps its mirror struct beside the storage struct of `Inner`.
+        .chain(["pub struct AlefCarriedInner {".to_string()])
         // Only the types a carried field reaches need a lossless storage struct.
         .filter(|marker| lib.contains(marker.as_str()) || !marker.contains("AlefCarriedDeep"))
         .map(|marker| extract_item(&lib, &marker))
@@ -315,6 +328,7 @@ fn main() {{
         at: raw(),
         until: Some(Duration::from_nanos(3)),
         deep: sample::Deep {{ delay: Duration::from_nanos(5) }},
+        r#type: Duration::from_nanos(9),
     }};
     let guard = sample::Guard {{ tick: 7, hidden: "h".to_string() }};
     assert_eq!(sample::Guard::from(Guard::from(guard.clone())), guard);

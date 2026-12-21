@@ -783,7 +783,7 @@ fn non_mut_csharp_callback_has_no_writeback_slot() {
     let content = gen_trait_bridges_file("SampleCrate", "sample_crate", &bridges, &visible_types).content;
 
     assert!(
-        !content.contains("outDocument") && !content.contains("__wb_json"),
+        !content.contains("outDocument != IntPtr.Zero") && !content.contains("__wb_json"),
         "a shared document param must not gain a reply path;\nactual:\n{content}"
     );
 }
@@ -1184,7 +1184,106 @@ fn writeback_opaque_mut_param_is_not_written_back() {
         gen_trait_bridges_file_with_opaque("SampleCrate", "sample_crate", &bridges, &visible_types, &opaque).content;
 
     assert!(
-        !content.contains("outDocument") && !content.contains("__wb_json"),
+        !content.contains("outDocument != IntPtr.Zero") && !content.contains("__wb_json"),
         "an opaque handle must not use the JSON write-back channel;\nactual:\n{content}"
     );
+}
+
+fn render_bridge(method: crate::core::ir::MethodDef, opaque: &[&str]) -> String {
+    let mut trait_def = make_trait_def("Checker");
+    trait_def.methods = vec![method];
+    let bridge_cfg = make_bridge_cfg("Checker", None);
+    let bridges = vec![("Checker".to_string(), &bridge_cfg, &trait_def)];
+    let visible_types: HashSet<&str> = ["Checker", "Handle"].into_iter().collect();
+    let opaque: HashSet<String> = opaque.iter().map(|name| (*name).to_string()).collect();
+    gen_trait_bridges_file_with_opaque("SampleCrate", "sample_crate", &bridges, &visible_types, &opaque).content
+}
+
+#[test]
+fn opaque_mut_param_keeps_the_native_reply_slot_without_writing_it() {
+    let mut method = make_method("process", TypeRef::Unit);
+    method.params = vec![crate::core::ir::ParamDef {
+        name: "document".to_string(),
+        ty: TypeRef::Named("Handle".to_string()),
+        is_ref: true,
+        is_mut: true,
+        ..Default::default()
+    }];
+    let content = render_bridge(method, &["Handle"]);
+
+    assert!(content.contains("void Process(Handle Document);"), "{content}");
+    assert!(
+        content.contains("IntPtr document, IntPtr outDocument)"),
+        "the Rust vtable always passes the reply slot:\n{content}"
+    );
+    assert!(!content.contains("__wb_json"), "{content}");
+}
+
+#[test]
+fn fallible_primitive_property_is_read_without_parentheses() {
+    let mut method = make_method("ready", TypeRef::Primitive(PrimitiveType::Bool));
+    method.error_type = Some("Error".to_string());
+    let content = render_bridge(method, &[]);
+
+    assert!(content.contains("bool Ready { get; }"), "{content}");
+    assert!(content.contains("_ = bridge._impl.Ready;"), "{content}");
+    assert!(!content.contains("_impl.Ready()"), "{content}");
+}
+
+#[test]
+fn return_without_an_out_result_slot_is_not_serialized() {
+    let mut fallible_duration = make_method("payload", TypeRef::Duration);
+    fallible_duration.error_type = Some("Error".to_string());
+    for method in [
+        make_method("payload", TypeRef::Bytes),
+        fallible_duration,
+        make_method("payload", TypeRef::Optional(Box::new(TypeRef::String))),
+    ] {
+        let return_type = method.return_type.clone();
+        let content = render_bridge(method, &[]);
+        assert!(!content.contains("outResult"), "{return_type:?}:\n{content}");
+        assert!(content.contains("_ = bridge._impl.Payload;"), "{content}");
+    }
+}
+
+#[test]
+fn infallible_duration_and_optional_primitive_returns_cross_as_the_native_return() {
+    let duration = render_bridge(make_method("timeout", TypeRef::Duration), &[]);
+    assert!(duration.contains("private ulong TimeoutFnCallback("), "{duration}");
+    assert!(duration.contains("delegate ulong "), "{duration}");
+    assert!(duration.contains("return methodResult;"), "{duration}");
+    assert!(!duration.contains("_ = bridge._impl.Timeout;"), "{duration}");
+
+    let optional = render_bridge(
+        make_method(
+            "limit",
+            TypeRef::Optional(Box::new(TypeRef::Primitive(PrimitiveType::U32))),
+        ),
+        &[],
+    );
+    assert!(optional.contains("private uint LimitFnCallback("), "{optional}");
+    assert!(
+        optional.contains("return methodResult.GetValueOrDefault();"),
+        "{optional}"
+    );
+}
+
+#[test]
+fn two_mut_params_with_one_opaque_declare_no_reply_slot_and_write_nothing() {
+    let mut method = make_method("process", TypeRef::Unit);
+    let mut_param = |name: &str, ty: &str| crate::core::ir::ParamDef {
+        name: name.to_string(),
+        ty: TypeRef::Named(ty.to_string()),
+        is_ref: true,
+        is_mut: true,
+        ..Default::default()
+    };
+    method.params = vec![mut_param("document", "Document"), mut_param("handle", "Handle")];
+    let content = render_bridge(method, &["Handle"]);
+
+    assert!(
+        !content.contains("outDocument"),
+        "the vtable is ambiguous for two `&mut` params and passes no reply slot:\n{content}"
+    );
+    assert!(!content.contains("__wb_json"), "{content}");
 }

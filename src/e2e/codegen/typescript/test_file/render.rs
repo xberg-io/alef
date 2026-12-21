@@ -113,6 +113,25 @@ fn append_module_imports(import_modules: &mut String, pkg_name: &str, additional
     *import_modules = format!("import {{ {imports_str} }} from \"{pkg_name}\";");
 }
 
+const TS_GLOBAL_TYPE_NAMES: &[&str] = &[
+    "Array",
+    "Boolean",
+    "Buffer",
+    "Date",
+    "Error",
+    "Function",
+    "Map",
+    "Number",
+    "Object",
+    "Partial",
+    "Promise",
+    "Record",
+    "Set",
+    "String",
+    "Symbol",
+    "Uint8Array",
+];
+
 /// Referenced binding type/enum names that a Node test body names only in type positions
 /// (stub return annotations and `as unknown as <Type>` casts) and that the existing import list
 /// does not bring into scope yet. Node imports these as `type` specifiers so type-only symbols
@@ -135,7 +154,14 @@ fn node_missing_type_imports(
         .chain(enums.iter().map(|definition| definition.name.as_str()))
     {
         let name = canonical_ts_type_name("node", name, config);
-        if !already.contains(name.as_str()) && super::snippet::references_identifier(fixtures_body, &name) {
+        // A DTO may share its name with a global the body uses on its own (`Promise<..>`), so ~keep
+        // such a name counts as referenced only outside a generic use. ~keep
+        let referenced = if TS_GLOBAL_TYPE_NAMES.contains(&name.as_str()) {
+            super::snippet::references_identifier_outside_generics(fixtures_body, &name)
+        } else {
+            super::snippet::references_identifier(fixtures_body, &name)
+        };
+        if !already.contains(name.as_str()) && referenced {
             missing.insert(name);
         }
     }

@@ -1,3 +1,4 @@
+use crate::codegen::handle_locks::{HeldHandle, borrow_handles};
 use crate::core::ir::{CoreWrapper, ParamDef, TypeRef};
 use ahash::AHashSet;
 
@@ -333,17 +334,28 @@ pub(super) fn async_core_call(
         return format!("Box::pin({core_fn_path}({call_args}))");
     }
     let mut args = call_args.to_owned();
+    let mut locked = Vec::new();
     for p in params.iter().filter(|p| borrowed_handle(p, opaque_types)) {
+        let TypeRef::Named(type_name) = &p.ty else { continue };
         let name = &p.name;
         let_bindings.push_str(&format!("let {name}_inner = {name}.inner.clone();\n    "));
-        let borrowed = if borrowed_handle(p, mutex_types) {
-            format!("&{name}_inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)")
+        if mutex_types.contains(type_name) {
+            let arc = format!("{name}_inner");
+            locked.push(HeldHandle { name, type_name, arc });
         } else {
-            format!("{name}_inner.as_ref()")
-        };
-        args = args.replace(&format!("{name}.inner.as_ref()"), &borrowed);
+            args = args.replace(&format!("{name}.inner.as_ref()"), &format!("{name}_inner.as_ref()"));
+        }
     }
-    format!("alef_run_local(move || async move {{ {core_fn_path}({args}).await }})")
+    let taken: Vec<&str> = params.iter().map(|p| p.name.as_str()).collect();
+    let (statements, borrows) = borrow_handles(&locked, &taken);
+    for (handle, borrow) in locked.iter().zip(borrows) {
+        args = args.replace(&format!("{}.inner.as_ref()", handle.name), &borrow);
+    }
+    let keys: Vec<String> = locked.iter().map(|h| format!("alef_handle_key(&{})", h.arc)).collect();
+    format!(
+        "alef_run_local(vec![{}], move || async move {{ {statements}{core_fn_path}({args}).await }})",
+        keys.join(", ")
+    )
 }
 
 #[cfg(test)]

@@ -348,6 +348,11 @@ jobs:
         run: mise run test:run -- --no-fail-fast
       - name: Verify generated Node capsules load natively
         run: mise run test:run -- --test napi_capsule_native -- --ignored --exact generated_tagged_capsule_builds_and_loads_in_node --nocapture
+      # The tests are #[ignore]d, so "Run tests" runs none of them. The task fails unless every one
+      # selected for this OS executed; `tests/locked_handle_native.rs` holds this step in place. ~keep
+      - name: Verify locked handles from Node, wasm and Ruby
+        timeout-minutes: 20
+        run: mise run gate:locked-handle-native
       - name: Verify emitted Swift callback policy
         if: runner.os == 'macOS'
         timeout-minutes: 10
