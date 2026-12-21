@@ -2,6 +2,7 @@ use crate::cli::pipeline::helpers::{
     check_precondition, run_before, run_command_streamed_with_env, run_command_streamed_with_envs,
 };
 use crate::cli::registry;
+use crate::core::backend::{BuildConfig, PostBuildStep};
 use crate::core::config::output::{StringOrVec, TestConfig};
 use crate::core::config::{Language, ResolvedCrateConfig};
 use crate::publish::ffi_stage;
@@ -104,36 +105,19 @@ pub fn test(config: &ResolvedCrateConfig, languages: &[Language], e2e: bool, cov
         })
         .collect();
     ensure_requested_suites_will_run(languages, &langs_to_test)?;
-    for &lang in &langs_to_test {
-        let lang_test = config.test_config_for_language(lang);
-        if let Err(e) = run_before(lang, lang_test.before.as_ref()) {
-            return Err(e).with_context(|| format!("before hook failed for {lang}"));
-        }
-    }
+    prepare_suites(
+        config,
+        &langs_to_test,
+        e2e,
+        &mut |lang, lang_test| run_before(lang, lang_test.before.as_ref()),
+        // `alef test` never runs `cargo build` itself, so it cannot name a single profile the
+        // way `alef build`'s own post-build dispatch can -- ask for whichever is on disk. ~keep
+        &mut |lang, bc| {
+            super::run_post_build(lang, bc, config, &base_dir, super::StagingProfile::PreferOnDisk).map(drop)
+        },
+    )?;
 
     if e2e {
-        for &lang in &langs_to_test {
-            let lang_test = config.test_config_for_language(lang);
-            if lang_test.e2e.is_none() || !check_e2e_precondition(lang, &lang_test) {
-                continue;
-            }
-            let Some(backend) = registry::try_get_backend(lang) else {
-                continue;
-            };
-            let Some(bc) = backend.build_config_with_config(config) else {
-                continue;
-            };
-            if bc.post_build.is_empty() {
-                continue;
-            }
-            // `alef test` never runs `cargo build` itself, so it cannot name a single profile the
-            // way `alef build`'s own post-build dispatch can -- ask for whichever is on disk. ~keep
-            if let Err(e) = super::run_post_build(lang, &bc, config, &base_dir, super::StagingProfile::PreferOnDisk) {
-                warn!("[{lang}] post-build processing failed before e2e tests: {e}");
-                return Err(e).with_context(|| format!("post-build failed for {lang}"));
-            }
-        }
-
         let host_target =
             crate::publish::platform::host_target().context("failed to detect host target for FFI staging")?;
         for &lang in &langs_to_test {
@@ -225,6 +209,84 @@ fn ensure_requested_suites_will_run(requested: &[Language], selected: &[Language
         anyhow::bail!("every requested test suite was skipped by its precondition");
     }
     Ok(())
+}
+
+/// Run each suite's `before` hook and, for `e2e`, its backend's post-build steps.
+///
+/// `before` compiles the bindings, so post-build steps that rewrite Rust sources (Dart's FRB
+/// codegen and content-hash salting) must precede it; otherwise the library keeps the old sources
+/// and fails at load with a content-hash mismatch. Steps that consume build output follow it.
+/// Both actions are parameters so their order can be asserted without any external tool.
+fn prepare_suites(
+    config: &ResolvedCrateConfig,
+    languages: &[Language],
+    e2e: bool,
+    before: &mut dyn FnMut(Language, &TestConfig) -> anyhow::Result<()>,
+    post_build: &mut dyn FnMut(Language, &BuildConfig) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    let phases: Vec<(Language, BuildConfig, BuildConfig)> = languages
+        .iter()
+        .filter(|_| e2e)
+        .filter_map(|&lang| {
+            let lang_test = config.test_config_for_language(lang);
+            if lang_test.e2e.is_none() || !check_e2e_precondition(lang, &lang_test) {
+                return None;
+            }
+            let bc = registry::try_get_backend(lang)?.build_config_with_config(config)?;
+            let (source_steps, output_steps) = split_post_build(bc);
+            Some((lang, source_steps, output_steps))
+        })
+        .collect();
+    let mut run_steps = |lang: Language, bc: &BuildConfig| -> anyhow::Result<()> {
+        if bc.post_build.is_empty() {
+            return Ok(());
+        }
+        post_build(lang, bc).with_context(|| format!("post-build failed for {lang}"))
+    };
+
+    for (lang, source_steps, _) in &phases {
+        run_steps(*lang, source_steps)?;
+    }
+    for &lang in languages {
+        let lang_test = config.test_config_for_language(lang);
+        before(lang, &lang_test).with_context(|| format!("before hook failed for {lang}"))?;
+    }
+    for (lang, _, output_steps) in &phases {
+        run_steps(*lang, output_steps)?;
+    }
+    Ok(())
+}
+
+/// Split post-build into the steps that must run before the library is compiled and the steps
+/// that need the compiled output. A backend whose post-build rewrites no Rust source has only
+/// the latter.
+fn split_post_build(bc: BuildConfig) -> (BuildConfig, BuildConfig) {
+    let rewrites_rust = bc.post_build.iter().any(|step| {
+        matches!(
+            step,
+            PostBuildStep::CarryFrbCfgGates { .. } | PostBuildStep::SaltFrbContentHash { .. }
+        )
+    });
+    let mut source_steps = BuildConfig {
+        post_build: Vec::new(),
+        ..bc.clone()
+    };
+    let mut output_steps = bc;
+    if rewrites_rust {
+        let (output, source) = std::mem::take(&mut output_steps.post_build)
+            .into_iter()
+            .partition(|step| {
+                matches!(
+                    step,
+                    PostBuildStep::StageDartNatives { .. }
+                        | PostBuildStep::StageFfiLibrary
+                        | PostBuildStep::MaterializeSwiftBridge { .. }
+                )
+            });
+        output_steps.post_build = output;
+        source_steps.post_build = source;
+    }
+    (source_steps, output_steps)
 }
 
 /// Compute the target/release directory path from the workspace root.
@@ -508,6 +570,52 @@ e2e = "test \"$ALEF_TEST_ALLOW_PRIVATE_NETWORK\" = true"
             result.is_ok(),
             "a declared [crates.e2e.env] var must reach the local e2e run command: {result:?}"
         );
+    }
+
+    /// Dart's post-build rewrites `frb_generated.rs` (codegen plus content-hash salting), so it
+    /// must precede the `before` hook that compiles it, or the dylib stays stale. Staging the
+    /// compiled library is the reverse: it needs what the hook built.
+    #[cfg(unix)]
+    #[test]
+    fn rust_rewriting_post_build_steps_precede_the_before_hook_and_staging_follows_it() {
+        let toml = r#"
+[workspace]
+languages = ["dart"]
+
+[[crates]]
+name = "test-lib"
+sources = ["src/lib.rs"]
+
+[crates.test.dart]
+before = "true"
+e2e = "true"
+"#;
+        let cfg: NewAlefConfig = toml::from_str(toml).unwrap();
+        let config = cfg.resolve().unwrap().remove(0);
+        let events = std::cell::RefCell::new(Vec::new());
+
+        prepare_suites(
+            &config,
+            &[Language::Dart],
+            true,
+            &mut |_, _| {
+                events.borrow_mut().push("before");
+                Ok(())
+            },
+            &mut |_, bc| {
+                for step in &bc.post_build {
+                    events.borrow_mut().push(match step {
+                        PostBuildStep::SaltFrbContentHash { .. } => "salt",
+                        PostBuildStep::StageDartNatives { .. } => "stage",
+                        _ => continue,
+                    });
+                }
+                Ok(())
+            },
+        )
+        .expect("setup succeeds");
+
+        assert_eq!(events.into_inner(), vec!["salt", "before", "stage"]);
     }
 
     #[test]

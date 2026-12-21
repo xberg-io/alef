@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `alef test --e2e` runs the Dart post-build (FRB codegen and content-hash salting) before the
+  `before` hook that compiles it, instead of after, which left a stale library that failed with
+  "Content hash on Dart side is different from Rust side".
 - Dart trait bridges no longer silently drop Rust-defaulted `&mut self` and owned-`self` methods
   (a visitor trait with only such methods produced a factory with no callbacks). They are optional
   callbacks that fall back to the Rust default body. Methods that still cannot be bridged (static,
