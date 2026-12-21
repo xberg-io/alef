@@ -245,7 +245,11 @@ impl<'a> JsonWireTypes<'a> {
                 self.wire_type_for(&field.ty, family)
             };
             let inner_ty = maybe_box(inner_ty, field.is_boxed);
-            field_decls.push(self.render_optional_field(&rust_ident, alias.as_deref(), &inner_ty));
+            let declared = (family == Family::In)
+                .then(|| declared_js_alias(type_def, field, &ident_text))
+                .flatten();
+            let aliases: Vec<String> = alias.into_iter().chain(declared).collect();
+            field_decls.push(self.render_optional_field(&rust_ident, &aliases, &inner_ty));
         }
 
         let mut src = String::new();
@@ -264,9 +268,9 @@ impl<'a> JsonWireTypes<'a> {
         wire_name
     }
 
-    fn render_optional_field(&self, rust_ident: &str, alias: Option<&str>, inner_ty: &str) -> String {
+    fn render_optional_field(&self, rust_ident: &str, aliases: &[String], inner_ty: &str) -> String {
         let mut attr = format!("#[serde(default, skip_serializing_if = \"{}\"", self.absent_fn_name);
-        if let Some(alias) = alias {
+        for alias in aliases {
             attr.push_str(&format!(", alias = \"{}\"", escape_rust_string_literal(alias)));
         }
         attr.push_str(")]");
@@ -465,6 +469,24 @@ fn field_rust_and_alias(
         Family::In => (camel != ident_text).then_some(camel),
     };
     (ident_text, alias)
+}
+
+/// The name the binding's `.d.ts` declares for `field` when serde renames it: the camelCased Rust
+/// name (`call_type` is `callType`, wire `type`). A caller following the typings sends that, so
+/// the `In` mirror has to accept it too. `None` when another alias or field already owns it. ~keep
+fn declared_js_alias(type_def: &TypeDef, field: &FieldDef, ident_text: &str) -> Option<String> {
+    let declared = crate::codegen::naming::to_node_name(&field.name);
+    let taken = type_def.fields.iter().any(|other| {
+        let wire = wire_field_name(
+            &other.name,
+            other.serde_rename.as_deref(),
+            type_def.serde_rename_all.as_deref(),
+        );
+        let camel = apply_serde_rename_all(&wire, Some("camelCase"));
+        (other.name != field.name && (wire == declared || camel == declared))
+            || (other.name == field.name && (ident_text == declared || camel == declared))
+    });
+    (!taken).then_some(declared)
 }
 
 #[cfg(test)]

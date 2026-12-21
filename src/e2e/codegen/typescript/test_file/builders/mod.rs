@@ -1,5 +1,6 @@
 mod enum_members;
 mod flattened_map;
+mod passthrough;
 
 use super::*;
 pub(in crate::e2e::codegen::typescript::test_file) use enum_members::node_enum_string_literal;
@@ -1033,11 +1034,21 @@ fn node_value_expression(
         other => other,
     });
     if let Some(TypeRef::Named(name)) = field_type
-        && enums.iter().any(|definition| {
+        && let Some(enum_def) = enums.iter().find(|definition| {
             definition.name == *name && crate::backends::napi::is_json_passthrough_data_enum(definition, type_defs)
         })
     {
-        return json_to_js(value);
+        return passthrough::tagged_literal(
+            value,
+            enum_def,
+            enum_fields,
+            docs_files,
+            pointer,
+            type_defs,
+            enums,
+            referenced_enums,
+        )
+        .unwrap_or_else(|| json_to_js(value));
     }
     if matches!(field_type, Some(crate::core::ir::TypeRef::Json)) {
         return json_to_js(value);
@@ -1264,6 +1275,9 @@ mod wire_name_tests;
 
 #[cfg(test)]
 mod map_json_tests;
+
+#[cfg(test)]
+mod passthrough_tests;
 
 #[cfg(test)]
 mod untagged_input_tests;

@@ -95,6 +95,109 @@ fn elixir_rustler_templates_delegate_to_the_shared_runtime() {
     assert_stack_size_is_a_named_constant("rustler/nif_runtime_helper", helper);
 }
 
+/// `block_on` polls on the calling thread, a BEAM scheduler with a small stack, so the runtime's
+/// worker stack size does not cover the NIF's own future. Compile the emitted helper and bodies and
+/// drive a future needing several MiB from a thread with a scheduler-sized stack: without a wide
+/// stack the process dies with SIGBUS/SIGSEGV. ~keep
+#[test]
+fn elixir_rustler_async_bodies_run_a_deep_future_from_a_small_stack_thread() {
+    let render = |source: &str, core_call: &str, result_wrap: &str| {
+        source
+            .replace("{{ preamble }}", "")
+            .replace("{{ core_call }}", core_call)
+            .replace("{{ result_wrap }}", result_wrap)
+    };
+    let fallible = render(
+        include_str!("../src/backends/rustler/templates/async_result_body.rs.jinja"),
+        "try_deep(input)",
+        "result",
+    );
+    let infallible = render(
+        include_str!("../src/backends/rustler/templates/async_infallible_body.rs.jinja"),
+        "deep(input)",
+        "result",
+    );
+    let main_rs = format!(
+        r#"{helper}
+
+#[derive(Debug)]
+struct AlefNifError(String);
+
+impl From<String> for AlefNifError {{
+    fn from(message: String) -> Self {{
+        Self(message)
+    }}
+}}
+
+fn alef_nif_err(error: std::fmt::Error) -> AlefNifError {{
+    AlefNifError(error.to_string())
+}}
+
+#[inline(never)]
+fn descend(depth: usize) -> usize {{
+    let frame = std::hint::black_box([1u8; 64 * 1024]);
+    if depth == 0 {{
+        return usize::from(frame[0]);
+    }}
+    descend(depth - 1) + usize::from(std::hint::black_box(frame)[1])
+}}
+
+async fn deep(input: &str) -> usize {{
+    descend(input.len())
+}}
+
+async fn try_deep(input: &str) -> Result<usize, std::fmt::Error> {{
+    Ok(deep(input).await)
+}}
+
+fn fallible(input: &str) -> Result<usize, AlefNifError> {{
+{fallible}
+}}
+
+fn infallible(input: &str) -> Result<usize, AlefNifError> {{
+{infallible}
+}}
+
+fn main() {{
+    std::thread::Builder::new()
+        .stack_size(256 * 1024)
+        .spawn(|| {{
+            let input = "x".repeat(16);
+            assert_eq!(fallible(&input).expect("fallible body"), 17);
+            assert_eq!(infallible(&input).expect("infallible body"), 17);
+        }})
+        .expect("spawn")
+        .join()
+        .expect("join");
+}}
+"#,
+        helper = include_str!("../src/backends/rustler/templates/nif_runtime_helper.rs.jinja"),
+    );
+    let dir = tempfile::tempdir().expect("tempdir must succeed");
+    std::fs::create_dir_all(dir.path().join("src")).expect("src dir");
+    std::fs::write(
+        dir.path().join("Cargo.toml"),
+        "[package]\nname = \"alef_nif_stack_fixture\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n\
+         [dependencies]\ntokio = { version = \"1\", features = [\"rt-multi-thread\"] }\n",
+    )
+    .expect("Cargo.toml");
+    std::fs::write(dir.path().join("src/main.rs"), main_rs).expect("src/main.rs");
+
+    let output = std::process::Command::new("cargo")
+        .args(["run", "--offline", "--quiet"])
+        .current_dir(dir.path())
+        .env("CARGO_INCREMENTAL", "0")
+        .env("RUSTC_WRAPPER", "")
+        .output()
+        .expect("cargo run must run");
+    assert!(
+        output.status.success(),
+        "a deep future must not overflow the calling thread: {}\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr),
+    );
+}
+
 #[test]
 fn elixir_rustler_trait_sync_body_uses_runtime_independent_reply_helpers() {
     let source = include_str!("../src/backends/rustler/templates/trait_sync_method_body.rs.jinja");

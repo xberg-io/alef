@@ -827,8 +827,12 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/zig/guarded_set_cwd.zig.jinja"),
     ),
     (
-        "zig/mock_server_spawn_env.zig.jinja",
-        include_str!("templates/zig/mock_server_spawn_env.zig.jinja"),
+        "zig/mock_server_run.zig.jinja",
+        include_str!("templates/zig/mock_server_run.zig.jinja"),
+    ),
+    (
+        "zig/mock_server_launcher.zig.jinja",
+        include_str!("templates/zig/mock_server_launcher.zig.jinja"),
     ),
 ];
 

@@ -321,3 +321,19 @@ fn render_setup_reports_init_skip_without_console() {
         "{setup}"
     );
 }
+
+#[test]
+fn node_globals_used_by_the_suite_are_declared_and_typed() {
+    let package = render_package_json(
+        "@sample_core/wasm",
+        "../../pkg/nodejs",
+        "0.1.0",
+        crate::e2e::config::DependencyMode::Local,
+        None,
+    );
+    let package: serde_json::Value = serde_json::from_str(&package).expect("package.json");
+    assert_eq!(package["devDependencies"]["@types/node"], tv::npm::TYPES_NODE);
+
+    let tsconfig: serde_json::Value = serde_json::from_str(&render_tsconfig()).expect("tsconfig.json");
+    assert_eq!(tsconfig["compilerOptions"]["types"], serde_json::json!(["node"]));
+}

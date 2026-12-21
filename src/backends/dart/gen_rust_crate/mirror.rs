@@ -36,27 +36,7 @@ fn emit_rust_doc(doc: &str, indent: &str, out: &mut String) {
 /// stay identical to the core type's, or the mirror stops mirroring. The Dart field surface
 /// `rename_fields` does govern is `DartStyle::Ffi`'s `@freezed` parameters, handled in
 /// `gen_ffi::types::dart_field_identifier`. ~keep
-/// FRB rejects `Option<Option<T>>` without indirection. Carry an optional core value in
-/// `Option<Vec<T>>` instead: `None` is not carried, `Some(vec![])` is carried `None`, and
-/// `Some(vec![value])` is carried `Some(value)`.
-pub(super) fn frb_carried_storage_type(core_ty: &str) -> String {
-    if let Some(inner) = frb_outer_option_inner(core_ty) {
-        format!("Option<Vec<{inner}>>")
-    } else {
-        format!("Option<{core_ty}>")
-    }
-}
-
-pub(super) fn frb_outer_option_inner(core_ty: &str) -> Option<&str> {
-    core_ty.strip_prefix("Option<")?.strip_suffix('>')
-}
-
-pub(crate) fn emit_mirror_struct(
-    out: &mut String,
-    ty: &TypeDef,
-    source_crate_name: &str,
-    type_paths: &std::collections::HashMap<String, String>,
-) {
+pub(crate) fn emit_mirror_struct(out: &mut String, ty: &TypeDef, source_crate_name: &str) {
     use crate::backends::dart::template_env;
 
     if ty.is_opaque {
@@ -112,9 +92,7 @@ pub(crate) fn emit_mirror_struct(
         ));
     }
     for field in crate::codegen::skipped_fields::carried_skipped_fields(ty) {
-        let core_ty =
-            crate::codegen::skipped_fields::carried_core_type(field, source_crate_name, Some(type_paths), &[]);
-        let storage_ty = frb_carried_storage_type(&core_ty);
+        let storage_ty = super::mirror_carried::storage_type(field);
         let carry_name = crate::codegen::skipped_fields::carried_field_name(&field.name);
         // FRB emits the DESERIALIZER for generated Dart classes in a separate library from
         // `lib.dart`, so a leading underscore would make the carried field library-private and
@@ -848,7 +826,7 @@ mod tests {
             ..Default::default()
         };
         let mut out = String::new();
-        emit_mirror_struct(&mut out, &ty, "mylib", &std::collections::HashMap::new());
+        emit_mirror_struct(&mut out, &ty, "mylib");
 
         assert!(
             out.contains("mylib::thumbnails::OcrEngine"),
@@ -872,7 +850,7 @@ mod tests {
             ..Default::default()
         };
         let mut out = String::new();
-        emit_mirror_struct(&mut out, &ty, "mylib", &std::collections::HashMap::new());
+        emit_mirror_struct(&mut out, &ty, "mylib");
 
         assert!(
             !out.contains("#[cfg("),

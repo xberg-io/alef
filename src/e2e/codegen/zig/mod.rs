@@ -355,8 +355,8 @@ impl E2eCodegen for ZigE2eCodegen {
         // fixture with a mock_response, or a function-call fixture that derives
         // its URL from a `mock_url` / `mock_url_list` arg or a `client_factory`
         // override. Zig has no test-suite init hook, so when true the generated
-        // `build.zig` spawns the mock-server binary at configure time and exports
-        // `MOCK_SERVER_URL` into every test run step's environment. Without it the
+        // `build.zig` runs every test binary under a launcher that starts the mock-server
+        // binary and exports `MOCK_SERVER_URL`. Without it the
         // tests fall back to `http://localhost:8080` and fail with connection
         // refused (the server binds an ephemeral 127.0.0.1 port).
         let needs_mock_server = groups.iter().flat_map(|g| g.fixtures.iter()).any(|f| {
@@ -495,6 +495,16 @@ impl E2eCodegen for ZigE2eCodegen {
                 path: output_base.join("src").join(filename),
                 content,
                 generated_header: true,
+            });
+        }
+
+        if needs_mock_server && !test_filenames.is_empty() {
+            files.push(GeneratedFile {
+                path: output_base.join(build::MOCK_LAUNCHER_FILE),
+                content: crate::core::hash::SELF_MARKING_HEADER_LINE.to_owned()
+                    + "\n\n"
+                    + &crate::e2e::template_env::render("zig/mock_server_launcher.zig.jinja", crate::alef_context! {}),
+                generated_header: false,
             });
         }
 

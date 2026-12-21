@@ -1,5 +1,5 @@
 {% if is_run %}
-    let result = alef_nif_runtime().block_on(owner.{{ ep_method }}({{ ep_params }}));
+    let result = alef_nif_on_wide_stack(|| alef_nif_runtime().block_on(owner.{{ ep_method }}({{ ep_params }})));
     match result {
         Ok(_) => Ok(atoms::ok()),
         Err(_e) => Err(NifError::Atom("error")),

@@ -1,7 +1,9 @@
 {{ preamble }}let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let result = alef_nif_runtime()
-            .block_on(async { {{ core_call }}.await })
-            .map_err(alef_nif_err)?;
+        let result = alef_nif_on_wide_stack(|| {
+            alef_nif_runtime()
+                .block_on(async { {{ core_call }}.await })
+                .map_err(alef_nif_err)
+        })?;
         Ok::<_, AlefNifError>({{ result_wrap }})
     }));
     match result {

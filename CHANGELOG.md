@@ -169,6 +169,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   empty collection still serializes (#1166).
 - Dart: widened unsigned primitives in nested DTOs are range-checked before the mirror-to-core
   conversion, returning an error to the caller instead of wrapping (#1167).
+- Dart: a skipped field that is carried through the FRB mirror is stored as the mirror type, not the
+  core type, so a named, path or duration field no longer breaks the generated bridge crate
+  (E0308/E0599/E0425 in `frb_generated.rs`).
+- Elixir/Rustler: async NIFs poll their future on a 16 MiB thread instead of the BEAM dirty
+  scheduler's own stack, so a deep future no longer kills the VM with SIGBUS.
+- E2E: the Zig suite's mock server is started by a launcher (`mock_server_launcher.zig`) around each
+  test binary. Zig 0.17 runs `build.zig` and the tests in separate processes, so the server spawned
+  while configuring was gone before the tests ran.
+- Dart: generated snippets and e2e tests no longer import `frb_generated.dart` when the package
+  library already exports `RustLib` (`unnecessary_import` under `--fatal-infos`).
+- E2E: the wasm suite declares `@types/node` and names it in `tsconfig.json`, so tests using `zlib`
+  or `process` type-check (TS2591).
+- E2E and snippets: node literals for an internally tagged enum passed as a JSON value (a message
+  list) use the member names the `.d.ts` declares (`toolCalls`, `toolCallId`). The binding's JSON
+  input also accepts the declared name of a serde-renamed field (`callType` for wire `type`), which
+  it previously rejected or ignored.
 
 ## [0.135.24] - 2026-12-15
 
