@@ -21,7 +21,7 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_struct_methods(
     adapter_bodies: &crate::adapters::AdapterBodies,
     streaming_item_types: &ahash::AHashMap<String, String>,
     capsule_type_names: &AHashSet<String>,
-    mutex_types: &AHashSet<String>,
+    (mutex_types, async_held): (&AHashSet<String>, &AHashSet<String>),
     capsule_types: &std::collections::HashMap<String, crate::core::config::NodeCapsuleTypeConfig>,
     env_bound_types: &AHashSet<String>,
     inputs: Option<&super::super::containers::ContainerContext>,
@@ -44,7 +44,7 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_struct_methods(
             prefix,
             adapter_bodies,
             streaming_item_types,
-            mutex_types,
+            (mutex_types, async_held),
             capsule_types,
             env_bound_types,
             inputs,
@@ -137,7 +137,7 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
     prefix: &str,
     adapter_bodies: &crate::adapters::AdapterBodies,
     streaming_item_types: &ahash::AHashMap<String, String>,
-    mutex_types: &AHashSet<String>,
+    (mutex_types, async_held): (&AHashSet<String>, &AHashSet<String>),
     capsule_types: &std::collections::HashMap<String, crate::core::config::NodeCapsuleTypeConfig>,
     env_bound_types: &AHashSet<String>,
     inputs: Option<&super::super::containers::ContainerContext>,
@@ -215,12 +215,20 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
     let make_async_core_call = |method_name: &str| -> String {
         if has_mut_methods {
             format!(
-                "alef_run_local(move || async move {{ \
+                "alef_run_local(vec![alef_handle_key(&inner)], move || async move {{ \
                  inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).{method_name}({call_args}).await }})"
             )
         } else {
             format!("inner.{method_name}({call_args})")
         }
+    };
+
+    // Only a type some async export holds can be found locked by a synchronous method. ~keep
+    let throws_when_busy = has_mut_methods && !method.is_async && !is_owned_receiver && async_held.contains(type_name);
+    let locked_inner = if throws_when_busy {
+        "alef_lock_now(&self.inner)?"
+    } else {
+        "self.inner.lock().unwrap()"
     };
 
     let async_result = apply_return_newtype_unwrap("result", &method.return_newtype_wrapper);
@@ -259,7 +267,7 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
                 serde_bindings.push_str("let inner = self.inner.clone();\n        ");
                 make_async_core_call(&method.name).replace(&format!("({call_args})"), &format!("({serde_call_args})"))
             } else if has_mut_methods {
-                format!("self.inner.lock().unwrap().{}({serde_call_args})", method.name)
+                format!("{locked_inner}.{}({serde_call_args})", method.name)
             } else {
                 format!("self.inner.{}({serde_call_args})", method.name)
             };
@@ -351,7 +359,7 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
         let core_call = if is_owned_receiver {
             format!("(*self.inner).clone().{}({})", method.name, call_args_for_call)
         } else if has_mut_methods {
-            format!("self.inner.lock().unwrap().{}({})", method.name, call_args_for_call)
+            format!("{locked_inner}.{}({})", method.name, call_args_for_call)
         } else {
             format!("self.inner.{}({})", method.name, call_args_for_call)
         };
@@ -412,6 +420,15 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
         method.is_async,
         matches!(method.return_type, TypeRef::Unit),
     );
+    // A body that borrows through `?` must return a `Result` even when the core call cannot fail.
+    let (sync_body, return_annotation) = if throws_when_busy && !fallible && adapter_body.is_none() {
+        (
+            format!("Ok({{\n    {body}\n    }})"),
+            mapper.wrap_return(&return_type, true),
+        )
+    } else {
+        (body.clone(), return_annotation)
+    };
 
     let mut attrs = String::new();
     let sanitized_method_doc =
@@ -438,7 +455,7 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
     attrs.push_str(&method.rust_cfg_attribute());
     let sync_item = format!(
         "{attrs}#[napi{js_name_attr}]\npub {async_kw}fn {}(&self, {params}) -> {return_annotation} {{\n    \
-         {body}\n}}",
+         {sync_body}\n}}",
         method.name
     );
 
@@ -476,9 +493,19 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
         &async_js_name,
         &params,
         &return_type,
-        &body,
+        &blocking_worker_lock(&body),
         fallible,
         &method.rust_cfg_attribute(),
     );
     format!("{sync_item}\n\n{variant}")
+}
+
+/// The task of an async variant runs on a worker, where waiting for the handle is safe, so it
+/// takes the blocking lock. The body may have been serialized from tokens, which spaces the
+/// try-lock call out.
+fn blocking_worker_lock(body: &str) -> String {
+    static TRY_LOCK: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"alef_lock_now\s*\(\s*&\s*self\s*\.\s*inner\s*\)\s*\?").expect("static regex")
+    });
+    TRY_LOCK.replace_all(body, "self.inner.lock().unwrap()").into_owned()
 }

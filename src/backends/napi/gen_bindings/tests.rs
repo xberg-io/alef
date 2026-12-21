@@ -261,7 +261,7 @@ fn napi_self_ref_builder_shares_arc_instead_of_cloning_returned_ref() {
         "Js",
         &adapter_bodies,
         &streaming,
-        &mutex,
+        (&mutex, &Default::default()),
         &capsule,
         &ahash::AHashSet::new(),
         None,

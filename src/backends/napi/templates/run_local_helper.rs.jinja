@@ -1,14 +1,67 @@
+/// Async calls take turns on a handle here, waiting without occupying a thread. ~keep
+static ALEF_TURNS: std::sync::Mutex<std::collections::BTreeMap<usize, std::sync::Weak<tokio::sync::Mutex<()>>>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+#[allow(dead_code)]
+fn alef_handle_key<T>(handle: &std::sync::Arc<T>) -> usize {
+    std::sync::Arc::as_ptr(handle).addr()
+}
+
+#[allow(dead_code)]
+fn alef_turn(key: usize) -> std::sync::Arc<tokio::sync::Mutex<()>> {
+    let mut turns = ALEF_TURNS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(turn) = turns.get(&key).and_then(std::sync::Weak::upgrade) {
+        return turn;
+    }
+    turns.retain(|_, turn| turn.strong_count() > 0);
+    let turn = std::sync::Arc::new(tokio::sync::Mutex::new(()));
+    turns.insert(key, std::sync::Arc::downgrade(&turn));
+    turn
+}
+
+/// Borrow a handle from a synchronous export. It runs on the JS thread, so it throws instead of
+/// waiting for a pending async call. ~keep
+#[allow(dead_code)]
+fn alef_lock_now<T>(handle: &std::sync::Arc<std::sync::Mutex<T>>) -> napi::Result<std::sync::MutexGuard<'_, T>> {
+    loop {
+        match handle.try_lock() {
+            Ok(guard) => return Ok(guard),
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => return Ok(poisoned.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                if alef_turn(alef_handle_key(handle)).try_lock().is_err() {
+                    return Err(napi::Error::from_reason("the object is busy with an async call"));
+                }
+                // Held by a short synchronous call on the libuv pool. ~keep
+                std::thread::yield_now();
+            }
+        }
+    }
+}
+
 /// Build and drive a future that is not `Send` (it holds a `std::sync` guard across `.await`) on the
 /// runtime's blocking pool, whose threads share the workers' stack size. A panic resumes here.
+///
+/// The turns of `handles` are taken first, in address order and once each, so that calls naming the
+/// same objects in any order cannot deadlock. ~keep
 #[allow(dead_code)]
-async fn alef_run_local<F, Fut>(make: F) -> Fut::Output
+async fn alef_run_local<F, Fut>(mut handles: Vec<usize>, make: F) -> Fut::Output
 where
     F: FnOnce() -> Fut + Send + 'static,
     Fut: std::future::Future,
     Fut::Output: Send + 'static,
 {
+    handles.sort_unstable();
+    handles.dedup();
+    let mut turns = Vec::with_capacity(handles.len());
+    for key in handles {
+        turns.push(alef_turn(key).lock_owned().await);
+    }
     let runtime = tokio::runtime::Handle::current();
-    match tokio::task::spawn_blocking(move || runtime.block_on(make())).await {
+    let task = tokio::task::spawn_blocking(move || {
+        let _turns = turns;
+        runtime.block_on(make())
+    });
+    match task.await {
         Ok(output) => output,
         Err(error) => std::panic::resume_unwind(error.into_panic()),
     }

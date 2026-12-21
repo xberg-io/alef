@@ -137,7 +137,7 @@ libc = "0.2"
 stacker = "0.1"
 # The runtime template tests compile the helpers of the generated crates, and their offline fixture
 # crates resolve tokio from the registry cache, which building these test targets fills. ~keep
-tokio = { version = "1", features = ["rt-multi-thread", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 tracing-test = "0.2"
 
 # Diagnostics must flow through `tracing`; genuine command results through the sanctioned
