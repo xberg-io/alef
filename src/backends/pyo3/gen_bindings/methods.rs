@@ -33,6 +33,9 @@ pub(super) fn gen_module_init(module_name: &str, api: &ApiSurface, config: &Reso
         if managed_async {
             lines.push("    alef_async_runtime::register_exit_hook(m.py())?;".to_string());
             lines.push("    m.add_function(wrap_pyfunction!(shutdown_async_runtime, m)?)?;".to_string());
+        } else {
+            // Before the custom `init_calls`, so a consumer's own builder still wins. ~keep
+            lines.push("    alef_default_runtime::configure();".to_string());
         }
     }
 

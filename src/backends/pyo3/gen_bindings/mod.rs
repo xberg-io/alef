@@ -228,6 +228,17 @@ impl Backend for ConfiguredPyo3Backend {
         let conversion_opaque_set: AHashSet<String> =
             opaque_types.iter().chain(bridge_type_aliases.iter()).cloned().collect();
         transparent_strings::add_adapters(&mut adapter_bodies, api, &core_import, &opaque_types, &mapper, &cfg);
+        let tokio_locked = api
+            .types
+            .iter()
+            .filter(|t| t.is_opaque && generators::type_needs_tokio_mutex(t));
+        crate::adapters::lock_stream_receivers(
+            &mut adapter_bodies,
+            &config.adapters,
+            &tokio_locked.map(|t| t.name.clone()).collect(),
+            "match inner.",
+            "match inner.lock().await.",
+        );
         let mut opaque_names_vec: Vec<String> = opaque_types.iter().cloned().collect();
         let serializable_opaque_names_vec: Vec<String> = data_enum_names.clone();
         opaque_names_vec.extend(data_enum_names);
@@ -1027,9 +1038,9 @@ impl Backend for ConfiguredPyo3Backend {
         let mut content = builder.build();
         postprocess::clear_bridge_builder_opaque_params(&mut content, config);
         postprocess::wrap_optional_default_args(&mut content, api, config);
-        if has_async && managed_runtime::enabled(config) {
-            content = managed_runtime::rewrite(content);
-            content.push_str(&managed_runtime::support());
+        if has_async {
+            managed_runtime::apply(&mut content, config);
+            content.push_str(&managed_runtime::support(config));
         }
 
         Ok(vec![GeneratedFile {
@@ -1066,12 +1077,12 @@ impl Backend for ConfiguredPyo3Backend {
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
         let mut files = service_api::generate(&crate::backends::ir_order::with_sorted_items(api), config)?;
-        if managed_runtime::has_async(api) && managed_runtime::enabled(config) {
+        if managed_runtime::has_async(api) {
             for file in files
                 .iter_mut()
                 .filter(|file| file.path.extension().is_some_and(|ext| ext == "rs"))
             {
-                file.content = managed_runtime::rewrite(std::mem::take(&mut file.content));
+                managed_runtime::apply(&mut file.content, config);
             }
         }
         Ok(files)

@@ -1,6 +1,6 @@
 let inner = self.inner.clone();
     {{ bindings_block }}let (tx, rx) = tokio::sync::mpsc::channel(32);
-    pyo3_async_runtimes::tokio::get_runtime().spawn(async move {
+    let producer = pyo3_async_runtimes::tokio::get_runtime().spawn(async move {
         match {{ core_call }}.await {
             Err(e) => {
                 let _ = tx.send(Err(e)).await;
@@ -25,5 +25,6 @@ let inner = self.inner.clone();
     });
     let iter = {{ iter_name }} {
         receiver: Arc::new(tokio::sync::Mutex::new(rx)),
+        producer: Arc::new(tokio::sync::Mutex::new(Some(producer))),
     };
     Ok(Bound::new(py, iter)?.into_any())

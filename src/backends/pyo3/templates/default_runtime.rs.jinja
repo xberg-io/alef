@@ -1,0 +1,44 @@
+mod alef_default_runtime {
+    use pyo3::prelude::*;
+    use std::future::Future;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    /// A deep future overflows tokio's ~2 MB default worker stack, which aborts the interpreter.
+    const WORKER_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
+    /// The process that first used the runtime; its worker threads exist only there.
+    static OWNER_PID: AtomicU32 = AtomicU32::new(0);
+
+    /// Configure the shared runtime before anything creates it.
+    pub(crate) fn configure() {
+        let mut builder = tokio::runtime::Builder::new_multi_thread();
+        builder.enable_all().thread_stack_size(WORKER_STACK_SIZE_BYTES);
+        pyo3_async_runtimes::tokio::init(builder);
+    }
+
+    /// A forked child inherits a runtime without threads, where every future would hang.
+    fn check_process() -> PyResult<()> {
+        let process = std::process::id();
+        match OWNER_PID.compare_exchange(0, process, Ordering::AcqRel, Ordering::Acquire) {
+            Err(owner) if owner != process => Err(pyo3::exceptions::PyRuntimeError::new_err(
+                "async runtime cannot be used after fork once initialized in the parent; use spawn or fork before first async use",
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn future_into_py<F, T>(py: Python<'_>, future: F) -> PyResult<Bound<'_, PyAny>>
+    where
+        F: Future<Output = PyResult<T>> + Send + 'static,
+        T: for<'py> IntoPyObject<'py> + Send + 'static,
+    {
+        check_process()?;
+        pyo3_async_runtimes::tokio::future_into_py(py, future)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn get_runtime() -> PyResult<&'static tokio::runtime::Runtime> {
+        check_process()?;
+        Ok(pyo3_async_runtimes::tokio::get_runtime())
+    }
+}

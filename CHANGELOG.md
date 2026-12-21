@@ -26,6 +26,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Python: with the default async runtime, a deep future no longer crashes the interpreter (the
+  workers now have 16 MiB stacks), and an async call in a child forked after first use raises
+  `RuntimeError` instead of hanging. The binding crate now depends on `tokio` whenever it has async
+  calls.
+- Python: a streaming adapter whose producer panics raises `RuntimeError` instead of ending the
+  iteration as if the stream were complete, and streaming on an owner with `async fn(&mut self)`
+  methods compiles.
 - Fixed a test that still set the removed `readme.config` key and unformatted test code, which stopped CI
   before any test ran.
 - Node/NAPI: structs with a carried skipped field no longer emit a whitespace-only line that made
