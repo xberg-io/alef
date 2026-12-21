@@ -434,7 +434,7 @@ struct CallResultShape<'a> {
 }
 
 fn render_call_result_body(out: &mut String, call_expr: &str, shape: &CallResultShape<'_>) {
-    let async_call_expr = format!("runtime().block_on({call_expr})");
+    let async_call_expr = format!("alef_block_on(runtime(), {call_expr})");
     out.push_str(&template_env::render(
         "call_result_body.rs.jinja",
         crate::alef_context! {

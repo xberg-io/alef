@@ -633,8 +633,8 @@ edition = "2024"
 }
 
 #[test]
-fn java_jni_templates_build_runtimes_with_an_explicit_worker_stack() {
-    let templates = [
+fn jni_templates_drive_the_shared_wide_stack_runtime() {
+    let entrypoints = [
         (
             "jni/entrypoint_run",
             include_str!("../src/backends/jni/templates/entrypoint_run.rs.jinja"),
@@ -643,16 +643,22 @@ fn java_jni_templates_build_runtimes_with_an_explicit_worker_stack() {
             "jni/entrypoint_finalize",
             include_str!("../src/backends/jni/templates/entrypoint_finalize.rs.jinja"),
         ),
-        (
-            "jni/runtime_helpers",
-            include_str!("../src/backends/jni/templates/runtime_helpers.rs.jinja"),
-        ),
     ];
 
-    for (name, source) in templates {
-        assert_template_widens_worker_stack(name, source);
-        assert_stack_size_is_a_named_constant(name, source);
+    for (name, source) in entrypoints {
+        assert!(
+            source.contains("super::alef_block_on(super::runtime(), "),
+            "{name}: the entrypoint must drive the shared runtime, got:\n{source}"
+        );
+        assert!(
+            !source.contains(MULTI_THREAD_BUILDER),
+            "{name}: the entrypoint must not build a runtime per call, got:\n{source}"
+        );
     }
+
+    let helper = include_str!("../src/backends/jni/templates/runtime_helpers.rs.jinja");
+    assert_template_widens_worker_stack("jni/runtime_helpers", helper);
+    assert_stack_size_is_a_named_constant("jni/runtime_helpers", helper);
 }
 
 #[test]

@@ -43,6 +43,11 @@ mod visitor_context_scope_tests;
 pub(crate) mod visitor_result;
 pub(crate) mod worker_offload;
 
+/// `alef_block_on`, emitted next to the shared runtime of a backend whose exports block a host thread.
+pub(crate) fn wide_stack_block_on_helper() -> String {
+    template_env::render("generators/wide_stack_block_on.rs.jinja", minijinja::Value::default())
+}
+
 #[cfg(test)]
 mod duration_wire_cross_backend_tests;
 #[cfg(test)]

@@ -495,14 +495,14 @@ fn gen_bridge_file(
         vec![
             crate::alef_context! {
                 signature => "int handleName(MemorySegment userData, MemorySegment outName, MemorySegment outError)",
-                body => "outName.set(ValueLayout.ADDRESS, 0, arena.allocateFrom(impl.name()))",
+                body => "outName.reinterpret(ValueLayout.ADDRESS.byteSize()).set(ValueLayout.ADDRESS, 0, arena.allocateFrom(impl.name()))",
                 error_return => "1",
                 void_call => true,
                 success_return => "0",
             },
             crate::alef_context! {
                 signature => "int handleVersion(MemorySegment userData, MemorySegment outVersion, MemorySegment outError)",
-                body => "outVersion.set(ValueLayout.ADDRESS, 0, arena.allocateFrom(impl.version()))",
+                body => "outVersion.reinterpret(ValueLayout.ADDRESS.byteSize()).set(ValueLayout.ADDRESS, 0, arena.allocateFrom(impl.version()))",
                 error_return => "1",
                 void_call => true,
                 success_return => "0",

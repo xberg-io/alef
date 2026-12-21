@@ -1,2 +1,3 @@
 {{ presence_capture }}            var result = {{ java_primitive_type }} {{ ffi_handle }}.invoke({{ args_joined }});
-{{ named_frees }}            return {{ return_expr }};
+{{ named_frees }}            checkLastFfiError();
+            return {{ return_expr }};

@@ -118,6 +118,7 @@ fn emit_runtime_helpers(out: &mut String, api: &ApiSurface, config: &ResolvedCra
             source_error_paths => source_error_paths,
         },
     ));
+    out.push_str(&crate::codegen::wide_stack_block_on_helper());
     if jni_trait_bridges(config).next().is_some() || !api.services.is_empty() {
         out.push_str(&crate::codegen::worker_offload::helper_source());
     }

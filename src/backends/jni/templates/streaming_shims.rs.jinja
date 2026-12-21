@@ -69,7 +69,7 @@ pub unsafe extern "system" fn {{ next_sym }}(
         Err(_) => return std::ptr::null_mut(),
     };
     let Some(mut stream) = stream else { return std::ptr::null_mut(); };
-    let next = h.rt.block_on(stream.next());
+    let next = alef_block_on(h.rt, stream.next());
     let open = matches!(&next, Some(Ok(_)));
     // Restore the stream only while it is still open; end-of-stream and stream errors drop it
     // here. A JNI stream handle has no separate `close` shim (`free` destroys the whole

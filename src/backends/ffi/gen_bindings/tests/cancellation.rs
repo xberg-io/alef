@@ -103,6 +103,58 @@ fn body_of<'a>(source: &'a str, symbol: &str) -> &'a str {
 }
 
 #[test]
+fn should_await_an_async_static_constructor_and_export_its_cancellable_sibling() {
+    let mut api = async_api(true);
+    api.types[0].methods.push(MethodDef {
+        name: "connect".to_string(),
+        return_type: TypeRef::Named("DefaultClient".to_string()),
+        is_async: true,
+        is_static: true,
+        error_type: Some("MyError".to_string()),
+        ..MethodDef::default()
+    });
+
+    let source = generated_lib(&api, false);
+
+    assert!(
+        source.contains("alef_block_on(get_ffi_runtime(), async { my_lib::DefaultClient::connect().await })"),
+        "the constructor must await its future:\n{source}"
+    );
+    assert!(
+        signature_of(&source, "ml_default_client_connect_cancellable").contains("alef_cancel_token: AlefHandle"),
+        "the sibling must take a cancel token:\n{source}"
+    );
+}
+
+#[test]
+fn should_await_a_zero_argument_infallible_async_export() {
+    let mut api = async_api(true);
+    api.types[0].methods.push(MethodDef {
+        name: "ping".to_string(),
+        return_type: TypeRef::Primitive(PrimitiveType::U32),
+        is_async: true,
+        is_static: true,
+        ..MethodDef::default()
+    });
+    api.functions.push(FunctionDef {
+        name: "tick".to_string(),
+        rust_path: "my_lib::tick".to_string(),
+        return_type: TypeRef::Primitive(PrimitiveType::U32),
+        is_async: true,
+        ..FunctionDef::default()
+    });
+
+    let source = generated_lib(&api, false);
+
+    for call in ["my_lib::tick().await", "my_lib::DefaultClient::ping().await"] {
+        assert!(
+            source.contains(&format!("alef_block_on(get_ffi_runtime(), async {{ {call} }})")),
+            "`{call}` must run on the runtime:\n{source}"
+        );
+    }
+}
+
+#[test]
 fn async_exports_gain_a_cancellable_sibling_with_a_trailing_token_and_the_primary_is_unchanged() {
     let source = generated_lib(&async_api(true), false);
 
@@ -140,7 +192,7 @@ fn async_exports_gain_a_cancellable_sibling_with_a_trailing_token_and_the_primar
         "the function sibling must race its future against the token:\n{source}"
     );
     assert!(
-        source.contains("get_ffi_runtime().block_on(async { obj.fetch(count_rs).await })"),
+        source.contains("alef_block_on(get_ffi_runtime(), async { obj.fetch(count_rs).await })"),
         "the primary export keeps its uncancellable block_on:\n{source}"
     );
 
@@ -294,6 +346,10 @@ mod tokio {{
 fn get_ffi_runtime() -> &'static tokio::runtime::Runtime {{
     static RUNTIME: tokio::runtime::Runtime = tokio::runtime::Runtime;
     &RUNTIME
+}}
+
+fn alef_block_on<F: std::future::Future>(runtime: &tokio::runtime::Runtime, future: F) -> F::Output {{
+    runtime.block_on(future)
 }}
 
 {last_error}

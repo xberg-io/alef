@@ -447,6 +447,32 @@ fn test_trait_method_enum_return_uses_toffijson_serialization() {
 }
 
 #[test]
+fn should_hand_a_string_result_to_rust_without_json_encoding_it() {
+    let mut trait_def = make_trait_def("TextProcessor");
+    trait_def.methods.push(crate::core::ir::MethodDef {
+        name: "process".to_string(),
+        return_type: TypeRef::String,
+        error_type: Some("SampleError".to_string()),
+        receiver: Some(crate::core::ir::ReceiverKind::Ref),
+        ..Default::default()
+    });
+    let bridge_cfg = make_bridge_cfg("TextProcessor", Some("Plugin"));
+    let bridges = vec![("TextProcessor".to_string(), &bridge_cfg, &trait_def)];
+    let visible_types: HashSet<&str> = HashSet::new();
+
+    let content = gen_trait_bridges_file("SampleCrate", "sample_crate", &bridges, &visible_types).content;
+
+    assert!(
+        content.contains("methodResult"),
+        "the method slot must be generated:\n{content}"
+    );
+    assert!(
+        !content.contains("ToJsonString(methodResult)"),
+        "a JSON-encoded string reaches Rust with its quotes:\n{content}"
+    );
+}
+
+#[test]
 fn bridge_adapter_implements_hand_authored_interface_for_text_processor() {
     let trait_def = make_trait_def("TextProcessor");
     let bridge_cfg = make_bridge_cfg("TextProcessor", Some("Plugin"));

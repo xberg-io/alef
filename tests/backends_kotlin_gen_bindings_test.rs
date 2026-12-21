@@ -771,24 +771,12 @@ type = "ChatCompletionRequest"
         "must not emit Iterator<ChatCompletionChunk> any more: {content}"
     );
     assert!(
-        content.contains("callbackFlow"),
-        "expected callbackFlow in chatStream: {content}"
+        content.contains("inner.chatStream(req).use { items ->"),
+        "chatStream must drain the Java facade's stream: {content}"
     );
     assert!(
-        content.contains("Bridge.nativeDefaultClientChatStreamStart("),
-        "expected nativeDefaultClientChatStreamStart call: {content}"
-    );
-    assert!(
-        content.contains("Bridge.nativeDefaultClientChatStreamNext("),
-        "expected nativeDefaultClientChatStreamNext call: {content}"
-    );
-    assert!(
-        content.contains("Bridge.nativeDefaultClientChatStreamFree("),
-        "expected nativeDefaultClientChatStreamFree call in awaitClose: {content}"
-    );
-    assert!(
-        content.contains("awaitClose"),
-        "expected awaitClose in chatStream: {content}"
+        !content.contains("Bridge.nativeDefaultClientChatStream"),
+        "the Java facade has no native start/next/free methods: {content}"
     );
     assert!(
         !content.contains("suspend fun chatStream"),
@@ -799,12 +787,8 @@ type = "ChatCompletionRequest"
         "expected Flow import: {content}"
     );
     assert!(
-        content.contains("import kotlinx.coroutines.flow.callbackFlow"),
-        "expected callbackFlow import: {content}"
-    );
-    assert!(
-        content.contains("import kotlinx.coroutines.channels.awaitClose"),
-        "expected awaitClose import: {content}"
+        content.contains("import kotlinx.coroutines.flow.flowOn"),
+        "expected flowOn import: {content}"
     );
 }
 

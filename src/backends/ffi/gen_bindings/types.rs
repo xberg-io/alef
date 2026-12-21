@@ -982,6 +982,7 @@ pub(super) fn gen_opaque_static_constructor(
     core_import: &str,
     path_map: &ahash::AHashMap<String, String>,
     enum_names: &ahash::AHashSet<String>,
+    cancellable: bool,
 ) -> String {
     use crate::core::ir::TypeRef;
 
@@ -992,7 +993,12 @@ pub(super) fn gen_opaque_static_constructor(
     } else {
         qualified.clone()
     };
-    let ffi_fn_name = crate::codegen::c_consumer::method_symbol(prefix, &typ.name, &method.name);
+    let base_fn_name = crate::codegen::c_consumer::method_symbol(prefix, &typ.name, &method.name);
+    let ffi_fn_name = if cancellable {
+        crate::codegen::c_consumer::cancellable_symbol(&base_fn_name)
+    } else {
+        base_fn_name
+    };
     let will_be_unimplemented = method.sanitized;
 
     let mut out = String::with_capacity(4096);
@@ -1021,6 +1027,15 @@ pub(super) fn gen_opaque_static_constructor(
             };
             ffi_params.push(format!("    {}: usize", len_param_name));
         }
+    }
+
+    if cancellable {
+        let token = if will_be_unimplemented {
+            "_alef_cancel_token"
+        } else {
+            "alef_cancel_token"
+        };
+        ffi_params.push(format!("    {token}: AlefHandle"));
     }
 
     let allow_clippy = if ffi_params.len() > 7 {
@@ -1065,6 +1080,12 @@ pub(super) fn gen_opaque_static_constructor(
         path_map,
         enum_names,
     };
+    if cancellable {
+        out.push_str(&crate::backends::ffi::template_env::render(
+            "cancel_state_resolve.jinja",
+            crate::alef_context! { fail_ret => "return 0;" },
+        ));
+    }
     for p in &method.params {
         match &p.ty {
             TypeRef::String if !p.optional && !param_has_explicit_newtype(p) => {
@@ -1143,6 +1164,8 @@ pub(super) fn gen_opaque_static_constructor(
             qualified => qualified,
             method_name => method.name.clone(),
             call_args => call_args,
+            is_async => method.is_async,
+            cancellable => cancellable,
         },
     ));
 

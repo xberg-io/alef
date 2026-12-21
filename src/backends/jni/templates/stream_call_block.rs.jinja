@@ -1,1 +1,1 @@
-    let stream_result = runtime().block_on(async { client.{{ adapter_method }}({{ request_arg }}).await });
+    let stream_result = alef_block_on(runtime(), async { client.{{ adapter_method }}({{ request_arg }}).await });

@@ -244,6 +244,7 @@ fn optional_borrowed_constructor_params_use_converted_local_borrowing_shape() {
         "sample_crate",
         &ahash::AHashMap::new(),
         &ahash::AHashSet::new(),
+        false,
     );
 
     assert!(
@@ -268,7 +269,15 @@ fn required_ordinary_string_constructor_preserves_legacy_lossy_conversion() {
     let method = typ.methods.first().expect("static constructor");
     let enum_names = ahash::AHashSet::from_iter(["Method".to_string()]);
 
-    let output = gen_opaque_static_constructor(typ, method, "my_lib", "my_lib", &ahash::AHashMap::new(), &enum_names);
+    let output = gen_opaque_static_constructor(
+        typ,
+        method,
+        "my_lib",
+        "my_lib",
+        &ahash::AHashMap::new(),
+        &enum_names,
+        false,
+    );
 
     assert!(output.contains("let path_rs = if path.is_null() {"), "got:\n{output}");
     assert!(output.contains("String::new()"), "got:\n{output}");
@@ -303,6 +312,7 @@ fn required_bytes_constructor_param_uses_pointer_and_length() {
         "sample_crate",
         &ahash::AHashMap::new(),
         &ahash::AHashSet::new(),
+        false,
     );
 
     assert!(output.contains("payload: *const u8"), "got:\n{output}");

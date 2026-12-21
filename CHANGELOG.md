@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Python: generated pyclasses with `from_json` now also have `to_json()`, declared in the `.pyi` stub, when the core type can be rebuilt faithfully from the binding (no private fields, sanitized fields or explicit `new` constructor, here or in nested structs) (xberg-io/xberg#4358).
 
+### Changed
+
+- **BREAKING:** C FFI (so also Go, Java, C#, Zig and C) and JNI: async exports now poll the future on
+  a library thread instead of the calling thread. Host callbacks invoked by that future run on library
+  threads, and core code no longer sees the caller's thread-locals. Callbacks of a callback-style
+  stream still run on the calling thread.
+
 ### Removed
 
 - **BREAKING:** `[workspace.format]`, `[workspace.format_overrides]` and the per-crate `format` / `format_overrides` keys are no longer silently ignored; `alef.toml` containing them now fails with an error naming the replacement. Delete the keys: formatting is always delegated to poly (configure it in `poly.toml`).
@@ -35,6 +42,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a declared name their own wire keys.
 - Generated Homebrew bats assertions fail the test on macOS's bash 3.2. A failed `[[ ]]` that was not the
   last command was ignored there, so a suite could pass with failing checks.
+- C FFI (and Go, Java, C#, Zig and C through it): async exports, streams and service entrypoints ran
+  their future on the calling host thread, so a deep future segfaulted the host and a callback that
+  called back into the library panicked with "Cannot start a runtime from within a runtime". Futures
+  now run on the 16 MiB threads of the one shared runtime while the caller waits; service entrypoints
+  no longer build a runtime per call. Callback streams still invoke the callback on the calling thread.
+- JNI (Kotlin Android): async functions, methods, streams and service entrypoints ran their future on
+  the calling JVM thread, so a deep future crashed the JVM. They now run on the shared runtime's 16 MiB
+  threads, as in the C FFI.
+- C FFI: a child forked after the runtime started could not use it, because the worker threads stay
+  in the parent. Each process now builds its own runtime, and polling a stream opened before the fork
+  fails with an error.
+- C FFI: an `async` function or static method with no parameters and no error type was called without
+  being awaited, so the generated crate did not compile.
+- C FFI: an `async` static constructor no longer produces a crate that fails to compile, and has the
+  `_cancellable` sibling the Go binding calls.
+- Go: a trait bridge whose methods pass only strings no longer imports `encoding/json` without using it.
+- C#: a trait-bridge callback returning a string, char or path handed Rust its JSON encoding, so the
+  value arrived wrapped in quotes.
+- Kotlin (JVM): streaming methods called a `Bridge` object that was never imported and `native*`
+  methods the Java facade does not have, so the generated file did not compile. They now drain the
+  Java stream on `Dispatchers.IO`.
+- Java: trait-bridge callbacks wrote their result, error, name and version through zero-length
+  segments, so every callback that returns a value failed with `returned error code 1` and no message.
+- Java: methods on opaque types returning a primitive or an optional string did not check the last
+  error, so an error or a panic inside the future read as `0` or empty instead of throwing.
 - Fixed a test that still set the removed `readme.config` key and unformatted test code, which stopped CI
   before any test ran.
 - Node/NAPI: structs with a carried skipped field no longer emit a whitespace-only line that made

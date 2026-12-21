@@ -482,7 +482,7 @@ features = ["mobile"]
             .split("#[unsafe(no_mangle)]")
             .find(|shim| shim.contains("fn next("))
             .expect("the Next shim is emitted");
-        let poll = next.find("block_on").expect("the Next shim polls the stream");
+        let poll = next.find("alef_block_on(h.rt").expect("the Next shim polls the stream");
         let before = &next[..poll];
         assert!(
             before.contains(".take()"),
