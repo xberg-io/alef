@@ -1232,13 +1232,58 @@ fn fallible_primitive_property_is_read_without_parentheses() {
 
 #[test]
 fn return_without_an_out_result_slot_is_not_serialized() {
-    for return_type in [
-        TypeRef::Bytes,
-        TypeRef::Duration,
-        TypeRef::Optional(Box::new(TypeRef::String)),
+    let mut fallible_duration = make_method("payload", TypeRef::Duration);
+    fallible_duration.error_type = Some("Error".to_string());
+    for method in [
+        make_method("payload", TypeRef::Bytes),
+        fallible_duration,
+        make_method("payload", TypeRef::Optional(Box::new(TypeRef::String))),
     ] {
-        let content = render_bridge(make_method("payload", return_type.clone()), &[]);
+        let return_type = method.return_type.clone();
+        let content = render_bridge(method, &[]);
         assert!(!content.contains("outResult"), "{return_type:?}:\n{content}");
         assert!(content.contains("_ = bridge._impl.Payload;"), "{content}");
     }
+}
+
+#[test]
+fn infallible_duration_and_optional_primitive_returns_cross_as_the_native_return() {
+    let duration = render_bridge(make_method("timeout", TypeRef::Duration), &[]);
+    assert!(duration.contains("private ulong TimeoutFnCallback("), "{duration}");
+    assert!(duration.contains("delegate ulong "), "{duration}");
+    assert!(duration.contains("return methodResult;"), "{duration}");
+    assert!(!duration.contains("_ = bridge._impl.Timeout;"), "{duration}");
+
+    let optional = render_bridge(
+        make_method(
+            "limit",
+            TypeRef::Optional(Box::new(TypeRef::Primitive(PrimitiveType::U32))),
+        ),
+        &[],
+    );
+    assert!(optional.contains("private uint LimitFnCallback("), "{optional}");
+    assert!(
+        optional.contains("return methodResult.GetValueOrDefault();"),
+        "{optional}"
+    );
+}
+
+#[test]
+fn two_mut_params_with_one_opaque_declare_no_reply_slot_and_write_nothing() {
+    let mut method = make_method("process", TypeRef::Unit);
+    let mut_param = |name: &str, ty: &str| crate::core::ir::ParamDef {
+        name: name.to_string(),
+        ty: TypeRef::Named(ty.to_string()),
+        is_ref: true,
+        is_mut: true,
+        ..Default::default()
+    };
+    method.params = vec![mut_param("document", "Document"), mut_param("handle", "Handle")];
+    let content = render_bridge(method, &["Handle"]);
+
+    assert!(
+        !content.contains("outDocument"),
+        "the vtable is ambiguous for two `&mut` params and passes no reply slot:\n{content}"
+    );
+    assert!(!content.contains("__wb_json"), "{content}");
 }

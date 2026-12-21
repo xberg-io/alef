@@ -26,7 +26,7 @@ use crate::backends::java::type_map::{java_ffi_type, java_type};
 mod slots;
 use slots::{
     direct_return_for, format_unmarshal_param, infallible_slot_has_out_error, infallible_slot_has_out_result,
-    java_param_name, java_type_visible, native_reply_slot,
+    java_param_name, java_type_visible, native_reply_slot, writeback_with_slot,
 };
 
 /// The two generated Java files for one trait bridge.
@@ -194,7 +194,7 @@ pub fn gen_trait_adapter_bridge_file_with_opaque(
 
     for method in &bridge_methods {
         let method_name = &method.name;
-        let writeback = crate::codegen::generators::trait_bridge::writeback_param(method, opaque_types);
+        let writeback = writeback_with_slot(method, opaque_types);
         let return_type_str = match writeback {
             Some(wb) => java_type_visible(&wb.ty, visible_type_names, excluded_types),
             None => java_type_visible(&method.return_type, visible_type_names, excluded_types),
@@ -356,7 +356,7 @@ fn gen_interface_file(
         .iter()
         .filter(|m| !skipped.contains(m.name.as_str()))
         .map(|m| {
-            let writeback = crate::codegen::generators::trait_bridge::writeback_param(m, opaque_types);
+            let writeback = writeback_with_slot(m, opaque_types);
             let return_type_str = match writeback {
                 Some(wb) => java_type_visible(&wb.ty, visible_type_names, excluded_types),
                 None => java_type_visible(&m.return_type, visible_type_names, excluded_types),
@@ -636,7 +636,7 @@ fn gen_bridge_file(
             let mut sig_params = vec!["MemorySegment userData".to_string()];
             let direct = direct_return(method);
             let has_error = method.error_type.is_some();
-            let writeback = crate::codegen::generators::trait_bridge::writeback_param(method, opaque_types);
+            let writeback = writeback_with_slot(method, opaque_types);
             let (has_out_result, has_out_error) = if has_error {
                 (
                     matches!(
