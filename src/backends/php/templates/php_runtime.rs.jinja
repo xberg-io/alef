@@ -1,0 +1,38 @@
+static WORKER_RUNTIME: AlefPhpRuntime = AlefPhpRuntime(std::sync::Mutex::new(None));
+
+/// The process-wide Tokio runtime, keyed by process id: a forked child (PHP-FPM, `pcntl_fork`)
+/// inherits the parent's runtime without its worker threads, so its first call builds a new one.
+struct AlefPhpRuntime(std::sync::Mutex<Option<(u32, &'static tokio::runtime::Runtime)>>);
+
+impl AlefPhpRuntime {
+    // 16 MiB: a deep extraction future (a nested archive member, a multi-stage OCR pipeline)
+    // overflows both tokio's ~2 MB default worker stack and a PHP thread or fiber stack, and a
+    // stack overflow aborts the process instead of raising a catchable panic.
+    const WORKER_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
+
+    fn get(&self) -> &'static tokio::runtime::Runtime {
+        let process = std::process::id();
+        let mut slot = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((owner, runtime)) = *slot {
+            if owner == process {
+                return runtime;
+            }
+        }
+        let runtime: &'static tokio::runtime::Runtime = Box::leak(Box::new(
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .thread_stack_size(Self::WORKER_RUNTIME_STACK_SIZE_BYTES)
+                .build()
+                .expect("Failed to create Tokio runtime"),
+        ));
+        *slot = Some((process, runtime));
+        runtime
+    }
+
+    /// Poll `future` on the calling thread but on a stack of its own, so it need not be `Send`.
+    /// The future must not call into PHP: the engine rejects calls made from another stack.
+    fn block_on<F: std::future::Future>(&self, future: F) -> F::Output {
+        let runtime = self.get();
+        stacker::grow(Self::WORKER_RUNTIME_STACK_SIZE_BYTES, || runtime.block_on(future))
+    }
+}

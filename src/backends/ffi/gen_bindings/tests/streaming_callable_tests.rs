@@ -147,3 +147,12 @@ fn stream_handles_compile_the_configured_core_dispatch_with_one_borrow() {
         .unwrap_err();
     assert!(error.to_string().contains("parsing adapter Rust callable"));
 }
+
+#[test]
+fn should_refuse_to_poll_a_stream_opened_before_fork() {
+    let body = gen_stream_handle_functions("sample", "Engine", "public_events", "events", "Item", "u32", "sample")
+        .expect("stream handle generation");
+    assert!(body.contains("process: std::process::id(),"), "{body}");
+    assert!(body.contains("the stream was opened before fork"), "{body}");
+    assert!(body.contains("std::mem::forget(slot.take());"), "{body}");
+}

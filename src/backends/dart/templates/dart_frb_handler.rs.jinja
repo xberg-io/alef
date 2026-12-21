@@ -1,0 +1,46 @@
+/// flutter_rust_bridge's default handler polls `async fn` on its own runtime with 2 MiB threads,
+/// which a deep future overflows. Declaring the handler here replaces that default. ~keep
+#[cfg(not(target_family = "wasm"))]
+pub struct AlefAsyncRuntime;
+
+#[cfg(not(target_family = "wasm"))]
+impl flutter_rust_bridge::BaseAsyncRuntime for AlefAsyncRuntime {
+    fn spawn<F>(&self, future: F) -> flutter_rust_bridge::JoinHandle<F::Output>
+    where
+        F: std::future::Future + Send + 'static,
+        F::Output: Send + 'static,
+    {
+        alef_dart_runtime().spawn(future)
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+flutter_rust_bridge::for_generated::lazy_static! {
+    pub static ref FLUTTER_RUST_BRIDGE_HANDLER: flutter_rust_bridge::for_generated::SimpleHandler<
+        flutter_rust_bridge::for_generated::SimpleExecutor<
+            flutter_rust_bridge::for_generated::NoOpErrorListener,
+            flutter_rust_bridge::SimpleThreadPool,
+            AlefAsyncRuntime,
+        >,
+        flutter_rust_bridge::for_generated::NoOpErrorListener,
+    > = flutter_rust_bridge::for_generated::SimpleHandler::new(
+        flutter_rust_bridge::for_generated::SimpleExecutor::new(
+            flutter_rust_bridge::for_generated::NoOpErrorListener,
+            Default::default(),
+            AlefAsyncRuntime,
+        ),
+        flutter_rust_bridge::for_generated::NoOpErrorListener,
+    );
+}
+
+#[cfg(target_family = "wasm")]
+thread_local! {
+    pub static ALEF_THREAD_POOL: flutter_rust_bridge::SimpleThreadPool = Default::default();
+}
+
+#[cfg(target_family = "wasm")]
+flutter_rust_bridge::for_generated::lazy_static! {
+    pub static ref FLUTTER_RUST_BRIDGE_HANDLER: flutter_rust_bridge::DefaultHandler<
+        &'static std::thread::LocalKey<flutter_rust_bridge::SimpleThreadPool>,
+    > = flutter_rust_bridge::DefaultHandler::new_simple(&ALEF_THREAD_POOL);
+}

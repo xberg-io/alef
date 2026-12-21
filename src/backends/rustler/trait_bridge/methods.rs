@@ -54,6 +54,7 @@ impl TraitBridgeGenerator for RustlerBridgeGenerator {
         let host_path = crate::codegen::generators::trait_bridge::host_function_path(spec, unregister_fn);
         let ctx = crate::alef_context! {
             unregister_fn => unregister_fn,
+            calls_host => spec.bridge_config.super_trait.is_some(),
             host_path => host_path
         };
         crate::backends::rustler::template_env::render("trait_unregistration_fn.rs.jinja", ctx)
@@ -66,6 +67,7 @@ impl TraitBridgeGenerator for RustlerBridgeGenerator {
         let host_path = crate::codegen::generators::trait_bridge::host_function_path(spec, clear_fn);
         let ctx = crate::alef_context! {
             clear_fn => clear_fn,
+            calls_host => spec.bridge_config.super_trait.is_some(),
             host_path => host_path
         };
         crate::backends::rustler::template_env::render("trait_clear_fn.rs.jinja", ctx)
@@ -88,7 +90,9 @@ impl TraitBridgeGenerator for RustlerBridgeGenerator {
             wrapper_name => wrapper,
             trait_path => trait_path,
             registry_getter => registry_getter,
-            extra_args => extra_args
+            extra_args => extra_args,
+            // A `super_trait` plugin is initialised during registration, on the host. ~keep
+            calls_host => spec.bridge_config.super_trait.is_some()
         };
         crate::backends::rustler::template_env::render("trait_registration_fn.rs.jinja", ctx)
     }

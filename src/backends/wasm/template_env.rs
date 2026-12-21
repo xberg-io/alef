@@ -28,6 +28,14 @@ static TEMPLATES: &[(&str, &str)] = &[
         "gen_visitor_method_wasm",
         include_str!("templates/gen_visitor_method_wasm.jinja"),
     ),
+    (
+        "build_stack_size.rs.jinja",
+        include_str!("templates/build_stack_size.rs.jinja"),
+    ),
+    (
+        "wasm_turn_queue.rs.jinja",
+        include_str!("templates/wasm_turn_queue.rs.jinja"),
+    ),
     ("rustdoc", include_str!("templates/rustdoc.jinja")),
     (
         "gen_bridge_function",

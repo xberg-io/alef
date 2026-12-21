@@ -1456,15 +1456,15 @@ mod trait_bridge {
     }
 
     #[test]
-    fn test_plugin_bridge_async_method_uses_spawn_blocking() {
+    fn test_plugin_bridge_async_method_calls_the_host_on_the_r_thread() {
         let trait_def = make_trait_def("Processor", vec![make_async_method("run")]);
         let cfg = make_plugin_bridge_cfg("Processor");
         let code = gen_trait_bridge(&trait_def, &cfg, "my_lib", "Error", "Error::from({msg})", &make_api())
             .expect("trait bridge generation should succeed");
 
         assert!(
-            code.code.contains("spawn_blocking"),
-            "async method body must use tokio::task::spawn_blocking"
+            code.code.contains("crate::alef_r_call(") && !code.code.contains("spawn_blocking"),
+            "R may only be called from the R thread"
         );
         assert!(
             code.code.contains("async fn run("),
@@ -2268,7 +2268,7 @@ fn r_adapter_emits_one_shared_runtime_helper() {
         "only the shared helper may build a runtime:\n{content}"
     );
     assert!(
-        content.contains("alef_r_runtime().block_on(async"),
+        content.contains("alef_r_block_on(move || async move {"),
         "the adapter body must drive the shared runtime:\n{content}"
     );
 }

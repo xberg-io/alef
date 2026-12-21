@@ -112,6 +112,7 @@ fn method(name: &str, params: Vec<ParamDef>, return_type: TypeRef, is_async: boo
 
 fn generator_with(struct_params: &[&str]) -> ExtendrBridgeGenerator {
     ExtendrBridgeGenerator {
+        dispatches_to_r_thread: false,
         core_import: "sample_core".to_string(),
         type_paths: HashMap::new(),
         error_type: "SampleError".to_string(),
@@ -203,6 +204,7 @@ fn sync_struct_param_marshalled_as_native_r_object_not_json_string() {
 #[test]
 fn native_struct_return_unwraps_external_ptr_before_json() {
     let generator = ExtendrBridgeGenerator {
+        dispatches_to_r_thread: false,
         core_import: "sample_core".to_string(),
         type_paths: HashMap::new(),
         error_type: "SampleError".to_string(),

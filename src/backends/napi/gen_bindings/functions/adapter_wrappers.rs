@@ -1,17 +1,15 @@
 use crate::codegen::naming::to_node_name;
 use heck::{ToPascalCase, ToSnakeCase};
 
-pub(in crate::backends::napi::gen_bindings) fn gen_tokio_runtime() -> String {
-    "static WORKER_POOL: std::sync::LazyLock<tokio::runtime::Runtime> = std::sync::LazyLock::new(|| {
-    // 16 MB worker stack: a deep consumer future (e.g. a multi-stage OCR pipeline) overflows the
-    // default (~2 MB) worker stack and aborts the process with SIGBUS.
-    tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .thread_stack_size(16 * 1024 * 1024)
-        .build()
-        .expect(\"Failed to create Tokio runtime\")
-});"
-    .to_string()
+/// napi-rs drives every `async fn` on its own Tokio runtime, whose threads have the default 2 MiB
+/// stack, so a deep consumer future aborts the Node process. Install one with 16 MiB threads.
+pub(in crate::backends::napi::gen_bindings) fn gen_async_runtime_init() -> String {
+    crate::backends::napi::template_env::render("async_runtime_init.rs.jinja", crate::alef_context! {})
+}
+
+/// Helper for calls on `Arc<std::sync::Mutex<_>>` handles, whose futures are not `Send`.
+pub(in crate::backends::napi::gen_bindings) fn gen_run_local_helper() -> String {
+    crate::backends::napi::template_env::render("run_local_helper.rs.jinja", crate::alef_context! {})
 }
 
 /// Emit a module-level wrapper function for an adapter (streaming method).
@@ -257,12 +255,14 @@ pub(in crate::backends::napi::gen_bindings) fn gen_adapter_wrapper(
                 format!("{}\n", param_conversions.join("\n"))
             };
 
-            let method_call_inner = crate::adapters::rust_callable::receiver_call(
-                &adapter.core_path,
-                "inner",
-                "&inner",
-                &core_params_list,
-            )?;
+            let locked = types
+                .iter()
+                .any(|t| t.name == owner_type && crate::codegen::generators::type_needs_mutex(t));
+            let method_call_inner = if locked {
+                crate::adapters::rust_callable::locked_receiver_call(&adapter.core_path, "inner", &core_params_list)?
+            } else {
+                crate::adapters::rust_callable::receiver_call(&adapter.core_path, "inner", "&inner", &core_params_list)?
+            };
 
             // See `src/adapters/streaming.rs`'s pyo3/napi bodies for why `tx.closed()` is raced
             // against `stream.next()`: it stops pulling from `stream` as soon as the JS-side

@@ -26,7 +26,24 @@ pub(crate) fn has_async(api: &ApiSurface) -> bool {
             .any(|service| service.entrypoints.iter().any(|entry| entry.is_async))
 }
 
-pub(super) fn rewrite(content: String) -> String {
+/// Route the binding's async calls through the runtime the crate is configured for.
+pub(super) fn apply(content: &mut String, config: &ResolvedCrateConfig) {
+    if enabled(config) {
+        *content = rewrite(std::mem::take(content));
+    } else {
+        *content = content
+            .replace(
+                "pyo3_async_runtimes::tokio::future_into_py(",
+                "crate::alef_default_runtime::future_into_py(",
+            )
+            .replace(
+                "pyo3_async_runtimes::tokio::get_runtime()",
+                "crate::alef_default_runtime::get_runtime()?",
+            );
+    }
+}
+
+fn rewrite(content: String) -> String {
     content
         .replace("pyo3_async_runtimes::tokio::", "crate::alef_async_runtime::")
         .replace(
@@ -39,6 +56,12 @@ pub(super) fn rewrite(content: String) -> String {
         )
 }
 
-pub(super) fn support() -> String {
-    crate::backends::pyo3::template_env::render("managed_runtime.rs.jinja", crate::alef_context! {})
+/// The module that owns the runtime, appended to `lib.rs`.
+pub(super) fn support(config: &ResolvedCrateConfig) -> String {
+    let template = if enabled(config) {
+        "managed_runtime.rs.jinja"
+    } else {
+        "default_runtime.rs.jinja"
+    };
+    crate::backends::pyo3::template_env::render(template, crate::alef_context! {})
 }

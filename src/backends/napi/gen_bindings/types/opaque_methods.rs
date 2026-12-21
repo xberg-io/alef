@@ -210,9 +210,14 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
             .all(|p| !p.sanitized && crate::codegen::shared::is_delegatable_param(&p.ty, opaque_types))
         && crate::codegen::shared::is_opaque_delegatable_type(&method.return_type);
 
+    // A `Mutex`-held handle keeps its guard across `.await`, which makes the future non-`Send`.
+    // The key is whether the type has any `&mut self` method, not this receiver. ~keep
     let make_async_core_call = |method_name: &str| -> String {
-        if has_mut_methods && !is_ref_mut_receiver {
-            format!("inner.lock().unwrap().{method_name}({call_args})")
+        if has_mut_methods {
+            format!(
+                "alef_run_local(move || async move {{ \
+                 inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).{method_name}({call_args}).await }})"
+            )
         } else {
             format!("inner.{method_name}({call_args})")
         }
@@ -250,7 +255,10 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
             } else {
                 generators::gen_call_args_with_let_bindings_mutex(&method.params, opaque_types, mutex_types)
             };
-            let core_call = if has_mut_methods {
+            let core_call = if has_mut_methods && method.is_async {
+                serde_bindings.push_str("let inner = self.inner.clone();\n        ");
+                make_async_core_call(&method.name).replace(&format!("({call_args})"), &format!("({serde_call_args})"))
+            } else if has_mut_methods {
                 format!("self.inner.lock().unwrap().{}({serde_call_args})", method.name)
             } else {
                 format!("self.inner.{}({serde_call_args})", method.name)
@@ -414,6 +422,9 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
     }
     if method.error_type.is_some() || has_promoted_required {
         attrs.push_str("#[allow(clippy::missing_errors_doc)]\n");
+    }
+    if has_mut_methods && method.is_async {
+        attrs.push_str("#[allow(clippy::await_holding_lock)]\n");
     }
     if generators::is_trait_method_name(&method.name) {
         attrs.push_str("#[allow(clippy::should_implement_trait)]\n");

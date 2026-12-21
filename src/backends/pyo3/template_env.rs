@@ -10,6 +10,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/constructor_json_checks.rs.jinja"),
     ),
     (
+        "default_runtime.rs.jinja",
+        include_str!("templates/default_runtime.rs.jinja"),
+    ),
+    (
         "managed_runtime.rs.jinja",
         include_str!("templates/managed_runtime.rs.jinja"),
     ),

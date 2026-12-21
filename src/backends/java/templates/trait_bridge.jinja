@@ -117,7 +117,7 @@ public final class {{ bridge_class }} implements AutoCloseable {
 {% if method.writeback_local %}
             if (__alef_wb_result != null) {
                 String __alef_wb_json = {{ method.writeback_serialize }};
-                {{ method.writeback_out }}.set(ValueLayout.ADDRESS, 0, arena.allocateFrom(__alef_wb_json));
+                {{ method.writeback_out }}.reinterpret(ValueLayout.ADDRESS.byteSize()).set(ValueLayout.ADDRESS, 0, arena.allocateFrom(__alef_wb_json));
             }
 {% endif %}
         } catch (Throwable e) {
@@ -142,7 +142,7 @@ public final class {{ bridge_class }} implements AutoCloseable {
             String json = JSON.writeValueAsString(callbackResult);
             MemorySegment jsonCs = arena.allocateFrom(json);
 {% endif %}
-            outResult.set(ValueLayout.ADDRESS, 0, jsonCs);
+            outResult.reinterpret(ValueLayout.ADDRESS.byteSize()).set(ValueLayout.ADDRESS, 0, jsonCs);
 {% elif method.has_return %}
             // This slot has no out_result channel on the C ABI (infallible
             // Optional<non-primitive>/Bytes return) — the value cannot be
@@ -152,7 +152,7 @@ public final class {{ bridge_class }} implements AutoCloseable {
             {{ method.writeback_return_type }} __alef_wb_result = impl.{{ method.name }}({{ method.call_args }});
             if (__alef_wb_result != null) {
                 String __alef_wb_json = {{ method.writeback_serialize }};
-                {{ method.writeback_out }}.set(ValueLayout.ADDRESS, 0, arena.allocateFrom(__alef_wb_json));
+                {{ method.writeback_out }}.reinterpret(ValueLayout.ADDRESS.byteSize()).set(ValueLayout.ADDRESS, 0, arena.allocateFrom(__alef_wb_json));
             }
 {% else %}
             impl.{{ method.name }}({{ method.call_args }});
@@ -186,7 +186,7 @@ public final class {{ bridge_class }} implements AutoCloseable {
 
 {% endif %}
     private void writeError(MemorySegment outError, Throwable e) {
-        try { outError.set(ValueLayout.ADDRESS, 0, arena.allocateFrom(e.getClass().getSimpleName() + ": " + e.getMessage())); }
+        try { outError.reinterpret(ValueLayout.ADDRESS.byteSize()).set(ValueLayout.ADDRESS, 0, arena.allocateFrom(e.getClass().getSimpleName() + ": " + e.getMessage())); }
         catch (Throwable ignored) { /* swallow */ }
     }
 

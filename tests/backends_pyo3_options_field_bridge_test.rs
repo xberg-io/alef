@@ -119,13 +119,13 @@ fn async_wrapper_awaits_the_core_call_inside_future_into_py() {
     for (runtime, expected, absent) in [
         (
             None,
-            "pyo3_async_runtimes::tokio::future_into_py",
+            "alef_default_runtime::future_into_py",
             "alef_async_runtime::future_into_py",
         ),
         (
             Some("managed"),
             "alef_async_runtime::future_into_py",
-            "pyo3_async_runtimes::tokio::future_into_py",
+            "alef_default_runtime::future_into_py",
         ),
     ] {
         let mut config = config_with("");

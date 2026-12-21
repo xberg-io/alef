@@ -193,13 +193,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_method(
         } else {
             "async_infallible_body.rs.jinja"
         };
-        render_async_body(
-            template_name,
-            &deser_preamble,
-            &core_call,
-            &result_wrap,
-            guard_held_across_await,
-        )
+        render_async_body(template_name, &deser_preamble, &core_call, &result_wrap)
     } else {
         let adapter_key = format!("{struct_name}.{}", method.name);
         if let Some(body) = adapter_bodies.get(&adapter_key) {

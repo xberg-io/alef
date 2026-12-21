@@ -791,7 +791,8 @@ pub fn gen_function_with_mutex(
     };
 
     // must NOT be `async fn` because extendr's `#[extendr]` cannot return a Future.
-    let async_kw = if func.is_async && cfg.async_pattern != AsyncPattern::TokioBlockOn {
+    let async_kw = if func.is_async && !matches!(cfg.async_pattern, AsyncPattern::TokioBlockOn | AsyncPattern::RBlockOn)
+    {
         "async "
     } else {
         ""

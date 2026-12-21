@@ -228,11 +228,15 @@ sources = ["src/lib.rs"]
 #[test]
 fn dart_runtime_helper_executes_all_runtime_flavors_on_widened_threads() {
     let lib = generated_lib();
-    let helper = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("src/backends/dart/templates/dart_runtime_helper.rs.jinja"),
-    )
-    .expect("runtime helper template");
+    let helper = ["dart_runtime", "dart_runtime_helper"]
+        .map(|name| {
+            std::fs::read_to_string(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join(format!("src/backends/dart/templates/{name}.rs.jinja")),
+            )
+            .expect("runtime template")
+        })
+        .concat();
     assert!(
         lib.contains("fn alef_dart_wait_on_widened_stack<F, T>")
             && lib.contains(".stack_size(DART_RUNTIME_STACK_SIZE_BYTES)"),

@@ -682,7 +682,10 @@ pub(super) fn gen_free_bytes(prefix: &str) -> String {
 /// Generate a lazily-initialized tokio runtime helper for blocking on async
 /// functions from synchronous FFI entry points.
 pub(super) fn gen_ffi_tokio_runtime() -> String {
-    crate::backends::ffi::template_env::render("ffi_tokio_runtime.jinja", crate::alef_context! {})
+    let mut out = crate::backends::ffi::template_env::render("ffi_tokio_runtime.jinja", crate::alef_context! {});
+    out.push('\n');
+    out.push_str(&crate::codegen::wide_stack_block_on_helper());
+    out
 }
 
 /// Generate the cancel-token API and the cancellable `block_on` helpers every `*_cancellable`

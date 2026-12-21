@@ -10,7 +10,7 @@
         // The stream is established by a network call; run it detached so the Ruby thread
         // keeps the GVL while it waits.
         let stream = {
-            alef_magnus_run_without_gvl(move || runtime.block_on(async { {{ core_call }}.await }))
+            alef_magnus_block_on(move || runtime.block_on(async { {{ core_call }}.await }))?
         }
         .map_err(alef_magnus_err)?;
         let iterator = {{ iter_name }} {

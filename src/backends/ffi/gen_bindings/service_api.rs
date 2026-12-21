@@ -837,21 +837,11 @@ fn gen_entrypoint_function(
         .map(|b| b.arg.clone())
         .collect::<Vec<_>>()
         .join(", ");
-    let runtime_block = if ep.is_async {
-        "    // 16 MiB: tokio's ~2 MB default worker stack can overflow on a deep\n    \
-         // extraction future (a nested archive member, a multi-stage OCR pipeline), and a\n    \
-         // stack overflow aborts the process with SIGBUS instead of raising a catchable panic.\n    \
-         const ENTRYPOINT_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;\n    \
-         let rt = tokio::runtime::Builder::new_multi_thread()\n        \
-             .enable_all()\n        \
-             .thread_stack_size(ENTRYPOINT_RUNTIME_STACK_SIZE_BYTES)\n        \
-             .build()\n        \
-             .expect(\"failed to create tokio runtime\");\n"
-    } else {
-        ""
-    };
     let call = if ep.is_async {
-        format!("rt.block_on(inner.{}({call_args}))", ep.method)
+        format!(
+            "super::alef_block_on(super::get_ffi_runtime(), inner.{}({call_args}))",
+            ep.method
+        )
     } else {
         format!("inner.{}({call_args})", ep.method)
     };
@@ -896,7 +886,6 @@ fn gen_entrypoint_function(
             return_type,
             null_return,
             pre_call_body,
-            runtime_block,
             return_body,
         },
     ));

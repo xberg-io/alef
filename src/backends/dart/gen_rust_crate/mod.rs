@@ -634,6 +634,25 @@ fn emit_lib_rs(
     }
 
     let dart_backend_name = "dart";
+    let has_trait_bridge = config.trait_bridges_for(Language::Dart).any(|bridge| {
+        !bridge.exclude_languages.iter().any(|l| l == dart_backend_name)
+            && api.types.iter().any(|t| t.name == bridge.trait_name && t.is_trait)
+    });
+    let has_async = cargo::has_async_exports(api, config);
+    if has_async || has_trait_bridge {
+        content.push('\n');
+        content.push_str(&crate::backends::dart::template_env::render(
+            "dart_runtime.rs.jinja",
+            crate::alef_context! {},
+        ));
+    }
+    if has_async {
+        content.push('\n');
+        content.push_str(&crate::backends::dart::template_env::render(
+            "dart_frb_handler.rs.jinja",
+            crate::alef_context! {},
+        ));
+    }
     let mut emitted_runtime_helper = false;
     for bridge_cfg in config.trait_bridges_for(Language::Dart) {
         if bridge_cfg.exclude_languages.iter().any(|l| l == dart_backend_name) {

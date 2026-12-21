@@ -1,6 +1,6 @@
 {% if is_run %}
-    let result = crate::alef_nif_runtime().block_on(crate::alef_nif_runtime().spawn(async move {
-        owner.{{ ep_method }}({{ ep_params }}).await.is_ok()
+    let result = crate::alef_nif_runtime().block_on(crate::alef_nif_runtime().spawn_blocking(move || {
+        crate::alef_nif_runtime().block_on(async move { owner.{{ ep_method }}({{ ep_params }}).await.is_ok() })
     }));
     match result {
         Ok(true) => Ok(atoms::ok()),

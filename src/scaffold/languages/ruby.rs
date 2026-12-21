@@ -128,6 +128,11 @@ pub(crate) fn scaffold_ruby_cargo(
             tv::cargo::TOKIO
         ));
     }
+    // Async wrappers and stream iterators poll on a stack of their own. ~keep
+    let needs_stacker = has_async || has_streaming_adapter;
+    if needs_stacker && !dep_lines.iter().any(|l| l.starts_with("stacker")) {
+        dep_lines.push(format!("stacker = \"{}\"", tv::cargo::STACKER));
+    }
     if needs_ahash && !dep_lines.iter().any(|l| l.starts_with("ahash")) {
         dep_lines.push(format!("ahash = \"{}\"", tv::cargo::AHASH));
     }
@@ -173,6 +178,9 @@ pub(crate) fn scaffold_ruby_cargo(
     let deps_section = dep_lines.join("\n");
 
     let mut machete_ignored: Vec<&str> = vec!["rb-sys"];
+    if needs_stacker {
+        machete_ignored.push("stacker");
+    }
     if has_trait_bridges {
         machete_ignored.push("async-trait");
         machete_ignored.push("tracing");

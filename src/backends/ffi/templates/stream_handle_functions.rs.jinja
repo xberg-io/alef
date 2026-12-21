@@ -12,6 +12,9 @@ pub struct {{ handle_name }} {
     /// Set by `{{ fn_free }}`. `_next` checks it after its blocking poll so a stream freed while
     /// a chunk was in flight is dropped instead of being put back into the slot.
     closed: std::sync::atomic::AtomicBool,
+    /// The process that opened the stream. A forked child cannot poll it: the work feeding it stayed
+    /// with the parent's runtime.
+    process: u32,
 }
 
 /// Start a streaming chat completion and return an opaque iterator handle.
@@ -118,6 +121,7 @@ unsafe fn {{ fn_start }}_open(
         stream: std::sync::Mutex::new(Some(mapped)),
         cancel,
         closed: std::sync::atomic::AtomicBool::new(false),
+        process: std::process::id(),
     };
     match insert_handle(handle) {
         Ok(handle) => handle,
@@ -173,6 +177,10 @@ pub unsafe extern "C" fn {{ fn_next }}(
             None => { set_handle_error(&HandleError::WrongType); return 0; }
         };
         if h.closed.load(std::sync::atomic::Ordering::Acquire) {
+            return 0;
+        }
+        if h.process != std::process::id() {
+            set_last_error(99, "{{ fn_next }}: the stream was opened before fork; open a new one in this process");
             return 0;
         }
         let stream = match h.stream.lock() {
@@ -253,6 +261,12 @@ pub unsafe extern "C" fn {{ fn_free }}(handle: AlefHandle) {
         // no handle lock, so this never waits for a stalled chunk.
         if let Err(error) = with_handle_mut::<{{ handle_name }}, _>(handle, |h| {
             h.closed.store(true, std::sync::atomic::Ordering::Release);
+            // ~keep Dropping an inherited stream would reach into the parent's runtime, so it is leaked.
+            if h.process != std::process::id()
+                && let Ok(slot) = h.stream.get_mut()
+            {
+                std::mem::forget(slot.take());
+            }
         }) {
             set_handle_error(&error);
             return;

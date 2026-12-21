@@ -66,7 +66,8 @@ fn functions() -> Vec<syn::ItemFn> {
         .items
         .into_iter()
         .filter_map(|item| match item {
-            syn::Item::Fn(f) => Some(f),
+            // `alef_*` items are runtime support, not bridge functions.
+            syn::Item::Fn(f) if !f.sig.ident.to_string().starts_with("alef_") => Some(f),
             _ => None,
         })
         .collect()

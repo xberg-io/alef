@@ -1,0 +1,12 @@
+/// napi-rs runs `async fn` exports on its own Tokio runtime with default 2 MiB threads, which a deep
+/// future overflows. The first installed runtime wins, before any export is called. ~keep
+#[napi_derive::module_init]
+fn alef_init_async_runtime() {
+    const NAPI_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_stack_size(NAPI_RUNTIME_STACK_SIZE_BYTES)
+        .build()
+        .expect("failed to create the Tokio runtime");
+    napi::bindgen_prelude::create_custom_tokio_runtime(runtime);
+}

@@ -44,6 +44,9 @@ pub struct ExtendrBridgeGenerator {
     /// from worker threads. Methods absent here keep the trait's Rust default
     /// unconditionally.
     pub forwardable_defaulted: std::collections::HashSet<String>,
+    /// The crate drives futures on a runtime, so a callback can arrive on a thread that may not
+    /// call into R.
+    pub dispatches_to_r_thread: bool,
 }
 
 impl ExtendrBridgeGenerator {
@@ -150,7 +153,7 @@ impl TraitBridgeGenerator for ExtendrBridgeGenerator {
             other => format_type_ref(other, &self.type_paths),
         };
 
-        crate::backends::extendr::template_env::render(
+        let body = crate::backends::extendr::template_env::render(
             template_name,
             crate::alef_context! {
                 wrapper => spec.wrapper_name(),
@@ -191,7 +194,12 @@ impl TraitBridgeGenerator for ExtendrBridgeGenerator {
                     r#"format!("Failed to parse return value: {}", e)"#,
                 ),
             },
-        )
+        );
+        if self.dispatches_to_r_thread {
+            format!("crate::alef_r_call(move || {{\n{body}\n}})")
+        } else {
+            body
+        }
     }
 
     fn gen_async_method_body(&self, method: &MethodDef, spec: &TraitBridgeSpec) -> String {
@@ -292,10 +300,6 @@ impl TraitBridgeGenerator for ExtendrBridgeGenerator {
                     "cached_name_inner",
                     "deserialization failed",
                 ),
-                spawn_blocking_error => make_error_expr(
-                    &spec.error_constructor,
-                    r#"format!("spawn_blocking failed: {}", e)"#,
-                ),
             },
         )
     }
@@ -321,6 +325,7 @@ impl TraitBridgeGenerator for ExtendrBridgeGenerator {
                 wrapper => wrapper,
                 required_methods => required_methods,
                 optional_methods => optional_methods,
+                remember_r_thread => self.dispatches_to_r_thread,
             },
         )
     }
@@ -457,6 +462,13 @@ fn field_is_extendr_incompatible(ty: &TypeRef) -> bool {
     }
 }
 
+/// Whether the generated crate drives futures, which needs `alef_r_block_on` and `alef_r_call`.
+pub(crate) fn uses_async_runtime(api: &ApiSurface) -> bool {
+    api.functions.iter().any(|f| f.is_async)
+        || api.types.iter().any(|t| t.methods.iter().any(|m| m.is_async))
+        || !api.services.is_empty()
+}
+
 /// Generate all trait bridge code for a given trait type and bridge config.
 /// The trait-bridge generator without a lazy visitor-context accessor.
 ///
@@ -538,6 +550,7 @@ pub(crate) fn gen_trait_bridge_with_accessor(
         let forwardable_defaulted =
             crate::codegen::generators::trait_bridge::forwardable_defaulted_method_names(trait_type, api);
         let generator = ExtendrBridgeGenerator {
+            dispatches_to_r_thread: uses_async_runtime(api),
             core_import: core_import.to_string(),
             type_paths: type_paths.clone(),
             error_type: error_type.to_string(),
@@ -573,36 +586,6 @@ pub(crate) fn gen_trait_bridge_with_accessor(
         output.code.push_str(&send_sync_impl);
         Ok(output)
     }
-}
-
-/// Generate the shared `SendRobj` wrapper module that allows `Robj` to cross thread boundaries
-/// in `spawn_blocking` closures. Emitted once per generated file when any trait bridge is
-/// produced, before any bridge struct. The wrapper is required because `extendr_api::Robj`
-/// contains a raw pointer and is therefore `!Send`/`!Sync`.
-pub fn gen_send_robj_helper() -> &'static str {
-    "/// Newtype wrapper around `extendr_api::Robj` that asserts `Send + Sync`.\n\
-     ///\n\
-     /// # Safety\n\
-     ///\n\
-     /// R is single-threaded; user-supplied R callbacks must only be invoked from the R main\n\
-     /// thread. This wrapper exists to satisfy the `Send`/`Sync` bounds required by the Rust\n\
-     /// plugin trait system and by `tokio::spawn_blocking`. Misuse from a background thread\n\
-     /// triggers R-runtime undefined behaviour.\n\
-     #[repr(transparent)]\n\
-     #[derive(Clone)]\n\
-     pub(crate) struct SendRobj(pub extendr_api::Robj);\n\
-     // SAFETY: see SendRobj docs.\n\
-     unsafe impl Send for SendRobj {}\n\
-     // SAFETY: see SendRobj docs.\n\
-     unsafe impl Sync for SendRobj {}\n\
-     impl SendRobj {\n\
-         /// Consume the wrapper and yield the inner `Robj`. Used inside `spawn_blocking`\n\
-         /// closures so that the closure captures the whole `SendRobj` (which is `Send`)\n\
-         /// rather than the inner `Robj` field (which is `!Send`) under 2021+ disjoint\n\
-         /// capture rules.\n\
-         #[inline]\n\
-         pub(crate) fn into_inner(self) -> extendr_api::Robj { self.0 }\n\
-     }\n"
 }
 
 /// Generate a visitor-style bridge wrapping an `extendr_api::Robj` (a named list of functions).

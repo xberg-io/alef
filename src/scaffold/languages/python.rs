@@ -155,12 +155,13 @@ pub(crate) fn scaffold_python_cargo(
         }
         all_deps.push_str(&format!("tracing = \"{}\"", versions.get("cargo:tracing")));
     }
-    if (has_trait_bridges || has_streaming || has_services) && !all_deps.contains("tokio = ") {
+    let has_async = crate::backends::pyo3::gen_bindings::managed_runtime::has_async(api);
+    if (has_async || has_trait_bridges || has_streaming || has_services) && !all_deps.contains("tokio = ") {
         if !all_deps.is_empty() {
             all_deps.push('\n');
         }
         let features = if has_streaming {
-            "[\"rt-multi-thread\", \"sync\"]"
+            "[\"rt-multi-thread\", \"sync\", \"macros\"]"
         } else {
             "[\"rt-multi-thread\"]"
         };
@@ -203,7 +204,7 @@ pub(crate) fn scaffold_python_cargo(
         machete_ignored.push("async-trait");
         machete_ignored.push("tracing");
     }
-    if has_trait_bridges || has_streaming || has_services {
+    if has_async || has_trait_bridges || has_streaming || has_services {
         machete_ignored.push("tokio");
     }
     if has_streaming {

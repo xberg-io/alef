@@ -25,5 +25,5 @@ pub extern "C" fn {{ fn_name }}(
         Some(boxed) => *boxed,
         None => return {{ null_return }},
     };
-{{ runtime_block }}{{ return_body }}    })
+{{ return_body }}    })
 }

@@ -2,7 +2,7 @@ let client = unsafe { &*client };
 {% for conversion in conversions %}
     {{ conversion }}
 {% endfor %}
-    match get_ffi_runtime().block_on(async { {{ core_call }}.await }) {
+    match alef_block_on(get_ffi_runtime(), async { {{ core_call }}.await }) {
         Ok(result) => {
             let json = serde_json::to_string(&result).unwrap_or_default();
             std::ffi::CString::new(json).unwrap_or_default().into_raw()

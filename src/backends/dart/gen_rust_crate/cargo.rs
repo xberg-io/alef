@@ -51,6 +51,20 @@ fn api_has_trait_bridge_excluded_carrier(api: &ApiSurface, config: &ResolvedCrat
         })
 }
 
+/// Whether flutter_rust_bridge drives any future: an `async fn`, a stream or a service entrypoint.
+pub(super) fn has_async_exports(api: &ApiSurface, config: &ResolvedCrateConfig) -> bool {
+    api.functions.iter().any(|f| f.is_async)
+        || api
+            .types
+            .iter()
+            .any(|t| !t.is_trait && t.methods.iter().any(|m| m.is_async))
+        || !api.services.is_empty()
+        || config
+            .adapters
+            .iter()
+            .any(|a| matches!(a.pattern, crate::core::config::extras::AdapterPattern::Streaming))
+}
+
 /// Returns true when the IR surface contains a TypeRef::Json field OR when any
 /// Named field resolves to an enum type. The dart bridge codegen emits
 /// `serde_json::to_string(&enum_value)` for enum-typed fields (they are not
@@ -203,7 +217,13 @@ pub(crate) fn emit_cargo_toml(
         .collect();
     crate::scaffold::sort_dependency_lines(&mut workspace_dep_lines);
     let has_trait_bridge_excluded_carrier = api_has_trait_bridge_excluded_carrier(api, config);
-    let needs_serde_json = api_has_json_or_enum_field(api) || has_trait_bridge_excluded_carrier;
+    // The `create_<Type>_from_json` helpers call `serde_json` for every serde type. ~keep
+    let has_from_json_helper = api
+        .types
+        .iter()
+        .any(|t| t.has_serde && !t.is_opaque && !t.is_trait && !t.binding_excluded)
+        || api.enums.iter().any(|e| e.has_serde && !e.binding_excluded);
+    let needs_serde_json = api_has_json_or_enum_field(api) || has_from_json_helper || has_trait_bridge_excluded_carrier;
     let serde_json_dep = if needs_serde_json {
         format!("serde_json = \"{}\"\n", tv::cargo::SERDE_JSON)
     } else {
@@ -235,7 +255,7 @@ pub(crate) fn emit_cargo_toml(
     };
     // `tokio::sync::Mutex<Option<…>>` for thread-safe handoff between `#[frb(sync)]`
     let has_services = !api.services.is_empty();
-    let tokio_dep = if has_streaming || has_trait_bridges || has_services {
+    let tokio_dep = if has_async_exports(api, config) || has_trait_bridges || has_services {
         format!(
             "tokio = {{ version = \"{}\", features = [\"rt-multi-thread\", \"sync\"] }}\n",
             tv::cargo::TOKIO

@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Python: generated pyclasses with `from_json` now also have `to_json()`, declared in the `.pyi` stub, when the core type can be rebuilt faithfully from the binding (no private fields, sanitized fields or explicit `new` constructor, here or in nested structs) (xberg-io/xberg#4358).
 
+### Changed
+
+- **BREAKING:** C FFI (so also Go, Java, C#, Zig and C) and JNI: async exports now poll the future on
+  a library thread instead of the calling thread. Host callbacks invoked by that future run on library
+  threads, and core code no longer sees the caller's thread-locals. Callbacks of a callback-style
+  stream still run on the calling thread.
+
 ### Removed
 
 - **BREAKING:** `[workspace.format]`, `[workspace.format_overrides]` and the per-crate `format` / `format_overrides` keys are no longer silently ignored; `alef.toml` containing them now fails with an error naming the replacement. Delete the keys: formatting is always delegated to poly (configure it in `poly.toml`).
@@ -35,6 +42,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a declared name their own wire keys.
 - Generated Homebrew bats assertions fail the test on macOS's bash 3.2. A failed `[[ ]]` that was not the
   last command was ignored there, so a suite could pass with failing checks.
+- C FFI (and Go, Java, C#, Zig and C through it): async exports, streams and service entrypoints ran
+  their future on the calling host thread, so a deep future segfaulted the host and a callback that
+  called back into the library panicked with "Cannot start a runtime from within a runtime". Futures
+  now run on the 16 MiB threads of the one shared runtime while the caller waits; service entrypoints
+  no longer build a runtime per call. Callback streams still invoke the callback on the calling thread.
+- JNI (Kotlin Android): async functions, methods, streams and service entrypoints ran their future on
+  the calling JVM thread, so a deep future crashed the JVM. They now run on the shared runtime's 16 MiB
+  threads, as in the C FFI.
+- C FFI: a child forked after the runtime started could not use it, because the worker threads stay
+  in the parent. Each process now builds its own runtime, and polling a stream opened before the fork
+  fails with an error.
+- C FFI: an `async` function or static method with no parameters and no error type was called without
+  being awaited, so the generated crate did not compile.
+- C FFI: an `async` static constructor no longer produces a crate that fails to compile, and has the
+  `_cancellable` sibling the Go binding calls.
+- Go: a trait bridge whose methods pass only strings no longer imports `encoding/json` without using it.
+- C#: a trait-bridge callback returning a string, char or path handed Rust its JSON encoding, so the
+  value arrived wrapped in quotes.
+- Kotlin (JVM): streaming methods called a `Bridge` object that was never imported and `native*`
+  methods the Java facade does not have, so the generated file did not compile. They now drain the
+  Java stream on `Dispatchers.IO`.
+- Java: trait-bridge callbacks wrote their result, error, name and version through zero-length
+  segments, so every callback that returns a value failed with `returned error code 1` and no message.
+- Java: methods on opaque types returning a primitive or an optional string did not check the last
+  error, so an error or a panic inside the future read as `0` or empty instead of throwing.
+- Python: with the default async runtime, a deep future no longer crashes the interpreter (the
+  workers now have 16 MiB stacks), and an async call in a child forked after first use raises
+  `RuntimeError` instead of hanging. The binding crate now depends on `tokio` whenever it has async
+  calls.
+- Python: a streaming adapter whose producer panics raises `RuntimeError` instead of ending the
+  iteration as if the stream were complete, and streaming on an owner with `async fn(&mut self)`
+  methods compiles.
+- Ruby and PHP: a deep future no longer overflows the calling thread or fiber. Futures are still
+  polled on that thread, on a 16 MiB stack of their own, so the binding crates gain a `stacker`
+  dependency. A child forked after first use builds its own runtime instead of hanging.
+- Ruby: a panic in an async call or stream raises `RuntimeError` instead of a fatal error that
+  cannot be rescued; a host callback that calls back into the same trait bridge no longer
+  deadlocks; a bridge registered before `fork` returns an error instead of hanging.
+- Ruby: async methods on opaque types compile when they return no `Result` or take `&mut self`,
+  wait for the object's lock without holding the GVL, and streaming on a mutex-wrapped owner
+  compiles (also in PHP).
+- PHP: an async method that returns an error throws the mapped exception from the PHP stack.
+- R: async methods and functions with numeric or opaque returns compile.
+- R: host callbacks run on the R thread instead of a Tokio thread, and a callback that calls back into the
+  package no longer deadlocks.
+- R: async futures no longer run on the R thread's stack, so deep calls stop segfaulting; one runtime
+  replaces the per-call runtimes of JSON-bridged functions and service entrypoints.
+- Elixir: an `async fn` whose core future is not `Send` compiles again; every async NIF body now builds and drives its future on the shared runtime's blocking pool.
+- Elixir: an async function taking a non-`Clone` opaque argument now compiles.
+- Elixir: register, unregister and clear NIFs of `super_trait` plugin bridges run on a dirty IO scheduler; registration no longer times out waiting for the host's `initialize` reply. Trait-call timeouts share one watchdog thread instead of spawning one per call.
+- Node: deep async calls no longer abort the process. The addon installs a Tokio runtime with 16 MiB threads into napi-rs (the previous 16 MiB pool was never used).
+- Node: async methods, streaming adapters and async functions on types with `&mut self` methods now compile.
+- WASM: deep async calls no longer trap; async crates get a `build.rs` that links a 16 MiB linear-memory stack.
+- WASM: overlapping async calls on one object with `&mut self` methods queue instead of panicking the instance.
+- WASM: the generated manifest declares `futures` and `async-trait` when the bindings use them, and streaming adapters and async functions on types with `&mut self` methods now compile.
+- Dart: deep async calls no longer abort the process. `async fn`, streams and callbacks run on one runtime with 16 MiB threads, installed by declaring `FLUTTER_RUST_BRIDGE_HANDLER` in the bridge crate.
+- Dart: the bridge manifest declares `serde_json` whenever a `create_<Type>_from_json` helper is generated.
 - Fixed a test that still set the removed `readme.config` key and unformatted test code, which stopped CI
   before any test ran.
 - Node/NAPI: structs with a carried skipped field no longer emit a whitespace-only line that made
@@ -190,10 +254,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `alef test --e2e` keeps the post-build steps of a suite whose `e2e_precondition` only passes
   after the `before` hook has built what it looks for.
 - Elixir/Rustler: async NIFs run their future on the shared runtime (16 MiB stacks) instead of the
-  BEAM dirty scheduler's own stack, so a deep future no longer kills the VM with SIGBUS. Core
-  futures must be `Send`. The one exception is a future that holds a lock guard the binding itself
-  takes for an opaque argument or receiver, which runs on the blocking pool; a core function that
-  holds its own `std::sync::MutexGuard` across an await still has to be `Send`. A
+  BEAM dirty scheduler's own stack, so a deep future no longer kills the VM with SIGBUS. A
   panic in the future returns an error. The service `run` entrypoint imports the runtime helper it
   calls (E0425).
 - E2E: the Zig suite's mock server is started by a launcher (`mock_server_launcher.zig`) around each

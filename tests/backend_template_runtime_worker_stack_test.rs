@@ -101,20 +101,21 @@ fn elixir_rustler_templates_delegate_to_the_shared_runtime() {
 /// stack the process dies with SIGBUS/SIGSEGV. A panic must come back as an error. ~keep
 #[test]
 fn elixir_rustler_async_bodies_run_a_deep_future_from_a_small_stack_thread() {
-    let render = |source: &str, core_call: &str, holds_lock: bool| {
+    let render = |source: &str, core_call: &str| {
         minijinja::Environment::new()
             .render_str(
                 source,
-                minijinja::context! { preamble => "", core_call, result_wrap => "result", holds_lock },
+                minijinja::context! { preamble => "", core_call, result_wrap => "result" },
             )
             .expect("template renders")
     };
     let result_body = include_str!("../src/backends/rustler/templates/async_result_body.rs.jinja");
     let infallible_body = include_str!("../src/backends/rustler/templates/async_infallible_body.rs.jinja");
-    let fallible = render(result_body, "try_deep(&input)", false);
-    let infallible = render(infallible_body, "deep(&input)", false);
-    let locking = render(infallible_body, "deep_not_send(&input)", true);
-    let panicking = render(infallible_body, "boom(&input)", false);
+    let fallible = render(result_body, "try_deep(&input)");
+    let infallible = render(infallible_body, "deep(&input)");
+    // The generator cannot see whether a core future is `Send`, so the body must accept either. ~keep
+    let not_send = render(infallible_body, "deep_not_send(&input)");
+    let panicking = render(infallible_body, "boom(&input)");
     let adapter = minijinja::Environment::new()
         .render_str(
             include_str!("../src/codegen/templates/adapters/async_elixir_body.rs.jinja"),
@@ -173,7 +174,7 @@ fn infallible(input: String) -> Result<usize, AlefNifError> {{
 }}
 
 fn locking(input: String) -> Result<usize, AlefNifError> {{
-{locking}
+{not_send}
 }}
 
 fn panicking(input: String) -> Result<usize, AlefNifError> {{
@@ -633,8 +634,8 @@ edition = "2024"
 }
 
 #[test]
-fn java_jni_templates_build_runtimes_with_an_explicit_worker_stack() {
-    let templates = [
+fn jni_templates_drive_the_shared_wide_stack_runtime() {
+    let entrypoints = [
         (
             "jni/entrypoint_run",
             include_str!("../src/backends/jni/templates/entrypoint_run.rs.jinja"),
@@ -643,16 +644,22 @@ fn java_jni_templates_build_runtimes_with_an_explicit_worker_stack() {
             "jni/entrypoint_finalize",
             include_str!("../src/backends/jni/templates/entrypoint_finalize.rs.jinja"),
         ),
-        (
-            "jni/runtime_helpers",
-            include_str!("../src/backends/jni/templates/runtime_helpers.rs.jinja"),
-        ),
     ];
 
-    for (name, source) in templates {
-        assert_template_widens_worker_stack(name, source);
-        assert_stack_size_is_a_named_constant(name, source);
+    for (name, source) in entrypoints {
+        assert!(
+            source.contains("super::alef_block_on(super::runtime(), "),
+            "{name}: the entrypoint must drive the shared runtime, got:\n{source}"
+        );
+        assert!(
+            !source.contains(MULTI_THREAD_BUILDER),
+            "{name}: the entrypoint must not build a runtime per call, got:\n{source}"
+        );
     }
+
+    let helper = include_str!("../src/backends/jni/templates/runtime_helpers.rs.jinja");
+    assert_template_widens_worker_stack("jni/runtime_helpers", helper);
+    assert_stack_size_is_a_named_constant("jni/runtime_helpers", helper);
 }
 
 #[test]
@@ -720,7 +727,10 @@ fn dart_trait_bridge_template_delegates_to_the_shared_runtime() {
          budget, got:\n{source}"
     );
 
-    let helper = include_str!("../src/backends/dart/templates/dart_runtime_helper.rs.jinja");
+    let helper = concat!(
+        include_str!("../src/backends/dart/templates/dart_runtime.rs.jinja"),
+        include_str!("../src/backends/dart/templates/dart_runtime_helper.rs.jinja"),
+    );
     assert_template_widens_worker_stack("dart/dart_runtime_helper", helper);
     assert_stack_size_is_a_named_constant("dart/dart_runtime_helper", helper);
 }
@@ -729,7 +739,7 @@ fn dart_trait_bridge_template_delegates_to_the_shared_runtime() {
 /// so it carries the stack guarantee for the whole PHP surface.
 #[test]
 fn php_shared_worker_runtime_is_built_with_an_explicit_worker_stack() {
-    let source = include_str!("../src/backends/php/gen_bindings/helpers/runtime.rs");
+    let source = include_str!("../src/backends/php/templates/php_runtime.rs.jinja");
     assert!(
         source.contains(MULTI_THREAD_BUILDER),
         "PHP shared worker runtime must use the multi-thread builder"

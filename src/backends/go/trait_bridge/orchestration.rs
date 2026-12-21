@@ -286,6 +286,10 @@ pub fn gen_trait_bridges_file(
         }
     }
 
+    // Go rejects an unused import, and only some method signatures marshal through JSON.
+    if !out.contains("json.") {
+        out = out.replace("\t\"encoding/json\"\n", "");
+    }
     out
 }
 

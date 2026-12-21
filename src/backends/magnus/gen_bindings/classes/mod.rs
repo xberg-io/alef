@@ -372,10 +372,15 @@ fn gen_opaque_async_instance_method(
             .methods
             .iter()
             .any(|m| matches!(m.receiver.as_ref(), Some(ReceiverKind::RefMut)));
-        let inner_setup = if has_mut_methods {
-            "let inner = self.inner.lock().unwrap();\n        ".to_string()
+        // The lock is taken inside the detached closure: waiting for it while holding the GVL
+        // stalls every Ruby thread, and deadlocks if the lock holder needs a host callback. ~keep
+        let (inner_setup, lock) = if has_mut_methods {
+            (
+                "let inner = std::sync::Arc::clone(&self.inner);\n        ",
+                "#[allow(unused_mut)]\n            let mut inner = inner.lock().unwrap();\n            ",
+            )
         } else {
-            "let inner = self.inner.clone();\n        ".to_string()
+            ("let inner = self.inner.clone();\n        ", "")
         };
         let core_call = format!("inner.{}({})", method.name, call_args);
         let result_wrap = super::method_result_wrap::method_bytes_result(method, "result").unwrap_or_else(|| {
@@ -390,18 +395,15 @@ fn gen_opaque_async_instance_method(
                 method.returns_cow,
             )
         });
-        if method.error_type.is_some() {
-            format!(
-                "{refs_preamble}{inner_setup}let result = alef_magnus_run_without_gvl(move || {{ let _async_guard = alef_magnus_enter_async_runtime(); alef_magnus_runtime().block_on(async {{ {core_call}.await }}) }});\n        \
-                 let result = result.map_err(alef_magnus_err)?;\n        \
-                 Ok({result_wrap})"
-            )
+        let drive = format!("{lock}alef_magnus_runtime().block_on(async {{ {core_call}.await }})");
+        let result =
+            format!("let result = alef_magnus_block_on(move || {{\n            {drive}\n        }})?;\n        ");
+        let unwrap_error = if method.error_type.is_some() {
+            "let result = result.map_err(alef_magnus_err)?;\n        "
         } else {
-            format!(
-                "{refs_preamble}{inner_setup}let result = alef_magnus_run_without_gvl(move || {{ let _async_guard = alef_magnus_enter_async_runtime(); alef_magnus_runtime().block_on(async {{ {core_call}.await }}) }});\n        \
-                 {result_wrap}"
-            )
-        }
+            ""
+        };
+        format!("{refs_preamble}{inner_setup}{result}{unwrap_error}Ok({result_wrap})")
     } else {
         gen_magnus_unimplemented_body(
             &method.return_type,
@@ -813,20 +815,16 @@ fn gen_async_instance_method(
         let result_wrap = non_opaque_method_result_wrap(method);
         let ok = super::method_result_wrap::method_bytes_result(method, "result")
             .unwrap_or_else(|| format!("result{result_wrap}"));
-        if method.error_type.is_some() {
-            format!(
-                "{parameter_conversions}{field_conversions}let result = alef_magnus_run_without_gvl(move || {{ let _async_guard = alef_magnus_enter_async_runtime(); alef_magnus_runtime().block_on(async {{ core_self.{name}({call_args}).await }}) }});\n        \
-                 let result = result.map_err(alef_magnus_err)?;\n        \
-                 Ok({ok})",
-                name = method.name
-            )
+        let result = format!(
+            "{parameter_conversions}{field_conversions}let result = alef_magnus_block_on(move || alef_magnus_runtime().block_on(async {{ core_self.{name}({call_args}).await }}))?;\n        ",
+            name = method.name
+        );
+        let unwrap_error = if method.error_type.is_some() {
+            "let result = result.map_err(alef_magnus_err)?;\n        "
         } else {
-            format!(
-                "{parameter_conversions}{field_conversions}let result = alef_magnus_run_without_gvl(move || {{ let _async_guard = alef_magnus_enter_async_runtime(); alef_magnus_runtime().block_on(async {{ core_self.{name}({call_args}).await }}) }});\n        \
-                 {ok}",
-                name = method.name
-            )
-        }
+            ""
+        };
+        format!("{result}{unwrap_error}Ok({ok})")
     } else {
         gen_magnus_unimplemented_body(
             &method.return_type,

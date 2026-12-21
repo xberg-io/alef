@@ -1,17 +1,10 @@
-let cached_name = self.cached_name.clone();
-let cached_name_inner = cached_name.clone();
-let send_r_obj = SendRobj(self.inner.clone());
-
+let cached_name_inner = self.cached_name.clone();
 {% for param in params_to_clone %}
 {{ param }}
 {% endfor %}
 
-tokio::task::spawn_blocking(move || {
-    // Call `into_inner()` on the whole `SendRobj` value so the closure captures the whole
-    // `SendRobj` (which is `Send`) rather than just the inner `Robj` field (which is `!Send`)
-    // under 2021+ disjoint-capture rules. The method takes `self` by value, forcing the
-    // closure to move the whole wrapper.
-    let r_obj = send_r_obj.into_inner();
+crate::alef_r_call(move || {
+    let r_obj = &self.inner;
     let maybe_fn = r_obj.dollar("{{ method_name }}");
     let fn_robj = match maybe_fn {
         Ok(v) if !v.is_null() && !v.is_na() => v,
@@ -38,5 +31,3 @@ tokio::task::spawn_blocking(move || {
         }
     }
 })
-.await
-.map_err(|e| {{ spawn_blocking_error }})?

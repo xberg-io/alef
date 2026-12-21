@@ -982,9 +982,9 @@ fn test_async_function() {
         "Should emit one shared without-GVL helper"
     );
     assert_eq!(
-        content.matches("alef_magnus_run_without_gvl(move ||").count(),
+        content.matches("alef_magnus_block_on(move ||").count(),
         2,
-        "Both generated Ruby entrypoints should release the GVL"
+        "Both generated Ruby entrypoints should release the GVL through the async helper"
     );
     assert!(
         content.contains("alef_magnus_runtime().block_on(async"),

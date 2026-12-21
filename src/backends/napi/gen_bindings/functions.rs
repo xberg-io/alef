@@ -5,7 +5,8 @@ mod call_args;
 mod conversion_bindings;
 mod return_wrapping;
 
-pub(super) use adapter_wrappers::{gen_adapter_wrapper, gen_tokio_runtime};
+pub(super) use adapter_wrappers::{gen_adapter_wrapper, gen_async_runtime_init, gen_run_local_helper};
+use call_args::async_core_call;
 use call_args::is_bytes_param;
 pub(super) use call_args::{
     core_prim_str, napi_apply_primitive_casts_to_call_args, napi_gen_call_args, napi_newtype_param_bindings,
@@ -263,7 +264,14 @@ pub(super) fn gen_function(
         };
         let_bindings.push_str(&gen_napi_buffer_conversion_bindings(&func.params, true));
         let_bindings.push_str(&napi_newtype_param_bindings(&func.params));
-        let core_call = format!("Box::pin({core_fn_path}({call_args}))");
+        let core_call = async_core_call(
+            &core_fn_path,
+            &call_args,
+            &func.params,
+            opaque_types,
+            mutex_types,
+            &mut let_bindings,
+        );
         if let Some(var) = &writeback_var {
             // Async `&mut` DTO write-back: the core future resolves to `()` (or `Result<(), E>`),
             // which the sync writeback branch below discards in favor of the mutated
@@ -453,7 +461,7 @@ pub(super) fn gen_function(
 
 #[cfg(test)]
 mod tests {
-    use super::gen_tokio_runtime;
+    use super::gen_async_runtime_init;
 
     fn transparent_string_wrapper(containers: Vec<crate::core::ir::NewtypeContainer>) -> String {
         use crate::core::ir::{NewtypeWrapper, NewtypeWrapperMetadata};
@@ -466,15 +474,16 @@ mod tests {
         )])
     }
 
-    /// gen_tokio_runtime produces a static runtime with an enlarged worker stack so deep
-    /// consumer futures (e.g. an OCR pipeline) do not overflow the default ~2 MB stack (SIGBUS).
+    /// The runtime must be the one napi-rs drives exports on, with a widened stack; an unused
+    /// static runtime leaves deep futures on napi-rs's 2 MiB default.
     #[test]
-    fn gen_tokio_runtime_contains_runtime() {
-        let result = gen_tokio_runtime();
-        assert!(result.contains("TOKIO_RUNTIME") || result.contains("Runtime") || result.contains("tokio"));
+    fn async_runtime_is_installed_into_napi_with_a_widened_stack() {
+        let result = gen_async_runtime_init();
+        assert!(result.contains("#[napi_derive::module_init]"), "{result}");
+        assert!(result.contains("create_custom_tokio_runtime(runtime)"), "{result}");
         assert!(
-            result.contains("thread_stack_size"),
-            "worker pool must enlarge the stack:\n{result}"
+            result.contains(".thread_stack_size(NAPI_RUNTIME_STACK_SIZE_BYTES)"),
+            "{result}"
         );
     }
 

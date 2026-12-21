@@ -641,6 +641,21 @@ fn trampoline_callback_result_name_does_not_collide_with_param_name() {
 /// agree cannot catch a derivation that silently reads the wrong input, since both formulas
 /// would then produce the same string by coincidence. The expected value is computed by calling
 /// the FFI authority directly rather than hardcoded, so this test cannot drift from it. ~keep
+/// Go rejects an unused import, and a bridge whose methods pass only strings never calls `json`.
+#[test]
+fn should_not_import_json_when_no_bridge_method_uses_it() {
+    let api = ApiSurface::default();
+    let config = ResolvedCrateConfig {
+        name: "sample_crate".to_string(),
+        ..Default::default()
+    };
+
+    let out = gen_trait_bridges_file(&api, &config, "sample", "sc", "sc.h", "../ffi", "../..");
+
+    assert!(out.contains("\t\"fmt\"\n"), "import block is missing:\n{out}");
+    assert!(!out.contains("encoding/json"), "unused import:\n{out}");
+}
+
 #[test]
 fn gen_trait_bridges_file_vtable_struct_name_comes_from_ffi_prefix_not_crate_name() {
     let trait_def = TypeDef {
