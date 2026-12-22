@@ -1,8 +1,15 @@
-static WORKER_RUNTIME: AlefPhpRuntime = AlefPhpRuntime(std::sync::Mutex::new(None));
+static WORKER_RUNTIME: AlefPhpRuntime = AlefPhpRuntime {
+    published: std::sync::atomic::AtomicPtr::new(std::ptr::null_mut()),
+    building: std::sync::atomic::AtomicU32::new(0),
+};
 
 /// The process-wide Tokio runtime, keyed by process id: a forked child (PHP-FPM, `pcntl_fork`)
 /// inherits the parent's runtime without its worker threads, so its first call builds a new one.
-struct AlefPhpRuntime(std::sync::Mutex<Option<(u32, &'static tokio::runtime::Runtime)>>);
+/// No lock, because one held by another thread while the process forks stays held in the child.
+struct AlefPhpRuntime {
+    published: std::sync::atomic::AtomicPtr<(u32, tokio::runtime::Runtime)>,
+    building: std::sync::atomic::AtomicU32,
+}
 
 impl AlefPhpRuntime {
     // 16 MiB: a deep extraction future (a nested archive member, a multi-stage OCR pipeline)
@@ -11,22 +18,45 @@ impl AlefPhpRuntime {
     const WORKER_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
 
     fn get(&self) -> &'static tokio::runtime::Runtime {
-        let process = std::process::id();
-        let mut slot = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some((owner, runtime)) = *slot {
-            if owner == process {
-                return runtime;
+        use std::sync::atomic::Ordering;
+
+        struct Abandon<'a>(&'a std::sync::atomic::AtomicU32);
+        impl Drop for Abandon<'_> {
+            fn drop(&mut self) {
+                self.0.store(0, Ordering::Release);
             }
         }
-        let runtime: &'static tokio::runtime::Runtime = Box::leak(Box::new(
-            tokio::runtime::Builder::new_multi_thread()
-                .enable_all()
-                .thread_stack_size(Self::WORKER_RUNTIME_STACK_SIZE_BYTES)
-                .build()
-                .expect("Failed to create Tokio runtime"),
-        ));
-        *slot = Some((process, runtime));
-        runtime
+
+        let process = std::process::id();
+        loop {
+            // SAFETY: a published runtime is leaked, never freed.
+            if let Some((owner, runtime)) = unsafe { self.published.load(Ordering::Acquire).as_ref() } {
+                if *owner == process {
+                    return runtime;
+                }
+            }
+            let builder = self.building.load(Ordering::Acquire);
+            if builder != process
+                && self
+                    .building
+                    .compare_exchange(builder, process, Ordering::AcqRel, Ordering::Acquire)
+                    .is_ok()
+            {
+                let abandon = Abandon(&self.building);
+                let built = Box::leak(Box::new((
+                    process,
+                    tokio::runtime::Builder::new_multi_thread()
+                        .enable_all()
+                        .thread_stack_size(Self::WORKER_RUNTIME_STACK_SIZE_BYTES)
+                        .build()
+                        .expect("Failed to create Tokio runtime"),
+                )));
+                std::mem::forget(abandon);
+                self.published.store(built, Ordering::Release);
+                return &built.1;
+            }
+            std::thread::yield_now();
+        }
     }
 
     /// Poll `future` on the calling thread but on a stack of its own, so it need not be `Send`.

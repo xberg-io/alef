@@ -35,6 +35,40 @@ fn forked_child_succeeds(check: fn() -> bool) -> bool {
 }
 "#;
 
+/// A fork can land while another thread is still building the runtime. Each attempt runs in a forked
+/// process whose runtime is not built yet, starts the build on a thread and forks a child at once; a
+/// lock held across the build stays held in the child, which then never finishes its first call.
+const FORK_DURING_FIRST_BUILD: &str = r#"
+fn fork_during_first_build(first_use: fn() -> bool, check: fn() -> bool) -> bool {
+    static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    for _ in 0..40 {
+        // SAFETY: the attempt process is single-threaded when it forks, runs and exits.
+        unsafe {
+            let attempt = libc::fork();
+            if attempt == 0 {
+                libc::alarm(60);
+                let building = std::thread::spawn(move || {
+                    STARTED.store(true, std::sync::atomic::Ordering::SeqCst);
+                    first_use()
+                });
+                while !STARTED.load(std::sync::atomic::Ordering::SeqCst) {
+                    std::hint::spin_loop();
+                }
+                let child_ok = forked_child_succeeds(check);
+                let built_ok = building.join().unwrap_or(false);
+                libc::_exit(i32::from(!(child_ok && built_ok)));
+            }
+            let mut status = 0;
+            libc::waitpid(attempt, &mut status, 0);
+            if !(libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0) {
+                return false;
+            }
+        }
+    }
+    true
+}
+"#;
+
 fn run_fixture(name: &str, main_rs: String) {
     let dir = tempfile::tempdir().expect("tempdir");
     std::fs::create_dir_all(dir.path().join("src")).expect("src dir");
@@ -91,6 +125,7 @@ fn alef_magnus_run_without_gvl<F: FnOnce() -> T, T>(callback: F) -> T {{
 
 {helper}
 {COMMON}
+{FORK_DURING_FIRST_BUILD}
 fn deep() -> Result<usize, magnus::Error> {{
     alef_magnus_block_on(|| alef_magnus_runtime().block_on(deep_not_send()))
 }}
@@ -107,6 +142,7 @@ fn main() {{
     std::thread::Builder::new()
         .stack_size(256 * 1024)
         .spawn(|| {{
+            assert!(fork_during_first_build(spawned, spawned), "fork during the first build");
             assert_eq!(deep().expect("deep future"), 34);
             let error = alef_magnus_block_on(|| alef_magnus_runtime().block_on(async {{ panic!("boom") }}))
                 .map(|(): ()| ())
@@ -235,6 +271,7 @@ fn php_runtime_runs_deep_non_send_futures_and_survives_fork() {
     let main_rs = format!(
         r#"{helper}
 {COMMON}
+{FORK_DURING_FIRST_BUILD}
 fn spawned() -> bool {{
     WORKER_RUNTIME
         .block_on(async {{ tokio::spawn(async {{ 7 }}).await }})
@@ -245,6 +282,7 @@ fn main() {{
     std::thread::Builder::new()
         .stack_size(256 * 1024)
         .spawn(|| {{
+            assert!(fork_during_first_build(spawned, spawned), "fork during the first build");
             assert_eq!(WORKER_RUNTIME.block_on(deep_not_send()), 34);
             assert!(spawned(), "parent");
             assert!(forked_child_succeeds(spawned), "forked child");

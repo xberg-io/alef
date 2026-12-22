@@ -6,26 +6,51 @@ const MAGNUS_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
 /// The single Tokio runtime every async Ruby wrapper and stream iterator drives.
 ///
 /// Keyed by process id: a forked child inherits the parent's runtime without its worker threads, so
-/// the first call in the child builds a new one and leaks the old. ~keep
+/// the first call in the child builds a new one and leaks the old. No lock, because one held by
+/// another thread while the process forks stays held in the child. ~keep
 #[allow(dead_code)]
 fn alef_magnus_runtime() -> &'static tokio::runtime::Runtime {
-    static RUNTIME: std::sync::Mutex<Option<(u32, &'static tokio::runtime::Runtime)>> = std::sync::Mutex::new(None);
-    let process = std::process::id();
-    let mut slot = RUNTIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if let Some((owner, runtime)) = *slot {
-        if owner == process {
-            return runtime;
+    use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
+
+    static RUNTIME: AtomicPtr<(u32, tokio::runtime::Runtime)> = AtomicPtr::new(std::ptr::null_mut());
+    static BUILDER: AtomicU32 = AtomicU32::new(0);
+
+    struct Abandon(&'static AtomicU32);
+    impl Drop for Abandon {
+        fn drop(&mut self) {
+            self.0.store(0, Ordering::Release);
         }
     }
-    let runtime: &'static tokio::runtime::Runtime = Box::leak(Box::new(
-        tokio::runtime::Builder::new_multi_thread()
-            .enable_all()
-            .thread_stack_size(MAGNUS_RUNTIME_STACK_SIZE_BYTES)
-            .build()
-            .expect("failed to build the shared Ruby runtime"),
-    ));
-    *slot = Some((process, runtime));
-    runtime
+
+    let process = std::process::id();
+    loop {
+        // SAFETY: a published runtime is leaked, never freed.
+        if let Some((owner, runtime)) = unsafe { RUNTIME.load(Ordering::Acquire).as_ref() } {
+            if *owner == process {
+                return runtime;
+            }
+        }
+        let builder = BUILDER.load(Ordering::Acquire);
+        if builder != process
+            && BUILDER
+                .compare_exchange(builder, process, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+        {
+            let abandon = Abandon(&BUILDER);
+            let built = Box::leak(Box::new((
+                process,
+                tokio::runtime::Builder::new_multi_thread()
+                    .enable_all()
+                    .thread_stack_size(MAGNUS_RUNTIME_STACK_SIZE_BYTES)
+                    .build()
+                    .expect("failed to build the shared Ruby runtime"),
+            )));
+            std::mem::forget(abandon);
+            RUNTIME.store(built, Ordering::Release);
+            return &built.1;
+        }
+        std::thread::yield_now();
+    }
 }
 
 /// The handles an async call has locked, by address.

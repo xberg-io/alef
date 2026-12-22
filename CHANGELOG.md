@@ -72,6 +72,8 @@ Upgrading from 0.135.x, review these breaking changes:
 
 ### Fixed
 
+- Ruby and PHP: the shared runtime is published through lock-free per-process state instead of a `std` mutex held
+  across the runtime build, so a child forked while another thread is building it no longer hangs on its first call.
 - `alef migrate` deletes the removed `format` / `format_overrides` keys (top level, `[workspace]`, `[[crates]]`), also in
   a config that already uses `[workspace]` / `[[crates]]`, so the "Run `alef migrate`" hint in the legacy-key error works.
 - Pre-commit hooks: `alef-verify` no longer passes the removed `verify --exit-code` flag and `alef-sync-versions` no
