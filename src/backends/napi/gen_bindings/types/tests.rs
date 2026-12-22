@@ -1033,3 +1033,23 @@ fn carried_skipped_fields_use_core_types_not_napi_boundary_rewrites() {
     assert!(!to_core.contains("AlefNapiUint64"), "{to_core}");
     assert!(!to_core.contains("serde_json"), "{to_core}");
 }
+
+#[test]
+fn carried_state_property_name_is_a_c_string_literal() {
+    let rendered = super::gen_napi_manual_object_impls(
+        &TypeDef {
+            name: "Options".to_string(),
+            ..TypeDef::default()
+        },
+        "Js",
+        "__AlefDtoJsOptions",
+        &[],
+        &[("__alef_carried_limit".to_string(), "Option<u64>".to_string())],
+    );
+
+    assert!(
+        rendered.contains("c\"__alef_carried_state_JsOptions\".as_ptr()"),
+        "{rendered}"
+    );
+    assert!(!rendered.contains("\\0\""), "{rendered}");
+}

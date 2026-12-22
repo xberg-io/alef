@@ -494,7 +494,6 @@ fn gen_napi_manual_object_impls(
     let binding_name = format!("{prefix}{}", typ.name);
     let carry_struct = format!("__AlefCarried{binding_name}");
     let hidden_property = format!("__alef_carried_state_{binding_name}");
-    let hidden_property_bytes = format!("{hidden_property}\\0");
     let mut destruct_names: Vec<String> = visible_fields
         .iter()
         .map(|field| crate::codegen::naming::internal_rust_identifier(&field.name))
@@ -536,7 +535,7 @@ fn gen_napi_manual_object_impls(
          <napi::bindgen_prelude::External<{carry_struct}> as napi::bindgen_prelude::ToNapiValue>::to_napi_value(\n                \
          env,\n                napi::bindgen_prelude::External::new(__alef_carry),\n            )?\n        }};\n        \
          let __alef_descriptor = napi::sys::napi_property_descriptor {{\n            \
-         utf8name: b\"{hidden_property_bytes}\".as_ptr() as *const std::ffi::c_char,\n            \
+         utf8name: c\"{hidden_property}\".as_ptr(),\n            \
          name: std::ptr::null_mut(),\n            method: None,\n            getter: None,\n            setter: None,\n            \
          value: __alef_external,\n            attributes: napi::sys::PropertyAttributes::default,\n            \
          data: std::ptr::null_mut(),\n        }};\n        \
@@ -551,7 +550,7 @@ fn gen_napi_manual_object_impls(
          unsafe fn from_napi_value(env: napi::bindgen_prelude::sys::napi_env, napi_val: \
          napi::bindgen_prelude::sys::napi_value) -> napi::bindgen_prelude::Result<Self> {{\n        \
          let dto = unsafe {{ <{dto_name} as napi::bindgen_prelude::FromNapiValue>::from_napi_value(env, napi_val)? }};\n        \
-         let __alef_hidden_name = b\"{hidden_property_bytes}\".as_ptr() as *const std::ffi::c_char;\n        \
+         let __alef_hidden_name = c\"{hidden_property}\".as_ptr();\n        \
          let mut __alef_has_carried = false;\n        \
          let __alef_has_status = unsafe {{ napi::sys::napi_has_named_property(env, napi_val, __alef_hidden_name, &mut __alef_has_carried) }};\n        \
          let __alef_carried = if __alef_has_status == napi::sys::Status::napi_ok && __alef_has_carried {{\n            \
