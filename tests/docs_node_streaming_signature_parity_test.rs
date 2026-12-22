@@ -329,3 +329,27 @@ fn check_native_controls(directory: &std::path::Path, source: &str, alias: bool)
     }
     2
 }
+
+/// Each streaming adapter is also exported as a module-level function, which `index.d.ts` must
+/// declare: consumers import it from the package root.
+#[test]
+fn node_streaming_module_function_is_declared() {
+    let api = streaming_api();
+    let config = streaming_config();
+
+    let files = NapiBackend
+        .generate_type_stubs(&api, &config)
+        .expect("napi backend generates type stubs");
+    let index_d_ts = &files
+        .iter()
+        .find(|file| file.path.ends_with("index.d.ts"))
+        .expect("index.d.ts is generated")
+        .content;
+
+    assert!(
+        index_d_ts.contains(
+            "export declare function crawlStream(engine: Engine, req: CrawlRequest): Promise<CrawlStreamIterator>;"
+        ),
+        "{index_d_ts}"
+    );
+}

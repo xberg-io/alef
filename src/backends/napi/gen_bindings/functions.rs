@@ -5,7 +5,9 @@ mod call_args;
 mod conversion_bindings;
 mod return_wrapping;
 
-pub(super) use adapter_wrappers::{gen_adapter_wrapper, gen_async_runtime_init, gen_run_local_helper};
+pub(super) use adapter_wrappers::{
+    gen_adapter_declarations, gen_adapter_wrapper, gen_async_runtime_init, gen_run_local_helper,
+};
 use call_args::async_core_call;
 use call_args::is_bytes_param;
 pub(super) use call_args::{

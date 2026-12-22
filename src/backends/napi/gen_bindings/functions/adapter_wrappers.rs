@@ -1,4 +1,4 @@
-use crate::codegen::naming::to_node_name;
+use crate::codegen::naming::{node_type_name, to_node_name};
 use heck::{ToPascalCase, ToSnakeCase};
 
 /// napi-rs drives every `async fn` on its own Tokio runtime, whose threads have the default 2 MiB
@@ -12,27 +12,16 @@ pub(in crate::backends::napi::gen_bindings) fn gen_run_local_helper() -> String 
     crate::backends::napi::template_env::render("run_local_helper.rs.jinja", crate::alef_context! {})
 }
 
-/// Emit a module-level wrapper function for an adapter (streaming method).
-pub(in crate::backends::napi::gen_bindings) fn gen_adapter_wrapper(
+/// Rust parameters, core conversions and core call arguments of an adapter's wrapper.
+fn adapter_params(
     adapter: &crate::core::config::AdapterConfig,
     core_crate: &str,
     types: &[crate::core::ir::TypeDef],
-    inputs: Option<&crate::backends::napi::gen_bindings::containers::ContainerContext>,
-) -> anyhow::Result<String> {
-    use crate::core::config::AdapterPattern;
-
-    let adapter_name = &adapter.name;
-    let js_name = to_node_name(adapter_name);
-    let owner_type = adapter.owner_type.as_deref().unwrap_or_else(|| {
-        panic!(
-            "napi adapter `{adapter_name}`: streaming adapter requires `owner_type` in `[[adapters]]` config (the Rust handle type that owns the streaming method)"
-        )
-    });
+) -> (Vec<String>, Vec<String>, String) {
+    let owner_type = adapter.owner_type.as_deref().unwrap_or_default();
     let js_owner_type = format!("Js{owner_type}");
 
-    let (param_parts, param_conversions, core_params_list) = if adapter.request_type.is_some()
-        && adapter.params.len() == 1
-    {
+    if adapter.request_type.is_some() && adapter.params.len() == 1 {
         let param = &adapter.params[0];
         let param_ty_name = &param.ty;
         let ir_type = types.iter().find(|t| &t.name == param_ty_name);
@@ -219,7 +208,71 @@ pub(in crate::backends::napi::gen_bindings) fn gen_adapter_wrapper(
             .join(", ");
 
         (param_parts, param_conversions, core_params_list)
-    };
+    }
+}
+
+/// `index.d.ts` declarations of the module-level functions [`gen_adapter_wrapper`] exports.
+pub(in crate::backends::napi::gen_bindings) fn gen_adapter_declarations(
+    adapters: &[crate::core::config::AdapterConfig],
+    types: &[crate::core::ir::TypeDef],
+) -> String {
+    adapters
+        .iter()
+        .filter(|adapter| {
+            matches!(adapter.pattern, crate::core::config::AdapterPattern::Streaming)
+                && adapter.owner_type.is_some()
+                && !adapter.skip_languages.iter().any(|language| language == "node")
+        })
+        .map(|adapter| {
+            // Only the parameter list is used, which does not depend on the core crate name.
+            let (params, _, _) = adapter_params(adapter, "core", types);
+            let params: Vec<String> = params
+                .iter()
+                .filter_map(|param| param.split_once(": "))
+                .map(|(name, ty)| format!("{}: {}", to_node_name(name), declared_type(ty)))
+                .collect();
+            format!(
+                "\nexport declare function {}({}): Promise<{}Iterator>;\n",
+                to_node_name(&adapter.name),
+                params.join(", "),
+                adapter.name.to_pascal_case()
+            )
+        })
+        .collect()
+}
+
+/// The TypeScript spelling of a Rust wrapper parameter type chosen by [`adapter_params`].
+fn declared_type(rust: &str) -> String {
+    if let Some(item) = rust.strip_prefix("Vec<").and_then(|inner| inner.strip_suffix('>')) {
+        return format!("Array<{}>", declared_type(item));
+    }
+    match rust.trim_start_matches('&') {
+        "String" => "string".to_string(),
+        "bool" => "boolean".to_string(),
+        "JsBytes" => "Uint8Array".to_string(),
+        "i32" | "u8" | "u32" | "f64" | "usize" | "AlefNapiInt64" | "AlefNapiUint64" => "number".to_string(),
+        named => node_type_name(named.strip_prefix("Js").unwrap_or(named)).to_string(),
+    }
+}
+
+/// Emit a module-level wrapper function for an adapter (streaming method).
+pub(in crate::backends::napi::gen_bindings) fn gen_adapter_wrapper(
+    adapter: &crate::core::config::AdapterConfig,
+    core_crate: &str,
+    types: &[crate::core::ir::TypeDef],
+    inputs: Option<&crate::backends::napi::gen_bindings::containers::ContainerContext>,
+) -> anyhow::Result<String> {
+    use crate::core::config::AdapterPattern;
+
+    let adapter_name = &adapter.name;
+    let js_name = to_node_name(adapter_name);
+    let owner_type = adapter.owner_type.as_deref().unwrap_or_else(|| {
+        panic!(
+            "napi adapter `{adapter_name}`: streaming adapter requires `owner_type` in `[[adapters]]` config (the Rust handle type that owns the streaming method)"
+        )
+    });
+
+    let (param_parts, param_conversions, core_params_list) = adapter_params(adapter, core_crate, types);
 
     let param_conversions = param_conversions
         .into_iter()

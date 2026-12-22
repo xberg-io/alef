@@ -58,6 +58,10 @@ pub(super) fn generate(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow
         &core_import,
         Some(&configured_features),
     );
+    content.push_str(&super::functions::gen_adapter_declarations(
+        &config.adapters,
+        &api.types,
+    ));
     if !config.components.is_empty() {
         if !content.ends_with('\n') {
             content.push('\n');
