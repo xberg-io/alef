@@ -74,6 +74,7 @@ fn parse_impl_fn_type(normalized: &str) -> Option<(String, String)> {
     let after = normalized.strip_prefix("implFn(")?;
     let close_paren = matching_close(after, '(', ')')?;
     let params = normalize_type(&after[..close_paren]);
+    let params = params.strip_suffix(',').unwrap_or(&params).to_string();
     let tail = &after[close_paren + 1..];
     let tail = tail
         .strip_prefix("->DartFnFuture<")
@@ -459,6 +460,32 @@ impl SseDecode for Option<DART_FN_RUST_API_TYPE_NOT_USED> {
         assert!(
             out.contains("let api_name = <String>::sse_decode"),
             "unrelated decode must stay:\n{out}"
+        );
+    }
+
+    #[test]
+    fn rewrites_callback_whose_decode_helper_rustfmt_wrapped_with_trailing_comma() {
+        let lib = "pub fn create_visitor_dart_impl(\n    visit: Option<impl Fn(String, Option<String>) -> DartFnFuture<i64> + Send + Sync + 'static>,\n) -> VisitorDartImpl {\n    todo!()\n}\n";
+        let frb = r#"fn decode_DartFn_Inputs_String_Option_String_Output_i_64_AnyhowException(
+    dart_opaque: flutter_rust_bridge::DartOpaque,
+) -> impl Fn(
+    String,
+    Option<String>,
+) -> flutter_rust_bridge::DartFnFuture<i64> {
+    todo!()
+}
+
+fn wire__crate__create_visitor_dart_impl_impl(
+    port_: i64,
+) {
+    let api_visit = <Option<DART_FN_RUST_API_TYPE_NOT_USED>>::sse_decode(&mut deserializer);
+}
+"#;
+        let out = repair_optional_dart_fn_callbacks(lib, frb);
+        assert!(!out.contains(PLACEHOLDER), "placeholder must be gone:\n{out}");
+        assert!(
+            out.contains("Some(decode_DartFn_Inputs_String_Option_String_Output_i_64_AnyhowException(__alef_opaque))"),
+            "{out}"
         );
     }
 

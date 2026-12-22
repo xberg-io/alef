@@ -74,6 +74,7 @@ Upgrading from 0.135.x, review these breaking changes:
 
 ### Fixed
 
+- Dart: the optional-callback repair matches `decode_DartFn_*` helpers that rustfmt wrapped one parameter per line with a trailing comma, so `DART_FN_RUST_API_TYPE_NOT_USED` no longer survives in `frb_generated.rs` (#1208).
 - Ruby and PHP: the shared runtime is published through lock-free per-process state instead of a `std` mutex held
   across the runtime build, so a child forked while another thread is building it no longer hangs on its first call.
 - `alef migrate` deletes the removed `format` / `format_overrides` keys (top level, `[workspace]`, `[[crates]]`), also in
