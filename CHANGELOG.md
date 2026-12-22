@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - ADR 0036 (dedicated export threads for C-family and JNI) and ADR 0038 (async re-entry on one handle is documented, not prevented) are accepted.
+- The README quick start and the `alef` skill match 1.0: no `--format` flag, a `1.0.0` version pin and an upgrade checklist.
 
 ## [1.0.0] - 2026-12-22
 
