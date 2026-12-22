@@ -4,7 +4,7 @@ use super::static_methods::gen_static_method;
 use crate::codegen::generators::{AdapterBodies, RustBindingConfig};
 use crate::codegen::shared::partition_methods;
 use crate::codegen::type_mapper::TypeMapper;
-use crate::core::ir::TypeDef;
+use crate::core::ir::{MethodDef, TypeDef};
 use ahash::AHashSet;
 
 /// Generate a full methods impl block (non-opaque types).
@@ -16,6 +16,22 @@ pub fn gen_impl_block(
     opaque_types: &AHashSet<String>,
 ) -> String {
     gen_impl_block_with_renames(typ, mapper, cfg, adapter_bodies, opaque_types, None)
+}
+
+fn should_emit_method(
+    typ: &TypeDef,
+    m: &MethodDef,
+    cfg: &RustBindingConfig,
+    adapter_bodies: &AdapterBodies,
+    opaque_types: &AHashSet<String>,
+) -> bool {
+    let has_adapter = adapter_bodies.contains_key(&format!("{}.{}", typ.name, m.name));
+    if m.sanitized && !has_adapter {
+        return false;
+    }
+    !(cfg.skip_methods_when_not_delegatable
+        && !has_adapter
+        && !crate::codegen::shared::can_auto_delegate(m, opaque_types))
 }
 
 /// Like `gen_impl_block` but with field renames for keyword escaping in the constructor.
@@ -50,14 +66,7 @@ pub fn gen_impl_block_with_renames(
 
     let empty_mutex_types: AHashSet<String> = AHashSet::new();
     for m in &instance {
-        let adapter_key = format!("{}.{}", typ.name, m.name);
-        if m.sanitized && !adapter_bodies.contains_key(&adapter_key) {
-            continue;
-        }
-        if cfg.skip_methods_when_not_delegatable
-            && !adapter_bodies.contains_key(&adapter_key)
-            && !crate::codegen::shared::can_auto_delegate(m, opaque_types)
-        {
+        if !should_emit_method(typ, m, cfg, adapter_bodies, opaque_types) {
             continue;
         }
         out.push_str(&gen_method(
@@ -74,14 +83,7 @@ pub fn gen_impl_block_with_renames(
     }
 
     for m in &statics {
-        let adapter_key = format!("{}.{}", typ.name, m.name);
-        if m.sanitized && !adapter_bodies.contains_key(&adapter_key) {
-            continue;
-        }
-        if cfg.skip_methods_when_not_delegatable
-            && !adapter_bodies.contains_key(&adapter_key)
-            && !crate::codegen::shared::can_auto_delegate(m, opaque_types)
-        {
+        if !should_emit_method(typ, m, cfg, adapter_bodies, opaque_types) {
             continue;
         }
         out.push_str(&gen_static_method(

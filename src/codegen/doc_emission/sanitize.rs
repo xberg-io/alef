@@ -97,13 +97,6 @@ fn sanitize_rust_idioms_inner(text: &str, target: DocTarget, drop_csharp_section
         if let Some(rest) = trimmed.strip_prefix("```") {
             if in_rust_fence {
                 in_rust_fence = false;
-                match target {
-                    DocTarget::TsDoc
-                    | DocTarget::JsDoc
-                    | DocTarget::CSharpDoc
-                    | DocTarget::PhpDoc
-                    | DocTarget::JavaDoc => {}
-                }
                 continue;
             }
             if in_other_fence {
@@ -116,13 +109,6 @@ fn sanitize_rust_idioms_inner(text: &str, target: DocTarget, drop_csharp_section
             let is_rust = is_rust_fence_tag(lang);
             if is_rust {
                 in_rust_fence = true;
-                match target {
-                    DocTarget::TsDoc
-                    | DocTarget::JsDoc
-                    | DocTarget::CSharpDoc
-                    | DocTarget::PhpDoc
-                    | DocTarget::JavaDoc => {}
-                }
                 continue;
             }
             in_other_fence = true;
@@ -132,10 +118,6 @@ fn sanitize_rust_idioms_inner(text: &str, target: DocTarget, drop_csharp_section
         }
 
         if in_rust_fence {
-            match target {
-                DocTarget::TsDoc | DocTarget::JsDoc | DocTarget::CSharpDoc | DocTarget::PhpDoc | DocTarget::JavaDoc => {
-                }
-            }
             continue;
         }
 

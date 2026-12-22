@@ -42,12 +42,8 @@ pub fn gen_pyo3_error_converter(error: &ErrorDef, core_import: &str) -> String {
     gen_pyo3_error_converter_with_host_source(error, core_import, false)
 }
 
-pub(crate) fn gen_pyo3_error_converter_with_host_source(
-    error: &ErrorDef,
-    core_import: &str,
-    preserve_host_error: bool,
-) -> String {
-    let rust_path = if error.rust_path.is_empty() {
+fn pyo3_converter_rust_path(error: &ErrorDef, core_import: &str) -> String {
+    if error.rust_path.is_empty() {
         format!("{core_import}::{}", error.name)
     } else {
         let normalized = error.rust_path.replace('-', "_");
@@ -59,7 +55,15 @@ pub(crate) fn gen_pyo3_error_converter_with_host_source(
         } else {
             normalized
         }
-    };
+    }
+}
+
+pub(crate) fn gen_pyo3_error_converter_with_host_source(
+    error: &ErrorDef,
+    core_import: &str,
+    preserve_host_error: bool,
+) -> String {
+    let rust_path = pyo3_converter_rust_path(error, core_import);
 
     let fn_name = format!("{}_to_py_err", to_snake_case(&error.name));
     let has_methods = !error.methods.is_empty();
@@ -250,6 +254,34 @@ pub fn pyo3_error_info_field_specs(error: &ErrorDef) -> Vec<(String, String)> {
     specs
 }
 
+fn info_slot_getter(slot: &InfoSlot) -> String {
+    let name = &slot.name;
+    let ty = &slot.field_ty;
+    let body = if slot.field_ty == "String" {
+        format!("self.{name}.clone()")
+    } else {
+        format!("self.{name}")
+    };
+    format!(
+        "    /// {}\n    #[getter]\n    fn {name}(&self) -> {ty} {{\n        {body}\n    }}",
+        slot.doc
+    )
+}
+
+fn info_slot_ctor_field(slot: &InfoSlot, index: usize) -> String {
+    let name = &slot.name;
+    let flatten = if slot.flatten { "\n            .flatten()" } else { "" };
+    let unwrap = if slot.unwrap.is_empty() {
+        String::new()
+    } else {
+        format!("\n            .{}", slot.unwrap)
+    };
+    format!(
+        "        {name}: args\n            .as_ref()\n            .and_then(|a| a.get_item({index}).ok())\n            .and_then(|v| v.extract::<{}>().ok()){flatten}{unwrap},",
+        slot.extract_ty,
+    )
+}
+
 pub fn gen_pyo3_error_methods_impl(error: &ErrorDef) -> String {
     if error.methods.is_empty() {
         return String::new();
@@ -286,25 +318,8 @@ pub fn gen_pyo3_error_methods_impl(error: &ErrorDef) -> String {
         let name = &slot.name;
         let ty = &slot.field_ty;
         fields.push(format!("    pub {name}: {ty},"));
-        let body = if slot.field_ty == "String" {
-            format!("self.{name}.clone()")
-        } else {
-            format!("self.{name}")
-        };
-        getters.push(format!(
-            "    /// {}\n    #[getter]\n    fn {name}(&self) -> {ty} {{\n        {body}\n    }}",
-            slot.doc
-        ));
-        let flatten = if slot.flatten { "\n            .flatten()" } else { "" };
-        let unwrap = if slot.unwrap.is_empty() {
-            String::new()
-        } else {
-            format!("\n            .{}", slot.unwrap)
-        };
-        ctor_fields.push(format!(
-            "        {name}: args\n            .as_ref()\n            .and_then(|a| a.get_item({index}).ok())\n            .and_then(|v| v.extract::<{}>().ok()){flatten}{unwrap},",
-            slot.extract_ty,
-        ));
+        getters.push(info_slot_getter(slot));
+        ctor_fields.push(info_slot_ctor_field(slot, index));
     }
 
     let struct_def = format!(

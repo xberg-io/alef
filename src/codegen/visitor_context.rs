@@ -382,8 +382,8 @@ pub(crate) mod test_support {
         ApiSurface, EnumDef, EnumVariant, FieldDef, MethodDef, ParamDef, PrimitiveType, TypeDef, TypeRef,
     };
 
-    pub(crate) fn neutral_visitor_fixture() -> (ApiSurface, TypeDef, TraitBridgeConfig) {
-        let context = TypeDef {
+    fn traversal_state_type() -> TypeDef {
+        TypeDef {
             name: "TraversalState".to_string(),
             rust_path: "sample_core::walk::TraversalState".to_string(),
             fields: vec![
@@ -395,8 +395,11 @@ pub(crate) mod test_support {
             ],
             doc: String::new(),
             ..TypeDef::default()
-        };
-        let trait_type = TypeDef {
+        }
+    }
+
+    fn document_walker_trait() -> TypeDef {
+        TypeDef {
             name: "DocumentWalker".to_string(),
             rust_path: "sample_core::walk::DocumentWalker".to_string(),
             methods: vec![MethodDef {
@@ -436,10 +439,13 @@ pub(crate) mod test_support {
             is_trait: true,
             doc: String::new(),
             ..TypeDef::default()
-        };
-        let api = ApiSurface {
+        }
+    }
+
+    fn walk_api() -> ApiSurface {
+        ApiSurface {
             crate_name: "sample_core".to_string(),
-            types: vec![context, trait_type.clone()],
+            types: vec![traversal_state_type(), document_walker_trait()],
             enums: vec![
                 EnumDef {
                     name: "TraversalKind".to_string(),
@@ -468,7 +474,12 @@ pub(crate) mod test_support {
                 },
             ],
             ..ApiSurface::default()
-        };
+        }
+    }
+
+    pub(crate) fn neutral_visitor_fixture() -> (ApiSurface, TypeDef, TraitBridgeConfig) {
+        let trait_type = document_walker_trait();
+        let api = walk_api();
         let bridge = TraitBridgeConfig {
             trait_name: "DocumentWalker".to_string(),
             type_alias: Some("DocumentWalkerHandle".to_string()),

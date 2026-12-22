@@ -86,6 +86,25 @@ fn visitor_variant_cfg(
     Ok(Some(cfg.to_string()))
 }
 
+fn indexed_visitor_variant(
+    enum_def: &EnumDef,
+    variant: &crate::core::ir::EnumVariant,
+    code: usize,
+    is_host_enum: bool,
+) -> Option<VisitorResultVariant> {
+    let cfg = visitor_variant_cfg(enum_def, variant, is_host_enum).ok()?;
+    Some(VisitorResultVariant {
+        name: variant.name.clone(),
+        wire_name: crate::codegen::naming::wire_variant_value(
+            &variant.name,
+            variant.serde_rename.as_deref(),
+            enum_def.serde_rename_all.as_deref(),
+        ),
+        code,
+        cfg,
+    })
+}
+
 pub(crate) fn visitor_result_metadata_from_enum_checked(
     enum_def: &EnumDef,
     trait_name: &str,
@@ -97,19 +116,7 @@ pub(crate) fn visitor_result_metadata_from_enum_checked(
         .iter()
         .enumerate()
         .filter(|(_, variant)| variant.fields.is_empty() && !variant.originally_had_data_fields)
-        .filter_map(|(code, variant)| {
-            let cfg = visitor_variant_cfg(enum_def, variant, is_host_enum).ok()?;
-            Some(VisitorResultVariant {
-                name: variant.name.clone(),
-                wire_name: crate::codegen::naming::wire_variant_value(
-                    &variant.name,
-                    variant.serde_rename.as_deref(),
-                    enum_def.serde_rename_all.as_deref(),
-                ),
-                code,
-                cfg,
-            })
-        })
+        .filter_map(|(code, variant)| indexed_visitor_variant(enum_def, variant, code, is_host_enum))
         .collect::<Vec<_>>();
 
     let default_unit_variants = enum_def
@@ -156,19 +163,7 @@ pub(crate) fn visitor_result_metadata_from_enum_checked(
         .iter()
         .enumerate()
         .filter(|(_, variant)| variant.fields.len() == 1 && matches!(variant.fields[0].ty, TypeRef::String))
-        .filter_map(|(code, variant)| {
-            let cfg = visitor_variant_cfg(enum_def, variant, is_host_enum).ok()?;
-            Some(VisitorResultVariant {
-                name: variant.name.clone(),
-                wire_name: crate::codegen::naming::wire_variant_value(
-                    &variant.name,
-                    variant.serde_rename.as_deref(),
-                    enum_def.serde_rename_all.as_deref(),
-                ),
-                code,
-                cfg,
-            })
-        })
+        .filter_map(|(code, variant)| indexed_visitor_variant(enum_def, variant, code, is_host_enum))
         .collect();
 
     Ok(VisitorResultMetadata {

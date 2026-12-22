@@ -200,87 +200,83 @@ impl StructBuilder {
         let mut out = String::with_capacity(capacity);
 
         if !self.derives.is_empty() {
-            let rendered = crate::codegen::template_env::render(
-                "builders/derive_attr.jinja",
-                crate::alef_context! {
-                    derives => self.derives.join(", "),
-                },
+            push_rendered_line(
+                &mut out,
+                crate::codegen::template_env::render(
+                    "builders/derive_attr.jinja",
+                    crate::alef_context! {
+                        derives => self.derives.join(", "),
+                    },
+                ),
             );
-            out.push_str(&rendered);
-            if !rendered.ends_with('\n') {
-                out.push('\n');
-            }
         }
 
         for attr in &self.attrs {
-            let rendered = crate::codegen::template_env::render(
-                "builders/generic_attr.jinja",
-                crate::alef_context! {
-                    attr => attr,
-                },
-            );
-            out.push_str(&rendered);
-            if !rendered.ends_with('\n') {
-                out.push('\n');
-            }
+            push_attr_line(&mut out, attr);
         }
 
-        let rendered_header = crate::codegen::template_env::render(
-            "builders/struct_header.jinja",
-            crate::alef_context! {
-                visibility => &self.visibility,
-                name => &self.name,
-            },
+        push_rendered_line(
+            &mut out,
+            crate::codegen::template_env::render(
+                "builders/struct_header.jinja",
+                crate::alef_context! {
+                    visibility => &self.visibility,
+                    name => &self.name,
+                },
+            ),
         );
-        out.push_str(&rendered_header);
-        if !rendered_header.ends_with('\n') {
-            out.push('\n');
-        }
 
         for (name, ty, attrs, doc, is_public) in &self.fields {
-            if !doc.is_empty() {
-                for line in doc.lines() {
-                    let rendered = crate::codegen::template_env::render(
+            for line in doc.lines() {
+                push_rendered_line(
+                    &mut out,
+                    crate::codegen::template_env::render(
                         "builders/doc_line.jinja",
                         crate::alef_context! {
                             line => line,
                         },
-                    );
-                    out.push_str(&rendered);
-                    if !rendered.ends_with('\n') {
-                        out.push('\n');
-                    }
-                }
+                    ),
+                );
             }
             for attr in attrs {
-                let rendered = crate::codegen::template_env::render(
-                    "builders/generic_attr.jinja",
+                push_attr_line(&mut out, attr);
+            }
+            push_rendered_line(
+                &mut out,
+                crate::codegen::template_env::render(
+                    "builders/struct_field.jinja",
                     crate::alef_context! {
-                        attr => attr,
+                        is_public => is_public,
+                        name => name,
+                        ty => ty,
                     },
-                );
-                out.push_str(&rendered);
-                if !rendered.ends_with('\n') {
-                    out.push('\n');
-                }
-            }
-            let rendered_field = crate::codegen::template_env::render(
-                "builders/struct_field.jinja",
-                crate::alef_context! {
-                    is_public => is_public,
-                    name => name,
-                    ty => ty,
-                },
+                ),
             );
-            out.push_str(&rendered_field);
-            if !rendered_field.ends_with('\n') {
-                out.push('\n');
-            }
         }
 
         out.push('}');
         out
     }
+}
+
+/// Append `rendered` to `out`, guaranteeing it ends with a newline.
+fn push_rendered_line(out: &mut String, rendered: String) {
+    out.push_str(&rendered);
+    if !rendered.ends_with('\n') {
+        out.push('\n');
+    }
+}
+
+fn push_attr_line(out: &mut String, attr: &str) {
+    push_rendered_line(
+        out,
+        crate::codegen::template_env::render(
+            "builders/generic_attr.jinja",
+            crate::alef_context! {
+                attr => attr,
+            },
+        ),
+    );
 }
 
 /// Helper to build an impl block.
