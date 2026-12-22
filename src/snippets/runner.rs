@@ -671,7 +671,10 @@ fn finalize_result(
     let mut unresolved_dependency = false;
     if status == SnippetStatus::Fail
         && let Some(error_output) = &message
-        && validator.is_dependency_error(error_output)
+        && match session {
+            Some(_) => validator.is_dependency_error(error_output),
+            None => validator.is_dependency_error_without_session(error_output),
+        }
     {
         if effective_level == ValidationLevel::Syntax {
             status = SnippetStatus::Pass;

@@ -472,20 +472,32 @@ impl SnippetValidator for KotlinValidator {
     /// itself, so it must not be relabeled just because kotlinc also printed an unresolved
     /// reference elsewhere.
     fn is_dependency_error(&self, output: &str) -> bool {
-        if output.contains("expecting an element") {
-            return true;
-        }
-        let diagnostics = kotlin_error_diagnostics(output);
-        let imports: Vec<&str> = diagnostics
-            .iter()
-            .filter(|diagnostic| diagnostic.is_unresolved_import())
-            .filter_map(KotlinErrorDiagnostic::imported_path)
-            .collect();
-        !imports.is_empty()
-            && diagnostics
-                .iter()
-                .all(|diagnostic| diagnostic.is_dependency_cascade(&imports))
+        is_missing_dependency(output, true)
     }
+
+    fn is_dependency_error_without_session(&self, output: &str) -> bool {
+        is_missing_dependency(output, false)
+    }
+}
+
+/// Whether every diagnostic follows from an import that did not resolve.
+///
+/// With no session there is no project classpath, so the types behind an unresolved import are
+/// unknown and a member lookup or lambda parameter that depends on them cannot be judged. ~keep
+fn is_missing_dependency(output: &str, has_session: bool) -> bool {
+    if output.contains("expecting an element") {
+        return true;
+    }
+    let diagnostics = kotlin_error_diagnostics(output);
+    let imports: Vec<&str> = diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.is_unresolved_import())
+        .filter_map(KotlinErrorDiagnostic::imported_path)
+        .collect();
+    !imports.is_empty()
+        && diagnostics.iter().all(|diagnostic| {
+            diagnostic.is_dependency_cascade(&imports) || (!has_session && diagnostic.needs_dependency_types())
+        })
 }
 
 struct KotlinErrorDiagnostic<'a> {
@@ -542,6 +554,10 @@ impl KotlinErrorDiagnostic<'_> {
                     .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
             })
         })
+    }
+
+    fn needs_dependency_types(&self) -> bool {
+        self.is_unresolved() || self.message.starts_with("cannot infer type for value parameter")
     }
 
     fn is_dependency_cascade(&self, unresolved_imports: &[&str]) -> bool {
@@ -624,6 +640,24 @@ mod tests {
     fn unresolved_name_without_an_unresolved_import_is_a_snippet_defect() {
         let output = "/s/a.kt:4:5: error: function 'run' is inapplicable (Unresolved name: Settings).\n    run(Settings())\n    ^^^\n";
         assert!(!KotlinValidator.is_dependency_error(output), "{output}");
+    }
+
+    #[test]
+    fn without_a_session_member_and_lambda_errors_behind_an_unresolved_import_are_unjudgeable() {
+        let output = "/s/a.kt:1:8: error: unresolved reference 'dev'.\nimport dev.example.Client\n       ^^^\n/s/a.kt:5:21: error: unresolved reference 'statusCode'.\nprintln(pages.first().statusCode)\n                    ^^^^\n/s/a.kt:6:20: error: cannot infer type for value parameter 'chunk'. Specify it explicitly.\n    client.stream { chunk -> }\n                    ^^^^^\n";
+        assert!(KotlinValidator.is_dependency_error_without_session(output), "{output}");
+        assert!(!KotlinValidator.is_dependency_error(output), "{output}");
+    }
+
+    #[test]
+    fn without_a_session_a_type_mismatch_or_a_member_error_with_resolved_imports_is_a_defect() {
+        let mismatch = "/s/a.kt:1:8: error: unresolved reference 'dev'.\nimport dev.example.Client\n       ^^^\n/s/a.kt:3:18: error: initializer type mismatch: expected 'Int', actual 'String'.\n    val n: Int = \"a\"\n                 ^^^\n";
+        assert!(
+            !KotlinValidator.is_dependency_error_without_session(mismatch),
+            "{mismatch}"
+        );
+        let member = "/s/a.kt:5:17: error: unresolved reference 'html'.\nprintln(format?.html)\n                ^^^^\n";
+        assert!(!KotlinValidator.is_dependency_error_without_session(member), "{member}");
     }
 
     #[test]

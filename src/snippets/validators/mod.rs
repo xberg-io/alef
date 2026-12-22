@@ -109,6 +109,12 @@ pub trait SnippetValidator: Send + Sync {
         false
     }
 
+    /// [`Self::is_dependency_error`] for a run that no configured session backs, where the
+    /// toolchain had no project dependencies to resolve against.
+    fn is_dependency_error_without_session(&self, error_output: &str) -> bool {
+        self.is_dependency_error(error_output)
+    }
+
     /// Whether `validate_batch_in_session` is genuinely wired up to run one process for many
     /// snippets, as opposed to the default trait implementation, which always returns `None` and
     /// lets the runner fall back to one process per snippet. The runner uses this to decide
