@@ -461,6 +461,74 @@ fn flattened_only_field_names<'a>(enum_def: &'a EnumDef, types: &[TypeDef]) -> s
     &flattened - &plain
 }
 
+/// The union of every variant's payload fields, first occurrence wins, with the binding type each
+/// is stored as and the generated class it borrows from, if any.
+fn collect_payload_fields(
+    enum_def: &EnumDef,
+    mapper: &WasmMapper,
+    class_type_names: &AHashSet<String>,
+) -> Vec<PayloadField> {
+    let mixed = mixed_type_fields(enum_def);
+    let tuple_vec_fields: std::collections::BTreeSet<String> = enum_def
+        .variants
+        .iter()
+        .flat_map(|v| v.fields.iter())
+        .filter(|f| is_sanitized_tuple_vec(f) || is_sanitized_fixed_tuple_array(f))
+        .map(|f| f.name.clone())
+        .collect();
+    let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut field_entries: Vec<PayloadField> = Vec::new();
+    for variant in &enum_def.variants {
+        for field in &variant.fields {
+            if !seen.insert(field.name.clone()) {
+                continue;
+            }
+            let degraded = mixed.contains(&field.name)
+                || tuple_vec_fields.contains(&field.name)
+                || complex_newtype_field_uses_jsvalue(field);
+            let field_ty = if degraded {
+                "Option<JsValue>".to_string()
+            } else {
+                let mapped = mapper.map_type(&field.ty);
+                if matches!(&field.ty, TypeRef::Optional(_)) {
+                    mapped
+                } else {
+                    format!("Option<{mapped}>")
+                }
+            };
+            // A field the payload struct degraded to `Option<JsValue>` is not stored as a
+            // generated class however its own `TypeRef` reads, so it is never borrowable. ~keep
+            let class_type = if degraded {
+                None
+            } else {
+                class_backed_field_type(field, mapper, class_type_names)
+            };
+            field_entries.push(PayloadField {
+                field: field.clone(),
+                binding_type: field_ty,
+                class_type,
+            });
+        }
+    }
+    field_entries
+}
+
+/// Append the discriminator getter and setter; returns the escaped setter identifier.
+fn push_tag_accessors(lines: &mut Vec<String>, tag_field: &str, tag_field_ident: &str, tag_js_name: &str) -> String {
+    lines.push(String::new());
+    lines.push(format!("    #[wasm_bindgen(getter, js_name = \"{tag_js_name}\")]"));
+    lines.push(format!(
+        "    pub fn {tag_field_ident}(&self) -> String {{ self.{tag_field_ident}.clone() }}"
+    ));
+    let setter_ident = format!("set_{tag_field}");
+    let setter_ident_escaped = escape_rust_keyword(&setter_ident);
+    lines.push(format!("    #[wasm_bindgen(setter, js_name = \"{tag_js_name}\")]"));
+    lines.push(format!(
+        "    pub fn {setter_ident_escaped}(&mut self, value: String) {{ self.{tag_field_ident} = value; }}"
+    ));
+    setter_ident_escaped
+}
+
 /// Generate a wasm-bindgen tagged-enum representation as a flat `#[wasm_bindgen]` struct.
 ///
 /// Serde-tagged data enums (e.g. `#[serde(tag = "type")] enum AuthConfig { Basic { ... }, ...}`)
@@ -504,49 +572,10 @@ pub(super) fn gen_tagged_enum_as_struct(
     lines.push(format!("pub struct {js_name} {{"));
     lines.push(format!("    pub(crate) {tag_field_ident}: String,"));
 
-    let mixed = mixed_type_fields(enum_def);
-    let tuple_vec_fields: std::collections::BTreeSet<String> = enum_def
-        .variants
-        .iter()
-        .flat_map(|v| v.fields.iter())
-        .filter(|f| is_sanitized_tuple_vec(f) || is_sanitized_fixed_tuple_array(f))
-        .map(|f| f.name.clone())
-        .collect();
-    let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-    let mut field_entries: Vec<PayloadField> = Vec::new();
-    for variant in &enum_def.variants {
-        for field in &variant.fields {
-            if !seen.insert(field.name.clone()) {
-                continue;
-            }
-            let degraded = mixed.contains(&field.name)
-                || tuple_vec_fields.contains(&field.name)
-                || complex_newtype_field_uses_jsvalue(field);
-            let field_ty = if degraded {
-                "Option<JsValue>".to_string()
-            } else {
-                let mapped = mapper.map_type(&field.ty);
-                if matches!(&field.ty, TypeRef::Optional(_)) {
-                    mapped
-                } else {
-                    format!("Option<{mapped}>")
-                }
-            };
-            // A field the payload struct degraded to `Option<JsValue>` is not stored as a
-            // generated class however its own `TypeRef` reads, so it is never borrowable. ~keep
-            let class_type = if degraded {
-                None
-            } else {
-                class_backed_field_type(field, mapper, &class_type_names)
-            };
-            let escaped = escape_rust_keyword(&field.name);
-            lines.push(format!("    pub(crate) {escaped}: {field_ty},"));
-            field_entries.push(PayloadField {
-                field: field.clone(),
-                binding_type: field_ty,
-                class_type,
-            });
-        }
+    let field_entries = collect_payload_fields(enum_def, mapper, &class_type_names);
+    for entry in &field_entries {
+        let escaped = escape_rust_keyword(&entry.field.name);
+        lines.push(format!("    pub(crate) {escaped}: {},", entry.binding_type));
     }
     lines.push("}".to_string());
 
@@ -562,17 +591,7 @@ pub(super) fn gen_tagged_enum_as_struct(
         "    pub fn default() -> {js_name} {{ <Self as ::core::default::Default>::default() }}"
     ));
 
-    lines.push(String::new());
-    lines.push(format!("    #[wasm_bindgen(getter, js_name = \"{tag_js_name}\")]"));
-    lines.push(format!(
-        "    pub fn {tag_field_ident}(&self) -> String {{ self.{tag_field_ident}.clone() }}"
-    ));
-    let setter_ident = format!("set_{tag_field}");
-    let setter_ident_escaped = escape_rust_keyword(&setter_ident);
-    lines.push(format!("    #[wasm_bindgen(setter, js_name = \"{tag_js_name}\")]"));
-    lines.push(format!(
-        "    pub fn {setter_ident_escaped}(&mut self, value: String) {{ self.{tag_field_ident} = value; }}"
-    ));
+    let setter_ident_escaped = push_tag_accessors(&mut lines, tag_field, &tag_field_ident, &tag_js_name);
 
     // serde flattens these variants' payloads into the tag object, so the `"0"` key a positional
     // field's accessor advertised exists on no wire form of this enum. The struct field itself
@@ -646,6 +665,75 @@ fn mixed_field_binding_to_core_expr(field: &FieldDef, field_ident: &str, core_im
     }
 }
 
+/// The `to_api_str`/`from_api_str` impl for a fieldless enum, or nothing when it declares no variants.
+fn wire_string_impl_lines(enum_def: &EnumDef, declared_variants: &[&EnumVariant], js_name: &str) -> Vec<String> {
+    let mut lines = vec![];
+    if declared_variants.is_empty() {
+        return lines;
+    }
+    lines.push(String::new());
+    lines.push(format!("impl {} {{", js_name));
+    lines.push(
+        "    /// Returns the serde wire string for this variant (e.g. `\"stop\"`, `\"tool_calls\"`).".to_string(),
+    );
+    lines.push("    pub fn to_api_str(self) -> &'static str {".to_string());
+    lines.push("        match self {".to_string());
+    for variant in declared_variants {
+        let wire = wire_variant_value(
+            &variant.name,
+            variant.serde_rename.as_deref(),
+            enum_def.serde_rename_all.as_deref(),
+        );
+        lines.push(format!("            Self::{} => \"{}\",", variant.name, wire));
+    }
+    lines.push("        }".to_string());
+    lines.push("    }".to_string());
+
+    lines.push(String::new());
+    lines.push(
+        "    /// Parses a serde wire string and returns the corresponding variant, or None if unrecognized."
+            .to_string(),
+    );
+    lines.push("    pub fn from_api_str(s: &str) -> Option<Self> {".to_string());
+    lines.push("        match s {".to_string());
+    for variant in declared_variants {
+        let wire = wire_variant_value(
+            &variant.name,
+            variant.serde_rename.as_deref(),
+            enum_def.serde_rename_all.as_deref(),
+        );
+        lines.push(format!("            \"{}\" => Some(Self::{}),", wire, variant.name));
+    }
+    lines.push("            _ => None,".to_string());
+    lines.push("        }".to_string());
+    lines.push("    }".to_string());
+
+    lines.push("}".to_string());
+
+    lines
+}
+
+fn declared_wrapper_variants<'a>(
+    enum_def: &'a EnumDef,
+    is_host_enum: bool,
+    configured_features: &std::collections::HashSet<&str>,
+) -> Vec<&'a EnumVariant> {
+    enum_def
+        .variants
+        .iter()
+        .filter(|variant| {
+            matches!(
+                crate::codegen::conversions::enum_variant_declaration_without_cfg_attribute(
+                    variant,
+                    is_host_enum,
+                    configured_features,
+                ),
+                crate::codegen::conversions::VariantDeclaration::Keep { .. }
+            )
+        })
+        .collect()
+}
+
 /// Generate a wasm-bindgen enum definition.
 ///
 /// `configured_features` is REQUIRED (not `Option`, unlike `codegen::conversions`'
@@ -691,20 +779,7 @@ pub(crate) fn gen_enum(
     // keeping this declaration, the `to_api_str`/`from_api_str` matches below, and the `From`
     // impls' match arms from ever disagreeing about which variants exist. ~keep
     let is_host_enum = is_host_owned_rust_path(core_import, &enum_def.rust_path);
-    let declared_variants: Vec<&EnumVariant> = enum_def
-        .variants
-        .iter()
-        .filter(|variant| {
-            matches!(
-                crate::codegen::conversions::enum_variant_declaration_without_cfg_attribute(
-                    variant,
-                    is_host_enum,
-                    configured_features,
-                ),
-                crate::codegen::conversions::VariantDeclaration::Keep { .. }
-            )
-        })
-        .collect();
+    let declared_variants = declared_wrapper_variants(enum_def, is_host_enum, configured_features);
 
     for (idx, variant) in declared_variants.iter().enumerate() {
         lines.push(format!("    {} = {},", variant.name, idx));
@@ -724,46 +799,7 @@ pub(crate) fn gen_enum(
         lines.push("}".to_string());
     }
 
-    if !declared_variants.is_empty() {
-        lines.push(String::new());
-        lines.push(format!("impl {} {{", js_name));
-        lines.push(
-            "    /// Returns the serde wire string for this variant (e.g. `\"stop\"`, `\"tool_calls\"`).".to_string(),
-        );
-        lines.push("    pub fn to_api_str(self) -> &'static str {".to_string());
-        lines.push("        match self {".to_string());
-        for variant in &declared_variants {
-            let wire = wire_variant_value(
-                &variant.name,
-                variant.serde_rename.as_deref(),
-                enum_def.serde_rename_all.as_deref(),
-            );
-            lines.push(format!("            Self::{} => \"{}\",", variant.name, wire));
-        }
-        lines.push("        }".to_string());
-        lines.push("    }".to_string());
-
-        lines.push(String::new());
-        lines.push(
-            "    /// Parses a serde wire string and returns the corresponding variant, or None if unrecognized."
-                .to_string(),
-        );
-        lines.push("    pub fn from_api_str(s: &str) -> Option<Self> {".to_string());
-        lines.push("        match s {".to_string());
-        for variant in &declared_variants {
-            let wire = wire_variant_value(
-                &variant.name,
-                variant.serde_rename.as_deref(),
-                enum_def.serde_rename_all.as_deref(),
-            );
-            lines.push(format!("            \"{}\" => Some(Self::{}),", wire, variant.name));
-        }
-        lines.push("            _ => None,".to_string());
-        lines.push("        }".to_string());
-        lines.push("    }".to_string());
-
-        lines.push("}".to_string());
-    }
+    lines.extend(wire_string_impl_lines(enum_def, &declared_variants, &js_name));
 
     lines.join("\n")
 }

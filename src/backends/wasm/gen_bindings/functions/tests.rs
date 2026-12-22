@@ -355,11 +355,15 @@ fn nested_optional_transparent_string_dto_field_keeps_recursive_conversion() {
     );
 }
 
-#[test]
-fn gen_input_dto_excludes_binding_excluded_fields() {
+fn dto_field(
+    name: &str,
+    ty: TypeRef,
+    cfg: Option<String>,
+    binding_excluded: bool,
+    sanitized: bool,
+) -> crate::core::ir::FieldDef {
     use crate::core::ir::{CoreWrapper, FieldDef};
-
-    let make_field = |name: &str, ty: TypeRef, binding_excluded: bool, sanitized: bool| FieldDef {
+    FieldDef {
         version: Default::default(),
         name: name.to_string(),
         ty,
@@ -369,7 +373,7 @@ fn gen_input_dto_excludes_binding_excluded_fields() {
         sanitized,
         is_boxed: false,
         type_rust_path: None,
-        cfg: None,
+        cfg,
         typed_default: None,
         core_wrapper: CoreWrapper::None,
         vec_inner_core_wrapper: CoreWrapper::None,
@@ -386,21 +390,15 @@ fn gen_input_dto_excludes_binding_excluded_fields() {
         original_type: None,
         core_field_wrapper_modeled: false,
         carried_core_eligible: None,
-    };
+    }
+}
 
-    let type_def = crate::core::ir::TypeDef {
-        name: "CrawlConfig".to_string(),
-        rust_path: "sample_fixture::CrawlConfig".to_string(),
+fn dto_type_def(name: &str, rust_path: &str, fields: Vec<crate::core::ir::FieldDef>) -> crate::core::ir::TypeDef {
+    crate::core::ir::TypeDef {
+        name: name.to_string(),
+        rust_path: rust_path.to_string(),
         original_rust_path: String::new(),
-        fields: vec![
-            make_field(
-                "max_depth",
-                TypeRef::Primitive(crate::core::ir::PrimitiveType::U32),
-                false,
-                false,
-            ),
-            make_field("bypass", TypeRef::String, true, true),
-        ],
+        fields,
         methods: vec![],
         is_opaque: false,
         is_clone: true,
@@ -424,7 +422,25 @@ fn gen_input_dto_excludes_binding_excluded_fields() {
         has_private_fields: false,
         private_fields: Vec::new(),
         version: Default::default(),
-    };
+    }
+}
+
+#[test]
+fn gen_input_dto_excludes_binding_excluded_fields() {
+    let type_def = dto_type_def(
+        "CrawlConfig",
+        "sample_fixture::CrawlConfig",
+        vec![
+            dto_field(
+                "max_depth",
+                TypeRef::Primitive(crate::core::ir::PrimitiveType::U32),
+                None,
+                false,
+                false,
+            ),
+            dto_field("bypass", TypeRef::String, None, true, true),
+        ],
+    );
 
     let (code, _name) = gen_input_dto_for_type("CrawlConfig", "sample_fixture", &type_def);
 
@@ -441,77 +457,26 @@ fn gen_input_dto_excludes_binding_excluded_fields() {
 #[test]
 fn feature_gated_fields_get_cfg_guards() {
     // Regression test: gen_input_dto_for_type_with_cfg should emit #[cfg(...)]
-    use crate::core::ir::{CoreWrapper, FieldDef};
-
-    let make_field = |name: &str, ty: TypeRef, cfg: Option<String>| FieldDef {
-        version: Default::default(),
-        name: name.to_string(),
-        ty,
-        optional: true,
-        default: None,
-        doc: String::new(),
-        sanitized: false,
-        is_boxed: false,
-        type_rust_path: None,
-        cfg,
-        typed_default: None,
-        core_wrapper: CoreWrapper::None,
-        vec_inner_core_wrapper: CoreWrapper::None,
-        newtype_wrapper: None,
-        is_set: false,
-        serde_rename: None,
-        serde_flatten: false,
-        serde_with: None,
-        serde_skip_serializing_if: false,
-        serde_skip: false,
-        sensitive: false,
-        binding_excluded: false,
-        binding_exclusion_reason: None,
-        original_type: None,
-        core_field_wrapper_modeled: false,
-        carried_core_eligible: None,
-    };
-
-    let type_def = crate::core::ir::TypeDef {
-        name: "ExtractionConfig".to_string(),
-        rust_path: "mylib::ExtractionConfig".to_string(),
-        original_rust_path: String::new(),
-        fields: vec![
-            make_field(
+    let type_def = dto_type_def(
+        "ExtractionConfig",
+        "mylib::ExtractionConfig",
+        vec![
+            dto_field(
                 "enabled",
                 TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool),
                 None,
+                false,
+                false,
             ),
-            make_field(
+            dto_field(
                 "layout_config",
                 TypeRef::Named("LayoutDetectionConfig".to_string()),
                 Some("feature = \"layout\"".to_string()),
+                false,
+                false,
             ),
         ],
-        methods: vec![],
-        is_opaque: false,
-        is_clone: true,
-        is_copy: false,
-        is_trait: false,
-        has_default: true,
-        has_stripped_cfg_fields: false,
-        is_return_type: false,
-        serde_rename_all: None,
-        has_serde: true,
-        serde_container_default: false,
-        serde_deserialization: Default::default(),
-        serde_container_conversion: Default::default(),
-        super_traits: vec![],
-        doc: String::new(),
-        cfg: None,
-        binding_excluded: false,
-        binding_exclusion_reason: None,
-        is_variant_wrapper: false,
-        has_lifetime_params: false,
-        has_private_fields: false,
-        private_fields: Vec::new(),
-        version: Default::default(),
-    };
+    );
 
     let (code_no_layout, _) = gen_input_dto_for_type_with_cfg(
         "ExtractionConfig",

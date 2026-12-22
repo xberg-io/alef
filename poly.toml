@@ -547,9 +547,7 @@ ignore = [
 ]
 "src/backends/swift/gen_rust_crate/wrappers/streaming_shims.rs" = ["function-too-long"]
 "src/backends/wasm/gen_bindings/cargo.rs" = ["function-too-long"]
-"src/backends/wasm/gen_bindings/enums.rs" = ["function-too-long"]
 "src/backends/wasm/gen_bindings/enums/tagged_conversions.rs" = ["function-too-long", "nesting-too-deep"]
-"src/backends/wasm/gen_bindings/enums/tests.rs" = ["function-too-long"]
 "src/backends/wasm/gen_bindings/functions/async_wrappers.rs" = [
   "function-too-long",
   "nesting-too-deep",
@@ -566,7 +564,6 @@ ignore = [
   "function-too-long",
   "too-many-parameters",
 ]
-"src/backends/wasm/gen_bindings/functions/tests.rs" = ["function-too-long"]
 "src/backends/wasm/gen_bindings/methods.rs" = [
   "cyclomatic-complexity",
   "function-too-long",
