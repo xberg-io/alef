@@ -70,6 +70,8 @@ Upgrading from 0.135.x, review these breaking changes:
 
 ### Fixed
 
+- `alef migrate` deletes the removed `format` / `format_overrides` keys (top level, `[workspace]`, `[[crates]]`), also in
+  a config that already uses `[workspace]` / `[[crates]]`, so the "Run `alef migrate`" hint in the legacy-key error works.
 - Pre-commit hooks: `alef-verify` no longer passes the removed `verify --exit-code` flag and `alef-sync-versions` no
   longer passes the nonexistent `--no-regen` flag (the default already skips regeneration); a unit test parses every
   shipped hook entry with the CLI.

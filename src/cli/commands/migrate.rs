@@ -77,10 +77,15 @@ pub fn run(options: MigrateOptions) -> Result<()> {
 
     let mut doc = content.parse::<DocumentMut>().with_context(|| "Failed to parse TOML")?;
 
+    let removed_format_keys = remove_format_keys(&mut doc);
+
     if doc.get("workspace").is_some() || doc.get("crates").is_some() {
-        return Err(anyhow!(
-            "Config already uses new schema (found [workspace] or [[crates]]). Skipping migration."
-        ));
+        if removed_format_keys == 0 {
+            return Err(anyhow!(
+                "Config already uses new schema (found [workspace] or [[crates]]). Skipping migration."
+            ));
+        }
+        return finish(&options, &content, &doc.to_string(), removed_format_keys, 0, 0);
     }
 
     let mut workspace_table = table();
@@ -176,15 +181,57 @@ pub fn run(options: MigrateOptions) -> Result<()> {
     crates_array.push(crate_inner);
     doc["crates"] = Item::ArrayOfTables(crates_array);
 
-    let migrated_content = doc.to_string();
+    finish(
+        &options,
+        &content,
+        &doc.to_string(),
+        removed_format_keys,
+        workspace_count,
+        crate_count,
+    )
+}
 
+/// Delete the removed `format` / `format_overrides` keys from the top level, `[workspace]` and every
+/// `[[crates]]` entry (formatting is delegated to poly). Returns how many keys were deleted.
+fn remove_format_keys(doc: &mut DocumentMut) -> usize {
+    const KEYS: [&str; 2] = ["format", "format_overrides"];
+    let mut removed = 0;
+    for key in KEYS {
+        removed += usize::from(doc.remove(key).is_some());
+    }
+    if let Some(ws) = doc.get_mut("workspace").and_then(Item::as_table_like_mut) {
+        for key in KEYS {
+            removed += usize::from(ws.remove(key).is_some());
+        }
+    }
+    if let Some(crates) = doc.get_mut("crates").and_then(Item::as_array_of_tables_mut) {
+        for krate in crates.iter_mut() {
+            for key in KEYS {
+                removed += usize::from(krate.remove(key).is_some());
+            }
+        }
+    }
+    removed
+}
+
+fn finish(
+    options: &MigrateOptions,
+    original: &str,
+    migrated_content: &str,
+    removed_format_keys: usize,
+    workspace_count: usize,
+    crate_count: usize,
+) -> Result<()> {
     if options.write {
-        atomic_write(&options.path, &migrated_content)?;
+        atomic_write(&options.path, migrated_content)?;
         tracing::info!("Migrated {} ✓", options.path.display());
     } else {
-        print_diff(&content, &migrated_content)?;
+        print_diff(original, migrated_content)?;
     }
-    tracing::info!("Moved {workspace_count} key(s) to [workspace], {crate_count} key(s) to [[crates]]");
+    tracing::info!(
+        "Moved {workspace_count} key(s) to [workspace], {crate_count} key(s) to [[crates]]; \
+         deleted {removed_format_keys} removed `format` key(s)"
+    );
 
     Ok(())
 }
@@ -504,6 +551,85 @@ sources = []
         assert!(result.is_err());
         let err = result.unwrap_err().to_string();
         assert!(err.contains("already uses new schema"));
+        Ok(())
+    }
+    const REMOVED_FORMAT_KEYS: [&str; 2] = ["format", "format_overrides"];
+
+    fn assert_loads_without_legacy_error(output: &str) {
+        crate::core::config::legacy::detect_legacy_keys(output)
+            .unwrap_or_else(|e| panic!("migrated config still has legacy keys: {e}\n{output}"));
+    }
+
+    #[test]
+    fn test_migrate_deletes_removed_format_keys_from_current_schema() -> Result<()> {
+        let input = r#"
+[workspace]
+languages = ["python"]
+
+[workspace.format]
+python = true
+
+[workspace.format_overrides.python]
+command = "ruff"
+
+[[crates]]
+name = "foo"
+sources = []
+format = false
+
+[[crates]]
+name = "bar"
+sources = []
+
+[crates.format_overrides.node]
+command = "oxfmt"
+"#;
+        let output = migrate_toml(input, true)?;
+        assert_loads_without_legacy_error(&output);
+        let parsed: toml::Table = toml::from_str(&output)?;
+        let workspace = parsed["workspace"].as_table().expect("workspace table");
+        let crates = parsed["crates"].as_array().expect("crates array");
+        assert_eq!(crates.len(), 2, "both crates must survive:\n{output}");
+        for key in REMOVED_FORMAT_KEYS {
+            assert!(!workspace.contains_key(key), "workspace.{key} left behind:\n{output}");
+            for krate in crates {
+                assert!(
+                    !krate.as_table().unwrap().contains_key(key),
+                    "crates.{key} left:\n{output}"
+                );
+            }
+        }
+        assert_eq!(workspace["languages"].as_array().map(Vec::len), Some(1));
+        Ok(())
+    }
+
+    #[test]
+    fn test_migrate_deletes_removed_top_level_format_keys() -> Result<()> {
+        let input = r#"
+[format]
+python = true
+
+[format_overrides.python]
+command = "ruff"
+
+[crate]
+name = "foo"
+sources = []
+"#;
+        let output = migrate_toml(input, true)?;
+        assert_loads_without_legacy_error(&output);
+        assert!(
+            output.contains("[[crates]]"),
+            "legacy layout was not migrated:\n{output}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn test_migrate_dry_run_leaves_a_current_schema_file_untouched() -> Result<()> {
+        let input = "[workspace]\nlanguages = [\"python\"]\n\n[workspace.format]\npython = true\n\n[[crates]]\nname = \"foo\"\nsources = []\n";
+        let output = migrate_toml(input, false)?;
+        assert_eq!(output, input);
         Ok(())
     }
 }
