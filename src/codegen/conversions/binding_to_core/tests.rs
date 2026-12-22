@@ -640,3 +640,45 @@ fn private_field_construction_repeats_the_cfg_gate_of_a_retained_field() {
 
     assert!(out.contains("#[cfg(feature = \"extra\")]"), "{out}");
 }
+
+fn timed_type_with_gated_fields() -> TypeDef {
+    let gated = |name: &str, ty: TypeRef| FieldDef {
+        name: name.to_string(),
+        ty,
+        cfg: Some("feature = \"extra\"".to_string()),
+        ..Default::default()
+    };
+    TypeDef {
+        name: "Timed".to_string(),
+        rust_path: "crate::Timed".to_string(),
+        has_default: true,
+        has_stripped_cfg_fields: true,
+        fields: vec![gated("delay", TypeRef::Duration), gated("label", TypeRef::String)],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn optionalized_duration_conversion_repeats_each_field_cfg_gate() {
+    let config = ConversionConfig {
+        option_duration_on_defaults: true,
+        ..Default::default()
+    };
+
+    let out = gen_from_binding_to_core_cfg(&timed_type_with_gated_fields(), "sample_core", &config);
+
+    assert_eq!(out.matches("#[cfg(feature = \"extra\")]").count(), 2, "{out}");
+}
+
+#[test]
+fn optionalized_duration_conversion_omits_fields_stripped_from_the_binding() {
+    let config = ConversionConfig {
+        option_duration_on_defaults: true,
+        strip_cfg_fields_from_binding_struct: true,
+        ..Default::default()
+    };
+
+    let out = gen_from_binding_to_core_cfg(&timed_type_with_gated_fields(), "sample_core", &config);
+
+    assert!(!out.contains("val."), "{out}");
+}

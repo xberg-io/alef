@@ -38,6 +38,18 @@ pub(super) fn carried_restore_statement(
     )
 }
 
+/// `statement` under the field's own `#[cfg]` gate, on a block because an attribute on an
+/// assignment expression is unstable (E0658). ~keep
+pub(super) fn cfg_gated_statement(field: &FieldDef, config: &ConversionConfig, statement: String) -> String {
+    match field.cfg.as_deref().filter(|gate| !gate.is_empty()) {
+        Some(gate) => format!(
+            "#[cfg({})]\n        {{\n            {statement}\n        }}",
+            config.restrict_field_gate(gate)
+        ),
+        None => statement,
+    }
+}
+
 /// Generate `impl From<BindingType> for core::Type` (binding -> core).
 /// Sanitized fields use `Default::default()` unless the sanitizer only removed a
 /// core wrapper that can be reconstructed losslessly from the binding value.
@@ -195,13 +207,20 @@ fn gen_from_binding_to_core_cfg_inner(
             if !config.exclude_types.is_empty() && field_references_excluded_type(&field.ty, config.exclude_types) {
                 continue;
             }
+            if field.cfg.is_some()
+                && !config.never_skip_cfg_field_names.contains(&field.name)
+                && config.strip_cfg_fields_from_binding_struct
+            {
+                continue;
+            }
             let binding_name_field = config.binding_field_name_owned(&typ.name, &field.name);
             if config.duration_field_is_optionalized(typ, field) {
                 let cast = if config.cast_large_ints_to_i64 { " as u64" } else { "" };
-                statements.push(format!(
+                let statement = format!(
                     "if let Some(__v) = val.{binding_name_field} {{ __result.{} = std::time::Duration::from_millis(__v{cast}); }}",
                     field.name
-                ));
+                );
+                statements.push(cfg_gated_statement(field, config, statement));
                 continue;
             }
             let field_is_config_optionalized = config.field_is_optionalized(typ, field);
@@ -217,15 +236,16 @@ fn gen_from_binding_to_core_cfg_inner(
                 conversion
             };
             if let Some(expr) = conversion.strip_prefix(&format!("{}: ", field.name)) {
-                if field_is_config_optionalized {
-                    statements.push(format!(
+                let statement = if field_is_config_optionalized {
+                    format!(
                         "if let Some(__v) = val.{binding_name_field} {{ __result.{} = {}; }}",
                         field.name,
                         expr.replace(&format!("val.{binding_name_field}"), "__v")
-                    ));
+                    )
                 } else {
-                    statements.push(format!("__result.{} = {};", field.name, expr));
-                }
+                    format!("__result.{} = {};", field.name, expr)
+                };
+                statements.push(cfg_gated_statement(field, config, statement));
             }
         }
 
@@ -337,15 +357,7 @@ fn gen_from_binding_to_core_cfg_inner(
                 } else {
                     format!("__result.{} = {};", field.name, expr)
                 };
-                statements.push(match gate {
-                    // ~keep The gate goes on a BLOCK, not on the statement itself. `__result.f =
-                    // v;` is an expression statement, and an attribute on an expression is
-                    // `E0658` -- unstable. A block is a stable place for one, so the assignment
-                    // moves inside it. Only this branch needs it: every struct-literal branch
-                    // attaches its gate to a field initialiser, which is already legal.
-                    Some(g) => format!("#[cfg({g})]\n        {{\n            {statement}\n        }}"),
-                    None => statement,
-                });
+                statements.push(cfg_gated_statement(field, config, statement));
             }
         } else {
             let conversion = match gate {

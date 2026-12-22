@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - PyO3 emits `to_json` for a type whose private fields are all `#[serde(skip)]` and binding-excluded and which implements `Default`; a binding-to-core conversion that rebuilds such a type repeats each retained field's `#[cfg]` gate (#1219).
 - PyO3 no longer emits `to_json` for a type with a binding-excluded public field that serde writes and the binding does not carry, which serialized a default in place of the value.
 - PyO3 no longer emits `to_json` for a type that holds, through an enum data variant, a struct that does not qualify for it.
+- The binding-to-core conversion of a type with `Default` and optionalized `Duration` fields repeats each field's `#[cfg]` gate and omits cfg fields stripped from the binding struct, instead of failing to compile.
 - The `alef_take_factory_bytes` FFI helper, and the C# factory that calls it, are kept when the split byte field has `#[serde(serialize_with)]` or `#[serde(with)]` (#1220).
 
 ### Changed

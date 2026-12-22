@@ -1,7 +1,7 @@
 //! Binding -> core construction for a core type with private fields: seed `Default`, then assign
 //! the public fields.
 
-use super::render::{carried_restore_statement, carries_skipped, field_core_conversion};
+use super::render::{carried_restore_statement, carries_skipped, cfg_gated_statement, field_core_conversion};
 use crate::codegen::conversions::ConversionConfig;
 use crate::codegen::conversions::helpers::{field_references_excluded_type, needs_clippy_allow};
 use crate::core::ir::TypeDef;
@@ -50,18 +50,15 @@ pub(super) fn gen_private_field_construction(
         if expr == "Default::default()" {
             continue;
         }
-        // The binding field exists only under its gate, so the read must repeat it. An attribute
-        // on an assignment expression is unstable (E0658), hence the block. ~keep
-        match field.cfg.as_deref().filter(|gate| !gate.is_empty()) {
-            Some(gate) => gated_statements.push(format!(
-                "#[cfg({})]\n        {{\n            __result.{} = {expr};\n        }}",
-                config.restrict_field_gate(gate),
-                field.name
-            )),
-            None => assignments.push(crate::codegen::conversions::construction::FieldAssign {
+        // The binding field exists only under its gate, so the read must repeat it. ~keep
+        if field.cfg.as_deref().is_some_and(|gate| !gate.is_empty()) {
+            let statement = format!("__result.{} = {expr};", field.name);
+            gated_statements.push(cfg_gated_statement(field, config, statement));
+        } else {
+            assignments.push(crate::codegen::conversions::construction::FieldAssign {
                 core_field: field.name.clone(),
                 expr: expr.to_string(),
-            }),
+            });
         }
     }
 
