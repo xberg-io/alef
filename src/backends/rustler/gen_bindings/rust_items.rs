@@ -112,17 +112,10 @@ pub(super) fn gen_nif_init(
 
     exports.sort();
     exports.dedup();
-    let module = config
-        .elixir
-        .as_ref()
-        .map(|e| {
-            use heck::ToUpperCamelCase;
-            format!(
-                "Elixir.{}.Native",
-                e.app_name.as_deref().unwrap_or("NativeModule").to_upper_camel_case()
-            )
-        })
-        .unwrap_or_else(|| "Elixir.NativeModule.Native".to_string());
+    let module = {
+        use heck::ToPascalCase;
+        format!("Elixir.{}.Native", config.elixir_app_name().to_pascal_case())
+    };
     let opaque_types: Vec<&str> = api
         .types
         .iter()

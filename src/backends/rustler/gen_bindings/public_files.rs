@@ -1,6 +1,7 @@
 use crate::backends::rustler::gen_bindings::helpers::{
     ElixirEnumDefault, ElixirFlatEnumDefault, flat_data_enum_discriminator, gen_elixir_enum_module_with_known_types,
     gen_elixir_opaque_module_with_types, gen_elixir_struct_module, gen_native_ex, is_flat_data_enum,
+    json_value_enum_names, tagged_return_enum_names,
 };
 use crate::backends::rustler::template_env;
 use crate::core::backend::GeneratedFile;
@@ -203,19 +204,6 @@ fn push_native_module_file(
     });
 }
 
-/// Enums whose Elixir module converts a runtime value into its serde JSON with `to_json/1`.
-fn json_value_enum_names(api: &ApiSurface) -> AHashSet<String> {
-    api.enums
-        .iter()
-        .filter(|enum_def| has_data_variant(enum_def) && !is_flat_data_enum(enum_def))
-        .map(|enum_def| enum_def.name.clone())
-        .collect()
-}
-
-fn has_data_variant(enum_def: &crate::core::ir::EnumDef) -> bool {
-    enum_def.variants.iter().any(|variant| !variant.fields.is_empty())
-}
-
 fn push_struct_module_files(
     api: &ApiSurface,
     context: &PublicFileContext<'_>,
@@ -270,6 +258,7 @@ fn push_opaque_module_files(
         context.exclude_types,
         &super::helpers::collect_types_for_nif_derives(api, context.exclude_types),
     );
+    let return_enums = tagged_return_enum_names(api);
     for typ in api
         .types
         .iter()
@@ -282,6 +271,7 @@ fn push_opaque_module_files(
             context.opaque_types,
             &default_types,
             &term_decoded_types,
+            &return_enums,
         );
         let file_name = format!("{}.ex", typ.name.to_snake_case());
         files.push(GeneratedFile {

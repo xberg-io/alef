@@ -15,6 +15,7 @@ mod rust_items;
 mod service_api;
 #[cfg(test)]
 mod tests;
+mod trait_objects;
 mod types;
 
 use crate::core::backend::{
@@ -24,6 +25,13 @@ use crate::core::config::{Language, ResolvedCrateConfig};
 use crate::core::ir::ApiSurface;
 
 pub struct RustlerBackend;
+
+/// The surface both the NIF crate and the Elixir modules are generated from.
+fn binding_surface(api: &ApiSurface, config: &ResolvedCrateConfig) -> ApiSurface {
+    let mut surface = crate::backends::ir_order::with_sorted_items(api).with_private_accessor_fields();
+    trait_objects::drop_unbridged_trait_object_items(&mut surface, config);
+    surface
+}
 
 impl Backend for RustlerBackend {
     fn name(&self) -> &str {
@@ -48,10 +56,7 @@ impl Backend for RustlerBackend {
 
     fn generate_bindings(&self, api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
         crate::codegen::config_gen::validate_rust_default_functions(api)?;
-        native::generate_bindings(
-            &crate::backends::ir_order::with_sorted_items(api).with_private_accessor_fields(),
-            config,
-        )
+        native::generate_bindings(&binding_surface(api, config), config)
     }
 
     fn generate_public_api(
@@ -59,10 +64,7 @@ impl Backend for RustlerBackend {
         api: &ApiSurface,
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
-        public_api::generate_public_api(
-            &crate::backends::ir_order::with_sorted_items(api).with_private_accessor_fields(),
-            config,
-        )
+        public_api::generate_public_api(&binding_surface(api, config), config)
     }
 
     fn generate_service_api(

@@ -1,4 +1,6 @@
-use crate::backends::rustler::gen_bindings::helpers::{doc_first_with_deprecation, elixir_safe_param_name};
+use crate::backends::rustler::gen_bindings::helpers::{
+    doc_first_with_deprecation, elixir_enum_return_pipe, elixir_safe_param_name,
+};
 use crate::backends::rustler::gen_bindings::public_api_args::{
     json_encode_param_indices, method_deserialization_introduces_result, nif_arg,
 };
@@ -18,6 +20,7 @@ pub(super) struct TopLevelOpaqueMethodsContext<'a> {
     pub(super) term_decoded_types: &'a AHashSet<String>,
     pub(super) native_mod: &'a str,
     pub(super) app_module: &'a str,
+    pub(super) return_enums: &'a AHashSet<String>,
 }
 
 pub(super) fn append_top_level_opaque_methods(
@@ -51,6 +54,7 @@ pub(super) fn append_top_level_opaque_methods(
         term_decoded_types: context.term_decoded_types,
         native_mod: context.native_mod,
         app_module: context.app_module,
+        return_enums: context.return_enums,
     };
     for opaque_type in api.types.iter().filter(|typ| type_names.contains(typ.name.as_str())) {
         append_type_methods(
@@ -73,6 +77,7 @@ struct OpaqueMethodEmitContext<'a> {
     term_decoded_types: &'a AHashSet<String>,
     native_mod: &'a str,
     app_module: &'a str,
+    return_enums: &'a AHashSet<String>,
 }
 
 fn append_type_methods(
@@ -115,6 +120,12 @@ fn append_method_wrapper(
     let returns_self = matches!(&method.return_type, TypeRef::Named(name) if name == &opaque_type.name);
     let unwrap_result =
         method_deserialization_introduces_result(method, true, context.opaque_types, context.default_types);
+    let pipe = elixir_enum_return_pipe(
+        &method.return_type,
+        !unwrap_result && (method.is_async || method.error_type.is_some()),
+        context.app_module,
+        context.return_enums,
+    );
     content.push_str(&template_env::render(
         "elixir_top_level_opaque_method_wrapper.ex.jinja",
         crate::alef_context! {
@@ -130,6 +141,7 @@ fn append_method_wrapper(
             has_receiver => method.receiver.is_some(),
             app_module => context.app_module,
             type_name => &opaque_type.name,
+            pipe => pipe,
         },
     ));
     content.push('\n');

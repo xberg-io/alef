@@ -1,7 +1,7 @@
 use crate::backends::rustler::elixir_escape::escape_elixir_string_literal;
 use crate::backends::rustler::gen_bindings::helpers::{
-    collect_types_for_nif_derives, elixir_return_typespec, elixir_safe_param_name, elixir_typespec,
-    emit_elixir_doc_attr,
+    collect_types_for_nif_derives, elixir_enum_return_pipe, elixir_enum_return_spec, elixir_return_typespec,
+    elixir_safe_param_name, elixir_typespec, emit_elixir_doc_attr, tagged_return_enum_names,
 };
 use crate::backends::rustler::gen_bindings::public_api_args::{
     emit_tagged_enum_encoder, function_deserialization_introduces_result, json_encode_param_indices, keyword_nif_arg,
@@ -170,6 +170,7 @@ pub(super) fn generate_public_api(
         api.enums.iter().map(|e| (e.name.clone(), e)).collect();
 
     let mut tagged_enums_used: AHashSet<String> = AHashSet::new();
+    let return_enums = tagged_return_enum_names(api);
 
     let (output_dir, mut files) = public_files::generated_module_files(
         api,
@@ -239,6 +240,13 @@ pub(super) fn generate_public_api(
             json_encode_param_indices(&func.params, &opaque_types, &default_types, false, &term_decoded_types);
         let unwrap_deserialization_result =
             function_deserialization_introduces_result(func, &opaque_types, &default_types);
+        let return_pipe = elixir_enum_return_pipe(
+            &func.return_type,
+            !unwrap_deserialization_result && (func.is_async || func.error_type.is_some()),
+            &app_module,
+            &return_enums,
+        );
+        let return_spec = elixir_enum_return_spec(&return_spec, &app_module, &return_enums);
         let tagged_enum_params = tagged_enum_param_map(&func.params, &enum_lookup);
         tagged_enums_used.extend(tagged_enum_params.values().map(|param| param.enum_name.clone()));
 
@@ -328,6 +336,7 @@ pub(super) fn generate_public_api(
                 unwrap_deserialization_result,
                 true,
                 "    ",
+                return_pipe.as_deref(),
             ));
             content.push_str("  end\n\n");
         } else if arity_variants.is_empty() && trailing_optional_count == 0 && !all_params.is_empty() {
@@ -390,6 +399,7 @@ pub(super) fn generate_public_api(
                 unwrap_deserialization_result,
                 false,
                 "    ",
+                return_pipe.as_deref(),
             ));
             content.push_str("  end\n\n");
         }
@@ -528,6 +538,7 @@ pub(super) fn generate_public_api(
                     unwrap_deserialization_result,
                     false,
                     "      ",
+                    return_pipe.as_deref(),
                 ));
                 content.push_str("    end\n");
                 content.push_str("  end\n\n");
@@ -556,6 +567,7 @@ pub(super) fn generate_public_api(
                     unwrap_deserialization_result,
                     false,
                     "    ",
+                    return_pipe.as_deref(),
                 ));
                 content.push_str("  end\n\n");
                 continue;
@@ -626,6 +638,7 @@ pub(super) fn generate_public_api(
                     unwrap_deserialization_result,
                     false,
                     "    ",
+                    return_pipe.as_deref(),
                 ));
                 content.push_str("  end\n\n");
                 continue;
@@ -645,6 +658,7 @@ pub(super) fn generate_public_api(
                     unwrap_deserialization_result,
                     false,
                     "    ",
+                    return_pipe.as_deref(),
                 ));
             } else {
                 content.push_str(&template_env::render(
@@ -661,6 +675,7 @@ pub(super) fn generate_public_api(
                     unwrap_deserialization_result,
                     false,
                     "    ",
+                    return_pipe.as_deref(),
                 ));
             }
             content.push_str("  end\n\n");
@@ -781,6 +796,7 @@ pub(super) fn generate_public_api(
             term_decoded_types: &term_decoded_types,
             native_mod: &native_mod,
             app_module: &app_module,
+            return_enums: &return_enums,
         },
     );
 

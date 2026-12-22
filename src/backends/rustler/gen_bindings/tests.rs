@@ -11,6 +11,8 @@ mod config_marshalling_tests;
 mod determinism;
 mod dto_term_decoding_tests;
 mod scheduler;
+mod tagged_enum_values;
+mod trait_object_items;
 
 fn test_config() -> ResolvedCrateConfig {
     let toml = r#"
@@ -936,5 +938,31 @@ fn trait_send_never_runs_inline_off_a_tokio_runtime() {
     assert!(
         !send_fn.lines().any(|l| l.trim() == "send();"),
         "OwnedEnv::send_and_clear panics on a BEAM-managed thread, so send must not run inline:\n{send_fn}"
+    );
+}
+
+/// `rustler::init!` must name the module the generated `.ex` files declare, also without a
+/// `[crates.elixir]` section.
+#[test]
+fn nif_init_module_defaults_to_the_elixir_app_module() {
+    let toml = r#"
+[workspace]
+languages = ["elixir"]
+
+[[crates]]
+name = "my-lib"
+sources = ["src/lib.rs"]
+"#;
+    let cfg: NewAlefConfig = toml::from_str(toml).expect("test config must parse");
+    let config = cfg.resolve().expect("test config must resolve").remove(0);
+
+    let files = RustlerBackend
+        .generate_bindings(&test_api(), &config)
+        .expect("generate bindings");
+
+    assert!(
+        files[0].content.contains("\"Elixir.MyLib.Native\""),
+        "{}",
+        files[0].content
     );
 }
