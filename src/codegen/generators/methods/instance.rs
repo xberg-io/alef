@@ -247,6 +247,16 @@ pub fn gen_method(
                 cfg.lossy_skip_types,
             );
             let core_call = format!("core_self.{}({call_args})", method.name);
+            let r_async = method.is_async && cfg.async_pattern == AsyncPattern::RBlockOn;
+            // The closure is `'static`, so the receiver moves in and comes back with the result. ~keep
+            let r_async_call = format!(
+                "alef_r_block_on(move || async move {{ let mut core_self = core_self; let result = {core_call}.await; (core_self, result) }})"
+            );
+            let field_conversions = if r_async {
+                field_conversions.replacen("let mut core_self", "let core_self", 1)
+            } else {
+                field_conversions
+            };
             if method.error_type.is_some() {
                 let err_conv = match cfg.async_pattern {
                     AsyncPattern::Pyo3FutureIntoPy => {
@@ -259,7 +269,15 @@ pub fn gen_method(
                     }
                     _ => ".map_err(|e| e.to_string())",
                 };
-                format!("{field_conversions}{core_call}{err_conv}?;\n        Ok(core_self.into())")
+                if r_async {
+                    format!(
+                        "{field_conversions}let (core_self, result) = {r_async_call};\n        result{err_conv}?;\n        Ok(core_self.into())"
+                    )
+                } else {
+                    format!("{field_conversions}{core_call}{err_conv}?;\n        Ok(core_self.into())")
+                }
+            } else if r_async {
+                format!("{field_conversions}let (core_self, _) = {r_async_call};\n        core_self.into()")
             } else {
                 format!("{field_conversions}{core_call};\n        core_self.into()")
             }
@@ -386,6 +404,7 @@ pub fn gen_method(
                 }
                 _ => String::new(),
             };
+            let r_async = method.is_async && cfg.async_pattern == AsyncPattern::RBlockOn;
             if method.error_type.is_some() {
                 let err_conv = match cfg.async_pattern {
                     AsyncPattern::Pyo3FutureIntoPy => {
@@ -393,10 +412,25 @@ pub fn gen_method(
                     }
                     AsyncPattern::NapiNativeAsync => ".map_err(alef_napi_err)",
                     AsyncPattern::WasmNativeAsync => ".map_err(alef_wasm_err)",
+                    AsyncPattern::RBlockOn => {
+                        ".map_err(|e| extendr_api::Error::Other(e.to_string().replace(\":\", \"_\").replace(\"/\", \"_\").replace(\"-\", \"_\").chars().take(255).collect::<String>()))"
+                    }
                     _ => ".map_err(|e| e.to_string())",
                 };
-                let unwrapped = apply_return_newtype_unwrap("result", &method.return_newtype_wrapper);
-                format!("{field_conversions}let result = {core_call}{err_conv}?;\n        Ok({unwrapped}{result_wrap})")
+                if r_async {
+                    let owned = apply_return_newtype_unwrap("v", &method.return_newtype_wrapper);
+                    format!(
+                        "{field_conversions}let result = alef_r_block_on(move || async move {{ {core_call}.await.map(|v| {owned}{result_wrap}) }}){err_conv}?;\n        Ok(result)"
+                    )
+                } else {
+                    let unwrapped = apply_return_newtype_unwrap("result", &method.return_newtype_wrapper);
+                    format!(
+                        "{field_conversions}let result = {core_call}{err_conv}?;\n        Ok({unwrapped}{result_wrap})"
+                    )
+                }
+            } else if r_async {
+                let owned = apply_return_newtype_unwrap(&format!("{core_call}.await"), &method.return_newtype_wrapper);
+                format!("{field_conversions}alef_r_block_on(move || async move {{ {owned}{result_wrap} }})")
             } else {
                 let unwrapped = apply_return_newtype_unwrap(&core_call, &method.return_newtype_wrapper);
                 format!("{field_conversions}{unwrapped}{result_wrap}")
@@ -464,6 +498,11 @@ pub fn gen_method(
                 )
             };
             let core_call = format!("core_self.{}({call_args})", method.name);
+            let core_call = if method.is_async && cfg.async_pattern == AsyncPattern::RBlockOn {
+                format!("alef_r_block_on(move || async move {{ {core_call}.await }})")
+            } else {
+                core_call
+            };
             let result_wrap = if method.returns_cow || method.returns_ref {
                 ".into_owned().into()"
             } else {

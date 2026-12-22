@@ -43,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Dart: a free function taking `Box<dyn Trait>` or `Option<Box<dyn Trait>>` now takes the trait bridge's `{Trait}DartImpl` handle, in both the Rust bridge and the Dart facade, and boxes the handle's callbacks instead of transmuting the wrapper into an unsized trait object; generation fails with the function's name when the trait has no Dart trait bridge (#1196).
 - Dart: a trait bridge now implements methods that take or return `bytes::Bytes` or `serde_json::Value` with the trait's exact types, converting to and from the host callback's `Vec<u8>` and JSON text inside the impl, instead of the lowered `Vec<u8>` / `String` that failed with E0053 (#1195).
+- extendr: async instance methods on non-opaque types are driven to completion with `alef_r_block_on` like async free functions; a `&mut self` receiver moves through the block and back, borrowed outputs are owned inside it, and errors are mapped to `extendr_api::Error` (#1197).
+- WASM: a method or function parameter of type `serde_json::Value` is deserialized from the incoming `JsValue` with `serde_wasm_bindgen` (borrowed mutably for `&mut`, left to the wrapper path for newtype-wrapped values) instead of being passed to `serde_json::from_str`, which did not compile (#1194).
 - `bytes::Bytes`, `Option<Bytes>` and `&Bytes` function and method parameters now compile in the
   FFI, Python, Node, PHP, WASM, Ruby, Elixir, JNI, R, Swift and Dart bindings, as do `Vec<Bytes>` and
   `Vec<Arc<Bytes>>` fields; the Swift methods of value structs accept `Data` (#1178).

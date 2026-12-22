@@ -500,3 +500,108 @@ fn optional_cow_method_return_is_owned() {
         "expected the optional Cow to be owned at the boundary:\n{out}"
     );
 }
+
+/// A method taking `serde_json::Value` receives a `JsValue`; it must be deserialized with
+/// `serde_wasm_bindgen`, never fed to `serde_json::from_str` (a `JsValue` is not a `&str`).
+#[test]
+fn json_param_is_deserialized_from_js_value() {
+    use crate::core::ir::ReceiverKind;
+
+    let method = MethodDef {
+        name: "call".to_string(),
+        params: vec![param("payload", TypeRef::Json)],
+        return_type: TypeRef::Unit,
+        receiver: Some(ReceiverKind::Ref),
+        ..Default::default()
+    };
+    let typ = TypeDef {
+        name: "Client".to_string(),
+        rust_path: "sample_core::Client".to_string(),
+        methods: vec![method.clone()],
+        ..Default::default()
+    };
+
+    let out = gen_method(
+        &method,
+        &mapper(),
+        "Client",
+        "sample_core",
+        &AHashSet::default(),
+        "Wasm",
+        &typ,
+        &AHashSet::default(),
+        &ahash::AHashMap::default(),
+        &[],
+    );
+
+    assert!(!out.contains("serde_json::from_str"), "{out}");
+    assert!(out.contains("serde_wasm_bindgen::from_value"), "{out}");
+}
+
+fn json_method_output(configure: impl FnOnce(&mut ParamDef)) -> String {
+    use crate::core::ir::ReceiverKind;
+
+    let mut payload = param("payload", TypeRef::Json);
+    configure(&mut payload);
+    let method = MethodDef {
+        name: "call".to_string(),
+        params: vec![payload],
+        return_type: TypeRef::Unit,
+        receiver: Some(ReceiverKind::Ref),
+        ..Default::default()
+    };
+    let typ = TypeDef {
+        name: "Client".to_string(),
+        rust_path: "sample_core::Client".to_string(),
+        methods: vec![method.clone()],
+        ..Default::default()
+    };
+    gen_method(
+        &method,
+        &mapper(),
+        "Client",
+        "sample_core",
+        &AHashSet::default(),
+        "Wasm",
+        &typ,
+        &AHashSet::default(),
+        &ahash::AHashMap::default(),
+        &[],
+    )
+}
+
+#[test]
+fn mutable_json_ref_param_is_borrowed_mutably() {
+    let out = json_method_output(|p| {
+        p.is_ref = true;
+        p.is_mut = true;
+    });
+    assert!(
+        out.contains("&mut serde_wasm_bindgen::from_value::<serde_json::Value>(payload)"),
+        "{out}"
+    );
+}
+
+#[test]
+fn optional_mutable_json_ref_param_is_borrowed_mutably() {
+    let out = json_method_output(|p| {
+        p.is_ref = true;
+        p.is_mut = true;
+        p.optional = true;
+    });
+    assert!(out.contains(".as_mut()"), "{out}");
+    assert!(!out.contains(".as_ref()"), "{out}");
+}
+
+#[test]
+fn wrapped_json_param_keeps_the_wrapper_conversion() {
+    let out = json_method_output(|p| {
+        p.is_ref = true;
+        p.newtype_wrapper = Some("Payload".to_string());
+    });
+    assert!(out.contains("&payload_newtype"), "{out}");
+    assert!(
+        !out.contains("from_value::<serde_json::Value>(payload)"),
+        "a wrapped Json param is already decoded before the call: {out}"
+    );
+}
