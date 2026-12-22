@@ -294,6 +294,11 @@ pub fn gen_method(
                 )
             };
             let core_call = format!("core_self.{}({call_args})", method.name);
+            let core_call = if method.is_async && cfg.async_pattern == AsyncPattern::RBlockOn {
+                format!("alef_r_block_on(move || async move {{ {core_call}.await }})")
+            } else {
+                core_call
+            };
             let core_call = if pyo3_sync_detach {
                 format!("py.detach(move || {core_call})")
             } else {
@@ -393,6 +398,9 @@ pub fn gen_method(
                     }
                     AsyncPattern::NapiNativeAsync => ".map_err(alef_napi_err)",
                     AsyncPattern::WasmNativeAsync => ".map_err(alef_wasm_err)",
+                    AsyncPattern::RBlockOn => {
+                        ".map_err(|e| extendr_api::Error::Other(e.to_string().replace(\":\", \"_\").replace(\"/\", \"_\").replace(\"-\", \"_\").chars().take(255).collect::<String>()))"
+                    }
                     _ => ".map_err(|e| e.to_string())",
                 };
                 let unwrapped = apply_return_newtype_unwrap("result", &method.return_newtype_wrapper);
@@ -464,6 +472,11 @@ pub fn gen_method(
                 )
             };
             let core_call = format!("core_self.{}({call_args})", method.name);
+            let core_call = if method.is_async && cfg.async_pattern == AsyncPattern::RBlockOn {
+                format!("alef_r_block_on(move || async move {{ {core_call}.await }})")
+            } else {
+                core_call
+            };
             let result_wrap = if method.returns_cow || method.returns_ref {
                 ".into_owned().into()"
             } else {
