@@ -48,55 +48,17 @@ pub fn parse_rustdoc_sections(doc: &str) -> RustdocSections {
     if doc.trim().is_empty() {
         return RustdocSections::default();
     }
-    let mut summary = String::new();
-    let mut arguments: Option<String> = None;
-    let mut returns: Option<String> = None;
-    let mut errors: Option<String> = None;
-    let mut panics: Option<String> = None;
-    let mut safety: Option<String> = None;
-    let mut example: Option<String> = None;
-    let mut current: Option<&'static str> = None;
-    let mut buf = String::new();
+    let mut acc = SectionAccumulator::default();
     let mut in_fence = false;
     // While true, incoming lines belong to a section owned elsewhere (see
-    // `BOLD_LABEL_ONLY_SECTION_NAMES`) and must not be folded into `buf`.
+    // `BOLD_LABEL_ONLY_SECTION_NAMES`) and must not be folded into the buffer.
     let mut dropping = false;
-    let flush = |target: Option<&'static str>,
-                 buf: &mut String,
-                 summary: &mut String,
-                 arguments: &mut Option<String>,
-                 returns: &mut Option<String>,
-                 errors: &mut Option<String>,
-                 panics: &mut Option<String>,
-                 safety: &mut Option<String>,
-                 example: &mut Option<String>| {
-        let body = std::mem::take(buf).trim().to_string();
-        if body.is_empty() {
-            return;
-        }
-        match target {
-            None => {
-                if !summary.is_empty() {
-                    summary.push('\n');
-                }
-                summary.push_str(&body);
-            }
-            Some("arguments") => *arguments = Some(body),
-            Some("returns") => *returns = Some(body),
-            Some("errors") => *errors = Some(body),
-            Some("panics") => *panics = Some(body),
-            Some("safety") => *safety = Some(body),
-            Some("example") => *example = Some(body),
-            _ => {}
-        }
-    };
     for line in doc.lines() {
         let trimmed = line.trim_start();
         if trimmed.starts_with("```") {
             in_fence = !in_fence;
             if !dropping {
-                buf.push_str(line);
-                buf.push('\n');
+                acc.push_line(line);
             }
             continue;
         }
@@ -112,62 +74,62 @@ pub fn parse_rustdoc_sections(doc: &str) -> RustdocSections {
                 _ => None,
             };
             if target.is_some() {
-                flush(
-                    current,
-                    &mut buf,
-                    &mut summary,
-                    &mut arguments,
-                    &mut returns,
-                    &mut errors,
-                    &mut panics,
-                    &mut safety,
-                    &mut example,
-                );
-                current = target;
+                acc.flush();
+                acc.current = target;
                 dropping = false;
                 continue;
             }
             if BOLD_LABEL_ONLY_SECTION_NAMES.contains(&head.as_str()) {
-                flush(
-                    current,
-                    &mut buf,
-                    &mut summary,
-                    &mut arguments,
-                    &mut returns,
-                    &mut errors,
-                    &mut panics,
-                    &mut safety,
-                    &mut example,
-                );
-                current = None;
+                acc.flush();
+                acc.current = None;
                 dropping = true;
                 continue;
             }
         }
         if !dropping {
-            buf.push_str(line);
-            buf.push('\n');
+            acc.push_line(line);
         }
     }
-    flush(
-        current,
-        &mut buf,
-        &mut summary,
-        &mut arguments,
-        &mut returns,
-        &mut errors,
-        &mut panics,
-        &mut safety,
-        &mut example,
-    );
-    RustdocSections {
-        summary,
-        arguments,
-        returns,
-        errors,
-        panics,
-        safety,
-        example,
+    acc.flush();
+    acc.sections
+}
+
+/// Accumulates the lines of the rustdoc section currently being read and files the finished
+/// body into the matching [`RustdocSections`] field.
+#[derive(Default)]
+struct SectionAccumulator {
+    sections: RustdocSections,
+    buf: String,
+    current: Option<&'static str>,
+}
+
+impl SectionAccumulator {
+    fn push_line(&mut self, line: &str) {
+        self.buf.push_str(line);
+        self.buf.push('\n');
+    }
+
+    fn flush(&mut self) {
+        let body = std::mem::take(&mut self.buf).trim().to_string();
+        if body.is_empty() {
+            return;
+        }
+        let sections = &mut self.sections;
+        match self.current {
+            None => {
+                if !sections.summary.is_empty() {
+                    sections.summary.push('\n');
+                }
+                sections.summary.push_str(&body);
+            }
+            Some("arguments") => sections.arguments = Some(body),
+            Some("returns") => sections.returns = Some(body),
+            Some("errors") => sections.errors = Some(body),
+            Some("panics") => sections.panics = Some(body),
+            Some("safety") => sections.safety = Some(body),
+            Some("example") => sections.example = Some(body),
+            _ => {}
+        }
     }
 }
 

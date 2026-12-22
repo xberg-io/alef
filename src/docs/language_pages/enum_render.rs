@@ -81,6 +81,50 @@ fn enum_value_label(en: &EnumDef, variant: &EnumVariant, lang: Language, api: &A
     }
 }
 
+fn variant_description(
+    en: &EnumDef,
+    variant: &EnumVariant,
+    lang: Language,
+    api: &ApiSurface,
+    ffi_prefix: &str,
+) -> String {
+    let mut vdoc = if !variant.doc.is_empty() {
+        clean_doc_inline_in_api(&variant.doc, lang, api, Some(&en.name), ffi_prefix)
+    } else {
+        generate_enum_variant_description(&variant.name)
+    };
+    let variant_fields: Vec<_> = if lang == Language::Rust {
+        variant.fields.iter().collect()
+    } else {
+        binding_fields(&variant.fields).collect()
+    };
+    if !variant_fields.is_empty() {
+        let (fields_desc, fields_label) = variant_field_descriptions(
+            en,
+            variant,
+            &variant_fields,
+            api,
+            |name| field_name(name, lang),
+            |f| doc_type(&f.ty, lang, ffi_prefix),
+        );
+        vdoc = format!("{vdoc} — {fields_label}: {}", fields_desc.join(", "));
+    }
+    if let Some(ref since) = variant.version.since {
+        let since = version_labels::major_minor(since);
+        vdoc = format!("{vdoc} — **Since:** `v{since}`");
+    }
+    if let Some(ref dep) = variant.version.deprecated {
+        let dep_note = match (&dep.since, &dep.note) {
+            (Some(s), Some(n)) => format!("Deprecated since `v{}`: {n}", version_labels::major_minor(s)),
+            (Some(s), None) => format!("Deprecated since `v{}`", version_labels::major_minor(s)),
+            (None, Some(n)) => format!("Deprecated: {n}"),
+            (None, None) => "Deprecated".to_string(),
+        };
+        vdoc = format!("{vdoc} — {dep_note}");
+    }
+    vdoc
+}
+
 pub(super) fn render_enum(
     en: &EnumDef,
     lang: Language,
@@ -121,40 +165,7 @@ pub(super) fn render_enum(
     out.push_str("|-------|-------------|\n");
     for variant in &en.variants {
         let vname = enum_value_label(en, variant, lang, api, ffi_prefix);
-        let mut vdoc = if !variant.doc.is_empty() {
-            clean_doc_inline_in_api(&variant.doc, lang, api, Some(&en.name), ffi_prefix)
-        } else {
-            generate_enum_variant_description(&variant.name)
-        };
-        let variant_fields: Vec<_> = if lang == Language::Rust {
-            variant.fields.iter().collect()
-        } else {
-            binding_fields(&variant.fields).collect()
-        };
-        if !variant_fields.is_empty() {
-            let (fields_desc, fields_label) = variant_field_descriptions(
-                en,
-                variant,
-                &variant_fields,
-                api,
-                |name| field_name(name, lang),
-                |f| doc_type(&f.ty, lang, ffi_prefix),
-            );
-            vdoc = format!("{vdoc} — {fields_label}: {}", fields_desc.join(", "));
-        }
-        if let Some(ref since) = variant.version.since {
-            let since = version_labels::major_minor(since);
-            vdoc = format!("{vdoc} — **Since:** `v{since}`");
-        }
-        if let Some(ref dep) = variant.version.deprecated {
-            let dep_note = match (&dep.since, &dep.note) {
-                (Some(s), Some(n)) => format!("Deprecated since `v{}`: {n}", version_labels::major_minor(s)),
-                (Some(s), None) => format!("Deprecated since `v{}`", version_labels::major_minor(s)),
-                (None, Some(n)) => format!("Deprecated: {n}"),
-                (None, None) => "Deprecated".to_string(),
-            };
-            vdoc = format!("{vdoc} — {dep_note}");
-        }
+        let vdoc = variant_description(en, variant, lang, api, ffi_prefix);
         out.push_str(&template_env::render(
             "variant_row.jinja",
             crate::alef_context! { name => escape_table_cell(&vname), doc => escape_table_cell(&vdoc) },

@@ -34,14 +34,8 @@ pub(super) fn emit_python_visitor_context_assertions(out: &mut String) {
     ));
 }
 
-/// Emit a Python visitor method for a callback action.
-pub(super) fn emit_python_visitor_method(
-    out: &mut String,
-    method_name: &str,
-    action: &CallbackAction,
-    probe_method: Option<&str>,
-) {
-    let params = match method_name {
+fn visitor_method_params(method_name: &str) -> &'static str {
+    match method_name {
         "visit_link" => "self, ctx, href, text, title",
         "visit_image" => "self, ctx, src, alt, title",
         "visit_heading" => "self, ctx, level, text, id",
@@ -74,7 +68,17 @@ pub(super) fn emit_python_visitor_method(
         "visit_list_start" => "self, ctx, ordered, *args",
         "visit_list_end" => "self, ctx, ordered, output, *args",
         _ => "self, ctx, *args",
-    };
+    }
+}
+
+/// Emit a Python visitor method for a callback action.
+pub(super) fn emit_python_visitor_method(
+    out: &mut String,
+    method_name: &str,
+    action: &CallbackAction,
+    probe_method: Option<&str>,
+) {
+    let params = visitor_method_params(method_name);
 
     // Pre-compute action type and values
     let (action_type, action_value, action_template, return_form) = match action {

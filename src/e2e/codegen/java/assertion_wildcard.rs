@@ -24,16 +24,53 @@ fn wildcard_lambda_param(assertion: &Assertion) -> String {
     format!("e{:x}", hasher.finish() & 0xffff_ffff)
 }
 
+/// The bracket-wildcard path a traversal assertion targets: the full `field` and its split into
+/// the array to stream over and the per-element remainder.
+pub(super) struct WildcardPath<'a> {
+    pub field: &'a str,
+    pub array_part: &'a str,
+    pub elem_part: &'a str,
+}
+
+fn wildcard_array_accessor(result_var: &str, field_resolver: &FieldResolver, array_part: &str) -> String {
+    if array_part.is_empty() {
+        return result_var.to_string();
+    }
+    let accessor = field_resolver.accessor(array_part, "java", result_var);
+    // Nullable list getters come back as `@Nullable List<T>`; `.stream()` on null would
+    // NPE, so fall back to an empty list exactly as the count assertions do. ~keep
+    if field_resolver.is_optional(field_resolver.resolve(array_part)) {
+        format!("java.util.Optional.ofNullable({accessor}).orElse(java.util.List.of())")
+    } else {
+        accessor
+    }
+}
+
+fn push_contains_line(out: &mut String, negated: bool, expr: &str, field: &str, escaped: &str) {
+    if negated {
+        out.push_str(&format!(
+            "        assertFalse({expr}, \"expected no element of '{field}' to contain: {escaped}\");\n"
+        ));
+    } else {
+        out.push_str(&format!(
+            "        assertTrue({expr}, \"expected some element of '{field}' to contain: {escaped}\");\n"
+        ));
+    }
+}
+
 /// Emit `assertTrue(<array>.stream().anyMatch(e -> …))` for a bracket-wildcard path.
 pub(super) fn render_wildcard_assertion(
     out: &mut String,
     assertion: &Assertion,
     result_var: &str,
     field_resolver: &FieldResolver,
-    field: &str,
-    array_part: &str,
-    elem_part: &str,
+    path: &WildcardPath<'_>,
 ) {
+    let WildcardPath {
+        field,
+        array_part,
+        elem_part,
+    } = *path;
     // `wildcard_split` consumes the first `[].` only, so a doubly-nested path leaves a second
     // wildcard in `elem_part` that the element accessor below would lower to index 0. ~keep
     if let Some(line) = nested_wildcard_skip_line("        ", "//", field, elem_part) {
@@ -41,18 +78,7 @@ pub(super) fn render_wildcard_assertion(
         out.push('\n');
         return;
     }
-    let array_accessor = if array_part.is_empty() {
-        result_var.to_string()
-    } else {
-        let accessor = field_resolver.accessor(array_part, "java", result_var);
-        // Nullable list getters come back as `@Nullable List<T>`; `.stream()` on null would
-        // NPE, so fall back to an empty list exactly as the count assertions do. ~keep
-        if field_resolver.is_optional(field_resolver.resolve(array_part)) {
-            format!("java.util.Optional.ofNullable({accessor}).orElse(java.util.List.of())")
-        } else {
-            accessor
-        }
-    };
+    let array_accessor = wildcard_array_accessor(result_var, field_resolver, array_part);
     let param = wildcard_lambda_param(assertion);
     // `element_accessor`, not `accessor`: the path is already element-relative, so the
     // result-anchoring `accessor` applies would re-prefix it with the container. ~keep
@@ -80,15 +106,7 @@ pub(super) fn render_wildcard_assertion(
                 ));
                 return;
             };
-            if assertion.assertion_type == "contains" {
-                out.push_str(&format!(
-                    "        assertTrue({expr}, \"expected some element of '{field}' to contain: {escaped}\");\n"
-                ));
-            } else {
-                out.push_str(&format!(
-                    "        assertFalse({expr}, \"expected no element of '{field}' to contain: {escaped}\");\n"
-                ));
-            }
+            push_contains_line(out, assertion.assertion_type != "contains", &expr, field, &escaped);
         }
         "contains" | "contains_all" | "not_contains" => {
             let Some(values) = &assertion.values else {
@@ -98,19 +116,8 @@ pub(super) fn render_wildcard_assertion(
                 return;
             };
             let negated = assertion.assertion_type == "not_contains";
-            for value in values {
-                let Some((expr, escaped)) = any_match(value) else {
-                    continue;
-                };
-                if negated {
-                    out.push_str(&format!(
-                        "        assertFalse({expr}, \"expected no element of '{field}' to contain: {escaped}\");\n"
-                    ));
-                } else {
-                    out.push_str(&format!(
-                        "        assertTrue({expr}, \"expected some element of '{field}' to contain: {escaped}\");\n"
-                    ));
-                }
+            for (expr, escaped) in values.iter().filter_map(any_match) {
+                push_contains_line(out, negated, &expr, field, &escaped);
             }
         }
         "not_empty" => {

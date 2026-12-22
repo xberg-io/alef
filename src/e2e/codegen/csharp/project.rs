@@ -93,6 +93,57 @@ pub(super) fn render_csproj(
     )
 }
 
+fn push_native_env_helper(out: &mut String) {
+    out.push_str("    // libc setenv — Environment.SetEnvironmentVariable does not reliably propagate to the\n");
+    out.push_str("    // native getenv the underlying library reads, so set it through the C runtime directly.\n");
+    out.push_str("    [System.Runtime.InteropServices.DllImport(\"libc\", SetLastError = true)]\n");
+    out.push_str("    private static extern int setenv(string name, string value, int overwrite);\n\n");
+    out.push_str("    private static void SetNativeEnv(string name, string value)\n");
+    out.push_str("    {\n");
+    out.push_str("        Environment.SetEnvironmentVariable(name, value);\n");
+    out.push_str("        if (!OperatingSystem.IsWindows())\n");
+    out.push_str("        {\n");
+    out.push_str("            try { setenv(name, value, 1); } catch { }\n");
+    out.push_str("        }\n");
+    out.push_str("    }\n\n");
+}
+
+fn push_repo_root_walk(out: &mut String, test_documents_dir: &str) {
+    let _ = writeln!(
+        out,
+        "        // Walk up from the assembly directory until we find the repo root."
+    );
+    let _ = writeln!(
+        out,
+        "        // Prefer a sibling {test_documents_dir}/ directory (chdir into it so that"
+    );
+    out.push_str("        // fixture paths like \"docx/fake.docx\" resolve relative to it). If that\n");
+    out.push_str("        // is absent (projects with no document fixtures), fall\n");
+    out.push_str("        // back to a sibling alef.toml or fixtures/ marker as the repo root.\n");
+    out.push_str("        var dir = new DirectoryInfo(AppContext.BaseDirectory);\n");
+    out.push_str("        DirectoryInfo? repoRoot = null;\n");
+    out.push_str("        while (dir != null)\n");
+    out.push_str("        {\n");
+    let _ = writeln!(
+        out,
+        "            var documentsCandidate = Path.Combine(dir.FullName, \"{test_documents_dir}\");"
+    );
+    out.push_str("            if (Directory.Exists(documentsCandidate))\n");
+    out.push_str("            {\n");
+    out.push_str("                repoRoot = dir;\n");
+    out.push_str("                Directory.SetCurrentDirectory(documentsCandidate);\n");
+    out.push_str("                break;\n");
+    out.push_str("            }\n");
+    out.push_str("            if (File.Exists(Path.Combine(dir.FullName, \"alef.toml\"))\n");
+    out.push_str("                || Directory.Exists(Path.Combine(dir.FullName, \"fixtures\")))\n");
+    out.push_str("            {\n");
+    out.push_str("                repoRoot = dir;\n");
+    out.push_str("                break;\n");
+    out.push_str("            }\n");
+    out.push_str("            dir = dir.Parent;\n");
+    out.push_str("        }\n");
+}
+
 pub(super) fn render_test_setup(
     needs_mock_server: bool,
     disable_test_parallelization: bool,
@@ -131,18 +182,7 @@ pub(super) fn render_test_setup(
     // the native `getenv` the underlying FFI library reads (e.g. SSRF allow-listing for
     // loopback mock-server URLs), so push the value through the C runtime as well.
     if !env.is_empty() {
-        out.push_str("    // libc setenv — Environment.SetEnvironmentVariable does not reliably propagate to the\n");
-        out.push_str("    // native getenv the underlying library reads, so set it through the C runtime directly.\n");
-        out.push_str("    [System.Runtime.InteropServices.DllImport(\"libc\", SetLastError = true)]\n");
-        out.push_str("    private static extern int setenv(string name, string value, int overwrite);\n\n");
-        out.push_str("    private static void SetNativeEnv(string name, string value)\n");
-        out.push_str("    {\n");
-        out.push_str("        Environment.SetEnvironmentVariable(name, value);\n");
-        out.push_str("        if (!OperatingSystem.IsWindows())\n");
-        out.push_str("        {\n");
-        out.push_str("            try { setenv(name, value, 1); } catch { }\n");
-        out.push_str("        }\n");
-        out.push_str("    }\n\n");
+        push_native_env_helper(&mut out);
     }
     out.push_str("    [ModuleInitializer]\n");
     out.push_str("    internal static void Init()\n");
@@ -162,39 +202,7 @@ pub(super) fn render_test_setup(
         out.push('\n');
     }
 
-    let _ = writeln!(
-        out,
-        "        // Walk up from the assembly directory until we find the repo root."
-    );
-    let _ = writeln!(
-        out,
-        "        // Prefer a sibling {test_documents_dir}/ directory (chdir into it so that"
-    );
-    out.push_str("        // fixture paths like \"docx/fake.docx\" resolve relative to it). If that\n");
-    out.push_str("        // is absent (projects with no document fixtures), fall\n");
-    out.push_str("        // back to a sibling alef.toml or fixtures/ marker as the repo root.\n");
-    out.push_str("        var dir = new DirectoryInfo(AppContext.BaseDirectory);\n");
-    out.push_str("        DirectoryInfo? repoRoot = null;\n");
-    out.push_str("        while (dir != null)\n");
-    out.push_str("        {\n");
-    let _ = writeln!(
-        out,
-        "            var documentsCandidate = Path.Combine(dir.FullName, \"{test_documents_dir}\");"
-    );
-    out.push_str("            if (Directory.Exists(documentsCandidate))\n");
-    out.push_str("            {\n");
-    out.push_str("                repoRoot = dir;\n");
-    out.push_str("                Directory.SetCurrentDirectory(documentsCandidate);\n");
-    out.push_str("                break;\n");
-    out.push_str("            }\n");
-    out.push_str("            if (File.Exists(Path.Combine(dir.FullName, \"alef.toml\"))\n");
-    out.push_str("                || Directory.Exists(Path.Combine(dir.FullName, \"fixtures\")))\n");
-    out.push_str("            {\n");
-    out.push_str("                repoRoot = dir;\n");
-    out.push_str("                break;\n");
-    out.push_str("            }\n");
-    out.push_str("            dir = dir.Parent;\n");
-    out.push_str("        }\n");
+    push_repo_root_walk(&mut out, test_documents_dir);
     if needs_mock_server {
         out.push('\n');
         let mock_server_code = crate::e2e::template_env::render(

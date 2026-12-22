@@ -473,6 +473,118 @@ pub fn gen_wasm_error_methods(error: &ErrorDef, core_import: &str, wasm_prefix: 
     format!("{struct_def}\n\n{impl_block}")
 }
 
+struct NapiInfoMembers {
+    fields: Vec<String>,
+    methods: Vec<String>,
+    ctor_assignments: Vec<String>,
+}
+
+const NAPI_INFO_CODE_METHOD: &str = concat!(
+    "    /// Stable numeric error code identifying the specific error variant.\n",
+    "    #[napi(js_name = \"code\")]\n",
+    "    pub fn code(&self) -> u32 {\n",
+    "        self.code\n",
+    "    }",
+);
+
+const NAPI_INFO_STATUS_CODE_METHOD: &str = concat!(
+    "    /// HTTP status code for this error (0 means no associated status).\n",
+    "    #[napi(js_name = \"statusCode\")]\n",
+    "    pub fn status_code(&self) -> u16 {\n",
+    "        self.status_code\n",
+    "    }",
+);
+
+const NAPI_INFO_IS_TRANSIENT_METHOD: &str = concat!(
+    "    /// Returns `true` if the error is transient and a retry may succeed.\n",
+    "    #[napi(js_name = \"isTransient\")]\n",
+    "    pub fn is_transient(&self) -> bool {\n",
+    "        self.is_transient\n",
+    "    }",
+);
+
+const NAPI_INFO_ERROR_TYPE_METHOD: &str = concat!(
+    "    /// Machine-readable error category string for matching and logging.\n",
+    "    #[napi(js_name = \"errorType\")]\n",
+    "    pub fn error_type(&self) -> String {\n",
+    "        self.error_type.clone()\n",
+    "    }",
+);
+
+fn napi_info_members(error: &ErrorDef, code_fn_name: &str) -> NapiInfoMembers {
+    let mut fields = vec!["    pub code: u32,".to_string()];
+    let mut methods = vec![NAPI_INFO_CODE_METHOD.to_string()];
+    let mut ctor_assignments = vec![format!("        code: {code_fn_name}(e),")];
+
+    for method in &error.methods {
+        match method.name.as_str() {
+            "status_code" => {
+                fields.push("    pub status_code: u16,".to_string());
+                methods.push(NAPI_INFO_STATUS_CODE_METHOD.to_string());
+                ctor_assignments.push("        status_code: e.status_code(),".to_string());
+            }
+            "is_transient" => {
+                fields.push("    pub is_transient: bool,".to_string());
+                methods.push(NAPI_INFO_IS_TRANSIENT_METHOD.to_string());
+                ctor_assignments.push("        is_transient: e.is_transient(),".to_string());
+            }
+            "error_type" => {
+                fields.push("    pub error_type: String,".to_string());
+                methods.push(NAPI_INFO_ERROR_TYPE_METHOD.to_string());
+                ctor_assignments.push("        error_type: e.error_type().to_string(),".to_string());
+            }
+            other => {
+                let Some((_, optional)) = duration_methods(error).into_iter().find(|(m, _)| m.name == other) else {
+                    continue;
+                };
+                let ty = millis_type(optional, "i64");
+                fields.push(format!("    pub {other}: {ty},"));
+                methods.push(format!(
+                    "    /// `{other}` in whole milliseconds{}.\n    #[napi(js_name = \"{}\")]\n    pub fn {other}(&self) -> {ty} {{\n        self.{other}\n    }}",
+                    if optional { " (null when absent)" } else { "" },
+                    heck::ToLowerCamelCase::to_lower_camel_case(other),
+                ));
+                ctor_assignments.push(format!(
+                    "        {other}: {},",
+                    millis_expr(&format!("e.{other}()"), optional, "i64")
+                ));
+            }
+        }
+    }
+
+    NapiInfoMembers {
+        fields,
+        methods,
+        ctor_assignments,
+    }
+}
+
+fn napi_error_code_fn(error: &ErrorDef, rust_path: &str, code_fn_name: &str) -> String {
+    let mut code_match_arms = Vec::with_capacity(error.variants.len());
+    for variant in &error.variants {
+        let pattern = error_variant_wildcard_pattern(&rust_path, variant);
+        let code = variant
+            .taxonomy(&error.rust_path)
+            .map_or(crate::core::ir::ApiSurface::FFI_ERROR_CODE_UNKNOWN, |taxonomy| {
+                taxonomy.code
+            });
+        code_match_arms.push(format!("        {pattern} => {code},"));
+    }
+    let unknown_code = crate::core::ir::ApiSurface::FFI_ERROR_CODE_UNKNOWN;
+    format!(
+        "/// Resolve the stable numeric error code for a `{rust_path}` variant.\n\
+         #[allow(dead_code)]\n\
+         fn {code_fn_name}(e: &{rust_path}) -> u32 {{\n\
+             \x20   #[allow(unreachable_patterns)]\n\
+             \x20   match e {{\n\
+         {}\n\
+             \x20       _ => {unknown_code},\n\
+             \x20   }}\n\
+         }}",
+        code_match_arms.join("\n"),
+    )
+}
+
 /// Generate a `#[napi]` companion struct for error introspection, exposing
 /// the whitelisted methods as `#[napi]` getter methods.
 ///
@@ -498,109 +610,16 @@ pub fn gen_napi_error_class(error: &ErrorDef, core_import: &str) -> String {
     let snake_name = to_snake_case(&error.name);
     let code_fn_name = format!("{snake_name}_error_code");
 
-    let mut fields = vec!["    pub code: u32,".to_string()];
-    let mut methods = vec![
-        concat!(
-            "    /// Stable numeric error code identifying the specific error variant.\n",
-            "    #[napi(js_name = \"code\")]\n",
-            "    pub fn code(&self) -> u32 {\n",
-            "        self.code\n",
-            "    }",
-        )
-        .to_string(),
-    ];
-    let mut ctor_assignments = vec![format!("        code: {code_fn_name}(e),")];
-
     let struct_name = format!("Js{}Info", error.name);
-
-    for method in &error.methods {
-        match method.name.as_str() {
-            "status_code" => {
-                fields.push("    pub status_code: u16,".to_string());
-                methods.push(
-                    concat!(
-                        "    /// HTTP status code for this error (0 means no associated status).\n",
-                        "    #[napi(js_name = \"statusCode\")]\n",
-                        "    pub fn status_code(&self) -> u16 {\n",
-                        "        self.status_code\n",
-                        "    }",
-                    )
-                    .to_string(),
-                );
-                ctor_assignments.push("        status_code: e.status_code(),".to_string());
-            }
-            "is_transient" => {
-                fields.push("    pub is_transient: bool,".to_string());
-                methods.push(
-                    concat!(
-                        "    /// Returns `true` if the error is transient and a retry may succeed.\n",
-                        "    #[napi(js_name = \"isTransient\")]\n",
-                        "    pub fn is_transient(&self) -> bool {\n",
-                        "        self.is_transient\n",
-                        "    }",
-                    )
-                    .to_string(),
-                );
-                ctor_assignments.push("        is_transient: e.is_transient(),".to_string());
-            }
-            "error_type" => {
-                fields.push("    pub error_type: String,".to_string());
-                methods.push(
-                    concat!(
-                        "    /// Machine-readable error category string for matching and logging.\n",
-                        "    #[napi(js_name = \"errorType\")]\n",
-                        "    pub fn error_type(&self) -> String {\n",
-                        "        self.error_type.clone()\n",
-                        "    }",
-                    )
-                    .to_string(),
-                );
-                ctor_assignments.push("        error_type: e.error_type().to_string(),".to_string());
-            }
-            other => {
-                let Some((_, optional)) = duration_methods(error).into_iter().find(|(m, _)| m.name == other) else {
-                    continue;
-                };
-                let ty = millis_type(optional, "i64");
-                fields.push(format!("    pub {other}: {ty},"));
-                methods.push(format!(
-                    "    /// `{other}` in whole milliseconds{}.\n    #[napi(js_name = \"{}\")]\n    pub fn {other}(&self) -> {ty} {{\n        self.{other}\n    }}",
-                    if optional { " (null when absent)" } else { "" },
-                    heck::ToLowerCamelCase::to_lower_camel_case(other),
-                ));
-                ctor_assignments.push(format!(
-                    "        {other}: {},",
-                    millis_expr(&format!("e.{other}()"), optional, "i64")
-                ));
-            }
-        }
-    }
+    let NapiInfoMembers {
+        fields,
+        methods,
+        ctor_assignments,
+    } = napi_info_members(error, &code_fn_name);
 
     let struct_def = format!("#[napi]\npub struct {struct_name} {{\n{}\n}}", fields.join("\n"));
 
-    let mut code_match_arms = Vec::with_capacity(error.variants.len());
-    for variant in &error.variants {
-        let pattern = error_variant_wildcard_pattern(&rust_path, variant);
-        let code = variant
-            .taxonomy(&error.rust_path)
-            .map_or(crate::core::ir::ApiSurface::FFI_ERROR_CODE_UNKNOWN, |taxonomy| {
-                taxonomy.code
-            });
-        code_match_arms.push(format!("        {pattern} => {code},"));
-    }
-    let unknown_code = crate::core::ir::ApiSurface::FFI_ERROR_CODE_UNKNOWN;
-    let code_fn = format!(
-        "/// Resolve the stable numeric error code for a `{rust_path}` variant.\n\
-         #[allow(dead_code)]\n\
-         fn {code_fn_name}(e: &{rust_path}) -> u32 {{\n\
-             \x20   #[allow(unreachable_patterns)]\n\
-             \x20   match e {{\n\
-         {}\n\
-             \x20       _ => {unknown_code},\n\
-             \x20   }}\n\
-         }}",
-        code_match_arms.join("\n"),
-    );
+    let code_fn = napi_error_code_fn(error, &rust_path, &code_fn_name);
 
     let from_fn = format!(
         "#[allow(dead_code)]\nfn {snake_name}_info(e: &{rust_path}) -> {struct_name} {{\n    {struct_name} {{\n{}\n    }}\n}}",

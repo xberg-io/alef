@@ -55,6 +55,61 @@ fn sanitize_uri_query(path: &str) -> String {
 /// shared [`client::http_call::render_http_test`] driver drives the call sequence.
 pub(super) struct JavaTestClientRenderer;
 
+fn request_path(ctx: &client::CallCtx<'_>) -> String {
+    // Appends query params when present.
+    //
+    // `ctx.path` is `/fixtures/{id}{request.path}` and `request.path` already
+    // embeds the fixture's query string when it has one. `ctx.query_params`
+    // mirrors that same query, so appending it onto a path that already
+    // contains `?` produces a malformed double-query (`/p?x=1?x=1`). Only
+    // append when the path carries no query component of its own.
+    if ctx.query_params.is_empty() || ctx.path.contains('?') {
+        sanitize_uri_query(ctx.path)
+    } else {
+        let pairs: Vec<String> = ctx
+            .query_params
+            .iter()
+            .map(|(k, v)| {
+                let val_str = match v {
+                    serde_json::Value::String(s) => s.clone(),
+                    other => other.to_string(),
+                };
+                // Percent-encode so values with spaces/reserved characters yield a valid
+                // URI literal (java.net.URI.create rejects raw spaces).
+                format!(
+                    "{}={}",
+                    super::super::percent_encode_query(k),
+                    super::super::percent_encode_query(&val_str)
+                )
+            })
+            .collect();
+        format!("{}?{}", ctx.path, pairs.join("&"))
+    }
+}
+
+fn body_publisher(ctx: &client::CallCtx<'_>) -> String {
+    if let Some(body) = ctx.body {
+        // String bodies are sent raw only for form/multipart content types, where the
+        // fixture value is already pre-encoded wire content. Otherwise (JSON, the
+        // default), string bodies must be JSON-encoded like any other value — matching
+        // the Python (`json.dumps`) and Node (`JSON.stringify`) backends — so a plain
+        // string body becomes a quoted JSON string rather than raw, invalid JSON.
+        let is_raw_text_content_type =
+            client::effective_content_type(ctx).is_some_and(client::is_raw_text_content_type);
+        let body_str = match body {
+            serde_json::Value::String(s) if is_raw_text_content_type => s.clone(),
+            other => serde_json::to_string(other).unwrap_or_default(),
+        };
+        // A full literal expression (see `values::java_string_literal`): quoted, or
+        // `+`-chunked when the fixture body is long enough to threaten the JVM's
+        // 65535-byte constant cap.
+        let literal = super::values::java_string_literal(&body_str);
+        format!("java.net.http.HttpRequest.BodyPublishers.ofString({literal})")
+    } else {
+        "java.net.http.HttpRequest.BodyPublishers.noBody()".to_string()
+    }
+}
+
 impl client::TestClientRenderer for JavaTestClientRenderer {
     fn language_name(&self) -> &'static str {
         "java"
@@ -102,56 +157,9 @@ impl client::TestClientRenderer for JavaTestClientRenderer {
 
         let method = ctx.method.to_uppercase();
 
-        // Build the path, appending query params when present.
-        //
-        // `ctx.path` is `/fixtures/{id}{request.path}` and `request.path` already
-        // embeds the fixture's query string when it has one. `ctx.query_params`
-        // mirrors that same query, so appending it onto a path that already
-        // contains `?` produces a malformed double-query (`/p?x=1?x=1`). Only
-        // append when the path carries no query component of its own.
-        let path = if ctx.query_params.is_empty() || ctx.path.contains('?') {
-            sanitize_uri_query(ctx.path)
-        } else {
-            let pairs: Vec<String> = ctx
-                .query_params
-                .iter()
-                .map(|(k, v)| {
-                    let val_str = match v {
-                        serde_json::Value::String(s) => s.clone(),
-                        other => other.to_string(),
-                    };
-                    // Percent-encode so values with spaces/reserved characters yield a valid
-                    // URI literal (java.net.URI.create rejects raw spaces).
-                    format!(
-                        "{}={}",
-                        super::super::percent_encode_query(k),
-                        super::super::percent_encode_query(&val_str)
-                    )
-                })
-                .collect();
-            format!("{}?{}", ctx.path, pairs.join("&"))
-        };
+        let path = request_path(ctx);
 
-        let body_publisher = if let Some(body) = ctx.body {
-            // String bodies are sent raw only for form/multipart content types, where the
-            // fixture value is already pre-encoded wire content. Otherwise (JSON, the
-            // default), string bodies must be JSON-encoded like any other value — matching
-            // the Python (`json.dumps`) and Node (`JSON.stringify`) backends — so a plain
-            // string body becomes a quoted JSON string rather than raw, invalid JSON.
-            let is_raw_text_content_type =
-                client::effective_content_type(ctx).is_some_and(client::is_raw_text_content_type);
-            let body_str = match body {
-                serde_json::Value::String(s) if is_raw_text_content_type => s.clone(),
-                other => serde_json::to_string(other).unwrap_or_default(),
-            };
-            // A full literal expression (see `values::java_string_literal`): quoted, or
-            // `+`-chunked when the fixture body is long enough to threaten the JVM's
-            // 65535-byte constant cap.
-            let literal = super::values::java_string_literal(&body_str);
-            format!("java.net.http.HttpRequest.BodyPublishers.ofString({literal})")
-        } else {
-            "java.net.http.HttpRequest.BodyPublishers.noBody()".to_string()
-        };
+        let body_publisher = body_publisher(ctx);
 
         // Content-Type header — only when a body is present.
         let content_type = if ctx.body.is_some() {

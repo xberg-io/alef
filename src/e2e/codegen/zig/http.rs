@@ -2,6 +2,33 @@ use super::*;
 
 struct ZigTestClientRenderer;
 
+fn zig_http_method(method: &str) -> &'static str {
+    match method {
+        "GET" => ".GET",
+        "POST" => ".POST",
+        "PUT" => ".PUT",
+        "DELETE" => ".DELETE",
+        "PATCH" => ".PATCH",
+        "HEAD" => ".HEAD",
+        "OPTIONS" => ".OPTIONS",
+        _ => ".GET",
+    }
+}
+
+fn emit_extra_headers(out: &mut String, ctx: &client::CallCtx<'_>) {
+    if !ctx.headers.is_empty() {
+        let mut header_pairs: Vec<(&String, &String)> = ctx.headers.iter().collect();
+        header_pairs.sort_by_key(|(k, _)| k.as_str());
+        let _ = writeln!(out, "    const headers = [_]std.http.Header{{");
+        for (k, v) in &header_pairs {
+            let ek = escape_zig(k);
+            let ev = escape_zig(v);
+            let _ = writeln!(out, "        .{{ .name = \"{ek}\", .value = \"{ev}\" }},");
+        }
+        let _ = writeln!(out, "    }};");
+    }
+}
+
 impl client::TestClientRenderer for ZigTestClientRenderer {
     fn language_name(&self) -> &'static str {
         "zig"
@@ -46,18 +73,7 @@ impl client::TestClientRenderer for ZigTestClientRenderer {
             "    const url = try std.fmt.bufPrint(&url_buf, \"{{s}}/fixtures/{escaped_fixture_id}\", .{{if (std.c.getenv(\"MOCK_SERVER_URL\")) |v| std.mem.span(v) else \"http://localhost:8080\"}});"
         );
 
-        // Headers
-        if !ctx.headers.is_empty() {
-            let mut header_pairs: Vec<(&String, &String)> = ctx.headers.iter().collect();
-            header_pairs.sort_by_key(|(k, _)| k.as_str());
-            let _ = writeln!(out, "    const headers = [_]std.http.Header{{");
-            for (k, v) in &header_pairs {
-                let ek = escape_zig(k);
-                let ev = escape_zig(v);
-                let _ = writeln!(out, "        .{{ .name = \"{ek}\", .value = \"{ev}\" }},");
-            }
-            let _ = writeln!(out, "    }};");
-        }
+        emit_extra_headers(out, ctx);
 
         let headers_arg = if ctx.headers.is_empty() { "&.{}" } else { "&headers" };
         let has_body = ctx.body.is_some();
@@ -91,16 +107,7 @@ impl client::TestClientRenderer for ZigTestClientRenderer {
         let _ = writeln!(out, "    var response_body = std.Io.Writer.Allocating.init(allocator);");
         let _ = writeln!(out, "    defer response_body.deinit();");
 
-        let method_zig = match method.as_str() {
-            "GET" => ".GET",
-            "POST" => ".POST",
-            "PUT" => ".PUT",
-            "DELETE" => ".DELETE",
-            "PATCH" => ".PATCH",
-            "HEAD" => ".HEAD",
-            "OPTIONS" => ".OPTIONS",
-            _ => ".GET",
-        };
+        let method_zig = zig_http_method(&method);
 
         let payload_field = if emit_payload { ", .payload = body_bytes" } else { "" };
         // `.keep_alive = false` sends `Connection: close` so the server closes the socket after

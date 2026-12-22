@@ -222,20 +222,8 @@ pub fn gen_java_error_types_with_parent_and_errors(
     gen_java_error_types_with_interfaces(error, errors, package, main_class, parent, &names)
 }
 
-pub(crate) fn gen_java_error_types_with_interfaces(
-    error: &ErrorDef,
-    errors: &[ErrorDef],
-    package: &str,
-    main_class: &str,
-    parent: Option<&str>,
-    names: &FamilyInterfaceNames,
-) -> Vec<(String, String)> {
-    let mut files = Vec::with_capacity(error.variants.len() + 1);
-
-    let base_name = format!("{}Exception", error.name);
-    let doc_lines: Vec<&str> = error.doc.lines().collect();
-
-    let method_infos: Vec<serde_json::Value> = error
+fn java_error_method_infos(error: &ErrorDef) -> Vec<serde_json::Value> {
+    error
         .methods
         .iter()
         .map(|m| {
@@ -253,7 +241,23 @@ pub(crate) fn gen_java_error_types_with_interfaces(
                 "doc": m.doc,
             })
         })
-        .collect();
+        .collect()
+}
+
+pub(crate) fn gen_java_error_types_with_interfaces(
+    error: &ErrorDef,
+    errors: &[ErrorDef],
+    package: &str,
+    main_class: &str,
+    parent: Option<&str>,
+    names: &FamilyInterfaceNames,
+) -> Vec<(String, String)> {
+    let mut files = Vec::with_capacity(error.variants.len() + 1);
+
+    let base_name = format!("{}Exception", error.name);
+    let doc_lines: Vec<&str> = error.doc.lines().collect();
+
+    let method_infos = java_error_method_infos(error);
     let has_methods = !method_infos.is_empty();
     let (legacy_ctor_methods, has_duration_methods) = split_duration_methods(&method_infos);
 
@@ -538,26 +542,8 @@ pub fn gen_csharp_error_types_with_errors(
     gen_csharp_error_types_with_interfaces(error, errors, namespace, fallback_class, last_error_getters, &names)
 }
 
-pub(crate) fn gen_csharp_error_types_with_interfaces(
-    error: &ErrorDef,
-    errors: &[ErrorDef],
-    namespace: &str,
-    fallback_class: Option<&str>,
-    last_error_getters: &[super::LastErrorField],
-    names: &FamilyInterfaceNames,
-) -> Vec<(String, String)> {
-    let mut files = Vec::with_capacity(error.variants.len() + 1);
-
-    let base_name = format!("{}Exception", error.name);
-    let base_parent = fallback_class.unwrap_or("Exception");
-    let sanitized_error_doc = crate::codegen::doc_emission::sanitize_rust_idioms(
-        &error.doc,
-        crate::codegen::doc_emission::DocTarget::CSharpDoc,
-    );
-    let error_doc_lines: Vec<&str> = sanitized_error_doc.lines().collect();
-    let error_has_doc = !sanitized_error_doc.trim().is_empty();
-
-    let method_infos: Vec<serde_json::Value> = error
+fn csharp_error_method_infos(error: &ErrorDef, last_error_getters: &[super::LastErrorField]) -> Vec<serde_json::Value> {
+    error
         .methods
         .iter()
         .map(|m| {
@@ -587,7 +573,29 @@ pub(crate) fn gen_csharp_error_types_with_interfaces(
                 "doc": inline_doc,
             })
         })
-        .collect();
+        .collect()
+}
+
+pub(crate) fn gen_csharp_error_types_with_interfaces(
+    error: &ErrorDef,
+    errors: &[ErrorDef],
+    namespace: &str,
+    fallback_class: Option<&str>,
+    last_error_getters: &[super::LastErrorField],
+    names: &FamilyInterfaceNames,
+) -> Vec<(String, String)> {
+    let mut files = Vec::with_capacity(error.variants.len() + 1);
+
+    let base_name = format!("{}Exception", error.name);
+    let base_parent = fallback_class.unwrap_or("Exception");
+    let sanitized_error_doc = crate::codegen::doc_emission::sanitize_rust_idioms(
+        &error.doc,
+        crate::codegen::doc_emission::DocTarget::CSharpDoc,
+    );
+    let error_doc_lines: Vec<&str> = sanitized_error_doc.lines().collect();
+    let error_has_doc = !sanitized_error_doc.trim().is_empty();
+
+    let method_infos = csharp_error_method_infos(error, last_error_getters);
     let has_methods = !method_infos.is_empty();
     let has_last_error_fields = method_infos.iter().any(|m| m["wired"] == serde_json::Value::Bool(true));
     let (legacy_ctor_methods, has_duration_methods) = split_duration_methods(&method_infos);

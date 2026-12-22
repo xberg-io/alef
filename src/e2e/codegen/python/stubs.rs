@@ -3,6 +3,29 @@
 use crate::e2e::codegen::TestBackendEmission;
 use crate::e2e::fixture::Fixture;
 
+/// Emit the `Plugin` super-trait methods and return how many were written.
+fn emit_plugin_methods(setup: &mut String, backend_name: &str) -> usize {
+    use crate::e2e::escape::escape_python;
+    use std::fmt::Write as FmtWrite;
+
+    let mut method_count = 0usize;
+    let escaped = escape_python(backend_name);
+    let _ = writeln!(setup, "    def name(self):");
+    let _ = writeln!(setup, "        return \"{escaped}\"");
+    method_count += 1;
+    // initialize() has a Rust default impl but PyO3 calls it unconditionally on
+    // every registered plugin object — the Python stub must define it.
+    let _ = writeln!(setup, "    def initialize(self):");
+    let _ = writeln!(setup, "        pass");
+    method_count += 1;
+    // shutdown() also has a Rust default impl but PyO3 calls it unconditionally
+    // on cleanup — the Python stub must define it.
+    let _ = writeln!(setup, "    def shutdown(self):");
+    let _ = writeln!(setup, "        pass");
+    method_count += 1;
+    method_count
+}
+
 /// Emit a Python test backend stub for a trait-bridge fixture.
 ///
 /// Generates a duck-typed Python class `_TestStub_<fixture_id>` whose methods
@@ -21,7 +44,7 @@ pub fn emit_test_backend(
     fixture: &Fixture,
 ) -> TestBackendEmission {
     use crate::codegen::defaults::language_defaults;
-    use crate::e2e::escape::{escape_python, sanitize_ident};
+    use crate::e2e::escape::sanitize_ident;
     use std::fmt::Write as FmtWrite;
 
     let stub_name = format!("_TestStub_{}", sanitize_ident(&fixture.id));
@@ -37,20 +60,7 @@ pub fn emit_test_backend(
 
     // name() from Plugin super-trait, if configured.
     if trait_bridge.super_trait.is_some() {
-        let escaped = escape_python(&backend_name);
-        let _ = writeln!(setup, "    def name(self):");
-        let _ = writeln!(setup, "        return \"{escaped}\"");
-        method_count += 1;
-        // initialize() has a Rust default impl but PyO3 calls it unconditionally on
-        // every registered plugin object — the Python stub must define it.
-        let _ = writeln!(setup, "    def initialize(self):");
-        let _ = writeln!(setup, "        pass");
-        method_count += 1;
-        // shutdown() also has a Rust default impl but PyO3 calls it unconditionally
-        // on cleanup — the Python stub must define it.
-        let _ = writeln!(setup, "    def shutdown(self):");
-        let _ = writeln!(setup, "        pass");
-        method_count += 1;
+        method_count += emit_plugin_methods(&mut setup, &backend_name);
     }
 
     // Required methods only.
@@ -77,24 +87,7 @@ pub fn emit_test_backend(
     // scope when the caller embeds it inside a `def test_*():` block.
     let indented_setup = indent_block(&setup, 4);
 
-    // Pytest runs every test in a single python process, so registering a
-    // test backend leaks into later tests in the suite. Emit
-    // `unregister_<trait>("<backend_name>")` after the call+assertions so the
-    // shared global registry is restored: the core's
-    // `ensure_<trait>_initialized` self-heal triggers on the next access
-    // (registry becomes empty after our unregister) and re-seeds defaults
-    // like `tesseract` that smoke tests rely on. Without this teardown,
-    // `test_register_ocr_backend_trait_bridge` leaves `test-backend` in the
-    // registry and any later OCR fixture (e.g. `test_ocr_image_png`) fails
-    // with `OCR backend 'tesseract' not registered`.
-    let teardown_block = trait_bridge
-        .unregister_fn
-        .as_deref()
-        .map(|unregister_fn| {
-            let escaped = escape_python(&backend_name);
-            format!("    {unregister_fn}(\"{escaped}\")\n")
-        })
-        .unwrap_or_default();
+    let teardown_block = teardown_block(trait_bridge, &backend_name);
 
     TestBackendEmission {
         setup_block: indented_setup,
@@ -102,6 +95,29 @@ pub fn emit_test_backend(
         type_imports: Vec::new(),
         teardown_block,
     }
+}
+
+/// Pytest runs every test in a single python process, so registering a
+/// test backend leaks into later tests in the suite. Emit
+/// `unregister_<trait>("<backend_name>")` after the call+assertions so the
+/// shared global registry is restored: the core's
+/// `ensure_<trait>_initialized` self-heal triggers on the next access
+/// (registry becomes empty after our unregister) and re-seeds defaults
+/// like `tesseract` that smoke tests rely on. Without this teardown,
+/// `test_register_ocr_backend_trait_bridge` leaves `test-backend` in the
+/// registry and any later OCR fixture (e.g. `test_ocr_image_png`) fails
+/// with `OCR backend 'tesseract' not registered`.
+fn teardown_block(trait_bridge: &crate::core::config::TraitBridgeConfig, backend_name: &str) -> String {
+    use crate::e2e::escape::escape_python;
+
+    trait_bridge
+        .unregister_fn
+        .as_deref()
+        .map(|unregister_fn| {
+            let escaped = escape_python(backend_name);
+            format!("    {unregister_fn}(\"{escaped}\")\n")
+        })
+        .unwrap_or_default()
 }
 
 /// Indent every non-empty line of `block` by `spaces` spaces.

@@ -244,6 +244,100 @@ fn sanitized_field_parse_or_warn(access: &str, variant_name: &str, field_name: &
     .to_string()
 }
 
+fn tuple_variant_field_to_core_expr(f: &FieldDef, variant_name: &str, config: &ConversionConfig) -> String {
+    use crate::codegen::conversions::field_conversion_to_core_cfg;
+
+    let name = &f.name;
+    if f.sanitized {
+        let expr = if let TypeRef::Vec(_) = &f.ty {
+            sanitized_vec_field_to_core_expr(name, &f.ty)
+        } else {
+            sanitized_field_parse_or_warn(name, variant_name, name)
+        };
+        return if f.is_boxed { format!("Box::new({expr})") } else { expr };
+    }
+    if !config.exclude_types.is_empty() && field_references_excluded_type(&f.ty, config.exclude_types) {
+        let expr = sanitized_field_parse_or_warn(name, variant_name, name);
+        return if f.is_boxed { format!("Box::new({expr})") } else { expr };
+    }
+    if f.newtype_wrapper.as_deref().is_some_and(super::is_explicit_newtype) {
+        let expr = explicit_newtype_to_core_expr(f, name, config);
+        return if f.is_boxed { format!("Box::new({expr})") } else { expr };
+    }
+    let conv = smart_pointer_to_core_expr(field_conversion_to_core_cfg(name, &f.ty, f.optional, config), f);
+    let expr = if let Some(expr) = conv.strip_prefix(&format!("{name}: ")) {
+        let expr = expr.replace(&format!("val.{name}"), name);
+        expr.to_string()
+    } else {
+        conv
+    };
+    let expr = if config.binding_enum_fields_are_boxed && f.is_boxed && matches!(&f.ty, TypeRef::Named(_)) {
+        if f.optional {
+            expr.replace(
+                &format!("{name}.map(Into::into)"),
+                &format!("{name}.map(|v| (*v).into())"),
+            )
+        } else {
+            expr.replace(&format!("{name}.into()"), &format!("(*{name}).into()"))
+        }
+    } else {
+        expr
+    };
+    let expr = f
+        .newtype_wrapper
+        .as_ref()
+        .map(|wrapper| apply_field_newtype_to_core(&expr, &f.ty, f.optional, wrapper))
+        .unwrap_or(expr);
+    if f.is_boxed { format!("Box::new({expr})") } else { expr }
+}
+
+fn named_variant_field_to_core_init(f: &FieldDef, variant_name: &str, config: &ConversionConfig) -> String {
+    use crate::codegen::conversions::field_conversion_to_core_cfg;
+
+    if f.sanitized {
+        if let TypeRef::Vec(_) = &f.ty {
+            let expr = sanitized_vec_field_to_core_expr(&f.name, &f.ty);
+            return format!("{}: {expr}", f.name);
+        }
+        let expr = sanitized_field_parse_or_warn(&f.name, variant_name, &f.name);
+        return format!("{}: {expr}", f.name);
+    }
+    if f.newtype_wrapper.as_deref().is_some_and(super::is_explicit_newtype) {
+        let expr = explicit_newtype_to_core_expr(f, &f.name, config);
+        return field_init(&f.name, &expr);
+    }
+    let conv = smart_pointer_to_core_expr(field_conversion_to_core_cfg(&f.name, &f.ty, f.optional, config), f);
+    let expr = if let Some(expr) = conv.strip_prefix(&format!("{}: ", f.name)) {
+        expr.replace(&format!("val.{}", f.name), &f.name)
+    } else {
+        conv.strip_prefix(&format!("{}: ", f.name)).unwrap_or(&conv).to_string()
+    };
+    let binding_field_is_boxed =
+        config.binding_enum_fields_are_boxed && f.is_boxed && matches!(&f.ty, TypeRef::Named(_));
+    let expr = if binding_field_is_boxed {
+        // The binding field is already a `Box<T>`: unbox, convert, and rebox.
+        if f.optional {
+            format!("{}.map(|v| Box::new((*v).into()))", f.name)
+        } else {
+            format!("Box::new((*{}).into())", f.name)
+        }
+    } else if f.is_boxed {
+        if f.optional {
+            format!("{expr}.map(Box::new)")
+        } else {
+            format!("Box::new({expr})")
+        }
+    } else {
+        expr
+    };
+    let expr = f
+        .newtype_wrapper
+        .as_ref()
+        .map(|wrapper| apply_field_newtype_to_core(&expr, &f.ty, f.optional, wrapper))
+        .unwrap_or(expr);
+    field_init(&f.name, &expr)
+}
+
 /// Generate a match arm for binding -> core direction.
 /// Binding enums are always unit-variant-only; core enums may have data variants.
 /// `binding_has_data` controls whether the binding enum has the variant's fields (true) or is
@@ -259,8 +353,6 @@ pub fn binding_to_core_match_arm_ext_cfg(
     config: &ConversionConfig,
     binding_uses_tuple_form: bool,
 ) -> String {
-    use crate::codegen::conversions::field_conversion_to_core_cfg;
-
     if fields.is_empty() {
         format!("{binding_prefix}::{variant_name} => Self::{variant_name},")
     } else if !binding_has_data {
@@ -285,50 +377,7 @@ pub fn binding_to_core_match_arm_ext_cfg(
         let binding_pattern = field_names.join(", ");
         let core_args: Vec<String> = fields
             .iter()
-            .map(|f| {
-                let name = &f.name;
-                if f.sanitized {
-                    let expr = if let TypeRef::Vec(_) = &f.ty {
-                        sanitized_vec_field_to_core_expr(name, &f.ty)
-                    } else {
-                        sanitized_field_parse_or_warn(name, variant_name, name)
-                    };
-                    return if f.is_boxed { format!("Box::new({expr})") } else { expr };
-                }
-                if !config.exclude_types.is_empty() && field_references_excluded_type(&f.ty, config.exclude_types) {
-                    let expr = sanitized_field_parse_or_warn(name, variant_name, name);
-                    return if f.is_boxed { format!("Box::new({expr})") } else { expr };
-                }
-                if f.newtype_wrapper.as_deref().is_some_and(super::is_explicit_newtype) {
-                    let expr = explicit_newtype_to_core_expr(f, name, config);
-                    return if f.is_boxed { format!("Box::new({expr})") } else { expr };
-                }
-                let conv = smart_pointer_to_core_expr(field_conversion_to_core_cfg(name, &f.ty, f.optional, config), f);
-                let expr = if let Some(expr) = conv.strip_prefix(&format!("{name}: ")) {
-                    let expr = expr.replace(&format!("val.{name}"), name);
-                    expr.to_string()
-                } else {
-                    conv
-                };
-                let expr = if config.binding_enum_fields_are_boxed && f.is_boxed && matches!(&f.ty, TypeRef::Named(_)) {
-                    if f.optional {
-                        expr.replace(
-                            &format!("{name}.map(Into::into)"),
-                            &format!("{name}.map(|v| (*v).into())"),
-                        )
-                    } else {
-                        expr.replace(&format!("{name}.into()"), &format!("(*{name}).into()"))
-                    }
-                } else {
-                    expr
-                };
-                let expr = f
-                    .newtype_wrapper
-                    .as_ref()
-                    .map(|wrapper| apply_field_newtype_to_core(&expr, &f.ty, f.optional, wrapper))
-                    .unwrap_or(expr);
-                if f.is_boxed { format!("Box::new({expr})") } else { expr }
-            })
+            .map(|f| tuple_variant_field_to_core_expr(f, variant_name, config))
             .collect();
         let pattern_syntax = if binding_uses_tuple_form {
             format!("{binding_prefix}::{variant_name}({binding_pattern})")
@@ -341,56 +390,108 @@ pub fn binding_to_core_match_arm_ext_cfg(
         let pattern = field_names.join(", ");
         let core_fields: Vec<String> = fields
             .iter()
-            .map(|f| {
-                if f.sanitized {
-                    if let TypeRef::Vec(_) = &f.ty {
-                        let expr = sanitized_vec_field_to_core_expr(&f.name, &f.ty);
-                        return format!("{}: {expr}", f.name);
-                    }
-                    let expr = sanitized_field_parse_or_warn(&f.name, variant_name, &f.name);
-                    return format!("{}: {expr}", f.name);
-                }
-                if f.newtype_wrapper.as_deref().is_some_and(super::is_explicit_newtype) {
-                    let expr = explicit_newtype_to_core_expr(f, &f.name, config);
-                    return field_init(&f.name, &expr);
-                }
-                let conv =
-                    smart_pointer_to_core_expr(field_conversion_to_core_cfg(&f.name, &f.ty, f.optional, config), f);
-                let expr = if let Some(expr) = conv.strip_prefix(&format!("{}: ", f.name)) {
-                    expr.replace(&format!("val.{}", f.name), &f.name)
-                } else {
-                    conv.strip_prefix(&format!("{}: ", f.name)).unwrap_or(&conv).to_string()
-                };
-                let binding_field_is_boxed =
-                    config.binding_enum_fields_are_boxed && f.is_boxed && matches!(&f.ty, TypeRef::Named(_));
-                let expr = if binding_field_is_boxed {
-                    // The binding field is already a `Box<T>`: unbox, convert, and rebox.
-                    if f.optional {
-                        format!("{}.map(|v| Box::new((*v).into()))", f.name)
-                    } else {
-                        format!("Box::new((*{}).into())", f.name)
-                    }
-                } else if f.is_boxed {
-                    if f.optional {
-                        format!("{expr}.map(Box::new)")
-                    } else {
-                        format!("Box::new({expr})")
-                    }
-                } else {
-                    expr
-                };
-                let expr = f
-                    .newtype_wrapper
-                    .as_ref()
-                    .map(|wrapper| apply_field_newtype_to_core(&expr, &f.ty, f.optional, wrapper))
-                    .unwrap_or(expr);
-                field_init(&f.name, &expr)
-            })
+            .map(|f| named_variant_field_to_core_init(f, variant_name, config))
             .collect();
         format!(
             "{binding_prefix}::{variant_name} {{ {pattern} }} => Self::{variant_name} {{ {} }},",
             core_fields.join(", ")
         )
+    }
+}
+
+fn tuple_variant_field_from_core(f: &FieldDef, binding_uses_tuple_form: bool, config: &ConversionConfig) -> String {
+    use crate::codegen::conversions::field_conversion_from_core_cfg;
+    use ahash::AHashSet;
+
+    if f.newtype_wrapper.as_deref().is_some_and(super::is_explicit_newtype) {
+        let expr = explicit_newtype_from_core_expr(f, &f.name, config);
+        return if binding_uses_tuple_form {
+            expr
+        } else {
+            field_init(&f.name, &expr)
+        };
+    }
+    let conv = smart_pointer_from_core_expr(
+        field_conversion_from_core_cfg(&f.name, &f.ty, f.optional, f.sanitized, &AHashSet::new(), config),
+        f,
+    );
+    if let Some(expr) = conv.strip_prefix(&format!("{}: ", f.name)) {
+        let source = f
+            .newtype_wrapper
+            .as_ref()
+            .map(|wrapper| apply_field_newtype_from_core(&f.name, &f.ty, f.optional, wrapper))
+            .unwrap_or_else(|| f.name.clone());
+        let mut expr = expr.replace(&format!("val.{}", f.name), &source);
+        if f.is_boxed {
+            if config.binding_enum_fields_are_boxed {
+                if f.optional {
+                    expr = expr.replace(
+                        &format!("{}.map(Into::into)", f.name),
+                        &format!("{}.map(|v| Box::new((*v).into()))", f.name),
+                    );
+                } else {
+                    expr = expr.replace(
+                        &format!("{}.into()", f.name),
+                        &format!("Box::new((*{}).into())", f.name),
+                    );
+                }
+            } else {
+                expr = expr.replace(&format!("{}.into()", f.name), &format!("(*{}).into()", f.name));
+            }
+        }
+        if binding_uses_tuple_form {
+            let string_move = format!("{}.to_string()", f.name);
+            if expr == string_move {
+                expr = f.name.clone();
+            }
+            expr
+        } else {
+            field_init(&f.name, &expr)
+        }
+    } else {
+        conv
+    }
+}
+
+fn named_variant_field_from_core(f: &FieldDef, config: &ConversionConfig) -> String {
+    use crate::codegen::conversions::field_conversion_from_core_cfg;
+    use ahash::AHashSet;
+
+    if f.newtype_wrapper.as_deref().is_some_and(super::is_explicit_newtype) {
+        let expr = explicit_newtype_from_core_expr(f, &f.name, config);
+        return field_init(&f.name, &expr);
+    }
+    let conv = smart_pointer_from_core_expr(
+        field_conversion_from_core_cfg(&f.name, &f.ty, f.optional, f.sanitized, &AHashSet::new(), config),
+        f,
+    );
+    if let Some(expr) = conv.strip_prefix(&format!("{}: ", f.name)) {
+        let source = f
+            .newtype_wrapper
+            .as_ref()
+            .map(|wrapper| apply_field_newtype_from_core(&f.name, &f.ty, f.optional, wrapper))
+            .unwrap_or_else(|| f.name.clone());
+        let mut expr = expr.replace(&format!("val.{}", f.name), &source);
+        if f.is_boxed {
+            if config.binding_enum_fields_are_boxed {
+                if f.optional {
+                    expr = expr.replace(
+                        &format!("{}.map(Into::into)", f.name),
+                        &format!("{}.map(|v| Box::new((*v).into()))", f.name),
+                    );
+                } else {
+                    expr = expr.replace(
+                        &format!("{}.into()", f.name),
+                        &format!("Box::new((*{}).into())", f.name),
+                    );
+                }
+            } else {
+                expr = expr.replace(&format!("{}.into()", f.name), &format!("(*{}).into()", f.name));
+            }
+        }
+        field_init(&f.name, &expr)
+    } else {
+        conv
     }
 }
 
@@ -410,9 +511,6 @@ pub fn core_to_binding_match_arm_ext_cfg(
     config: &ConversionConfig,
     binding_uses_tuple_form: bool,
 ) -> String {
-    use crate::codegen::conversions::field_conversion_from_core_cfg;
-    use ahash::AHashSet;
-
     if fields.is_empty() {
         format!("{core_prefix}::{variant_name} => Self::{variant_name},")
     } else if !binding_has_data {
@@ -426,56 +524,7 @@ pub fn core_to_binding_match_arm_ext_cfg(
         let core_pattern = field_names.join(", ");
         let binding_fields: Vec<String> = fields
             .iter()
-            .map(|f| {
-                if f.newtype_wrapper.as_deref().is_some_and(super::is_explicit_newtype) {
-                    let expr = explicit_newtype_from_core_expr(f, &f.name, config);
-                    return if binding_uses_tuple_form {
-                        expr
-                    } else {
-                        field_init(&f.name, &expr)
-                    };
-                }
-                let conv = smart_pointer_from_core_expr(
-                    field_conversion_from_core_cfg(&f.name, &f.ty, f.optional, f.sanitized, &AHashSet::new(), config),
-                    f,
-                );
-                if let Some(expr) = conv.strip_prefix(&format!("{}: ", f.name)) {
-                    let source = f
-                        .newtype_wrapper
-                        .as_ref()
-                        .map(|wrapper| apply_field_newtype_from_core(&f.name, &f.ty, f.optional, wrapper))
-                        .unwrap_or_else(|| f.name.clone());
-                    let mut expr = expr.replace(&format!("val.{}", f.name), &source);
-                    if f.is_boxed {
-                        if config.binding_enum_fields_are_boxed {
-                            if f.optional {
-                                expr = expr.replace(
-                                    &format!("{}.map(Into::into)", f.name),
-                                    &format!("{}.map(|v| Box::new((*v).into()))", f.name),
-                                );
-                            } else {
-                                expr = expr.replace(
-                                    &format!("{}.into()", f.name),
-                                    &format!("Box::new((*{}).into())", f.name),
-                                );
-                            }
-                        } else {
-                            expr = expr.replace(&format!("{}.into()", f.name), &format!("(*{}).into()", f.name));
-                        }
-                    }
-                    if binding_uses_tuple_form {
-                        let string_move = format!("{}.to_string()", f.name);
-                        if expr == string_move {
-                            expr = f.name.clone();
-                        }
-                        expr
-                    } else {
-                        field_init(&f.name, &expr)
-                    }
-                } else {
-                    conv
-                }
-            })
+            .map(|f| tuple_variant_field_from_core(f, binding_uses_tuple_form, config))
             .collect();
         if binding_uses_tuple_form {
             format!(
@@ -493,44 +542,7 @@ pub fn core_to_binding_match_arm_ext_cfg(
         let pattern = field_names.join(", ");
         let binding_fields: Vec<String> = fields
             .iter()
-            .map(|f| {
-                if f.newtype_wrapper.as_deref().is_some_and(super::is_explicit_newtype) {
-                    let expr = explicit_newtype_from_core_expr(f, &f.name, config);
-                    return field_init(&f.name, &expr);
-                }
-                let conv = smart_pointer_from_core_expr(
-                    field_conversion_from_core_cfg(&f.name, &f.ty, f.optional, f.sanitized, &AHashSet::new(), config),
-                    f,
-                );
-                if let Some(expr) = conv.strip_prefix(&format!("{}: ", f.name)) {
-                    let source = f
-                        .newtype_wrapper
-                        .as_ref()
-                        .map(|wrapper| apply_field_newtype_from_core(&f.name, &f.ty, f.optional, wrapper))
-                        .unwrap_or_else(|| f.name.clone());
-                    let mut expr = expr.replace(&format!("val.{}", f.name), &source);
-                    if f.is_boxed {
-                        if config.binding_enum_fields_are_boxed {
-                            if f.optional {
-                                expr = expr.replace(
-                                    &format!("{}.map(Into::into)", f.name),
-                                    &format!("{}.map(|v| Box::new((*v).into()))", f.name),
-                                );
-                            } else {
-                                expr = expr.replace(
-                                    &format!("{}.into()", f.name),
-                                    &format!("Box::new((*{}).into())", f.name),
-                                );
-                            }
-                        } else {
-                            expr = expr.replace(&format!("{}.into()", f.name), &format!("(*{}).into()", f.name));
-                        }
-                    }
-                    field_init(&f.name, &expr)
-                } else {
-                    conv
-                }
-            })
+            .map(|f| named_variant_field_from_core(f, config))
             .collect();
         format!(
             "{core_prefix}::{variant_name} {{ {pattern} }} => Self::{variant_name} {{ {} }},",

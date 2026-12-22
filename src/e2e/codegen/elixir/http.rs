@@ -26,6 +26,55 @@ pub(super) struct ElixirTestClientRenderer<'a> {
     expected_status: u16,
 }
 
+fn request_header_pairs(ctx: &client::CallCtx<'_>, is_raw_body: bool) -> Vec<String> {
+    // A single `headers:` keyword must carry request headers, the
+    // Content-Type fallback (when only `ctx.content_type` carries it),
+    // and cookies — Elixir keyword lists silently let a later duplicate
+    // key win, so a second `headers:` entry (e.g. from cookies) would
+    // drop whichever set was emitted first.
+    let mut header_pairs: Vec<String> = ctx
+        .headers
+        .iter()
+        .map(|(k, v)| format!("{{\"{}\", \"{}\"}}", escape_elixir(k), escape_elixir(v)))
+        .collect();
+
+    if is_raw_body
+        && !ctx.headers.keys().any(|k| k.eq_ignore_ascii_case("content-type"))
+        && let Some(content_type) = ctx.content_type
+    {
+        header_pairs.push(format!("{{\"content-type\", \"{}\"}}", escape_elixir(content_type)));
+    }
+
+    if !ctx.cookies.is_empty() {
+        let cookie_str = ctx
+            .cookies
+            .iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect::<Vec<_>>()
+            .join("; ");
+        header_pairs.push(format!("{{\"cookie\", \"{}\"}}", escape_elixir(&cookie_str)));
+    }
+    header_pairs
+}
+
+fn query_params_opt(ctx: &client::CallCtx<'_>) -> Option<String> {
+    if ctx.query_params.is_empty() {
+        return None;
+    }
+    let pairs: Vec<String> = ctx
+        .query_params
+        .iter()
+        .map(|(k, v)| {
+            let val_str = match v {
+                serde_json::Value::String(s) => s.clone(),
+                other => other.to_string(),
+            };
+            format!("{{\"{}\", \"{}\"}}", escape_elixir(k), escape_elixir(&val_str))
+        })
+        .collect();
+    Some(format!("params: [{}]", pairs.join(", ")))
+}
+
 impl<'a> client::TestClientRenderer for ElixirTestClientRenderer<'a> {
     fn language_name(&self) -> &'static str {
         "elixir"
@@ -98,51 +147,13 @@ impl<'a> client::TestClientRenderer for ElixirTestClientRenderer<'a> {
             }
         }
 
-        // A single `headers:` keyword must carry request headers, the
-        // Content-Type fallback (when only `ctx.content_type` carries it),
-        // and cookies — Elixir keyword lists silently let a later duplicate
-        // key win, so a second `headers:` entry (e.g. from cookies) would
-        // drop whichever set was emitted first.
-        let mut header_pairs: Vec<String> = ctx
-            .headers
-            .iter()
-            .map(|(k, v)| format!("{{\"{}\", \"{}\"}}", escape_elixir(k), escape_elixir(v)))
-            .collect();
-
-        if is_raw_body
-            && !ctx.headers.keys().any(|k| k.eq_ignore_ascii_case("content-type"))
-            && let Some(content_type) = ctx.content_type
-        {
-            header_pairs.push(format!("{{\"content-type\", \"{}\"}}", escape_elixir(content_type)));
-        }
-
-        if !ctx.cookies.is_empty() {
-            let cookie_str = ctx
-                .cookies
-                .iter()
-                .map(|(k, v)| format!("{k}={v}"))
-                .collect::<Vec<_>>()
-                .join("; ");
-            header_pairs.push(format!("{{\"cookie\", \"{}\"}}", escape_elixir(&cookie_str)));
-        }
-
+        let header_pairs = request_header_pairs(ctx, is_raw_body);
         if !header_pairs.is_empty() {
             opts.push(format!("headers: [{}]", header_pairs.join(", ")));
         }
 
-        if !ctx.query_params.is_empty() {
-            let pairs: Vec<String> = ctx
-                .query_params
-                .iter()
-                .map(|(k, v)| {
-                    let val_str = match v {
-                        serde_json::Value::String(s) => s.clone(),
-                        other => other.to_string(),
-                    };
-                    format!("{{\"{}\", \"{}\"}}", escape_elixir(k), escape_elixir(&val_str))
-                })
-                .collect();
-            opts.push(format!("params: [{}]", pairs.join(", ")));
+        if let Some(params) = query_params_opt(ctx) {
+            opts.push(params);
         }
 
         // When the expected response is a redirect (3xx), disable automatic redirect

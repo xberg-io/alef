@@ -101,44 +101,7 @@ fn push_ffi_handle_note(out: &mut String, tname: &str, lang: Language, ffi_prefi
     out.push('\n');
 }
 
-pub(super) fn render_type(
-    ty: &TypeDef,
-    lang: Language,
-    config: &ResolvedCrateConfig,
-    api: &ApiSurface,
-    ffi_prefix: &str,
-) -> String {
-    let mut out = String::new();
-    let tname = type_name(&ty.name, lang, ffi_prefix);
-    // Every documented type name must be a legal identifier in `lang` -- see
-    // formatting.rs's `report_identifier_violation`. Rarely fires (PascalCase type names
-    // don't usually collide with lowercase keywords), but a handful of languages have
-    // capitalized reserved words too (Rust's `Self`, Swift's `Any`/`Self`). A class or
-    // struct name is a declaration, not a member, so no language's member-position
-    // relaxation applies to it. ~keep
-    crate::docs::formatting::report_identifier_violation(
-        &tname,
-        lang,
-        crate::docs::formatting::IdentifierPosition::Declaration,
-        "a type heading",
-    );
-
-    out.push_str(&template_env::render(
-        "heading.jinja",
-        crate::alef_context! { marker => "####", title => tname },
-    ));
-
-    push_version_annotation(&mut out, &ty.version);
-    push_ffi_handle_note(&mut out, &tname, lang, ffi_prefix);
-
-    let doc = clean_doc_in_api(&ty.doc, lang, api, Some(&ty.name), ffi_prefix);
-    let doc = demote_headings_to_start_at(&doc, TYPE_DOC_FIRST_HEADING_LEVEL);
-    if !doc.is_empty() {
-        out.push_str(&doc);
-        out.push('\n');
-        out.push('\n');
-    }
-
+fn push_field_table(out: &mut String, ty: &TypeDef, lang: Language, api: &ApiSurface, ffi_prefix: &str) {
     let fields: Vec<_> = if lang == Language::Rust {
         ty.fields.iter().collect()
     } else {
@@ -185,6 +148,47 @@ pub(super) fn render_type(
         }
         out.push('\n');
     }
+}
+
+pub(super) fn render_type(
+    ty: &TypeDef,
+    lang: Language,
+    config: &ResolvedCrateConfig,
+    api: &ApiSurface,
+    ffi_prefix: &str,
+) -> String {
+    let mut out = String::new();
+    let tname = type_name(&ty.name, lang, ffi_prefix);
+    // Every documented type name must be a legal identifier in `lang` -- see
+    // formatting.rs's `report_identifier_violation`. Rarely fires (PascalCase type names
+    // don't usually collide with lowercase keywords), but a handful of languages have
+    // capitalized reserved words too (Rust's `Self`, Swift's `Any`/`Self`). A class or
+    // struct name is a declaration, not a member, so no language's member-position
+    // relaxation applies to it. ~keep
+    crate::docs::formatting::report_identifier_violation(
+        &tname,
+        lang,
+        crate::docs::formatting::IdentifierPosition::Declaration,
+        "a type heading",
+    );
+
+    out.push_str(&template_env::render(
+        "heading.jinja",
+        crate::alef_context! { marker => "####", title => tname },
+    ));
+
+    push_version_annotation(&mut out, &ty.version);
+    push_ffi_handle_note(&mut out, &tname, lang, ffi_prefix);
+
+    let doc = clean_doc_in_api(&ty.doc, lang, api, Some(&ty.name), ffi_prefix);
+    let doc = demote_headings_to_start_at(&doc, TYPE_DOC_FIRST_HEADING_LEVEL);
+    if !doc.is_empty() {
+        out.push_str(&doc);
+        out.push('\n');
+        out.push('\n');
+    }
+
+    push_field_table(&mut out, ty, lang, api, ffi_prefix);
 
     let synthetic_close_method = java_opaque_close_method(ty, lang);
     let mut methods: Vec<&MethodDef> = if methods_bound_in_lang(ty, lang) {

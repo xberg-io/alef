@@ -1,11 +1,12 @@
-use crate::codegen::field_init::struct_field_init;
 use crate::core::ir::{DefaultValue, FieldDef, MethodDef, ParamDef, PrimitiveType, ReceiverKind, TypeDef, TypeRef};
 use ahash::AHashSet;
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
+mod constructor_assignments;
 mod constructor_string_default;
 mod split_bytes_factory;
+use constructor_assignments::ConstructorAssignments;
 pub(crate) use constructor_string_default::render as render_constructor_string_default;
 pub(crate) use split_bytes_factory::{is_split_bytes_factory, split_bytes_factory_field};
 
@@ -916,66 +917,19 @@ fn config_constructor_parts_inner(
         .collect::<Vec<_>>()
         .join(", ");
 
+    let assignment_ctx = ConstructorAssignments {
+        option_duration_on_defaults,
+        optionalize_all_defaults,
+        optionalize_all_fields,
+        field_renames,
+        never_skip_cfg_field_names,
+        type_mapper,
+        typ,
+    };
     let assignments: Vec<String> = fields
         .iter()
         .filter(|f| !f.binding_excluded)
-        .map(|f| {
-            let binding_name = field_renames
-                .and_then(|r| r.get(&f.name))
-                .map_or_else(|| f.name.as_str(), |s| s.as_str());
-            if f.cfg.is_some() {
-                if never_skip_cfg_field_names.contains(&f.name) {
-                    if f.optional || matches!(&f.ty, TypeRef::Optional(_)) {
-                        return struct_field_init(binding_name, &f.name);
-                    }
-                    return format!("{}: {}.unwrap_or_default()", binding_name, f.name);
-                }
-                return format!("{}: Default::default()", binding_name);
-            }
-            if (option_duration_on_defaults && matches!(f.ty, TypeRef::Duration)) || optionalize_all_defaults {
-                return struct_field_init(binding_name, &f.name);
-            }
-            if f.optional || matches!(&f.ty, TypeRef::Optional(_)) {
-                struct_field_init(binding_name, &f.name)
-            } else if !optionalize_all_fields && !f.has_bare_serde_enum_default() {
-                struct_field_init(binding_name, &f.name)
-            } else if let Some(ref typed_default) = f.typed_default {
-                match typed_default {
-                    // `Empty` *is* `Default::default()`, so the binding type's own default is the
-                    // right answer by construction.
-                    DefaultValue::Empty => {
-                        format!("{}: {}.unwrap_or_default()", binding_name, f.name)
-                    }
-                    // `EnumVariant` is not. `unwrap_or_default()` here calls the *field type's*
-                    // `Default`, which is a different value from the variant this field defaults
-                    // to whenever the two disagree — `#[derive(Default)] enum Mode { #[default]
-                    // Slow, Fast }` with `mode: Mode::Fast` shipped `Slow` to every wasm, pyo3 and
-                    // extendr caller. The variant name alone cannot be spelled as a path (the
-                    // extractor drops the enum), so the value is read back off the owning type's
-                    // own `Default` instead. Types with no `Default` to read keep the old
-                    // rendering: it is the only expression available, not a claim of correctness. ~keep
-                    DefaultValue::EnumVariant(_) if core_default_field_access(f, typ).is_none() => {
-                        format!("{}: {}.unwrap_or_default()", binding_name, f.name)
-                    }
-                    _ => {
-                        let default_val = format_default_value(f, typ, &type_mapper(&f.ty));
-                        // clippy::unnecessary_lazy_evaluations; use unwrap_or_else for heap types.
-                        match typed_default {
-                            DefaultValue::BoolLiteral(_)
-                            | DefaultValue::IntLiteral(_)
-                            | DefaultValue::FloatLiteral(_) => {
-                                format!("{}: {}.unwrap_or({})", binding_name, f.name, default_val)
-                            }
-                            _ => unwrap_or_else_default(binding_name, &f.name, &default_val),
-                        }
-                    }
-                }
-            } else if optionalize_all_fields {
-                format!("{}: {}.unwrap_or_default()", binding_name, f.name)
-            } else {
-                struct_field_init(binding_name, &f.name)
-            }
-        })
+        .map(|f| assignment_ctx.assignment(f))
         .collect();
 
     let single_line = params.join(", ");

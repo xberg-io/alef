@@ -1,4 +1,5 @@
 use crate::core::config::ResolvedCrateConfig;
+use crate::core::config::e2e::{CallConfig, CallOverride};
 use crate::core::ir::{EnumDef, TypeDef};
 use crate::e2e::config::E2eConfig;
 use crate::e2e::fixture::Fixture;
@@ -16,6 +17,48 @@ pub(super) fn render_snippet_body(
 }
 
 one_shot_snippet_renderer!(pub(super) render_snippet_body_with_ir -> Result<String>, render_in_session);
+
+fn snippet_module(override_config: Option<&CallOverride>, call: &CallConfig) -> String {
+    let raw_module = override_config
+        .and_then(|value| value.module.as_deref())
+        .unwrap_or(&call.module);
+    if raw_module.contains('.') || raw_module.chars().next().is_some_and(char::is_uppercase) {
+        raw_module.to_string()
+    } else {
+        super::values::elixir_module_name(raw_module)
+    }
+}
+
+fn snippet_function(override_config: Option<&CallOverride>, call: &CallConfig, is_streaming: bool) -> String {
+    let mut function = override_config
+        .and_then(|value| value.function.as_deref())
+        .unwrap_or(&call.function)
+        .to_string();
+    if call.r#async && !function.ends_with("_async") && !is_streaming {
+        function.push_str("_async");
+    }
+    function
+}
+
+fn adapter_request_type<'a>(config: &'a ResolvedCrateConfig, call: &CallConfig) -> Option<&'a str> {
+    config
+        .adapters
+        .iter()
+        .find(|value| value.name == call.function)
+        .and_then(|value| value.request_type.as_deref())
+        .and_then(|value| value.rsplit("::").next())
+}
+
+fn append_extra_args(args: String, extra_args: &[String]) -> String {
+    if extra_args.is_empty() {
+        return args;
+    }
+    [args, extra_args.join(", ")]
+        .into_iter()
+        .filter(|value| !value.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
 
 pub(super) fn render_in_session(
     fixture: &Fixture,
@@ -39,29 +82,11 @@ pub(super) fn render_in_session(
     call = crate::e2e::codegen::select_best_matching_call(call, e2e_config, fixture);
     let recipe = crate::e2e::codegen::recipe::ResolvedE2eCallRecipe::resolve(lang, fixture, call, type_defs);
     let override_config = recipe.override_config;
-    let raw_module = override_config
-        .and_then(|value| value.module.as_deref())
-        .unwrap_or(&call.module);
-    let module = if raw_module.contains('.') || raw_module.chars().next().is_some_and(char::is_uppercase) {
-        raw_module.to_string()
-    } else {
-        super::values::elixir_module_name(raw_module)
-    };
-    let mut function = override_config
-        .and_then(|value| value.function.as_deref())
-        .unwrap_or(&call.function)
-        .to_string();
+    let module = snippet_module(override_config, call);
     let is_streaming =
         crate::e2e::codegen::streaming_assertions::resolve_is_streaming(fixture, call.streaming_enabled());
-    if call.r#async && !function.ends_with("_async") && !is_streaming {
-        function.push_str("_async");
-    }
-    let request_type = config
-        .adapters
-        .iter()
-        .find(|value| value.name == call.function)
-        .and_then(|value| value.request_type.as_deref())
-        .and_then(|value| value.rsplit("::").next());
+    let function = snippet_function(override_config, call, is_streaming);
+    let request_type = adapter_request_type(config, call);
     let (mut setup_lines, mut args, _) = super::args::build_args_and_setup(
         &fixture.input,
         recipe.args,
@@ -85,13 +110,7 @@ pub(super) fn render_in_session(
         let visitor_arg = super::visitor::build_elixir_visitor(&mut setup_lines, visitor);
         args = inject_visitor_into_options(&mut setup_lines, &args, &visitor_arg);
     }
-    if !recipe.extra_args.is_empty() {
-        args = [args, recipe.extra_args.join(", ")]
-            .into_iter()
-            .filter(|value| !value.is_empty())
-            .collect::<Vec<_>>()
-            .join(", ");
-    }
+    args = append_extra_args(args, &recipe.extra_args);
     let call_args = apply_client_factory(
         &mut setup_lines,
         args,
