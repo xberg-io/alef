@@ -35,7 +35,7 @@ concurrent call that should queue.
 
 ### Consequences
 
-* Good, because overlapping async calls on one handle keep queueing in call order.
+* Good, because overlapping async calls on one handle stay serialized on its turn, in no guaranteed order.
 * Bad, because a host callback of an async call must not call another async method on the same handle; it
   hangs until the host gives up. Await the outer call first, or give the callback its own handle.
 

@@ -19,8 +19,10 @@ Upgrading from 0.135.x, review these breaking changes:
 - Elixir: defaulted structs arrive as `%Module.Type{}`, internally tagged enums as string-keyed maps, and functions
   using an uncovered `dyn Trait` are omitted.
 - Node, WASM and Ruby: await an async call before calling synchronous methods on the same object, or they report it busy.
-- C FFI, JNI and the bindings through them: async work and host callbacks run on library threads (ADR 0035); streams
-  opened before a `fork` error in the child. Python async calls after a `fork` raise `RuntimeError`.
+- C FFI, JNI and the bindings through them: async work and host callbacks run on library threads (ADR 0035), except
+  the callbacks of a callback-style stream, which still run on the calling thread; streams opened before a `fork`
+  error in the child. In Python, an async call in a child forked after the parent first used the runtime raises
+  `RuntimeError`.
 - Dart: `Box<dyn Trait>` parameters take the `{Trait}DartImpl` handle.
 
 ### Added
