@@ -43,6 +43,9 @@ Upgrading from 0.135.x, review these breaking changes:
   error in the child. In Python, an async call in a child forked after the parent first used the runtime raises
   `RuntimeError`.
 - Dart: `Box<dyn Trait>` parameters take the `{Trait}DartImpl` handle.
+- Elixir: `Jason.encode!` of a struct with defaults now writes a `nil` field as `null`, where 0.135.x omitted the key,
+  so that an explicit `nil` on an `Option` field reaches Rust as `None` (#1118, #1123). A field left at its core default
+  is still omitted.
 
 ### Added
 
