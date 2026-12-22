@@ -1,7 +1,7 @@
-use crate::core::ir::MethodDef;
+use crate::core::ir::{MethodDef, ReceiverKind};
 use heck::ToPascalCase;
 
-use super::methods::{bridge_method_params_sig, bridge_method_return_sig, emit_trait_bridge_method_with_receiver};
+use super::methods::{bridge_method_params_sig, bridge_method_return_sig};
 use crate::backends::dart::trait_methods::{is_bridged_method, is_optional_callback_method, is_static_trait_method};
 
 /// Name of the per-method default delegate type, e.g.
@@ -29,8 +29,9 @@ pub(super) struct DefaultDelegateContext<'a, 'm> {
 /// delegate's defaulted method runs the trait's genuine Rust default body.
 ///
 /// The delegate owns a clone of the callbacks rather than borrowing them, so it also satisfies a
-/// `'static` bound, which the IR does not record. For a `&mut self` or owned `self` method it
-/// reuses the callback dispatch body with `self.0` as receiver.
+/// `'static` bound, which the IR does not record. Each method forwards in one line: there is one
+/// delegate per defaulted method, so repeating the callback bodies would grow with the square of
+/// the method count.
 pub(super) fn emit_default_delegates(out: &mut String, context: &DefaultDelegateContext<'_, '_>) {
     for defaulted in context
         .own_methods
@@ -44,20 +45,7 @@ pub(super) fn emit_default_delegates(out: &mut String, context: &DefaultDelegate
             .filter(|method| method.name != defaulted.name)
         {
             if is_bridged_method(method) {
-                if crate::backends::dart::trait_methods::has_shared_receiver(method) {
-                    emit_forwarded_ref_method(&mut methods_block, method, context);
-                } else {
-                    emit_trait_bridge_method_with_receiver(
-                        &mut methods_block,
-                        method,
-                        context.callbacks_struct_name,
-                        context.source_crate_name,
-                        context.type_paths,
-                        context.excluded_type_paths,
-                        context.lifetime_type_names,
-                        "self.0",
-                    );
-                }
+                emit_forwarded_method(&mut methods_block, method, context);
             } else if is_static_trait_method(method) && !method.has_default_impl {
                 emit_delegate_static_forward(&mut methods_block, method, context);
             }
@@ -80,7 +68,12 @@ pub(super) fn emit_default_delegates(out: &mut String, context: &DefaultDelegate
     }
 }
 
-fn emit_forwarded_ref_method(out: &mut String, method: &MethodDef, context: &DefaultDelegateContext<'_, '_>) {
+fn emit_forwarded_method(out: &mut String, method: &MethodDef, context: &DefaultDelegateContext<'_, '_>) {
+    let receiver = match method.receiver {
+        Some(ReceiverKind::RefMut) => "&mut self.0",
+        Some(ReceiverKind::Owned) => "self.0",
+        _ => "&self.0",
+    };
     let params = bridge_method_params_sig(
         method,
         context.source_crate_name,
@@ -88,7 +81,7 @@ fn emit_forwarded_ref_method(out: &mut String, method: &MethodDef, context: &Def
         context.lifetime_type_names,
     );
     let ret = bridge_method_return_sig(method, context.source_crate_name, context.type_paths);
-    let args = std::iter::once("&self.0".to_string())
+    let args = std::iter::once(receiver.to_string())
         .chain(method.params.iter().map(|p| p.name.clone()))
         .collect::<Vec<_>>()
         .join(", ");

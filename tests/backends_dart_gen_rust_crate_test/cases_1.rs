@@ -774,12 +774,13 @@ fn lib_rs_default_delegate_forwards_mut_owned_and_static_required_methods_safely
         .expect("default delegate trait impl missing");
     let delegate_impl = &lib[delegate_start..];
     assert!(
-        delegate_impl.contains("fn bump(&mut self") && delegate_impl.contains("(self.0.bump)("),
-        "delegate must dispatch required &mut self methods through the shared wrapper: {delegate_impl}"
+        delegate_impl.contains("fn bump(&mut self")
+            && delegate_impl.contains("demo_crate::Renderer::bump(&mut self.0, "),
+        "delegate must forward required &mut self methods to the wrapper: {delegate_impl}"
     );
     assert!(
-        delegate_impl.contains("fn consume(self") && delegate_impl.contains("(self.0.consume)("),
-        "delegate must dispatch required owned-self methods through the shared wrapper: {delegate_impl}"
+        delegate_impl.contains("fn consume(self") && delegate_impl.contains("demo_crate::Renderer::consume(self.0"),
+        "delegate must forward required owned-self methods to the wrapper: {delegate_impl}"
     );
     assert!(
         delegate_impl.contains("fn version() -> String")

@@ -83,32 +83,6 @@ pub(super) fn emit_trait_bridge_method(
     excluded_type_paths: &std::collections::BTreeMap<String, String>,
     lifetime_type_names: &std::collections::HashSet<String>,
 ) {
-    emit_trait_bridge_method_with_receiver(
-        out,
-        method,
-        bridge_name,
-        source_crate_name,
-        type_paths,
-        excluded_type_paths,
-        lifetime_type_names,
-        "self",
-    );
-}
-
-/// Emit the method body with a chosen receiver expression (normally `self`, or
-/// `self.0` when the same callback dispatch is reused by a default delegate that
-/// only holds a shared reference to the callback struct).
-#[allow(clippy::too_many_arguments)]
-pub(super) fn emit_trait_bridge_method_with_receiver(
-    out: &mut String,
-    method: &MethodDef,
-    bridge_name: &str,
-    source_crate_name: &str,
-    type_paths: &std::collections::HashMap<String, String>,
-    excluded_type_paths: &std::collections::BTreeMap<String, String>,
-    lifetime_type_names: &std::collections::HashSet<String>,
-    receiver_expr: &str,
-) {
     let method_name = &method.name;
 
     let params_sig = bridge_method_params_sig(method, source_crate_name, type_paths, lifetime_type_names);
@@ -131,9 +105,8 @@ pub(super) fn emit_trait_bridge_method_with_receiver(
         let delegate_name = default_delegate_name(bridge_name, method);
         // The delegate owns the callbacks; only an owned `self` receiver can hand itself over.
         let delegate_target = match method.receiver {
-            Some(ReceiverKind::Owned) if receiver_expr == "self" => receiver_expr.to_string(),
-            _ if receiver_expr == "self" => "Clone::clone(self)".to_string(),
-            _ => format!("Clone::clone(&{receiver_expr})"),
+            Some(ReceiverKind::Owned) => "self".to_string(),
+            _ => "Clone::clone(self)".to_string(),
         };
         let fallback_args = method
             .params
@@ -145,7 +118,7 @@ pub(super) fn emit_trait_bridge_method_with_receiver(
         let _ = std::fmt::Write::write_fmt(
             out,
             format_args!(
-                "        let Some(__callback) = {receiver_expr}.{method_name}.as_ref() else {{\n            return {delegate_name}({delegate_target}).{method_name}({fallback_args}){await_suffix};\n        }};\n"
+                "        let Some(__callback) = self.{method_name}.as_ref() else {{\n            return {delegate_name}({delegate_target}).{method_name}({fallback_args}){await_suffix};\n        }};\n"
             ),
         );
     }
@@ -216,7 +189,7 @@ pub(super) fn emit_trait_bridge_method_with_receiver(
     let call_expr = if optional_callback {
         format!("(__callback)({})", call_args.join(", "))
     } else {
-        format!("({receiver_expr}.{method_name})({})", call_args.join(", "))
+        format!("(self.{method_name})({})", call_args.join(", "))
     };
 
     let ret_conv = trait_impl_return_conversion(method, source_crate_name);

@@ -121,6 +121,16 @@ fn generated_delegate_compiles_and_forwards_required_methods() {
         &lib,
         "impl demo_crate::Renderer for RendererDartCallbacksDefaultCapabilities {",
     );
+    // One-line forwards: repeating the callback bodies grows the output with the square of the
+    // method count.
+    for forward in [
+        "demo_crate::Renderer::render_result(&self.0, result)",
+        "demo_crate::Renderer::bump(&mut self.0, value)",
+        "demo_crate::Renderer::consume(self.0)",
+    ] {
+        assert!(delegate_impl.contains(forward), "missing `{forward}`:\n{delegate_impl}");
+    }
+    assert!(!delegate_impl.contains("alef_dart_block_on"), "{delegate_impl}");
 
     let source = format!(
         r#"
