@@ -219,9 +219,7 @@ pub(in crate::backends::napi::gen_bindings) fn gen_adapter_declarations(
     adapters
         .iter()
         .filter(|adapter| {
-            matches!(adapter.pattern, crate::core::config::AdapterPattern::Streaming)
-                && adapter.owner_type.is_some()
-                && !adapter.skip_languages.iter().any(|language| language == "node")
+            matches!(adapter.pattern, crate::core::config::AdapterPattern::Streaming) && adapter.owner_type.is_some()
         })
         .map(|adapter| {
             // Only the parameter list is used, which does not depend on the core crate name.

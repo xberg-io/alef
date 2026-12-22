@@ -19,8 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dart: the generated Rust crate allows `clippy::clone_on_copy`, which carried field storage trips on `Copy` fields.
 - Node: `index.d.ts` declares the module-level streaming functions the addon exports.
 - PyO3 emits `to_json` for a type whose private fields are all `#[serde(skip)]` and binding-excluded and which implements `Default`; a binding-to-core conversion that rebuilds such a type repeats each retained field's `#[cfg]` gate (#1219).
-- PyO3 no longer emits `to_json` for a type with a binding-excluded public field that serde writes and the binding does not carry, which serialized a default in place of the value.
-- PyO3 no longer emits `to_json` for a type that holds, through an enum data variant, a struct that does not qualify for it.
+- PyO3 no longer emits `to_json` for a type with a binding-excluded public field that the binding does not carry and that is not `#[serde(skip)]`, which serialized a default in place of the value. This removes a method that 1.0.0 generated.
 - The binding-to-core conversion of a type with `Default` and optionalized `Duration` fields repeats each field's `#[cfg]` gate and omits cfg fields stripped from the binding struct, instead of failing to compile.
 - Merging into an existing `poly.toml` refreshes the regenerate and verify commands in its provenance header, so it no longer advertises the removed `alef verify --exit-code` (#1222, #1223).
 - `alef generate` and `alef verify` no longer fail to run rustfmt ("left behind trailing whitespace") on generated Rust whose indented bodies contain whitespace-only lines (#1221).

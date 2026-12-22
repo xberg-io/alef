@@ -271,7 +271,7 @@ fn excluded_state_is_preserved(typ: &TypeDef) -> bool {
 
 /// The strict [`convertible_types`] set, narrowed to types that hold everything their core type
 /// serializes: no serialized private or dropped excluded state, constructor indirection, sanitized field or opaque
-/// handle, here or in any nested struct or enum variant.
+/// handle, here or in any nested struct.
 fn faithfully_convertible_types(surface: &ApiSurface) -> AHashSet<String> {
     let mut faithful = convertible_types(surface);
     faithful.retain(|name| {
@@ -290,37 +290,29 @@ fn faithfully_convertible_types(surface: &ApiSurface) -> AHashSet<String> {
         })
     });
 
+    // Enums are not followed: pyo3 holds a data enum as its core value, so a variant payload reaches
+    // `Serialize` unchanged whatever its own binding drops. ~keep
     let struct_names: AHashSet<&str> = surface.types.iter().map(|typ| typ.name.as_str()).collect();
-    let mut unfaithful_enums: AHashSet<&str> = AHashSet::new();
     loop {
-        let is_unfaithful =
-            |name: &str| unfaithful_enums.contains(name) || (struct_names.contains(name) && !faithful.contains(name));
-        let enums: Vec<&str> = surface
-            .enums
-            .iter()
-            .filter(|enum_def| !unfaithful_enums.contains(enum_def.name.as_str()))
-            .filter(|enum_def| {
-                let mut fields = enum_def.variants.iter().flat_map(|variant| &variant.fields);
-                fields.any(|field| !field.serde_skip && references_any(&field.ty, is_unfaithful))
-            })
-            .map(|enum_def| enum_def.name.as_str())
-            .collect();
-        let structs: Vec<String> = surface
+        let unfaithful: Vec<String> = surface
             .types
             .iter()
             .filter(|typ| faithful.contains(&typ.name))
             .filter(|typ| {
                 binding_fields(&typ.fields)
                     .filter(|field| !field.serde_skip)
-                    .any(|field| references_any(&field.ty, is_unfaithful))
+                    .any(|field| {
+                        references_any(&field.ty, |name| {
+                            struct_names.contains(name) && !faithful.contains(name)
+                        })
+                    })
             })
             .map(|typ| typ.name.clone())
             .collect();
-        if enums.is_empty() && structs.is_empty() {
+        if unfaithful.is_empty() {
             return faithful;
         }
-        unfaithful_enums.extend(enums);
-        for name in structs {
+        for name in unfaithful {
             faithful.remove(&name);
         }
     }

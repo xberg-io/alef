@@ -187,6 +187,13 @@ const PROBE: &str = r##"
 #[cfg(test)]
 mod probe {
     #[test]
+    fn data_enum_payload_survives_to_json() {
+        let payload = r#"{"choice":{"Secret":{"value":1,"secret":7}}}"#;
+        let first = super::HoldsChoice::from_json(payload.to_string()).unwrap().to_json().unwrap();
+        assert_eq!(first, payload);
+    }
+
+    #[test]
     fn to_json_round_trips_through_from_json() {
         let payload = r#"{"mimeType":"text/html","type":"plain-text","spans":[{"start":3}]}"#;
         let first = super::Document::from_json(payload.to_string()).unwrap().to_json().unwrap();
@@ -257,7 +264,15 @@ fn should_emit_to_json_only_where_the_value_serializes_faithfully() {
     assert!(class("Span").contains("def to_json(self) -> str: ..."));
     // Private state is not held by the binding, so serializing would invent it.
     assert!(!class("Guarded").contains("def to_json"));
-    for name in ["Cached", "Envelope", "CarriedPublic", "SkippedPublic", "HoldsFaithful"] {
+    for name in [
+        "Cached",
+        "Envelope",
+        "CarriedPublic",
+        "SkippedPublic",
+        "HoldsFaithful",
+        "HoldsChoice",
+        "HoldsNested",
+    ] {
         assert!(class(name).contains("def to_json"), "{name}: {}", stubs[0].content);
     }
     for name in [
@@ -269,8 +284,6 @@ fn should_emit_to_json_only_where_the_value_serializes_faithfully() {
         "DroppedPublic",
         "HoldsDropped",
         "ConvertedPublic",
-        "HoldsChoice",
-        "HoldsNested",
     ] {
         assert!(!class(name).contains("def to_json"), "{name}");
     }
@@ -308,7 +321,7 @@ fn should_round_trip_to_json_through_from_json_in_the_generated_extension() {
         "stdout={stdout} stderr={}",
         String::from_utf8_lossy(&tested.stderr)
     );
-    assert!(stdout.contains("3 passed"), "{stdout}");
+    assert!(stdout.contains("4 passed"), "{stdout}");
 }
 
 fn write(root: &Path, relative: &str, content: &str) {
