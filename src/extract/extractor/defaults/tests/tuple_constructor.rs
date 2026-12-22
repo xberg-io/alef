@@ -115,3 +115,50 @@ fn an_opaque_newtype_with_an_associated_const_tail_does_not_warn() {
     assert!(resolved.is_empty());
     assert!(!logs_contain("unresolved"));
 }
+
+/// An earlier `return` decides the default on a path the final expression never takes, so the
+/// body is not a plain constructor call and must stay unresolved.
+#[test]
+fn an_earlier_return_keeps_the_tuple_constructor_unresolved() {
+    let resolved = defaults_for(
+        r#"
+            pub struct Policy(pub bool);
+
+            impl Default for Policy {
+                fn default() -> Self {
+                    if configured() {
+                        return Self(true);
+                    }
+                    Self(false)
+                }
+            }
+        "#,
+        "Policy",
+        &["_0"],
+    );
+
+    assert!(matches!(resolved[0].1, DefaultValue::Unresolved(_)), "{resolved:?}");
+}
+
+/// A local `const` shadows the module-level one, which the evaluator does not model.
+#[test]
+fn a_local_const_shadowing_a_module_const_keeps_the_tuple_constructor_unresolved() {
+    let resolved = defaults_for(
+        r#"
+            const ENABLED: bool = false;
+
+            pub struct Policy(pub bool);
+
+            impl Default for Policy {
+                fn default() -> Self {
+                    const ENABLED: bool = true;
+                    Self(ENABLED)
+                }
+            }
+        "#,
+        "Policy",
+        &["_0"],
+    );
+
+    assert!(matches!(resolved[0].1, DefaultValue::Unresolved(_)), "{resolved:?}");
+}

@@ -928,9 +928,25 @@ mod tests {
             "expected a full helper body with an htm_convert FFI call, got:\n{out}"
         );
 
+        let preamble = crate::backends::go::template_env::render(
+            "visitor_preamble.jinja",
+            crate::alef_context! {
+                pkg_name => "demo",
+                to_root => "..",
+                ffi_crate_dir => "ffi",
+                ffi_header => "demo.h",
+                callbacks => Vec::<serde_json::Value>::new(),
+                callbacks_c_type => "DemoCallbacks",
+            },
+        );
         assert!(
-            out.contains("C.makeVisitorCallbacks(*(*unsafe.Pointer)(unsafe.Pointer(&id)))")
-                && !out.contains("unsafe.Pointer(id)"),
+            preamble.contains("makeVisitorCallbacks(uintptr_t userData)")
+                && preamble.contains("cb.user_data = (void*)userData;"),
+            "the integer key is widened to a pointer in C, where the cast is valid:\n{preamble}"
+        );
+
+        assert!(
+            out.contains("C.makeVisitorCallbacks(C.uintptr_t(id))") && !out.contains("unsafe.Pointer(id)"),
             "the uintptr registry key must reach C without an integer-to-pointer conversion, which \
              `go vet` rejects as possible misuse of unsafe.Pointer, got:\n{out}"
         );

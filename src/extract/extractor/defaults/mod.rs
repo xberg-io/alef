@@ -421,6 +421,23 @@ fn unwrap_to_call_expr(expr: &syn::Expr) -> Option<&syn::ExprCall> {
     }
 }
 
+/// The call a block consists of and nothing else: no preceding statements, so no early return,
+/// local binding or shadowing `const` can change what the final call evaluates to.
+fn sole_call_expr(block: &syn::Block) -> Option<&syn::ExprCall> {
+    let [syn::Stmt::Expr(expr, _)] = block.stmts.as_slice() else {
+        return None;
+    };
+    match expr {
+        syn::Expr::Call(call) => Some(call),
+        syn::Expr::Block(inner) if inner.attrs.is_empty() && inner.label.is_none() => sole_call_expr(&inner.block),
+        syn::Expr::Return(ret) => match ret.expr.as_deref()? {
+            syn::Expr::Call(call) => Some(call),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// `fn default() -> Self { Self(true) }` / `Name(a, b)`: a tuple-struct constructor call whose
 /// arguments are the positional field defaults, in declaration order (`_0`, `_1`, ..).
 ///
@@ -432,7 +449,7 @@ fn tuple_constructor_tail_default(
     fields: &[FieldDef],
     scope: &EvalScope<'_>,
 ) -> Option<AHashMap<String, DefaultValue>> {
-    let call = tail_call_expr(block)?;
+    let call = sole_call_expr(block)?;
     let syn::Expr::Path(path) = &*call.func else {
         return None;
     };

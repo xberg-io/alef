@@ -8,7 +8,7 @@ typedef uint64_t KRZAlefHandle;
 typedef struct { int unused; } Callbacks;
 extern void goPolicyVisit(void);
 static int attached = 0;
-static Callbacks makeVisitorCallbacks(void *p) { Callbacks cb = {0}; return cb; }
+static Callbacks makeVisitorCallbacks(uintptr_t p) { Callbacks cb = {0}; return cb; }
 static KRZAlefHandle krz_render_options_from_json(char *json) { return 1; }
 static void krz_render_options_free(KRZAlefHandle h) { attached = 0; }
 static KRZAlefHandle krz_visitor_create(Callbacks *cb) { return 2; }

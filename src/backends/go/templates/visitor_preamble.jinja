@@ -3,6 +3,7 @@ package {{ pkg_name }}
 /*
 #cgo CFLAGS: -I${SRCDIR}/include -Wno-incompatible-function-pointer-types -Wno-incompatible-pointer-types
 #include "{{ ffi_header }}"
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -12,10 +13,10 @@ extern int32_t {{ spec.export_name }}({{ spec.c_sig }});
 
 static void freeVisitorString(char* value) { free(value); }
 
-static {{ callbacks_c_type }} makeVisitorCallbacks(void* userData) {
+static {{ callbacks_c_type }} makeVisitorCallbacks(uintptr_t userData) {
     {{ callbacks_c_type }} cb;
     memset(&cb, 0, sizeof(cb));
-    cb.user_data = userData;
+    cb.user_data = (void*)userData;
     cb.free_string = freeVisitorString;
 {% for spec in callbacks -%}
     cb.{{ spec.c_field }} = {{ spec.export_name }};
