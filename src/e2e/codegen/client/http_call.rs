@@ -14,11 +14,54 @@
 //! Steps 3-6 are skipped automatically when the corresponding expectation is empty.
 
 use super::{CallCtx, TestClientRenderer, has_meaningful_body, is_skipped};
-use crate::e2e::fixture::Fixture;
+use crate::e2e::fixture::{Fixture, HttpFixture};
 use std::collections::BTreeMap;
 
 /// Default name for the response binding inside a generated test.
 pub const DEFAULT_RESPONSE_VAR: &str = "response";
+
+fn render_expected_response<R: TestClientRenderer + ?Sized>(
+    out: &mut String,
+    renderer: &R,
+    http: &HttpFixture,
+    response_var: &str,
+) {
+    renderer.render_assert_status(out, response_var, http.expected_response.status_code);
+
+    // Emit header assertions in deterministic (sorted) order so generated
+    // output is stable across cargo invocations.
+    let mut header_names: Vec<&String> = http.expected_response.headers.keys().collect();
+    header_names.sort();
+    for name in header_names {
+        let value = &http.expected_response.headers[name];
+        if name.eq_ignore_ascii_case("content-encoding") {
+            // Not because the mock layer strips it -- the generated mock server
+            // gzip-encodes the body for real. Clients disagree about what
+            // survives transparent decompression: `fetch` decodes and leaves the
+            // header in place, others remove it once decoded. Asserting the value
+            // would test the client's behaviour rather than ours. The decompression
+            // path is covered by the server sending a genuinely encoded body. ~keep
+            continue;
+        }
+        renderer.render_assert_header(out, response_var, name, value);
+    }
+
+    if has_meaningful_body(&http.expected_response)
+        && let Some(body) = http.expected_response.body.as_ref()
+    {
+        renderer.render_assert_json_body(out, response_var, body);
+    }
+
+    if let Some(partial) = http.expected_response.body_partial.as_ref() {
+        renderer.render_assert_partial_body(out, response_var, partial);
+    }
+
+    if let Some(errors) = http.expected_response.validation_errors.as_ref()
+        && !errors.is_empty()
+    {
+        renderer.render_assert_validation_errors(out, response_var, errors);
+    }
+}
 
 /// Render a single HTTP test for `fixture` to `out` using `renderer`.
 ///
@@ -90,41 +133,7 @@ pub fn render_http_test<R: TestClientRenderer + ?Sized>(out: &mut String, render
     };
     renderer.render_call(out, &ctx);
 
-    renderer.render_assert_status(out, response_var, http.expected_response.status_code);
-
-    // Emit header assertions in deterministic (sorted) order so generated
-    // output is stable across cargo invocations.
-    let mut header_names: Vec<&String> = http.expected_response.headers.keys().collect();
-    header_names.sort();
-    for name in header_names {
-        let value = &http.expected_response.headers[name];
-        if name.eq_ignore_ascii_case("content-encoding") {
-            // Not because the mock layer strips it -- the generated mock server
-            // gzip-encodes the body for real. Clients disagree about what
-            // survives transparent decompression: `fetch` decodes and leaves the
-            // header in place, others remove it once decoded. Asserting the value
-            // would test the client's behaviour rather than ours. The decompression
-            // path is covered by the server sending a genuinely encoded body. ~keep
-            continue;
-        }
-        renderer.render_assert_header(out, response_var, name, value);
-    }
-
-    if has_meaningful_body(&http.expected_response)
-        && let Some(body) = http.expected_response.body.as_ref()
-    {
-        renderer.render_assert_json_body(out, response_var, body);
-    }
-
-    if let Some(partial) = http.expected_response.body_partial.as_ref() {
-        renderer.render_assert_partial_body(out, response_var, partial);
-    }
-
-    if let Some(errors) = http.expected_response.validation_errors.as_ref()
-        && !errors.is_empty()
-    {
-        renderer.render_assert_validation_errors(out, response_var, errors);
-    }
+    render_expected_response(out, renderer, http, response_var);
 
     renderer.render_test_close(out);
     true

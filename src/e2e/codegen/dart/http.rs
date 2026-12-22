@@ -39,6 +39,50 @@ impl DartTestClientRenderer {
     }
 }
 
+fn effective_content_type<'a>(ctx: &'a client::CallCtx<'_>) -> &'a str {
+    let has_explicit_content_type = ctx.headers.keys().any(|k| k.to_lowercase() == "content-type");
+    if has_explicit_content_type {
+        ctx.headers
+            .iter()
+            .find(|(k, _)| k.to_lowercase() == "content-type")
+            .map(|(_, v)| v.as_str())
+            .unwrap_or("application/json")
+    } else if ctx.body.is_some() {
+        ctx.content_type.unwrap_or("application/json")
+    } else {
+        ""
+    }
+}
+
+/// dart:io restricted headers (handled automatically by the HTTP stack).
+const DART_RESTRICTED_HEADERS: &[&str] = &["content-length", "host", "transfer-encoding"];
+
+fn emit_request_headers(out: &mut String, ctx: &client::CallCtx<'_>) {
+    // Request headers: skip dart:io restricted headers and content-type, already handled.
+    let mut header_pairs: Vec<(&String, &String)> = ctx.headers.iter().collect();
+    header_pairs.sort_by_key(|(k, _)| k.as_str());
+    for (name, value) in &header_pairs {
+        if DART_RESTRICTED_HEADERS.contains(&name.to_lowercase().as_str()) {
+            continue;
+        }
+        if name.to_lowercase() == "content-type" {
+            continue; // Already handled above.
+        }
+        let escaped_name = escape_dart(&name.to_lowercase());
+        let escaped_value = escape_dart(value);
+        let _ = writeln!(out, "    ioReq.headers.set('{escaped_name}', '{escaped_value}');");
+    }
+
+    // Add cookies.
+    if !ctx.cookies.is_empty() {
+        let mut cookie_pairs: Vec<(&String, &String)> = ctx.cookies.iter().collect();
+        cookie_pairs.sort_by_key(|(k, _)| k.as_str());
+        let cookie_str: Vec<String> = cookie_pairs.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        let cookie_header = escape_dart(&cookie_str.join("; "));
+        let _ = writeln!(out, "    ioReq.headers.set('cookie', '{cookie_header}');");
+    }
+}
+
 impl client::TestClientRenderer for DartTestClientRenderer {
     fn language_name(&self) -> &'static str {
         "dart"
@@ -101,28 +145,13 @@ impl client::TestClientRenderer for DartTestClientRenderer {
     /// - `ioReq.close()` → `ioResp`.
     /// - Response-body drain into `bodyStr` (always emitted, including for 3xx).
     fn render_call(&self, out: &mut String, ctx: &client::CallCtx<'_>) {
-        // dart:io restricted headers (handled automatically by the HTTP stack).
-        const DART_RESTRICTED_HEADERS: &[&str] = &["content-length", "host", "transfer-encoding"];
-
         let method = ctx.method.to_uppercase();
         let escaped_method = escape_dart(&method);
 
         // Fixture path is `/fixtures/<id>` — extract the id portion for URL construction.
         let fixture_path = escape_dart(ctx.path);
 
-        // Determine effective content-type.
-        let has_explicit_content_type = ctx.headers.keys().any(|k| k.to_lowercase() == "content-type");
-        let effective_content_type = if has_explicit_content_type {
-            ctx.headers
-                .iter()
-                .find(|(k, _)| k.to_lowercase() == "content-type")
-                .map(|(_, v)| v.as_str())
-                .unwrap_or("application/json")
-        } else if ctx.body.is_some() {
-            ctx.content_type.unwrap_or("application/json")
-        } else {
-            ""
-        };
+        let effective_content_type = effective_content_type(ctx);
 
         let _ = writeln!(out, "    final baseUrl = _sutUrl();");
         let _ = writeln!(out, "    final uri = Uri.parse('$baseUrl{fixture_path}');");
@@ -149,29 +178,7 @@ impl client::TestClientRenderer for DartTestClientRenderer {
             let _ = writeln!(out, "    ioReq.headers.set('content-type', '{escaped_ct}');");
         }
 
-        // Set request headers (skip dart:io restricted headers and content-type, already handled).
-        let mut header_pairs: Vec<(&String, &String)> = ctx.headers.iter().collect();
-        header_pairs.sort_by_key(|(k, _)| k.as_str());
-        for (name, value) in &header_pairs {
-            if DART_RESTRICTED_HEADERS.contains(&name.to_lowercase().as_str()) {
-                continue;
-            }
-            if name.to_lowercase() == "content-type" {
-                continue; // Already handled above.
-            }
-            let escaped_name = escape_dart(&name.to_lowercase());
-            let escaped_value = escape_dart(value);
-            let _ = writeln!(out, "    ioReq.headers.set('{escaped_name}', '{escaped_value}');");
-        }
-
-        // Add cookies.
-        if !ctx.cookies.is_empty() {
-            let mut cookie_pairs: Vec<(&String, &String)> = ctx.cookies.iter().collect();
-            cookie_pairs.sort_by_key(|(k, _)| k.as_str());
-            let cookie_str: Vec<String> = cookie_pairs.iter().map(|(k, v)| format!("{k}={v}")).collect();
-            let cookie_header = escape_dart(&cookie_str.join("; "));
-            let _ = writeln!(out, "    ioReq.headers.set('cookie', '{cookie_header}');");
-        }
+        emit_request_headers(out, ctx);
 
         // Write body bytes if present (bypass charset-based encoding issues).
         // Set contentLength explicitly so Dart sends Content-Length rather than

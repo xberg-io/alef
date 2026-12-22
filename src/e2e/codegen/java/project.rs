@@ -1,7 +1,7 @@
 use crate::core::config::manifest_extras::ManifestExtras;
 use crate::core::hash::{self, CommentStyle};
 use crate::core::template_versions as tv;
-use crate::e2e::config::E2eConfig;
+use crate::e2e::config::{DependencyMode, E2eConfig};
 use crate::e2e::fixture::FixtureGroup;
 
 /// Render `<dependency>` XML blocks for harness extras dependencies and dev dependencies.
@@ -58,6 +58,53 @@ fn split_maven_key(key: &str) -> (&str, &str) {
     }
 }
 
+fn pom_dependency_block(
+    dep_mode: &DependencyMode,
+    dep_group_id: &str,
+    dep_artifact_id: &str,
+    pkg_version: &str,
+) -> String {
+    match dep_mode {
+        DependencyMode::Registry => {
+            format!(
+                r#"        <dependency>
+            <groupId>{dep_group_id}</groupId>
+            <artifactId>{dep_artifact_id}</artifactId>
+            <version>{pkg_version}</version>
+        </dependency>"#
+            )
+        }
+        DependencyMode::Local => {
+            format!(
+                r#"        <dependency>
+            <groupId>{dep_group_id}</groupId>
+            <artifactId>{dep_artifact_id}</artifactId>
+            <version>{pkg_version}</version>
+            <scope>system</scope>
+            <systemPath>${{project.basedir}}/../../packages/java/target/{dep_artifact_id}-{pkg_version}.jar</systemPath>
+        </dependency>"#
+            )
+        }
+    }
+}
+
+fn pom_extras_block(e2e_config: &E2eConfig) -> String {
+    match e2e_config.dep_mode {
+        crate::e2e::config::DependencyMode::Local => {
+            if let Some(extras) = e2e_config.harness_extras.get("java") {
+                if !extras.is_empty() {
+                    inject_pom_xml_extras(extras)
+                } else {
+                    String::new()
+                }
+            } else {
+                String::new()
+            }
+        }
+        crate::e2e::config::DependencyMode::Registry => String::new(),
+    }
+}
+
 pub(super) fn render_pom_xml(
     pkg_name: &str,
     java_group_id: &str,
@@ -73,28 +120,7 @@ pub(super) fn render_pom_xml(
         (java_group_id, pkg_name)
     };
     let artifact_id = format!("{dep_artifact_id}-e2e-java");
-    let dep_block = match e2e_config.dep_mode {
-        crate::e2e::config::DependencyMode::Registry => {
-            format!(
-                r#"        <dependency>
-            <groupId>{dep_group_id}</groupId>
-            <artifactId>{dep_artifact_id}</artifactId>
-            <version>{pkg_version}</version>
-        </dependency>"#
-            )
-        }
-        crate::e2e::config::DependencyMode::Local => {
-            format!(
-                r#"        <dependency>
-            <groupId>{dep_group_id}</groupId>
-            <artifactId>{dep_artifact_id}</artifactId>
-            <version>{pkg_version}</version>
-            <scope>system</scope>
-            <systemPath>${{project.basedir}}/../../packages/java/target/{dep_artifact_id}-{pkg_version}.jar</systemPath>
-        </dependency>"#
-            )
-        }
-    };
+    let dep_block = pom_dependency_block(&e2e_config.dep_mode, dep_group_id, dep_artifact_id, pkg_version);
     // E2E tests always depend on locally-built native libraries, regardless of
     // dep_mode. This ensures the shared library is copied from the workspace
     // cargo build output into the JAR at package time, so NativeLib can
@@ -104,20 +130,7 @@ pub(super) fn render_pom_xml(
     // Build extras_block from harness_extras if present (gated on Local dep_mode).
     // Registry mode should not inject harness-specific dev deps which may have
     // incompatible native build requirements.
-    let extras_block = match e2e_config.dep_mode {
-        crate::e2e::config::DependencyMode::Local => {
-            if let Some(extras) = e2e_config.harness_extras.get("java") {
-                if !extras.is_empty() {
-                    inject_pom_xml_extras(extras)
-                } else {
-                    String::new()
-                }
-            } else {
-                String::new()
-            }
-        }
-        crate::e2e::config::DependencyMode::Registry => String::new(),
-    };
+    let extras_block = pom_extras_block(e2e_config);
 
     crate::e2e::template_env::render(
         "java/pom.xml.jinja",
