@@ -7,8 +7,10 @@ pub use {{ trait_path }};
 /// Wraps an `Arc<dyn {{ trait_name }} + Send + Sync>` whose backing object carries the
 /// Dart-side callbacks (private to this crate). The wrapper has no closure
 /// fields itself, so FRB can bridge it as an opaque type without seeing the
-/// callbacks.
+/// callbacks. `callbacks` is the same storage, kept so a function taking
+/// `Box<dyn {{ trait_name }}>` can box its own copy.
 #[frb(opaque)]
 pub struct {{ struct_name }} {
     pub field0: std::sync::Arc<dyn {{ trait_name }} + Send + Sync>,
+    callbacks: {{ callbacks_struct_name }},
 }

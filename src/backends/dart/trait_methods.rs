@@ -7,7 +7,7 @@
 //! the factory and the bridge impl, and a method emitted as optional must have an
 //! optional callback and a default delegate.
 
-use crate::core::ir::{MethodDef, ReceiverKind};
+use crate::core::ir::{MethodDef, ParamDef, ReceiverKind, TypeRef};
 
 /// Methods without a receiver (or explicitly marked static) cannot be dispatched
 /// through the per-instance callback struct the Dart bridge stores in `Arc<dyn Trait>`.
@@ -29,6 +29,29 @@ pub(crate) fn has_shared_receiver(method: &MethodDef) -> bool {
 /// returns cannot outlive that delegate, so they stay unbridged (see [`unbridged_reason`]).
 pub(crate) fn is_optional_callback_method(method: &MethodDef) -> bool {
     method.has_default_impl && !is_static_trait_method(method) && !method.returns_ref
+}
+
+/// The trait named by a `Box<dyn Trait>` parameter, or `None` for any other parameter. The Rust
+/// bridge function and the Dart facade must both take the trait bridge handle for it. ~keep
+pub(crate) fn boxed_trait_param_name(p: &ParamDef) -> Option<&str> {
+    let TypeRef::Named(name) = &p.ty else {
+        return None;
+    };
+    let original = p.original_type.as_deref()?.trim();
+    let boxed = original
+        .strip_prefix("Option<")
+        .and_then(|rest| rest.strip_suffix('>'))
+        .unwrap_or(original);
+    boxed
+        .strip_prefix("Box<dyn ")
+        .is_some_and(|rest| rest.starts_with(name.as_str()))
+        .then_some(name.as_str())
+}
+
+/// The bridge handle type the Dart caller passes in place of the trait object.
+pub(crate) fn boxed_trait_handle_type(trait_name: &str, optional: bool) -> String {
+    let handle = format!("{trait_name}DartImpl");
+    if optional { format!("Option<{handle}>") } else { handle }
 }
 
 /// Why a method gets no Dart callback, or `None` when it is bridged. Generation reports every

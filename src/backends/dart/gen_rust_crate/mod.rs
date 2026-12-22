@@ -599,6 +599,23 @@ fn emit_lib_rs(
         .filter(|f| !opaque::has_unbridgeable_param(f))
         .filter(|f| !config.trait_bridge_manages_function(&f.name))
     {
+        for trait_name in f
+            .params
+            .iter()
+            .filter_map(crate::backends::dart::trait_methods::boxed_trait_param_name)
+        {
+            let bridged = config.trait_bridges_for(Language::Dart).any(|bridge| {
+                bridge.trait_name == trait_name
+                    && !bridge.exclude_languages.iter().any(|l| l == "dart")
+                    && api.types.iter().any(|t| t.name == trait_name && t.is_trait)
+            });
+            anyhow::ensure!(
+                bridged,
+                "Dart function `{}` takes `Box<dyn {trait_name}>` but `{trait_name}` has no Dart trait bridge; \
+                 configure a trait bridge for it or add the function to the Dart `exclude_functions`",
+                f.name
+            );
+        }
         content.push('\n');
         emit_bridge_fn(
             &mut content,
