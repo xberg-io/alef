@@ -41,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- extendr: async instance methods on non-opaque types are driven to completion with `alef_r_block_on` like async free functions; a `&mut self` receiver moves through the block and back, borrowed outputs are owned inside it, and errors are mapped to `extendr_api::Error` (#1197).
+- WASM: a method or function parameter of type `serde_json::Value` is deserialized from the incoming `JsValue` with `serde_wasm_bindgen` (borrowed mutably for `&mut`, left to the wrapper path for newtype-wrapped values) instead of being passed to `serde_json::from_str`, which did not compile (#1194).
 - `bytes::Bytes`, `Option<Bytes>` and `&Bytes` function and method parameters now compile in the
   FFI, Python, Node, PHP, WASM, Ruby, Elixir, JNI, R, Swift and Dart bindings, as do `Vec<Bytes>` and
   `Vec<Arc<Bytes>>` fields; the Swift methods of value structs accept `Data` (#1178).

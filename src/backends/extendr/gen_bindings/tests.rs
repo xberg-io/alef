@@ -123,6 +123,7 @@ fn make_api_surface() -> ApiSurface {
     }
 }
 
+mod async_methods;
 mod bridges;
 mod cfg_functions;
 mod clippy_regressions;
