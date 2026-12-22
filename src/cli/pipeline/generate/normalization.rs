@@ -270,7 +270,9 @@ pub fn format_rust_content(project_root: &Path, path: &Path, content: &str) -> S
     };
 
     if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(content.as_bytes());
+        // rustfmt fails on a whitespace-only line inside code it cannot rewrite, and indented
+        // codegen bodies contain them. ~keep
+        let _ = stdin.write_all(normalize_whitespace(content).as_bytes());
     }
 
     match child.wait_with_output() {
@@ -316,5 +318,23 @@ mod tests {
                 .then_some(())
                 .ok_or_else(|| format!("no warning names the file: {lines:?}"))
         });
+    }
+
+    /// rustfmt exits non-zero with "left behind trailing whitespace" when a whitespace-only line
+    /// sits inside an expression it cannot rewrite, so the whole file stayed unformatted. ~keep
+    #[traced_test]
+    #[test]
+    fn whitespace_only_lines_do_not_stop_rustfmt_from_formatting() {
+        let root = tempfile::tempdir().expect("temp project");
+        let path = root.path().join("binding.rs");
+        let long = "a".repeat(130);
+        let content = format!(
+            "fn  misaligned( ) {{}}\nfn call() {{\n    let _ = x.map(|v| {{\n        \n        let s = \"{long}\";\n        \n        v\n    }});\n}}\n"
+        );
+
+        let formatted = format_rust_content(root.path(), &path, &content);
+
+        assert!(formatted.starts_with("fn misaligned() {}\n"), "{formatted}");
+        assert!(!logs_contain("could not format"));
     }
 }
