@@ -25,6 +25,8 @@ Upgrading from 0.135.x, review these breaking changes:
 
 ### Added
 
+- ADR 0038 documents that an async method on a Node or wasm handle must not await a host callback that calls another
+  async method on the same handle: the second call queues behind the first and does not settle.
 - Python: generated pyclasses with `from_json` now also have `to_json()`, declared in the `.pyi` stub, when the core type can be rebuilt faithfully from the binding (no private fields, sanitized fields or explicit `new` constructor, here or in nested structs) (xberg-io/xberg#4358).
 
 ### Changed
