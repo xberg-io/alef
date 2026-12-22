@@ -55,6 +55,31 @@ pub(crate) fn emit_function(
     ));
     out.push('\n');
 
+    let call = BridgeCall {
+        name: &func_name_camel,
+        args: &call_args,
+        return_ty: &return_ty,
+        returns_client_type,
+    };
+    emit_bridge_body(out, f, writeback.is_some(), &call);
+    out.push_str("    }\n");
+}
+
+/// The pieces of one `Bridge.<name>(...)` delegation shared by every body shape.
+struct BridgeCall<'a> {
+    name: &'a str,
+    args: &'a str,
+    return_ty: &'a str,
+    returns_client_type: bool,
+}
+
+fn emit_bridge_body(out: &mut String, f: &FunctionDef, has_writeback: bool, call: &BridgeCall<'_>) {
+    let BridgeCall {
+        name: func_name_camel,
+        args: call_args,
+        return_ty,
+        returns_client_type,
+    } = *call;
     let optional_suffix = if matches!(f.return_type, TypeRef::Optional(_)) && !returns_client_type {
         ".orElse(null)"
     } else {
@@ -82,7 +107,7 @@ pub(crate) fn emit_function(
                 },
             ));
         }
-    } else if matches!(f.return_type, TypeRef::Unit) && writeback.is_none() {
+    } else if matches!(f.return_type, TypeRef::Unit) && !has_writeback {
         out.push_str(&crate::backends::kotlin::template_env::render(
             "bridge_call_unit.jinja",
             crate::alef_context! {
@@ -111,7 +136,6 @@ pub(crate) fn emit_function(
             },
         ));
     }
-    out.push_str("    }\n");
 }
 
 pub(crate) fn format_param_with_imports(p: &ParamDef, imports: &mut BTreeSet<String>) -> String {

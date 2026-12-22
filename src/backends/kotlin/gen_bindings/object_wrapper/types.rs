@@ -209,31 +209,11 @@ fn render_kotlin_default(
     use crate::core::ir::DefaultValue;
     match default {
         DefaultValue::BoolLiteral(b) => Some(b.to_string()),
-        DefaultValue::IntLiteral(n) => {
-            use crate::core::ir::PrimitiveType;
-            if matches!(ty, TypeRef::Duration) {
-                Some(format!("{n}.milliseconds"))
-            } else if matches!(ty, TypeRef::Primitive(p) if matches!(p,
-                PrimitiveType::I64 | PrimitiveType::U64
-                | PrimitiveType::Usize | PrimitiveType::Isize))
-            {
-                Some(format!("{n}L"))
-            } else {
-                Some(n.to_string())
-            }
-        }
+        DefaultValue::IntLiteral(n) => Some(render_int_default(ty, *n)),
         // `{f}` on a whole-valued f64 prints `1`, and `val ratio: Double = 1` is an *integer*
         // literal Kotlin refuses to widen; NaN and the infinities print as `NaN`/`inf`, which
         // name nothing. Both are handled once in `float_literal_digits`. ~keep
-        DefaultValue::FloatLiteral(f) => {
-            use crate::core::ir::PrimitiveType;
-            let digits = crate::codegen::shared::float_literal_digits(*f)?;
-            if matches!(ty, TypeRef::Primitive(PrimitiveType::F32)) {
-                Some(format!("{digits}f"))
-            } else {
-                Some(digits)
-            }
-        }
+        DefaultValue::FloatLiteral(f) => render_float_default(ty, *f),
         DefaultValue::StringLiteral(s) => Some(format!("\"{}\"", escape_kotlin_string(s))),
         // Every element must render or the whole collection falls back to the type-based
         // default, the same all-or-nothing rule the extractor applies when lowering. ~keep
@@ -258,43 +238,7 @@ fn render_kotlin_default(
             }
             _ => None,
         },
-        DefaultValue::Empty => match ty {
-            TypeRef::Vec(_) => Some("emptyList()".to_string()),
-            TypeRef::Map(_, _) => Some("emptyMap()".to_string()),
-            TypeRef::Optional(_) => Some("null".to_string()),
-            TypeRef::String => Some("\"\"".to_string()),
-            TypeRef::Primitive(p) => {
-                use crate::core::ir::PrimitiveType;
-                match p {
-                    PrimitiveType::Bool => Some("false".to_string()),
-                    PrimitiveType::F32 => Some("0.0f".to_string()),
-                    PrimitiveType::F64 => Some("0.0".to_string()),
-                    PrimitiveType::I64 | PrimitiveType::U64 | PrimitiveType::Usize | PrimitiveType::Isize => {
-                        Some("0L".to_string())
-                    }
-                    _ => Some("0".to_string()),
-                }
-            }
-            // `#[derive(Default)]` picks a `#[default]` variant; bubble it up
-            // to apply its own defaults via `#[serde(default)]` on the wire).
-            TypeRef::Named(name) => {
-                if let Some(variant) = enum_defaults.get(name.as_str()) {
-                    // Enum with a declared `#[default]` variant.
-                    let value = variant.as_str();
-                    if value.is_empty() {
-                        // Sentinel for "enum without a `#[default]` variant".
-                        None
-                    } else {
-                        Some(format!("{name}.{}", to_screaming_snake(value)))
-                    }
-                } else if default_constructible_types.contains(name.as_str()) {
-                    Some(format!("{name}()"))
-                } else {
-                    None
-                }
-            }
-            _ => None,
-        },
+        DefaultValue::Empty => render_empty_default(ty, enum_defaults, default_constructible_types),
         DefaultValue::None => Some("null".to_string()),
         // Alef read the `Default` impl but could not constant-fold its body: the value is
         // genuinely unknown, not the type's zero. Rendering nothing here — rather than reusing
@@ -307,6 +251,74 @@ fn render_kotlin_default(
         // real default does not hold. ~keep
         DefaultValue::TupleVariant(..) | DefaultValue::StructVariant(..) => None,
         DefaultValue::FunctionCall(_) | DefaultValue::PublicFunctionCall(_) => None,
+    }
+}
+
+fn render_int_default(ty: &TypeRef, n: impl std::fmt::Display) -> String {
+    use crate::core::ir::PrimitiveType;
+    if matches!(ty, TypeRef::Duration) {
+        format!("{n}.milliseconds")
+    } else if matches!(ty, TypeRef::Primitive(p) if matches!(p,
+        PrimitiveType::I64 | PrimitiveType::U64
+        | PrimitiveType::Usize | PrimitiveType::Isize))
+    {
+        format!("{n}L")
+    } else {
+        n.to_string()
+    }
+}
+
+fn render_float_default(ty: &TypeRef, f: f64) -> Option<String> {
+    use crate::core::ir::PrimitiveType;
+    let digits = crate::codegen::shared::float_literal_digits(f)?;
+    if matches!(ty, TypeRef::Primitive(PrimitiveType::F32)) {
+        Some(format!("{digits}f"))
+    } else {
+        Some(digits)
+    }
+}
+
+fn render_empty_default(
+    ty: &TypeRef,
+    enum_defaults: &std::collections::HashMap<String, String>,
+    default_constructible_types: &std::collections::HashSet<String>,
+) -> Option<String> {
+    match ty {
+        TypeRef::Vec(_) => Some("emptyList()".to_string()),
+        TypeRef::Map(_, _) => Some("emptyMap()".to_string()),
+        TypeRef::Optional(_) => Some("null".to_string()),
+        TypeRef::String => Some("\"\"".to_string()),
+        TypeRef::Primitive(p) => {
+            use crate::core::ir::PrimitiveType;
+            match p {
+                PrimitiveType::Bool => Some("false".to_string()),
+                PrimitiveType::F32 => Some("0.0f".to_string()),
+                PrimitiveType::F64 => Some("0.0".to_string()),
+                PrimitiveType::I64 | PrimitiveType::U64 | PrimitiveType::Usize | PrimitiveType::Isize => {
+                    Some("0L".to_string())
+                }
+                _ => Some("0".to_string()),
+            }
+        }
+        // `#[derive(Default)]` picks a `#[default]` variant; bubble it up
+        // to apply its own defaults via `#[serde(default)]` on the wire).
+        TypeRef::Named(name) => {
+            if let Some(variant) = enum_defaults.get(name.as_str()) {
+                // Enum with a declared `#[default]` variant.
+                let value = variant.as_str();
+                if value.is_empty() {
+                    // Sentinel for "enum without a `#[default]` variant".
+                    None
+                } else {
+                    Some(format!("{name}.{}", to_screaming_snake(value)))
+                }
+            } else if default_constructible_types.contains(name.as_str()) {
+                Some(format!("{name}()"))
+            } else {
+                None
+            }
+        }
+        _ => None,
     }
 }
 
