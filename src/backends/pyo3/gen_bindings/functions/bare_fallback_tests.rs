@@ -211,6 +211,10 @@ fn config_converter_reuses_the_module_level_native_cache() {
         "an unhashable leaf must fall back to its id instead of raising:\n{api_py}"
     );
     assert!(
+        api_py.contains("for name in fields or ()))"),
+        "iterating the dataclass fields must not be a mypy union-attr error:\n{api_py}"
+    );
+    assert!(
         api_py.contains("import weakref\n"),
         "the generated module must import weakref:\n{api_py}"
     );

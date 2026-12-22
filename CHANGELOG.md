@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - PHP: the `From` impl of a type with an enum field puts the struct literal, its fields and its attributes on separate lines.
 - The `alef_take_factory_bytes` FFI helper, and the C# factory that calls it, are kept when the split byte field has `#[serde(serialize_with)]` or `#[serde(with)]` (#1220).
 - Node e2e tests and snippets write a scalar or scalar-array value of an untagged enum without the `as never` cast.
+- Python: the generated native-cache fingerprint no longer fails mypy with `union-attr` when iterating dataclass fields.
 
 ### Changed
 

@@ -97,7 +97,7 @@ pub(super) fn emit_converters(
             "            return (\"map\", _alef_builtins.tuple((_alef_cache_fingerprint(key, _path), _alef_cache_fingerprint(item, _path)) for key, item in value.items()))\n",
             "        if _alef_builtins.isinstance(value, (_alef_builtins.set, _alef_builtins.frozenset)):\n",
             "            return (\"set\", _alef_builtins.frozenset(_alef_cache_fingerprint(item, _path) for item in value))\n",
-            "        return (\"dataclass\", _alef_builtins.type(value), _alef_builtins.tuple((name, _alef_cache_fingerprint(_alef_builtins.getattr(value, name), _path)) for name in fields))\n",
+            "        return (\"dataclass\", _alef_builtins.type(value), _alef_builtins.tuple((name, _alef_cache_fingerprint(_alef_builtins.getattr(value, name), _path)) for name in fields or ()))\n",
             "    try:\n",
             "        _alef_builtins.hash(value)\n",
             "    except _alef_builtins.TypeError:\n",
