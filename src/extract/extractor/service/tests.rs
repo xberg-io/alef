@@ -251,10 +251,7 @@ fn unrecovered_configured_method_returns_error() {
     assert!(surface.services.is_empty(), "invalid service must not be emitted");
 }
 
-#[test]
-fn registration_variants_resolve_via_wrapper_constructor() {
-    use crate::core::config::service::RegistrationVariantSpec;
-    let src = r#"
+const WRAPPER_CONSTRUCTOR_SOURCE: &str = r#"
 pub struct App {}
 impl App {
     pub fn new() -> Self { unimplemented!() }
@@ -276,6 +273,11 @@ pub struct RequestData {}
 pub struct ResponseData {}
 pub trait IntoHandler {}
 "#;
+
+#[test]
+fn registration_variants_resolve_via_wrapper_constructor() {
+    use crate::core::config::service::RegistrationVariantSpec;
+    let src = WRAPPER_CONSTRUCTOR_SOURCE;
     let (_dir, file_path, mut surface) = extract_source_persistent(src);
     let mut cfg = make_resolved_config_with_service();
     cfg.sources = vec![file_path];
