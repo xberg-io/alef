@@ -48,6 +48,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   crate no longer names the undeclared `bytes` crate or omits `serde_json` for method parameters.
 - Swift snippets print the text of `RustString` getters instead of the bridge class name.
   Vector elements go through `as_str()`, and a JSON-bridged or non-optional getter is no longer chained with `?.`.
+- Review follow-ups to the `bytes::Bytes` bindings: Node copies a borrowed `&Bytes` buffer before converting
+  it, JNI wraps an optional `Bytes` decoded from a request map, `Option<Option<Vec<Bytes>>>` fields flatten
+  before their elements convert, Swift keeps a byte parameter named `v` visible to its copy loop, and WASM
+  throws on a byte list it cannot decode instead of reading it as empty or absent.
+- Dart: byte-list enum payloads convert element by element, and a storage enum is skipped for an enum with
+  omitted variants and has no conversion back to the core type where a mirror it needs has none.
 - Review follow-ups to the locked-handle bindings: R's runtime lookup no longer blocks in a child forked
   while a worker holds the state lock, Ruby only emits the busy check for an async instance method, the
   Node `*Async` variant of a synchronous `&mut self` method waits for the handle instead of rejecting as
