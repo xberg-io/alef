@@ -77,7 +77,7 @@ pub(super) fn gen_iterator_struct(adapter: &StreamingAdapter<'_>) -> String {
     let item_core = format!("{}::{}", adapter.core_crate, adapter.item_type);
     let error_core = format!("{}::{}", adapter.core_crate, adapter.error_type);
 
-    format!(
+    let decl = format!(
         r#"
 #[derive(Clone)]
 #[magnus::wrap(class = "{class_path}")]
@@ -97,7 +97,15 @@ impl magnus::TryConvert for {iter_name} {{
 
 unsafe impl TryConvertOwned for {iter_name} {{}}
 
-impl {iter_name} {{
+"#
+    );
+    decl + &gen_iterator_impl(iter_name, item_binding)
+}
+
+/// The inherent `next_chunk`/`each` methods of the generated iterator struct.
+fn gen_iterator_impl(iter_name: &str, item_binding: &str) -> String {
+    format!(
+        r#"impl {iter_name} {{
     /// Pop the next chunk from the underlying stream synchronously.
     /// Returns `nil` once the stream is exhausted.
     fn next_chunk(&self) -> Result<magnus::Value, Error> {{

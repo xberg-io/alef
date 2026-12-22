@@ -291,7 +291,6 @@ ignore = [
 "src/backends/kotlin_android/gen_bindings/trait_interfaces.rs" = ["function-too-long"]
 "src/backends/kotlin_android/gen_build_gradle.rs" = ["function-too-long"]
 "src/backends/kotlin_android/trait_bridge.rs" = ["function-too-long", "too-many-parameters"]
-"src/backends/magnus/gen_bindings/classes/gen_enum.rs" = ["function-too-long"]
 "src/backends/magnus/gen_bindings/classes/mod.rs" = ["function-too-long", "too-many-parameters"]
 "src/backends/magnus/gen_bindings/functions/async_wrappers.rs" = [
   "cyclomatic-complexity",
@@ -303,8 +302,6 @@ ignore = [
   "function-too-long",
   "too-many-parameters",
 ]
-"src/backends/magnus/gen_bindings/functions/scan_args_defaults.rs" = ["function-too-long"]
-"src/backends/magnus/gen_bindings/functions/serde_bindings.rs" = ["function-too-long"]
 "src/backends/magnus/gen_bindings/functions/sync_wrappers.rs" = [
   "cyclomatic-complexity",
   "function-too-long",
@@ -312,9 +309,6 @@ ignore = [
 ]
 "src/backends/magnus/gen_bindings/mod.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/backends/magnus/gen_bindings/service_api.rs" = ["function-too-long", "too-many-parameters"]
-"src/backends/magnus/gen_bindings/service_api/tests.rs" = ["function-too-long"]
-"src/backends/magnus/gen_bindings/streaming.rs" = ["function-too-long"]
-"src/backends/magnus/gen_bindings/tagged_enums.rs" = ["function-too-long"]
 "src/backends/magnus/gen_stubs.rs" = ["function-too-long", "too-many-parameters"]
 "src/backends/magnus/trait_bridge/bridge_functions.rs" = ["function-too-long", "too-many-parameters"]
 "src/backends/magnus/trait_bridge/bridge_generator.rs" = ["function-too-long"]

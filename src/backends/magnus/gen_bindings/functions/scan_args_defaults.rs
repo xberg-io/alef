@@ -109,7 +109,6 @@ pub(in crate::backends::magnus::gen_bindings::functions) fn gen_scan_args_prolog
     opaque_types: &AHashSet<String>,
     last_is_default_config: bool,
 ) -> String {
-    let mut seen_optional = false;
     let mut req_types: Vec<String> = Vec::new();
     let mut opt_types: Vec<String> = Vec::new();
     let mut req_names: Vec<String> = Vec::new();
@@ -121,7 +120,6 @@ pub(in crate::backends::magnus::gen_bindings::functions) fn gen_scan_args_prolog
         let treat_as_optional = (p.optional || promoted) || (is_last && last_is_default_config);
 
         if treat_as_optional {
-            seen_optional = true;
             opt_types.push(param_scan_args_type_extended(
                 p,
                 promoted,
@@ -131,7 +129,6 @@ pub(in crate::backends::magnus::gen_bindings::functions) fn gen_scan_args_prolog
             ));
             opt_names.push(p.name.clone());
         } else {
-            let _ = seen_optional;
             req_types.push(param_scan_args_type(p, false, mapper, opaque_types));
             req_names.push(p.name.clone());
         }
@@ -139,12 +136,6 @@ pub(in crate::backends::magnus::gen_bindings::functions) fn gen_scan_args_prolog
 
     let req_type_str = req_types.join(", ");
     let opt_type_str = opt_types.join(", ");
-    let _type_params = match (req_types.is_empty(), opt_types.is_empty()) {
-        (true, true) => "()".to_string(),
-        (false, true) => format!("({req_type_str},)"),
-        (true, false) => format!("((), ({opt_type_str},))"),
-        (false, false) => format!("(({req_type_str},), ({opt_type_str},))"),
-    };
 
     let scan_args_line = crate::backends::magnus::template_env::render(
         "function_scan_args_call.rs.jinja",
@@ -157,42 +148,8 @@ pub(in crate::backends::magnus::gen_bindings::functions) fn gen_scan_args_prolog
     );
 
     let mut lines = vec![scan_args_line];
-
-    if !req_names.is_empty() {
-        let pat = if req_names.len() == 1 {
-            format!("({},)", req_names[0])
-        } else {
-            format!(
-                "({})",
-                req_names.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(", ")
-            )
-        };
-        lines.push(crate::backends::magnus::template_env::render(
-            "function_scan_args_destructure.rs.jinja",
-            crate::alef_context! {
-                pattern => &pat,
-                source => "required",
-            },
-        ));
-    }
-
-    if !opt_names.is_empty() {
-        let pat = if opt_names.len() == 1 {
-            format!("({},)", opt_names[0])
-        } else {
-            format!(
-                "({})",
-                opt_names.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(", ")
-            )
-        };
-        lines.push(crate::backends::magnus::template_env::render(
-            "function_scan_args_destructure.rs.jinja",
-            crate::alef_context! {
-                pattern => &pat,
-                source => "optional",
-            },
-        ));
-    }
+    push_destructure_line(&mut lines, &req_names, "required");
+    push_destructure_line(&mut lines, &opt_names, "optional");
 
     for (idx, p) in params.iter().enumerate() {
         let promoted = crate::codegen::shared::is_promoted_optional(params, idx);
@@ -211,6 +168,25 @@ pub(in crate::backends::magnus::gen_bindings::functions) fn gen_scan_args_prolog
     }
 
     lines.join("\n    ")
+}
+
+/// Append the tuple destructuring of `names` from the `scan_args` `source` field, if any.
+fn push_destructure_line(lines: &mut Vec<String>, names: &[String], source: &str) {
+    if names.is_empty() {
+        return;
+    }
+    let pat = if names.len() == 1 {
+        format!("({},)", names[0])
+    } else {
+        format!("({})", names.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(", "))
+    };
+    lines.push(crate::backends::magnus::template_env::render(
+        "function_scan_args_destructure.rs.jinja",
+        crate::alef_context! {
+            pattern => &pat,
+            source => source,
+        },
+    ));
 }
 
 #[cfg(test)]

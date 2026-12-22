@@ -132,136 +132,94 @@ pub(in crate::backends::magnus::gen_bindings::functions) fn magnus_serde_let_bin
     is_default_config_func: bool,
     type_paths: &std::collections::HashMap<String, String>,
 ) -> Vec<String> {
-    let err = "magnus::Error::new(unsafe { Ruby::get_unchecked() }.exception_runtime_error(), e.to_string())";
     let mut out = Vec::new();
     for (idx, p) in params.iter().enumerate() {
         let promoted = crate::codegen::shared::is_promoted_optional(params, idx);
         let is_last = idx == params.len() - 1;
         let is_last_config = is_last && is_default_config_func;
-        match &p.ty {
-            TypeRef::Named(name) if !opaque_types.contains(name.as_str()) => {
-                if p.optional {
-                    out.push(crate::backends::magnus::template_env::render(
-                        "function_serde_named_binding.rs.jinja",
-                        crate::alef_context! {
-                            mode => "optional",
-                            name => &p.name,
-                            core_path => resolve_type_path(name, core_import, type_paths),
-                            type_name => name,
-                            error_expr => err,
-                            is_mut => p.is_mut,
-                            is_ref => p.is_ref,
-                        },
-                    ));
-                } else if promoted || is_last_config {
-                    out.push(crate::backends::magnus::template_env::render(
-                        "function_serde_named_binding.rs.jinja",
-                        crate::alef_context! {
-                            mode => "default",
-                            name => &p.name,
-                            core_path => resolve_type_path(name, core_import, type_paths),
-                            type_name => name,
-                            error_expr => err,
-                            is_mut => p.is_mut,
-                            is_ref => p.is_ref,
-                        },
-                    ));
-                } else {
-                    out.push(crate::backends::magnus::template_env::render(
-                        "function_serde_named_binding.rs.jinja",
-                        crate::alef_context! {
-                            mode => "required",
-                            name => &p.name,
-                            core_path => resolve_type_path(name, core_import, type_paths),
-                            type_name => name,
-                            error_expr => err,
-                            is_mut => p.is_mut,
-                            is_ref => p.is_ref,
-                        },
-                    ));
-                }
-            }
-            TypeRef::Vec(inner)
-                if matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) && p.is_ref && !p.sanitized =>
-            {
-                if p.optional {
-                    out.push(crate::backends::magnus::template_env::render(
-                        "function_vec_refs_binding.rs.jinja",
-                        crate::alef_context! {
-                            name => &p.name,
-                            optional => true,
-                        },
-                    ));
-                } else {
-                    out.push(crate::backends::magnus::template_env::render(
-                        "function_vec_refs_binding.rs.jinja",
-                        crate::alef_context! {
-                            name => &p.name,
-                            optional => false,
-                        },
-                    ));
-                }
-            }
-            TypeRef::Vec(inner)
-                if matches!(inner.as_ref(), TypeRef::String) && p.sanitized && p.original_type.is_some() =>
-            {
-                if p.optional {
-                    out.push(crate::backends::magnus::template_env::render(
-                        "function_sanitized_vec_binding.rs.jinja",
-                        crate::alef_context! {
-                            name => &p.name,
-                            optional => true,
-                            error_expr => err,
-                        },
-                    ));
-                } else {
-                    out.push(crate::backends::magnus::template_env::render(
-                        "function_sanitized_vec_binding.rs.jinja",
-                        crate::alef_context! {
-                            name => &p.name,
-                            optional => false,
-                            error_expr => err,
-                        },
-                    ));
-                }
-            }
-            TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(_)) => {
-                if let TypeRef::Named(name) = inner.as_ref() {
-                    let core_inner_ty = resolve_type_path(name, core_import, type_paths);
-                    let vec_ty = format!("Vec<{core_inner_ty}>");
-                    if p.optional {
-                        out.push(crate::backends::magnus::template_env::render(
-                            "function_named_vec_binding.rs.jinja",
-                            crate::alef_context! {
-                                name => &p.name,
-                                vec_ty => &vec_ty,
-                                optional => true,
-                            },
-                        ));
-                    } else {
-                        out.push(crate::backends::magnus::template_env::render(
-                            "function_named_vec_binding.rs.jinja",
-                            crate::alef_context! {
-                                name => &p.name,
-                                vec_ty => &vec_ty,
-                                optional => false,
-                            },
-                        ));
-                    }
-                }
-            }
-            other => {
-                // A byte payload crosses as `magnus::RString`; the shared call-arg builder then
-                // borrows the bare parameter name (`&pdf`), so shadow it with the `Vec<u8>` the
-                // core call expects. Without this the wrapper passed `&RString` where the core
-                // signature declares `&[u8]` (E0308). ~keep
-                if let Some(binding) =
-                    crate::backends::magnus::type_map::bytes_param_binding(&p.name, other, p.optional)
-                {
-                    out.push(binding);
-                }
-            }
+        let named_mode = if p.optional {
+            "optional"
+        } else if promoted || is_last_config {
+            "default"
+        } else {
+            "required"
+        };
+        if let Some(binding) = serde_binding_for_param(p, named_mode, opaque_types, core_import, type_paths) {
+            out.push(binding);
         }
     }
     out
+}
+
+const SERDE_BINDING_ERR: &str =
+    "magnus::Error::new(unsafe { Ruby::get_unchecked() }.exception_runtime_error(), e.to_string())";
+
+/// The let-binding that converts one Ruby-side parameter into the core value, if it needs one.
+fn serde_binding_for_param(
+    p: &crate::core::ir::ParamDef,
+    named_mode: &str,
+    opaque_types: &AHashSet<String>,
+    core_import: &str,
+    type_paths: &std::collections::HashMap<String, String>,
+) -> Option<String> {
+    let err = SERDE_BINDING_ERR;
+    match &p.ty {
+        TypeRef::Named(name) if !opaque_types.contains(name.as_str()) => {
+            Some(crate::backends::magnus::template_env::render(
+                "function_serde_named_binding.rs.jinja",
+                crate::alef_context! {
+                    mode => named_mode,
+                    name => &p.name,
+                    core_path => resolve_type_path(name, core_import, type_paths),
+                    type_name => name,
+                    error_expr => err,
+                    is_mut => p.is_mut,
+                    is_ref => p.is_ref,
+                },
+            ))
+        }
+        TypeRef::Vec(inner)
+            if matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) && p.is_ref && !p.sanitized =>
+        {
+            Some(crate::backends::magnus::template_env::render(
+                "function_vec_refs_binding.rs.jinja",
+                crate::alef_context! {
+                    name => &p.name,
+                    optional => p.optional,
+                },
+            ))
+        }
+        TypeRef::Vec(inner)
+            if matches!(inner.as_ref(), TypeRef::String) && p.sanitized && p.original_type.is_some() =>
+        {
+            Some(crate::backends::magnus::template_env::render(
+                "function_sanitized_vec_binding.rs.jinja",
+                crate::alef_context! {
+                    name => &p.name,
+                    optional => p.optional,
+                    error_expr => err,
+                },
+            ))
+        }
+        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(_)) => {
+            let TypeRef::Named(name) = inner.as_ref() else {
+                return None;
+            };
+            let core_inner_ty = resolve_type_path(name, core_import, type_paths);
+            let vec_ty = format!("Vec<{core_inner_ty}>");
+            Some(crate::backends::magnus::template_env::render(
+                "function_named_vec_binding.rs.jinja",
+                crate::alef_context! {
+                    name => &p.name,
+                    vec_ty => &vec_ty,
+                    optional => p.optional,
+                },
+            ))
+        }
+        // A byte payload crosses as `magnus::RString`; the shared call-arg builder then
+        // borrows the bare parameter name (`&pdf`), so shadow it with the `Vec<u8>` the
+        // core call expects. Without this the wrapper passed `&RString` where the core
+        // signature declares `&[u8]` (E0308). ~keep
+        other => crate::backends::magnus::type_map::bytes_param_binding(&p.name, other, p.optional),
+    }
 }

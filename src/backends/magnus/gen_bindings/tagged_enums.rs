@@ -58,30 +58,14 @@ fn flattened_newtype_from_hash_body(field: &crate::core::ir::FieldDef, tag_field
     )
 }
 
-/// Generate a Ruby marker module and Data.define variants for an internally-tagged enum.
-///
-/// Emits:
-/// - A marker module with `interface!` and `abstract!` Sorbet annotations, plus a
-///   dispatcher `from_hash(hash)` that routes to the appropriate variant constructor
-///   based on the discriminator field.
-/// - A `Data.define(...)` per variant that includes the marker module, with typed
-///   attribute accessors, variant predicate methods, and a per-variant `from_hash` factory.
-///
-/// This is the Ruby 3.2+ idiomatic pattern for sealed sum types using Data classes
-/// mixed into marker modules. Each variant instance `is_a?(MarkerModule)` returns true.
-pub(super) fn gen_tagged_enum_ruby_classes(
+fn render_marker_module(
     enum_def: &crate::core::ir::EnumDef,
     module_name: &str,
-    types: &[crate::core::ir::TypeDef],
+    tag_field: &str,
+    tag_field_symbol: &str,
 ) -> String {
     use crate::codegen::doc_emission::emit_yard_doc;
-    let mut out = String::new();
-
     let class_name = &enum_def.name;
-    let variant_names: Vec<&str> = enum_def.variants.iter().map(|v| v.name.as_str()).collect();
-    let tag_field = crate::codegen::serde_enum_repr::tagged_object_tag_key(enum_def);
-    let tag_field_symbol = crate::backends::magnus::ruby_symbol_literal(tag_field);
-
     let mut doc_comment = String::new();
     if !enum_def.doc.is_empty() {
         emit_yard_doc(&mut doc_comment, &enum_def.doc, "  ");
@@ -109,7 +93,7 @@ pub(super) fn gen_tagged_enum_ruby_classes(
             },
         ));
     }
-    out.push_str(&crate::backends::magnus::template_env::render(
+    crate::backends::magnus::template_env::render(
         "tagged_enum_marker_module.rb.jinja",
         crate::alef_context! {
             module_name => module_name,
@@ -119,130 +103,195 @@ pub(super) fn gen_tagged_enum_ruby_classes(
             tag_field_symbol => tag_field_symbol,
             dispatch_arms => dispatch_arms,
         },
+    )
+}
+
+fn variant_field_accessors(variant: &crate::core::ir::EnumVariant) -> String {
+    use crate::codegen::doc_emission::emit_yard_doc;
+    let mut field_accessors = String::new();
+    for field in &variant.fields {
+        let attr_name = if field.name == "_0" {
+            "value"
+        } else {
+            field.name.as_str()
+        };
+        let sorbet_t = sorbet_type_for_field(&field.ty, field.optional);
+        let mut doc_comment = String::new();
+        if !field.doc.is_empty() {
+            emit_yard_doc(&mut doc_comment, &field.doc, "    ");
+        }
+        // Data's reader lives on this class, not its superclass; `super` cannot reach it. ~keep
+        field_accessors.push_str(&crate::backends::magnus::template_env::render(
+            "tagged_enum_field_accessor.rb.jinja",
+            crate::alef_context! {
+                doc_comment => doc_comment,
+                sorbet_t => sorbet_t,
+                attr_name => attr_name,
+            },
+        ));
+    }
+    field_accessors
+}
+
+fn variant_predicate_methods(variant: &crate::core::ir::EnumVariant, variant_names: &[&str]) -> String {
+    let mut predicate_methods = String::new();
+    for variant_name in variant_names {
+        let v_snake = crate::codegen::naming::pascal_to_snake(variant_name);
+        // minijinja renders a bool Jinja2-style as `True`/`False`, which Ruby parses as ~keep
+        // constant lookups, so the literal is spelled out here instead of passing a bool. ~keep
+        let ruby_boolean_literal = if *variant_name == variant.name { "true" } else { "false" };
+        predicate_methods.push_str(&crate::backends::magnus::template_env::render(
+            "tagged_enum_predicate_method.rb.jinja",
+            crate::alef_context! {
+                predicate_name => v_snake,
+                ruby_boolean_literal => ruby_boolean_literal,
+            },
+        ));
+    }
+    predicate_methods
+}
+
+fn render_variant_class(
+    enum_def: &crate::core::ir::EnumDef,
+    variant: &crate::core::ir::EnumVariant,
+    variant_names: &[&str],
+    tag_field: &str,
+    types: &[crate::core::ir::TypeDef],
+) -> String {
+    use crate::codegen::doc_emission::emit_yard_doc;
+    let class_name = &enum_def.name;
+    let variant_class = format!("{}{}", class_name, variant.name);
+    let field_names: Vec<&str> = variant.fields.iter().map(|f| f.name.as_str()).collect();
+
+    let mut doc_comment = String::new();
+    if !variant.doc.is_empty() {
+        emit_yard_doc(&mut doc_comment, &variant.doc, "  ");
+    } else {
+        doc_comment.push_str(&crate::backends::magnus::template_env::render(
+            "tagged_enum_variant_doc.rb.jinja",
+            crate::alef_context! {
+                variant_class => &variant_class,
+                class_name => class_name,
+            },
+        ));
+    }
+
+    let symbol_args = if field_names.is_empty() {
+        String::new()
+    } else {
+        variant
+            .fields
+            .iter()
+            .map(|f| {
+                let attr_name = if f.name == "_0" { "value" } else { f.name.as_str() };
+                format!(":{attr_name}")
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+
+    let field_accessors = variant_field_accessors(variant);
+    let predicate_methods = variant_predicate_methods(variant, variant_names);
+
+    let from_hash_body = variant_from_hash_body(enum_def, variant, tag_field, types);
+
+    let doc_comment = doc_comment.replace("  # ", "  ## ");
+
+    crate::backends::magnus::template_env::render(
+        "tagged_enum_variant_class.rb.jinja",
+        crate::alef_context! {
+            doc_comment => doc_comment,
+            symbol_args => symbol_args,
+            variant_class => variant_class,
+            class_name => class_name,
+            field_accessors => field_accessors,
+            predicate_methods => predicate_methods,
+            from_hash_body => from_hash_body,
+        },
+    )
+}
+
+fn variant_from_hash_body(
+    enum_def: &crate::core::ir::EnumDef,
+    variant: &crate::core::ir::EnumVariant,
+    tag_field: &str,
+    types: &[crate::core::ir::TypeDef],
+) -> String {
+    if crate::codegen::serde_enum_repr::serde_flattens_newtype_payload(enum_def, variant, types) {
+        flattened_newtype_from_hash_body(&variant.fields[0], tag_field)
+    } else {
+        // Under adjacent tagging (`tag = "t", content = "c"`) serde puts a newtype payload
+        // under the CONTENT key, never under the synthesized positional name -- `_0` is an
+        // alef-internal field name that appears on no wire. Reading `hash[:_0]` there yields
+        // nil for every such variant, the same defect the flattened branch above fixes for
+        // internal tagging (e.g. a diff-line enum with `tag="kind", content="text"`). ~keep
+        let positional_wire_key = crate::codegen::serde_enum_repr::serde_enum_repr(enum_def)
+            .content()
+            .map(str::to_string);
+        let field_args: Vec<String> = variant
+            .fields
+            .iter()
+            .map(|f| {
+                let is_positional = f.name == "_0";
+                let key_string = match (is_positional, positional_wire_key.as_deref()) {
+                    (true, Some(content)) => content,
+                    (true, None) => "_0",
+                    (false, _) => f.name.as_str(),
+                };
+                let param_name = if is_positional {
+                    "value".to_string()
+                } else {
+                    f.name.clone()
+                };
+                let val_expr = format!("hash.key?(:{key_string}) ? hash[:{key_string}] : hash[\"{key_string}\"]");
+                format!("{param_name}: {val_expr}")
+            })
+            .collect();
+        let call = if field_args.is_empty() {
+            "new".to_string()
+        } else {
+            format!("new({})", field_args.join(", "))
+        };
+        format!("      {call}\n")
+    }
+}
+
+/// Generate a Ruby marker module and Data.define variants for an internally-tagged enum.
+///
+/// Emits:
+/// - A marker module with `interface!` and `abstract!` Sorbet annotations, plus a
+///   dispatcher `from_hash(hash)` that routes to the appropriate variant constructor
+///   based on the discriminator field.
+/// - A `Data.define(...)` per variant that includes the marker module, with typed
+///   attribute accessors, variant predicate methods, and a per-variant `from_hash` factory.
+///
+/// This is the Ruby 3.2+ idiomatic pattern for sealed sum types using Data classes
+/// mixed into marker modules. Each variant instance `is_a?(MarkerModule)` returns true.
+pub(super) fn gen_tagged_enum_ruby_classes(
+    enum_def: &crate::core::ir::EnumDef,
+    module_name: &str,
+    types: &[crate::core::ir::TypeDef],
+) -> String {
+    let mut out = String::new();
+
+    let variant_names: Vec<&str> = enum_def.variants.iter().map(|v| v.name.as_str()).collect();
+    let tag_field = crate::codegen::serde_enum_repr::tagged_object_tag_key(enum_def);
+    let tag_field_symbol = crate::backends::magnus::ruby_symbol_literal(tag_field);
+
+    out.push_str(&render_marker_module(
+        enum_def,
+        module_name,
+        tag_field,
+        &tag_field_symbol,
     ));
 
     for variant in &enum_def.variants {
-        let variant_class = format!("{}{}", class_name, variant.name);
-        let field_names: Vec<&str> = variant.fields.iter().map(|f| f.name.as_str()).collect();
-
-        let mut doc_comment = String::new();
-        if !variant.doc.is_empty() {
-            emit_yard_doc(&mut doc_comment, &variant.doc, "  ");
-        } else {
-            doc_comment.push_str(&crate::backends::magnus::template_env::render(
-                "tagged_enum_variant_doc.rb.jinja",
-                crate::alef_context! {
-                    variant_class => &variant_class,
-                    class_name => class_name,
-                },
-            ));
-        }
-
-        let symbol_args = if field_names.is_empty() {
-            String::new()
-        } else {
-            variant
-                .fields
-                .iter()
-                .map(|f| {
-                    let attr_name = if f.name == "_0" { "value" } else { f.name.as_str() };
-                    format!(":{attr_name}")
-                })
-                .collect::<Vec<_>>()
-                .join(", ")
-        };
-
-        let mut field_accessors = String::new();
-        for field in &variant.fields {
-            let attr_name = if field.name == "_0" {
-                "value"
-            } else {
-                field.name.as_str()
-            };
-            let sorbet_t = sorbet_type_for_field(&field.ty, field.optional);
-            let mut doc_comment = String::new();
-            if !field.doc.is_empty() {
-                emit_yard_doc(&mut doc_comment, &field.doc, "    ");
-            }
-            // Data's reader lives on this class, not its superclass; `super` cannot reach it. ~keep
-            field_accessors.push_str(&crate::backends::magnus::template_env::render(
-                "tagged_enum_field_accessor.rb.jinja",
-                crate::alef_context! {
-                    doc_comment => doc_comment,
-                    sorbet_t => sorbet_t,
-                    attr_name => attr_name,
-                },
-            ));
-        }
-
-        let mut predicate_methods = String::new();
-        for variant_name in &variant_names {
-            let v_snake = crate::codegen::naming::pascal_to_snake(variant_name);
-            // minijinja renders a bool Jinja2-style as `True`/`False`, which Ruby parses as ~keep
-            // constant lookups, so the literal is spelled out here instead of passing a bool. ~keep
-            let ruby_boolean_literal = if *variant_name == variant.name { "true" } else { "false" };
-            predicate_methods.push_str(&crate::backends::magnus::template_env::render(
-                "tagged_enum_predicate_method.rb.jinja",
-                crate::alef_context! {
-                    predicate_name => v_snake,
-                    ruby_boolean_literal => ruby_boolean_literal,
-                },
-            ));
-        }
-
-        let from_hash_body =
-            if crate::codegen::serde_enum_repr::serde_flattens_newtype_payload(enum_def, variant, types) {
-                flattened_newtype_from_hash_body(&variant.fields[0], tag_field)
-            } else {
-                // Under adjacent tagging (`tag = "t", content = "c"`) serde puts a newtype payload
-                // under the CONTENT key, never under the synthesized positional name -- `_0` is an
-                // alef-internal field name that appears on no wire. Reading `hash[:_0]` there yields
-                // nil for every such variant, the same defect the flattened branch above fixes for
-                // internal tagging (e.g. a diff-line enum with `tag="kind", content="text"`). ~keep
-                let positional_wire_key = crate::codegen::serde_enum_repr::serde_enum_repr(enum_def)
-                    .content()
-                    .map(str::to_string);
-                let field_args: Vec<String> = variant
-                    .fields
-                    .iter()
-                    .map(|f| {
-                        let is_positional = f.name == "_0";
-                        let key_string = match (is_positional, positional_wire_key.as_deref()) {
-                            (true, Some(content)) => content,
-                            (true, None) => "_0",
-                            (false, _) => f.name.as_str(),
-                        };
-                        let param_name = if is_positional {
-                            "value".to_string()
-                        } else {
-                            f.name.clone()
-                        };
-                        let val_expr =
-                            format!("hash.key?(:{key_string}) ? hash[:{key_string}] : hash[\"{key_string}\"]");
-                        format!("{param_name}: {val_expr}")
-                    })
-                    .collect();
-                let call = if field_args.is_empty() {
-                    "new".to_string()
-                } else {
-                    format!("new({})", field_args.join(", "))
-                };
-                format!("      {call}\n")
-            };
-
-        let doc_comment = doc_comment.replace("  # ", "  ## ");
-
-        out.push_str(&crate::backends::magnus::template_env::render(
-            "tagged_enum_variant_class.rb.jinja",
-            crate::alef_context! {
-                doc_comment => doc_comment,
-                symbol_args => symbol_args,
-                variant_class => variant_class,
-                class_name => class_name,
-                field_accessors => field_accessors,
-                predicate_methods => predicate_methods,
-                from_hash_body => from_hash_body,
-            },
+        out.push_str(&render_variant_class(
+            enum_def,
+            variant,
+            &variant_names,
+            tag_field,
+            types,
         ));
     }
 
