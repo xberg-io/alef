@@ -1,4 +1,4 @@
-use crate::backends::php::gen_bindings::opaque_files::gen_php_opaque_class_file;
+use crate::backends::php::gen_bindings::opaque_files::{PhpOpaqueClassEnv, gen_php_opaque_class_file};
 use crate::backends::php::gen_bindings::php_types::{enum_aware_php_phpdoc_type, enum_aware_php_type};
 use crate::backends::php::gen_bindings::types::{is_tagged_data_enum, is_untagged_data_enum};
 use crate::backends::php::layout::php_class_output_dir;
@@ -452,11 +452,13 @@ pub(super) fn generate_public_api(
         let opaque_file = gen_php_opaque_class_file(
             typ,
             &namespace,
-            &streaming_adapters,
-            &streaming_method_names,
-            &config.trait_bridges_for_vec(Language::Php),
-            &handler_contract_map,
-            &enum_names,
+            &PhpOpaqueClassEnv {
+                streaming_adapters: &streaming_adapters,
+                streaming_method_names: &streaming_method_names,
+                trait_bridges: &config.trait_bridges_for_vec(Language::Php),
+                handler_contract_map: &handler_contract_map,
+                enum_names: &enum_names,
+            },
         );
         files.push(GeneratedFile {
             path: PathBuf::from(&output_dir).join(format!("{}.php", typ.name)),

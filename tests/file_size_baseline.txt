@@ -31,7 +31,6 @@ src/backends/java/gen_bindings/trait_bridge.rs 1019
 src/backends/java/gen_bindings/trait_bridge/tests.rs 1052
 src/backends/jni/gen_shims/tests.rs 1025
 src/backends/kotlin/gen_bindings/object_wrapper/tests.rs 1350
-src/backends/php/gen_bindings/type_stubs/type_stubs_tests.rs 1087
 src/backends/swift/gen_bindings/dto.rs 1654
 src/backends/swift/gen_bindings/mod.rs 1044
 src/backends/wasm/trait_bridge.rs 1323

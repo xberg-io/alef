@@ -380,13 +380,10 @@ ignore = [
   "function-too-long",
   "too-many-parameters",
 ]
-"src/backends/php/gen_bindings/opaque_files.rs" = ["function-too-long", "too-many-parameters"]
 "src/backends/php/gen_bindings/public_api.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/backends/php/gen_bindings/rust_bindings.rs" = ["cyclomatic-complexity", "function-too-long", "nesting-too-deep"]
-"src/backends/php/gen_bindings/service_api/rust.rs" = ["function-too-long"]
 "src/backends/php/gen_bindings/service_api/tests.rs" = ["function-too-long"]
 "src/backends/php/gen_bindings/type_stubs.rs" = ["cyclomatic-complexity", "function-too-long", "nesting-too-deep"]
-"src/backends/php/gen_bindings/type_stubs/type_stubs_tests.rs" = ["file-too-long"]
 "src/backends/php/gen_bindings/types/enums.rs" = ["function-too-long", "too-many-parameters"]
 "src/backends/php/gen_bindings/types/enums/from_impls.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/backends/php/gen_bindings/types/structs.rs" = [
@@ -395,8 +392,6 @@ ignore = [
   "nesting-too-deep",
   "too-many-parameters",
 ]
-"src/backends/php/trait_bridge/bridge_function.rs" = ["too-many-parameters"]
-"src/backends/php/trait_bridge/interfaces.rs" = ["function-too-long"]
 "src/backends/php/trait_bridge/visitor.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/backends/pyo3/gen_bindings/capsule.rs" = ["cyclomatic-complexity", "function-too-long", "nesting-too-deep"]
 "src/backends/pyo3/gen_bindings/capsule_methods.rs" = ["cyclomatic-complexity", "function-too-long", "nesting-too-deep"]

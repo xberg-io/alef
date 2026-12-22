@@ -128,6 +128,96 @@ fn gen_handler_bridge(out: &mut String, contract: &HandlerContractDef, core_impo
     ));
 }
 
+/// Emit the statements that store the PHP callable in the thread-local handler registry.
+fn push_handler_index_block(out: &mut String) {
+    out.push_str("                        let handler_index = PHP_HANDLER_REGISTRY.with(|registry| {\n");
+    out.push_str("                            let mut registry = registry.borrow_mut();\n");
+    out.push_str("                            let idx = registry.len();\n");
+    out.push_str("                            // Convert Zval to ZendCallable\n");
+    out.push_str("                            if let Ok(zen_callable) = ZendCallable::new_owned(callable.clone()) {\n");
+    out.push_str("                                registry.push(zen_callable);\n");
+    out.push_str("                                idx\n");
+    out.push_str("                            } else {\n");
+    out.push_str("                                usize::MAX\n");
+    out.push_str("                            }\n");
+    out.push_str("                        });\n");
+    out.push_str("                        if handler_index == usize::MAX {\n");
+    out.push_str(
+        "                            return Err(PhpException::from_message(\"Failed to register callable\".into()));\n",
+    );
+    out.push_str("                        }\n\n");
+}
+
+/// Emit the `match method_name` arm that registers one handler on the owner.
+fn push_registration_arm(
+    out: &mut String,
+    reg: &crate::core::ir::RegistrationDef,
+    api: &ApiSurface,
+    core_import: &str,
+) {
+    let reg_method = &reg.method;
+    let contract_name = &reg.callback_contract;
+
+    if let Some(contract) = find_contract(api, contract_name) {
+        let bridge_name = format!("Php{}Bridge", contract.trait_name.to_upper_camel_case());
+        let meta_count = reg.metadata_params.len();
+
+        out.push_str(&render(
+            "php_service_rust_registration_match_start.jinja",
+            crate::alef_context! { reg_method => reg_method },
+        ));
+
+        push_handler_index_block(out);
+
+        out.push_str(&render(
+            "php_service_rust_bridge_binding.jinja",
+            crate::alef_context! {
+                bridge_name => &bridge_name,
+                core_import => core_import,
+                contract_name => contract_name,
+            },
+        ));
+
+        if meta_count > 0 {
+            out.push_str("                        let meta: Vec<Zval> = tuple[1].clone().try_into()?;\n");
+            for (i, meta_param) in reg.metadata_params.iter().enumerate() {
+                let rust_ty = typeref_to_rust_type(&meta_param.ty, core_import);
+                out.push_str(&render(
+                    "php_service_rust_metadata_binding.jinja",
+                    crate::alef_context! {
+                        name => &meta_param.name,
+                        rust_ty => &rust_ty,
+                        index => i,
+                    },
+                ));
+            }
+            let meta_args: Vec<String> = reg.metadata_params.iter().map(|p| p.name.clone()).collect();
+            out.push_str(&render(
+                "php_service_rust_owner_registration_call.jinja",
+                crate::alef_context! {
+                    reg_method => reg_method,
+                    args => &meta_args.join(", "),
+                },
+            ));
+        } else {
+            out.push_str(&render(
+                "php_service_rust_owner_registration_call.jinja",
+                crate::alef_context! {
+                    reg_method => reg_method,
+                    args => "",
+                },
+            ));
+        }
+
+        if reg.error_type.is_some() {
+            out.push_str("                            .map_err(|e| PhpException::from_message(e.to_string()))?;\n");
+        } else {
+            out.push_str("                            ;\n");
+        }
+        out.push_str("                    }\n");
+    }
+}
+
 /// Emit the `#[php_function]` entry point for one service × entrypoint.
 ///
 /// The function:
@@ -185,82 +275,7 @@ fn gen_run_php_function(
 
     out.push_str("                match method_name.as_str() {\n");
     for reg in &service.registrations {
-        let reg_method = &reg.method;
-        let contract_name = &reg.callback_contract;
-
-        if let Some(contract) = find_contract(api, contract_name) {
-            let bridge_name = format!("Php{}Bridge", contract.trait_name.to_upper_camel_case());
-            let meta_count = reg.metadata_params.len();
-
-            out.push_str(&render(
-                "php_service_rust_registration_match_start.jinja",
-                crate::alef_context! { reg_method => reg_method },
-            ));
-
-            out.push_str("                        let handler_index = PHP_HANDLER_REGISTRY.with(|registry| {\n");
-            out.push_str("                            let mut registry = registry.borrow_mut();\n");
-            out.push_str("                            let idx = registry.len();\n");
-            out.push_str("                            // Convert Zval to ZendCallable\n");
-            out.push_str(
-                "                            if let Ok(zen_callable) = ZendCallable::new_owned(callable.clone()) {\n",
-            );
-            out.push_str("                                registry.push(zen_callable);\n");
-            out.push_str("                                idx\n");
-            out.push_str("                            } else {\n");
-            out.push_str("                                usize::MAX\n");
-            out.push_str("                            }\n");
-            out.push_str("                        });\n");
-            out.push_str("                        if handler_index == usize::MAX {\n");
-            out.push_str("                            return Err(PhpException::from_message(\"Failed to register callable\".into()));\n");
-            out.push_str("                        }\n\n");
-
-            out.push_str(&render(
-                "php_service_rust_bridge_binding.jinja",
-                crate::alef_context! {
-                    bridge_name => &bridge_name,
-                    core_import => core_import,
-                    contract_name => contract_name,
-                },
-            ));
-
-            if meta_count > 0 {
-                out.push_str("                        let meta: Vec<Zval> = tuple[1].clone().try_into()?;\n");
-                for (i, meta_param) in reg.metadata_params.iter().enumerate() {
-                    let rust_ty = typeref_to_rust_type(&meta_param.ty, core_import);
-                    out.push_str(&render(
-                        "php_service_rust_metadata_binding.jinja",
-                        crate::alef_context! {
-                            name => &meta_param.name,
-                            rust_ty => &rust_ty,
-                            index => i,
-                        },
-                    ));
-                }
-                let meta_args: Vec<String> = reg.metadata_params.iter().map(|p| p.name.clone()).collect();
-                out.push_str(&render(
-                    "php_service_rust_owner_registration_call.jinja",
-                    crate::alef_context! {
-                        reg_method => reg_method,
-                        args => &meta_args.join(", "),
-                    },
-                ));
-            } else {
-                out.push_str(&render(
-                    "php_service_rust_owner_registration_call.jinja",
-                    crate::alef_context! {
-                        reg_method => reg_method,
-                        args => "",
-                    },
-                ));
-            }
-
-            if reg.error_type.is_some() {
-                out.push_str("                            .map_err(|e| PhpException::from_message(e.to_string()))?;\n");
-            } else {
-                out.push_str("                            ;\n");
-            }
-            out.push_str("                    }\n");
-        }
+        push_registration_arm(out, reg, api, core_import);
     }
     out.push_str("                    _ => {\n");
     out.push_str(
