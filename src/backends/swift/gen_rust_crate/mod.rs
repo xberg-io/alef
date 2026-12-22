@@ -18,12 +18,12 @@ mod cargo_sort_order_tests;
 #[cfg(test)]
 mod cfg_variant_e2e_tests;
 mod components;
-#[cfg(test)]
-mod excluded_field_type_tests;
 mod constructor_history;
 pub(crate) mod default_construction;
 mod deferred_noop;
 pub(crate) mod enums;
+#[cfg(test)]
+mod excluded_field_type_tests;
 pub(crate) mod extern_block;
 pub(crate) mod feature_gate;
 mod json_bridge;

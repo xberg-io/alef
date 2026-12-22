@@ -52,7 +52,16 @@ exclude_types = ["Hidden"]
         .map(|file| file.content.clone())
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(!rust.contains("Hidden"), "excluded type leaked into the bridge crate: {rust}");
-    assert!(!swift.contains("Hidden"), "excluded type leaked into the Swift sources: {swift}");
-    assert!(rust.contains("fn name(&self) -> String;"), "visible getter must remain: {rust}");
+    assert!(
+        !rust.contains("Hidden"),
+        "excluded type leaked into the bridge crate: {rust}"
+    );
+    assert!(
+        !swift.contains("Hidden"),
+        "excluded type leaked into the Swift sources: {swift}"
+    );
+    assert!(
+        rust.contains("fn name(&self) -> String;"),
+        "visible getter must remain: {rust}"
+    );
 }
