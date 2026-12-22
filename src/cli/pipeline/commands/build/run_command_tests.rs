@@ -15,23 +15,26 @@ fn run_command_timeout_leaves_headroom_over_the_longest_measured_post_build() {
     const MEASURED_SWIFT_POST_BUILD: std::time::Duration = std::time::Duration::from_secs(29 * 60);
 
     assert!(
-        super::RUN_COMMAND_TIMEOUT >= MEASURED_SWIFT_POST_BUILD * 2,
+        super::run_command::RUN_COMMAND_TIMEOUT >= MEASURED_SWIFT_POST_BUILD * 2,
         "RUN_COMMAND_TIMEOUT is {:?}, which leaves no headroom over the {:?} a real consumer's \
          Swift post-build already takes",
-        super::RUN_COMMAND_TIMEOUT,
+        super::run_command::RUN_COMMAND_TIMEOUT,
         MEASURED_SWIFT_POST_BUILD,
     );
 }
 
 #[test]
 fn run_command_timeout_defaults_to_the_built_in_ceiling_and_honors_the_override() {
-    assert_eq!(super::run_command_timeout(None).unwrap(), super::RUN_COMMAND_TIMEOUT);
     assert_eq!(
-        super::run_command_timeout(Some("8400")).unwrap(),
+        super::run_command::run_command_timeout(None).unwrap(),
+        super::run_command::RUN_COMMAND_TIMEOUT
+    );
+    assert_eq!(
+        super::run_command::run_command_timeout(Some("8400")).unwrap(),
         std::time::Duration::from_secs(8400)
     );
     assert_eq!(
-        super::run_command_timeout(Some(" 7200\n")).unwrap(),
+        super::run_command::run_command_timeout(Some(" 7200\n")).unwrap(),
         std::time::Duration::from_secs(7200)
     );
 }
@@ -39,7 +42,9 @@ fn run_command_timeout_defaults_to_the_built_in_ceiling_and_honors_the_override(
 #[test]
 fn run_command_timeout_rejects_a_value_that_is_not_positive_whole_seconds() {
     for raw in ["", "0", "-5", "1.5", "1h", "18446744073709551616"] {
-        let error = super::run_command_timeout(Some(raw)).unwrap_err().to_string();
+        let error = super::run_command::run_command_timeout(Some(raw))
+            .unwrap_err()
+            .to_string();
         assert!(
             error.contains("ALEF_RUN_COMMAND_TIMEOUT_SECS must be a positive whole number of seconds"),
             "{raw:?} must be refused, got: {error}"
@@ -56,7 +61,7 @@ fn run_run_command_succeeds_for_echo() {
         &["alef-runcommand-ok"],
         &dir,
         "sample",
-        super::RUN_COMMAND_TIMEOUT,
+        super::run_command::RUN_COMMAND_TIMEOUT,
     );
     assert!(
         matches!(result, Ok(true)),
@@ -68,7 +73,7 @@ fn run_run_command_succeeds_for_echo() {
 fn run_run_command_fails_for_false() {
     let _guard = SkipCommandsGuard::set("");
     let dir = std::env::temp_dir();
-    let result = run_run_command("false", &[], &dir, "sample", super::RUN_COMMAND_TIMEOUT);
+    let result = run_run_command("false", &[], &dir, "sample", super::run_command::RUN_COMMAND_TIMEOUT);
     assert!(result.is_err(), "false should return Err");
     let msg = format!("{:?}", result.unwrap_err());
     assert!(
@@ -82,7 +87,7 @@ fn run_run_command_honors_skip_env_var() {
     let dir = std::env::temp_dir();
     {
         let _guard = SkipCommandsGuard::set("noop,false , another");
-        let skipped = run_run_command("false", &[], &dir, "sample", super::RUN_COMMAND_TIMEOUT);
+        let skipped = run_run_command("false", &[], &dir, "sample", super::run_command::RUN_COMMAND_TIMEOUT);
         assert!(
             matches!(skipped, Ok(false)),
             "listed command must return Ok(false) without spawning: {skipped:?}"
@@ -90,7 +95,7 @@ fn run_run_command_honors_skip_env_var() {
     }
 
     let _guard = SkipCommandsGuard::set("something-else");
-    let honored = run_run_command("false", &[], &dir, "sample", super::RUN_COMMAND_TIMEOUT);
+    let honored = run_run_command("false", &[], &dir, "sample", super::run_command::RUN_COMMAND_TIMEOUT);
     assert!(
         honored.is_err(),
         "unlisted command must still spawn and surface failure"
@@ -112,7 +117,7 @@ fn run_run_command_error_quotes_the_failing_commands_own_stderr() {
         &["-c", "echo alef-regression-marker-9f31 1>&2; exit 3"],
         &dir,
         "sample",
-        super::RUN_COMMAND_TIMEOUT,
+        super::run_command::RUN_COMMAND_TIMEOUT,
     );
 
     let error = result.expect_err("a script that exits 3 must fail the step");
@@ -138,7 +143,7 @@ fn run_run_command_reports_false_when_the_tool_is_not_on_path() {
         &[],
         &dir,
         "sample",
-        super::RUN_COMMAND_TIMEOUT,
+        super::run_command::RUN_COMMAND_TIMEOUT,
     );
     assert!(
         matches!(result, Ok(false)),
@@ -264,7 +269,7 @@ fn a_timed_out_run_command_kills_its_grandchild_too() {
 
 #[test]
 fn tail_returns_the_whole_text_when_it_fits_within_the_limit() {
-    assert_eq!(super::tail("short", 4096), "short");
+    assert_eq!(super::run_command::tail("short", 4096), "short");
 }
 
 /// Truncation snaps forward to the next line boundary rather than cutting mid-line, so a
@@ -274,7 +279,7 @@ fn tail_returns_the_whole_text_when_it_fits_within_the_limit() {
 #[test]
 fn tail_snaps_to_a_line_boundary_when_truncating() {
     let text = "aaaa\nbbbb\ncccc\n";
-    assert_eq!(super::tail(text, 7), "cccc\n");
+    assert_eq!(super::run_command::tail(text, 7), "cccc\n");
 }
 
 /// A multi-byte UTF-8 character sitting right at the naive cut point must not panic. Compiler
@@ -285,7 +290,7 @@ fn tail_does_not_panic_on_a_multibyte_boundary() {
     // Byte 9 sits inside the first emoji's 4-byte UTF-8 sequence (which starts at byte 7), so
     // cutting there without adjustment would slice a character in half.
     assert!(!text.is_char_boundary(9), "test setup: byte 9 must land mid-character");
-    let truncated = super::tail(text, text.len() - 9);
+    let truncated = super::run_command::tail(text, text.len() - 9);
     assert!(
         text.ends_with(truncated),
         "truncated text must be a real suffix: {truncated:?}"
