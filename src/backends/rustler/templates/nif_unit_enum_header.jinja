@@ -1,2 +1,2 @@
-#[derive({% if not has_sensitive %}Debug, {% endif %}Clone, Copy, serde::Serialize, serde::Deserialize, rustler::NifUnitEnum)]
+#[derive({% if not has_sensitive %}Debug, {% endif %}Clone, Copy, serde::Serialize, serde::Deserialize{% if derive_codec %}, rustler::NifUnitEnum{% endif %})]
 pub enum {{ name }} {

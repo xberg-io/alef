@@ -331,19 +331,20 @@ pub(crate) fn scaffold_elixir(api: &ApiSurface, config: &ResolvedCrateConfig) ->
         if elixir_out_str.starts_with(&expected_lib) {
             return None;
         }
-        let pkg = std::path::Path::new(&pkg_dir);
-        let out = std::path::Path::new(elixir_out_str.trim_end_matches('/'));
-        let pkg_depth = pkg.components().count();
-        let out_path = out.display().to_string();
-        Some(format!(
-            "{}{}",
-            "../".repeat(pkg_depth),
-            out_path.trim_start_matches('/')
-        ))
+        let out = elixir_out_str.trim_matches('/');
+        if let Some(inside) = out.strip_prefix(&format!("{pkg_dir}/")) {
+            return Some(inside.to_string());
+        }
+        let pkg_depth = std::path::Path::new(&pkg_dir).components().count();
+        Some(format!("{}{out}", "../".repeat(pkg_depth)))
     });
 
     let elixirc_paths_line = match external_elixir_src.as_deref() {
-        Some(relative) => format!("\n      elixirc_paths: [\"lib\", Path.expand(\"{relative}\", __DIR__)],"),
+        Some(outside) if outside.starts_with("../") => {
+            format!("\n      elixirc_paths: [\"lib\", Path.expand(\"{outside}\", __DIR__)],")
+        }
+        // Mix cannot find the sources of an absolute path that lies inside the project. ~keep
+        Some(inside) => format!("\n      elixirc_paths: [\"lib\", \"{inside}\"],"),
         None => String::new(),
     };
 
@@ -614,25 +615,30 @@ end
   Message format: {{:trait_call, method_atom, args, reply_id}}
 
   `args` arrives as a native Erlang map (no JSON decode); the reply stays JSON.
+
+  Each call runs in its own process, so a callback that calls back into the same
+  plugin is served instead of waiting on itself. Callbacks may run concurrently.
   """
   @impl GenServer
   def handle_info({{:trait_call, method, args, reply_id}}, impl_module) do
-    try do
-      method_name = to_string(method)
-      ordered_args = ordered_args(impl_module, method_name, args)
-
-      # Dispatch to the implementation module
-      result = apply(impl_module, String.to_existing_atom(method_name), ordered_args)
-
-      # Send result back to Rust
-      {native_mod}.complete_trait_call(reply_id, Jason.encode!(result))
-    rescue
-      e ->
-        Logger.error("Error calling {{impl_module}}.{{method}}: {{Exception.message(e)}}")
-        {native_mod}.fail_trait_call(reply_id, Exception.message(e))
-    end
-
+    {{:ok, _pid}} = Task.start(fn -> dispatch(impl_module, method, args, reply_id) end)
     {{:noreply, impl_module}}
+  end
+
+  defp dispatch(impl_module, method, args, reply_id) do
+    method_name = to_string(method)
+    ordered_args = ordered_args(impl_module, method_name, args)
+
+    # Dispatch to the implementation module
+    result = apply(impl_module, String.to_existing_atom(method_name), ordered_args)
+
+    # Send result back to Rust
+    {native_mod}.complete_trait_call(reply_id, Jason.encode!(result))
+  catch
+    kind, reason ->
+      message = Exception.format_banner(kind, reason, __STACKTRACE__)
+      Logger.error("Error calling #{{inspect(impl_module)}}.#{{method}}: #{{message}}")
+      {native_mod}.fail_trait_call(reply_id, message)
   end
 
   defp ordered_args(impl_module, method_name, args) when is_map(args) do
@@ -798,5 +804,49 @@ license = "MIT"
             .find(|file| file.path.to_string_lossy().ends_with("safe_app/backend_bridge.ex"))
             .expect("the conditional trait-bridge sink must fire");
         crate::core::config::output::validate_output_path(&bridge.path).expect("trait-bridge path remains contained");
+    }
+
+    /// The bridge dispatched inline, so a callback calling back into the same plugin queued a
+    /// message behind itself and timed out.
+    #[test]
+    fn elixir_trait_bridge_dispatches_each_call_outside_the_genserver() {
+        let parsed: NewAlefConfig = toml::from_str(
+            r#"
+[workspace]
+languages = ["elixir"]
+[[crates]]
+name = "sample-core"
+sources = []
+[crates.scaffold]
+license = "MIT"
+"#,
+        )
+        .expect("valid config");
+        let mut config = parsed.resolve().expect("resolve").remove(0);
+        config.replace_trait_bridges(vec![TraitBridgeConfig {
+            trait_name: "Backend".into(),
+            ..TraitBridgeConfig::default()
+        }]);
+
+        let files = scaffold_elixir(&ApiSurface::default(), &config).expect("Elixir scaffold renders");
+        let bridge = files
+            .iter()
+            .find(|file| file.path.ends_with("backend_bridge.ex"))
+            .expect("trait bridge file");
+
+        assert!(
+            bridge
+                .content
+                .contains("Task.start(fn -> dispatch(impl_module, method, args, reply_id) end)"),
+            "{}",
+            bridge.content
+        );
+        assert!(
+            bridge
+                .content
+                .contains(r#"Error calling #{inspect(impl_module)}.#{method}"#),
+            "{}",
+            bridge.content
+        );
     }
 }

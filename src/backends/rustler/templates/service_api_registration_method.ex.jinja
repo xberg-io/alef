@@ -6,7 +6,7 @@
           pid
 
         fun when is_function(fun) ->
-          {:ok, pid} = GenServer.start_link(__MODULE__.HandlerWrapper, fun)
+          {:ok, pid} = GenServer.start_link(__MODULE__.{{ wrapper_name }}, fun)
           pid
       end
 

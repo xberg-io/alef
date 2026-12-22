@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING (elixir):** a function or method returning an internally tagged enum (`#[serde(tag = "...")]`), bare or inside `Option`, `Vec`, a map or `{:ok, _}`, now returns serde's string-keyed map (`%{"mode" => "auto"}`) instead of `:auto` or `{:scanned_pages, map}`; the atom form had lost the tag, so it did not encode to JSON. `<Enum>.wire_value/1` reads the new shape.
+- **BREAKING:** Elixir/Rustler: structs with defaults are now returned (and passed to trait
+  callbacks) as `%Module.Type{}` structs instead of plain maps. `result.field` and map patterns keep
+  working; `result[:field]`, `Enum` functions and `==` against a plain map do not (#1151).
+- Elixir/Rustler: a trait bridge runs each callback in its own process, so callbacks of one plugin
+  can run concurrently and no longer run inside the bridge GenServer.
 - **BREAKING:** C FFI (so also Go, Java, C#, Zig and C) and JNI: async exports now poll the future on
   a library thread instead of the calling thread. Host callbacks invoked by that future run on library
   threads, and core code no longer sees the caller's thread-locals. Callbacks of a callback-style
@@ -35,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+<<<<<<< HEAD
 - `bytes::Bytes`, `Option<Bytes>` and `&Bytes` function and method parameters now compile in the
   FFI, Python, Node, PHP, WASM, Ruby, Elixir, JNI, R, Swift and Dart bindings, as do `Vec<Bytes>` and
   `Vec<Arc<Bytes>>` fields; the Swift methods of value structs accept `Data` (#1178).
@@ -54,6 +61,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   throws on a byte list it cannot decode instead of reading it as empty or absent.
 - Dart: byte-list enum payloads convert element by element, and a storage enum is skipped for an enum with
   omitted variants and has no conversion back to the core type where a mirror it needs has none.
+=======
+- Elixir: tagged enum maps are decoded by serde wire names (variant tags before runtime aliases, `rename_all_fields`, renamed fields), wire names with quotes are escaped, and a `Json` field returned as a decoded value can be passed back. Dart examples pass `Duration(seconds: 1)` and qualify calls with the bridge class only in flutter_rust_bridge mode.
+- **Docs:** Dart reference examples for functions now analyze: they call through the bridge class, `await` the result and pass every required named argument of the structs and enum variants they construct (#1163).
+- **Elixir:** service handlers run outside their GenServer, so a handler that calls back into the service no longer deadlocks. A bare-callable registration now gets the wrapper module it starts, and `mix.exs` lists a source directory inside the package as a relative path so `service.ex` compiles.
+- **Elixir:** an internally tagged enum held in a struct field, a list or a parameter is accepted as serde's map form (atom or string keys), not only as an atom or `{atom, map}`. A single enum parameter was also JSON-encoded before reaching a NIF that takes a term, which raised `:invalid_variant`.
+- Elixir: a function or method that takes or returns a `dyn Trait` no trait bridge carries is left
+  out with a warning instead of generating a NIF crate that does not compile.
+- Elixir: `Jason.encode!` of a returned or default struct keeps serde's tag for internally tagged
+  enum fields, including enums with only unit variants and enums nested in a variant payload, so the
+  JSON is accepted again. Optional lists and maps of such enums no longer encode the wrapping value
+  or raise unused-variable warnings (#1151).
+- Elixir: a trait callback that calls back into the same plugin no longer deadlocks until the 10s
+  timeout. A callback that throws or exits now fails its call at once, and the log names the module
+  and method.
+- Elixir: without a `[crates.elixir]` section the NIF registered as `NativeModule.Native` and failed
+  to load.
+- Docs: the Elixir reference page shows positional parameters, not keyword `opts`, for a function
+  that carries a trait bridge in a parameter or options field (#1163).
+>>>>>>> origin/main
 - Review follow-ups to the locked-handle bindings: R's runtime lookup no longer blocks in a child forked
   while a worker holds the state lock, Ruby only emits the busy check for an async instance method, the
   Node `*Async` variant of a synchronous `&mut self` method waits for the handle instead of rejecting as

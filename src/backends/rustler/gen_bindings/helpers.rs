@@ -9,10 +9,13 @@ pub(super) use context::{doc_first_with_deprecation, emit_elixir_doc_attr, get_m
 pub(super) use conversions::gen_elixir_enum_module;
 #[cfg(test)]
 pub(super) use conversions::gen_elixir_opaque_module;
+pub(crate) use conversions::{
+    elixir_enum_return_pipe, elixir_enum_return_spec, gen_elixir_enum_module_with_known_types, is_flat_data_enum,
+    json_value_enum_names, tagged_return_enum_names,
+};
 pub(super) use conversions::{
     flat_data_enum_discriminator, gen_elixir_opaque_module_with_types, gen_elixir_struct_module,
 };
-pub(crate) use conversions::{gen_elixir_enum_module_with_known_types, is_flat_data_enum};
 pub(crate) use json_values::elixir_safe_param_name;
 pub(super) use json_values::{
     ElixirEnumDefault, ElixirFlatEnumDefault, elixir_default_marker_field_names, elixir_typespec,

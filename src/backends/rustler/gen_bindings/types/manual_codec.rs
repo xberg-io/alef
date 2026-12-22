@@ -79,13 +79,9 @@ fn rustler_manual_atoms(
     include_carry: bool,
 ) -> String {
     let struct_name = &typ.name;
-    let mut atoms = String::new();
-    if !typ.has_default {
-        atoms.push_str("        atom_struct = \"__struct__\",\n");
-        atoms.push_str(&format!(
-            "        atom_module = \"Elixir.{module_prefix}.{struct_name}\",\n"
-        ));
-    }
+    let mut atoms = format!(
+        "        atom_struct = \"__struct__\",\n        atom_module = \"Elixir.{module_prefix}.{struct_name}\",\n"
+    );
     for field in visible_fields {
         let wire = field.name.trim_start_matches("r#");
         atoms.push_str(&format!("        atom_{} = \"{wire}\",\n", wire.to_snake_case()));
@@ -104,13 +100,11 @@ fn rustler_manual_encoder(
     include_carry: bool,
 ) -> String {
     let struct_name = &typ.name;
-    let mut keys: Vec<String> = Vec::new();
-    let mut values: Vec<String> = Vec::new();
+    // Defaulted structs still decode from partial maps, but always encode as the Elixir struct: a
+    // bare map skips the struct's `Jason.Encoder`, which restores serde's enum tags. ~keep
+    let mut keys = vec!["::rustler::Encoder::encode(&atom_struct(), env)".to_string()];
+    let mut values = vec!["::rustler::Encoder::encode(&atom_module(), env)".to_string()];
     let mut carry_json = String::new();
-    if !typ.has_default {
-        keys.push("::rustler::Encoder::encode(&atom_struct(), env)".to_string());
-        values.push("::rustler::Encoder::encode(&atom_module(), env)".to_string());
-    }
     if include_carry {
         let fields = carried_fields
             .iter()
@@ -223,4 +217,40 @@ fn rustler_manual_decoder(
          Ok(Self {{\n{decoded_fields}        }})\n    \
          }}\n}}\n"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A defaulted struct returned as a bare map skips its `Jason.Encoder`, which is what restores
+    /// the serde tag of internally tagged enum fields (#1151).
+    #[test]
+    fn defaulted_struct_encodes_as_the_elixir_struct() {
+        let field = FieldDef {
+            name: "label".to_string(),
+            ..FieldDef::default()
+        };
+        let typ = TypeDef {
+            name: "Settings".to_string(),
+            has_default: true,
+            fields: vec![field.clone()],
+            ..TypeDef::default()
+        };
+
+        let rendered = gen_rustler_from_term_codec(&typ, &[&field], &[], "Demo");
+
+        assert!(
+            rendered.contains("atom_module = \"Elixir.Demo.Settings\""),
+            "{rendered}"
+        );
+        assert!(
+            rendered.contains("::rustler::Encoder::encode(&atom_struct(), env)"),
+            "{rendered}"
+        );
+        assert!(
+            rendered.contains("::rustler::Encoder::encode(&atom_module(), env)"),
+            "{rendered}"
+        );
+    }
 }

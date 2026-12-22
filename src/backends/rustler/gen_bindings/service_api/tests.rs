@@ -468,8 +468,9 @@ fn elixir_genserver_dispatch_helper_invokes_handler() {
         "expected decode_args_and_dispatch helper function:\n{output}"
     );
 
+    let genserver = &output[output.find("GenServer for dispatching").expect("genserver module")..];
     assert!(
-        !output.contains("Jason.decode"),
+        !genserver.contains("Jason.decode("),
         "args must arrive as a native map, not be Jason.decode'd:\n{output}"
     );
 
@@ -893,4 +894,30 @@ fn make_test_config() -> ResolvedCrateConfig {
         name: "my-crate".to_owned(),
         ..ResolvedCrateConfig::default()
     }
+}
+
+#[test]
+fn a_bare_callable_registration_emits_the_wrapper_it_starts() {
+    let output = gen_service_ex(&make_fixture_surface(), "");
+
+    assert!(
+        output.contains("GenServer.start_link(__MODULE__.CallableWrapper, fun)"),
+        "{output}"
+    );
+    assert_eq!(output.matches("defmodule CallableWrapper do").count(), 1, "{output}");
+    assert!(!output.contains("build_conn"), "{output}");
+}
+
+#[test]
+fn every_service_genserver_replies_outside_its_own_process() {
+    let output = gen_service_ex(&make_route_fixture_surface(), "");
+
+    assert!(
+        output.contains("Task.start(fn -> dispatch(handler_fn, args_json, reply_id) end)"),
+        "{output}"
+    );
+    assert!(
+        output.contains("Task.start(fn -> reply(method, args, registrations, reply_id) end)"),
+        "{output}"
+    );
 }

@@ -1,4 +1,5 @@
 mod call_statements;
+mod dart;
 use call_statements::render_call_statement;
 
 use crate::core::config::Language;
@@ -22,7 +23,7 @@ pub(crate) fn render_function_example(
     ffi_prefix: &str,
     crate_name: &str,
 ) -> String {
-    render_function_example_with_api(func, lang, ffi_prefix, crate_name, &ApiSurface::default())
+    render_function_example_with_api(func, lang, ffi_prefix, crate_name, &ApiSurface::default(), "")
 }
 
 pub(crate) fn render_function_example_with_api(
@@ -31,11 +32,12 @@ pub(crate) fn render_function_example_with_api(
     ffi_prefix: &str,
     crate_name: &str,
     api: &ApiSurface,
+    dart_bridge_class: &str,
 ) -> String {
     if let Some(example) = authored_example_block(&func.doc, lang) {
         return example;
     }
-    let call = function_call_expression(func, lang, ffi_prefix, crate_name, api, true);
+    let call = function_call_expression(func, lang, ffi_prefix, crate_name, api, true, dart_bridge_class);
     function_example(func, lang, ffi_prefix, &call)
 }
 
@@ -44,7 +46,7 @@ pub(crate) fn render_positional_elixir_example(func: &FunctionDef, ffi_prefix: &
     if let Some(example) = authored_example_block(&func.doc, Language::Elixir) {
         return example;
     }
-    let call = function_call_expression(func, Language::Elixir, ffi_prefix, &api.crate_name, api, false);
+    let call = function_call_expression(func, Language::Elixir, ffi_prefix, &api.crate_name, api, false, "");
     function_example(func, Language::Elixir, ffi_prefix, &call)
 }
 
@@ -55,7 +57,8 @@ fn function_example(func: &FunctionDef, lang: Language, ffi_prefix: &str, call: 
             call,
             &func.return_type,
             func.error_type.is_some(),
-            func.is_async,
+            // Every generated Dart function returns a `Future`, whatever the Rust one does.
+            func.is_async || lang == Language::Dart,
             lang,
             ffi_prefix,
         ),
@@ -180,6 +183,7 @@ fn function_call_expression(
     crate_name: &str,
     api: &ApiSurface,
     keyword_opts_allowed: bool,
+    dart_bridge_class: &str,
 ) -> String {
     let name = func_name(&func.name, lang, ffi_prefix);
     let args = render_args_with_api(&func.params, lang, ffi_prefix, api, keyword_opts_allowed);
@@ -194,6 +198,9 @@ fn function_call_expression(
         let class_name = crate::codegen::naming::csharp_wrapper_class_name(crate_name, "");
         let member_name = crate::docs::naming::csharp_async_member_name(&name, func.is_async);
         return format!("{class_name}.{member_name}({args})");
+    }
+    if lang == Language::Dart && !dart_bridge_class.is_empty() {
+        return format!("{dart_bridge_class}.{name}({args})");
     }
     format!("{name}({args})")
 }
@@ -332,6 +339,9 @@ fn rust_sample_param_value(param: &ParamDef, lang: Language, ffi_prefix: &str, a
 fn sample_param_value(param: &ParamDef, lang: Language, ffi_prefix: &str, api: &ApiSurface) -> String {
     if let Some(value) = rust_sample_param_value(param, lang, ffi_prefix, api) {
         return value;
+    }
+    if lang == Language::Dart && !matches!(param.ty, TypeRef::Optional(_)) {
+        return dart::value(&param.ty, api, &mut Vec::new());
     }
     let mut value = crate::docs::rust_param_samples::rust_original_param_sample(param, lang, api)
         .unwrap_or_else(|| sample_value(&param.ty, lang, ffi_prefix));

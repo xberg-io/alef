@@ -4,11 +4,69 @@ use crate::backends::rustler::elixir_escape::{elixir_atom_body, escape_elixir_st
 use crate::backends::rustler::template_env;
 use crate::codegen::naming::{wire_field_name, wire_variant_value};
 use crate::codegen::serde_enum_repr::{SerdeEnumRepr, serde_enum_repr};
-use crate::core::ir::{EnumDef, EnumVariant, TypeRef};
+use crate::core::ir::{ApiSurface, EnumDef, EnumVariant, TypeRef};
 use ahash::AHashSet;
 
 use super::super::json_values::{elixir_safe_atom, elixir_variant_atom};
-use super::flat_data_enum_discriminator;
+use super::{flat_data_enum_discriminator, is_flat_data_enum};
+
+/// Enums whose Elixir runtime value is not their JSON form, so encoders must call `to_json/1`:
+/// non-flat data enums, and unit enums serde writes as a tagged object.
+pub(crate) fn json_value_enum_names(api: &ApiSurface) -> AHashSet<String> {
+    api.enums
+        .iter()
+        .filter(|enum_def| {
+            if enum_def.variants.iter().any(|variant| !variant.fields.is_empty()) {
+                !is_flat_data_enum(enum_def)
+            } else {
+                is_tagged_object(enum_def)
+            }
+        })
+        .map(|enum_def| enum_def.name.clone())
+        .collect()
+}
+
+pub(super) fn is_tagged_object(enum_def: &EnumDef) -> bool {
+    matches!(
+        serde_enum_repr(enum_def),
+        SerdeEnumRepr::Internal { .. } | SerdeEnumRepr::Adjacent { .. }
+    )
+}
+
+/// Internally tagged enums, whose runtime atom or tuple has lost the tag when it is returned on
+/// its own rather than inside a struct with a `Jason.Encoder`.
+pub(crate) fn tagged_return_enum_names(api: &ApiSurface) -> AHashSet<String> {
+    api.enums
+        .iter()
+        .filter(|enum_def| {
+            matches!(serde_enum_repr(enum_def), SerdeEnumRepr::Internal { .. }) && !is_flat_data_enum(enum_def)
+        })
+        .map(|enum_def| enum_def.name.clone())
+        .collect()
+}
+
+/// The pipeline step turning a NIF call's result into serde's map form, when `return_type`
+/// holds one of `enums`. `ok_tuple` says the call yields `{:ok, value}` or an error tuple.
+pub(crate) fn elixir_enum_return_pipe(
+    return_type: &TypeRef,
+    ok_tuple: bool,
+    app_module: &str,
+    enums: &AHashSet<String>,
+) -> Option<String> {
+    let converted = elixir_enum_json_transform_expr("value", return_type, false, app_module, enums, false)?;
+    Some(if ok_tuple {
+        format!("|> then(fn\n      {{:ok, value}} -> {{:ok, {converted}}}\n      error -> error\n    end)")
+    } else {
+        format!("|> then(fn value -> {converted} end)")
+    })
+}
+
+/// `spec` with each of `enums`' types widened to the map a returned value is converted to.
+pub(crate) fn elixir_enum_return_spec(spec: &str, app_module: &str, enums: &AHashSet<String>) -> String {
+    enums.iter().fold(spec.to_string(), |spec, name| {
+        spec.replace(&format!("{app_module}.{name}.t()"), "map()")
+    })
+}
 
 /// Rewrite a struct field value into the JSON-compatible value its type needs before Jason
 /// encodes it. Non-flat `NifTaggedEnum` values are atoms/tuples in Elixir, so a field referencing
@@ -307,5 +365,36 @@ impl PayloadHelpers {
                  defp __alef_merge_tag(_payload, tag, wire), do: %{tag => wire}\n",
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tagged(name: &str, variants: Vec<EnumVariant>) -> EnumDef {
+        EnumDef {
+            name: name.to_string(),
+            serde_tag: Some("kind".to_string()),
+            variants,
+            ..EnumDef::default()
+        }
+    }
+
+    fn unit(name: &str) -> EnumVariant {
+        EnumVariant {
+            name: name.to_string(),
+            ..EnumVariant::default()
+        }
+    }
+
+    #[test]
+    fn a_tagged_enum_with_only_unit_variants_needs_its_tag_restored() {
+        let api = ApiSurface {
+            enums: vec![tagged("Level", vec![unit("Low")])],
+            ..ApiSurface::default()
+        };
+
+        assert!(json_value_enum_names(&api).contains("Level"));
     }
 }
