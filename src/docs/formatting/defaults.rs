@@ -74,11 +74,17 @@ pub(crate) fn format_field_default_for_type(
                     || collection_literal.is_some();
                 if !host_restores_literal {
                     let core = format_field_default(field, lang, api, ffi_prefix);
+                    if core == "—" {
+                        return "`null`".to_string();
+                    }
                     return format!("`null` (core default: {core})");
                 }
             }
             Language::Php if !php_host_constructor_defaults(ty, field, api) => {
                 let core = format_field_default(field, lang, api, ffi_prefix);
+                if core == "—" {
+                    return core;
+                }
                 return format!("— (core default: {core}; applied by `from_json()` where the binding provides it)");
             }
             _ => {}

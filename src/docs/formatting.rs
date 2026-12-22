@@ -28,7 +28,7 @@ pub(crate) fn check_identifier(
 mod tests {
     use super::*;
     use crate::core::config::Language;
-    use crate::core::ir::{DefaultValue, PrimitiveType, TypeRef};
+    use crate::core::ir::{ApiSurface, DefaultValue, FieldDef, PrimitiveType, TypeDef, TypeRef};
     use crate::docs::test_helpers::{TEST_CRATE_NAME, TEST_PREFIX, empty_api, make_field};
     use crate::docs::type_mapping::doc_type;
 
@@ -990,5 +990,27 @@ mod tests {
             ),
             r#"`[True, Kind.SCALED(5), Kind.CURATED { label: "a b" }]`"#
         );
+    }
+
+    #[test]
+    fn an_unknown_core_default_adds_no_core_default_note() {
+        let field = FieldDef {
+            name: "options".to_string(),
+            ty: TypeRef::Named("Unknown".to_string()),
+            typed_default: Some(crate::core::ir::DefaultValue::Empty),
+            ..FieldDef::default()
+        };
+        let owner = TypeDef {
+            name: "Settings".to_string(),
+            has_default: true,
+            fields: vec![field.clone()],
+            ..TypeDef::default()
+        };
+        let api = ApiSurface::default();
+
+        for lang in [Language::Php, Language::Java] {
+            let cell = format_field_default_for_type(&field, lang, &api, "sample", Some(&owner));
+            assert!(!cell.contains("core default: —"), "{lang}: {cell}");
+        }
     }
 }

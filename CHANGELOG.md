@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `alef e2e generate`, `alef test-apps generate` and `alef all` recreate a deleted create-once file instead of reporting the suite as up to date.
 - `alef generate` and `alef all` format every language after an interrupted run, and `alef generate --clean` does too; a rerun used to report nothing to write and leave the files unformatted.
 - Dart: the private `.alef-frb-*.yaml` a killed `flutter_rust_bridge_codegen` run leaves behind is removed by the next run and ignored by a newly scaffolded `.gitignore`.
+- API docs for PHP and Java no longer print `(core default: —; ...)` when the core default is unknown.
 
 ### Changed
 
