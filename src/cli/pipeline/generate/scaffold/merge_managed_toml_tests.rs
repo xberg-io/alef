@@ -279,3 +279,22 @@ fn a_managed_merge_replaces_stale_provenance_commands_and_keeps_consumer_keys() 
     assert!(written.contains("# consumer note"), "{written}");
     assert_eq!(exclude_values(&written), vec!["consumer/**", "generated/**"]);
 }
+
+#[test]
+fn a_managed_merge_refreshes_a_header_that_follows_a_key() {
+    let base = tempfile::tempdir().expect("temporary directory");
+    let path = base.path().join("poly.toml");
+    let existing = format!("required_version = \">=0.36.1\"\n{STALE_HEADER}[discovery]\nexclude = []\n");
+    std::fs::write(&path, existing).expect("seed poly.toml");
+    let files = vec![GeneratedFile {
+        path: "poly.toml".into(),
+        content: "[discovery]\nexclude = [\"generated/**\"]\n".into(),
+        generated_header: true,
+    }];
+
+    write_scaffold_files_report(&files, base.path(), false).expect("merge write");
+
+    let written = std::fs::read_to_string(&path).expect("read poly.toml");
+    assert!(written.contains("# To verify freshness: alef verify\n"), "{written}");
+    assert!(!written.contains("--exit-code"), "{written}");
+}
