@@ -88,6 +88,8 @@ pub(crate) fn extract_default_values(
         mutation::struct_body_defaults(&body, &scope)
     } else if let Some(delegated) = follow_delegation(&default_fn.block, self_type, constructors, &scope, 0) {
         delegated
+    } else if let Some(positional) = tuple_constructor_tail_default(&default_fn.block, self_type, fields, &scope) {
+        positional
     } else if tail_is_bare_self(&default_fn.block, self_type) {
         AHashMap::new()
     } else if let Some(single_field) = single_field_const_tail_default(&default_fn.block, fields, &scope) {
@@ -104,7 +106,10 @@ pub(crate) fn extract_default_values(
         // enforcement point — see the `binding-audit-pattern` convention). `mark_unresolved`
         // still runs unconditionally: an excluded type's fields keep the honest `Unresolved`
         // value rather than a fabricated one, in case anything else ever reads them. ~keep
-        if !binding_excluded {
+        // A type with no extracted fields (an opaque newtype whose inner field is private) has no
+        // field default to leave unresolved, so the warning would name nothing the consumer
+        // can act on. ~keep
+        if !binding_excluded && !fields.is_empty() {
             tracing::warn!(
                 target: "alef::extract::defaults",
                 rust_type = self_type,
@@ -414,6 +419,59 @@ fn unwrap_to_call_expr(expr: &syn::Expr) -> Option<&syn::ExprCall> {
         syn::Expr::Return(ret) => ret.expr.as_deref().and_then(unwrap_to_call_expr),
         _ => None,
     }
+}
+
+/// The call a block consists of and nothing else: no preceding statements, so no early return,
+/// local binding or shadowing `const` can change what the final call evaluates to.
+fn sole_call_expr(block: &syn::Block) -> Option<&syn::ExprCall> {
+    let [syn::Stmt::Expr(expr, _)] = block.stmts.as_slice() else {
+        return None;
+    };
+    match expr {
+        syn::Expr::Call(call) => Some(call),
+        syn::Expr::Block(inner) if inner.attrs.is_empty() && inner.label.is_none() => sole_call_expr(&inner.block),
+        syn::Expr::Return(ret) => match ret.expr.as_deref()? {
+            syn::Expr::Call(call) => Some(call),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// `fn default() -> Self { Self(true) }` / `Name(a, b)`: a tuple-struct constructor call whose
+/// arguments are the positional field defaults, in declaration order (`_0`, `_1`, ..).
+///
+/// Only taken when the argument count equals the extracted field count and every field is
+/// positional, so a partly-extracted tuple struct is never mapped onto the wrong fields. ~keep
+fn tuple_constructor_tail_default(
+    block: &syn::Block,
+    self_type: &str,
+    fields: &[FieldDef],
+    scope: &EvalScope<'_>,
+) -> Option<AHashMap<String, DefaultValue>> {
+    let call = sole_call_expr(block)?;
+    let syn::Expr::Path(path) = &*call.func else {
+        return None;
+    };
+    let segment = path.path.segments.first().filter(|_| path.path.segments.len() == 1)?;
+    if segment.ident != "Self" && segment.ident != self_type {
+        return None;
+    }
+    if fields.is_empty() || call.args.len() != fields.len() {
+        return None;
+    }
+    let mut defaults = AHashMap::new();
+    for (index, (field, argument)) in fields.iter().zip(call.args.iter()).enumerate() {
+        if field.name != format!("_{index}") {
+            return None;
+        }
+        let value = expr_to_default_value(argument, scope, Some(&field.ty));
+        if matches!(value, DefaultValue::Unresolved(_)) {
+            return None;
+        }
+        defaults.insert(field.name.clone(), value);
+    }
+    Some(defaults)
 }
 
 /// `fn default() -> Self { Self::ONE }` for a single-field newtype (`pub struct Weight(u32);`):

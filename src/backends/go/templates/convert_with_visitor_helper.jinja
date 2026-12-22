@@ -36,7 +36,7 @@ func {{ helper_name }}({{ helper_params }}) (*{{ result_type }}, error) {
 
 	id := registerVisitor(visitor)
 	defer unregisterVisitor(id)
-	cb := C.makeVisitorCallbacks(unsafe.Pointer(id))
+	cb := C.makeVisitorCallbacks(C.uintptr_t(id))
 
 	visitorHandle := C.{{ fn_visitor_create }}(&cb)
 	if visitorHandle == 0 {

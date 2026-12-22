@@ -136,8 +136,8 @@ fn rustler_manual_encoder(
     }
     format!(
         "impl ::rustler::Encoder for {struct_name} {{\n    \
-         fn encode<'__rustler__encode_lifetime>(&self, env: ::rustler::Env<'__rustler__encode_lifetime>) \
-         -> ::rustler::Term<'__rustler__encode_lifetime> {{\n        \
+         fn encode<'__rustler_encode_lifetime>(&self, env: ::rustler::Env<'__rustler_encode_lifetime>) \
+         -> ::rustler::Term<'__rustler_encode_lifetime> {{\n        \
          use {atoms_module}::*;\n{carry_json}        \
          let keys: ::std::vec::Vec<::rustler::Term<'_>> = vec![{keys}];\n        \
          let values: ::std::vec::Vec<::rustler::Term<'_>> = vec![{values}];\n        \

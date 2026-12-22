@@ -74,6 +74,13 @@ Upgrading from 0.135.x, review these breaking changes:
 
 ### Fixed
 
+- Elixir: the manual `Encoder` impls use a snake-case lifetime name, so generated NIF crates compile under
+  `-D warnings`.
+- Go: the generated visitor helper passes its registry key to C as a `uintptr_t` and widens it to the user-data pointer
+  there, so `go vet` no longer reports possible misuse of `unsafe.Pointer`.
+- The extractor folds a tuple-struct constructor `Default` body (`Self(true)`, `Name(1, 2)`) into positional field
+  defaults, and no longer warns about an unreadable `Default` body on a type with no extracted fields (such as a
+  newtype with a private field and `Self::ONE`).
 - Dart: the trait-bridge `{Trait}DartImpl` handle's private `callbacks` field is marked `#[allow(dead_code)]`, so crates whose bridges have no `Box<dyn Trait>` consumer compile under `-D warnings` (#1210).
 - Dart: the optional-callback repair matches `decode_DartFn_*` helpers that rustfmt wrapped one parameter per line with a trailing comma (outer and nested, keeping singleton tuples), so `DART_FN_RUST_API_TYPE_NOT_USED` no longer survives in `frb_generated.rs` (#1208).
 - Ruby and PHP: the shared runtime is published through lock-free per-process state instead of a `std` mutex held
