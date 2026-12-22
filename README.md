@@ -96,7 +96,7 @@ Create or edit `alef.toml` in your Rust workspace:
 ```toml
 [workspace]
 languages = ["python", "node", "ffi", "go"]
-alef_version = "0.79.2"
+alef_version = "1.0.0"
 
 [[crates]]
 name = "sample_core"
@@ -107,7 +107,7 @@ version_from = "Cargo.toml"
 Then generate the language packages:
 
 ```bash
-alef generate --format
+alef generate
 alef scaffold
 alef readme
 alef docs --output docs/reference
@@ -123,7 +123,7 @@ alef init --lang python,node,ffi
 For the full local generation pass, use:
 
 ```bash
-alef all --format
+alef all
 ```
 
 Use `--lang python,node` on language-aware commands such as `generate` and `build` to select targets.
