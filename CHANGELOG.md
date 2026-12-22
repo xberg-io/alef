@@ -74,6 +74,9 @@ Upgrading from 0.135.x, review these breaking changes:
 
 ### Fixed
 
+- The extractor folds a tuple-struct constructor `Default` body (`Self(true)`, `Name(1, 2)`) into positional field
+  defaults, and no longer warns about an unreadable `Default` body on a type with no extracted fields (such as a
+  newtype with a private field and `Self::ONE`).
 - Ruby and PHP: the shared runtime is published through lock-free per-process state instead of a `std` mutex held
   across the runtime build, so a child forked while another thread is building it no longer hangs on its first call.
 - `alef migrate` deletes the removed `format` / `format_overrides` keys (top level, `[workspace]`, `[[crates]]`), also in

@@ -95,4 +95,5 @@ mod function_call_folding;
 mod literals_and_consts;
 mod mutated_literal;
 mod mutated_literal_unresolved;
+mod tuple_constructor;
 mod variant_folding;
