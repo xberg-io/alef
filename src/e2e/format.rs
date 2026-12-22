@@ -188,14 +188,14 @@ fn run_format_override(
 
 fn run_poly_format(
     dir_path: &Path,
-    dir: &str,
+    project_root: &Path,
     lang: &str,
     strict: bool,
     deferred: &mut Vec<DeferredFormatting>,
 ) -> anyhow::Result<()> {
-    // Default: shell out to `poly fmt --fix` over the directory. poly walks up
-    // from `dir_path` for a `poly.toml` (falling back to poly's zero-config
-    // defaults when none is found).
+    // Default: shell out to `poly fmt --fix` over the directory, run from the project root: run
+    // from inside `dir_path`, poly ignores the root `.clang-format` and `alef verify`, which
+    // formats from the root, rejects the result. ~keep
     //
     // A missing `poly` executable is the same "environment gap" the override branch
     // above already treats leniently under non-`--strict` mode -- checked explicitly
@@ -203,7 +203,7 @@ fn run_poly_format(
     // tell a missing executable from poly running and rejecting the code) so this
     // branch honors `strict` exactly the way the override branch and this module's own
     // doc comment promise, instead of always failing hard regardless of `strict`. ~keep
-    tracing::debug!("Formatting {lang} with poly: {dir}");
+    tracing::debug!("Formatting {lang} with poly: {}", dir_path.display());
     if !crate::cli::pipeline::is_tool_available("poly") {
         if strict {
             anyhow::bail!("poly not found on PATH; generated output cannot be formatted");
@@ -215,7 +215,7 @@ fn run_poly_format(
             reason: MISSING_TOOLCHAIN_REASON.to_owned(),
         });
     } else {
-        crate::cli::pipeline::poly_format_strict(&[dir_path.to_path_buf()], dir_path)?;
+        crate::cli::pipeline::poly_format_strict(&[dir_path.to_path_buf()], project_root)?;
     }
     Ok(())
 }
@@ -240,7 +240,7 @@ fn format_language(
         return run_format_override(custom, &dir, lang, strict, deferred);
     }
 
-    run_poly_format(&dir_path, &dir, lang, strict, deferred)?;
+    run_poly_format(&dir_path, current_dir, lang, strict, deferred)?;
 
     if lang == "dart" {
         run_dart_format(&dir_path, lang, strict, deferred)?;

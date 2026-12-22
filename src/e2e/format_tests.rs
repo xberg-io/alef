@@ -826,3 +826,32 @@ fn every_failing_language_is_named() {
     assert!(message.contains("go"), "got: {message}");
     assert!(message.contains("2 of 3"), "got: {message}");
 }
+
+/// poly run from inside a language directory does not see the root `.clang-format`, so the
+/// generated C was written in LLVM style and `alef verify`, which formats from the root,
+/// rejected it. ~keep
+#[test]
+fn poly_formats_a_generated_tree_with_the_project_root_style() {
+    let Some(_poly) = crate::test_support::tool_available_with_stable_path("poly") else {
+        return;
+    };
+    let root = tempfile::tempdir().expect("tempdir");
+    let out = root.path().join("e2e-out");
+    std::fs::create_dir_all(out.join("c")).unwrap();
+    std::fs::write(root.path().join(".clang-format"), "BasedOnStyle: LLVM\nIndentWidth: 4\n").unwrap();
+    std::fs::write(
+        root.path().join("poly.toml"),
+        "[tools.clang-format]\nenabled = true\nversion = \"21.1.8\"\ninstall = \"auto\"\n",
+    )
+    .unwrap();
+    let source = out.join("c/x.c");
+    std::fs::write(&source, "int main(void) {\nint a = 0;\nreturn a;\n}\n").unwrap();
+    let mut deferred = Vec::new();
+
+    format_language("c", &e2e_config_for(&out), root.path(), false, true, &mut deferred).expect("format");
+
+    assert_eq!(
+        std::fs::read_to_string(&source).unwrap(),
+        "int main(void) {\n    int a = 0;\n    return a;\n}\n"
+    );
+}
