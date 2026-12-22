@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Dart: a trait bridge now implements methods that take or return `bytes::Bytes` or `serde_json::Value` with the trait's exact types, converting to and from the host callback's `Vec<u8>` and JSON text inside the impl, instead of the lowered `Vec<u8>` / `String` that failed with E0053 (#1195).
 - `bytes::Bytes`, `Option<Bytes>` and `&Bytes` function and method parameters now compile in the
   FFI, Python, Node, PHP, WASM, Ruby, Elixir, JNI, R, Swift and Dart bindings, as do `Vec<Bytes>` and
   `Vec<Arc<Bytes>>` fields; the Swift methods of value structs accept `Data` (#1178).
