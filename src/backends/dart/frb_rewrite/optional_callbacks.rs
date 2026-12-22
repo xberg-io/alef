@@ -74,6 +74,7 @@ fn parse_impl_fn_type(normalized: &str) -> Option<(String, String)> {
     let after = normalized.strip_prefix("implFn(")?;
     let close_paren = matching_close(after, '(', ')')?;
     let params = normalize_type(&after[..close_paren]);
+    let params = params.strip_suffix(',').unwrap_or(&params).to_string();
     let tail = &after[close_paren + 1..];
     let tail = tail
         .strip_prefix("->DartFnFuture<")
@@ -101,7 +102,44 @@ fn matching_close(text: &str, open: char, close: char) -> Option<usize> {
 
 fn normalize_type(text: &str) -> String {
     let compact: String = text.chars().filter(|ch| !ch.is_whitespace()).collect();
-    compact.replace("crate::", "")
+    drop_wrap_trailing_commas(&compact.replace("crate::", ""))
+}
+
+/// Drop the trailing comma rustfmt adds when it wraps a delimited list, keeping the comma of a
+/// singleton tuple `(T,)`, which is part of the type.
+fn drop_wrap_trailing_commas(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut keep = vec![true; chars.len()];
+    let mut open_stack: Vec<usize> = Vec::new();
+    let mut commas: Vec<usize> = Vec::new();
+    for (index, &ch) in chars.iter().enumerate() {
+        match ch {
+            '(' | '<' | '[' => {
+                open_stack.push(index);
+                commas.push(0);
+            }
+            ',' => {
+                if let Some(count) = commas.last_mut() {
+                    *count += 1;
+                }
+            }
+            ')' | '>' | ']' => {
+                let top_level_commas = commas.pop().unwrap_or(0);
+                let opened = open_stack.pop();
+                let trailing = index > 0 && chars[index - 1] == ',';
+                let singleton_tuple = ch == ')' && top_level_commas == 1 && opened.is_some_and(|o| chars[o] == '(');
+                if trailing && !singleton_tuple {
+                    keep[index - 1] = false;
+                }
+            }
+            _ => {}
+        }
+    }
+    chars
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(ch, kept)| kept.then_some(ch))
+        .collect()
 }
 
 /// Map `(params, ret)` back to the generated `decode_DartFn_<suffix>` helper name.
@@ -460,6 +498,63 @@ impl SseDecode for Option<DART_FN_RUST_API_TYPE_NOT_USED> {
             out.contains("let api_name = <String>::sse_decode"),
             "unrelated decode must stay:\n{out}"
         );
+    }
+
+    #[test]
+    fn rewrites_callback_whose_decode_helper_rustfmt_wrapped_with_trailing_comma() {
+        let lib = "pub fn create_visitor_dart_impl(\n    visit: Option<impl Fn(String, Option<String>) -> DartFnFuture<i64> + Send + Sync + 'static>,\n) -> VisitorDartImpl {\n    todo!()\n}\n";
+        let frb = r#"fn decode_DartFn_Inputs_String_Option_String_Output_i_64_AnyhowException(
+    dart_opaque: flutter_rust_bridge::DartOpaque,
+) -> impl Fn(
+    String,
+    Option<String>,
+) -> flutter_rust_bridge::DartFnFuture<i64> {
+    todo!()
+}
+
+fn wire__crate__create_visitor_dart_impl_impl(
+    port_: i64,
+) {
+    let api_visit = <Option<DART_FN_RUST_API_TYPE_NOT_USED>>::sse_decode(&mut deserializer);
+}
+"#;
+        let out = repair_optional_dart_fn_callbacks(lib, frb);
+        assert!(!out.contains(PLACEHOLDER), "placeholder must be gone:\n{out}");
+        assert!(
+            out.contains("Some(decode_DartFn_Inputs_String_Option_String_Output_i_64_AnyhowException(__alef_opaque))"),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn normalizes_nested_wrapped_trailing_commas_but_keeps_singleton_tuples() {
+        assert_eq!(normalize_type("(\n String,\n i64,\n)"), "(String,i64)");
+        assert_eq!(normalize_type("Vec<(\n String,\n i64,\n),\n>"), "Vec<(String,i64)>");
+        assert_eq!(normalize_type("(String,)"), "(String,)");
+    }
+
+    #[test]
+    fn rewrites_callback_with_wrapped_nested_tuple_parameter() {
+        let lib = "pub fn create_visitor_dart_impl(\n    visit: Option<impl Fn((String, i64)) -> DartFnFuture<i64> + Send + Sync + 'static>,\n) -> VisitorDartImpl {\n    todo!()\n}\n";
+        let frb = r#"fn decode_DartFn_Inputs_Tuple_Output_i_64_AnyhowException(
+    dart_opaque: flutter_rust_bridge::DartOpaque,
+) -> impl Fn(
+    (
+        String,
+        i64,
+    ),
+) -> flutter_rust_bridge::DartFnFuture<i64> {
+    todo!()
+}
+
+fn wire__crate__create_visitor_dart_impl_impl(
+    port_: i64,
+) {
+    let api_visit = <Option<DART_FN_RUST_API_TYPE_NOT_USED>>::sse_decode(&mut deserializer);
+}
+"#;
+        let out = repair_optional_dart_fn_callbacks(lib, frb);
+        assert!(!out.contains(PLACEHOLDER), "placeholder must be gone:\n{out}");
     }
 
     #[test]
