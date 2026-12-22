@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Swift e2e: `Vec<String>` element reads on opaque parents call `as_str()`, the snake_case method swift-bridge defines on `RustStringRef`, instead of the nonexistent `asStr()` (#1198).
 - `bytes::Bytes`, `Option<Bytes>` and `&Bytes` function and method parameters now compile in the
   FFI, Python, Node, PHP, WASM, Ruby, Elixir, JNI, R, Swift and Dart bindings, as do `Vec<Bytes>` and
   `Vec<Arc<Bytes>>` fields; the Swift methods of value structs accept `Data` (#1178).

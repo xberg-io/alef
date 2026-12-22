@@ -576,7 +576,7 @@ pub enum StringyFieldKind {
     /// `field_name() -> Optional<RustString>`. Convert via `?.toString() ?? ""`.
     Optional,
     /// `field_name() -> RustVec<RustString>`. Iterate elements (RustStringRef
-    /// → `.asStr().toString()` on each).
+    /// → `.as_str().toString()` on each).
     Vec,
 }
 

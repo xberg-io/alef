@@ -10,8 +10,8 @@
 //!
 //! B. When the call returns `Vec<String>` exposed to Swift as a native
 //!    `[String]` (`result_element_is_string = true`), the codegen previously
-//!    emitted `result.map { $0.asStr().toString() }.contains(val)` —
-//!    `String` has no `asStr()` method. The codegen must emit
+//!    emitted `result.map { $0.as_str().toString() }.contains(val)` —
+//!    `String` has no `as_str()` method. The codegen must emit
 //!    `result.contains(val)` directly.
 //!
 //! C. When `result_is_simple + result_is_option` (the bare result is
@@ -23,7 +23,7 @@
 //! D. When a `contains` assertion iterates an array of opaque structs whose
 //!    "name string" accessor is not `as_str` (e.g. `Vec<StructureItem>` where
 //!    `StructureItem` exposes `kind() -> String`), the codegen emitted
-//!    `$0.asStr().toString()` — which fails to compile against the opaque
+//!    `$0.as_str().toString()` — which fails to compile against the opaque
 //!    type. The new `result_field_accessor` per-language override names the
 //!    correct accessor (`structure → kind`).
 
@@ -270,8 +270,8 @@ args = []
          Rendered:\n{rendered}"
     );
     assert!(
-        !rendered.contains("$0.asStr()"),
-        "must not emit `.asStr()` on a plain Swift String. Rendered:\n{rendered}"
+        !rendered.contains("$0.as_str()"),
+        "must not emit `.as_str()` on a plain Swift String. Rendered:\n{rendered}"
     );
 }
 
@@ -390,8 +390,8 @@ type = "string"
          contains-closure. Rendered:\n{rendered}"
     );
     assert!(
-        !rendered.contains("$0.asStr().toString()"),
-        "must not fall back to the default `.asStr()` accessor when an \
+        !rendered.contains("$0.as_str().toString()"),
+        "must not fall back to the default `.as_str()` accessor when an \
          override is configured. Rendered:\n{rendered}"
     );
 }

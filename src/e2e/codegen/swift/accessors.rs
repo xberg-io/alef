@@ -265,10 +265,10 @@ pub(super) struct SwiftTraversalContains<'a> {
 /// Generate a `[String]` (or `[String]?`) expression for a `RustVec<RustString>`
 /// field so that `contains` membership checks work against plain Swift Strings.
 ///
-/// We use `.map { $0.asStr().toString() }` because:
+/// We use `.map { $0.as_str().toString() }` because:
 /// 1. Iterating a `RustVec<RustString>` yields `RustStringRef` (not `RustString`), which
-///    only has `asStr()` but not `toString()` directly. swift-bridge auto-renames the
-///    Rust `as_str` method to lowerCamelCase `asStr` on the Swift side.
+///    only has `as_str()` but not `toString()` directly. swift-bridge's core `RustStringRef`
+///    extension defines it verbatim in snake_case; it is never renamed to `asStr`.
 /// 2. The accessor may end with an `Optional<RustVec<RustString>>` (e.g. `sheet_names()` is
 ///    `Option<Vec<String>>` in Rust, which becomes `Optional<RustVec<RustString>>` in Swift).
 /// 3. Optional chaining from parent `?.` already produces `Optional<RustVec<T>>`.
@@ -359,24 +359,23 @@ pub(super) fn swift_array_contains_expr(
     result_field_accessor: &HashMap<String, String>,
     materialized_expr: Option<&str>,
 ) -> (String, bool) {
-    // swift-bridge auto-renames Rust snake_case methods to lowerCamelCase on the
-    // Swift side. `RustStringRef::as_str()` is exposed as `asStr()` — emitting
-    // `as_str()` produces "value of type 'XRef' has no member 'as_str'" at
-    // compile time.
+    // `RustStringRef.as_str()` is defined in swift-bridge's core Swift file in
+    // snake_case and is not renamed; `asStr()` does not exist.
     let Some(f) = field else {
-        return (format!("{result_var}.map {{ $0.asStr().toString() }}"), false);
+        return (format!("{result_var}.map {{ $0.as_str().toString() }}"), false);
     };
     // Allow per-call overrides to name a different element accessor — used when
     // the array element is an opaque struct whose "name string" accessor is
     // not `as_str` (e.g. `StructureItem` exposes `kind() -> String`). The map
     // is keyed on the fixture field name (and resolved alias as a fallback).
     let resolved_field = field_resolver.resolve(f);
-    let elem_accessor_name = result_field_accessor
+    let elem_call = match result_field_accessor
         .get(f)
         .or_else(|| result_field_accessor.get(resolved_field))
-        .cloned()
-        .unwrap_or_else(|| "as_str".to_string());
-    let elem_call = swift_ident(&elem_accessor_name.to_lower_camel_case());
+    {
+        Some(name) => swift_ident(&name.to_lower_camel_case()),
+        None => "as_str".to_string(),
+    };
     // When a materialized expression is provided (from materialise_vec_temporaries),
     // use it directly instead of rebuilding. This keeps RustVec temporaries bound.
     let (accessor, has_optional) = if let Some(expr) = materialized_expr {
@@ -407,7 +406,7 @@ pub(super) fn swift_array_contains_expr(
 ///     single-accessor path is good enough and emits simpler code)
 ///
 /// When matched, emits a closure that gathers `source().toString()`,
-/// `items().map { $0.asStr().toString() }`, `alias()?.toString()`, etc. into
+/// `items().map { $0.as_str().toString() }`, `alias()?.toString()`, etc. into
 /// a flat `[String]` and substring-matches the expected value against every
 /// entry. The matcher is lenient so that fixtures asserting `"os"` against
 /// the `imports` field — where `ImportInfo.source` may be the bare module

@@ -178,7 +178,7 @@ pub struct CallConfig {
     /// When `true` (combined with `result_is_simple` + `result_is_array`),
     /// signals that the result is `Vec<String>` returned to the host as a
     /// native string array (e.g., Swift `[String]`) rather than an opaque
-    /// `RustVec<RustString>` requiring `.asStr().toString()` per element.
+    /// `RustVec<RustString>` requiring `.as_str().toString()` per element.
     ///
     /// Generators that emit per-element coercion for opaque RustVec types
     /// (currently Swift) drop the coercion and operate on the elements as
