@@ -110,7 +110,72 @@ pub(super) fn emit_function(
         _ => None,
     });
 
-    let params_str = if let Some((cfg_type, _)) = &config_default {
+    let params_str = function_params_decl(
+        f,
+        config_default.as_ref().map(|(cfg_type, _)| *cfg_type),
+        type_defs,
+        enums,
+        imports,
+    );
+    let call_args_str = function_call_args(
+        f,
+        config_default.as_ref().map(|(_, default_expr)| default_expr.as_str()),
+        type_defs,
+        enums,
+    );
+
+    {
+        let return_ty = future_return_type(f, type_defs, imports);
+        out.push_str(&template_env::render(
+            "function_signature_async.jinja",
+            crate::alef_context! {
+                return_ty => return_ty,
+                fn_name => fn_name.as_str(),
+                params => params_str.as_str(),
+            },
+        ));
+        super::unsigned::emit_checks(f, type_defs, enums, out);
+        out.push_str(&template_env::render(
+            "function_await_return.jinja",
+            crate::alef_context! {
+                fn_name => fn_name.as_str(),
+                call_args_str => call_args_str.as_str(),
+            },
+        ));
+        out.push_str("  }\n");
+    }
+}
+
+/// The `Future<T>` return type of a facade function.
+fn future_return_type(f: &FunctionDef, type_defs: &[TypeDef], imports: &mut BTreeSet<String>) -> String {
+    // A `&mut T` DTO writeback function's IR `return_type` still records the original
+    // `Unit` -- extraction is unchanged -- but the FRB bridge fn this facade method
+    // delegates to now returns `T` (see `gen_rust_crate::bridge_fn`). The facade must
+    // declare the same `Future<T>`, not `Future<void>`, or it would discard the value
+    // the bridge call actually produces. ~keep
+    let opaque_types: ahash::AHashSet<String> = type_defs
+        .iter()
+        .filter(|t| t.is_opaque)
+        .map(|t| t.name.clone())
+        .collect();
+    let effective_return_type =
+        crate::codegen::mut_writeback::effective_return_type(&f.params, &f.return_type, &opaque_types)
+            .unwrap_or_else(|| f.return_type.clone());
+    if matches!(effective_return_type, TypeRef::Unit) {
+        "Future<void>".to_string()
+    } else {
+        format!("Future<{}>", render_type(&effective_return_type, imports))
+    }
+}
+
+fn function_params_decl(
+    f: &FunctionDef,
+    config_type: Option<&str>,
+    type_defs: &[TypeDef],
+    enums: &[EnumDef],
+    imports: &mut BTreeSet<String>,
+) -> String {
+    if let Some(cfg_type) = config_type {
         let required_params: Vec<String> = f
             .params
             .iter()
@@ -142,9 +207,16 @@ pub(super) fn emit_function(
             (true, false) => format!("{{{}}}", optional.join(", ")),
             (false, false) => format!("{}, {{{}}}", required.join(", "), optional.join(", ")),
         }
-    };
+    }
+}
 
-    let call_args_str = if let Some((_, default_expr)) = &config_default {
+fn function_call_args(
+    f: &FunctionDef,
+    config_default: Option<&str>,
+    type_defs: &[TypeDef],
+    enums: &[EnumDef],
+) -> String {
+    if let Some(default_expr) = config_default {
         let non_config: Vec<String> = f
             .params
             .iter()
@@ -169,44 +241,6 @@ pub(super) fn emit_function(
             })
             .collect::<Vec<_>>()
             .join(", ")
-    };
-
-    {
-        // A `&mut T` DTO writeback function's IR `return_type` still records the original
-        // `Unit` -- extraction is unchanged -- but the FRB bridge fn this facade method
-        // delegates to now returns `T` (see `gen_rust_crate::bridge_fn`). The facade must
-        // declare the same `Future<T>`, not `Future<void>`, or it would discard the value
-        // the bridge call actually produces. ~keep
-        let opaque_types: ahash::AHashSet<String> = type_defs
-            .iter()
-            .filter(|t| t.is_opaque)
-            .map(|t| t.name.clone())
-            .collect();
-        let effective_return_type =
-            crate::codegen::mut_writeback::effective_return_type(&f.params, &f.return_type, &opaque_types)
-                .unwrap_or_else(|| f.return_type.clone());
-        let return_ty = if matches!(effective_return_type, TypeRef::Unit) {
-            "Future<void>".to_string()
-        } else {
-            format!("Future<{}>", render_type(&effective_return_type, imports))
-        };
-        out.push_str(&template_env::render(
-            "function_signature_async.jinja",
-            crate::alef_context! {
-                return_ty => return_ty,
-                fn_name => fn_name.as_str(),
-                params => params_str.as_str(),
-            },
-        ));
-        super::unsigned::emit_checks(f, type_defs, enums, out);
-        out.push_str(&template_env::render(
-            "function_await_return.jinja",
-            crate::alef_context! {
-                fn_name => fn_name.as_str(),
-                call_args_str => call_args_str.as_str(),
-            },
-        ));
-        out.push_str("  }\n");
     }
 }
 

@@ -29,18 +29,6 @@ use types::{emit_enum, emit_type};
 /// 2. `packages/dart/lib/src/<module>.dart` — a thin re-export wrapper so the
 ///    public API surface is the same regardless of bridging mode.
 pub(crate) fn emit(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
-    // `Language::Ffi`, not `Language::Dart`: `DartStyle::Ffi` declares `BuildDependency::Ffi` and
-    // emits no Rust crate of its own, so the ONLY Rust side this package has is the FFI crate --
-    // built from the FFI feature set, and exporting `{prefix}_{enum}_from_i32` / `_from_str`
-    // validators whose accepted variant list `backends::ffi` filters through
-    // `codegen::conversions::enum_variant_declaration` against that same set. Asking with the Dart
-    // set instead (what go/zig/csharp do, since they filter their own surface rather than mirror
-    // the validator's) would let this enum advertise a case the linked library rejects whenever
-    // the two feature lists differ -- the drift `codegen::cfg::warn_on_ffi_feature_drift` reports
-    // but does not reconcile. ~keep
-    let ffi_features = crate::codegen::cfg::enabled_features_for_language(config, Language::Ffi);
-    let enum_features: std::collections::HashSet<&str> = ffi_features.iter().map(String::as_str).collect();
-
     let module_name = dart_module_name(&config.name);
     let prefix = config.ffi_prefix();
     let lib_name = config.ffi_lib_name();
@@ -50,15 +38,7 @@ pub(crate) fn emit(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Re
     let error_context_symbol = c_consumer::last_error_context_symbol(&prefix);
 
     let mut content = String::new();
-    let mut header = crate::backends::dart::template_env::render(
-        "dart_ffi_file_header.jinja",
-        crate::alef_context! {
-            module_name => module_name.as_str(),
-        },
-    );
-    if !config.components.is_empty() {
-        header = header.replacen("import 'dart:ffi';", "import 'dart:convert';\nimport 'dart:ffi';", 1);
-    }
+    let header = ffi_file_header(config, &module_name);
     content.push_str(&header);
 
     emit_lib_loader(&lib_name, &mut content);
@@ -74,50 +54,7 @@ pub(crate) fn emit(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Re
         components::emit(&prefix, &mut content);
     }
 
-    let exclude_functions: std::collections::HashSet<&str> = config
-        .dart
-        .as_ref()
-        .map(|c| c.exclude_functions.iter().map(String::as_str).collect())
-        .unwrap_or_default();
-    let exclude_types: std::collections::HashSet<&str> = config
-        .dart
-        .as_ref()
-        .map(|c| c.exclude_types.iter().map(String::as_str).collect())
-        .unwrap_or_default();
-
-    let dart_capsule_types: std::collections::HashMap<String, crate::core::config::HostCapsuleTypeConfig> = config
-        .dart
-        .as_ref()
-        .map(|c| c.capsule_types.clone())
-        .unwrap_or_default();
-
-    for ty in api.types.iter().filter(|t| !exclude_types.contains(t.name.as_str())) {
-        emit_type(ty, config, &mut content);
-        content.push('\n');
-    }
-
-    for en in api.enums.iter().filter(|e| !exclude_types.contains(e.name.as_str())) {
-        // `&api.crate_name` matches the `host_crate_name` argument `ffi::gen_bindings::lib_rs`
-        // passes to `gen_enum_from_i32`, so both sides classify a variant's owner identically. ~keep
-        emit_enum(en, &api.crate_name, Some(&enum_features), &mut content);
-        content.push('\n');
-    }
-
-    for f in api
-        .functions
-        .iter()
-        .filter(|f| !exclude_functions.contains(f.name.as_str()))
-    {
-        emit_function(
-            f,
-            &prefix,
-            &free_symbol,
-            &error_code_symbol,
-            &dart_capsule_types,
-            &mut content,
-        );
-        content.push('\n');
-    }
+    emit_declarations(api, config, &prefix, &free_symbol, &error_code_symbol, &mut content);
 
     let dir = resolve_output_dir(None, &config.name, "packages/dart/lib/src");
     let ffi_path = PathBuf::from(format!("{dir}/{module_name}_ffi.dart"));
@@ -154,6 +91,78 @@ pub(crate) fn emit(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Re
             generated_header: false,
         },
     ])
+}
+
+fn ffi_file_header(config: &ResolvedCrateConfig, module_name: &str) -> String {
+    let mut header = crate::backends::dart::template_env::render(
+        "dart_ffi_file_header.jinja",
+        crate::alef_context! {
+            module_name => module_name,
+        },
+    );
+    if !config.components.is_empty() {
+        header = header.replacen("import 'dart:ffi';", "import 'dart:convert';\nimport 'dart:ffi';", 1);
+    }
+    header
+}
+
+fn emit_declarations(
+    api: &ApiSurface,
+    config: &ResolvedCrateConfig,
+    prefix: &str,
+    free_symbol: &str,
+    error_code_symbol: &str,
+    content: &mut String,
+) {
+    // `Language::Ffi`, not `Language::Dart`: `DartStyle::Ffi` declares `BuildDependency::Ffi` and
+    // emits no Rust crate of its own, so the ONLY Rust side this package has is the FFI crate --
+    // built from the FFI feature set, and exporting `{prefix}_{enum}_from_i32` / `_from_str`
+    // validators whose accepted variant list `backends::ffi` filters through
+    // `codegen::conversions::enum_variant_declaration` against that same set. Asking with the Dart
+    // set instead (what go/zig/csharp do, since they filter their own surface rather than mirror
+    // the validator's) would let this enum advertise a case the linked library rejects whenever
+    // the two feature lists differ -- the drift `codegen::cfg::warn_on_ffi_feature_drift` reports
+    // but does not reconcile. ~keep
+    let ffi_features = crate::codegen::cfg::enabled_features_for_language(config, Language::Ffi);
+    let enum_features: std::collections::HashSet<&str> = ffi_features.iter().map(String::as_str).collect();
+
+    let exclude_functions: std::collections::HashSet<&str> = config
+        .dart
+        .as_ref()
+        .map(|c| c.exclude_functions.iter().map(String::as_str).collect())
+        .unwrap_or_default();
+    let exclude_types: std::collections::HashSet<&str> = config
+        .dart
+        .as_ref()
+        .map(|c| c.exclude_types.iter().map(String::as_str).collect())
+        .unwrap_or_default();
+
+    let dart_capsule_types: std::collections::HashMap<String, crate::core::config::HostCapsuleTypeConfig> = config
+        .dart
+        .as_ref()
+        .map(|c| c.capsule_types.clone())
+        .unwrap_or_default();
+
+    for ty in api.types.iter().filter(|t| !exclude_types.contains(t.name.as_str())) {
+        emit_type(ty, config, content);
+        content.push('\n');
+    }
+
+    for en in api.enums.iter().filter(|e| !exclude_types.contains(e.name.as_str())) {
+        // `&api.crate_name` matches the `host_crate_name` argument `ffi::gen_bindings::lib_rs`
+        // passes to `gen_enum_from_i32`, so both sides classify a variant's owner identically. ~keep
+        emit_enum(en, &api.crate_name, Some(&enum_features), content);
+        content.push('\n');
+    }
+
+    for f in api
+        .functions
+        .iter()
+        .filter(|f| !exclude_functions.contains(f.name.as_str()))
+    {
+        emit_function(f, prefix, free_symbol, error_code_symbol, &dart_capsule_types, content);
+        content.push('\n');
+    }
 }
 
 /// Emit the private `_lib` singleton and `_libraryPath()` helper.

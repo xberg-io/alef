@@ -35,17 +35,7 @@ pub(crate) fn emit_opaque_constructor(
         ""
     };
 
-    let renamed_params: Vec<String> = ctor
-        .params
-        .iter()
-        .map(|p| {
-            if top_level_names.contains(&p.name) {
-                format!("{}_arg", p.name)
-            } else {
-                p.name.clone()
-            }
-        })
-        .collect();
+    let renamed_params = renamed_ctor_params(ctor, top_level_names);
 
     let params_str = renamed_params
         .iter()
@@ -76,18 +66,7 @@ pub(crate) fn emit_opaque_constructor(
         }
     }
 
-    let c_args = renamed_params
-        .iter()
-        .zip(ctor.params.iter())
-        .map(|(renamed_name, p)| {
-            if ffi_ty_needs_dupez(&p.ty) {
-                format!("{}_z.ptr", p.name)
-            } else {
-                renamed_name.clone()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
+    let c_args = ctor_c_args(ctor, &renamed_params);
 
     // A constructor always can fail, so a null handle always reads the native error. With no
     // declared error type the helper falls back to `anyerror`, as a stream start does. ~keep
@@ -108,4 +87,34 @@ pub(crate) fn emit_opaque_constructor(
             null_return => &null_return,
         },
     ));
+}
+
+/// Constructor parameter names, suffixed `_arg` when one collides with a top-level declaration.
+fn renamed_ctor_params(ctor: &ClientConstructorConfig, top_level_names: &HashSet<String>) -> Vec<String> {
+    ctor.params
+        .iter()
+        .map(|p| {
+            if top_level_names.contains(&p.name) {
+                format!("{}_arg", p.name)
+            } else {
+                p.name.clone()
+            }
+        })
+        .collect()
+}
+
+/// Argument list of the `_new` FFI call: string parameters pass their `dupeZ` copy.
+fn ctor_c_args(ctor: &ClientConstructorConfig, renamed_params: &[String]) -> String {
+    renamed_params
+        .iter()
+        .zip(ctor.params.iter())
+        .map(|(renamed_name, p)| {
+            if ffi_ty_needs_dupez(&p.ty) {
+                format!("{}_z.ptr", p.name)
+            } else {
+                renamed_name.clone()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }

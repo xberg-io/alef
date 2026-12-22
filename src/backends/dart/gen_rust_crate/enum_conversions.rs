@@ -33,7 +33,6 @@ pub(super) fn emit_from_mirror_to_core_enum(
     ));
 
     for variant in &en.variants {
-        let vname = &variant.name;
         let cfg = variant.cfg.as_deref();
         if cfg.is_some() && !is_host_enum {
             tracing::debug!(
@@ -52,126 +51,10 @@ pub(super) fn emit_from_mirror_to_core_enum(
             out.push_str(condition);
             out.push_str(")]\n");
         }
-        if variant.originally_had_data_fields {
-            let stripped_fields: Vec<&crate::core::ir::FieldDef> =
-                variant.fields.iter().filter(|f| f.binding_excluded).collect();
-            if variant.is_tuple {
-                let args: Vec<String> = stripped_fields
-                    .iter()
-                    .map(|_| "Default::default()".to_string())
-                    .collect();
-                out.push_str(&crate::backends::dart::template_env::render(
-                    "rust_enum_stripped_tuple_to_core_arm.jinja",
-                    crate::alef_context! {
-                        name => name.as_str(),
-                        vname => vname.as_str(),
-                        core_ty => core_ty.as_str(),
-                        args => args.join(", "),
-                    },
-                ));
-            } else {
-                let args: Vec<String> = stripped_fields
-                    .iter()
-                    .map(|f| format!("{}: Default::default()", f.name))
-                    .collect();
-                out.push_str(&crate::backends::dart::template_env::render(
-                    "rust_enum_stripped_struct_to_core_arm.jinja",
-                    crate::alef_context! {
-                        name => name.as_str(),
-                        vname => vname.as_str(),
-                        core_ty => core_ty.as_str(),
-                        args => args.join(", "),
-                    },
-                ));
-            }
-        } else {
-            let visible_fields: Vec<&crate::core::ir::FieldDef> =
-                variant.fields.iter().filter(|f| !f.binding_excluded).collect();
-            if visible_fields.is_empty() {
-                out.push_str(&crate::backends::dart::template_env::render(
-                    "rust_enum_unit_to_core_arm.jinja",
-                    crate::alef_context! {
-                        name => name.as_str(),
-                        vname => vname.as_str(),
-                        core_ty => core_ty.as_str(),
-                    },
-                ));
-            } else if variant.is_tuple {
-                let mirror_bindings: Vec<String> = (0..visible_fields.len()).map(|i| format!("field{i}")).collect();
-                let core_args: Vec<String> = visible_fields
-                    .iter()
-                    .enumerate()
-                    .map(|(i, field)| enum_variant_field_conv_to_core(&format!("field{i}"), field))
-                    .collect();
-                out.push_str(&crate::backends::dart::template_env::render(
-                    "rust_enum_tuple_to_core_arm.jinja",
-                    crate::alef_context! {
-                        name => name.as_str(),
-                        vname => vname.as_str(),
-                        core_ty => core_ty.as_str(),
-                        mirror_bindings => mirror_bindings.join(", "),
-                        core_args => core_args.join(", "),
-                    },
-                ));
-            } else {
-                let mirror_field_names: Vec<&str> = visible_fields.iter().map(|f| f.name.as_str()).collect();
-                let mut core_args: Vec<String> = visible_fields
-                    .iter()
-                    .map(|field| {
-                        let fname = &field.name;
-                        let conv = enum_variant_field_conv_to_core(fname, field);
-                        struct_field_init(fname, &conv)
-                    })
-                    .collect();
-                let excluded_args: Vec<String> = variant
-                    .fields
-                    .iter()
-                    .filter(|f| f.binding_excluded)
-                    .map(|f| format!("{}: Default::default()", f.name))
-                    .collect();
-                core_args.extend(excluded_args);
-                out.push_str(&crate::backends::dart::template_env::render(
-                    "rust_enum_struct_to_core_arm.jinja",
-                    crate::alef_context! {
-                        name => name.as_str(),
-                        vname => vname.as_str(),
-                        core_ty => core_ty.as_str(),
-                        field_names => mirror_field_names.join(", "),
-                        core_args => core_args.join(", "),
-                    },
-                ));
-            }
-        }
+        emit_to_core_arm(out, name, variant, &core_ty);
     }
 
-    // A foreign cfg-gated variant's arm is dropped unconditionally above, so whether a catch-all
-    // is still needed for it depends on whether this binding's own configured feature set proves
-    // the variant unreachable -- delegated to
-    // `codegen::conversions::enums::enum_conversion_needs_catch_all_for_features`, the same
-    // resolver every other Rust-emitting backend's enum conversion uses, so this bespoke Dart
-    // generator can't drift from that verdict (alef #547). `false` for `has_excluded_variants`:
-    // this binding->core direction only ever matches the mirror's OWN declared variants, which by
-    // construction never carries a gap the way the core->binding direction's `excluded_variants`
-    // can. This match is over the Mirror enum this crate itself declares
-    // (`mirror::emit_mirror_enum`), which now asks the identical `enum_variant_declaration`
-    // authority (via the identical `configured_features`) to decide whether to declare a foreign
-    // cfg-gated variant at all -- so `declaration_may_drop_variant` is `true` here too, matching
-    // `emit_from_impl_for_enum` below: whenever `configured_features` proves the variant
-    // unreachable, the mirror declaration drops it and this match needs no catch-all for it;
-    // whenever it does not, the mirror keeps it and the catch-all is required. See
-    // `ConversionConfig::declaration_drops_unreachable_foreign_variants`'s doc comment. ~keep
-    if crate::codegen::conversions::enum_conversion_needs_catch_all_for_features(
-        en,
-        is_host_enum,
-        false,
-        configured_features,
-        true,
-    ) {
-        out.push_str(&format!(
-            "            _ => unreachable!(\"cfg-gated variant of {} not active in this build\"),\n",
-            name
-        ));
-    }
+    emit_to_core_catch_all(out, en, name, is_host_enum, configured_features);
 
     out.push_str(&crate::backends::dart::template_env::render(
         "rust_from_impl_close.jinja",
@@ -222,7 +105,6 @@ pub(super) fn emit_from_impl_for_enum(
     }
 
     for variant in &en.variants {
-        let vname = &variant.name;
         let cfg = variant.cfg.as_deref();
         if cfg.is_some() && !is_host_enum {
             tracing::debug!(
@@ -241,74 +123,240 @@ pub(super) fn emit_from_impl_for_enum(
             out.push_str(condition);
             out.push_str(")]\n");
         }
+        emit_from_core_arm(out, name, variant, &core_ty, source_crate_name);
+    }
+
+    emit_from_core_catch_all(out, en, name, is_host_enum, configured_features);
+
+    out.push_str(&crate::backends::dart::template_env::render(
+        "rust_from_impl_close.jinja",
+        crate::alef_context! {},
+    ));
+
+    if en.has_serde {
+        emit_fallible_from_core_enum(out, en, &core_ty, is_host_enum, configured_features);
+    }
+}
+
+fn emit_stripped_to_core_arm(out: &mut String, name: &str, variant: &crate::core::ir::EnumVariant, core_ty: &str) {
+    let vname = &variant.name;
+    let stripped_fields: Vec<&crate::core::ir::FieldDef> =
+        variant.fields.iter().filter(|f| f.binding_excluded).collect();
+    if variant.is_tuple {
+        let args: Vec<String> = stripped_fields
+            .iter()
+            .map(|_| "Default::default()".to_string())
+            .collect();
+        out.push_str(&crate::backends::dart::template_env::render(
+            "rust_enum_stripped_tuple_to_core_arm.jinja",
+            crate::alef_context! {
+                name => name,
+                vname => vname.as_str(),
+                core_ty => core_ty,
+                args => args.join(", "),
+            },
+        ));
+    } else {
+        let args: Vec<String> = stripped_fields
+            .iter()
+            .map(|f| format!("{}: Default::default()", f.name))
+            .collect();
+        out.push_str(&crate::backends::dart::template_env::render(
+            "rust_enum_stripped_struct_to_core_arm.jinja",
+            crate::alef_context! {
+                name => name,
+                vname => vname.as_str(),
+                core_ty => core_ty,
+                args => args.join(", "),
+            },
+        ));
+    }
+}
+
+fn emit_to_core_arm(out: &mut String, name: &str, variant: &crate::core::ir::EnumVariant, core_ty: &str) {
+    let vname = &variant.name;
+    if variant.originally_had_data_fields {
+        emit_stripped_to_core_arm(out, name, variant, core_ty);
+    } else {
         let visible_fields: Vec<&crate::core::ir::FieldDef> =
             variant.fields.iter().filter(|f| !f.binding_excluded).collect();
-        if variant.originally_had_data_fields {
-            let template = if variant.is_tuple {
-                "rust_enum_tuple_stripped_from_core_arm.jinja"
-            } else {
-                "rust_enum_struct_stripped_from_core_arm.jinja"
-            };
+        if visible_fields.is_empty() {
             out.push_str(&crate::backends::dart::template_env::render(
-                template,
+                "rust_enum_unit_to_core_arm.jinja",
                 crate::alef_context! {
-                    core_ty => core_ty.as_str(),
+                    name => name,
                     vname => vname.as_str(),
-                    name => name.as_str(),
-                },
-            ));
-        } else if visible_fields.is_empty() {
-            out.push_str(&crate::backends::dart::template_env::render(
-                "rust_enum_unit_from_core_arm.jinja",
-                crate::alef_context! {
-                    core_ty => core_ty.as_str(),
-                    vname => vname.as_str(),
-                    name => name.as_str(),
+                    core_ty => core_ty,
                 },
             ));
         } else if variant.is_tuple {
-            let field_patterns: Vec<String> = (0..visible_fields.len()).map(|i| format!("f{i}")).collect();
-            let mirror_fields: Vec<String> = visible_fields
+            let mirror_bindings: Vec<String> = (0..visible_fields.len()).map(|i| format!("field{i}")).collect();
+            let core_args: Vec<String> = visible_fields
                 .iter()
                 .enumerate()
-                .map(|(i, field)| {
-                    let conv = enum_variant_field_conv(&format!("f{i}"), field, source_crate_name);
-                    format!("field{i}: {conv}")
-                })
+                .map(|(i, field)| enum_variant_field_conv_to_core(&format!("field{i}"), field))
                 .collect();
             out.push_str(&crate::backends::dart::template_env::render(
-                "rust_enum_tuple_from_core_arm.jinja",
+                "rust_enum_tuple_to_core_arm.jinja",
                 crate::alef_context! {
-                    core_ty => core_ty.as_str(),
+                    name => name,
                     vname => vname.as_str(),
-                    name => name.as_str(),
-                    field_patterns => field_patterns.join(", "),
-                    mirror_fields => mirror_fields.join(", "),
+                    core_ty => core_ty,
+                    mirror_bindings => mirror_bindings.join(", "),
+                    core_args => core_args.join(", "),
                 },
             ));
         } else {
-            let field_names: Vec<&str> = visible_fields.iter().map(|f| f.name.as_str()).collect();
-            let field_convs: Vec<String> = visible_fields
+            let mirror_field_names: Vec<&str> = visible_fields.iter().map(|f| f.name.as_str()).collect();
+            let mut core_args: Vec<String> = visible_fields
                 .iter()
                 .map(|field| {
                     let fname = &field.name;
-                    let conv = enum_variant_field_conv(fname, field, source_crate_name);
+                    let conv = enum_variant_field_conv_to_core(fname, field);
                     struct_field_init(fname, &conv)
                 })
                 .collect();
+            let excluded_args: Vec<String> = variant
+                .fields
+                .iter()
+                .filter(|f| f.binding_excluded)
+                .map(|f| format!("{}: Default::default()", f.name))
+                .collect();
+            core_args.extend(excluded_args);
             out.push_str(&crate::backends::dart::template_env::render(
-                "rust_enum_struct_from_core_arm.jinja",
+                "rust_enum_struct_to_core_arm.jinja",
                 crate::alef_context! {
-                    core_ty => core_ty.as_str(),
+                    name => name,
                     vname => vname.as_str(),
-                    name => name.as_str(),
-                    field_names => field_names.join(", "),
-                    field_convs => field_convs.join(", "),
+                    core_ty => core_ty,
+                    field_names => mirror_field_names.join(", "),
+                    core_args => core_args.join(", "),
                 },
             ));
         }
     }
+}
 
+fn emit_to_core_catch_all(
+    out: &mut String,
+    en: &EnumDef,
+    name: &str,
+    is_host_enum: bool,
+    configured_features: Option<&[String]>,
+) {
+    // A foreign cfg-gated variant's arm is dropped unconditionally above, so whether a catch-all
+    // is still needed for it depends on whether this binding's own configured feature set proves
+    // the variant unreachable -- delegated to
+    // `codegen::conversions::enums::enum_conversion_needs_catch_all_for_features`, the same
+    // resolver every other Rust-emitting backend's enum conversion uses, so this bespoke Dart
+    // generator can't drift from that verdict (alef #547). `false` for `has_excluded_variants`:
+    // this binding->core direction only ever matches the mirror's OWN declared variants, which by
+    // construction never carries a gap the way the core->binding direction's `excluded_variants`
+    // can. This match is over the Mirror enum this crate itself declares
+    // (`mirror::emit_mirror_enum`), which now asks the identical `enum_variant_declaration`
+    // authority (via the identical `configured_features`) to decide whether to declare a foreign
+    // cfg-gated variant at all -- so `declaration_may_drop_variant` is `true` here too, matching
+    // `emit_from_impl_for_enum` below: whenever `configured_features` proves the variant
+    // unreachable, the mirror declaration drops it and this match needs no catch-all for it;
+    // whenever it does not, the mirror keeps it and the catch-all is required. See
+    // `ConversionConfig::declaration_drops_unreachable_foreign_variants`'s doc comment. ~keep
+    if crate::codegen::conversions::enum_conversion_needs_catch_all_for_features(
+        en,
+        is_host_enum,
+        false,
+        configured_features,
+        true,
+    ) {
+        out.push_str(&format!(
+            "            _ => unreachable!(\"cfg-gated variant of {} not active in this build\"),\n",
+            name
+        ));
+    }
+}
+
+fn emit_from_core_arm(
+    out: &mut String,
+    name: &str,
+    variant: &crate::core::ir::EnumVariant,
+    core_ty: &str,
+    source_crate_name: &str,
+) {
+    let vname = &variant.name;
+    let visible_fields: Vec<&crate::core::ir::FieldDef> =
+        variant.fields.iter().filter(|f| !f.binding_excluded).collect();
+    if variant.originally_had_data_fields {
+        let template = if variant.is_tuple {
+            "rust_enum_tuple_stripped_from_core_arm.jinja"
+        } else {
+            "rust_enum_struct_stripped_from_core_arm.jinja"
+        };
+        out.push_str(&crate::backends::dart::template_env::render(
+            template,
+            crate::alef_context! {
+                core_ty => core_ty,
+                vname => vname.as_str(),
+                name => name,
+            },
+        ));
+    } else if visible_fields.is_empty() {
+        out.push_str(&crate::backends::dart::template_env::render(
+            "rust_enum_unit_from_core_arm.jinja",
+            crate::alef_context! {
+                core_ty => core_ty,
+                vname => vname.as_str(),
+                name => name,
+            },
+        ));
+    } else if variant.is_tuple {
+        let field_patterns: Vec<String> = (0..visible_fields.len()).map(|i| format!("f{i}")).collect();
+        let mirror_fields: Vec<String> = visible_fields
+            .iter()
+            .enumerate()
+            .map(|(i, field)| {
+                let conv = enum_variant_field_conv(&format!("f{i}"), field, source_crate_name);
+                format!("field{i}: {conv}")
+            })
+            .collect();
+        out.push_str(&crate::backends::dart::template_env::render(
+            "rust_enum_tuple_from_core_arm.jinja",
+            crate::alef_context! {
+                core_ty => core_ty,
+                vname => vname.as_str(),
+                name => name,
+                field_patterns => field_patterns.join(", "),
+                mirror_fields => mirror_fields.join(", "),
+            },
+        ));
+    } else {
+        let field_names: Vec<&str> = visible_fields.iter().map(|f| f.name.as_str()).collect();
+        let field_convs: Vec<String> = visible_fields
+            .iter()
+            .map(|field| {
+                let fname = &field.name;
+                let conv = enum_variant_field_conv(fname, field, source_crate_name);
+                struct_field_init(fname, &conv)
+            })
+            .collect();
+        out.push_str(&crate::backends::dart::template_env::render(
+            "rust_enum_struct_from_core_arm.jinja",
+            crate::alef_context! {
+                core_ty => core_ty,
+                vname => vname.as_str(),
+                name => name,
+                field_names => field_names.join(", "),
+                field_convs => field_convs.join(", "),
+            },
+        ));
+    }
+}
+
+fn emit_from_core_catch_all(
+    out: &mut String,
+    en: &EnumDef,
+    name: &str,
+    is_host_enum: bool,
+    configured_features: Option<&[String]>,
+) {
     // A foreign cfg-gated variant's arm is dropped unconditionally above, so whether a catch-all
     // is still needed for it depends on whether this binding's own configured feature set proves
     // the variant unreachable -- delegated to
@@ -332,15 +380,6 @@ pub(super) fn emit_from_impl_for_enum(
             "            _ => unreachable!(\"cfg-gated variant of {} not active in this build\"),\n",
             name
         ));
-    }
-
-    out.push_str(&crate::backends::dart::template_env::render(
-        "rust_from_impl_close.jinja",
-        crate::alef_context! {},
-    ));
-
-    if en.has_serde {
-        emit_fallible_from_core_enum(out, en, &core_ty, is_host_enum, configured_features);
     }
 }
 

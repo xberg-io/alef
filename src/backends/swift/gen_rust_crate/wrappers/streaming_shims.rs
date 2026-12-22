@@ -37,7 +37,6 @@ pub(crate) fn emit_streaming_adapter_shims(
     source_crate: &str,
 ) -> anyhow::Result<String> {
     use crate::core::config::AdapterPattern;
-    use heck::{ToPascalCase, ToSnakeCase};
 
     let mut out = String::new();
 
@@ -46,81 +45,89 @@ pub(crate) fn emit_streaming_adapter_shims(
         .filter(|a| matches!(a.pattern, AdapterPattern::Streaming))
         .filter(|a| a.owner_type.is_some())
     {
-        let owner_type = adapter.owner_type.as_deref().unwrap_or("");
-        let item_type = adapter
-            .item_type
-            .as_deref()
-            .expect("streaming adapter must declare item_type for Swift backend");
-        let owner_snake = owner_type.to_snake_case();
-        let adapter_pascal = adapter.name.to_pascal_case();
-        let owner_pascal = owner_type.to_pascal_case();
-        let handle_name = format!("{owner_pascal}{adapter_pascal}StreamHandle");
-        let fn_start = format!("{owner_snake}_{}_start", adapter.name);
-
-        let core_item = format!("{source_crate}::{item_type}");
-
-        let mut start_params_vec: Vec<String> = vec![format!("client: &{owner_type}")];
-        for p in &adapter.params {
-            let simple_ty = p.ty.rsplit("::").next().unwrap_or(&p.ty);
-            let param_name = swift_ident(&p.name.to_snake_case());
-            start_params_vec.push(format!("{param_name}: &{simple_ty}"));
-        }
-        let start_params_str = start_params_vec.join(", ");
-
-        // Request parameters are cloned before the spawn: the task must be `'static`, and a
-        // clone is cheap next to the request it configures. ~keep
-        let mut param_bindings = String::new();
-        let call_args: Vec<String> = adapter
-            .params
-            .iter()
-            .map(|p| {
-                let name = p.name.to_snake_case();
-                let bound = format!("__alef_{name}");
-                param_bindings.push_str(&crate::backends::swift::template_env::render(
-                    "rust_stream_param_binding.rs.jinja",
-                    crate::alef_context! { bound => &bound, name => &name },
-                ));
-                bound
-            })
-            .collect();
-        let call_args_str = call_args.join(", ");
-
-        let core_call =
-            crate::adapters::rust_callable::receiver_call(&adapter.core_path, "client.0", "&client.0", &call_args_str)?;
-
-        out.push_str(&crate::backends::swift::template_env::render(
-            "rust_stream_handle_struct.rs.jinja",
-            crate::alef_context! {
-                item_type => &item_type,
-                fn_start => &fn_start,
-                handle_name => &handle_name,
-                core_item => &core_item,
-            },
-        ));
-
-        out.push_str(&crate::backends::swift::template_env::render(
-            "rust_stream_handle_start.rs.jinja",
-            crate::alef_context! {
-                owner_type => owner_type,
-                adapter_name => &adapter.name,
-                handle_name => &handle_name,
-                fn_start => &fn_start,
-                start_params => &start_params_str,
-                core_call => &core_call,
-                core_item => &core_item,
-                param_bindings => &param_bindings,
-            },
-        ));
-
-        // #[allow(clippy::should_implement_trait)] — the method name `next` deliberately
-        out.push_str(&crate::backends::swift::template_env::render(
-            "rust_stream_handle_next.rs.jinja",
-            crate::alef_context! {
-                handle_name => &handle_name,
-            },
-        ));
+        out.push_str(&emit_streaming_adapter(adapter, source_crate)?);
     }
 
+    Ok(out)
+}
+
+fn emit_streaming_adapter(adapter: &crate::core::config::AdapterConfig, source_crate: &str) -> anyhow::Result<String> {
+    use heck::{ToPascalCase, ToSnakeCase};
+
+    let mut out = String::new();
+    let owner_type = adapter.owner_type.as_deref().unwrap_or("");
+    let item_type = adapter
+        .item_type
+        .as_deref()
+        .expect("streaming adapter must declare item_type for Swift backend");
+    let owner_snake = owner_type.to_snake_case();
+    let adapter_pascal = adapter.name.to_pascal_case();
+    let owner_pascal = owner_type.to_pascal_case();
+    let handle_name = format!("{owner_pascal}{adapter_pascal}StreamHandle");
+    let fn_start = format!("{owner_snake}_{}_start", adapter.name);
+
+    let core_item = format!("{source_crate}::{item_type}");
+
+    let mut start_params_vec: Vec<String> = vec![format!("client: &{owner_type}")];
+    for p in &adapter.params {
+        let simple_ty = p.ty.rsplit("::").next().unwrap_or(&p.ty);
+        let param_name = swift_ident(&p.name.to_snake_case());
+        start_params_vec.push(format!("{param_name}: &{simple_ty}"));
+    }
+    let start_params_str = start_params_vec.join(", ");
+
+    // Request parameters are cloned before the spawn: the task must be `'static`, and a
+    // clone is cheap next to the request it configures. ~keep
+    let mut param_bindings = String::new();
+    let call_args: Vec<String> = adapter
+        .params
+        .iter()
+        .map(|p| {
+            let name = p.name.to_snake_case();
+            let bound = format!("__alef_{name}");
+            param_bindings.push_str(&crate::backends::swift::template_env::render(
+                "rust_stream_param_binding.rs.jinja",
+                crate::alef_context! { bound => &bound, name => &name },
+            ));
+            bound
+        })
+        .collect();
+    let call_args_str = call_args.join(", ");
+
+    let core_call =
+        crate::adapters::rust_callable::receiver_call(&adapter.core_path, "client.0", "&client.0", &call_args_str)?;
+
+    out.push_str(&crate::backends::swift::template_env::render(
+        "rust_stream_handle_struct.rs.jinja",
+        crate::alef_context! {
+            item_type => &item_type,
+            fn_start => &fn_start,
+            handle_name => &handle_name,
+            core_item => &core_item,
+        },
+    ));
+
+    out.push_str(&crate::backends::swift::template_env::render(
+        "rust_stream_handle_start.rs.jinja",
+        crate::alef_context! {
+            owner_type => owner_type,
+            adapter_name => &adapter.name,
+            handle_name => &handle_name,
+            fn_start => &fn_start,
+            start_params => &start_params_str,
+            core_call => &core_call,
+            core_item => &core_item,
+            param_bindings => &param_bindings,
+        },
+    ));
+
+    // #[allow(clippy::should_implement_trait)] — the method name `next` deliberately
+    out.push_str(&crate::backends::swift::template_env::render(
+        "rust_stream_handle_next.rs.jinja",
+        crate::alef_context! {
+            handle_name => &handle_name,
+        },
+    ));
     Ok(out)
 }
 
