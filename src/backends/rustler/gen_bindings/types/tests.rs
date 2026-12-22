@@ -1107,8 +1107,7 @@ fn carried_skipped_field_is_encoded_absent_and_decoded_none() {
         "{rendered}"
     );
     assert!(
-        rendered.contains("fn encode<'__rustler_encode_lifetime>(")
-            && !rendered.contains("__rustler__encode_lifetime"),
+        rendered.contains("fn encode<'__rustler_encode_lifetime>(") && !rendered.contains("__rustler__encode_lifetime"),
         "the encode lifetime must be snake case so the impl compiles under -D warnings:\n{rendered}"
     );
     assert!(
