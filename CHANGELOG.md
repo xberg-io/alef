@@ -74,6 +74,8 @@ Upgrading from 0.135.x, review these breaking changes:
 
 ### Fixed
 
+- Elixir: the manual `Encoder` impls use a snake-case lifetime name, so generated NIF crates compile under
+  `-D warnings`.
 - Go: the generated visitor helper passes its registry key to C without converting an integer to `unsafe.Pointer`,
   so `go vet` no longer reports possible misuse of `unsafe.Pointer`.
 - The extractor folds a tuple-struct constructor `Default` body (`Self(true)`, `Name(1, 2)`) into positional field
