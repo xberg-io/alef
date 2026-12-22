@@ -223,3 +223,40 @@ fn a_skipped_vec_of_structs_is_modeled_but_a_vec_of_nested_newtypes_is_not() {
         .collect();
     assert_eq!(modeled, [true, false]);
 }
+
+/// A method with several parameters decodes each one from a request map, so an optional `Bytes`
+/// arrives as a plain `Vec<u8>` and must be wrapped, not mapped.
+#[test]
+fn jni_wraps_a_decoded_optional_bytes_parameter_of_a_multi_parameter_method() {
+    for is_ref in [false, true] {
+        let api = ApiSurface {
+            crate_name: "fixture".into(),
+            types: vec![TypeDef {
+                name: "Client".into(),
+                rust_path: "fixture::Client".into(),
+                is_opaque: true,
+                methods: vec![MethodDef {
+                    name: "send".into(),
+                    receiver: Some(ReceiverKind::Ref),
+                    params: vec![
+                        bytes_param("data", true, is_ref),
+                        ParamDef {
+                            name: "mode".into(),
+                            ty: TypeRef::Primitive(PrimitiveType::U32),
+                            ..Default::default()
+                        },
+                    ],
+                    return_type: TypeRef::Primitive(PrimitiveType::U32),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let source = emit(JniBackend, "jni\", \"kotlin_android", &api);
+        let call = source.split("client.send(").nth(1).expect("the send call is generated");
+        let argument = &call[..call.len().min(60)];
+        let expected = if is_ref { "Some(&data.into())" } else { "Some(data.into())" };
+        assert!(argument.starts_with(expected), "is_ref={is_ref}: `{argument}`");
+    }
+}
