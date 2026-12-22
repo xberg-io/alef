@@ -104,7 +104,8 @@ pub(crate) fn handle_generate(
         // marker already present here means the PREVIOUS run for this crate was interrupted
         // before it finished; this run overwrites it with its own fresh start and, on
         // success, clears it below. ~keep
-        if cache::generation_record::generation_in_progress(&base_dir, &resolved_cfg.name) {
+        let interrupted = cache::generation_record::generation_in_progress(&base_dir, &resolved_cfg.name);
+        if interrupted {
             tracing::warn!(
                 crate_name = %resolved_cfg.name,
                 "previous generation run for this crate was interrupted; regenerating it fully"
@@ -543,7 +544,7 @@ pub(crate) fn handle_generate(
         let format_gate = if components_only {
             any_written
         } else {
-            any_output_changed || pipeline::generated_tree_needs_formatting(&base_dir)
+            any_output_changed || interrupted || clean || pipeline::generated_tree_needs_formatting(&base_dir)
         };
         if format_gate {
             tracing::info!("Formatting generated files...");
@@ -565,7 +566,9 @@ pub(crate) fn handle_generate(
             // no-op (see `run_format_pass`), silently defeating the very pass this branch
             // exists to run. Fall back to every language this invocation resolved so the
             // healing case actually reformats something. ~keep
-            let format_scope: std::collections::HashSet<_> = if any_output_changed {
+            // An interrupted run may have written every file and formatted none, and `--clean`
+            // is the repair a user reaches for: both cover every language. ~keep
+            let format_scope: std::collections::HashSet<_> = if any_output_changed && !interrupted && !clean {
                 changed_languages.clone()
             } else {
                 languages.iter().copied().collect()

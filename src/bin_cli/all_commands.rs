@@ -170,7 +170,8 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
                 // apart from ordinary staleness. A marker already present here means the
                 // PREVIOUS run for this crate was interrupted before it finished; this run
                 // overwrites it with its own fresh start and, on success, clears it below. ~keep
-                if cache::generation_record::generation_in_progress(&base_dir, &resolved_cfg.name) {
+                let interrupted = cache::generation_record::generation_in_progress(&base_dir, &resolved_cfg.name);
+                if interrupted {
                     tracing::warn!(
                         crate_name = %resolved_cfg.name,
                         "previous generation run for this crate was interrupted; regenerating it fully"
@@ -774,7 +775,10 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
                 // non-canonical. `generated_tree_needs_formatting` answers "no" on a settled tree,
                 // so the fast path is unchanged -- see `pipeline::format::stamp_gate`. ~keep
                 let components_only = resolved_cfg.is_components_only();
-                if any_output_changed || (!components_only && pipeline::generated_tree_needs_formatting(&base_dir)) {
+                if any_output_changed
+                    || interrupted
+                    || (!components_only && pipeline::generated_tree_needs_formatting(&base_dir))
+                {
                     tracing::info!("Formatting generated files...");
                     // Scope-symmetric by construction: `finalize_hashes_sweeping` below re-stamps
                     // `current_gen_paths` plus everything under `cleanup_roots`, a superset of what

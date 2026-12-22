@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Node e2e tests and snippets write a scalar or scalar-array value of an untagged enum without the `as never` cast.
 - Python: the generated native-cache fingerprint no longer fails mypy with `union-attr` when iterating dataclass fields.
 - `alef e2e generate`, `alef test-apps generate` and `alef all` recreate a deleted create-once file instead of reporting the suite as up to date.
+- `alef generate` and `alef all` format every language after an interrupted run, and `alef generate --clean` does too; a rerun used to report nothing to write and leave the files unformatted.
 
 ### Changed
 
