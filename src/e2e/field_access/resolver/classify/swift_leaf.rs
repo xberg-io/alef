@@ -146,7 +146,15 @@ impl FieldResolver {
         }
         self.swift_leaf_fact(field, |map, owner, leaf, _| {
             let fields = map.stringy_fields(owner)?;
-            fields.iter().find(|entry| entry.name == leaf).map(|entry| entry.kind)
+            let kind = fields.iter().find(|entry| entry.name == leaf).map(|entry| entry.kind)?;
+            // ~keep A JSON-bridged getter returns one `RustString` whatever the field type, and a
+            // non-optional getter has nothing to chain `?.` onto.
+            if map.json_bridged_getter(owner, leaf) == Some(true)
+                || (kind == StringyFieldKind::Optional && map.getter_is_optional(owner, leaf) == Some(false))
+            {
+                return Some(StringyFieldKind::Plain);
+            }
+            Some(kind)
         })
     }
 

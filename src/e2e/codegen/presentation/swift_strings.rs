@@ -9,7 +9,7 @@ pub(super) fn swift_string_expression(resolver: &FieldResolver, path: &str, expr
     match resolver.swift_leaf_text_shape(path) {
         Some(StringyFieldKind::Plain) => format!("{expression}.toString()"),
         Some(StringyFieldKind::Optional) => format!("{expression}?.toString()"),
-        Some(StringyFieldKind::Vec) => format!("{expression}.map {{ $0.toString() }}"),
+        Some(StringyFieldKind::Vec) => format!("{expression}.map {{ $0.as_str().toString() }}"),
         None => expression,
     }
 }
