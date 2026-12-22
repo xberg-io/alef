@@ -955,3 +955,17 @@ fn append(path: &Path, row: Value) {
         .unwrap();
     writeln!(out, "{row}").unwrap();
 }
+
+#[test]
+fn a_configuration_left_by_a_killed_run_is_removed() {
+    let directory = tempfile::tempdir().expect("configuration directory");
+    let abandoned = directory.path().join(".alef-frb-abc123.yaml");
+    let shipped = directory.path().join("flutter_rust_bridge.yaml");
+    std::fs::write(&abandoned, "{}").expect("write abandoned configuration");
+    std::fs::write(&shipped, "{}").expect("write shipped configuration");
+
+    super::frb_build_runner::remove_abandoned_configurations(directory.path()).expect("cleanup succeeds");
+
+    assert!(!abandoned.exists());
+    assert!(shipped.exists());
+}

@@ -184,7 +184,7 @@ linter:
 "#
     );
 
-    let gitignore = ".dart_tool/\nbuild/\npubspec.lock\n";
+    let gitignore = ".dart_tool/\nbuild/\npubspec.lock\n.alef-frb-*.yaml\n";
 
     // NOTE: do NOT exclude lib/src/native/ or *.so/*.dylib/*.dll here. Native FFI
     // libraries are staged into lib/src/native/<rid>/ at publish time and MUST ship in

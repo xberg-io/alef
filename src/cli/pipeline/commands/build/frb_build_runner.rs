@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 
 const FRB: &str = "flutter_rust_bridge_codegen";
 
+const PRIVATE_CONFIG_PREFIX: &str = ".alef-frb-";
+
 struct RuntimeConfig {
     temporary: tempfile::TempPath,
     args: Vec<String>,
@@ -74,8 +76,9 @@ fn prepare(args: &[&str], base: &Path) -> anyhow::Result<RuntimeConfig> {
         Some(_) => anyhow::bail!("FRB dart_root must be a string"),
     };
     mapping.insert("build_runner".to_owned(), Value::Bool(false));
+    remove_abandoned_configurations(&parent)?;
     let mut temporary = tempfile::Builder::new()
-        .prefix(".alef-frb-")
+        .prefix(PRIVATE_CONFIG_PREFIX)
         .suffix(".yaml")
         .tempfile_in(&parent)
         .context("creating private FRB configuration")?;
@@ -94,6 +97,19 @@ fn prepare(args: &[&str], base: &Path) -> anyhow::Result<RuntimeConfig> {
         output,
         dart_root,
     })
+}
+
+/// A killed run cannot drop its temporary configuration; the next one deletes it.
+pub(super) fn remove_abandoned_configurations(directory: &Path) -> anyhow::Result<()> {
+    for entry in std::fs::read_dir(directory).context("listing FRB configuration directory")? {
+        let entry = entry.context("listing FRB configuration directory")?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with(PRIVATE_CONFIG_PREFIX) && name.ends_with(".yaml") {
+            std::fs::remove_file(entry.path()).context("removing an abandoned private FRB configuration")?;
+        }
+    }
+    Ok(())
 }
 
 fn complete(
