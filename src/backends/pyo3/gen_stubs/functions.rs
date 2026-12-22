@@ -15,19 +15,16 @@ pub(super) struct FunctionStubEnv<'a> {
     pub(super) opaque_types: &'a ahash::AHashSet<String>,
 }
 
-pub(super) fn gen_function_stub(func: &FunctionDef, env: &FunctionStubEnv<'_>) -> String {
-    let FunctionStubEnv {
-        bridge_param_names,
-        capsule_names,
-        options_field_bridges,
-        trait_bridges,
-        streaming_return_types,
-        opaque_types,
-    } = *env;
+/// Rendered `name: type` entries for a stub's parameters, defaulted ones suffixed `= None`.
+fn stub_param_strings(
+    func: &FunctionDef,
+    bridge_param_names: &std::collections::HashSet<&str>,
+    capsule_names: &std::collections::HashSet<&str>,
+) -> Vec<String> {
     // The native module has no way to synthesize a `Default`, so the stub grants no extra
     // defaults; parameter existence and order still come from the shared decision so this stub
     // and the `api.py` facade cannot drift apart. ~keep
-    let mut params: Vec<String> = crate::backends::pyo3::py_signature::python_signature_params(&func.params, |_| false)
+    crate::backends::pyo3::py_signature::python_signature_params(&func.params, |_| false)
         .into_iter()
         .map(|entry| {
             let (p, optional) = (entry.param, entry.defaulted);
@@ -48,7 +45,57 @@ pub(super) fn gen_function_stub(func: &FunctionDef, env: &FunctionStubEnv<'_>) -
                 format!("{}: {}", p.name, type_str)
             }
         })
-        .collect();
+        .collect()
+}
+
+/// One-line stub signature when it fits, otherwise one parameter per line.
+fn render_stub_signature(def_kw: &str, safe_name: &str, params: &[String], return_type: &str) -> String {
+    let has_builtin_param = params
+        .iter()
+        .any(|p| is_python_builtin_name(p.split(':').next().unwrap_or("").trim()));
+    let single_line = format!(
+        "{} {}({}) -> {}: ...",
+        def_kw,
+        safe_name,
+        params.join(", "),
+        return_type
+    );
+    if single_line.len() <= 100 && !has_builtin_param {
+        single_line
+    } else {
+        let mut wrapped = format!("{} {}(\n", def_kw, safe_name);
+        for param in params {
+            let name = param.split(':').next().unwrap_or("").trim();
+            if is_python_builtin_name(name) {
+                wrapped.push_str(&crate::backends::pyo3::template_env::render(
+                    "stub_param_wrapped_noqa.jinja",
+                    crate::alef_context! { param => param, indent => "    " },
+                ));
+            } else {
+                wrapped.push_str(&crate::backends::pyo3::template_env::render(
+                    "stub_param_wrapped.jinja",
+                    crate::alef_context! { param => param, indent => "    " },
+                ));
+            }
+        }
+        wrapped.push_str(&crate::backends::pyo3::template_env::render(
+            "stub_method_signature_end.jinja",
+            crate::alef_context! { return_type => return_type },
+        ));
+        wrapped
+    }
+}
+
+pub(super) fn gen_function_stub(func: &FunctionDef, env: &FunctionStubEnv<'_>) -> String {
+    let FunctionStubEnv {
+        bridge_param_names,
+        capsule_names,
+        options_field_bridges,
+        trait_bridges,
+        streaming_return_types,
+        opaque_types,
+    } = *env;
+    let mut params = stub_param_strings(func, bridge_param_names, capsule_names);
 
     // Which functions gain the bridge keyword is the SHARED predicate's answer, never a
     // second walk of `func.params`: the `.pyi` stub, the `api.py` facade, the `#[pyfunction]`
@@ -90,40 +137,7 @@ pub(super) fn gen_function_stub(func: &FunctionDef, env: &FunctionStubEnv<'_>) -
         "def"
     };
 
-    let has_builtin_param = params
-        .iter()
-        .any(|p| is_python_builtin_name(p.split(':').next().unwrap_or("").trim()));
-    let single_line = format!(
-        "{} {}({}) -> {}: ...",
-        def_kw,
-        safe_name,
-        params.join(", "),
-        return_type
-    );
-    if single_line.len() <= 100 && !has_builtin_param {
-        single_line
-    } else {
-        let mut wrapped = format!("{} {}(\n", def_kw, safe_name);
-        for param in &params {
-            let name = param.split(':').next().unwrap_or("").trim();
-            if is_python_builtin_name(name) {
-                wrapped.push_str(&crate::backends::pyo3::template_env::render(
-                    "stub_param_wrapped_noqa.jinja",
-                    crate::alef_context! { param => param, indent => "    " },
-                ));
-            } else {
-                wrapped.push_str(&crate::backends::pyo3::template_env::render(
-                    "stub_param_wrapped.jinja",
-                    crate::alef_context! { param => param, indent => "    " },
-                ));
-            }
-        }
-        wrapped.push_str(&crate::backends::pyo3::template_env::render(
-            "stub_method_signature_end.jinja",
-            crate::alef_context! { return_type => &return_type },
-        ));
-        wrapped
-    }
+    render_stub_signature(def_kw, &safe_name, &params, &return_type)
 }
 
 #[cfg(test)]
