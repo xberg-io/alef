@@ -71,14 +71,17 @@ fn fork_during_first_build(first_use: fn() -> bool, check: fn() -> bool) -> bool
 }
 "#;
 
-fn run_fixture(name: &str, main_rs: String) {
+const LIBC_DEPENDENCY: &str = "libc = \"0.2\"\n";
+const STACKER_AND_LIBC_DEPENDENCIES: &str = "stacker = \"0.1\"\nlibc = \"0.2\"\n";
+
+fn run_fixture(name: &str, main_rs: String, dependencies: &str) {
     let dir = tempfile::tempdir().expect("tempdir");
     std::fs::create_dir_all(dir.path().join("src")).expect("src dir");
     std::fs::write(
         dir.path().join("Cargo.toml"),
         format!(
             "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\n\
-             tokio = {{ version = \"1\", features = [\"rt-multi-thread\"] }}\nstacker = \"0.1\"\nlibc = \"0.2\"\n"
+             tokio = {{ version = \"1\", features = [\"rt-multi-thread\"] }}\n{dependencies}"
         ),
     )
     .expect("Cargo.toml");
@@ -159,7 +162,7 @@ fn main() {{
 }}
 "#
     );
-    run_fixture("alef_ruby_runtime_fixture", main_rs);
+    run_fixture("alef_ruby_runtime_fixture", main_rs, STACKER_AND_LIBC_DEPENDENCIES);
 }
 
 #[test]
@@ -180,7 +183,7 @@ fn main() {{
 }}
 "#
     );
-    run_fixture("alef_r_fork_fixture", main_rs);
+    run_fixture("alef_r_fork_fixture", main_rs, LIBC_DEPENDENCY);
 }
 
 /// A worker thread can hold the state lock when R forks; the child inherits it locked, with no
@@ -205,7 +208,7 @@ fn main() {{
 }}
 "#
     );
-    run_fixture("alef_r_fork_locked_fixture", main_rs);
+    run_fixture("alef_r_fork_locked_fixture", main_rs, LIBC_DEPENDENCY);
 }
 
 /// A nested call finishes while the R thread is busy with a callback of the outer call: a callback
@@ -264,7 +267,7 @@ fn main() {{
 }}
 "#
     );
-    run_fixture("alef_r_nested_fixture", main_rs);
+    run_fixture("alef_r_nested_fixture", main_rs, "");
 }
 
 #[test]
@@ -295,5 +298,5 @@ fn main() {{
 }}
 "#
     );
-    run_fixture("alef_php_runtime_fixture", main_rs);
+    run_fixture("alef_php_runtime_fixture", main_rs, STACKER_AND_LIBC_DEPENDENCIES);
 }

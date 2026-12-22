@@ -74,6 +74,8 @@ Upgrading from 0.135.x, review these breaking changes:
 
 ### Fixed
 
+- Committed `schemas/alef.schema.json` regenerated; it had drifted from the generated schema. Test fixtures for the
+  R, Dart bridge and boxed-trait probes no longer trip fatal `unused` warnings under `build.warnings = "deny"`.
 - Elixir: the manual `Encoder` impls use a snake-case lifetime name, so generated NIF crates compile under
   `-D warnings`.
 - Go: the generated visitor helper passes its registry key to C as a `uintptr_t` and widens it to the user-data pointer

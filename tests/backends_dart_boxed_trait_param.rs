@@ -86,6 +86,8 @@ fn boxed_trait_parameters_take_the_bridge_handle_and_compile() {
     .join("\n\n");
     let source = format!(
         r#"
+// The stubbed `tracing::warn!` below drops the fields that consume these bindings in a real crate.
+#![allow(unused_variables)]
 macro_rules! __alef_warn {{ ($($tt:tt)*) => {{ let _ = stringify!($($tt)*); }}; }}
 
 fn alef_dart_block_on<F: std::future::Future>(future: F) -> F::Output {{
