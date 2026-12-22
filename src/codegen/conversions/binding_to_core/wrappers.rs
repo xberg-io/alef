@@ -25,87 +25,79 @@ pub fn apply_core_wrapper_to_core(
             );
     }
 
+    if matches!(core_wrapper, CoreWrapper::None | CoreWrapper::StaticStr) {
+        return conversion.to_string();
+    }
+    let Some(expr) = conversion.strip_prefix(&format!("{name}: ")) else {
+        return conversion.to_string();
+    };
     match core_wrapper {
         CoreWrapper::None | CoreWrapper::StaticStr => conversion.to_string(),
-        CoreWrapper::Cow | CoreWrapper::Box => {
-            if let Some(expr) = conversion.strip_prefix(&format!("{name}: ")) {
-                if optional {
-                    format!("{name}: {expr}.map(Into::into)")
-                } else if expr == format!("val.{name}") {
-                    format!("{name}: val.{name}.into()")
-                } else if expr == "Default::default()" {
-                    conversion.to_string()
-                } else {
-                    format!("{name}: ({expr}).into()")
-                }
-            } else {
-                conversion.to_string()
-            }
-        }
-        CoreWrapper::Arc => {
-            if let Some(expr) = conversion.strip_prefix(&format!("{name}: ")) {
-                if expr == "Default::default()" {
-                    conversion.to_string()
-                } else if optional {
-                    // Bare function reference instead of `|v| std::sync::Arc::new(v)`: the
-                    // closure's body is exactly a single by-value call matching its own
-                    // parameter, which is what `clippy::redundant_closure` flags. ~keep
-                    format!("{name}: {expr}.map(std::sync::Arc::new)")
-                } else {
-                    format!("{name}: std::sync::Arc::new({expr})")
-                }
-            } else {
-                conversion.to_string()
-            }
-        }
-        CoreWrapper::Bytes => {
-            if let Some(expr) = conversion.strip_prefix(&format!("{name}: ")) {
-                // An owned binding payload (`JsBytes` or a `Vec<u8>`) moves through `Vec<u8>` into
-                // `Bytes`: `Vec::<u8>::from` takes it by value instead of copying, and the outer
-                // `.into()` is what the core field's `Bytes` type needs. `From<T> for T` makes the
-                // identity case a no-op. ~keep
-                if expr == format!("val.{name}.into()") {
-                    return format!("{name}: Vec::<u8>::from(val.{name}).into()");
-                }
-                if expr
-                    .strip_prefix(&format!("val.{name}"))
-                    .is_some_and(|suffix| suffix == ".map(Into::into)")
-                {
-                    return format!("{name}: val.{name}.map(|v| Vec::<u8>::from(v).into())");
-                }
-                let already_converted_non_opt = expr == format!("val.{name}.to_vec().into()");
-                let already_converted_opt = expr
-                    .strip_prefix(&format!("val.{name}"))
-                    .map(|s| s == ".map(|v| v.to_vec().into())")
-                    .unwrap_or(false);
-                if already_converted_non_opt || already_converted_opt {
-                    conversion.to_string()
-                } else if optional {
-                    format!("{name}: {expr}.map(Into::into)")
-                } else if expr == format!("val.{name}") {
-                    format!("{name}: val.{name}.into()")
-                } else if expr == "Default::default()" {
-                    conversion.to_string()
-                } else {
-                    format!("{name}: ({expr}).into()")
-                }
-            } else {
-                conversion.to_string()
-            }
-        }
-        CoreWrapper::ArcMutex => {
-            if let Some(expr) = conversion.strip_prefix(&format!("{name}: ")) {
-                if optional {
-                    format!("{name}: {expr}.map(|v| std::sync::Arc::new(std::sync::Mutex::new(v.into())))")
-                } else if expr == format!("val.{name}") {
-                    format!("{name}: std::sync::Arc::new(std::sync::Mutex::new(val.{name}.into()))")
-                } else {
-                    format!("{name}: std::sync::Arc::new(std::sync::Mutex::new(({expr}).into()))")
-                }
-            } else {
-                conversion.to_string()
-            }
-        }
+        CoreWrapper::Cow | CoreWrapper::Box => cow_or_box_to_core(conversion, name, expr, optional),
+        CoreWrapper::Arc => arc_to_core(conversion, name, expr, optional),
+        CoreWrapper::Bytes => bytes_to_core(conversion, name, expr, optional),
+        CoreWrapper::ArcMutex => arc_mutex_to_core(name, expr, optional),
+    }
+}
+
+fn cow_or_box_to_core(conversion: &str, name: &str, expr: &str, optional: bool) -> String {
+    if optional {
+        format!("{name}: {expr}.map(Into::into)")
+    } else if expr == format!("val.{name}") {
+        format!("{name}: val.{name}.into()")
+    } else if expr == "Default::default()" {
+        conversion.to_string()
+    } else {
+        format!("{name}: ({expr}).into()")
+    }
+}
+
+fn arc_to_core(conversion: &str, name: &str, expr: &str, optional: bool) -> String {
+    if expr == "Default::default()" {
+        conversion.to_string()
+    } else if optional {
+        // Bare function reference instead of `|v| std::sync::Arc::new(v)`: the
+        // closure's body is exactly a single by-value call matching its own
+        // parameter, which is what `clippy::redundant_closure` flags. ~keep
+        format!("{name}: {expr}.map(std::sync::Arc::new)")
+    } else {
+        format!("{name}: std::sync::Arc::new({expr})")
+    }
+}
+
+fn bytes_to_core(conversion: &str, name: &str, expr: &str, optional: bool) -> String {
+    // An owned binding payload (`JsBytes` or a `Vec<u8>`) moves through `Vec<u8>` into
+    // `Bytes`: `Vec::<u8>::from` takes it by value instead of copying, and the outer
+    // `.into()` is what the core field's `Bytes` type needs. `From<T> for T` makes the
+    // identity case a no-op. ~keep
+    if expr == format!("val.{name}.into()") {
+        return format!("{name}: Vec::<u8>::from(val.{name}).into()");
+    }
+    if expr
+        .strip_prefix(&format!("val.{name}"))
+        .is_some_and(|suffix| suffix == ".map(Into::into)")
+    {
+        return format!("{name}: val.{name}.map(|v| Vec::<u8>::from(v).into())");
+    }
+    let already_converted_non_opt = expr == format!("val.{name}.to_vec().into()");
+    let already_converted_opt = expr
+        .strip_prefix(&format!("val.{name}"))
+        .map(|s| s == ".map(|v| v.to_vec().into())")
+        .unwrap_or(false);
+    if already_converted_non_opt || already_converted_opt {
+        conversion.to_string()
+    } else {
+        cow_or_box_to_core(conversion, name, expr, optional)
+    }
+}
+
+fn arc_mutex_to_core(name: &str, expr: &str, optional: bool) -> String {
+    if optional {
+        format!("{name}: {expr}.map(|v| std::sync::Arc::new(std::sync::Mutex::new(v.into())))")
+    } else if expr == format!("val.{name}") {
+        format!("{name}: std::sync::Arc::new(std::sync::Mutex::new(val.{name}.into()))")
+    } else {
+        format!("{name}: std::sync::Arc::new(std::sync::Mutex::new(({expr}).into()))")
     }
 }
 

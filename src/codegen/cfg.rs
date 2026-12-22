@@ -286,60 +286,46 @@ pub fn collect_cfg_gates(api: &ApiSurface) -> BTreeSet<String> {
         if !is_host(&typ.rust_path) {
             continue;
         }
-        if let Some(cfg) = &typ.cfg {
-            out.insert(cfg.clone());
-        }
+        insert_cfg(&mut out, &typ.cfg);
         for field in &typ.fields {
-            if let Some(cfg) = &field.cfg {
-                out.insert(cfg.clone());
-            }
+            insert_cfg(&mut out, &field.cfg);
         }
         for method in &typ.methods {
-            if let Some(cfg) = &method.cfg {
-                out.insert(cfg.clone());
-            }
+            insert_cfg(&mut out, &method.cfg);
         }
     }
     for enum_def in &api.enums {
         if !is_host(&enum_def.rust_path) {
             continue;
         }
-        if let Some(cfg) = &enum_def.cfg {
-            out.insert(cfg.clone());
-        }
+        insert_cfg(&mut out, &enum_def.cfg);
         for variant in &enum_def.variants {
-            if let Some(cfg) = &variant.cfg {
-                out.insert(cfg.clone());
-            }
+            insert_cfg(&mut out, &variant.cfg);
         }
         for method in &enum_def.methods {
-            if let Some(cfg) = &method.cfg {
-                out.insert(cfg.clone());
-            }
+            insert_cfg(&mut out, &method.cfg);
         }
     }
     for func in &api.functions {
-        if let Some(cfg) = &func.cfg {
-            out.insert(cfg.clone());
-        }
+        insert_cfg(&mut out, &func.cfg);
     }
     for service in &api.services {
         if !is_host(&service.rust_path) {
             continue;
         }
-        if let Some(cfg) = &service.cfg {
-            out.insert(cfg.clone());
-        }
-        if let Some(cfg) = &service.constructor.cfg {
-            out.insert(cfg.clone());
-        }
+        insert_cfg(&mut out, &service.cfg);
+        insert_cfg(&mut out, &service.constructor.cfg);
         for configurator in &service.configurators {
-            if let Some(cfg) = &configurator.cfg {
-                out.insert(cfg.clone());
-            }
+            insert_cfg(&mut out, &configurator.cfg);
         }
     }
     out
+}
+
+fn insert_cfg(out: &mut BTreeSet<String>, cfg: &Option<String>) {
+    if let Some(cfg) = cfg {
+        out.insert(cfg.clone());
+    }
 }
 
 /// Groups of feature names that appear as alternatives inside a shared `any(feature = "...", ...)`
