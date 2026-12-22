@@ -18,6 +18,8 @@ mod cargo_sort_order_tests;
 #[cfg(test)]
 mod cfg_variant_e2e_tests;
 mod components;
+#[cfg(test)]
+mod excluded_field_type_tests;
 mod constructor_history;
 pub(crate) mod default_construction;
 mod deferred_noop;
@@ -87,6 +89,29 @@ pub(crate) fn excluded_function_names(api: &ApiSurface, config: &ResolvedCrateCo
     functions
 }
 
+/// `exclude_fields` widened with every `Type.field` key whose type reaches a type in `exclude_types`.
+///
+/// An excluded type gets no extern declaration, so a getter or constructor argument naming it makes
+/// swift-bridge reject the module ("Type must be declared with type Internal").
+fn fields_referencing_excluded_types(
+    api: &ApiSurface,
+    exclude_types: &HashSet<String>,
+    exclude_fields: &HashSet<String>,
+) -> HashSet<String> {
+    let mut widened = exclude_fields.clone();
+    if exclude_types.is_empty() {
+        return widened;
+    }
+    for ty in &api.types {
+        for field in &ty.fields {
+            if exclude_types.iter().any(|name| field.ty.references_named(name)) {
+                widened.insert(format!("{}.{}", ty.name, AsSnakeCase(&field.name)));
+            }
+        }
+    }
+    widened
+}
+
 fn emit_lib_rs(
     api: &ApiSurface,
     config: &ResolvedCrateConfig,
@@ -97,6 +122,7 @@ fn emit_lib_rs(
     configured_features: &HashSet<&str>,
 ) -> anyhow::Result<(String, owned_vec::OwnedVecAccessors)> {
     let source_crate = crate_name.replace('-', "_");
+    let exclude_fields = &fields_referencing_excluded_types(api, exclude_types, exclude_fields);
 
     // This binding's own configured feature set (already expanded through the core crate's
     // `[features]` graph), used to decide whether a FOREIGN-owned cfg-gated enum variant is
