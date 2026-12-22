@@ -180,34 +180,10 @@ fn emit_return_marshal_with_indent(out: &mut String, return_type: &TypeRef, inde
             if matches!(inner.as_ref(), TypeRef::Bytes)
                 || matches!(inner.as_ref(), TypeRef::Vec(vec_inner) if matches!(vec_inner.as_ref(), TypeRef::Primitive(PrimitiveType::U8))) =>
         {
-            let bytes_expr = match inner.as_ref() {
-                TypeRef::Bytes => "bytes.as_ref()",
-                _ => "&bytes",
-            };
-            out.push_str(&template_env::render(
-                "return_optional_byte_array.rs.jinja",
-                crate::alef_context! {
-                    indent => indent,
-                    bytes_expr => bytes_expr,
-                },
-            ));
+            emit_optional_byte_array_return(out, inner, indent);
         }
         TypeRef::Primitive(p) => {
-            // Only pass a cast target when the JNI wire type actually differs from `v`'s own
-            // Rust type (see `jni_primitive_needs_cast`) -- otherwise `v as <wire type>` is a
-            // no-op cast that trips `clippy::unnecessary_cast`.
-            let jni_ty = if jni_primitive_needs_cast(p) {
-                jni_primitive_type(p)
-            } else {
-                ""
-            };
-            out.push_str(&template_env::render(
-                "return_primitive.rs.jinja",
-                crate::alef_context! {
-                    indent => indent,
-                    jni_ty => jni_ty,
-                },
-            ));
+            emit_primitive_return(out, p, indent);
         }
         TypeRef::String => {
             out.push_str(&template_env::render(
@@ -222,20 +198,7 @@ fn emit_return_marshal_with_indent(out: &mut String, return_type: &TypeRef, inde
             ));
         }
         TypeRef::Optional(_) => {
-            out.push_str(&format!("{indent}match v {{\n"));
-            out.push_str(&format!("{indent}    None => std::ptr::null_mut(),\n"));
-            out.push_str(&format!("{indent}    Some(inner) => {{\n"));
-            out.push_str(&format!(
-                "{indent}        let s = match serde_json::to_string(&inner) {{\n"
-            ));
-            out.push_str(&format!("{indent}            Ok(s) => s,\n"));
-            out.push_str(&format!(
-                "{indent}            Err(e) => {{ throw_jni_error(env, &format!(\"serialize: {{e}}\")); return {ret_null}; }}\n"
-            ));
-            out.push_str(&format!("{indent}        }};\n"));
-            out.push_str(&format!("{indent}        string_to_jstring(env, s)\n"));
-            out.push_str(&format!("{indent}    }}\n"));
-            out.push_str(&format!("{indent}}}\n"));
+            emit_optional_json_return(out, indent, ret_null);
         }
         _ => {
             out.push_str(&template_env::render(
@@ -247,6 +210,55 @@ fn emit_return_marshal_with_indent(out: &mut String, return_type: &TypeRef, inde
             ));
         }
     }
+}
+
+fn emit_optional_byte_array_return(out: &mut String, inner: &TypeRef, indent: &str) {
+    let bytes_expr = match inner {
+        TypeRef::Bytes => "bytes.as_ref()",
+        _ => "&bytes",
+    };
+    out.push_str(&template_env::render(
+        "return_optional_byte_array.rs.jinja",
+        crate::alef_context! {
+            indent => indent,
+            bytes_expr => bytes_expr,
+        },
+    ));
+}
+
+fn emit_primitive_return(out: &mut String, p: &PrimitiveType, indent: &str) {
+    // Only pass a cast target when the JNI wire type actually differs from `v`'s own
+    // Rust type (see `jni_primitive_needs_cast`) -- otherwise `v as <wire type>` is a
+    // no-op cast that trips `clippy::unnecessary_cast`.
+    let jni_ty = if jni_primitive_needs_cast(p) {
+        jni_primitive_type(p)
+    } else {
+        ""
+    };
+    out.push_str(&template_env::render(
+        "return_primitive.rs.jinja",
+        crate::alef_context! {
+            indent => indent,
+            jni_ty => jni_ty,
+        },
+    ));
+}
+
+fn emit_optional_json_return(out: &mut String, indent: &str, ret_null: &str) {
+    out.push_str(&format!("{indent}match v {{\n"));
+    out.push_str(&format!("{indent}    None => std::ptr::null_mut(),\n"));
+    out.push_str(&format!("{indent}    Some(inner) => {{\n"));
+    out.push_str(&format!(
+        "{indent}        let s = match serde_json::to_string(&inner) {{\n"
+    ));
+    out.push_str(&format!("{indent}            Ok(s) => s,\n"));
+    out.push_str(&format!(
+        "{indent}            Err(e) => {{ throw_jni_error(env, &format!(\"serialize: {{e}}\")); return {ret_null}; }}\n"
+    ));
+    out.push_str(&format!("{indent}        }};\n"));
+    out.push_str(&format!("{indent}        string_to_jstring(env, s)\n"));
+    out.push_str(&format!("{indent}    }}\n"));
+    out.push_str(&format!("{indent}}}\n"));
 }
 
 #[cfg(test)]
