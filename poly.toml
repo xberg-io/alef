@@ -106,7 +106,7 @@ ignore = [
 "src/e2e/codegen/python/lint_clean_python_tests.rs" = ["lazy-ignore"]
 "src/scaffold/languages/poly.rs" = ["cyclomatic-complexity", "function-too-long", "lazy-ignore"]
 # --- quality-debt baseline (generated) ---
-# 1153 size/complexity rule/file exemptions across 593 files that predate these
+# 1112 size/complexity rule/file exemptions across 560 files that predate these
 # metrics. Listed per file rather than switching the rules off, so the metrics still
 # fire on every file NOT listed here -- new code stays covered, and each path below is
 # one discrete unit of work.
@@ -608,42 +608,26 @@ ignore = [
   "nesting-too-deep",
   "too-many-parameters",
 ]
-"src/bin_cli/core_commands/tests.rs" = ["function-too-long"]
 "src/bin_cli/core_commands/verify.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/bin_cli/helpers.rs" = ["function-too-long"]
-"src/bin_cli/helpers/frozen/tests.rs" = ["function-too-long"]
 "src/bin_cli/publish_commands.rs" = ["function-too-long", "nesting-too-deep"]
 "src/cli/commands/migrate.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/cli/commands/snippets.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/cli/commands/snippets/gaps_command.rs" = ["cyclomatic-complexity", "function-too-long"]
-"src/cli/commands/validate_versions.rs" = ["file-too-long", "function-too-long"]
+"src/cli/commands/validate_versions.rs" = ["function-too-long"]
 "src/cli/pipeline/commands/build.rs" = ["cyclomatic-complexity", "function-too-long"]
-"src/cli/pipeline/commands/test.rs" = ["cyclomatic-complexity", "function-too-long"]
+"src/cli/pipeline/commands/test.rs" = ["function-too-long"]
 "src/cli/pipeline/commands/test_apps.rs" = ["function-too-long"]
 "src/cli/pipeline/extract/filtering.rs" = ["function-too-long", "nesting-too-deep"]
 "src/cli/pipeline/extract/sanitizer.rs" = ["cyclomatic-complexity", "function-too-long"]
-"src/cli/pipeline/extract/tests.rs" = ["function-too-long"]
 "src/cli/pipeline/generate/generation.rs" = ["function-too-long"]
-"src/cli/pipeline/generate/header_freshness.rs" = ["file-too-long"]
 "src/cli/pipeline/generate/orphans.rs" = ["function-too-long", "nesting-too-deep"]
-"src/cli/pipeline/generate/scaffold.rs" = [
-  "cyclomatic-complexity",
-  "file-too-long",
-  "function-too-long",
-  "nesting-too-deep",
-]
-"src/cli/pipeline/generate/tests.rs" = ["file-too-long"]
+"src/cli/pipeline/generate/scaffold.rs" = ["cyclomatic-complexity", "function-too-long", "nesting-too-deep"]
 "src/cli/pipeline/generate/write.rs" = ["function-too-long"]
-"src/cli/pipeline/version.rs" = ["file-too-long"]
 "src/cli/pipeline/version_core.rs" = ["function-too-long", "nesting-too-deep"]
 "src/cli/pipeline/version_tests/e2e_manifests.rs" = ["function-too-long"]
 "src/cli/pipeline/version_tests/lockfile_relock.rs" = ["function-too-long"]
 "src/cli/pipeline/version_tests/manifests.rs" = ["function-too-long"]
-"src/cli/pipeline/version_tests/registry_bump_hash_ordering.rs" = ["function-too-long"]
-"src/cli/pipeline/version_tests/registry_dep_pin.rs" = ["function-too-long"]
-"src/cli/pipeline/version_tests/swift_checksum.rs" = ["function-too-long"]
-"src/cli/pipeline/version_tests/swift_placeholder.rs" = ["function-too-long"]
-"src/cli/pipeline/version_tests/sync_versions.rs" = ["file-too-long", "function-too-long"]
 "src/codegen/builder.rs" = ["function-too-long"]
 "src/codegen/cfg.rs" = ["cyclomatic-complexity"]
 "src/codegen/config_gen/magnus.rs" = ["function-too-long"]
@@ -703,11 +687,10 @@ ignore = [
 "src/codegen/visitor_result.rs" = ["function-too-long"]
 "src/core/config/e2e/call.rs" = ["type-too-long"]
 "src/core/config/lint_defaults.rs" = ["function-too-long"]
-"src/core/config/new_config.rs" = ["cyclomatic-complexity", "file-too-long", "function-too-long", "nesting-too-deep"]
+"src/core/config/new_config.rs" = ["cyclomatic-complexity", "function-too-long", "nesting-too-deep"]
 "src/core/config/resolved/lookups.rs" = ["function-too-long"]
 "src/core/config/test_apps_run_defaults.rs" = ["function-too-long"]
 "src/core/config/update_defaults.rs" = ["function-too-long"]
-"src/core/ir/items.rs" = ["file-too-long"]
 "src/core/validation/readiness.rs" = [
   "cyclomatic-complexity",
   "function-too-long",
@@ -1048,9 +1031,8 @@ ignore = [
 "src/extract/extractor/postprocess.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/extract/extractor/reexports.rs" = ["function-too-long", "too-many-parameters"]
 "src/extract/extractor/service.rs" = ["function-too-long"]
-"src/extract/extractor/service/tests.rs" = ["function-too-long"]
 "src/extract/extractor/types.rs" = ["function-too-long", "nesting-too-deep"]
-"src/extract/validation.rs" = ["cyclomatic-complexity", "function-too-long"]
+"src/extract/validation.rs" = ["cyclomatic-complexity"]
 "src/publish/mod.rs" = ["function-too-long", "nesting-too-deep", "too-many-parameters"]
 "src/publish/package/csharp.rs" = ["function-too-long"]
 "src/publish/vendor.rs" = ["cyclomatic-complexity", "function-too-long", "nesting-too-deep"]
@@ -1058,10 +1040,9 @@ ignore = [
 "src/readme/template.rs" = ["function-too-long", "too-many-parameters"]
 "src/readme/tests/template.rs" = ["file-too-long"]
 "src/scaffold/languages/csharp.rs" = ["function-too-long"]
-"src/scaffold/languages/dart.rs" = ["file-too-long", "function-too-long"]
+"src/scaffold/languages/dart.rs" = ["function-too-long"]
 "src/scaffold/languages/elixir.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/scaffold/languages/ffi.rs" = ["cyclomatic-complexity", "function-too-long"]
-"src/scaffold/languages/ffi/tests.rs" = ["function-too-long"]
 "src/scaffold/languages/gleam.rs" = ["function-too-long"]
 "src/scaffold/languages/go.rs" = ["function-too-long"]
 "src/scaffold/languages/java.rs" = ["function-too-long"]
@@ -1074,36 +1055,17 @@ ignore = [
 "src/scaffold/languages/ruby.rs" = ["function-too-long"]
 "src/scaffold/languages/swift.rs" = ["file-too-long", "function-too-long"]
 "src/scaffold/languages/wasm.rs" = ["function-too-long"]
-"src/scaffold/languages/zig.rs" = ["file-too-long", "function-too-long"]
-"src/scaffold/tests/ffi_go_java_ruby.rs" = ["file-too-long"]
-"src/scaffold/tests/poly.rs" = ["file-too-long"]
+"src/scaffold/languages/zig.rs" = ["function-too-long"]
 "src/snippets/gaps/tests.rs" = ["function-too-long"]
 "src/snippets/runner.rs" = ["function-too-long", "too-many-parameters"]
 "src/snippets/runner/batch.rs" = ["too-many-parameters"]
-"tests/adapters_adapter_test.rs" = ["file-too-long"]
-"tests/backends_csharp_gen_bindings_test.rs" = ["file-too-long"]
-"tests/backends_dart_gen_bindings_test.rs" = ["file-too-long"]
-"tests/backends_dart_gen_rust_crate_test.rs" = ["file-too-long"]
-"tests/backends_extendr_gen_bindings_test.rs" = ["file-too-long"]
-"tests/backends_ffi_gen_bindings_test.rs" = ["file-too-long"]
-"tests/backends_gleam_gen_bindings_test.rs" = ["file-too-long"]
-"tests/backends_java_gen_bindings_test.rs" = ["file-too-long"]
 "tests/backends_jni_gen_shims_test.rs" = ["file-too-long"]
 "tests/backends_kotlin_android_gen_bindings_test.rs" = ["file-too-long"]
 "tests/backends_kotlin_gen_bindings_test.rs" = ["file-too-long"]
 "tests/backends_kotlin_jni_emitter_test.rs" = ["file-too-long"]
 "tests/backends_magnus_gen_bindings_test.rs" = ["file-too-long"]
-"tests/backends_magnus_gen_stubs_test.rs" = ["file-too-long"]
-"tests/backends_napi_gen_bindings_test.rs" = ["file-too-long"]
-"tests/backends_pyo3_gen_stubs_test.rs" = ["file-too-long"]
 "tests/backends_rustler_gen_public_api_test.rs" = ["file-too-long"]
-"tests/backends_swift_gen_bindings_test.rs" = ["file-too-long"]
-"tests/backends_swift_gen_rust_crate_test.rs" = ["file-too-long"]
 "tests/backends_swift_snapshot_test.rs" = ["file-too-long"]
-"tests/backends_wasm_gen_bindings_test.rs" = ["file-too-long"]
-"tests/backends_zig_gen_bindings_test.rs" = ["file-too-long"]
-"tests/generated_output_downstream_gate.rs" = ["file-too-long"]
-"tests/pipeline_regeneration_gate.rs" = ["file-too-long"]
 # --- end quality-debt baseline ---
 # Quality metrics do not apply to test code. A test function's length is its assertion
 # count and a table-driven test's arity mirrors its cases; splitting either to satisfy a

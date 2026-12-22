@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - ADR 0036 (dedicated export threads for C-family and JNI) and ADR 0038 (async re-entry on one handle is documented, not prevented) are accepted.
+- Quality-debt baseline pay-down (#338): 41 per-file exemptions removed from `poly.toml` for `src/cli`, `src/core`, `src/bin_cli`, `src/extract`, `src/scaffold` and `tests/` by splitting oversized files and extracting helpers, with no behavior or output change.
 
 ## [1.0.0] - 2026-12-22
 
