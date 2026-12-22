@@ -145,6 +145,38 @@ impl From<ConvertedPublic> for Span {
     }
 }
 
+#[derive(Clone, Serialize, Deserialize)]
+pub enum Choice {
+    Plain(Span),
+    Secret(SerializedSecret),
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub enum Nested {
+    Inner { choice: Option<Choice> },
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub enum Faithful {
+    Span { span: Span },
+    Count(u32),
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct HoldsChoice {
+    pub choice: Choice,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct HoldsNested {
+    pub items: Vec<Nested>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct HoldsFaithful {
+    pub item: Faithful,
+}
+
 #[derive(Clone, Deserialize)]
 pub struct Request {
     pub value: u32,
@@ -225,7 +257,7 @@ fn should_emit_to_json_only_where_the_value_serializes_faithfully() {
     assert!(class("Span").contains("def to_json(self) -> str: ..."));
     // Private state is not held by the binding, so serializing would invent it.
     assert!(!class("Guarded").contains("def to_json"));
-    for name in ["Cached", "Envelope", "CarriedPublic", "SkippedPublic"] {
+    for name in ["Cached", "Envelope", "CarriedPublic", "SkippedPublic", "HoldsFaithful"] {
         assert!(class(name).contains("def to_json"), "{name}: {}", stubs[0].content);
     }
     for name in [
@@ -237,6 +269,8 @@ fn should_emit_to_json_only_where_the_value_serializes_faithfully() {
         "DroppedPublic",
         "HoldsDropped",
         "ConvertedPublic",
+        "HoldsChoice",
+        "HoldsNested",
     ] {
         assert!(!class(name).contains("def to_json"), "{name}");
     }
