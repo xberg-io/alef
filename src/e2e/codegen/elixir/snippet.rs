@@ -110,7 +110,7 @@ pub(super) fn render_in_session(
         let visitor_arg = super::visitor::build_elixir_visitor(&mut setup_lines, visitor);
         args = inject_visitor_into_options(&mut setup_lines, &args, &visitor_arg);
     }
-    args = append_extra_args(args, &recipe.extra_args);
+    args = append_extra_args(args, recipe.extra_args);
     let call_args = apply_client_factory(
         &mut setup_lines,
         args,

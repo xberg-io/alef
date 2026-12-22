@@ -562,7 +562,7 @@ fn napi_info_members(error: &ErrorDef, code_fn_name: &str) -> NapiInfoMembers {
 fn napi_error_code_fn(error: &ErrorDef, rust_path: &str, code_fn_name: &str) -> String {
     let mut code_match_arms = Vec::with_capacity(error.variants.len());
     for variant in &error.variants {
-        let pattern = error_variant_wildcard_pattern(&rust_path, variant);
+        let pattern = error_variant_wildcard_pattern(rust_path, variant);
         let code = variant
             .taxonomy(&error.rust_path)
             .map_or(crate::core::ir::ApiSurface::FFI_ERROR_CODE_UNKNOWN, |taxonomy| {
