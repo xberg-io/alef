@@ -1,4 +1,5 @@
 use super::{TypeDef, TypeRef, split_bytes_field};
+use crate::core::ir::CoreWrapper;
 
 /// Select a DTO whose factory result can be separated into metadata and raw bytes.
 pub(crate) fn split_bytes_factory_field<'a>(
@@ -13,7 +14,7 @@ pub(crate) fn split_bytes_factory_field<'a>(
         || field.is_boxed
         || field.sanitized
         || field.newtype_wrapper.is_some()
-        || field.core_wrapper != crate::core::ir::CoreWrapper::None
+        || !matches!(field.core_wrapper, CoreWrapper::None | CoreWrapper::Bytes)
         || field.serde_with.is_some()
         || field.serde_flatten
         || source_type

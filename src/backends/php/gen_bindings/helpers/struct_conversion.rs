@@ -1,3 +1,4 @@
+use crate::codegen::conversions::bytes_vec::{bytes_list_to_core, is_bytes_list};
 use crate::core::ir::{CoreWrapper, EnumDef, FieldDef, TypeDef, TypeRef};
 use ahash::AHashSet;
 
@@ -200,6 +201,10 @@ pub(super) fn gen_php_field_expr(field: &FieldDef, context: PhpFieldExprContext)
         core_import,
     } = context;
     let name = &field.name;
+    // `Arc` elements are wrapped afterwards by `wrap_self_field_in_arc`. ~keep
+    if is_bytes_list(field) && field.vec_inner_core_wrapper == CoreWrapper::None {
+        return bytes_list_to_core(&format!("self.{name}.clone()"), field);
+    }
     if let Some(shape) = untagged_data_enum_shape(&field.ty, untagged_data_enum_names) {
         return untagged_data_enum_expr(name, shape, field.optional);
     }

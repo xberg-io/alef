@@ -223,6 +223,15 @@ fn gen_lossy_binding_to_core_fields_inner(
                 }
             }
             TypeRef::Vec(inner) => match inner.as_ref() {
+                // `Arc` elements are wrapped afterwards by `wrap_self_field_in_arc`. ~keep
+                TypeRef::Bytes if field.vec_inner_core_wrapper == CoreWrapper::None => {
+                    let collect = "into_iter().map(|v| Vec::<u8>::from(v).into()).collect()";
+                    if field.optional {
+                        format!("self.{name}.clone().map(|v| v.{collect})")
+                    } else {
+                        format!("self.{name}.clone().{collect}")
+                    }
+                }
                 TypeRef::Named(_) => {
                     if field.optional {
                         format!("self.{name}.clone().map(|v| v.into_iter().map(Into::into).collect())")

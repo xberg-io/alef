@@ -43,6 +43,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - extendr: async instance methods on non-opaque types are driven to completion with `alef_r_block_on` like async free functions; a `&mut self` receiver moves through the block and back, borrowed outputs are owned inside it, and errors are mapped to `extendr_api::Error` (#1197).
 - WASM: a method or function parameter of type `serde_json::Value` is deserialized from the incoming `JsValue` with `serde_wasm_bindgen` (borrowed mutably for `&mut`, left to the wrapper path for newtype-wrapped values) instead of being passed to `serde_json::from_str`, which did not compile (#1194).
+- `bytes::Bytes`, `Option<Bytes>` and `&Bytes` function and method parameters now compile in the
+  FFI, Python, Node, PHP, WASM, Ruby, Elixir, JNI, R, Swift and Dart bindings, as do `Vec<Bytes>` and
+  `Vec<Arc<Bytes>>` fields; the Swift methods of value structs accept `Data` (#1178).
+- C FFI: the `alef_take_factory_bytes` helper is emitted again for factory results whose byte field is
+  `Option<bytes::Bytes>` (#1178).
+- Dart: structs whose mirror differs in layout from the core struct (`Arc<T>`, `Bytes`, `char`, maps,
+  boxed or wrapped fields) are converted instead of transmuted, which failed to compile or was
+  unsound (#1179).
+- Dart: durations and paths in map values and enum payloads compile and keep their exact values in
+  carried fields, a skipped `Vec<Struct>` field is no longer lost in a round trip, and the generated
+  crate no longer names the undeclared `bytes` crate or omits `serde_json` for method parameters.
+- Swift snippets print the text of `RustString` getters instead of the bridge class name.
+  Vector elements go through `as_str()`, and a JSON-bridged or non-optional getter is no longer chained with `?.`.
+- Review follow-ups to the `bytes::Bytes` bindings: Node copies a borrowed `&Bytes` buffer before converting
+  it, JNI wraps an optional `Bytes` decoded from a request map, `Option<Option<Vec<Bytes>>>` fields flatten
+  before their elements convert, Swift keeps a byte parameter named `v` visible to its copy loop, and WASM
+  throws on a byte list it cannot decode instead of reading it as empty or absent.
+- Dart: byte-list enum payloads convert element by element, and a storage enum is skipped for an enum with
+  omitted variants and has no conversion back to the core type where a mirror it needs has none.
 - Elixir: tagged enum maps are decoded by serde wire names (variant tags before runtime aliases, `rename_all_fields`, renamed fields), wire names with quotes are escaped, and a `Json` field returned as a decoded value can be passed back. Dart examples pass `Duration(seconds: 1)` and qualify calls with the bridge class only in flutter_rust_bridge mode.
 - **Docs:** Dart reference examples for functions now analyze: they call through the bridge class, `await` the result and pass every required named argument of the structs and enum variants they construct (#1163).
 - **Elixir:** service handlers run outside their GenServer, so a handler that calls back into the service no longer deadlocks. A bare-callable registration now gets the wrapper module it starts, and `mix.exs` lists a source directory inside the package as a relative path so `service.ex` compiles.
@@ -96,7 +115,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   defaults (including types whose only required field is a bare serde enum default) are accurate, and Rust examples name `_` parameters and type wrapped callback arguments.
 - Dart: carried skipped fields no longer move out of a core struct that implements `Drop` (E0509), and
   a carried struct keeps its durations, paths and nested `Option`s exactly instead of through the
-  narrower mirror fields. Enum payloads and map values inside such a struct still use the mirror form.
+  narrower mirror fields.
 - Rustler stream NIFs compile when the error or chunk type is not `Send`.
 - Node passthrough inputs: a skipped Rust field no longer suppresses a sibling's declared-name alias,
   and e2e literals keep map keys under nested or optional flattened fields and give fields that share

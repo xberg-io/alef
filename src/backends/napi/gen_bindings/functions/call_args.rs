@@ -152,6 +152,9 @@ pub(in crate::backends::napi::gen_bindings) fn napi_gen_call_args(
                         format!("{} as {}", p.name, core_ty)
                     }
                 }
+                TypeRef::Bytes if p.core_wrapper == CoreWrapper::Bytes => {
+                    crate::codegen::generators::core_bytes_from_owned(&p.name, p.optional, p.is_ref)
+                }
                 TypeRef::Duration => {
                     if p.optional {
                         format!("{}.map(|v| std::time::Duration::from_millis(v.max(0) as u64))", p.name)

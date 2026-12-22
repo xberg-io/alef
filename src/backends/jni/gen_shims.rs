@@ -17,10 +17,12 @@ use std::path::PathBuf;
 
 use crate::backends::jni::template_env;
 use crate::codegen::generators::collect_trait_imports;
+use crate::codegen::generators::core_bytes_from_owned;
 use crate::codegen::naming::to_class_name;
 use crate::core::backend::{Backend, BuildConfig, BuildDependency, Capabilities, GeneratedFile};
 use crate::core::config::workspace::ClientConstructorConfig;
 use crate::core::config::{AdapterPattern, Language, ResolvedCrateConfig};
+use crate::core::ir::CoreWrapper;
 use crate::core::ir::{ApiSurface, MethodDef, ParamDef, PrimitiveType, TypeDef, TypeRef};
 use crate::core::jni::{
     bridge_class_name, bridge_method_name, bridgeable_value_methods, destructor_method_name,

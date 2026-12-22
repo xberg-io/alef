@@ -164,8 +164,8 @@ pub(crate) fn is_bridge_leaf(ty: &TypeRef) -> bool {
         | TypeRef::Json
         | TypeRef::Unit
         | TypeRef::Duration => true,
-        TypeRef::Bytes => true,
         TypeRef::Named(_) => true,
+        // `Bytes` is itself a `Vec<u8>`, so a list of it is a nested generic. ~keep
         _ => false,
     }
 }

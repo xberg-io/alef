@@ -1,3 +1,5 @@
+use crate::codegen::generators::core_bytes_from_owned;
+use crate::core::ir::CoreWrapper;
 use crate::core::ir::{ParamDef, PrimitiveType, TypeRef};
 
 /// Maps an IR `TypeRef` to the FRB-friendly Rust type string.
@@ -260,6 +262,10 @@ pub(crate) fn dart_call_arg_checked(p: &ParamDef, checked: bool) -> String {
         && matches!(p.ty, TypeRef::Vec(ref inner) if matches!(inner.as_ref(), TypeRef::String))
     {
         return format!("&{name}.iter().map(|s| s.as_str()).collect::<Vec<_>>()");
+    }
+
+    if matches!(p.ty, TypeRef::Bytes) && p.core_wrapper == CoreWrapper::Bytes {
+        return core_bytes_from_owned(name, p.optional, p.is_ref);
     }
 
     if !p.is_ref {

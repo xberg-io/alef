@@ -15,7 +15,8 @@ use crate::backends::swift::gen_rust_crate::type_bridge::{
 use crate::codegen::conversions::helpers::{
     apply_param_newtype_to_core, is_explicit_newtype, is_legacy_scalar_newtype,
 };
-use crate::core::ir::{ParamDef, PrimitiveType, ReceiverKind, TypeDef, TypeRef};
+use crate::codegen::generators::core_bytes_from_owned;
+use crate::core::ir::{CoreWrapper, ParamDef, PrimitiveType, ReceiverKind, TypeDef, TypeRef};
 use crate::core::keywords::swift_ident;
 use heck::ToSnakeCase;
 use std::collections::{HashMap, HashSet};
@@ -256,6 +257,9 @@ pub(crate) fn emit_type_method_shims(
                         return format!("&{bound}");
                     }
                     return bound;
+                }
+                if matches!(p.ty, TypeRef::Bytes) && p.core_wrapper == CoreWrapper::Bytes {
+                    return core_bytes_from_owned(&name, p.optional, p.is_ref);
                 }
                 if needs_json_bridge(&p.ty) {
                     let native_ty = swift_bridge_rust_type(&p.ty);
@@ -587,6 +591,9 @@ pub(crate) fn emit_first_class_dto_method_wrappers(
                         };
                     }
                     return converted;
+                }
+                if matches!(p.ty, TypeRef::Bytes) && p.core_wrapper == CoreWrapper::Bytes {
+                    return core_bytes_from_owned(&name, p.optional, p.is_ref);
                 }
                 match &p.ty {
                     TypeRef::Path if p.optional && p.is_ref => {

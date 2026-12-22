@@ -705,6 +705,7 @@ fn core_field_type_is_modeled_accepts_only_reconstructable_shapes() {
         "bool",
         "Option<OcrSwitches>",
         "Option<Vec<String>>",
+        "Vec<OcrSwitches>",
         "std::path::PathBuf",
         "std::time::Duration",
     ] {
@@ -720,7 +721,6 @@ fn core_field_type_is_modeled_accepts_only_reconstructable_shapes() {
         "&'static str",
         "[Foo; 4]",
         "Foo<Bar>",
-        "Vec<OcrSwitches>",
         "Option<tokio::sync::Mutex<Foo>>",
     ] {
         assert!(

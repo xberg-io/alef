@@ -3,6 +3,8 @@ mod derived_shows;
 
 #[path = "presentation/resolver_factory.rs"]
 mod resolver_factory;
+#[path = "presentation/swift_strings.rs"]
+mod swift_strings;
 
 use crate::e2e::config::E2eConfig;
 use crate::e2e::field_access::FieldResolver;
@@ -380,9 +382,16 @@ fn resolve_anchored(
                 let (guard_binding, guard_source, mut guard_condition) = guard
                     .map(|(binding, source, condition, _)| (binding, source, condition))
                     .unwrap_or_default();
+                let expression = if language == "swift" {
+                    swift_strings::swift_string_expression(resolver, path, expression)
+                } else {
+                    expression
+                };
                 if stream_item.is_some() && guard_condition.is_empty() {
                     guard_condition = stream_nullable_guard(resolver, path, language, &result_root);
                 }
+                let shown_optional =
+                    path_yields_optional(resolver, path) || swift_strings::is_optional_string(&expression);
                 PresentationOperation {
                     kind: "show",
                     expression,
@@ -392,7 +401,7 @@ fn resolve_anchored(
                     display: *display,
                     destructure_source: String::new(),
                     destructure_item: String::new(),
-                    shown_optional: path_yields_optional(resolver, path),
+                    shown_optional,
                     field_optionals: Vec::new(),
                     field_displays: Vec::new(),
                     guard_binding,
@@ -419,14 +428,29 @@ fn resolve_anchored(
                 // dutifully reproduced that whole path underneath the already-peeled loop variable, in
                 // every backend that shares this one presentation layer. ~keep
                 let item_resolver = resolver_anchored_at_element(resolver, path);
+                let item_fields: Vec<String> = fields
+                    .iter()
+                    .map(|field| {
+                        let expression = item_resolver.accessor(field, language, &item_root);
+                        if language == "swift" {
+                            swift_strings::swift_string_expression(&item_resolver, field, expression)
+                        } else {
+                            expression
+                        }
+                    })
+                    .collect();
+                let field_optionals = fields
+                    .iter()
+                    .zip(&item_fields)
+                    .map(|(field, expression)| {
+                        path_yields_optional(&item_resolver, field) || swift_strings::is_optional_string(expression)
+                    })
+                    .collect();
                 PresentationOperation {
                     kind: "iterate",
                     expression,
                     item: item.clone(),
-                    fields: fields
-                        .iter()
-                        .map(|field| item_resolver.accessor(field, language, &item_root))
-                        .collect(),
+                    fields: item_fields,
                     // A fixture's own `optional` flag is authored by hand and can
                     // drift from the field-optionality data already known to the
                     // resolver (`fields_optional` in the e2e config). When the
@@ -441,10 +465,7 @@ fn resolve_anchored(
                     destructure_source,
                     destructure_item,
                     shown_optional: false,
-                    field_optionals: fields
-                        .iter()
-                        .map(|field| path_yields_optional(&item_resolver, field))
-                        .collect(),
+                    field_optionals,
                     field_displays,
                     guard_binding: String::new(),
                     guard_source: String::new(),

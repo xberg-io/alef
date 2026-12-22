@@ -1,4 +1,5 @@
 use crate::codegen::conversions::ConversionConfig;
+use crate::codegen::conversions::bytes_vec::{bytes_list_to_core, is_bytes_list, jsvalue_bytes_list_to_core};
 use crate::codegen::conversions::helpers::{
     apply_field_newtype_to_core, clippy_allow_attr_line, core_container_type, core_prim_str, core_type_path_remapped,
     explicit_newtype_replaces_base_conversion, explicit_newtype_uses_wasm_jsvalue, field_references_excluded_type,
@@ -655,6 +656,14 @@ fn field_core_conversion(
         } else {
             format!("{}: Default::default()", field.name)
         }
+    } else if is_bytes_list(field) && !field.is_boxed && !references_excluded {
+        let name = &field.name;
+        let list = if config.map_uses_jsvalue {
+            jsvalue_bytes_list_to_core(name, field)
+        } else {
+            bytes_list_to_core(&format!("val.{name}"), field)
+        };
+        format!("{name}: {list}")
     } else {
         let is_arc_bytes = field.core_wrapper == CoreWrapper::Arc
             && match &field.ty {

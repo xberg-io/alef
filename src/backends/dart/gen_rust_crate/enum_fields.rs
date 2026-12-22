@@ -26,6 +26,15 @@ pub(super) fn enum_variant_field_conv_to_core(binding: &str, field: &FieldDef) -
         TypeRef::String => binding.to_string(),
         TypeRef::Char => format!("{binding}.chars().next().unwrap_or_default()"),
         TypeRef::Path => format!("std::path::PathBuf::from({binding})"),
+        TypeRef::Duration => format!("std::time::Duration::from_millis({binding} as u64)"),
+        TypeRef::Map(_, value) if matches!(value.as_ref(), TypeRef::Duration | TypeRef::Path) => {
+            let value = if matches!(value.as_ref(), TypeRef::Path) {
+                "std::path::PathBuf::from(v)"
+            } else {
+                "std::time::Duration::from_millis(v as u64)"
+            };
+            format!("{binding}.into_iter().map(|(k, v)| (k.into(), {value})).collect()")
+        }
         TypeRef::Vec(inner) => match inner.as_ref() {
             TypeRef::Named(_) => {
                 let element = match crate::codegen::conversions::helpers::wrap_smart_pointer(
@@ -38,6 +47,20 @@ pub(super) fn enum_variant_field_conv_to_core(binding: &str, field: &FieldDef) -
                 format!("{binding}.into_iter().map({element}).collect()")
             }
             TypeRef::String => binding.to_string(),
+            TypeRef::Bytes => {
+                let element = match crate::codegen::conversions::helpers::wrap_smart_pointer(
+                    "v.into()",
+                    &field.vec_inner_core_wrapper,
+                ) {
+                    Some(wrapped) => format!("|v| {wrapped}"),
+                    None => "Into::into".to_string(),
+                };
+                format!("{binding}.into_iter().map({element}).collect()")
+            }
+            TypeRef::Path => format!("{binding}.into_iter().map(std::path::PathBuf::from).collect()"),
+            TypeRef::Duration => {
+                format!("{binding}.into_iter().map(|x| std::time::Duration::from_millis(x as u64)).collect()")
+            }
             _ => format!("{binding}.into_iter().map(|x| x as _).collect::<Vec<_>>()"),
         },
         TypeRef::Primitive(PrimitiveType::Bool) => binding.to_string(),
@@ -78,6 +101,13 @@ pub(super) fn enum_variant_field_conv(binding: &str, field: &FieldDef, source_cr
         TypeRef::String => binding.to_string(),
         TypeRef::Char => format!("{binding}.to_string()"),
         TypeRef::Path => format!("{binding}.to_string_lossy().into_owned()"),
+        TypeRef::Duration => format!("{binding}.as_millis() as i64"),
+        TypeRef::Map(_, value) if matches!(value.as_ref(), TypeRef::Duration) => {
+            format!("{binding}.into_iter().map(|(k, v)| (k.into(), v.as_millis() as i64)).collect()")
+        }
+        TypeRef::Map(_, value) if matches!(value.as_ref(), TypeRef::Path) => {
+            format!("{binding}.into_iter().map(|(k, v)| (k.into(), v.to_string_lossy().into_owned())).collect()")
+        }
         TypeRef::Json => format!("serde_json::to_string(&{binding}).unwrap_or_default()"),
         TypeRef::Primitive(_) if field.newtype_wrapper.is_some() => format!("{binding}.0 as _"),
         TypeRef::Primitive(_) => format!("{binding} as _"),
@@ -98,7 +128,15 @@ fn vector_field_expression(binding: &str, inner: &TypeRef, vec_inner_core_wrappe
             }
         }
         TypeRef::Primitive(_) => format!("{binding}.into_iter().map(|x| x as _).collect()"),
+        TypeRef::Bytes => {
+            match crate::codegen::conversions::helpers::unwrap_smart_pointer("v", vec_inner_core_wrapper) {
+                Some(unwrapped) => format!("{binding}.into_iter().map(|v| {unwrapped}.into()).collect()"),
+                None => format!("{binding}.into_iter().map(Into::into).collect()"),
+            }
+        }
         TypeRef::String => binding.to_string(),
+        TypeRef::Duration => format!("{binding}.into_iter().map(|d| d.as_millis() as i64).collect()"),
+        TypeRef::Path => format!("{binding}.into_iter().map(|p| p.to_string_lossy().into_owned()).collect()"),
         _ => format!("{binding}.into_iter().map(|s| s.into()).collect()"),
     }
 }
@@ -213,6 +251,41 @@ mod arc_variant_tests {
         assert_eq!(
             enum_variant_field_conv("pages", &vec(true), "test_lib"),
             "pages.map(|value| value.into_iter().map(|v| CrawlPageResult::from((*v).clone())).collect())"
+        );
+    }
+
+    fn byte_list(optional: bool, vec_inner: CoreWrapper) -> FieldDef {
+        field(
+            "blobs",
+            TypeRef::Vec(Box::new(TypeRef::Bytes)),
+            optional,
+            CoreWrapper::None,
+            vec_inner,
+        )
+    }
+
+    /// `Vec<Vec<u8>>`, `Vec<Bytes>` and `Vec<Arc<Bytes>>` convert per element in both directions.
+    #[test]
+    fn byte_list_variant_field_converts_each_element() {
+        assert_eq!(
+            enum_variant_field_conv_to_core("blobs", &byte_list(false, CoreWrapper::None)),
+            "blobs.into_iter().map(Into::into).collect()"
+        );
+        assert_eq!(
+            enum_variant_field_conv_to_core("blobs", &byte_list(true, CoreWrapper::None)),
+            "blobs.map(|value| value.into_iter().map(Into::into).collect())"
+        );
+        assert_eq!(
+            enum_variant_field_conv_to_core("blobs", &byte_list(false, CoreWrapper::Arc)),
+            "blobs.into_iter().map(|v| std::sync::Arc::new(v.into())).collect()"
+        );
+        assert_eq!(
+            enum_variant_field_conv("blobs", &byte_list(false, CoreWrapper::None), "test_lib"),
+            "blobs.into_iter().map(Into::into).collect()"
+        );
+        assert_eq!(
+            enum_variant_field_conv("blobs", &byte_list(false, CoreWrapper::Arc), "test_lib"),
+            "blobs.into_iter().map(|v| (*v).clone().into()).collect()"
         );
     }
 }

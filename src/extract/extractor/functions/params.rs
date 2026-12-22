@@ -281,6 +281,22 @@ fn resolution_is_lossy(source: &syn::Type, resolved: &TypeRef) -> bool {
     compact_type_text(&type_resolver::type_to_string(source)) != compact_type_text(&resolved.rust_source_display())
 }
 
+/// Whether the parameter is `&bytes::Bytes` or `Option<&bytes::Bytes>`, which the wrapper detection
+/// does not see through the reference. ~keep
+fn borrows_bytes(ty: &syn::Type) -> bool {
+    let inner = match ty {
+        syn::Type::Path(type_path) => type_path
+            .path
+            .segments
+            .last()
+            .filter(|segment| segment.ident == "Option")
+            .and_then(type_resolver::extract_single_generic_arg_syn),
+        _ => None,
+    };
+    matches!(inner.as_deref().unwrap_or(ty), syn::Type::Reference(reference)
+        if super::super::helpers::detect_core_wrapper(&reference.elem) == crate::core::ir::CoreWrapper::Bytes)
+}
+
 /// Extract function/method parameters, skipping `self` receivers.
 pub(crate) fn extract_params(inputs: &syn::punctuated::Punctuated<syn::FnArg, syn::token::Comma>) -> Vec<ParamDef> {
     inputs
@@ -299,6 +315,8 @@ pub(crate) fn extract_params(inputs: &syn::punctuated::Punctuated<syn::FnArg, sy
 
                 let core_wrapper = if param_is_cow_str(&pat_type.ty) {
                     crate::core::ir::CoreWrapper::Cow
+                } else if borrows_bytes(&pat_type.ty) {
+                    crate::core::ir::CoreWrapper::Bytes
                 } else {
                     super::super::helpers::detect_core_wrapper(&pat_type.ty)
                 };
