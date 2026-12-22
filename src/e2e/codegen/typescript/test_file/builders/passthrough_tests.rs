@@ -28,6 +28,26 @@ fn newtype_variant(name: &str, payload: &str) -> EnumVariant {
     }
 }
 
+fn untagged_content() -> EnumDef {
+    let variant = |name: &str, ty: TypeRef| EnumVariant {
+        name: name.into(),
+        is_tuple: true,
+        fields: vec![field("_0", ty)],
+        ..Default::default()
+    };
+    EnumDef {
+        name: "Content".into(),
+        rust_path: "sample::Content".into(),
+        has_serde: true,
+        serde_untagged: true,
+        variants: vec![
+            variant("Text", TypeRef::String),
+            variant("Lines", TypeRef::Vec(Box::new(TypeRef::String))),
+        ],
+        ..Default::default()
+    }
+}
+
 /// A chat-style message list: internally tagged, every payload flattened, so the binding takes
 /// it as a raw JSON value while its `.d.ts` union declares camelCase members.
 #[test]
@@ -105,6 +125,7 @@ fn message_literal(payload: TypeDef, extra_types: Vec<TypeDef>, value: serde_jso
             }],
             ..Default::default()
         },
+        untagged_content(),
     ];
     node_value_expression(
         &value,
@@ -262,4 +283,30 @@ fn a_skipped_flattened_field_contributes_no_member() {
     );
 
     assert_eq!(literal, r#"{ role: "data", someKey: "x" } as never"#);
+}
+
+/// An untagged enum is declared as a union of its payloads, so a value of one of those types
+/// needs no cast, and `as never` on it would only mislead a reader of the snippet.
+#[test]
+fn an_untagged_union_member_is_written_without_a_cast() {
+    let content = TypeRef::Named("Content".into());
+    let payload = typ(
+        "DataMessage",
+        vec![
+            field("text", content.clone()),
+            field("lines", content.clone()),
+            field("number", content),
+        ],
+    );
+
+    let literal = message_literal(
+        payload,
+        vec![],
+        serde_json::json!({ "role": "data", "text": "hi", "lines": ["a"], "number": 3 }),
+    );
+
+    assert_eq!(
+        literal,
+        r#"{ lines: ["a"], number: 3 as never, role: "data", text: "hi" }"#
+    );
 }

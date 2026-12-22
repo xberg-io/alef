@@ -201,11 +201,12 @@ impl<'a> Wire<'a> {
                 (Some(definition), serde_json::Value::Object(object)) => {
                     self.object(object, Some(definition), pointer, None)
                 }
-                // The typings name the enum, whose members napi spells its own way.
-                _ if self.enums.iter().any(|definition| definition.name == *name) => {
-                    format!("{} as never", json_to_js(value))
-                }
-                _ => json_to_js(value),
+                _ => match self.enums.iter().find(|definition| definition.name == *name) {
+                    Some(definition) if declares_scalars(definition, value) => json_to_js(value),
+                    // The typings name the enum, whose members napi spells its own way.
+                    Some(_) => format!("{} as never", json_to_js(value)),
+                    None => json_to_js(value),
+                },
             },
             // The typings declare a `Uint8Array`; core reads the JSON.
             (Some(TypeRef::Bytes), _) => format!("{} as never", json_to_js(value)),
@@ -231,6 +232,31 @@ impl<'a> Wire<'a> {
             }
             _ => json_to_js(value),
         }
+    }
+}
+
+/// Whether the union the typings declare for an untagged enum already admits `value` as written.
+/// Only scalars and arrays of them qualify: object members may be spelled differently there.
+fn declares_scalars(definition: &EnumDef, value: &serde_json::Value) -> bool {
+    definition.serde_untagged
+        && definition.variants.iter().any(|variant| {
+            !variant.binding_excluded
+                && variant.is_tuple
+                && matches!(variant.fields.as_slice(), [only] if is_scalar_literal_of(&only.ty, value))
+        })
+}
+
+fn is_scalar_literal_of(ty: &TypeRef, value: &serde_json::Value) -> bool {
+    use crate::core::ir::PrimitiveType;
+    match (ty, value) {
+        (TypeRef::Optional(inner), _) => is_scalar_literal_of(inner, value),
+        (TypeRef::String | TypeRef::Char | TypeRef::Path, serde_json::Value::String(_)) => true,
+        (TypeRef::Primitive(PrimitiveType::Bool), serde_json::Value::Bool(_)) => true,
+        (TypeRef::Primitive(primitive), serde_json::Value::Number(_)) => *primitive != PrimitiveType::Bool,
+        (TypeRef::Vec(inner), serde_json::Value::Array(items)) => {
+            items.iter().all(|item| is_scalar_literal_of(inner, item))
+        }
+        _ => false,
     }
 }
 
