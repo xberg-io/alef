@@ -107,13 +107,15 @@ fits, run the Alef command directly:
 - `alef verify` fails on drift by default; `--report-only` opts out. `--exit-code`, `--compile`,
   `--lint` and `--lang` are removed, so consumer tasks and pre-commit hooks must drop them.
 - Delete `[workspace.format]`, `[workspace.format_overrides]` and per-crate `format` /
-  `format_overrides` from `alef.toml` (poly owns formatting); `alef migrate` removes them. Move
+  `format_overrides` from `alef.toml` (poly owns formatting): review `alef migrate`'s preview, then run
+  `alef migrate --write` to remove them. Move
   `[crates.readme] config` to inline `[crates.readme.languages.<lang>]` tables.
 - `alef e2e generate --registry` is now `alef test-apps generate`.
 - Regenerate `schemas/alef.schema.json` with `alef schema` after upgrading.
 - Generated bindings changed behaviour: Java/C# write-back methods return the value, Elixir
-  defaulted structs are `%Module.Type{}`, Node/WASM/Ruby report a handle busy during an async call,
-  and C-family/JNI callbacks may run on library threads. The CHANGELOG `1.0.0` Migration note lists
+  defaulted structs are `%Module.Type{}`, Node/WASM/Ruby synchronous methods throw busy while an
+  async call holds the handle (a host callback that awaits another async method on the same handle
+  still waits behind the first call: ADR 0038), and C-family/JNI callbacks may run on library threads. The CHANGELOG `1.0.0` Migration note lists
   every change.
 
 ## Versions

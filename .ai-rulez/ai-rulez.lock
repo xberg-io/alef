@@ -2,9 +2,9 @@
 # Refresh it with `ai-rulez lock`; `ai-rulez generate --locked` fails when it is stale.
 
 version = 1
-ai_rulez_version = '5.15.0'
+ai_rulez_version = '5.19.0'
 scope = 'all'
-tree = 'sha256:b0592f018c48fb66c11fb14de90bd1bf4e05de4761911ba584917fcdc73b92d2'
+tree = 'sha256:04b1aa44371f3230d5086c5c07d3a3e2d3d01a67f673811199b578b77afe7665'
 
 [[include]]
 name = 'xberg-cicd'
@@ -52,7 +52,7 @@ digest = 'sha256:496bf60b5d58799ea58b717fa0fe70984ad4e2e6298053de2e767fbe5e4d9ad
 name = 'alef'
 source = 'skills/alef'
 commit = ''
-digest = 'sha256:e7a637d93551734f4229ec588c0841f4db557c57492b1604cc3ab3bd50fde5dd'
+digest = 'sha256:e7e1d442fef82bb39fb3a5571640a1df5bcaaefd156b44fc50749145e335ae86'
 
 [[served]]
 name = 'basemind-tools'
