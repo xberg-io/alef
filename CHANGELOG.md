@@ -10,9 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - ADR 0036 (dedicated export threads for C-family and JNI) and ADR 0038 (async re-entry on one handle is documented, not prevented) are accepted.
-- Quality-debt baseline pay-down (#338), PyO3, NAPI, WASM, Magnus, PHP, extendr and Rustler backends: 41 rule/file exemptions removed from `poly.toml` by splitting long generators and test modules, with unchanged generated output.
-- Quality-debt baseline (#338): split oversized functions in `src/codegen/`, `src/docs/` and `src/e2e/` into focused helpers and dropped the 42 per-file `poly.toml` exemptions they covered; generated output is unchanged.
-- Quality-debt baseline pay-down (#338): 41 per-file exemptions removed from `poly.toml` for `src/cli`, `src/core`, `src/bin_cli`, `src/extract`, `src/scaffold` and `tests/` by splitting oversized files and extracting helpers, with no behavior or output change.
+- Quality-debt baseline pay-down (#338): split oversized functions and test modules across the backends, `src/codegen`, `src/docs`, `src/e2e`, `src/cli`, `src/core`, `src/scaffold` and `tests/`, cutting the `poly.toml` baseline from 1153 rule exemptions across 593 files to 989 across 457, with unchanged generated output.
 
 ## [1.0.0] - 2026-12-22
 
