@@ -138,6 +138,8 @@ fn cargo_check_and_run(source: &str) {
             .args([subcommand, "--quiet"])
             .current_dir(directory.path())
             .env("CARGO_TARGET_DIR", &target)
+            .env_remove("RUSTFLAGS")
+            .env_remove("CARGO_ENCODED_RUSTFLAGS")
             .output()
             .expect("cargo must be available for the generated-crate probe")
     };
