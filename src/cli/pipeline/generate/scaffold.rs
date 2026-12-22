@@ -9,6 +9,7 @@ use tracing::{debug, warn};
 
 #[path = "scaffold_migrations.rs"]
 mod migrations;
+mod provenance_header;
 #[path = "ruby_gemfile.rs"]
 mod ruby_gemfile;
 
@@ -582,7 +583,10 @@ fn merge_managed_toml_core(
     }
 
     merge_tables(existing_doc.as_table_mut(), generated_doc.as_table());
-    Ok((existing_doc.to_string(), current_generated_arrays))
+    Ok((
+        provenance_header::refresh(&existing_doc.to_string()),
+        current_generated_arrays,
+    ))
 }
 
 fn merge_tables(existing: &mut toml_edit::Table, generated: &toml_edit::Table) {
