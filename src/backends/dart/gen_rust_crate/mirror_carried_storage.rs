@@ -147,7 +147,7 @@ impl<'a> LosslessStorage<'a> {
                 reads.push_str(&format!("            exact_{exact_name}: {encoded},\n"));
                 writes.push_str(&format!("        __result.{field_name} = {decoded};\n"));
             }
-            let restores_core = emitted.contains(&format!("impl From<{name}> for "));
+            let restores_core = self.restores_core(name, emitted, &mut HashSet::new());
             emitted.push_str(&format!(
                 "\npub struct {storage} {{\n{declarations}}}\n\n\
                  impl From<{core_ty}> for {storage} {{\n    fn from(v: {core_ty}) -> Self {{\n        \
@@ -161,11 +161,37 @@ impl<'a> LosslessStorage<'a> {
             }
         }
         for def in &self.enums {
-            self.emit_enum(def, emitted);
+            let restores_core = self.restores_core(&def.name, emitted, &mut HashSet::new());
+            self.emit_enum(def, restores_core, emitted);
         }
     }
 
-    fn emit_enum(&self, def: &EnumDef, emitted: &mut String) {
+    /// Whether the storage type of `name` can convert back to the core type: the mirror types its
+    /// conversion calls `.into()` on must convert back themselves, which an output-only API does
+    /// not emit. `emitted` is the source so far.
+    fn restores_core<'n>(&'n self, name: &'n str, emitted: &str, visiting: &mut HashSet<&'n str>) -> bool {
+        if !visiting.insert(name) {
+            return true;
+        }
+        let converts = |reached: &str, visiting: &mut HashSet<&'n str>| match self.names.get_key_value(reached) {
+            Some((stored, _)) => self.restores_core(stored, emitted, visiting),
+            None => emitted.contains(&format!("impl From<{reached}> for ")),
+        };
+        if let Some(def) = self.enums.iter().find(|def| def.name == name) {
+            return variant_fields(def)
+                .flat_map(|field| named_leaves(&core_shape(field)))
+                .all(|reached| converts(&reached, visiting));
+        }
+        let lossy = lossy_names(&self.types, &self.enums);
+        self.types.iter().find(|ty| ty.name == name).is_some_and(|ty| {
+            emitted.contains(&format!("impl From<{name}> for "))
+                && lossy_fields(ty, &lossy)
+                    .flat_map(|field| named_leaves(&core_shape(field)))
+                    .all(|reached| converts(&reached, visiting))
+        })
+    }
+
+    fn emit_enum(&self, def: &EnumDef, restores_core: bool, emitted: &mut String) {
         let storage = &self.names[def.name.as_str()];
         let core_ty = self.core_path(&def.rust_path, &def.name);
         let mut declarations = String::new();
@@ -204,10 +230,14 @@ impl<'a> LosslessStorage<'a> {
         emitted.push_str(&format!(
             "\npub enum {storage} {{\n{declarations}}}\n\n\
              impl From<{core_ty}> for {storage} {{\n    fn from(v: {core_ty}) -> Self {{\n        \
-             match v {{\n{reads}        }}\n    }}\n}}\n\n\
-             impl From<{storage}> for {core_ty} {{\n    fn from(v: {storage}) -> Self {{\n        \
-             match v {{\n{writes}        }}\n    }}\n}}\n"
+             match v {{\n{reads}        }}\n    }}\n}}\n"
         ));
+        if restores_core {
+            emitted.push_str(&format!(
+                "\nimpl From<{storage}> for {core_ty} {{\n    fn from(v: {storage}) -> Self {{\n        \
+                 match v {{\n{writes}        }}\n    }}\n}}\n"
+            ));
+        }
     }
 }
 
@@ -248,10 +278,12 @@ fn is_plain_field(field: &FieldDef) -> bool {
         && field.newtype_wrapper.is_none()
 }
 
-/// Whether every variant of `def` can be rebuilt from its fields.
+/// Whether every variant of `def` can be rebuilt from its fields. An enum with variants the
+/// binding omits has no total `match`, so it keeps the mirror enum.
 fn is_storable_enum(def: &EnumDef) -> bool {
     !def.binding_excluded
         && def.cfg.is_none()
+        && !def.admits_variants_beyond_generated_arms()
         && def.variants.iter().all(|variant| {
             !variant.binding_excluded
                 && variant.cfg.is_none()
@@ -291,6 +323,16 @@ pub(super) fn has_path(ty: &TypeRef) -> bool {
         TypeRef::Optional(inner) | TypeRef::Vec(inner) => has_path(inner),
         TypeRef::Map(key, value) => has_path(key) || has_path(value),
         _ => false,
+    }
+}
+
+/// The `Named` types a shape reaches through `Option`, `Vec` and map layers.
+fn named_leaves(ty: &TypeRef) -> Vec<String> {
+    match ty {
+        TypeRef::Named(name) => vec![name.clone()],
+        TypeRef::Optional(inner) | TypeRef::Vec(inner) => named_leaves(inner),
+        TypeRef::Map(key, value) => named_leaves(key).into_iter().chain(named_leaves(value)).collect(),
+        _ => Vec::new(),
     }
 }
 
