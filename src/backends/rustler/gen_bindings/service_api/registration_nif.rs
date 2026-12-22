@@ -5,73 +5,41 @@ use crate::backends::rustler::template_env::render;
 use crate::core::ir::{ApiSurface, RegistrationDef, ServiceDef, TypeRef};
 use heck::ToSnakeCase;
 
-pub(super) fn gen_registration_variant_nif(
-    out: &mut String,
-    service: &ServiceDef,
+/// Wrapper type, path, constructor and argument list for a variant's wrapper constructor call.
+fn wrapper_call_parts(variant: &crate::core::ir::RegistrationVariant) -> (&str, &str, &str, String) {
+    if let Some(wrapper_call) = &variant.wrapper_call {
+        let wrapper_args = wrapper_call
+            .args
+            .iter()
+            .map(|arg| match arg {
+                crate::core::ir::WrapperConstructorArg::Fixed {
+                    param_name: _,
+                    value_expr,
+                } => format!("        {},\n", value_expr),
+                crate::core::ir::WrapperConstructorArg::Free { param } => {
+                    format!("        {},\n", param.name)
+                }
+            })
+            .collect::<String>();
+        (
+            wrapper_call.wrapper_type_name.as_str(),
+            wrapper_call.wrapper_type_path.as_str(),
+            wrapper_call.constructor_method.as_str(),
+            wrapper_args,
+        )
+    } else {
+        ("", "", "", String::new())
+    }
+}
+
+/// Tuple type list, opaque bindings and argument names for the registration's metadata params.
+fn metadata_parts<'a>(
     base_reg: &RegistrationDef,
-    variant: &crate::core::ir::RegistrationVariant,
+    metadata_param_names: &[&str],
     api: &ApiSurface,
     core_import: &str,
-) {
-    let service_snake = service.name.to_snake_case();
-    let variant_name = &variant.name;
-    let nif_name = format!("{}_{}", service_snake, variant_name);
-    let base_method = &base_reg.method;
-    let contract_name = &base_reg.callback_contract;
-    let bridge_wrapper = format!("Elixir{contract_name}Bridge");
-    let owner_path = &service.rust_path;
-
-    let mut params = vec!["registrations: rustler::Term<'_>".to_owned()];
-    for param in &variant.signature_params {
-        let rust_ty = typeref_to_rust_type(&param.ty, core_import);
-        params.push(format!("{}: {}", param.name, rust_ty));
-    }
-    params.push("handler: rustler::LocalPid".to_owned());
-    let param_sig = params.join(", ");
-
-    let (wrapper_type_name, wrapper_type_path, constructor_method, wrapper_args) =
-        if let Some(wrapper_call) = &variant.wrapper_call {
-            let wrapper_args = wrapper_call
-                .args
-                .iter()
-                .map(|arg| match arg {
-                    crate::core::ir::WrapperConstructorArg::Fixed {
-                        param_name: _,
-                        value_expr,
-                    } => format!("        {},\n", value_expr),
-                    crate::core::ir::WrapperConstructorArg::Free { param } => {
-                        format!("        {},\n", param.name)
-                    }
-                })
-                .collect::<String>();
-            (
-                wrapper_call.wrapper_type_name.as_str(),
-                wrapper_call.wrapper_type_path.as_str(),
-                wrapper_call.constructor_method.as_str(),
-                wrapper_args,
-            )
-        } else {
-            ("", "", "", String::new())
-        };
-
-    out.push_str(&render(
-        "service_api_registration_variant_nif_header.rs.jinja",
-        crate::alef_context! {
-            variant_name => variant_name,
-            base_method => base_method,
-            nif_name => nif_name,
-            param_sig => param_sig,
-            owner_path => owner_path,
-            wrapper_type_name => wrapper_type_name,
-            wrapper_type_path => wrapper_type_path,
-            constructor_method => constructor_method,
-            wrapper_args => wrapper_args,
-        },
-    ));
-
-    let metadata_param_names: Vec<&str> = base_reg.metadata_params.iter().map(|p| p.name.as_str()).collect();
-
-    let (has_metadata, trailing, tuple_types, opaque_bindings, metadata_args) = if !metadata_param_names.is_empty() {
+) -> (bool, &'a str, String, String, String) {
+    if !metadata_param_names.is_empty() {
         let trailing = if metadata_param_names.len() == 1 { "," } else { "" };
         let tuple_types = base_reg
             .metadata_params
@@ -113,7 +81,54 @@ pub(super) fn gen_registration_variant_nif(
         )
     } else {
         (false, "", String::new(), String::new(), String::new())
-    };
+    }
+}
+
+pub(super) fn gen_registration_variant_nif(
+    out: &mut String,
+    service: &ServiceDef,
+    base_reg: &RegistrationDef,
+    variant: &crate::core::ir::RegistrationVariant,
+    api: &ApiSurface,
+    core_import: &str,
+) {
+    let service_snake = service.name.to_snake_case();
+    let variant_name = &variant.name;
+    let nif_name = format!("{}_{}", service_snake, variant_name);
+    let base_method = &base_reg.method;
+    let contract_name = &base_reg.callback_contract;
+    let bridge_wrapper = format!("Elixir{contract_name}Bridge");
+    let owner_path = &service.rust_path;
+
+    let mut params = vec!["registrations: rustler::Term<'_>".to_owned()];
+    for param in &variant.signature_params {
+        let rust_ty = typeref_to_rust_type(&param.ty, core_import);
+        params.push(format!("{}: {}", param.name, rust_ty));
+    }
+    params.push("handler: rustler::LocalPid".to_owned());
+    let param_sig = params.join(", ");
+
+    let (wrapper_type_name, wrapper_type_path, constructor_method, wrapper_args) = wrapper_call_parts(variant);
+
+    out.push_str(&render(
+        "service_api_registration_variant_nif_header.rs.jinja",
+        crate::alef_context! {
+            variant_name => variant_name,
+            base_method => base_method,
+            nif_name => nif_name,
+            param_sig => param_sig,
+            owner_path => owner_path,
+            wrapper_type_name => wrapper_type_name,
+            wrapper_type_path => wrapper_type_path,
+            constructor_method => constructor_method,
+            wrapper_args => wrapper_args,
+        },
+    ));
+
+    let metadata_param_names: Vec<&str> = base_reg.metadata_params.iter().map(|p| p.name.as_str()).collect();
+
+    let (has_metadata, trailing, tuple_types, opaque_bindings, metadata_args) =
+        metadata_parts(base_reg, &metadata_param_names, api, core_import);
 
     out.push_str(&render(
         "service_api_registration_variant_dispatch.rs.jinja",

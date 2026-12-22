@@ -130,6 +130,82 @@ fn gen_handler_bridge(out: &mut String, contract: &HandlerContractDef, core_impo
     ));
 }
 
+/// Emit one registration's `if`/`else if` dispatch arm inside the run NIF.
+fn push_registration_dispatch(
+    out: &mut String,
+    index: usize,
+    reg: &crate::core::ir::RegistrationDef,
+    api: &ApiSurface,
+    core_import: &str,
+) {
+    let contract_name = &reg.callback_contract;
+    let reg_method = &reg.method;
+    let metadata_param_names: Vec<&str> = reg.metadata_params.iter().map(|p| p.name.as_str()).collect();
+    let bridge_wrapper = format!("Elixir{contract_name}Bridge");
+    let prefix = if index == 0 {
+        "            "
+    } else {
+        "            } else "
+    };
+
+    let (has_metadata, trailing, tuple_types, opaque_bindings, args_list) = if !metadata_param_names.is_empty() {
+        let trailing = if metadata_param_names.len() == 1 { "," } else { "" };
+        let tuple_types = reg
+            .metadata_params
+            .iter()
+            .map(|p| {
+                if let TypeRef::Named(n) = &p.ty
+                    && is_opaque_metadata_param(&p.ty, api)
+                {
+                    return format!("rustler::ResourceArc<super::{}>", n);
+                }
+                typeref_to_rust_type(&p.ty, core_import)
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let tuple_types_with_trailing = format!("{}{}", tuple_types, trailing);
+        let mut opaque_bindings = String::new();
+        for meta_param in reg.metadata_params.iter() {
+            let is_opaque = is_opaque_metadata_param(&meta_param.ty, api);
+            if is_opaque && let TypeRef::Named(n) = &meta_param.ty {
+                opaque_bindings.push_str(&render(
+                    "service_api_opaque_metadata_binding.rs.jinja",
+                    crate::alef_context! {
+                        indent => "                ",
+                        param_name => meta_param.name,
+                        core_import => core_import,
+                        type_name => n,
+                    },
+                ));
+            }
+        }
+        let args_list = metadata_param_names
+            .iter()
+            .map(|name| format!("{}, ", name))
+            .collect::<String>();
+        (true, trailing, tuple_types_with_trailing, opaque_bindings, args_list)
+    } else {
+        (false, "", String::new(), String::new(), String::new())
+    };
+
+    out.push_str(&render(
+        "service_api_registration_dispatch.rs.jinja",
+        crate::alef_context! {
+            prefix => prefix,
+            reg_method => reg_method,
+            has_metadata => has_metadata,
+            metadata_names => metadata_param_names.join(", "),
+            trailing => trailing,
+            tuple_types => tuple_types,
+            opaque_bindings => opaque_bindings,
+            bridge_wrapper => bridge_wrapper,
+            core_import => core_import,
+            trait_name => reg.callback_contract,
+            args_list => args_list,
+        },
+    ));
+}
+
 /// Emit the `#[rustler::nif]` entry point for one service × entrypoint.
 ///
 /// The function:
@@ -170,68 +246,7 @@ fn gen_run_nif(
     ));
 
     for (i, reg) in service.registrations.iter().enumerate() {
-        let contract_name = &reg.callback_contract;
-        let reg_method = &reg.method;
-        let metadata_param_names: Vec<&str> = reg.metadata_params.iter().map(|p| p.name.as_str()).collect();
-        let bridge_wrapper = format!("Elixir{contract_name}Bridge");
-        let prefix = if i == 0 { "            " } else { "            } else " };
-
-        let (has_metadata, trailing, tuple_types, opaque_bindings, args_list) = if !metadata_param_names.is_empty() {
-            let trailing = if metadata_param_names.len() == 1 { "," } else { "" };
-            let tuple_types = reg
-                .metadata_params
-                .iter()
-                .map(|p| {
-                    if let TypeRef::Named(n) = &p.ty
-                        && is_opaque_metadata_param(&p.ty, api)
-                    {
-                        return format!("rustler::ResourceArc<super::{}>", n);
-                    }
-                    typeref_to_rust_type(&p.ty, core_import)
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            let tuple_types_with_trailing = format!("{}{}", tuple_types, trailing);
-            let mut opaque_bindings = String::new();
-            for meta_param in reg.metadata_params.iter() {
-                let is_opaque = is_opaque_metadata_param(&meta_param.ty, api);
-                if is_opaque && let TypeRef::Named(n) = &meta_param.ty {
-                    opaque_bindings.push_str(&render(
-                        "service_api_opaque_metadata_binding.rs.jinja",
-                        crate::alef_context! {
-                            indent => "                ",
-                            param_name => meta_param.name,
-                            core_import => core_import,
-                            type_name => n,
-                        },
-                    ));
-                }
-            }
-            let args_list = metadata_param_names
-                .iter()
-                .map(|name| format!("{}, ", name))
-                .collect::<String>();
-            (true, trailing, tuple_types_with_trailing, opaque_bindings, args_list)
-        } else {
-            (false, "", String::new(), String::new(), String::new())
-        };
-
-        out.push_str(&render(
-            "service_api_registration_dispatch.rs.jinja",
-            crate::alef_context! {
-                prefix => prefix,
-                reg_method => reg_method,
-                has_metadata => has_metadata,
-                metadata_names => metadata_param_names.join(", "),
-                trailing => trailing,
-                tuple_types => tuple_types,
-                opaque_bindings => opaque_bindings,
-                bridge_wrapper => bridge_wrapper,
-                core_import => core_import,
-                trait_name => reg.callback_contract,
-                args_list => args_list,
-            },
-        ));
+        push_registration_dispatch(out, i, reg, api, core_import);
     }
 
     if !service.registrations.is_empty() {

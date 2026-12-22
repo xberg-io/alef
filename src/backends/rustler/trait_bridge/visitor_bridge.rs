@@ -16,6 +16,23 @@ pub(super) struct VisitorBridgeCtx<'a> {
     pub(super) api: &'a ApiSurface,
 }
 
+/// Emit the struct, `Debug` impl, constructors and send-and-wait helper for the visitor bridge.
+fn push_struct_scaffolding(out: &mut String, struct_name: &str) {
+    for template in [
+        "visitor_bridge_struct.rs.jinja",
+        "visitor_bridge_debug.rs.jinja",
+        "visitor_bridge_constructors.rs.jinja",
+        "visitor_send_and_wait.rs.jinja",
+    ] {
+        out.push_str(&crate::backends::rustler::template_env::render(
+            template,
+            crate::alef_context! {
+                struct_name => struct_name
+            },
+        ));
+    }
+}
+
 /// Generate a visitor-style bridge wrapping a `rustler::OwnedEnv` + `rustler::Term`.
 ///
 /// This generates an async message-passing bridge. When `convert_with_visitor` is called,
@@ -56,37 +73,7 @@ pub(super) fn gen_visitor_bridge(out: &mut String, ctx: &VisitorBridgeCtx<'_>) -
         crate::alef_context! {},
     ));
 
-    let ctx_struct = crate::alef_context! {
-        struct_name => struct_name
-    };
-    out.push_str(&crate::backends::rustler::template_env::render(
-        "visitor_bridge_struct.rs.jinja",
-        ctx_struct,
-    ));
-
-    let ctx_debug = crate::alef_context! {
-        struct_name => struct_name
-    };
-    out.push_str(&crate::backends::rustler::template_env::render(
-        "visitor_bridge_debug.rs.jinja",
-        ctx_debug,
-    ));
-
-    let ctx_constructors = crate::alef_context! {
-        struct_name => struct_name
-    };
-    out.push_str(&crate::backends::rustler::template_env::render(
-        "visitor_bridge_constructors.rs.jinja",
-        ctx_constructors,
-    ));
-
-    let ctx_send_wait = crate::alef_context! {
-        struct_name => struct_name
-    };
-    out.push_str(&crate::backends::rustler::template_env::render(
-        "visitor_send_and_wait.rs.jinja",
-        ctx_send_wait,
-    ));
+    push_struct_scaffolding(out, struct_name);
 
     out.push_str(&crate::backends::rustler::template_env::render(
         "visitor_reply_nif.rs.jinja",

@@ -437,7 +437,6 @@ ignore = [
   "too-many-parameters",
 ]
 "src/backends/pyo3/trait_bridge/options_field.rs" = ["function-too-long", "too-many-parameters"]
-"src/backends/rustler/gen_bindings/functions/args.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/backends/rustler/gen_bindings/functions/async_functions.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/backends/rustler/gen_bindings/functions/async_methods.rs" = [
   "cyclomatic-complexity",
@@ -465,12 +464,6 @@ ignore = [
 "src/backends/rustler/gen_bindings/helpers/tests.rs" = ["function-too-long"]
 "src/backends/rustler/gen_bindings/native.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/backends/rustler/gen_bindings/public_api.rs" = ["cyclomatic-complexity", "function-too-long", "nesting-too-deep"]
-"src/backends/rustler/gen_bindings/rust_items.rs" = ["function-too-long"]
-"src/backends/rustler/gen_bindings/service_api/elixir.rs" = ["function-too-long"]
-"src/backends/rustler/gen_bindings/service_api/registration_nif.rs" = ["function-too-long"]
-"src/backends/rustler/gen_bindings/service_api/rust.rs" = ["function-too-long"]
-"src/backends/rustler/gen_bindings/service_api/tests.rs" = ["function-too-long"]
-"src/backends/rustler/gen_bindings/tests.rs" = ["function-too-long"]
 "src/backends/rustler/gen_bindings/types.rs" = ["function-too-long", "nesting-too-deep", "too-many-parameters"]
 "src/backends/rustler/gen_bindings/types/tests.rs" = ["function-too-long"]
 "src/backends/rustler/trait_bridge/bridge_functions.rs" = [
@@ -479,9 +472,6 @@ ignore = [
   "nesting-too-deep",
   "too-many-parameters",
 ]
-"src/backends/rustler/trait_bridge/generator.rs" = ["function-too-long"]
-"src/backends/rustler/trait_bridge/tests.rs" = ["function-too-long"]
-"src/backends/rustler/trait_bridge/visitor_bridge.rs" = ["function-too-long"]
 "src/backends/swift/gen_bindings/boxes.rs" = ["function-too-long", "nesting-too-deep"]
 "src/backends/swift/gen_bindings/bridge_artifacts.rs" = ["function-too-long"]
 "src/backends/swift/gen_bindings/client.rs" = ["function-too-long"]

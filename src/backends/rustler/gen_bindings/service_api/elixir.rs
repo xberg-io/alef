@@ -5,7 +5,7 @@ use crate::backends::rustler::gen_bindings::service_api::registration::{
     gen_handler_wrappers, gen_registration_method,
 };
 use crate::backends::rustler::template_env::render;
-use crate::core::ir::{ApiSurface, EntrypointKind, ServiceDef};
+use crate::core::ir::{ApiSurface, ServiceDef};
 use heck::ToSnakeCase;
 
 /// Generate the idiomatic Elixir service module (`service.ex`).
@@ -71,6 +71,28 @@ fn gen_service_module(out: &mut String, service: &ServiceDef, api: &ApiSurface, 
         },
     ));
 
+    push_struct_definition(out, service);
+    push_constructor(out, &service.constructor);
+
+    for method in &service.configurators {
+        push_configurator(out, method);
+    }
+
+    for reg in &service.registrations {
+        gen_registration_method(out, reg, service, api, module_prefix);
+    }
+    gen_handler_wrappers(out, service, module_prefix);
+
+    gen_genserver_module(out, service, api);
+
+    for ep in &service.entrypoints {
+        push_entrypoint(out, ep, &module_snake);
+    }
+
+    out.push_str("end\n\n");
+}
+
+fn push_struct_definition(out: &mut String, service: &ServiceDef) {
     let mut all_fields = vec!["registrations".to_owned()];
     all_fields.extend(service.constructor.params.iter().map(|p| p.name.clone()));
     for method in &service.configurators {
@@ -90,116 +112,87 @@ fn gen_service_module(out: &mut String, service: &ServiceDef, api: &ApiSurface, 
             formatted_fields => formatted_fields,
         },
     ));
+}
 
-    {
-        let ctor = &service.constructor;
-        let params = if ctor.params.is_empty() {
-            ["_options \\\\ []".to_owned()]
+fn push_constructor(out: &mut String, ctor: &crate::core::ir::MethodDef) {
+    let params = if ctor.params.is_empty() {
+        ["_options \\\\ []".to_owned()]
+    } else {
+        ["options \\\\ []".to_owned()]
+    };
+    let mut field_inits = vec!["registrations: []".to_owned()];
+
+    for p in &ctor.params {
+        if p.optional {
+            field_inits.push(format!("{}: Keyword.get(options, :{}, nil)", p.name, p.name));
         } else {
-            ["options \\\\ []".to_owned()]
-        };
-        let mut field_inits = vec!["registrations: []".to_owned()];
-
-        for p in &ctor.params {
-            if p.optional {
-                field_inits.push(format!("{}: Keyword.get(options, :{}, nil)", p.name, p.name));
-            } else {
-                field_inits.push(format!("{}: Keyword.fetch!(options, :{})", p.name, p.name));
-            }
-        }
-
-        push_elixir_doc(out, &ctor.doc, "doc");
-        let formatted_inits = field_inits
-            .iter()
-            .enumerate()
-            .map(|(i, init)| {
-                let comma = if i < field_inits.len() - 1 { "," } else { "" };
-                format!("      {}{}\n", init, comma)
-            })
-            .collect::<String>();
-        out.push_str(&render(
-            "service_api_constructor.ex.jinja",
-            crate::alef_context! {
-                params => params.join(", "),
-                formatted_inits => formatted_inits,
-            },
-        ));
-    }
-
-    for method in &service.configurators {
-        let method_name = &method.name;
-        let mut params = vec!["self".to_owned()];
-        for p in &method.params {
-            if p.optional {
-                params.push(format!("{} \\\\ nil", p.name));
-            } else {
-                params.push(p.name.clone());
-            }
-        }
-
-        push_elixir_doc(out, &method.doc, "doc");
-        let updates = method.params.iter().map(|p| p.name.as_str()).collect::<Vec<_>>();
-        out.push_str(&render(
-            "service_api_configurator.ex.jinja",
-            crate::alef_context! {
-                method_name => method_name,
-                params => params.join(", "),
-                updates => updates,
-            },
-        ));
-    }
-
-    for reg in &service.registrations {
-        gen_registration_method(out, reg, service, api, module_prefix);
-    }
-    gen_handler_wrappers(out, service, module_prefix);
-
-    gen_genserver_module(out, service, api);
-
-    for ep in &service.entrypoints {
-        let ep_name = &ep.method;
-        let mut params = vec!["self".to_owned()];
-        for p in &ep.params {
-            if p.optional {
-                params.push(format!("{} \\\\ nil", p.name));
-            } else {
-                params.push(p.name.clone());
-            }
-        }
-
-        match ep.kind {
-            EntrypointKind::Run => {
-                push_elixir_doc(out, &ep.doc, "doc");
-                let native_fn = format!("{}_{}", module_snake, ep_name);
-                let call_args = ep.params.iter().map(|p| format!(", {}", p.name)).collect::<String>();
-                out.push_str(&render(
-                    "service_api_entrypoint.ex.jinja",
-                    crate::alef_context! {
-                        ep_name => ep_name,
-                        params => params.join(", "),
-                        native_fn => native_fn,
-                        call_args => call_args,
-                    },
-                ));
-            }
-            EntrypointKind::Finalize => {
-                push_elixir_doc(out, &ep.doc, "doc");
-                let native_fn = format!("{}_{}", module_snake, ep_name);
-                let call_args = ep.params.iter().map(|p| format!(", {}", p.name)).collect::<String>();
-                out.push_str(&render(
-                    "service_api_entrypoint.ex.jinja",
-                    crate::alef_context! {
-                        ep_name => ep_name,
-                        params => params.join(", "),
-                        native_fn => native_fn,
-                        call_args => call_args,
-                    },
-                ));
-            }
+            field_inits.push(format!("{}: Keyword.fetch!(options, :{})", p.name, p.name));
         }
     }
 
-    out.push_str("end\n\n");
+    push_elixir_doc(out, &ctor.doc, "doc");
+    let formatted_inits = field_inits
+        .iter()
+        .enumerate()
+        .map(|(i, init)| {
+            let comma = if i < field_inits.len() - 1 { "," } else { "" };
+            format!("      {}{}\n", init, comma)
+        })
+        .collect::<String>();
+    out.push_str(&render(
+        "service_api_constructor.ex.jinja",
+        crate::alef_context! {
+            params => params.join(", "),
+            formatted_inits => formatted_inits,
+        },
+    ));
+}
+
+/// `self` followed by each parameter, optional ones defaulting to `nil`.
+fn elixir_self_params(params: &[crate::core::ir::ParamDef]) -> Vec<String> {
+    let mut list = vec!["self".to_owned()];
+    for p in params {
+        if p.optional {
+            list.push(format!("{} \\\\ nil", p.name));
+        } else {
+            list.push(p.name.clone());
+        }
+    }
+    list
+}
+
+fn push_configurator(out: &mut String, method: &crate::core::ir::MethodDef) {
+    let method_name = &method.name;
+    let params = elixir_self_params(&method.params);
+
+    push_elixir_doc(out, &method.doc, "doc");
+    let updates = method.params.iter().map(|p| p.name.as_str()).collect::<Vec<_>>();
+    out.push_str(&render(
+        "service_api_configurator.ex.jinja",
+        crate::alef_context! {
+            method_name => method_name,
+            params => params.join(", "),
+            updates => updates,
+        },
+    ));
+}
+
+fn push_entrypoint(out: &mut String, ep: &crate::core::ir::EntrypointDef, module_snake: &str) {
+    let ep_name = &ep.method;
+    let params = elixir_self_params(&ep.params);
+
+    push_elixir_doc(out, &ep.doc, "doc");
+    let native_fn = format!("{}_{}", module_snake, ep_name);
+    let call_args = ep.params.iter().map(|p| format!(", {}", p.name)).collect::<String>();
+    out.push_str(&render(
+        "service_api_entrypoint.ex.jinja",
+        crate::alef_context! {
+            ep_name => ep_name,
+            params => params.join(", "),
+            native_fn => native_fn,
+            call_args => call_args,
+        },
+    ));
 }
 
 fn gen_genserver_module(out: &mut String, service: &ServiceDef, _api: &ApiSurface) {

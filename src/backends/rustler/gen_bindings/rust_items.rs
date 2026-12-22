@@ -36,13 +36,13 @@ pub(super) fn gen_from_json_nif(typ: &crate::core::ir::TypeDef, core_import: &st
     )
 }
 
-/// Generate the rustler::init! macro invocation.
-pub(super) fn gen_nif_init(
+/// Sorted, de-duplicated NIF names the `rustler::init!` invocation exports.
+fn nif_exports(
     api: &ApiSurface,
     config: &ResolvedCrateConfig,
     exclude_functions: &AHashSet<String>,
     exclude_types: &AHashSet<&str>,
-) -> String {
+) -> Vec<String> {
     let mut exports = vec![];
 
     if let Some(reg) = config.custom_registrations.for_language(Language::Elixir) {
@@ -112,18 +112,12 @@ pub(super) fn gen_nif_init(
 
     exports.sort();
     exports.dedup();
-    let module = {
-        use heck::ToPascalCase;
-        format!("Elixir.{}.Native", config.elixir_app_name().to_pascal_case())
-    };
-    let opaque_types: Vec<&str> = api
-        .types
-        .iter()
-        .filter(|t| t.is_opaque && !t.is_trait && !exclude_types.contains(t.name.as_str()))
-        .map(|t| t.name.as_str())
-        .collect();
+    exports
+}
 
-    let streaming_handle_types: Vec<String> = config
+/// Resource struct names for the streaming adapters' handle types.
+fn streaming_handle_type_names(config: &ResolvedCrateConfig) -> Vec<String> {
+    config
         .adapters
         .iter()
         .filter(|a| matches!(a.pattern, crate::core::config::AdapterPattern::Streaming))
@@ -139,7 +133,29 @@ pub(super) fn gen_nif_init(
                 cased_public_type_name(Language::Elixir, &a.name)
             ))
         })
+        .collect()
+}
+
+/// Generate the rustler::init! macro invocation.
+pub(super) fn gen_nif_init(
+    api: &ApiSurface,
+    config: &ResolvedCrateConfig,
+    exclude_functions: &AHashSet<String>,
+    exclude_types: &AHashSet<&str>,
+) -> String {
+    let exports = nif_exports(api, config, exclude_functions, exclude_types);
+    let module = {
+        use heck::ToPascalCase;
+        format!("Elixir.{}.Native", config.elixir_app_name().to_pascal_case())
+    };
+    let opaque_types: Vec<&str> = api
+        .types
+        .iter()
+        .filter(|t| t.is_opaque && !t.is_trait && !exclude_types.contains(t.name.as_str()))
+        .map(|t| t.name.as_str())
         .collect();
+
+    let streaming_handle_types = streaming_handle_type_names(config);
 
     if !opaque_types.is_empty() || !streaming_handle_types.is_empty() {
         let mut registrations: Vec<String> = opaque_types

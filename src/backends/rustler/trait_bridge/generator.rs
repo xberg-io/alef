@@ -30,17 +30,9 @@ pub struct RustlerBridgeGenerator {
     pub forwardable_defaulted: std::collections::HashSet<String>,
 }
 
-/// Generate all trait bridge code for a given trait type and bridge config.
-pub fn gen_trait_bridge(
-    trait_type: &TypeDef,
-    bridge_cfg: &TraitBridgeConfig,
-    core_import: &str,
-    error_type: &str,
-    error_constructor: &str,
-    api: &ApiSurface,
-) -> anyhow::Result<BridgeOutput> {
-    let type_paths: HashMap<String, String> = api
-        .types
+/// Map every API type, enum and excluded type name to its `-`-normalised Rust path.
+fn collect_type_paths(api: &ApiSurface) -> HashMap<String, String> {
+    api.types
         .iter()
         .map(|t| (t.name.clone(), t.rust_path.replace('-', "_")))
         .chain(
@@ -53,7 +45,19 @@ pub fn gen_trait_bridge(
                 .iter()
                 .map(|(name, path)| (name.clone(), path.replace('-', "_"))),
         )
-        .collect();
+        .collect()
+}
+
+/// Generate all trait bridge code for a given trait type and bridge config.
+pub fn gen_trait_bridge(
+    trait_type: &TypeDef,
+    bridge_cfg: &TraitBridgeConfig,
+    core_import: &str,
+    error_type: &str,
+    error_constructor: &str,
+    api: &ApiSurface,
+) -> anyhow::Result<BridgeOutput> {
+    let type_paths = collect_type_paths(api);
 
     let is_visitor_bridge = bridge_cfg.type_alias.is_some()
         && bridge_cfg.register_fn.is_none()
