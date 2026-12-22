@@ -1,5 +1,5 @@
 {% if optional %}
-let {{ local }} = {{ parameter }}.map { xs -> RustVec<{{ name }}> in let v = RustVec<{{ name }}>(); for x in xs { v.push(value: x.__alefOwnedVectorInput()) }; return v }
+let {{ local }} = {{ parameter }}.map { xs -> RustVec<{{ name }}> in let __alefVec = RustVec<{{ name }}>(); for x in xs { __alefVec.push(value: x.__alefOwnedVectorInput()) }; return __alefVec }
 {% else %}
-let {{ local }}: RustVec<{{ name }}> = { let v = RustVec<{{ name }}>(); for x in {{ parameter }} { v.push(value: x.__alefOwnedVectorInput()) }; return v }()
+let {{ local }}: RustVec<{{ name }}> = { let __alefVec = RustVec<{{ name }}>(); for x in {{ parameter }} { __alefVec.push(value: x.__alefOwnedVectorInput()) }; return __alefVec }()
 {% endif %}

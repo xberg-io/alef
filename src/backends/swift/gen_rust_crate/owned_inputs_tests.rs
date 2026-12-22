@@ -115,7 +115,7 @@ fn borrowed_vector_elements_and_strings_keep_existing_lowering() {
         .unwrap()
         .content;
     assert!(
-        facade.contains("v.push(value: RustString(s))"),
+        facade.contains("__alefVec.push(value: RustString(s))"),
         "string vectors stay native"
     );
     let rust = &files

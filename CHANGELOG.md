@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Swift: vector-building forwarder closures use a `__alefVec` local, so a `Vec` parameter named `v` is no longer shadowed and iterated in place of the caller's array.
 - Swift: a struct field whose type reaches an `exclude_types` entry no longer gets a getter or constructor argument in the bridge crate, so swift-bridge no longer rejects the module with "Type must be declared with type Internal" (#1199).
 - Swift e2e: `Vec<String>` element reads on opaque parents call `as_str()`, the snake_case method swift-bridge defines on `RustStringRef`, instead of the nonexistent `asStr()` (#1198).
 - `bytes::Bytes`, `Option<Bytes>` and `&Bytes` function and method parameters now compile in the
