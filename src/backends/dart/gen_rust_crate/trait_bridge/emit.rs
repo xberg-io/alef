@@ -223,7 +223,6 @@ pub(crate) fn emit_trait_bridge(
             super_trait_path: plugin_path.as_deref(),
             source_crate_name,
             type_paths,
-            excluded_type_paths: &api.excluded_type_paths,
             lifetime_type_names,
         },
     );

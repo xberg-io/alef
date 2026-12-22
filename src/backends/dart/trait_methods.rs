@@ -7,18 +7,12 @@
 //! the factory and the bridge impl, and a method emitted as optional must have an
 //! optional callback and a default delegate.
 
-use crate::core::ir::{MethodDef, ParamDef, ReceiverKind, TypeRef};
+use crate::core::ir::{MethodDef, ParamDef, TypeRef};
 
 /// Methods without a receiver (or explicitly marked static) cannot be dispatched
 /// through the per-instance callback struct the Dart bridge stores in `Arc<dyn Trait>`.
 pub(crate) fn is_static_trait_method(method: &MethodDef) -> bool {
     method.is_static || method.receiver.is_none()
-}
-
-/// Whether a default delegate can forward the method as `Trait::method(self.0, ...)`. Other
-/// receivers only share access to the callback struct, so they repeat the callback dispatch.
-pub(crate) fn has_shared_receiver(method: &MethodDef) -> bool {
-    !is_static_trait_method(method) && matches!(method.receiver, Some(ReceiverKind::Ref))
 }
 
 /// A Rust-defaulted method that can be exposed as an optional Dart callback.
@@ -77,6 +71,7 @@ pub(crate) fn is_bridged_method(method: &MethodDef) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::ir::ReceiverKind;
 
     fn method(receiver: Option<ReceiverKind>, defaulted: bool) -> MethodDef {
         MethodDef {

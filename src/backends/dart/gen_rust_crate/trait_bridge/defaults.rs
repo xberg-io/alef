@@ -18,7 +18,6 @@ pub(super) struct DefaultDelegateContext<'a, 'm> {
     pub(super) super_trait_path: Option<&'a str>,
     pub(super) source_crate_name: &'a str,
     pub(super) type_paths: &'a std::collections::HashMap<String, String>,
-    pub(super) excluded_type_paths: &'a std::collections::BTreeMap<String, String>,
     pub(super) lifetime_type_names: &'a std::collections::HashSet<String>,
 }
 
