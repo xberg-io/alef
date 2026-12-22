@@ -19,8 +19,8 @@ fn dotnet_is_runnable() -> bool {
     })
 }
 
-fn make_fixture_surface() -> ApiSurface {
-    let constructor = MethodDef {
+fn fixture_constructor() -> MethodDef {
+    MethodDef {
         name: "new".to_owned(),
         params: vec![],
         return_type: TypeRef::Unit,
@@ -40,9 +40,53 @@ fn make_fixture_surface() -> ApiSurface {
         binding_excluded: false,
         binding_exclusion_reason: None,
         version: Default::default(),
-    };
+    }
+}
 
-    let registration = RegistrationDef {
+fn fixture_handler_contract() -> HandlerContractDef {
+    HandlerContractDef {
+        trait_name: "RequestHandler".to_owned(),
+        rust_path: "my_crate::RequestHandler".to_owned(),
+        dispatch: MethodDef {
+            name: "handle".to_owned(),
+            params: vec![ParamDef {
+                name: "req".to_owned(),
+                ty: TypeRef::Named("RequestData".to_owned()),
+                optional: false,
+                default: None,
+                ..ParamDef::default()
+            }],
+            return_type: TypeRef::Named("Response".to_owned()),
+            original_return_type: None,
+            is_async: true,
+            is_static: false,
+            error_type: None,
+            doc: "Handle a request.".to_owned(),
+            receiver: Some(crate::core::ir::ReceiverKind::Ref),
+            cfg: None,
+            sanitized: false,
+            trait_source: None,
+            returns_ref: false,
+            returns_cow: false,
+            return_newtype_wrapper: None,
+            has_default_impl: false,
+            binding_excluded: false,
+            binding_exclusion_reason: None,
+            version: Default::default(),
+        },
+        optional_methods: vec![],
+        wire_request_type: Some("RequestData".to_owned()),
+        wire_response_type: Some("Response".to_owned()),
+        dispatch_extra_params: vec![],
+        wire_param_name: None,
+        dispatch_return_type: None,
+        response_adapter: None,
+        doc: "Handler contract.".to_owned(),
+    }
+}
+
+fn fixture_registration() -> RegistrationDef {
+    RegistrationDef {
         method: "add_handler".to_owned(),
         callback_param: "handler".to_owned(),
         callback_contract: "RequestHandler".to_owned(),
@@ -90,7 +134,13 @@ fn make_fixture_surface() -> ApiSurface {
             },
         ],
         ..Default::default()
-    };
+    }
+}
+
+fn make_fixture_surface() -> ApiSurface {
+    let constructor = fixture_constructor();
+
+    let registration = fixture_registration();
 
     let run_entrypoint = EntrypointDef {
         method: "run".to_owned(),
@@ -108,45 +158,7 @@ fn make_fixture_surface() -> ApiSurface {
         doc: "Start the service.".to_owned(),
     };
 
-    let handler_contract = HandlerContractDef {
-        trait_name: "RequestHandler".to_owned(),
-        rust_path: "my_crate::RequestHandler".to_owned(),
-        dispatch: MethodDef {
-            name: "handle".to_owned(),
-            params: vec![ParamDef {
-                name: "req".to_owned(),
-                ty: TypeRef::Named("RequestData".to_owned()),
-                optional: false,
-                default: None,
-                ..ParamDef::default()
-            }],
-            return_type: TypeRef::Named("Response".to_owned()),
-            original_return_type: None,
-            is_async: true,
-            is_static: false,
-            error_type: None,
-            doc: "Handle a request.".to_owned(),
-            receiver: Some(crate::core::ir::ReceiverKind::Ref),
-            cfg: None,
-            sanitized: false,
-            trait_source: None,
-            returns_ref: false,
-            returns_cow: false,
-            return_newtype_wrapper: None,
-            has_default_impl: false,
-            binding_excluded: false,
-            binding_exclusion_reason: None,
-            version: Default::default(),
-        },
-        optional_methods: vec![],
-        wire_request_type: Some("RequestData".to_owned()),
-        wire_response_type: Some("Response".to_owned()),
-        dispatch_extra_params: vec![],
-        wire_param_name: None,
-        dispatch_return_type: None,
-        response_adapter: None,
-        doc: "Handler contract.".to_owned(),
-    };
+    let handler_contract = fixture_handler_contract();
 
     ApiSurface {
         crate_name: "test_crate".to_owned(),

@@ -40,23 +40,7 @@ pub(super) fn emit_kotlin_heterogeneous_default_deserializer(out: &mut String, e
     out.push_str("        val node = parser.codec.readTree<com.fasterxml.jackson.databind.JsonNode>(parser)\n");
     out.push_str("        if (node.isTextual) {\n");
     out.push_str("            return when (node.asText()) {\n");
-    for variant in &en.variants {
-        if !visible_variant_fields(variant).is_empty() {
-            continue;
-        }
-        let discriminator = wire_variant_value(
-            &variant.name,
-            variant.serde_rename.as_deref(),
-            en.serde_rename_all.as_deref(),
-        );
-        out.push_str("                \"");
-        out.push_str(&escape_kotlin_string(&discriminator));
-        out.push_str("\" -> ");
-        out.push_str(name);
-        out.push('.');
-        out.push_str(&variant.name);
-        out.push('\n');
-    }
+    emit_unit_variant_arms(out, en);
     out.push_str("                else -> throw com.fasterxml.jackson.databind.exc.InvalidFormatException(\n");
     out.push_str("                    parser, \"Unknown ");
     out.push_str(name);
@@ -77,6 +61,52 @@ pub(super) fn emit_kotlin_heterogeneous_default_deserializer(out: &mut String, e
     out.push_str("                if (!it.hasNext()) {\n");
     out.push_str("                    val payload = entry.value\n");
     out.push_str("                    return when (entry.key) {\n");
+    emit_data_variant_arms(out, en);
+    out.push_str("                        else -> throw com.fasterxml.jackson.databind.exc.InvalidFormatException(\n");
+    out.push_str("                            parser, \"Unknown ");
+    out.push_str(name);
+    out.push_str(" data variant\", entry.key, ");
+    out.push_str(name);
+    out.push_str("::class.java,\n");
+    out.push_str("                        )\n");
+    out.push_str("                    }\n");
+    out.push_str("                }\n");
+    out.push_str("            }\n");
+    out.push_str("        }\n");
+    out.push_str("        throw com.fasterxml.jackson.databind.exc.InvalidFormatException(\n");
+    out.push_str("            parser, \"Cannot deserialize ");
+    out.push_str(name);
+    out.push_str(": expected string or single-field object\", null, ");
+    out.push_str(name);
+    out.push_str("::class.java,\n");
+    out.push_str("        )\n");
+    out.push_str("    }\n");
+    out.push_str("}\n");
+}
+
+fn emit_unit_variant_arms(out: &mut String, en: &EnumDef) {
+    let name = &en.name;
+    for variant in &en.variants {
+        if !visible_variant_fields(variant).is_empty() {
+            continue;
+        }
+        let discriminator = wire_variant_value(
+            &variant.name,
+            variant.serde_rename.as_deref(),
+            en.serde_rename_all.as_deref(),
+        );
+        out.push_str("                \"");
+        out.push_str(&escape_kotlin_string(&discriminator));
+        out.push_str("\" -> ");
+        out.push_str(name);
+        out.push('.');
+        out.push_str(&variant.name);
+        out.push('\n');
+    }
+}
+
+fn emit_data_variant_arms(out: &mut String, en: &EnumDef) {
+    let name = &en.name;
     for variant in &en.variants {
         let fields = visible_variant_fields(variant);
         // Genuine unit variants are decoded by the textual arm above. A variant whose fields were
@@ -126,26 +156,81 @@ pub(super) fn emit_kotlin_heterogeneous_default_deserializer(out: &mut String, e
             out.push_str("::class.java)\n");
         }
     }
-    out.push_str("                        else -> throw com.fasterxml.jackson.databind.exc.InvalidFormatException(\n");
-    out.push_str("                            parser, \"Unknown ");
+}
+
+fn emit_serializer_variant_arm(out: &mut String, en: &EnumDef, variant: &crate::core::ir::EnumVariant) {
+    let name = &en.name;
+    let discriminator = wire_variant_value(
+        &variant.name,
+        variant.serde_rename.as_deref(),
+        en.serde_rename_all.as_deref(),
+    );
+    out.push_str("            is ");
     out.push_str(name);
-    out.push_str(" data variant\", entry.key, ");
-    out.push_str(name);
-    out.push_str("::class.java,\n");
-    out.push_str("                        )\n");
-    out.push_str("                    }\n");
-    out.push_str("                }\n");
-    out.push_str("            }\n");
-    out.push_str("        }\n");
-    out.push_str("        throw com.fasterxml.jackson.databind.exc.InvalidFormatException(\n");
-    out.push_str("            parser, \"Cannot deserialize ");
-    out.push_str(name);
-    out.push_str(": expected string or single-field object\", null, ");
-    out.push_str(name);
-    out.push_str("::class.java,\n");
-    out.push_str("        )\n");
-    out.push_str("    }\n");
-    out.push_str("}\n");
+    out.push('.');
+    out.push_str(&variant.name);
+    let fields = visible_variant_fields(variant);
+    if fields.is_empty() {
+        out.push_str(" -> gen.writeString(\"");
+        out.push_str(&escape_kotlin_string(&discriminator));
+        out.push_str("\")\n");
+    } else if tuple_array_arity(variant).is_some() {
+        out.push_str(" -> {\n");
+        out.push_str("                gen.writeStartObject()\n");
+        out.push_str("                gen.writeFieldName(\"");
+        out.push_str(&escape_kotlin_string(&discriminator));
+        out.push_str("\")\n");
+        emit_tuple_array_payload_write(out, PAYLOAD_INDENT, variant, "value");
+        out.push_str("                gen.writeEndObject()\n");
+        out.push_str("            }\n");
+    } else if is_newtype_variant(variant) {
+        let (idx, field) = fields[0];
+        let field_name = kotlin_field_name_with_type(
+            &field.name,
+            idx,
+            match &field.ty {
+                TypeRef::Named(n) => Some(n.as_str()),
+                TypeRef::String => Some("String"),
+                TypeRef::Primitive(p) => Some(primitive_type_name(p)),
+                _ => None,
+            },
+            &variant.name,
+            fields.len(),
+        );
+        out.push_str(" -> {\n");
+        out.push_str("                gen.writeStartObject()\n");
+        out.push_str("                gen.writeFieldName(\"");
+        out.push_str(&escape_kotlin_string(&discriminator));
+        out.push_str("\")\n");
+        let payload_expr = format!("value.{field_name}");
+        if !runtime_typed::try_emit_runtime_typed_payload_write(
+            out,
+            PAYLOAD_INDENT,
+            &payload_expr,
+            &field.ty,
+            field.optional,
+        ) {
+            out.push_str(PAYLOAD_INDENT);
+            out.push_str("mapper.writeValue(gen, ");
+            out.push_str(&payload_expr);
+            out.push_str(")\n");
+        }
+        out.push_str("                gen.writeEndObject()\n");
+        out.push_str("            }\n");
+    } else {
+        out.push_str(" -> {\n");
+        out.push_str("                gen.writeStartObject()\n");
+        out.push_str("                gen.writeFieldName(\"");
+        out.push_str(&escape_kotlin_string(&discriminator));
+        out.push_str("\")\n");
+        out.push_str("                mapper.writeValue(gen, value as ");
+        out.push_str(name);
+        out.push('.');
+        out.push_str(&variant.name);
+        out.push_str(")\n");
+        out.push_str("                gen.writeEndObject()\n");
+        out.push_str("            }\n");
+    }
 }
 
 /// Emit a Jackson `StdSerializer` for a sealed class whose enum uses the default
@@ -180,77 +265,7 @@ pub(super) fn emit_kotlin_heterogeneous_default_serializer(out: &mut String, en:
     out.push_str("        val mapper = (gen.codec as? com.fasterxml.jackson.databind.ObjectMapper) ?: com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules()\n");
     out.push_str("        when (value) {\n");
     for variant in &en.variants {
-        let discriminator = wire_variant_value(
-            &variant.name,
-            variant.serde_rename.as_deref(),
-            en.serde_rename_all.as_deref(),
-        );
-        out.push_str("            is ");
-        out.push_str(name);
-        out.push('.');
-        out.push_str(&variant.name);
-        let fields = visible_variant_fields(variant);
-        if fields.is_empty() {
-            out.push_str(" -> gen.writeString(\"");
-            out.push_str(&escape_kotlin_string(&discriminator));
-            out.push_str("\")\n");
-        } else if tuple_array_arity(variant).is_some() {
-            out.push_str(" -> {\n");
-            out.push_str("                gen.writeStartObject()\n");
-            out.push_str("                gen.writeFieldName(\"");
-            out.push_str(&escape_kotlin_string(&discriminator));
-            out.push_str("\")\n");
-            emit_tuple_array_payload_write(out, PAYLOAD_INDENT, variant, "value");
-            out.push_str("                gen.writeEndObject()\n");
-            out.push_str("            }\n");
-        } else if is_newtype_variant(variant) {
-            let (idx, field) = fields[0];
-            let field_name = kotlin_field_name_with_type(
-                &field.name,
-                idx,
-                match &field.ty {
-                    TypeRef::Named(n) => Some(n.as_str()),
-                    TypeRef::String => Some("String"),
-                    TypeRef::Primitive(p) => Some(primitive_type_name(p)),
-                    _ => None,
-                },
-                &variant.name,
-                fields.len(),
-            );
-            out.push_str(" -> {\n");
-            out.push_str("                gen.writeStartObject()\n");
-            out.push_str("                gen.writeFieldName(\"");
-            out.push_str(&escape_kotlin_string(&discriminator));
-            out.push_str("\")\n");
-            let payload_expr = format!("value.{field_name}");
-            if !runtime_typed::try_emit_runtime_typed_payload_write(
-                out,
-                PAYLOAD_INDENT,
-                &payload_expr,
-                &field.ty,
-                field.optional,
-            ) {
-                out.push_str(PAYLOAD_INDENT);
-                out.push_str("mapper.writeValue(gen, ");
-                out.push_str(&payload_expr);
-                out.push_str(")\n");
-            }
-            out.push_str("                gen.writeEndObject()\n");
-            out.push_str("            }\n");
-        } else {
-            out.push_str(" -> {\n");
-            out.push_str("                gen.writeStartObject()\n");
-            out.push_str("                gen.writeFieldName(\"");
-            out.push_str(&escape_kotlin_string(&discriminator));
-            out.push_str("\")\n");
-            out.push_str("                mapper.writeValue(gen, value as ");
-            out.push_str(name);
-            out.push('.');
-            out.push_str(&variant.name);
-            out.push_str(")\n");
-            out.push_str("                gen.writeEndObject()\n");
-            out.push_str("            }\n");
-        }
+        emit_serializer_variant_arm(out, en, variant);
     }
     out.push_str("        }\n");
     out.push_str("    }\n");

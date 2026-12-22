@@ -9,21 +9,21 @@ mod errors;
 mod methods;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_defaults;
+#[cfg(test)]
+mod tests_unions;
 mod types;
 
-// `tests.rs` above is already at this repo's 1,000-line file-size cap (grandfathered), so new
-// coverage for the `&mut` DTO write-back fix (issue #380) lives in its own module instead of
-// growing that file.
+// Coverage for the `&mut` DTO write-back fix (issue #380) lives in its own module.
 #[cfg(test)]
 mod mut_writeback_tests;
 
-// Same reason as `mut_writeback_tests` above: task #558's optional-enum-default security fix
-// gets its own module instead of growing the already-over-cap `tests.rs`.
+// Task #558's optional-enum-default security fix has its own module.
 #[cfg(test)]
 mod optional_enum_default_tests;
 
-// Same reason again: the named-`#[serde(default = "path")]` deferral coverage gets its own module
-// rather than growing the already-over-cap `tests.rs`.
+// The named-`#[serde(default = "path")]` deferral coverage has its own module.
 #[cfg(test)]
 mod named_serde_default_tests;
 

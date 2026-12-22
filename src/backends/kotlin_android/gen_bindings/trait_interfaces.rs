@@ -21,27 +21,7 @@ pub(super) fn emit_trait_interfaces(
 ) {
     let kotlin_android_excluded_function_names = naming::excluded_function_names(config);
 
-    let mut effective_excluded_types: std::collections::HashSet<String> = config
-        .kotlin_android
-        .as_ref()
-        .map(|c| c.exclude_types.iter().cloned().collect())
-        .unwrap_or_default();
-    for bridge in config.trait_bridges_for(Language::KotlinAndroid) {
-        if bridge.exclude_languages.iter().any(|l| l == "kotlin_android")
-            && let Some(alias) = &bridge.type_alias
-        {
-            effective_excluded_types.insert(alias.clone());
-        }
-        if let Some(name) = bridge.param_name.as_deref()
-            && kotlin_android_excluded_function_names.contains(name)
-            && let Some(alias) = &bridge.type_alias
-        {
-            effective_excluded_types.insert(alias.clone());
-        }
-    }
-    for name in api.excluded_type_paths.keys() {
-        effective_excluded_types.insert(name.clone());
-    }
+    let effective_excluded_types = effective_excluded_types(api, config, &kotlin_android_excluded_function_names);
 
     for bridge in config.trait_bridges_for(Language::KotlinAndroid) {
         if bridge
@@ -65,40 +45,14 @@ pub(super) fn emit_trait_interfaces(
             continue;
         };
 
-        let interface_name = format!("I{}", trait_def.name);
-        let mut imports = BTreeSet::new();
-        let mut body = String::new();
-        emit_kdoc_pub(&mut body, &trait_def.doc, "");
-        body.push_str(&template_env::render(
-            "trait_interface_header.jinja",
-            crate::alef_context! {
-                interface_name => interface_name,
-            },
-        ));
-        if bridge.super_trait.is_some() {
-            body.push_str("    fun name(): String\n");
-            body.push_str("    fun version(): String\n");
-            body.push_str("    fun initialize() {}\n");
-            body.push_str("    fun shutdown() {}\n");
-            body.push_str("    fun description(): String = \"\"\n");
-            body.push_str("    fun author(): String = \"\"\n");
-        }
-        emit_trait_methods(
+        files.push(emit_trait_interface_file(
             api,
             bridge,
             trait_def,
             &effective_excluded_types,
-            &mut imports,
-            &mut body,
-        );
-        body.push_str("}\n");
-
-        let content = assemble_kt_content(package, &imports, &body);
-        files.push(GeneratedFile {
-            path: kotlin_source_dir.join(format!("{interface_name}.kt")),
-            content,
-            generated_header: false,
-        });
+            kotlin_source_dir,
+            package,
+        ));
 
         let bridge_class = bridge_class_name(&config.name);
         for (filename, bridge_content) in trait_bridge::gen_trait_bridge_files_with_exceptions(
@@ -119,6 +73,79 @@ pub(super) fn emit_trait_interfaces(
                 generated_header: false,
             });
         }
+    }
+}
+
+fn effective_excluded_types(
+    api: &ApiSurface,
+    config: &ResolvedCrateConfig,
+    kotlin_android_excluded_function_names: &std::collections::HashSet<&str>,
+) -> std::collections::HashSet<String> {
+    let mut effective_excluded_types: std::collections::HashSet<String> = config
+        .kotlin_android
+        .as_ref()
+        .map(|c| c.exclude_types.iter().cloned().collect())
+        .unwrap_or_default();
+    for bridge in config.trait_bridges_for(Language::KotlinAndroid) {
+        if bridge.exclude_languages.iter().any(|l| l == "kotlin_android")
+            && let Some(alias) = &bridge.type_alias
+        {
+            effective_excluded_types.insert(alias.clone());
+        }
+        if let Some(name) = bridge.param_name.as_deref()
+            && kotlin_android_excluded_function_names.contains(name)
+            && let Some(alias) = &bridge.type_alias
+        {
+            effective_excluded_types.insert(alias.clone());
+        }
+    }
+    for name in api.excluded_type_paths.keys() {
+        effective_excluded_types.insert(name.clone());
+    }
+    effective_excluded_types
+}
+
+fn emit_trait_interface_file(
+    api: &ApiSurface,
+    bridge: &TraitBridgeConfig,
+    trait_def: &TypeDef,
+    effective_excluded_types: &std::collections::HashSet<String>,
+    kotlin_source_dir: &Path,
+    package: &str,
+) -> GeneratedFile {
+    let interface_name = format!("I{}", trait_def.name);
+    let mut imports = BTreeSet::new();
+    let mut body = String::new();
+    emit_kdoc_pub(&mut body, &trait_def.doc, "");
+    body.push_str(&template_env::render(
+        "trait_interface_header.jinja",
+        crate::alef_context! {
+            interface_name => interface_name,
+        },
+    ));
+    if bridge.super_trait.is_some() {
+        body.push_str("    fun name(): String\n");
+        body.push_str("    fun version(): String\n");
+        body.push_str("    fun initialize() {}\n");
+        body.push_str("    fun shutdown() {}\n");
+        body.push_str("    fun description(): String = \"\"\n");
+        body.push_str("    fun author(): String = \"\"\n");
+    }
+    emit_trait_methods(
+        api,
+        bridge,
+        trait_def,
+        effective_excluded_types,
+        &mut imports,
+        &mut body,
+    );
+    body.push_str("}\n");
+
+    let content = assemble_kt_content(package, &imports, &body);
+    GeneratedFile {
+        path: kotlin_source_dir.join(format!("{interface_name}.kt")),
+        content,
+        generated_header: false,
     }
 }
 

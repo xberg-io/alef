@@ -220,6 +220,45 @@ fn gen_visitor_bridge(package: &str, visitor: &VisitorGeneration) -> String {
         stub_calls.push(format!("registerStubs{i}(offset)"));
     }
 
+    let stub_methods = register_stub_methods(visitor);
+
+    // An upcall that throws has no discriminant of its own on the wire: the exception is parked in
+    // `visitorError` and rethrown once the native call returns, so the code handed back to C only
+    // has to be a value the native side can act on. The default variant is that value. ~keep
+    let error_result_constant = format!(
+        "VISIT_RESULT_{}",
+        to_class_name(&visitor.default_variant).to_uppercase()
+    );
+    let mut handle_methods = Vec::new();
+    for spec in &visitor.callbacks {
+        let mut method = String::new();
+        gen_handle_method(&mut method, spec, &visitor.context_type, &error_result_constant);
+        handle_methods.push(method);
+    }
+    let (result_constants, result_cases) = result_variant_contexts(visitor);
+
+    crate::backends::java::template_env::render(
+        "visitor_bridge.jinja",
+        crate::alef_context! {
+            header => header,
+            package => package,
+            trait_name => &visitor.trait_name,
+            context_type => &visitor.context_type,
+            context_layout => visitor.context_decoding.layout.trim_end_matches('\n'),
+            decode_context => visitor.context_decoding.decode_method.trim_end_matches('\n'),
+            result_type => &visitor.result_type,
+            num_callbacks => num_callbacks,
+            num_fields => num_fields,
+            stub_calls => stub_calls,
+            stub_methods => stub_methods,
+            handle_methods => handle_methods,
+            result_constants => result_constants,
+            result_cases => result_cases,
+        },
+    )
+}
+
+fn register_stub_methods(visitor: &VisitorGeneration) -> Vec<String> {
     let mut stub_methods = Vec::new();
     for (chunk_idx, chunk) in visitor.callbacks.chunks(CHUNK_SIZE).enumerate() {
         let method_num = chunk_idx + 1;
@@ -258,20 +297,10 @@ fn gen_visitor_bridge(package: &str, visitor: &VisitorGeneration) -> String {
         method.push_str("    }\n");
         stub_methods.push(method);
     }
+    stub_methods
+}
 
-    // An upcall that throws has no discriminant of its own on the wire: the exception is parked in
-    // `visitorError` and rethrown once the native call returns, so the code handed back to C only
-    // has to be a value the native side can act on. The default variant is that value. ~keep
-    let error_result_constant = format!(
-        "VISIT_RESULT_{}",
-        to_class_name(&visitor.default_variant).to_uppercase()
-    );
-    let mut handle_methods = Vec::new();
-    for spec in &visitor.callbacks {
-        let mut method = String::new();
-        gen_handle_method(&mut method, spec, &visitor.context_type, &error_result_constant);
-        handle_methods.push(method);
-    }
+fn result_variant_contexts(visitor: &VisitorGeneration) -> (Vec<minijinja::Value>, Vec<minijinja::Value>) {
     let result_constants: Vec<_> = visitor
         .result_variants
         .iter()
@@ -294,26 +323,7 @@ fn gen_visitor_bridge(package: &str, visitor: &VisitorGeneration) -> String {
             }
         })
         .collect();
-
-    crate::backends::java::template_env::render(
-        "visitor_bridge.jinja",
-        crate::alef_context! {
-            header => header,
-            package => package,
-            trait_name => &visitor.trait_name,
-            context_type => &visitor.context_type,
-            context_layout => visitor.context_decoding.layout.trim_end_matches('\n'),
-            decode_context => visitor.context_decoding.decode_method.trim_end_matches('\n'),
-            result_type => &visitor.result_type,
-            num_callbacks => num_callbacks,
-            num_fields => num_fields,
-            stub_calls => stub_calls,
-            stub_methods => stub_methods,
-            handle_methods => handle_methods,
-            result_constants => result_constants,
-            result_cases => result_cases,
-        },
-    )
+    (result_constants, result_cases)
 }
 
 fn callbacks_from_trait(trait_def: &TypeDef, context_type: &str, result_type: &str) -> Vec<CallbackSpec> {
@@ -665,73 +675,12 @@ pub(super) mod tests {
                 type_def(
                     trait_name,
                     true,
-                    vec![MethodDef {
-                        name: "inspect".to_string(),
-                        params: vec![
-                            param("context", TypeRef::Named(context_type.to_string())),
-                            param("label", TypeRef::String),
-                        ],
-                        return_type: TypeRef::Named(result_type.to_string()),
-                        original_return_type: None,
-                        is_async: false,
-                        is_static: false,
-                        error_type: None,
-                        doc: "Inspect a neutral node.".to_string(),
-                        receiver: Some(ReceiverKind::RefMut),
-                        cfg: None,
-                        sanitized: false,
-                        trait_source: None,
-                        returns_ref: false,
-                        returns_cow: false,
-                        return_newtype_wrapper: None,
-                        has_default_impl: true,
-                        binding_excluded: false,
-                        binding_exclusion_reason: None,
-                        version: Default::default(),
-                    }],
+                    vec![inspect_method(context_type, result_type)],
                     vec![],
                 ),
             ],
             functions: vec![],
-            enums: vec![EnumDef {
-                is_non_exhaustive: false,
-                name: result_type.to_string(),
-                rust_path: format!("demo::{result_type}"),
-                original_rust_path: String::new(),
-                variants: vec![
-                    EnumVariant {
-                        name: "Proceed".to_string(),
-                        is_default: true,
-                        ..EnumVariant::default()
-                    },
-                    EnumVariant {
-                        name: "DropNode".to_string(),
-                        ..EnumVariant::default()
-                    },
-                    EnumVariant {
-                        name: "ReplaceWith".to_string(),
-                        fields: vec![field("value", TypeRef::String)],
-                        is_tuple: true,
-                        ..EnumVariant::default()
-                    },
-                ],
-                methods: vec![],
-                doc: String::new(),
-                cfg: None,
-                is_copy: false,
-                has_serde: true,
-                has_default: false,
-                serde_content: None,
-                serde_tag: None,
-                serde_untagged: false,
-                serde_rename_all: None,
-                rename_all_fields: None,
-                binding_excluded: false,
-                binding_exclusion_reason: None,
-                excluded_variants: vec![],
-                version: Default::default(),
-                ..Default::default()
-            }],
+            enums: vec![result_enum(result_type)],
             errors: vec![],
             excluded_type_paths: Default::default(),
             excluded_trait_names: Default::default(),
@@ -739,6 +688,75 @@ pub(super) mod tests {
             handler_contracts: vec![],
             unsupported_public_items: Vec::new(),
             unresolved_modules: Vec::new(),
+        }
+    }
+
+    fn inspect_method(context_type: &str, result_type: &str) -> MethodDef {
+        MethodDef {
+            name: "inspect".to_string(),
+            params: vec![
+                param("context", TypeRef::Named(context_type.to_string())),
+                param("label", TypeRef::String),
+            ],
+            return_type: TypeRef::Named(result_type.to_string()),
+            original_return_type: None,
+            is_async: false,
+            is_static: false,
+            error_type: None,
+            doc: "Inspect a neutral node.".to_string(),
+            receiver: Some(ReceiverKind::RefMut),
+            cfg: None,
+            sanitized: false,
+            trait_source: None,
+            returns_ref: false,
+            returns_cow: false,
+            return_newtype_wrapper: None,
+            has_default_impl: true,
+            binding_excluded: false,
+            binding_exclusion_reason: None,
+            version: Default::default(),
+        }
+    }
+
+    fn result_enum(result_type: &str) -> EnumDef {
+        EnumDef {
+            is_non_exhaustive: false,
+            name: result_type.to_string(),
+            rust_path: format!("demo::{result_type}"),
+            original_rust_path: String::new(),
+            variants: vec![
+                EnumVariant {
+                    name: "Proceed".to_string(),
+                    is_default: true,
+                    ..EnumVariant::default()
+                },
+                EnumVariant {
+                    name: "DropNode".to_string(),
+                    ..EnumVariant::default()
+                },
+                EnumVariant {
+                    name: "ReplaceWith".to_string(),
+                    fields: vec![field("value", TypeRef::String)],
+                    is_tuple: true,
+                    ..EnumVariant::default()
+                },
+            ],
+            methods: vec![],
+            doc: String::new(),
+            cfg: None,
+            is_copy: false,
+            has_serde: true,
+            has_default: false,
+            serde_content: None,
+            serde_tag: None,
+            serde_untagged: false,
+            serde_rename_all: None,
+            rename_all_fields: None,
+            binding_excluded: false,
+            binding_exclusion_reason: None,
+            excluded_variants: vec![],
+            version: Default::default(),
+            ..Default::default()
         }
     }
 

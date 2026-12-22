@@ -309,12 +309,8 @@ mod tests {
         EntrypointDef, EntrypointKind, HandlerContractDef, MethodDef, ParamDef, RegistrationDef, ServiceDef, TypeRef,
     };
 
-    /// Construct a minimal but realistic [`ApiSurface`] that exercises:
-    /// - A service with a constructor, one registration (bound to a handler contract),
-    ///   and Run entrypoint.
-    /// - One [`HandlerContractDef`] with wire request/response DTO names.
-    fn make_fixture_surface() -> ApiSurface {
-        let constructor = MethodDef {
+    fn fixture_constructor() -> MethodDef {
+        MethodDef {
             name: "new".to_owned(),
             params: vec![],
             return_type: TypeRef::Unit,
@@ -334,44 +330,11 @@ mod tests {
             binding_excluded: false,
             binding_exclusion_reason: None,
             version: Default::default(),
-        };
+        }
+    }
 
-        let registration = RegistrationDef {
-            method: "add_handler".to_owned(),
-            callback_param: "handler".to_owned(),
-            callback_contract: "RequestHandler".to_owned(),
-            metadata_params: vec![ParamDef {
-                name: "path".to_owned(),
-                ty: TypeRef::String,
-                optional: false,
-                default: None,
-                ..ParamDef::default()
-            }],
-            receiver: Some(crate::core::ir::ReceiverKind::RefMut),
-            return_type: TypeRef::Unit,
-            error_type: Some("HandlerError".to_owned()),
-            doc: "Register a request handler.".to_owned(),
-            variants: vec![],
-            ..Default::default()
-        };
-
-        let run_entrypoint = EntrypointDef {
-            method: "run".to_owned(),
-            kind: EntrypointKind::Run,
-            is_async: true,
-            params: vec![ParamDef {
-                name: "addr".to_owned(),
-                ty: TypeRef::String,
-                optional: false,
-                default: None,
-                ..ParamDef::default()
-            }],
-            return_type: TypeRef::Unit,
-            error_type: Some("IoError".to_owned()),
-            doc: "Start the service.".to_owned(),
-        };
-
-        let handler_contract = HandlerContractDef {
+    fn fixture_handler_contract() -> HandlerContractDef {
+        HandlerContractDef {
             trait_name: "RequestHandler".to_owned(),
             rust_path: "my_crate::RequestHandler".to_owned(),
             dispatch: MethodDef {
@@ -409,7 +372,52 @@ mod tests {
             dispatch_return_type: None,
             response_adapter: None,
             doc: "Handler contract.".to_owned(),
+        }
+    }
+
+    /// Construct a minimal but realistic [`ApiSurface`] that exercises:
+    /// - A service with a constructor, one registration (bound to a handler contract),
+    ///   and Run entrypoint.
+    /// - One [`HandlerContractDef`] with wire request/response DTO names.
+    fn make_fixture_surface() -> ApiSurface {
+        let constructor = fixture_constructor();
+
+        let registration = RegistrationDef {
+            method: "add_handler".to_owned(),
+            callback_param: "handler".to_owned(),
+            callback_contract: "RequestHandler".to_owned(),
+            metadata_params: vec![ParamDef {
+                name: "path".to_owned(),
+                ty: TypeRef::String,
+                optional: false,
+                default: None,
+                ..ParamDef::default()
+            }],
+            receiver: Some(crate::core::ir::ReceiverKind::RefMut),
+            return_type: TypeRef::Unit,
+            error_type: Some("HandlerError".to_owned()),
+            doc: "Register a request handler.".to_owned(),
+            variants: vec![],
+            ..Default::default()
         };
+
+        let run_entrypoint = EntrypointDef {
+            method: "run".to_owned(),
+            kind: EntrypointKind::Run,
+            is_async: true,
+            params: vec![ParamDef {
+                name: "addr".to_owned(),
+                ty: TypeRef::String,
+                optional: false,
+                default: None,
+                ..ParamDef::default()
+            }],
+            return_type: TypeRef::Unit,
+            error_type: Some("IoError".to_owned()),
+            doc: "Start the service.".to_owned(),
+        };
+
+        let handler_contract = fixture_handler_contract();
 
         ApiSurface {
             crate_name: "test_crate".to_owned(),

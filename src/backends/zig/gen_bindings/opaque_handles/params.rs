@@ -98,14 +98,8 @@ pub(super) fn param_zig_type_with_enums(
     if optional { format!("?{inner}") } else { inner }
 }
 
-/// Emit allocation/conversion lines for a static method parameter before the C call.
-pub(super) fn emit_static_method_param_conversion(
-    p: &ParamDef,
-    prefix: &str,
-    struct_names: &HashSet<String>,
-    enum_names: &HashSet<String>,
-    out: &mut String,
-) {
+/// Emit the conversion for an enum, string or optional-string parameter; `false` when `p` is none of these.
+fn emit_scalar_param_conversion(p: &ParamDef, enum_names: &HashSet<String>, out: &mut String) -> bool {
     let name = &p.name;
 
     if let TypeRef::Named(type_name) = &p.ty
@@ -118,7 +112,7 @@ pub(super) fn emit_static_method_param_conversion(
                 name => name,
             },
         ));
-        return;
+        return true;
     }
 
     if matches!(&p.ty, TypeRef::String | TypeRef::Path) {
@@ -129,7 +123,7 @@ pub(super) fn emit_static_method_param_conversion(
                 name => name,
             },
         ));
-        return;
+        return true;
     }
 
     if p.optional
@@ -147,6 +141,22 @@ pub(super) fn emit_static_method_param_conversion(
                 capture => "s",
             },
         ));
+        return true;
+    }
+    false
+}
+
+/// Emit allocation/conversion lines for a static method parameter before the C call.
+pub(super) fn emit_static_method_param_conversion(
+    p: &ParamDef,
+    prefix: &str,
+    struct_names: &HashSet<String>,
+    enum_names: &HashSet<String>,
+    out: &mut String,
+) {
+    let name = &p.name;
+
+    if emit_scalar_param_conversion(p, enum_names, out) {
         return;
     }
 
@@ -316,6 +326,17 @@ pub(super) fn emit_method_param_conversion(
         return;
     }
 
+    emit_aggregate_param_conversion(p, prefix, struct_names, json_error_return, out);
+}
+
+fn emit_aggregate_param_conversion(
+    p: &ParamDef,
+    prefix: &str,
+    struct_names: &HashSet<String>,
+    json_error_return: &str,
+    out: &mut String,
+) {
+    let name = &p.name;
     match &p.ty {
         TypeRef::String | TypeRef::Path | TypeRef::Vec(_) | TypeRef::Map(_, _) => {
             out.push_str(&render(

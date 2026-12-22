@@ -34,26 +34,7 @@ use crate::docs::clean_doc;
 /// C FFI layer surfaces `ALEF_FFI_UNKNOWN_ERROR`. It must never resolve to an
 /// arbitrary declared variant, which would report a specific, wrong error.
 pub(crate) fn emit_helpers(prefix: &str, declared_errors: &[ErrorDef], out: &mut String) {
-    let free_symbol = c_consumer::free_string_symbol(prefix);
-    let error_code_symbol = c_consumer::last_error_code_symbol(prefix);
-    let error_context_symbol = c_consumer::last_error_context_symbol(prefix);
-
-    out.push_str("/// Free a string allocated by the FFI layer.\n");
-    out.push_str(&crate::backends::zig::template_env::render(
-        "helper_free_string_doc1.jinja",
-        crate::alef_context! {
-            prefix => prefix,
-        },
-    ));
-    out.push_str("/// Do NOT call this twice on the same pointer.\n");
-    out.push_str("pub fn _free_string(ptr: [*c]u8) void {\n");
-    out.push_str(&crate::backends::zig::template_env::render(
-        "helper_free_string_doc2.jinja",
-        crate::alef_context! {
-            free_symbol => free_symbol,
-        },
-    ));
-    out.push_str("}\n\n");
+    emit_free_string_helper(prefix, out);
 
     out.push_str("/// Binding-owned copy of the last error message captured by\n");
     out.push_str("/// `_capture_error_message`. Freed and replaced each time a new error is\n");
@@ -84,6 +65,36 @@ pub(crate) fn emit_helpers(prefix: &str, declared_errors: &[ErrorDef], out: &mut
         capture_details = capture_details_statements(prefix, &details);
     }
 
+    emit_capture_error_helper(prefix, &capture_details, out);
+
+    emit_error_dispatch(prefix, declared_errors, out);
+}
+
+fn emit_free_string_helper(prefix: &str, out: &mut String) {
+    let free_symbol = c_consumer::free_string_symbol(prefix);
+
+    out.push_str("/// Free a string allocated by the FFI layer.\n");
+    out.push_str(&crate::backends::zig::template_env::render(
+        "helper_free_string_doc1.jinja",
+        crate::alef_context! {
+            prefix => prefix,
+        },
+    ));
+    out.push_str("/// Do NOT call this twice on the same pointer.\n");
+    out.push_str("pub fn _free_string(ptr: [*c]u8) void {\n");
+    out.push_str(&crate::backends::zig::template_env::render(
+        "helper_free_string_doc2.jinja",
+        crate::alef_context! {
+            free_symbol => free_symbol,
+        },
+    ));
+    out.push_str("}\n\n");
+}
+
+fn emit_capture_error_helper(prefix: &str, capture_details: &str, out: &mut String) {
+    let error_code_symbol = c_consumer::last_error_code_symbol(prefix);
+    let error_context_symbol = c_consumer::last_error_context_symbol(prefix);
+
     out.push_str("/// Copy the FFI layer's current error message into binding-owned storage.\n");
     out.push_str(&format!(
         "/// Must run before any deferred `_free` call: every `{prefix}_*` FFI entry point\n"
@@ -99,7 +110,7 @@ pub(crate) fn emit_helpers(prefix: &str, declared_errors: &[ErrorDef], out: &mut
         },
     ));
     out.push_str("    if (_code == 0) return;\n");
-    out.push_str(&capture_details);
+    out.push_str(capture_details);
     out.push_str(&crate::backends::zig::template_env::render(
         "helper_last_error_ctx.jinja",
         crate::alef_context! {
@@ -111,6 +122,10 @@ pub(crate) fn emit_helpers(prefix: &str, declared_errors: &[ErrorDef], out: &mut
     out.push_str("    if (_captured_error) |_old| std.heap.c_allocator.free(_old);\n");
     out.push_str("    _captured_error = std.heap.c_allocator.dupe(u8, _msg) catch null;\n");
     out.push_str("}\n\n");
+}
+
+fn emit_error_dispatch(prefix: &str, declared_errors: &[ErrorDef], out: &mut String) {
+    let error_code_symbol = c_consumer::last_error_code_symbol(prefix);
 
     let dispatching: Vec<&ErrorDef> = declared_errors
         .iter()

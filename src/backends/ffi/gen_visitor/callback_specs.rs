@@ -47,94 +47,92 @@ pub(crate) fn callback_specs_from_trait(
         tracing::warn!("gen_visitor(ffi): visitor callbacks require configured context_type and result_type metadata");
         return Vec::new();
     };
-    let mut specs = Vec::with_capacity(trait_def.methods.len());
-    'methods: for m in &trait_def.methods {
-        if m.trait_source.is_some() {
-            continue;
-        }
-        if !matches!(&m.return_type, TypeRef::Named(name) if name == &protocol.result_type) {
-            tracing::warn!(
-                "gen_visitor(ffi): skip method `{}` — visitor callbacks require `{}` return type",
-                m.name,
-                protocol.result_type
-            );
-            continue;
-        }
-        if !m
-            .params
-            .iter()
-            .any(|p| matches!(&p.ty, TypeRef::Named(name) if name == &protocol.context_type))
-        {
-            tracing::warn!(
-                "gen_visitor(ffi): skip method `{}` — visitor callbacks require `{}` parameter",
-                m.name,
-                protocol.context_type
-            );
-            continue;
-        }
-        let mut params = Vec::new();
-        for p in &m.params {
-            if matches!(&p.ty, TypeRef::Named(name) if name == &protocol.context_type) {
-                continue;
-            }
-            let param_name = p.name.trim_start_matches('_').to_string();
-            match (&p.ty, p.optional) {
-                (TypeRef::String, false) => {
-                    params.push(ParamKind::Str(param_name));
-                }
-                (TypeRef::String, true) => {
-                    params.push(ParamKind::OptStr(param_name));
-                }
-                (TypeRef::Primitive(PrimitiveType::Bool), false) => {
-                    params.push(ParamKind::Bool(param_name));
-                }
-                (
-                    TypeRef::Primitive(
-                        PrimitiveType::U32
-                        | PrimitiveType::I32
-                        | PrimitiveType::U16
-                        | PrimitiveType::I16
-                        | PrimitiveType::U8
-                        | PrimitiveType::I8,
-                    ),
-                    false,
-                ) => {
-                    params.push(ParamKind::U32(param_name));
-                }
-                (TypeRef::Primitive(PrimitiveType::Usize | PrimitiveType::U64 | PrimitiveType::I64), false) => {
-                    params.push(ParamKind::Usize(param_name));
-                }
-                (TypeRef::Vec(inner), false) => match inner.as_ref() {
-                    TypeRef::String => {
-                        params.push(ParamKind::CellSlice(param_name));
-                    }
-                    _ => {
-                        tracing::warn!(
-                            "gen_visitor(ffi): skip method `{}` — unsupported Vec param `{}`",
-                            m.name,
-                            p.name
-                        );
-                        continue 'methods;
-                    }
-                },
-                _ => {
-                    tracing::warn!(
-                        "gen_visitor(ffi): skip method `{}` — unsupported param `{}: {:?}`",
-                        m.name,
-                        p.name,
-                        p.ty
-                    );
-                    continue 'methods;
-                }
-            }
-        }
-        specs.push(CallbackSpec {
-            name: m.name.clone(),
-            doc: m.doc.clone(),
-            params,
-        });
+    trait_def
+        .methods
+        .iter()
+        .filter(|m| m.trait_source.is_none())
+        .filter_map(|m| callback_spec_from_method(m, &protocol))
+        .collect()
+}
+
+/// Build the spec for one visitor method, or `None` (with a warning) when its shape is unsupported.
+fn callback_spec_from_method(m: &crate::core::ir::MethodDef, protocol: &VisitorProtocol) -> Option<CallbackSpec> {
+    if !matches!(&m.return_type, TypeRef::Named(name) if name == &protocol.result_type) {
+        tracing::warn!(
+            "gen_visitor(ffi): skip method `{}` — visitor callbacks require `{}` return type",
+            m.name,
+            protocol.result_type
+        );
+        return None;
     }
-    specs
+    if !m
+        .params
+        .iter()
+        .any(|p| matches!(&p.ty, TypeRef::Named(name) if name == &protocol.context_type))
+    {
+        tracing::warn!(
+            "gen_visitor(ffi): skip method `{}` — visitor callbacks require `{}` parameter",
+            m.name,
+            protocol.context_type
+        );
+        return None;
+    }
+    let mut params = Vec::new();
+    for p in &m.params {
+        if matches!(&p.ty, TypeRef::Named(name) if name == &protocol.context_type) {
+            continue;
+        }
+        params.push(param_kind(&m.name, p)?);
+    }
+    Some(CallbackSpec {
+        name: m.name.clone(),
+        doc: m.doc.clone(),
+        params,
+    })
+}
+
+/// Map one visitor parameter to its C ABI shape, or `None` (with a warning) when unsupported.
+fn param_kind(method_name: &str, p: &crate::core::ir::ParamDef) -> Option<ParamKind> {
+    let param_name = p.name.trim_start_matches('_').to_string();
+    match (&p.ty, p.optional) {
+        (TypeRef::String, false) => Some(ParamKind::Str(param_name)),
+        (TypeRef::String, true) => Some(ParamKind::OptStr(param_name)),
+        (TypeRef::Primitive(PrimitiveType::Bool), false) => Some(ParamKind::Bool(param_name)),
+        (
+            TypeRef::Primitive(
+                PrimitiveType::U32
+                | PrimitiveType::I32
+                | PrimitiveType::U16
+                | PrimitiveType::I16
+                | PrimitiveType::U8
+                | PrimitiveType::I8,
+            ),
+            false,
+        ) => Some(ParamKind::U32(param_name)),
+        (TypeRef::Primitive(PrimitiveType::Usize | PrimitiveType::U64 | PrimitiveType::I64), false) => {
+            Some(ParamKind::Usize(param_name))
+        }
+        (TypeRef::Vec(inner), false) => match inner.as_ref() {
+            TypeRef::String => Some(ParamKind::CellSlice(param_name)),
+            _ => {
+                tracing::warn!(
+                    "gen_visitor(ffi): skip method `{}` — unsupported Vec param `{}`",
+                    method_name,
+                    p.name
+                );
+                None
+            }
+        },
+        _ => {
+            tracing::warn!(
+                "gen_visitor(ffi): skip method `{}` — unsupported param `{}: {:?}`",
+                method_name,
+                p.name,
+                p.ty
+            );
+            None
+        }
+    }
 }
 
 /// Build the C `extern "C" fn(...)` signature parameters for one callback.

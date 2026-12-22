@@ -159,23 +159,12 @@ fn emit_native_function(
     taxonomy: &[crate::core::ir::ErrorTaxonomy],
     out: &mut String,
 ) {
-    if !f.doc.is_empty() {
-        let doc_lines: Vec<String> = f.doc.lines().map(ToString::to_string).collect();
-        out.push_str(&crate::backends::kotlin::template_env::render(
-            "doc_comment.jinja",
-            crate::alef_context! {
-                indent => "    ",
-                lines => doc_lines,
-            },
-        ));
-    }
+    emit_function_doc(f, out);
 
     let params: Vec<String> = f.params.iter().map(format_native_param).collect();
     let return_ty = native_return_type_str(&f.return_type);
     let func_name_camel = to_lower_camel(&f.name);
 
-    let error_code_sym = c_consumer::last_error_code_symbol(prefix);
-    let error_context_sym = c_consumer::last_error_context_symbol(prefix);
     let free_sym = c_consumer::free_string_symbol(prefix);
     let c_fn = format!("{prefix}_{}", f.name);
 
@@ -208,43 +197,7 @@ fn emit_native_function(
                 call => call,
             },
         ));
-        out.push_str(&crate::backends::kotlin::template_env::render(
-            "native_error_code_check.jinja",
-            crate::alef_context! {
-                error_code_sym => error_code_sym,
-            },
-        ));
-        out.push_str("            if (_code != 0) {\n");
-        out.push_str(&crate::backends::kotlin::template_env::render(
-            "native_error_message.jinja",
-            crate::alef_context! {
-                error_context_sym => error_context_sym,
-            },
-        ));
-        if let Some(error_type) = f.error_type.as_deref()
-            && let Some(error) = errors
-                .iter()
-                .find(|error| error.name == error_type.rsplit("::").next().unwrap_or(error_type))
-        {
-            for variant in error.variants.iter().filter(|variant| variant.is_unit) {
-                let Some(metadata) = taxonomy
-                    .iter()
-                    .find(|entry| entry.error_type == error.rust_path && entry.variant == variant.name)
-                else {
-                    continue;
-                };
-                out.push_str(&format!(
-                    "                if (_code == {}) throw {}.{}\n",
-                    metadata.code, error.name, variant.name
-                ));
-            }
-        }
-        out.push_str(&format!(
-            "                if (_code == {}) throw kotlin.coroutines.cancellation.CancellationException(_msg)\n",
-            crate::core::ir::ApiSurface::FFI_ERROR_CODE_CANCELLED
-        ));
-        out.push_str("                throw RuntimeException(\"[${_code}] ${_msg}\")\n");
-        out.push_str("            }\n");
+        emit_native_error_handling(f, prefix, errors, taxonomy, out);
         if matches!(f.return_type, TypeRef::Unit) {
             out.push_str("            Unit\n");
         } else {
@@ -256,7 +209,64 @@ fn emit_native_function(
                 },
             ));
         }
-    } else if matches!(f.return_type, TypeRef::Unit) {
+    } else {
+        emit_native_plain_return(f, &call, &free_sym, presence.is_some(), out);
+    }
+
+    out.push_str("        }\n");
+    out.push_str("    }\n");
+}
+
+fn emit_native_error_handling(
+    f: &FunctionDef,
+    prefix: &str,
+    errors: &[crate::core::ir::ErrorDef],
+    taxonomy: &[crate::core::ir::ErrorTaxonomy],
+    out: &mut String,
+) {
+    let error_code_sym = c_consumer::last_error_code_symbol(prefix);
+    let error_context_sym = c_consumer::last_error_context_symbol(prefix);
+    out.push_str(&crate::backends::kotlin::template_env::render(
+        "native_error_code_check.jinja",
+        crate::alef_context! {
+            error_code_sym => error_code_sym,
+        },
+    ));
+    out.push_str("            if (_code != 0) {\n");
+    out.push_str(&crate::backends::kotlin::template_env::render(
+        "native_error_message.jinja",
+        crate::alef_context! {
+            error_context_sym => error_context_sym,
+        },
+    ));
+    if let Some(error_type) = f.error_type.as_deref()
+        && let Some(error) = errors
+            .iter()
+            .find(|error| error.name == error_type.rsplit("::").next().unwrap_or(error_type))
+    {
+        for variant in error.variants.iter().filter(|variant| variant.is_unit) {
+            let Some(metadata) = taxonomy
+                .iter()
+                .find(|entry| entry.error_type == error.rust_path && entry.variant == variant.name)
+            else {
+                continue;
+            };
+            out.push_str(&format!(
+                "                if (_code == {}) throw {}.{}\n",
+                metadata.code, error.name, variant.name
+            ));
+        }
+    }
+    out.push_str(&format!(
+        "                if (_code == {}) throw kotlin.coroutines.cancellation.CancellationException(_msg)\n",
+        crate::core::ir::ApiSurface::FFI_ERROR_CODE_CANCELLED
+    ));
+    out.push_str("                throw RuntimeException(\"[${_code}] ${_msg}\")\n");
+    out.push_str("            }\n");
+}
+
+fn emit_native_plain_return(f: &FunctionDef, call: &str, free_sym: &str, has_presence: bool, out: &mut String) {
+    if matches!(f.return_type, TypeRef::Unit) {
         out.push_str(&crate::backends::kotlin::template_env::render(
             "native_call_only.jinja",
             crate::alef_context! {
@@ -271,7 +281,7 @@ fn emit_native_function(
                 call => call,
             },
         ));
-        let expr = presence_aware_return(&f.return_type, &free_sym, presence.is_some());
+        let expr = presence_aware_return(&f.return_type, free_sym, has_presence);
         out.push_str(&crate::backends::kotlin::template_env::render(
             "native_return_expr.jinja",
             crate::alef_context! {
@@ -279,9 +289,19 @@ fn emit_native_function(
             },
         ));
     }
+}
 
-    out.push_str("        }\n");
-    out.push_str("    }\n");
+fn emit_function_doc(f: &FunctionDef, out: &mut String) {
+    if !f.doc.is_empty() {
+        let doc_lines: Vec<String> = f.doc.lines().map(ToString::to_string).collect();
+        out.push_str(&crate::backends::kotlin::template_env::render(
+            "doc_comment.jinja",
+            crate::alef_context! {
+                indent => "    ",
+                lines => doc_lines,
+            },
+        ));
+    }
 }
 
 fn format_native_param(p: &ParamDef) -> String {

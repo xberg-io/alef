@@ -263,10 +263,41 @@ fn emit_def_file(config: &ResolvedCrateConfig) -> String {
     format!("headers = {header}\nheaderFilter = {prefix}_*\nlinkerOpts = -L../../../target/release -l{lib_name}\n")
 }
 
+/// Native Kotlin/Native targets and the binary kind each one links.
+const NATIVE_TARGETS: [(&str, &str); 6] = [
+    ("linuxX64", "sharedLib()"),
+    ("macosArm64", "sharedLib()"),
+    ("iosX64", "framework()"),
+    ("iosArm64", "framework()"),
+    ("iosSimulatorArm64", "framework()"),
+    ("androidNativeArm64", "sharedLib()"),
+];
+
+fn emit_native_target(target: &str, binary: &str, crate_name: &str) -> String {
+    format!(
+        r#"    {target} {{
+        compilations["main"].cinterops {{
+            val {crate_name} by creating {{
+                defFile = project.file("{crate_name}.def")
+            }}
+        }}
+        binaries {{
+            {binary}
+        }}
+    }}
+
+"#
+    )
+}
+
 fn emit_gradle_build(config: &ResolvedCrateConfig) -> String {
     let crate_name = &config.name;
     let kotlin_version = template_versions::maven::KOTLIN_JVM_PLUGIN;
     let marker = crate::core::hash::SELF_MARKING_HEADER_LINE;
+    let native_targets: String = NATIVE_TARGETS
+        .iter()
+        .map(|(target, binary)| emit_native_target(target, binary, crate_name))
+        .collect();
 
     format!(
         r#"{marker}
@@ -278,73 +309,7 @@ plugins {{
 kotlin {{
     jvm()
 
-    linuxX64 {{
-        compilations["main"].cinterops {{
-            val {crate_name} by creating {{
-                defFile = project.file("{crate_name}.def")
-            }}
-        }}
-        binaries {{
-            sharedLib()
-        }}
-    }}
-
-    macosArm64 {{
-        compilations["main"].cinterops {{
-            val {crate_name} by creating {{
-                defFile = project.file("{crate_name}.def")
-            }}
-        }}
-        binaries {{
-            sharedLib()
-        }}
-    }}
-
-    iosX64 {{
-        compilations["main"].cinterops {{
-            val {crate_name} by creating {{
-                defFile = project.file("{crate_name}.def")
-            }}
-        }}
-        binaries {{
-            framework()
-        }}
-    }}
-
-    iosArm64 {{
-        compilations["main"].cinterops {{
-            val {crate_name} by creating {{
-                defFile = project.file("{crate_name}.def")
-            }}
-        }}
-        binaries {{
-            framework()
-        }}
-    }}
-
-    iosSimulatorArm64 {{
-        compilations["main"].cinterops {{
-            val {crate_name} by creating {{
-                defFile = project.file("{crate_name}.def")
-            }}
-        }}
-        binaries {{
-            framework()
-        }}
-    }}
-
-    androidNativeArm64 {{
-        compilations["main"].cinterops {{
-            val {crate_name} by creating {{
-                defFile = project.file("{crate_name}.def")
-            }}
-        }}
-        binaries {{
-            sharedLib()
-        }}
-    }}
-
-    sourceSets {{
+{native_targets}    sourceSets {{
         val commonMain by getting
         val jvmMain by getting
         val nativeMain by creating {{

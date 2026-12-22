@@ -184,14 +184,7 @@ fn fallible_json_return(
         _ => return None,
     };
     let var_decl = result_ty.strip_prefix('*').unwrap_or(&result_ty);
-    let null_branch = if null_is_error {
-        format!(
-            "\t\tif err := lastError(); err != nil {{ return nil, err }}\n\
-             \t\treturn nil, fmt.Errorf(\"failed to serialise {label} response: native returned null JSON\")\n"
-        )
-    } else {
-        "\t\treturn nil, nil\n".to_string()
-    };
+    let null_branch = fallible_null_branch(null_is_error, &label);
     Some(format!(
         "func() ({result_ty}, error) {{\n\
          {prelude}\
@@ -206,6 +199,95 @@ fn fallible_json_return(
          \treturn {ret_operand}, nil\n\
          }}()"
     ))
+}
+
+fn fallible_null_branch(null_is_error: bool, label: &str) -> String {
+    if null_is_error {
+        format!(
+            "\t\tif err := lastError(); err != nil {{ return nil, err }}\n\
+             \t\treturn nil, fmt.Errorf(\"failed to serialise {label} response: native returned null JSON\")\n"
+        )
+    } else {
+        "\t\treturn nil, nil\n".to_string()
+    }
+}
+
+fn named_return_expr(
+    name: &str,
+    var_name: &str,
+    ffi_prefix: &str,
+    opaque_names: &std::collections::HashSet<&str>,
+) -> String {
+    let free_string_fn = c_symbols::free_string_symbol(ffi_prefix);
+    if opaque_names.contains(name) {
+        format!("&{go_type}{{ptr: {var_name}}}", go_type = name, var_name = var_name,)
+    } else {
+        let type_snake = c_symbols::type_component(name);
+        let go_type = go_type_name(name);
+        format!(
+            "func() *{go_type} {{\n\
+             \tjsonPtr := C.{ffi_prefix}_{type_snake}_to_json({var_name})\n\
+             \tif jsonPtr == nil {{ return nil }}\n\
+             \tdefer C.{free_string_fn}(jsonPtr)\n\
+             \tvar result {go_type}\n\
+             \tif err := json.Unmarshal(cStringBytes(jsonPtr), &result); err != nil {{ return nil }}\n\
+             \treturn &result\n\
+             }}()",
+            go_type = go_type,
+            ffi_prefix = ffi_prefix,
+            type_snake = type_snake,
+            var_name = var_name,
+            free_string_fn = free_string_fn,
+        )
+    }
+}
+
+fn optional_return_expr(
+    inner: &TypeRef,
+    var_name: &str,
+    ffi_prefix: &str,
+    opaque_names: &std::collections::HashSet<&str>,
+    value_only_types: &std::collections::HashSet<String>,
+) -> String {
+    let free_string_fn = c_symbols::free_string_symbol(ffi_prefix);
+    match inner {
+        TypeRef::Named(name) if opaque_names.contains(name.as_str()) => {
+            format!("func() *{name} {{ if {var_name} == 0 {{ return nil }}; return &{name}{{ptr: {var_name}}} }}()")
+        }
+        TypeRef::Bytes => {
+            format!(
+                "func() *[]byte {{\n\
+             \tif {var_name} == nil {{ return nil }}\n\
+             \tb := unmarshalBytes({var_name})\n\
+             \treturn &b\n\
+             }}()",
+                var_name = var_name,
+            )
+        }
+        TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool) => {
+            format!("func() *bool {{ v := {var_name} != 0; return &v }}()")
+        }
+        // `Option<Duration>` crosses the ABI exactly like `Option<primitive>` — a bare
+        // scalar, per `backends::ffi::type_map::optional_return_crosses_as_scalar` — so it
+        // takes the same pointer-wrapping conversion. ~keep
+        TypeRef::Primitive(_) | TypeRef::Duration => {
+            let go_ty = go_type(inner);
+            format!("func() *{go_ty} {{ v := {go_ty}({var_name}); return &v }}()")
+        }
+        TypeRef::String | TypeRef::Char | TypeRef::Path => {
+            format!(
+                "func() *string {{\n\
+             \tif {var_name} == nil {{ return nil }}\n\
+             \tdefer C.{free_string_fn}({var_name})\n\
+             \ts := C.GoString({var_name})\n\
+             \treturn &s\n\
+             }}()",
+                var_name = var_name,
+                free_string_fn = free_string_fn,
+            )
+        }
+        _ => go_return_expr_inner(inner, var_name, ffi_prefix, opaque_names, value_only_types),
+    }
 }
 
 fn go_return_expr_inner(
@@ -232,29 +314,7 @@ fn go_return_expr_inner(
             let go_ty = go_type(ty);
             format!("{go_ty}({var_name})")
         }
-        TypeRef::Named(name) => {
-            if opaque_names.contains(name.as_str()) {
-                format!("&{go_type}{{ptr: {var_name}}}", go_type = name, var_name = var_name,)
-            } else {
-                let type_snake = c_symbols::type_component(name);
-                let go_type = go_type_name(name);
-                format!(
-                    "func() *{go_type} {{\n\
-                     \tjsonPtr := C.{ffi_prefix}_{type_snake}_to_json({var_name})\n\
-                     \tif jsonPtr == nil {{ return nil }}\n\
-                     \tdefer C.{free_string_fn}(jsonPtr)\n\
-                     \tvar result {go_type}\n\
-                     \tif err := json.Unmarshal(cStringBytes(jsonPtr), &result); err != nil {{ return nil }}\n\
-                     \treturn &result\n\
-                     }}()",
-                    go_type = go_type,
-                    ffi_prefix = ffi_prefix,
-                    type_snake = type_snake,
-                    var_name = var_name,
-                    free_string_fn = free_string_fn,
-                )
-            }
-        }
+        TypeRef::Named(name) => named_return_expr(name, var_name, ffi_prefix, opaque_names),
         TypeRef::String | TypeRef::Char | TypeRef::Path => {
             format!("C.GoString({})", var_name)
         }
@@ -266,44 +326,7 @@ fn go_return_expr_inner(
         TypeRef::Bytes => {
             format!("unmarshalBytes({})", var_name)
         }
-        TypeRef::Optional(inner) => match inner.as_ref() {
-            TypeRef::Named(name) if opaque_names.contains(name.as_str()) => {
-                format!("func() *{name} {{ if {var_name} == 0 {{ return nil }}; return &{name}{{ptr: {var_name}}} }}()")
-            }
-            TypeRef::Bytes => {
-                format!(
-                    "func() *[]byte {{\n\
-                     \tif {var_name} == nil {{ return nil }}\n\
-                     \tb := unmarshalBytes({var_name})\n\
-                     \treturn &b\n\
-                     }}()",
-                    var_name = var_name,
-                )
-            }
-            TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool) => {
-                format!("func() *bool {{ v := {var_name} != 0; return &v }}()")
-            }
-            // `Option<Duration>` crosses the ABI exactly like `Option<primitive>` — a bare
-            // scalar, per `backends::ffi::type_map::optional_return_crosses_as_scalar` — so it
-            // takes the same pointer-wrapping conversion. ~keep
-            TypeRef::Primitive(_) | TypeRef::Duration => {
-                let go_ty = go_type(inner);
-                format!("func() *{go_ty} {{ v := {go_ty}({var_name}); return &v }}()")
-            }
-            TypeRef::String | TypeRef::Char | TypeRef::Path => {
-                format!(
-                    "func() *string {{\n\
-                     \tif {var_name} == nil {{ return nil }}\n\
-                     \tdefer C.{free_string_fn}({var_name})\n\
-                     \ts := C.GoString({var_name})\n\
-                     \treturn &s\n\
-                     }}()",
-                    var_name = var_name,
-                    free_string_fn = free_string_fn,
-                )
-            }
-            _ => go_return_expr_inner(inner, var_name, ffi_prefix, opaque_names, _value_only_types),
-        },
+        TypeRef::Optional(inner) => optional_return_expr(inner, var_name, ffi_prefix, opaque_names, _value_only_types),
         TypeRef::Vec(inner) => {
             let go_elem = go_type(inner);
             format!(

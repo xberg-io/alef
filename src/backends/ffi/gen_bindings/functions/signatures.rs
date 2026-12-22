@@ -97,33 +97,8 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_free_function_len_companion(
     };
 
     let will_be_unimplemented = func.sanitized && !sanitized_recoverable(func);
-    let mut params = Vec::new();
-    for p in &func.params {
-        let param_name = format!("_{}", p.name);
-        params.push(format!(
-            "    {}: {}",
-            param_name,
-            crate::backends::ffi::type_map::c_param_type_with_paths_and_enums(
-                &p.ty,
-                _core_import,
-                path_map,
-                enum_names,
-                false
-            )
-        ));
-        if matches!(p.ty, TypeRef::Bytes) {
-            params.push(format!("    _{}_len: usize", p.name));
-        }
-    }
-
-    let synthetic_doc = format!(
-        "Return the byte length of the C string most recently returned by `{primary_symbol}` \
-         on this thread. Returns 0 when the primary call returned null or failed before producing a \
-         string. Enables safe slice construction in Zig and Java FFM Panama without a NUL-scan.\n\n\
-         # Safety\n\nPointer arguments are ignored and are present only to keep the companion ABI \
-         aligned with `{primary_symbol}`.",
-    );
-    let doc_comment = ffi_doxygen_block(&synthetic_doc);
+    let params = len_companion_params(func, _core_import, path_map, enum_names);
+    let doc_comment = ffi_doxygen_block(&len_companion_doc(&primary_symbol));
 
     let mut out = String::with_capacity(2048);
     out.push_str(&doc_comment);
@@ -160,4 +135,43 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_free_function_len_companion(
     ));
     out.push_str("\n}");
     out
+}
+
+/// Parameter lines of a length companion: every primary parameter underscore-prefixed, with a
+/// `_<name>_len` slot after each byte-slice parameter.
+fn len_companion_params(
+    func: &FunctionDef,
+    core_import: &str,
+    path_map: &AHashMap<String, String>,
+    enum_names: &AHashSet<String>,
+) -> Vec<String> {
+    let mut params = Vec::new();
+    for p in &func.params {
+        let param_name = format!("_{}", p.name);
+        params.push(format!(
+            "    {}: {}",
+            param_name,
+            crate::backends::ffi::type_map::c_param_type_with_paths_and_enums(
+                &p.ty,
+                core_import,
+                path_map,
+                enum_names,
+                false
+            )
+        ));
+        if matches!(p.ty, TypeRef::Bytes) {
+            params.push(format!("    _{}_len: usize", p.name));
+        }
+    }
+    params
+}
+
+fn len_companion_doc(primary_symbol: &str) -> String {
+    format!(
+        "Return the byte length of the C string most recently returned by `{primary_symbol}` \
+         on this thread. Returns 0 when the primary call returned null or failed before producing a \
+         string. Enables safe slice construction in Zig and Java FFM Panama without a NUL-scan.\n\n\
+         # Safety\n\nPointer arguments are ignored and are present only to keep the companion ABI \
+         aligned with `{primary_symbol}`.",
+    )
 }
