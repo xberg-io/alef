@@ -215,6 +215,63 @@ fn diff_does_not_regress_a_language_manifest_generate_already_reconciled() {
     );
 }
 
+/// A fixture workspace on which a real `alef all` has already run, with the process cwd held
+/// at its root for as long as the value lives.
+struct GeneratedFixture {
+    root: std::path::PathBuf,
+    context: DispatchContext,
+    _dir: tempfile::TempDir,
+    _cwd: crate::test_support::CwdGuard,
+}
+
+/// Build the fixture workspace and run `alef all` against it.
+///
+/// `Commands::All`, not `Commands::Generate`: `alef verify`'s missing-file check spans
+/// every stage in `collect_managed_surface` (bindings, scaffold, e2e, README, docs), so
+/// `alef generate` alone always leaves README/docs reported missing regardless of this
+/// fix -- a pre-existing, correct, and unrelated finding. Only `alef all`'s full pass
+/// produces a tree the sanity check below can honestly call clean.
+///
+/// `crate::bin_cli::all_commands::handle`, not `super::handle`: `core_commands::handle`'s
+/// match has no `Commands::All` arm, so in the real binary `dispatch::run`'s
+/// chain-of-responsibility loop (`src/bin_cli/dispatch.rs`) passes `All` straight through
+/// core_commands untouched and on to `all_commands::handle`, which is the one that
+/// actually owns it. `super::handle(Commands::All { .. }, ..)` would return `Ok(Some(_))`
+/// having done nothing -- an `Ok` a careless `.expect` would not catch -- which is exactly
+/// why this bootstrap step names the real owning handler instead. ~keep
+fn generate_fixture_with_alef_all() -> GeneratedFixture {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().canonicalize().unwrap_or_else(|_| dir.path().to_path_buf());
+    write_diff_fixture_workspace(&root);
+    let cwd = crate::test_support::CwdGuard::enter(&root);
+
+    let context = DispatchContext {
+        config_path: root.join("alef.toml"),
+        crate_filter: Vec::new(),
+    };
+
+    crate::bin_cli::all_commands::handle(all_command(), &context).expect("alef all must succeed against the fixture");
+
+    GeneratedFixture {
+        root,
+        context,
+        _dir: dir,
+        _cwd: cwd,
+    }
+}
+
+/// `alef all` as the fixture runs it: no FRB, snippet validation or compile stage.
+fn all_command() -> Commands {
+    Commands::All {
+        clean: false,
+        clobber_create_once_seeds: false,
+        strict: false,
+        skip_frb: true,
+        skip_snippet_validation: false,
+        skip_compile: false,
+    }
+}
+
 fn verify_command() -> Commands {
     Commands::Verify { report_only: false }
 }
@@ -229,41 +286,12 @@ fn verify_command() -> Commands {
 /// not the diff. ~keep
 #[test]
 fn verify_command_reports_and_fails_on_a_real_orphaned_generated_file() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let root = dir.path().canonicalize().unwrap_or_else(|_| dir.path().to_path_buf());
-    write_diff_fixture_workspace(&root);
-    let _cwd = crate::test_support::CwdGuard::enter(&root);
-
-    let context = DispatchContext {
-        config_path: root.join("alef.toml"),
-        crate_filter: Vec::new(),
-    };
-
-    // `Commands::All`, not `Commands::Generate`: `alef verify`'s missing-file check spans
-    // every stage in `collect_managed_surface` (bindings, scaffold, e2e, README, docs), so
-    // `alef generate` alone always leaves README/docs reported missing regardless of this
-    // fix -- a pre-existing, correct, and unrelated finding. Only `alef all`'s full pass
-    // produces a tree the sanity check below can honestly call clean.
-    //
-    // `crate::bin_cli::all_commands::handle`, not `super::handle`: `core_commands::handle`'s
-    // match has no `Commands::All` arm, so in the real binary `dispatch::run`'s
-    // chain-of-responsibility loop (`src/bin_cli/dispatch.rs`) passes `All` straight through
-    // core_commands untouched and on to `all_commands::handle`, which is the one that
-    // actually owns it. `super::handle(Commands::All { .. }, ..)` would return `Ok(Some(_))`
-    // having done nothing -- an `Ok` a careless `.expect` would not catch -- which is exactly
-    // why this bootstrap step names the real owning handler instead. ~keep
-    crate::bin_cli::all_commands::handle(
-        Commands::All {
-            clean: false,
-            clobber_create_once_seeds: false,
-            strict: false,
-            skip_frb: true,
-            skip_snippet_validation: false,
-            skip_compile: false,
-        },
-        &context,
-    )
-    .expect("alef all must succeed against the fixture");
+    let GeneratedFixture {
+        root,
+        context,
+        _dir,
+        _cwd,
+    } = generate_fixture_with_alef_all();
 
     // Sanity: immediately after a real `alef all`, a real `alef verify` against the
     // same tree must pass. Without this, a failure below could not be pinned on the orphan
@@ -333,28 +361,12 @@ fn verify_command_reports_and_fails_on_a_real_orphaned_generated_file() {
 /// trust a still-valid content-hash cache that never looked at the disk. ~keep
 #[test]
 fn verify_reports_an_incomplete_generation_run_instead_of_ordinary_staleness() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let root = dir.path().canonicalize().unwrap_or_else(|_| dir.path().to_path_buf());
-    write_diff_fixture_workspace(&root);
-    let _cwd = crate::test_support::CwdGuard::enter(&root);
-
-    let context = DispatchContext {
-        config_path: root.join("alef.toml"),
-        crate_filter: Vec::new(),
-    };
-
-    crate::bin_cli::all_commands::handle(
-        Commands::All {
-            clean: false,
-            clobber_create_once_seeds: false,
-            strict: false,
-            skip_frb: true,
-            skip_snippet_validation: false,
-            skip_compile: false,
-        },
-        &context,
-    )
-    .expect("alef all must succeed against the fixture");
+    let GeneratedFixture {
+        root,
+        context,
+        _dir,
+        _cwd,
+    } = generate_fixture_with_alef_all();
 
     // Positive control, run BEFORE any marker is written: a completed run must report
     // normally, with no incomplete-run signal at all. Without this, the failure asserted
@@ -395,18 +407,8 @@ fn verify_reports_an_incomplete_generation_run_instead_of_ordinary_staleness() {
 
     // Recovery: rerunning `alef all` regenerates the missing file and clears the marker, so
     // the crate becomes indistinguishable from one whose run was never interrupted.
-    crate::bin_cli::all_commands::handle(
-        Commands::All {
-            clean: false,
-            clobber_create_once_seeds: false,
-            strict: false,
-            skip_frb: true,
-            skip_snippet_validation: false,
-            skip_compile: false,
-        },
-        &context,
-    )
-    .expect("alef all must succeed again and clear the in-progress marker");
+    crate::bin_cli::all_commands::handle(all_command(), &context)
+        .expect("alef all must succeed again and clear the in-progress marker");
     assert!(
         !cache::generation_record::incomplete_crate_names(&root, ["test-lib"]).contains(&"test-lib".to_string()),
         "a successful rerun must clear the marker, not merely regenerate the missing file"
@@ -452,18 +454,7 @@ fn verify_passes_with_zero_findings_despite_a_gitignored_dependency_cache_direct
         config_path: root.join("alef.toml"),
         crate_filter: Vec::new(),
     };
-    crate::bin_cli::all_commands::handle(
-        Commands::All {
-            clean: false,
-            clobber_create_once_seeds: false,
-            strict: false,
-            skip_frb: true,
-            skip_snippet_validation: false,
-            skip_compile: false,
-        },
-        &context,
-    )
-    .expect("alef all must succeed against the fixture");
+    crate::bin_cli::all_commands::handle(all_command(), &context).expect("alef all must succeed against the fixture");
 
     // `alef all` writes `.alef-ownership.toml`/`.alef-toml-merge-provenance.toml`, which
     // `untracked_required_records` (see `verify_fails_on_an_untracked_required_record_and_

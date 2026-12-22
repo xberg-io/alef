@@ -25,6 +25,51 @@ fn compute_sha256_hex_abc() {
     );
 }
 
+/// Lay out a workspace under `root` whose swift crate manifest is `swift_manifest`, whose
+/// `Package.swift` is `package_swift`, and which resolves to a single swift-enabled crate.
+fn swift_checksum_fixture(root: &std::path::Path, package_swift: &str, swift_manifest: &str) -> ResolvedCrateConfig {
+    use crate::core::config::NewAlefConfig;
+
+    std::fs::write(
+        root.join("Cargo.toml"),
+        "[workspace.package]\nversion = \"2.0.0\"\n\n[workspace]\nresolver = \"2\"\nmembers = []\n",
+    )
+    .expect("write Cargo.toml");
+    std::fs::write(root.join("Package.swift"), package_swift).expect("write Package.swift");
+
+    let swift_crate_dir = root.join("crates/testlib-swift");
+    std::fs::create_dir_all(&swift_crate_dir).expect("mkdir swift crate");
+    std::fs::write(swift_crate_dir.join("Cargo.toml"), swift_manifest).expect("write swift Cargo.toml");
+
+    let alef_toml = format!(
+        "[workspace]\nlanguages = [\"swift\"]\n[[crates]]\nname = \"testlib\"\nsources = []\nversion_from = \"{}\"\n",
+        root.join("Cargo.toml").display().to_string().replace('\\', "/")
+    );
+    std::fs::write(root.join("alef.toml"), &alef_toml).expect("write alef.toml");
+
+    let cfg: NewAlefConfig = toml::from_str(&alef_toml).expect("parse alef.toml");
+    cfg.resolve().expect("resolve").remove(0)
+}
+
+/// Write a fake `.artifactbundle.zip` into the directory `precompute_swift_checksum` scans.
+fn write_fake_bundle(root: &std::path::Path, content: &[u8]) {
+    let bundle_dir = root.join("dist/swift-artifactbundle");
+    std::fs::create_dir_all(&bundle_dir).expect("mkdir bundle dir");
+    std::fs::write(bundle_dir.join("TestLib-rs.artifactbundle.zip"), content).expect("write fake zip");
+}
+
+/// Run `precompute_swift_checksum` with `root` as the working directory.
+fn precompute_in(root: &std::path::Path, config: &ResolvedCrateConfig) -> anyhow::Result<Option<String>> {
+    let _guard = CWD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let original_cwd = std::env::current_dir().expect("cwd");
+    std::env::set_current_dir(root).expect("chdir");
+    let result = precompute_swift_checksum(config);
+    let _ = std::env::set_current_dir(&original_cwd);
+    result
+}
+
+const SWIFT_MANIFEST: &str = "[package]\nname = \"testlib-swift\"\nversion = \"2.0.0\"\n";
+
 /// `precompute_swift_checksum` must substitute `__ALEF_SWIFT_CHECKSUM__` in
 /// `Package.swift` when a pre-built `.artifactbundle.zip` exists in
 /// `dist/swift-artifactbundle/` and the current config has swift configured.
@@ -33,18 +78,8 @@ fn compute_sha256_hex_abc() {
 /// the in-process SHA-256 fallback because `swift` may not be on PATH in CI.
 #[test]
 fn precompute_swift_checksum_substitutes_when_zip_present() {
-    use crate::core::config::NewAlefConfig;
-    let _guard = CWD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let original_cwd = std::env::current_dir().expect("cwd");
-
     let tmp = tempfile::tempdir().expect("tempdir");
     let root = tmp.path();
-
-    std::fs::write(
-        root.join("Cargo.toml"),
-        "[workspace.package]\nversion = \"2.0.0\"\n\n[workspace]\nresolver = \"2\"\nmembers = []\n",
-    )
-    .expect("write Cargo.toml");
 
     let pkg_content = concat!(
         "// swift-tools-version: 6.0\n",
@@ -57,39 +92,12 @@ fn precompute_swift_checksum_substitutes_when_zip_present() {
         "  ),\n",
         "])\n",
     );
-    std::fs::write(root.join("Package.swift"), pkg_content).expect("write Package.swift");
-
-    let swift_crate_dir = root.join("crates/testlib-swift");
-    std::fs::create_dir_all(&swift_crate_dir).expect("mkdir swift crate");
-    std::fs::write(
-        swift_crate_dir.join("Cargo.toml"),
-        "[package]\nname = \"testlib-swift\"\nversion = \"2.0.0\"\n",
-    )
-    .expect("write swift Cargo.toml");
-
-    let bundle_dir = root.join("dist/swift-artifactbundle");
-    std::fs::create_dir_all(&bundle_dir).expect("mkdir bundle dir");
+    let resolved_cfg = swift_checksum_fixture(root, pkg_content, SWIFT_MANIFEST);
     let zip_content = b"fake-artifactbundle-zip-content-for-testing";
-    std::fs::write(bundle_dir.join("TestLib-rs.artifactbundle.zip"), zip_content).expect("write fake zip");
-
+    write_fake_bundle(root, zip_content);
     let expected_checksum = compute_sha256_hex(zip_content);
 
-    let alef_toml = format!(
-        "[workspace]\nlanguages = [\"swift\"]\n[[crates]]\nname = \"testlib\"\nsources = []\nversion_from = \"{}\"\n",
-        root.join("Cargo.toml").display().to_string().replace('\\', "/")
-    );
-    let alef_toml_path = root.join("alef.toml");
-    std::fs::write(&alef_toml_path, &alef_toml).expect("write alef.toml");
-
-    let cfg: NewAlefConfig = toml::from_str(&alef_toml).expect("parse alef.toml");
-    let mut resolved = cfg.resolve().expect("resolve");
-    let resolved_cfg = resolved.remove(0);
-
-    std::env::set_current_dir(root).expect("chdir");
-    let result = precompute_swift_checksum(&resolved_cfg);
-    let _ = std::env::set_current_dir(&original_cwd);
-
-    let checksum = result
+    let checksum = precompute_in(root, &resolved_cfg)
         .expect("precompute_swift_checksum must succeed")
         .expect("must return Some(checksum) when zip is present");
 
@@ -121,18 +129,8 @@ fn precompute_swift_checksum_substitutes_when_zip_present() {
 /// the cargo build fails (missing Apple targets on non-macOS CI).
 #[test]
 fn precompute_swift_checksum_skips_when_no_zip_and_build_fails() {
-    use crate::core::config::NewAlefConfig;
-    let _guard = CWD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let original_cwd = std::env::current_dir().expect("cwd");
-
     let tmp = tempfile::tempdir().expect("tempdir");
     let root = tmp.path();
-
-    std::fs::write(
-        root.join("Cargo.toml"),
-        "[workspace.package]\nversion = \"2.0.0\"\n\n[workspace]\nresolver = \"2\"\nmembers = []\n",
-    )
-    .expect("write Cargo.toml");
 
     let pkg_content = concat!(
         "// swift-tools-version: 6.0\n",
@@ -143,30 +141,13 @@ fn precompute_swift_checksum_skips_when_no_zip_and_build_fails() {
         "  ),\n",
         "])\n",
     );
-    std::fs::write(root.join("Package.swift"), pkg_content).expect("write Package.swift");
-
-    let swift_crate_dir = root.join("crates/testlib-swift");
-    std::fs::create_dir_all(&swift_crate_dir).expect("mkdir swift crate");
-    std::fs::write(
-        swift_crate_dir.join("Cargo.toml"),
+    let resolved_cfg = swift_checksum_fixture(
+        root,
+        pkg_content,
         "[package]\nname = \"testlib-swift\"\nversion = \"2.0.0\"\n[lib]\nname = \"nonexistent_guaranteed_fail\"\n",
-    )
-    .expect("write swift Cargo.toml");
-
-    let alef_toml = format!(
-        "[workspace]\nlanguages = [\"swift\"]\n[[crates]]\nname = \"testlib\"\nsources = []\nversion_from = \"{}\"\n",
-        root.join("Cargo.toml").display().to_string().replace('\\', "/")
     );
-    let alef_toml_path = root.join("alef.toml");
-    std::fs::write(&alef_toml_path, &alef_toml).expect("write alef.toml");
 
-    let cfg: NewAlefConfig = toml::from_str(&alef_toml).expect("parse alef.toml");
-    let mut resolved = cfg.resolve().expect("resolve");
-    let resolved_cfg = resolved.remove(0);
-
-    std::env::set_current_dir(root).expect("chdir");
-    let result = precompute_swift_checksum(&resolved_cfg);
-    let _ = std::env::set_current_dir(&original_cwd);
+    let result = precompute_in(root, &resolved_cfg);
 
     assert!(
         result.is_ok(),
@@ -190,18 +171,8 @@ fn precompute_swift_checksum_skips_when_no_zip_and_build_fails() {
 /// place, exactly as observed in a real downstream crate after commit `e1d2b2293`.
 #[test]
 fn precompute_swift_checksum_rewrites_existing_literal_checksum() {
-    use crate::core::config::NewAlefConfig;
-    let _guard = CWD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let original_cwd = std::env::current_dir().expect("cwd");
-
     let tmp = tempfile::tempdir().expect("tempdir");
     let root = tmp.path();
-
-    std::fs::write(
-        root.join("Cargo.toml"),
-        "[workspace.package]\nversion = \"2.0.0\"\n\n[workspace]\nresolver = \"2\"\nmembers = []\n",
-    )
-    .expect("write Cargo.toml");
 
     let stale_checksum = "a".repeat(64);
     let pkg_content = format!(
@@ -218,20 +189,9 @@ fn precompute_swift_checksum_rewrites_existing_literal_checksum() {
         ),
         stale_checksum
     );
-    std::fs::write(root.join("Package.swift"), &pkg_content).expect("write Package.swift");
-
-    let swift_crate_dir = root.join("crates/testlib-swift");
-    std::fs::create_dir_all(&swift_crate_dir).expect("mkdir swift crate");
-    std::fs::write(
-        swift_crate_dir.join("Cargo.toml"),
-        "[package]\nname = \"testlib-swift\"\nversion = \"2.0.0\"\n",
-    )
-    .expect("write swift Cargo.toml");
-
-    let bundle_dir = root.join("dist/swift-artifactbundle");
-    std::fs::create_dir_all(&bundle_dir).expect("mkdir bundle dir");
+    let resolved_cfg = swift_checksum_fixture(root, &pkg_content, SWIFT_MANIFEST);
     let zip_content = b"fake-artifactbundle-zip-content-for-a-new-release";
-    std::fs::write(bundle_dir.join("TestLib-rs.artifactbundle.zip"), zip_content).expect("write fake zip");
+    write_fake_bundle(root, zip_content);
 
     let expected_checksum = compute_sha256_hex(zip_content);
     assert_ne!(
@@ -239,22 +199,7 @@ fn precompute_swift_checksum_rewrites_existing_literal_checksum() {
         "test fixture must exercise an actual change, not a coincidental no-op"
     );
 
-    let alef_toml = format!(
-        "[workspace]\nlanguages = [\"swift\"]\n[[crates]]\nname = \"testlib\"\nsources = []\nversion_from = \"{}\"\n",
-        root.join("Cargo.toml").display().to_string().replace('\\', "/")
-    );
-    let alef_toml_path = root.join("alef.toml");
-    std::fs::write(&alef_toml_path, &alef_toml).expect("write alef.toml");
-
-    let cfg: NewAlefConfig = toml::from_str(&alef_toml).expect("parse alef.toml");
-    let mut resolved = cfg.resolve().expect("resolve");
-    let resolved_cfg = resolved.remove(0);
-
-    std::env::set_current_dir(root).expect("chdir");
-    let result = precompute_swift_checksum(&resolved_cfg);
-    let _ = std::env::set_current_dir(&original_cwd);
-
-    let checksum = result
+    let checksum = precompute_in(root, &resolved_cfg)
         .expect("precompute_swift_checksum must succeed")
         .expect("must return Some(checksum) even when Package.swift already holds a literal checksum");
 
@@ -280,18 +225,8 @@ fn precompute_swift_checksum_rewrites_existing_literal_checksum() {
 /// `Ok(None)` would report success while doing nothing.
 #[test]
 fn precompute_swift_checksum_errors_when_no_checksum_field_present() {
-    use crate::core::config::NewAlefConfig;
-    let _guard = CWD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let original_cwd = std::env::current_dir().expect("cwd");
-
     let tmp = tempfile::tempdir().expect("tempdir");
     let root = tmp.path();
-
-    std::fs::write(
-        root.join("Cargo.toml"),
-        "[workspace.package]\nversion = \"2.0.0\"\n\n[workspace]\nresolver = \"2\"\nmembers = []\n",
-    )
-    .expect("write Cargo.toml");
 
     let pkg_content = concat!(
         "// swift-tools-version: 6.0\n",
@@ -300,37 +235,11 @@ fn precompute_swift_checksum_errors_when_no_checksum_field_present() {
         "  .target(name: \"TestLib\"),\n",
         "])\n",
     );
-    std::fs::write(root.join("Package.swift"), pkg_content).expect("write Package.swift");
+    let resolved_cfg = swift_checksum_fixture(root, pkg_content, SWIFT_MANIFEST);
+    write_fake_bundle(root, b"fake-artifactbundle-zip-content-for-testing-missing-field");
 
-    let swift_crate_dir = root.join("crates/testlib-swift");
-    std::fs::create_dir_all(&swift_crate_dir).expect("mkdir swift crate");
-    std::fs::write(
-        swift_crate_dir.join("Cargo.toml"),
-        "[package]\nname = \"testlib-swift\"\nversion = \"2.0.0\"\n",
-    )
-    .expect("write swift Cargo.toml");
-
-    let bundle_dir = root.join("dist/swift-artifactbundle");
-    std::fs::create_dir_all(&bundle_dir).expect("mkdir bundle dir");
-    let zip_content = b"fake-artifactbundle-zip-content-for-testing-missing-field";
-    std::fs::write(bundle_dir.join("TestLib-rs.artifactbundle.zip"), zip_content).expect("write fake zip");
-
-    let alef_toml = format!(
-        "[workspace]\nlanguages = [\"swift\"]\n[[crates]]\nname = \"testlib\"\nsources = []\nversion_from = \"{}\"\n",
-        root.join("Cargo.toml").display().to_string().replace('\\', "/")
-    );
-    let alef_toml_path = root.join("alef.toml");
-    std::fs::write(&alef_toml_path, &alef_toml).expect("write alef.toml");
-
-    let cfg: NewAlefConfig = toml::from_str(&alef_toml).expect("parse alef.toml");
-    let mut resolved = cfg.resolve().expect("resolve");
-    let resolved_cfg = resolved.remove(0);
-
-    std::env::set_current_dir(root).expect("chdir");
-    let result = precompute_swift_checksum(&resolved_cfg);
-    let _ = std::env::set_current_dir(&original_cwd);
-
-    let error = result.expect_err("must fail loudly when no checksum field is present to substitute into");
+    let error = precompute_in(root, &resolved_cfg)
+        .expect_err("must fail loudly when no checksum field is present to substitute into");
     assert!(
         error.to_string().contains("checksum"),
         "error message must mention the missing checksum field, got: {error}"

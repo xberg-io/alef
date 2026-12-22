@@ -245,6 +245,32 @@ fn frozen_managed_paths_reports_nothing_for_an_unmarkable_generated_header_false
     );
 }
 
+/// Write the two frozen fixtures under `base` and return their generated counterparts: a
+/// create-once seed (unmarkable format, no prior ownership record -- the exact shape that was
+/// 100% of both consumer repos' frozen reports) and a genuinely adoptable file on the marker
+/// rail, the other remedy `alef verify` prints under the split heading.
+fn write_seed_and_marker_rail_fixture(base: &std::path::Path) -> Vec<crate::core::backend::GeneratedFile> {
+    std::fs::write(base.join("config.m4"), "dnl old content\n").unwrap();
+    let seed_file = gen_file_unheadered(
+        "config.m4",
+        "dnl Configuration for Rust-based PHP extension via ext-php-rs.\n",
+    );
+    std::fs::write(base.join("SomeType.java"), "final class SomeType {}\n").unwrap();
+    let marker_rail_file = gen_file("SomeType.java", "final class SomeType {}\n");
+    vec![seed_file, marker_rail_file]
+}
+
+/// A plain `alef adopt --write` of `target`, with no create-once clobber flag.
+fn adopt_write_options(base: &std::path::Path, target: &str) -> crate::cli::commands::adopt::AdoptOptions {
+    crate::cli::commands::adopt::AdoptOptions {
+        target: target.to_owned(),
+        base_dir: base.to_path_buf(),
+        write: true,
+        converged_only: false,
+        clobber_create_once_seeds: false,
+    }
+}
+
 /// THE REGRESSION TEST for the frozen/adopt disagreement (task #133): `alef verify` used
 /// to report every frozen path under one heading with one remedy ("run `alef adopt
 /// <path>`"), and `alef adopt --write` then refused every create-once seed among them
@@ -267,20 +293,7 @@ fn every_frozen_path_is_actually_accepted_by_the_adopt_invocation_its_create_onc
     let dir = tempfile::tempdir().expect("tempdir");
     let base = dir.path();
 
-    // A create-once seed: unmarkable format, no prior ownership record -- the exact
-    // shape that was 100% of both consumer repos' frozen reports.
-    std::fs::write(base.join("config.m4"), "dnl old content\n").unwrap();
-    let seed_file = gen_file_unheadered(
-        "config.m4",
-        "dnl Configuration for Rust-based PHP extension via ext-php-rs.\n",
-    );
-
-    // A genuinely adoptable frozen file: on the marker rail, markable format -- the
-    // other remedy `alef verify` prints under the split heading.
-    std::fs::write(base.join("SomeType.java"), "final class SomeType {}\n").unwrap();
-    let marker_rail_file = gen_file("SomeType.java", "final class SomeType {}\n");
-
-    let files = vec![seed_file, marker_rail_file];
+    let files = write_seed_and_marker_rail_fixture(base);
     let frozen = frozen_managed_paths(&files, base, &[]);
     assert_eq!(
         frozen.len(),
@@ -311,13 +324,7 @@ fn every_frozen_path_is_actually_accepted_by_the_adopt_invocation_its_create_onc
     // The create-once remedy `alef verify` prints names `--clobber-create-once-seeds`
     // explicitly -- prove a plain `--write` is still refused (the old, wrong remedy)
     // and that the flag verify actually names is what the command accepts.
-    let plain_write = crate::cli::commands::adopt::AdoptOptions {
-        target: "config.m4".to_owned(),
-        base_dir: base.to_path_buf(),
-        write: true,
-        converged_only: false,
-        clobber_create_once_seeds: false,
-    };
+    let plain_write = adopt_write_options(base, "config.m4");
     assert!(
         crate::cli::commands::adopt::run(&plain_write, &managed).is_err(),
         "a plain `alef adopt --write` must still refuse a create-once seed -- if this ever \
@@ -333,13 +340,7 @@ fn every_frozen_path_is_actually_accepted_by_the_adopt_invocation_its_create_onc
 
     // The genuinely-adoptable remedy `alef verify` prints under the other heading is a
     // plain `--write`, no clobber flag -- prove that succeeds too.
-    let adopt_marker_rail = crate::cli::commands::adopt::AdoptOptions {
-        target: "SomeType.java".to_owned(),
-        base_dir: base.to_path_buf(),
-        write: true,
-        converged_only: false,
-        clobber_create_once_seeds: false,
-    };
+    let adopt_marker_rail = adopt_write_options(base, "SomeType.java");
     let adoptable_report = crate::cli::commands::adopt::run(&adopt_marker_rail, &managed).expect(
         "the remedy `alef verify` prints for a genuinely adoptable frozen file must be accepted \
          under a plain --write",
