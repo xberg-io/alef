@@ -7,8 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Migration
+
+Upgrading from 0.135.x, review these breaking changes:
+
+- `alef.toml`: delete `[workspace.format]`, `[workspace.format_overrides]` and per-crate `format` / `format_overrides`
+  (formatting is delegated to poly), and move `[crates.readme] config` to inline `[crates.readme.languages.<lang>]`
+  tables. `alef verify` no longer accepts `--exit-code`, `--compile`, `--lint` or `--lang`; `alef e2e generate
+  --registry` is now `alef test-apps generate`.
+- Java and C# trait bridges: write-back methods return the updated value instead of `void`; update implementors.
+- Elixir: defaulted structs arrive as `%Module.Type{}`, internally tagged enums as string-keyed maps, and functions
+  using an uncovered `dyn Trait` are omitted.
+- Node, WASM and Ruby: await an async call before calling synchronous methods on the same object, or they report it busy.
+- C FFI, JNI and the bindings through them: async work and host callbacks run on library threads (ADR 0035), except
+  the callbacks of a callback-style stream, which still run on the calling thread; streams opened before a `fork`
+  error in the child. In Python, an async call in a child forked after the parent first used the runtime raises
+  `RuntimeError`.
+- Dart: `Box<dyn Trait>` parameters take the `{Trait}DartImpl` handle.
+
 ### Added
 
+- ADR 0038 documents that an async method on a Node or wasm handle must not await a host callback that calls another
+  async method on the same handle: the second call queues behind the first and does not settle.
 - Python: generated pyclasses with `from_json` now also have `to_json()`, declared in the `.pyi` stub, when the core type can be rebuilt faithfully from the binding (no private fields, sanitized fields or explicit `new` constructor, here or in nested structs) (xberg-io/xberg#4358).
 
 ### Changed
@@ -17,12 +37,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING:** Elixir/Rustler: structs with defaults are now returned (and passed to trait
   callbacks) as `%Module.Type{}` structs instead of plain maps. `result.field` and map patterns keep
   working; `result[:field]`, `Enum` functions and `==` against a plain map do not (#1151).
+- **BREAKING:** Java/C# trait bridges: written-back parameters place their `out` slot immediately after the
+  parameter (and bytes-length companion) before trailing result/error slots, C# emits trailing
+  `outError`, and both surfaces let the host return the updated document. Breaking for existing
+  implementors: write-back trait interface methods now return the updated value instead of
+  `void` (#1155).
+- **BREAKING:** Node, WASM and Ruby: a synchronous method on a handle that an async call currently holds now throws
+  (Ruby: raises `RuntimeError`) "the object is busy with an async call" instead of waiting or trapping the instance.
+  Callers must await the async call before invoking synchronous methods on the same object.
+- **BREAKING:** Elixir/Rustler: a function or method that takes or returns a `dyn Trait` no trait bridge carries is
+  left out with a warning instead of generating a NIF crate that does not compile.
+- **BREAKING:** C FFI (so also Go, Java, C#, Zig and C): polling a stream opened before a `fork` fails with an error in
+  the child, which builds its own runtime.
+- **BREAKING:** Python: an async call in a child forked after the runtime's first use raises `RuntimeError` instead of
+  hanging.
+- **BREAKING:** Dart: a free function taking `Box<dyn Trait>` or `Option<Box<dyn Trait>>` now takes the trait bridge's
+  `{Trait}DartImpl` handle, in both the Rust bridge and the Dart facade, and boxes the handle's callbacks instead of
+  transmuting the wrapper into an unsized trait object; generation fails with the function's name when the trait has
+  no Dart trait bridge (#1196).
 - Elixir/Rustler: a trait bridge runs each callback in its own process, so callbacks of one plugin
   can run concurrently and no longer run inside the bridge GenServer.
 - **BREAKING:** C FFI (so also Go, Java, C#, Zig and C) and JNI: async exports now poll the future on
   a library thread instead of the calling thread. Host callbacks invoked by that future run on library
-  threads, and core code no longer sees the caller's thread-locals. Callbacks of a callback-style
-  stream still run on the calling thread.
+  threads, and core code no longer sees the caller's thread-locals (ADR 0035). Callbacks of a
+  callback-style stream still run on the calling thread.
 
 ### Removed
 
@@ -33,18 +71,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING:** the deprecated `template_versions::toolchain::JVM_TARGET` constant; use `JAVA_JVM_TARGET` or `KOTLIN_JVM_TARGET`.
 - One-time migrations: the `CACHEDIR.TAG` rewrite of alef's pre-0.16 malformed signature (such a tag is now left untouched with a warning) and the sweep of `.alef-snippet-*` directories left directly in a snippet working directory.
 
-### Tests
-
-- CI drives the generated Node, wasm and Ruby locked-handle bindings from their hosts (Ruby on Linux
-  and macOS only) and fails unless each selected test executed.
-- Regression coverage for `bytes::Bytes` (bare and optional) and `Arc<T>` / `Vec<Arc<T>>` fields across the pyo3, napi, wasm, magnus, rustler, php, extendr, ffi, swift and dart generators and the extractor (#1178, #1179).
 
 ### Fixed
 
+- Ruby and PHP: the shared runtime is published through lock-free per-process state instead of a `std` mutex held
+  across the runtime build, so a child forked while another thread is building it no longer hangs on its first call.
+- `alef migrate` deletes the removed `format` / `format_overrides` keys (top level, `[workspace]`, `[[crates]]`), also in
+  a config that already uses `[workspace]` / `[[crates]]`, so the "Run `alef migrate`" hint in the legacy-key error works.
+- Pre-commit hooks: `alef-verify` no longer passes the removed `verify --exit-code` flag and `alef-sync-versions` no
+  longer passes the nonexistent `--no-regen` flag (the default already skips regeneration); a unit test parses every
+  shipped hook entry with the CLI.
 - Swift: vector-building forwarder closures use a `__alefVec` local, so a `Vec` parameter named `v` is no longer shadowed and iterated in place of the caller's array.
 - Swift: a struct field whose type reaches an `exclude_types` entry no longer gets a getter or constructor argument in the bridge crate, so swift-bridge no longer rejects the module with "Type must be declared with type Internal" (#1199).
 - Swift e2e: `Vec<String>` element reads on opaque parents call `as_str()`, the snake_case method swift-bridge defines on `RustStringRef`, instead of the nonexistent `asStr()` (#1198).
-- Dart: a free function taking `Box<dyn Trait>` or `Option<Box<dyn Trait>>` now takes the trait bridge's `{Trait}DartImpl` handle, in both the Rust bridge and the Dart facade, and boxes the handle's callbacks instead of transmuting the wrapper into an unsized trait object; generation fails with the function's name when the trait has no Dart trait bridge (#1196).
 - Dart: a trait bridge now implements methods that take or return `bytes::Bytes` or `serde_json::Value` with the trait's exact types, converting to and from the host callback's `Vec<u8>` and JSON text inside the impl, instead of the lowered `Vec<u8>` / `String` that failed with E0053 (#1195).
 - extendr: async instance methods on non-opaque types are driven to completion with `alef_r_block_on` like async free functions; a `&mut self` receiver moves through the block and back, borrowed outputs are owned inside it, and errors are mapped to `extendr_api::Error` (#1197).
 - WASM: a method or function parameter of type `serde_json::Value` is deserialized from the incoming `JsValue` with `serde_wasm_bindgen` (borrowed mutably for `&mut`, left to the wrapper path for newtype-wrapped values) instead of being passed to `serde_json::from_str`, which did not compile (#1194).
@@ -71,8 +110,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Docs:** Dart reference examples for functions now analyze: they call through the bridge class, `await` the result and pass every required named argument of the structs and enum variants they construct (#1163).
 - **Elixir:** service handlers run outside their GenServer, so a handler that calls back into the service no longer deadlocks. A bare-callable registration now gets the wrapper module it starts, and `mix.exs` lists a source directory inside the package as a relative path so `service.ex` compiles.
 - **Elixir:** an internally tagged enum held in a struct field, a list or a parameter is accepted as serde's map form (atom or string keys), not only as an atom or `{atom, map}`. A single enum parameter was also JSON-encoded before reaching a NIF that takes a term, which raised `:invalid_variant`.
-- Elixir: a function or method that takes or returns a `dyn Trait` no trait bridge carries is left
-  out with a warning instead of generating a NIF crate that does not compile.
 - Elixir: `Jason.encode!` of a returned or default struct keeps serde's tag for internally tagged
   enum fields, including enums with only unit variants and enums nested in a variant payload, so the
   JSON is accepted again. Optional lists and maps of such enums no longer encode the wrapping value
@@ -91,13 +128,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - R: a forked child (`parallel::mclapply`) builds its own runtime instead of hanging on the parent's, and
   an R callback posted while a nested call finishes reaches the outer call instead of being dropped.
 - Node: async calls on a handle with `&mut self` methods take turns without occupying a blocking thread,
-  and a call naming one handle twice, or two handles in either order, no longer deadlocks. A synchronous
-  method on a handle an async call holds now throws "the object is busy with an async call" instead of
-  blocking the event loop.
-- WASM: an async function naming one handle twice, or two handles in either order, now settles, and a
-  synchronous method called during an async one throws the same error instead of trapping the instance.
-- Ruby: a synchronous method on a handle an async call holds raises `RuntimeError` instead of waiting,
-  which never ended when a host callback of that call made it.
+  and a call naming one handle twice, or two handles in either order, no longer deadlocks.
+- WASM: an async function naming one handle twice, or two handles in either order, now settles.
 - C# trait bridges keep the reply-pointer slot for an opaque `&mut` parameter, read a property without
   parentheses, and no longer serialize into an omitted `outResult`; Java bridges keep the same slot.
   An infallible `Duration` or `Option<primitive>` return crosses as the native return value, and two
@@ -133,13 +165,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now run on dedicated 16 MiB threads, driven by the one shared runtime, while the caller waits, so
   waiting calls cannot exhaust the blocking pool that callbacks and DNS lookups need; service
   entrypoints no longer build a runtime per call. A call from inside a tokio `LocalSet` on a
-  multi-thread runtime still panics. Callback streams still invoke the callback on the calling thread.
+  multi-thread runtime still panics.
 - JNI (Kotlin Android): async functions, methods, streams and service entrypoints ran their future on
   the calling JVM thread, so a deep future crashed the JVM. They now run on dedicated 16 MiB threads,
   as in the C FFI.
 - C FFI: a child forked after the runtime started could not use it, because the worker threads stay
-  in the parent. Each process now builds its own runtime, and polling a stream opened before the fork
-  fails with an error.
+  in the parent. Each process now builds its own runtime.
 - C FFI: an `async` function or static method with no parameters and no error type was called without
   being awaited, so the generated crate did not compile.
 - C FFI: an `async` static constructor no longer produces a crate that fails to compile, and has the
@@ -155,8 +186,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Java: methods on opaque types returning a primitive or an optional string did not check the last
   error, so an error or a panic inside the future read as `0` or empty instead of throwing.
 - Python: with the default async runtime, a deep future no longer crashes the interpreter (the
-  workers now have 16 MiB stacks), and an async call in a child forked after first use raises
-  `RuntimeError` instead of hanging. The binding crate now depends on `tokio` whenever it has async
+  workers now have 16 MiB stacks), and an async call in a child forked after first use no longer hangs. The binding crate now depends on `tokio` whenever it has async
   calls.
 - Python: a streaming adapter whose producer panics raises `RuntimeError` instead of ending the
   iteration as if the stream were complete, and streaming on an owner with `async fn(&mut self)`
@@ -186,12 +216,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - WASM: the generated manifest declares `futures` and `async-trait` when the bindings use them, and streaming adapters and async functions on types with `&mut self` methods now compile.
 - Dart: deep async calls no longer abort the process. `async fn`, streams and callbacks run on one runtime with 16 MiB threads, installed by declaring `FLUTTER_RUST_BRIDGE_HANDLER` in the bridge crate.
 - Dart: the bridge manifest declares `serde_json` whenever a `create_<Type>_from_json` helper is generated.
-- Fixed a test that still set the removed `readme.config` key and unformatted test code, which stopped CI
-  before any test ran.
 - Node/NAPI: structs with a carried skipped field no longer emit a whitespace-only line that made
   rustfmt reject the whole file, leaving `alef verify` reporting drift after a clean `alef all`. A
   rustfmt failure on a generated file is now a warning naming the file instead of a debug message.
-- Java/C# e2e trait-bridge stubs for a method with a `&mut T` parameter return the parameter, as
+- Java/C# e2e trait-bridge stubs for a method with a `&mut T` document parameter return the parameter, as
   the generated interface now declares, instead of emitting a `void` method that does not compile.
 - Node/NAPI: static, instance and DTO methods copy `Buffer` parameters into `Vec<u8>` before the
   core call, as free functions do, so `impl Into<Bytes>` methods compile again. Swift's
@@ -298,11 +326,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Swift: e2e classification applies the binding's excluded type paths so property/method syntax
   matches emitted `RustBridge` typealiases (#1153), and post-processor boxes forward the host's
   returned document JSON in the `ok` envelope (#1154).
-- **BREAKING:** Java/C# trait bridges: written-back parameters place their `out` slot immediately after the
-  parameter (and bytes-length companion) before trailing result/error slots, C# emits trailing
-  `outError`, and both surfaces let the host return the updated document. Breaking for existing
-  implementors: write-back trait interface methods now return the updated value instead of
-  `void` (#1155).
 - Ruby/Magnus: post-processors write the returned document back into the `&mut` parameter, and
   cloned mirrored configs start with an empty Ruby handle cache so copied handles stay marked
   (#1156, #1164).
@@ -370,6 +393,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   replaces the mock server of a launched suite.
 - Codegen: a declared-name alias that two renamed sibling fields would share is given to neither.
 - The rustfmt failure warnings no longer claim a file is being written (`alef diff`/`verify`).
+
+### Tests
+
+- CI drives the generated Node, wasm and Ruby locked-handle bindings from their hosts (Ruby on Linux
+  and macOS only) and fails unless each selected test executed.
+- Regression coverage for `bytes::Bytes` (bare and optional) and `Arc<T>` / `Vec<Arc<T>>` fields across the pyo3, napi, wasm, magnus, rustler, php, extendr, ffi, swift and dart generators and the extractor (#1178, #1179).
+- Fixed a test that still set the removed `readme.config` key and unformatted test code, which stopped CI before any test ran.
 
 ## [0.135.24] - 2026-12-15
 
