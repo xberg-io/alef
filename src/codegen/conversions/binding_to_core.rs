@@ -1,4 +1,5 @@
 mod fields;
+mod private_fields;
 mod render;
 mod wrappers;
 
