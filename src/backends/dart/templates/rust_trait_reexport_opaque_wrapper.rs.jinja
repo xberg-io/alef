@@ -12,5 +12,6 @@ pub use {{ trait_path }};
 #[frb(opaque)]
 pub struct {{ struct_name }} {
     pub field0: std::sync::Arc<dyn {{ trait_name }} + Send + Sync>,
+    #[allow(dead_code)]
     callbacks: {{ callbacks_struct_name }},
 }

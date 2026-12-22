@@ -32,11 +32,15 @@ fn config(bridged: bool) -> ResolvedCrateConfig {
     config
 }
 
-fn api() -> alef::core::ir::ApiSurface {
+fn api_from(core: &str) -> alef::core::ir::ApiSurface {
     let directory = tempfile::tempdir().unwrap();
     let source = directory.path().join("lib.rs");
-    std::fs::write(&source, CORE).unwrap();
+    std::fs::write(&source, core).unwrap();
     alef::extract::extractor::extract(&[&source], "sample", "1.0.0", None).unwrap()
+}
+
+fn api() -> alef::core::ir::ApiSurface {
+    api_from(CORE)
 }
 
 fn block(source: &str, marker: &str) -> String {
@@ -156,5 +160,65 @@ fn boxed_trait_parameter_without_a_bridge_is_rejected_by_name() {
     assert!(
         message.contains("`register`") && message.contains("Box<dyn Plugin>") && message.contains("trait bridge"),
         "{message}"
+    );
+}
+
+#[test]
+fn bridge_handle_without_a_boxed_trait_consumer_compiles_under_deny_warnings() {
+    let core = "pub trait Plugin: Send + Sync {\n    fn name(&self) -> String;\n}\n";
+    let files = DartBackend.generate_bindings(&api_from(core), &config(true)).unwrap();
+    let lib = files
+        .into_iter()
+        .find(|file| file.path.ends_with("rust/src/lib.rs"))
+        .expect("generated lib.rs")
+        .content;
+    let pieces = [
+        format!("#[derive(Clone)]\n{}", block(&lib, "struct PluginDartCallbacks {")),
+        block(&lib, "impl sample::Plugin for PluginDartCallbacks {"),
+        "pub use sample::Plugin;".to_string(),
+        block(&lib, "pub struct PluginDartImpl {"),
+        block(&lib, "pub fn create_plugin_dart_impl("),
+    ]
+    .join("\n\n");
+    let source = format!(
+        r#"
+#![allow(unused_variables)]
+macro_rules! __alef_warn {{ ($($tt:tt)*) => {{ let _ = stringify!($($tt)*); }}; }}
+
+pub fn alef_dart_block_on<F: std::future::Future>(_future: F) -> F::Output {{ unimplemented!() }}
+
+pub type DartFnFuture<T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'static>>;
+
+pub mod sample {{
+{core}
+}}
+
+{pieces}
+"#
+    )
+    .replace("tracing::warn!", "__alef_warn!");
+    syn::parse_file(&source).expect("extracted probe must parse");
+
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::create_dir(directory.path().join("src")).unwrap();
+    std::fs::write(directory.path().join("src/lib.rs"), &source).unwrap();
+    std::fs::write(
+        directory.path().join("Cargo.toml"),
+        "[package]\nname = \"probe\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[workspace]\n",
+    )
+    .unwrap();
+    let target = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("dart-deny-warnings-probe");
+    let check = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string()))
+        .args(["check", "--quiet"])
+        .current_dir(directory.path())
+        .env("CARGO_TARGET_DIR", &target)
+        .env_remove("CARGO_ENCODED_RUSTFLAGS")
+        .env("RUSTFLAGS", "-D warnings")
+        .output()
+        .expect("cargo must be available for the generated-crate probe");
+    assert!(
+        check.status.success(),
+        "generated bridge failed cargo check with -D warnings:\n{}",
+        String::from_utf8_lossy(&check.stderr)
     );
 }
