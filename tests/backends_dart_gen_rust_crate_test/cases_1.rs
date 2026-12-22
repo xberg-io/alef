@@ -798,3 +798,15 @@ fn lib_rs_default_delegate_forwards_mut_owned_and_static_required_methods_safely
         "static trait methods must stay out of the callback factory surface: {lib}"
     );
 }
+
+/// Carried and lossless storage copies every field with `Clone::clone`, `Copy` ones included, so
+/// the generated crate must allow the lint that rejects that.
+#[test]
+fn lib_rs_allows_cloning_copy_fields() {
+    let files = DartBackend
+        .generate_bindings(&ApiSurface::default(), &make_config())
+        .unwrap();
+    let lib = find_file(&files, "packages/dart/rust/src/lib.rs").expect("lib.rs not found");
+
+    assert!(lib.contains("    clippy::clone_on_copy,\n"), "{lib}");
+}

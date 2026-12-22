@@ -187,6 +187,7 @@ fn emit_lib_rs(
     content.push_str("    clippy::type_complexity,\n");
     content.push_str("    clippy::redundant_field_names,\n");
     content.push_str("    clippy::useless_conversion,\n");
+    content.push_str("    clippy::clone_on_copy,\n");
     content.push_str(")]\n");
     if let Some(extra_attr) = crate::codegen::shared::format_extra_clippy_allows(&config.extra_clippy_allows, &content)
     {

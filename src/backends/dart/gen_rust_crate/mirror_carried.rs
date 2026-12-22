@@ -30,8 +30,7 @@ pub(super) fn storage_type(field: &FieldDef) -> String {
 
 /// Encode `field` of the core value `v` into its storage.
 pub(super) fn from_core_expr(field: &FieldDef) -> String {
-    // Cloned, not moved: no field may be moved out of a core struct that implements `Drop`. The
-    // function-call spelling keeps `clippy::clone_on_copy` quiet for `Copy` values. ~keep
+    // Cloned, not moved: no field may be moved out of a core struct that implements `Drop`. ~keep
     let access = format!("Clone::clone(&v.{})", field.name);
     let encoded = encode(&access, &core_shape(field), field.newtype_wrapper.as_deref()).unwrap_or(access);
     format!("Some({encoded})")

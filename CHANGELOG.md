@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Kotlin snippet validation reports a missing dependency again when an unresolved import also breaks a qualified reference under it or an overload reported as `(Unresolved name: ...)`.
 - Node: the carried-state property names are `c"..."` literals, so the generated crate passes `clippy::manual_c_str_literals`.
+- Dart: the generated Rust crate allows `clippy::clone_on_copy`, which carried field storage trips on `Copy` fields.
 - PyO3 emits `to_json` for a type whose private fields are all `#[serde(skip)]` and binding-excluded and which implements `Default`; a binding-to-core conversion that rebuilds such a type repeats each retained field's `#[cfg]` gate (#1219).
 - PyO3 no longer emits `to_json` for a type with a binding-excluded public field that serde writes and the binding does not carry, which serialized a default in place of the value.
 - PyO3 no longer emits `to_json` for a type that holds, through an enum data variant, a struct that does not qualify for it.

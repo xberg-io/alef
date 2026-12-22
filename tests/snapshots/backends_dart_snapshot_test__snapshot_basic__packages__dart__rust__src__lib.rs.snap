@@ -15,6 +15,7 @@ expression: "&file.content"
     clippy::type_complexity,
     clippy::redundant_field_names,
     clippy::useless_conversion,
+    clippy::clone_on_copy,
 )]
 mod frb_generated;
 use flutter_rust_bridge::frb;
