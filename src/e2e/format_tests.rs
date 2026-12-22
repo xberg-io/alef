@@ -838,7 +838,11 @@ fn poly_formats_a_generated_tree_with_the_project_root_style() {
     let root = tempfile::tempdir().expect("tempdir");
     let out = root.path().join("e2e-out");
     std::fs::create_dir_all(out.join("c")).unwrap();
-    std::fs::write(root.path().join(".clang-format"), "BasedOnStyle: LLVM\nIndentWidth: 4\n").unwrap();
+    std::fs::write(
+        root.path().join(".clang-format"),
+        "BasedOnStyle: LLVM\nIndentWidth: 4\n",
+    )
+    .unwrap();
     std::fs::write(
         root.path().join("poly.toml"),
         "[tools.clang-format]\nenabled = true\nversion = \"21.1.8\"\ninstall = \"auto\"\n",
