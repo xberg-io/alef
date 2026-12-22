@@ -292,3 +292,25 @@ fn a_double_optional_byte_list_is_flattened_before_its_elements_convert() {
         );
     }
 }
+
+/// A byte list the host cannot decode throws instead of reading as an empty or absent list.
+#[test]
+fn wasm_throws_when_a_byte_list_cannot_be_decoded() {
+    let mut optional = field("maybe", TypeRef::Vec(Box::new(TypeRef::Bytes)));
+    optional.optional = true;
+    let api = holding(value_type(
+        "Holder",
+        vec![field("blobs", TypeRef::Vec(Box::new(TypeRef::Bytes))), optional],
+    ));
+    let source = emit(WasmBackend, "wasm", &api);
+    let decodes = source.split("from_value::<Vec<Vec<u8>>>").skip(1).collect::<Vec<_>>();
+    assert_eq!(decodes.len(), 2, "one decode per byte-list field");
+    for decode in decodes {
+        let decode = &decode[..decode.len().min(160)];
+        assert!(decode.contains("throw_val"), "`{decode}`");
+        assert!(
+            !decode.contains("unwrap_or_default") && !decode.contains(".ok()"),
+            "`{decode}`"
+        );
+    }
+}

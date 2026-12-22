@@ -43,11 +43,15 @@ fn map_list(source: &str, element: &str, field: &FieldDef) -> String {
 
 /// `wasm-bindgen` has no nested-vector ABI, so the wasm binding holds the list in a `JsValue`.
 pub(crate) fn jsvalue_bytes_list_to_core(name: &str, field: &FieldDef) -> String {
+    // A value the host sends that does not decode is an error to report, not an empty or absent list.
     let decode = "serde_wasm_bindgen::from_value::<Vec<Vec<u8>>>";
+    let throw = "unwrap_or_else(|error| wasm_bindgen::throw_val(wasm_bindgen::JsValue::from_str(&error.to_string())))";
     let decoded = if field.optional || matches!(field.ty, TypeRef::Optional(_)) {
-        format!("val.{name}.as_ref().and_then(|v| {decode}(v.clone()).ok())")
+        format!(
+            "val.{name}.as_ref().filter(|v| !v.is_null() && !v.is_undefined()).map(|v| {decode}(v.clone()).{throw})"
+        )
     } else {
-        format!("{decode}(val.{name}.clone()).unwrap_or_default()")
+        format!("{decode}(val.{name}.clone()).{throw}")
     };
     bytes_list_to_core(&decoded, field)
 }
