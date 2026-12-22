@@ -24,12 +24,13 @@ fn forked_child_succeeds(check: fn() -> bool) -> bool {
     // SAFETY: the child only runs `check` and exits; `alarm` kills it if it hangs.
     unsafe {
         let child = libc::fork();
+        assert!(child >= 0, "fork failed");
         if child == 0 {
             libc::alarm(10);
             libc::_exit(i32::from(!check()));
         }
         let mut status = 0;
-        libc::waitpid(child, &mut status, 0);
+        assert_eq!(libc::waitpid(child, &mut status, 0), child, "waitpid failed");
         libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0
     }
 }
@@ -45,6 +46,7 @@ fn fork_during_first_build(first_use: fn() -> bool, check: fn() -> bool) -> bool
         // SAFETY: the attempt process is single-threaded when it forks, runs and exits.
         unsafe {
             let attempt = libc::fork();
+            assert!(attempt >= 0, "fork failed");
             if attempt == 0 {
                 libc::alarm(60);
                 let building = std::thread::spawn(move || {
@@ -59,7 +61,7 @@ fn fork_during_first_build(first_use: fn() -> bool, check: fn() -> bool) -> bool
                 libc::_exit(i32::from(!(child_ok && built_ok)));
             }
             let mut status = 0;
-            libc::waitpid(attempt, &mut status, 0);
+            assert_eq!(libc::waitpid(attempt, &mut status, 0), attempt, "waitpid failed");
             if !(libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0) {
                 return false;
             }
