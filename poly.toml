@@ -701,11 +701,22 @@ ignore = [
   "nesting-too-deep",
   "too-many-parameters",
 ]
-"src/e2e/codegen/java/assertions.rs" = ["cyclomatic-complexity", "file-too-long", "function-too-long", "nesting-too-deep", "too-many-parameters"]
+"src/e2e/codegen/java/assertions.rs" = [
+  "cyclomatic-complexity",
+  "file-too-long",
+  "function-too-long",
+  "nesting-too-deep",
+  "too-many-parameters",
+]
 "src/e2e/codegen/java/snippet.rs" = ["function-too-long"]
 "src/e2e/codegen/java/stubs.rs" = ["function-too-long", "too-many-parameters"]
 "src/e2e/codegen/java/test_file.rs" = ["cyclomatic-complexity", "function-too-long", "too-many-parameters"]
-"src/e2e/codegen/java/test_method.rs" = ["cyclomatic-complexity", "function-too-long", "nesting-too-deep", "too-many-parameters"]
+"src/e2e/codegen/java/test_method.rs" = [
+  "cyclomatic-complexity",
+  "function-too-long",
+  "nesting-too-deep",
+  "too-many-parameters",
+]
 "src/e2e/codegen/java/tests.rs" = ["function-too-long"]
 "src/e2e/codegen/java/visitor.rs" = ["function-too-long", "nesting-too-deep"]
 "src/e2e/codegen/kotlin.rs" = ["function-too-long", "too-many-parameters"]
