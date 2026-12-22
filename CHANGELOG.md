@@ -24,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Merging into an existing `poly.toml` refreshes the regenerate and verify commands in its provenance header, so it no longer advertises the removed `alef verify --exit-code` (#1222, #1223).
 - `alef generate` and `alef verify` no longer fail to run rustfmt ("left behind trailing whitespace") on generated Rust whose indented bodies contain whitespace-only lines (#1221).
 - Dart trait bridge default delegates forward `&mut self` and `self` methods to the bridge instead of repeating their callback bodies, which made the generated crate grow with the square of the method count.
-- `alef e2e generate` and `alef test-apps generate` run poly from the project root, so generated C follows the root `.clang-format` and `alef verify` no longer rejects it.
+- `alef e2e generate` and `alef test-apps generate` also run a poly pass from the project root, as a full regeneration does, so generated C follows the root `.clang-format` and `alef verify` no longer rejects it.
 - PHP: the `From` impl of a type with an enum field puts the struct literal, its fields and its attributes on separate lines.
 - The `alef_take_factory_bytes` FFI helper, and the C# factory that calls it, are kept when the split byte field has `#[serde(serialize_with)]` or `#[serde(with)]` (#1220).
 - Node e2e tests and snippets write a scalar or scalar-array value of an untagged enum without the `as never` cast.

@@ -892,7 +892,7 @@ fn managed_output_for_drift(
 ///
 /// `base_dir` is what [`crate::cli::pipeline::converge_full_regen_formatting`] formats on a full
 /// regen. Each existing e2e language directory is added because `e2e::format::format_language`
-/// names each `<output>/<lang>` directory DIRECTLY, and poly's discovery answers differently for a
+/// names each `<output>/<lang>` directory DIRECTLY and runs there, and poly's discovery answers differently for a
 /// directory it was handed than for the same directory reached by walking down from a parent --
 /// a gitignored tree is the ordinary case. Asking about both is what keeps the reader's notion
 /// of coverage equal to the writer's rather than merely similar. Non-existent roots are dropped:

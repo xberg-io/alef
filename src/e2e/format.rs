@@ -193,9 +193,10 @@ fn run_poly_format(
     strict: bool,
     deferred: &mut Vec<DeferredFormatting>,
 ) -> anyhow::Result<()> {
-    // Default: shell out to `poly fmt --fix` over the directory, run from the project root: run
-    // from inside `dir_path`, poly ignores the root `.clang-format` and `alef verify`, which
-    // formats from the root, rejects the result. ~keep
+    // Default: `poly fmt --fix` over the directory, run from inside it and then from the project
+    // root. The second pass applies the root `.clang-format`, which the first does not see. It does
+    // not rejoin what the first pass wrapped, so both are needed to reproduce the bytes of a full
+    // regeneration, which `alef verify` compares against. ~keep
     //
     // A missing `poly` executable is the same "environment gap" the override branch
     // above already treats leniently under non-`--strict` mode -- checked explicitly
@@ -215,7 +216,9 @@ fn run_poly_format(
             reason: MISSING_TOOLCHAIN_REASON.to_owned(),
         });
     } else {
-        crate::cli::pipeline::poly_format_strict(&[dir_path.to_path_buf()], project_root)?;
+        for work_dir in [dir_path, project_root] {
+            crate::cli::pipeline::poly_format_strict(&[dir_path.to_path_buf()], work_dir)?;
+        }
     }
     Ok(())
 }

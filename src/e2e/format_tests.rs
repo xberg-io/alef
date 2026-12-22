@@ -840,7 +840,7 @@ fn poly_formats_a_generated_tree_with_the_project_root_style() {
     std::fs::create_dir_all(out.join("c")).unwrap();
     std::fs::write(
         root.path().join(".clang-format"),
-        "BasedOnStyle: LLVM\nIndentWidth: 4\n",
+        "BasedOnStyle: LLVM\nIndentWidth: 4\nColumnLimit: 120\n",
     )
     .unwrap();
     std::fs::write(
@@ -849,13 +849,14 @@ fn poly_formats_a_generated_tree_with_the_project_root_style() {
     )
     .unwrap();
     let source = out.join("c/x.c");
-    std::fs::write(&source, "int main(void) {\nint a = 0;\nreturn a;\n}\n").unwrap();
+    std::fs::write(&source, "int main(void) {\nconst char *s = \"aaaaaaaaaa bbbbbbbbbb cccccccccc dddddddddd eeeeeeeeee ffffffffff gggggggggg\";\nreturn 0;\n}\n").unwrap();
     let mut deferred = Vec::new();
 
     format_language("c", &e2e_config_for(&out), root.path(), false, true, &mut deferred).expect("format");
 
-    assert_eq!(
-        std::fs::read_to_string(&source).unwrap(),
-        "int main(void) {\n    int a = 0;\n    return a;\n}\n"
-    );
+    // Four-space indentation comes from the root pass. The split literal comes from the 80-column
+    // pass run inside the language directory, which the root pass leaves split.
+    let formatted = std::fs::read_to_string(&source).unwrap();
+    assert!(formatted.contains("\n    return 0;\n"), "{formatted}");
+    assert!(formatted.contains("eeeeeeeeee \"\n"), "{formatted}");
 }
