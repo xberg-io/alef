@@ -319,7 +319,6 @@ ignore = [
 "src/backends/magnus/trait_bridge/bridge_functions.rs" = ["function-too-long", "too-many-parameters"]
 "src/backends/magnus/trait_bridge/bridge_generator.rs" = ["function-too-long"]
 "src/backends/magnus/trait_bridge/options_field.rs" = ["function-too-long", "nesting-too-deep", "too-many-parameters"]
-"src/backends/napi/gen_bindings/capsule.rs" = ["function-too-long"]
 "src/backends/napi/gen_bindings/enums.rs" = ["function-too-long", "nesting-too-deep"]
 "src/backends/napi/gen_bindings/enums/tests.rs" = ["function-too-long"]
 "src/backends/napi/gen_bindings/errors.rs" = [
@@ -334,7 +333,6 @@ ignore = [
   "function-too-long",
   "nesting-too-deep",
 ]
-"src/backends/napi/gen_bindings/functions/call_args.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/backends/napi/gen_bindings/functions/return_wrapping.rs" = [
   "cyclomatic-complexity",
   "function-too-long",
@@ -348,7 +346,6 @@ ignore = [
   "nesting-too-deep",
 ]
 "src/backends/napi/gen_bindings/service_api/rust_glue.rs" = ["function-too-long", "too-many-parameters"]
-"src/backends/napi/gen_bindings/service_api/tests.rs" = ["function-too-long"]
 "src/backends/napi/gen_bindings/service_api/typescript.rs" = [
   "function-too-long",
   "nesting-too-deep",
@@ -360,7 +357,6 @@ ignore = [
   "function-too-long",
   "too-many-parameters",
 ]
-"src/backends/napi/trait_bridge.rs" = ["function-too-long", "nesting-too-deep"]
 "src/backends/napi/trait_bridge/bridge.rs" = ["function-too-long"]
 "src/backends/napi/trait_bridge/bridge_functions.rs" = [
   "cyclomatic-complexity",
@@ -369,7 +365,7 @@ ignore = [
 ]
 "src/backends/napi/trait_bridge/bridge_generator.rs" = ["function-too-long"]
 "src/backends/napi/trait_bridge/bridge_generator/sync_bodies.rs" = ["function-too-long"]
-"src/backends/napi/trait_bridge/options_field_bridge.rs" = ["function-too-long", "too-many-parameters"]
+"src/backends/napi/trait_bridge/options_field_bridge.rs" = ["too-many-parameters"]
 "src/backends/napi/trait_bridge/visitor_bridge.rs" = ["function-too-long", "too-many-parameters"]
 "src/backends/php/gen_bindings/functions/async_methods.rs" = ["function-too-long", "too-many-parameters"]
 "src/backends/php/gen_bindings/functions/methods.rs" = [

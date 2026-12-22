@@ -50,30 +50,8 @@ pub(super) fn return_type_name<'a>(
     }
 }
 
-/// Generate a `#[napi]` shim for a function whose return type is a capsule type.
-///
-/// The shim:
-/// - Takes `env: napi::Env` as its first parameter (how napi-rs exposes the JS env to
-///   free functions that return `JsObject` directly).
-/// - Calls the core function.
-/// - Calls `value.into_raw()` to extract the raw pointer.
-///   ASSUMPTION: the type's `into_raw()` method exists and returns a raw pointer.
-///   This assumption is documented here and will surface as a compile error in the
-///   downstream crate if the API changes.
-/// - Wraps the pointer in `env.create_external(ptr, None)` and sets it as the
-///   `__parser` property of a new `JsObject`.
-pub(super) fn gen_capsule_function(
-    func: &FunctionDef,
-    capsule_types: &HashMap<String, NodeCapsuleTypeConfig>,
-    core_import: &str,
-) -> String {
-    let js_name = to_node_name(&func.name);
-    let js_name_attr = if js_name != func.name {
-        format!("(js_name = \"{js_name}\")")
-    } else {
-        String::new()
-    };
-
+/// Parameter list of a capsule shim: the `env` handle followed by each mapped function parameter.
+fn capsule_signature_params(func: &FunctionDef) -> Vec<String> {
     let mut sig_params: Vec<String> = vec!["env: &napi::Env".to_string()];
     for param in &func.params {
         let ts = match &param.ty {
@@ -88,40 +66,12 @@ pub(super) fn gen_capsule_function(
         };
         sig_params.push(format!("{}: {ts}", param.name));
     }
+    sig_params
+}
 
-    let call_args: Vec<String> = func
-        .params
-        .iter()
-        .map(|p| {
-            if p.is_ref && matches!(p.ty, TypeRef::String | TypeRef::Char) {
-                format!("&{}", p.name)
-            } else {
-                p.name.clone()
-            }
-        })
-        .collect();
-
-    let core_fn_path = {
-        let path = func.rust_path.replace('-', "_");
-        if path.starts_with(core_import) {
-            path
-        } else {
-            format!("{core_import}::{}", func.name)
-        }
-    };
-
-    let err_conv = ".map_err(alef_napi_err)?";
-
-    let capsule_name = return_type_name(func, capsule_types).unwrap_or("");
-    let cfg = capsule_types.get(capsule_name);
-    let property_name = cfg
-        .map(|c| c.property_name.clone())
-        .unwrap_or_else(|| "__parser".to_string());
-    let type_tag_const = cfg
-        .and_then(|c| c.type_tag.as_ref())
-        .map(|_| format!("__ALEF_CAPSULE_TAG_{}", capsule_name.to_ascii_uppercase()));
-
-    let tag_block = if let Some(const_name) = &type_tag_const {
+/// The `napi_type_tag_object` block, or an empty string when the type carries no tag constant.
+fn capsule_tag_block(type_tag_const: Option<&str>) -> String {
+    if let Some(const_name) = type_tag_const {
         format!(
             r#"    let status = unsafe {{
         napi::sys::napi_type_tag_object(env_raw, external_value, &{const_name})
@@ -136,9 +86,13 @@ pub(super) fn gen_capsule_function(
         )
     } else {
         String::new()
-    };
+    }
+}
 
-    let body = format!(
+/// Body of a capsule shim: call the core function, wrap the raw pointer in an external value
+/// and attach it to a new object under `property_name`.
+fn capsule_body(core_fn_path: &str, args: &str, tag_block: &str, property_name: &str) -> String {
+    format!(
         r#"    let value = {core_fn_path}({args}){err_conv};
     // SAFETY: `into_raw()` transfers ownership of the raw pointer. The downstream JS
     // runtime keeps the External alive as long as the returned object is reachable;
@@ -163,11 +117,72 @@ pub(super) fn gen_capsule_function(
     obj.set_named_property("{property_name}", unknown)?;
     Ok(obj)"#,
         core_fn_path = core_fn_path,
-        args = call_args.join(", "),
-        err_conv = err_conv,
+        args = args,
+        err_conv = ".map_err(alef_napi_err)?",
         tag_block = tag_block,
         property_name = property_name,
-    );
+    )
+}
+
+/// Generate a `#[napi]` shim for a function whose return type is a capsule type.
+///
+/// The shim:
+/// - Takes `env: napi::Env` as its first parameter (how napi-rs exposes the JS env to
+///   free functions that return `JsObject` directly).
+/// - Calls the core function.
+/// - Calls `value.into_raw()` to extract the raw pointer.
+///   ASSUMPTION: the type's `into_raw()` method exists and returns a raw pointer.
+///   This assumption is documented here and will surface as a compile error in the
+///   downstream crate if the API changes.
+/// - Wraps the pointer in `env.create_external(ptr, None)` and sets it as the
+///   `__parser` property of a new `JsObject`.
+pub(super) fn gen_capsule_function(
+    func: &FunctionDef,
+    capsule_types: &HashMap<String, NodeCapsuleTypeConfig>,
+    core_import: &str,
+) -> String {
+    let js_name = to_node_name(&func.name);
+    let js_name_attr = if js_name != func.name {
+        format!("(js_name = \"{js_name}\")")
+    } else {
+        String::new()
+    };
+
+    let sig_params = capsule_signature_params(func);
+
+    let call_args: Vec<String> = func
+        .params
+        .iter()
+        .map(|p| {
+            if p.is_ref && matches!(p.ty, TypeRef::String | TypeRef::Char) {
+                format!("&{}", p.name)
+            } else {
+                p.name.clone()
+            }
+        })
+        .collect();
+
+    let core_fn_path = {
+        let path = func.rust_path.replace('-', "_");
+        if path.starts_with(core_import) {
+            path
+        } else {
+            format!("{core_import}::{}", func.name)
+        }
+    };
+
+    let capsule_name = return_type_name(func, capsule_types).unwrap_or("");
+    let cfg = capsule_types.get(capsule_name);
+    let property_name = cfg
+        .map(|c| c.property_name.clone())
+        .unwrap_or_else(|| "__parser".to_string());
+    let type_tag_const = cfg
+        .and_then(|c| c.type_tag.as_ref())
+        .map(|_| format!("__ALEF_CAPSULE_TAG_{}", capsule_name.to_ascii_uppercase()));
+
+    let tag_block = capsule_tag_block(type_tag_const.as_deref());
+
+    let body = capsule_body(&core_fn_path, &call_args.join(", "), &tag_block, &property_name);
 
     format!(
         "#[napi{js_name_attr}]\npub fn {fn_name}({params}) -> napi::Result<napi::bindgen_prelude::Object<'_>> {{\n{body}\n}}\n\n",

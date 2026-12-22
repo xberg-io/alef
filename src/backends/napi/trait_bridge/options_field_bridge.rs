@@ -1,69 +1,36 @@
 use crate::core::config::TraitBridgeConfig;
-use crate::core::ir::ApiSurface;
+use crate::core::ir::{ApiSurface, TypeRef};
 
-#[allow(clippy::too_many_arguments)]
-pub fn gen_options_field_bridge_function(
-    api: &ApiSurface,
+fn signature_params(
     func: &crate::core::ir::FunctionDef,
     options_param_idx: usize,
-    bridge_cfg: &TraitBridgeConfig,
+    ir_param_optional: bool,
     mapper: &dyn crate::codegen::type_mapper::TypeMapper,
-    _cfg: &crate::codegen::generators::RustBindingConfig<'_>,
-    opaque_types: &ahash::AHashSet<String>,
-    core_import: &str,
+    input_context: &crate::backends::napi::gen_bindings::containers::ContainerContext,
 ) -> String {
-    use crate::core::ir::TypeRef;
-    let input_context = crate::backends::napi::gen_bindings::containers::ContainerContext::new(api, core_import);
-    let inputs = Some(&input_context);
-    let fallible_inputs = crate::backends::napi::gen_bindings::inputs::has_inputs(inputs, &func.params);
-
-    let struct_name = crate::codegen::generators::trait_bridge::bridge_wrapper_name("Js", bridge_cfg);
-    let handle_path = crate::codegen::generators::trait_bridge::bridge_handle_path(api, bridge_cfg, core_import);
-    let options_param = &func.params[options_param_idx];
-    let options_name = &options_param.name;
-
-    let ir_param_optional = matches!(&options_param.ty, TypeRef::Optional(_));
-
-    let visitor_kwarg = bridge_cfg.param_name.as_deref().unwrap_or("visitor");
-    let field_name = bridge_cfg.resolved_options_field().unwrap_or(visitor_kwarg);
-    let options_type = bridge_cfg
-        .options_type
-        .as_deref()
-        .unwrap_or_else(|| match &options_param.ty {
-            TypeRef::Named(name) => name.as_str(),
-            TypeRef::Optional(inner) => match inner.as_ref() {
-                TypeRef::Named(name) => name.as_str(),
-                _ => "Options",
-            },
-            _ => "Options",
-        });
-    let options_path = format!("{core_import}::{options_type}");
-
-    let params_str = {
-        let mut sig_parts = vec![];
-        for (i, p) in func.params.iter().enumerate() {
-            let ty = mapper.map_type(&input_context.binding_type_ref(&p.ty));
-            if i == options_param_idx && !ir_param_optional {
-                sig_parts.push(format!("{}: Option<{ty}>", p.name));
-            } else {
-                sig_parts.push(format!("{}: {ty}", p.name));
-            }
+    let mut sig_parts = vec![];
+    for (i, p) in func.params.iter().enumerate() {
+        let ty = mapper.map_type(&input_context.binding_type_ref(&p.ty));
+        if i == options_param_idx && !ir_param_optional {
+            sig_parts.push(format!("{}: Option<{ty}>", p.name));
+        } else {
+            sig_parts.push(format!("{}: {ty}", p.name));
         }
-        sig_parts.join(", ")
-    };
+    }
+    sig_parts.join(", ")
+}
 
-    let return_type = mapper.map_type(&func.return_type);
-    let ret = mapper.wrap_return(&return_type, func.error_type.is_some() || fallible_inputs);
-
-    let err_conv = ".map_err(alef_napi_err)";
-
-    let call_args: String = func
-        .params
+fn core_call_args(
+    func: &crate::core::ir::FunctionDef,
+    options_param_idx: usize,
+    opaque_types: &ahash::AHashSet<String>,
+) -> String {
+    func.params
         .iter()
         .enumerate()
         .map(|(idx, p)| {
             if idx == options_param_idx {
-                format!("{options_name}_core")
+                format!("{}_core", func.params[options_param_idx].name)
             } else {
                 match &p.ty {
                     TypeRef::Named(n) if opaque_types.contains(n.as_str()) => {
@@ -97,27 +64,104 @@ pub fn gen_options_field_bridge_function(
             }
         })
         .collect::<Vec<_>>()
-        .join(", ");
+        .join(", ")
+}
 
-    let call_args = crate::backends::napi::gen_bindings::inputs::call_args(call_args, inputs, &func.params);
-    let core_fn_path = {
-        let path = func.rust_path.replace('-', "_");
-        if path.starts_with(core_import) {
-            path
-        } else {
-            format!("{core_import}::{}", func.name)
-        }
-    };
-    let core_call = format!("{core_fn_path}({call_args})");
-
-    let return_wrap = match &func.return_type {
+fn return_wrap_expr(return_type: &TypeRef, opaque_types: &ahash::AHashSet<String>) -> String {
+    match return_type {
         TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
             format!("{name} {{ inner: std::sync::Arc::new(val) }}")
         }
         TypeRef::Named(_) => "val.into()".to_string(),
         TypeRef::String | TypeRef::Bytes => "val.into()".to_string(),
         _ => "val".to_string(),
-    };
+    }
+}
+
+fn resolve_options_type<'a>(bridge_cfg: &'a TraitBridgeConfig, options_param_ty: &'a TypeRef) -> &'a str {
+    bridge_cfg
+        .options_type
+        .as_deref()
+        .unwrap_or_else(|| match options_param_ty {
+            TypeRef::Named(name) => name.as_str(),
+            TypeRef::Optional(inner) => match inner.as_ref() {
+                TypeRef::Named(name) => name.as_str(),
+                _ => "Options",
+            },
+            _ => "Options",
+        })
+}
+
+fn wrap_bridge_function(func: &crate::core::ir::FunctionDef, params_str: &str, ret: &str, body: &str) -> String {
+    let mut out = String::with_capacity(1024);
+    if func.error_type.is_some() {
+        out.push_str("#[allow(clippy::missing_errors_doc)]\n");
+    }
+    out.push_str("#[napi]\n");
+    let func_name = &func.name;
+    out.push_str(&crate::backends::napi::template_env::render(
+        "trait_bridge_fn_wrapper.jinja",
+        crate::alef_context! {
+            func_name => func_name,
+            params_str => params_str,
+            return_type => ret,
+            body => body,
+        },
+    ));
+
+    out
+}
+
+fn core_function_path(func: &crate::core::ir::FunctionDef, core_import: &str) -> String {
+    let path = func.rust_path.replace('-', "_");
+    if path.starts_with(core_import) {
+        path
+    } else {
+        format!("{core_import}::{}", func.name)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn gen_options_field_bridge_function(
+    api: &ApiSurface,
+    func: &crate::core::ir::FunctionDef,
+    options_param_idx: usize,
+    bridge_cfg: &TraitBridgeConfig,
+    mapper: &dyn crate::codegen::type_mapper::TypeMapper,
+    _cfg: &crate::codegen::generators::RustBindingConfig<'_>,
+    opaque_types: &ahash::AHashSet<String>,
+    core_import: &str,
+) -> String {
+    let input_context = crate::backends::napi::gen_bindings::containers::ContainerContext::new(api, core_import);
+    let inputs = Some(&input_context);
+    let fallible_inputs = crate::backends::napi::gen_bindings::inputs::has_inputs(inputs, &func.params);
+
+    let struct_name = crate::codegen::generators::trait_bridge::bridge_wrapper_name("Js", bridge_cfg);
+    let handle_path = crate::codegen::generators::trait_bridge::bridge_handle_path(api, bridge_cfg, core_import);
+    let options_param = &func.params[options_param_idx];
+    let options_name = &options_param.name;
+
+    let ir_param_optional = matches!(&options_param.ty, TypeRef::Optional(_));
+
+    let visitor_kwarg = bridge_cfg.param_name.as_deref().unwrap_or("visitor");
+    let field_name = bridge_cfg.resolved_options_field().unwrap_or(visitor_kwarg);
+    let options_type = resolve_options_type(bridge_cfg, &options_param.ty);
+    let options_path = format!("{core_import}::{options_type}");
+
+    let params_str = signature_params(func, options_param_idx, ir_param_optional, mapper, &input_context);
+
+    let return_type = mapper.map_type(&func.return_type);
+    let ret = mapper.wrap_return(&return_type, func.error_type.is_some() || fallible_inputs);
+
+    let err_conv = ".map_err(alef_napi_err)";
+
+    let call_args = core_call_args(func, options_param_idx, opaque_types);
+
+    let call_args = crate::backends::napi::gen_bindings::inputs::call_args(call_args, inputs, &func.params);
+    let core_fn_path = core_function_path(func, core_import);
+    let core_call = format!("{core_fn_path}({call_args})");
+
+    let return_wrap = return_wrap_expr(&func.return_type, opaque_types);
 
     let body = crate::backends::napi::template_env::render(
         "options_field_bridge_body.jinja",
@@ -150,21 +194,5 @@ pub fn gen_options_field_bridge_function(
         crate::backends::napi::gen_bindings::inputs::prepare_bindings(body, inputs, &other_params, &other_params, true);
     let body = crate::backends::napi::gen_bindings::inputs::wrap_body(body, fallible_inputs, func.error_type.is_some());
 
-    let mut out = String::with_capacity(1024);
-    if func.error_type.is_some() {
-        out.push_str("#[allow(clippy::missing_errors_doc)]\n");
-    }
-    out.push_str("#[napi]\n");
-    let func_name = &func.name;
-    out.push_str(&crate::backends::napi::template_env::render(
-        "trait_bridge_fn_wrapper.jinja",
-        crate::alef_context! {
-            func_name => func_name,
-            params_str => params_str,
-            return_type => ret,
-            body => body,
-        },
-    ));
-
-    out
+    wrap_bridge_function(func, &params_str, &ret, &body)
 }
