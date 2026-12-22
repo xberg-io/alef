@@ -564,7 +564,7 @@
         },
         "result_element_is_string": {
           "default": false,
-          "description": "When `true` (combined with `result_is_simple` + `result_is_array`),\nsignals that the result is `Vec<String>` returned to the host as a\nnative string array (e.g., Swift `[String]`) rather than an opaque\n`RustVec<RustString>` requiring `.asStr().toString()` per element.\n\nGenerators that emit per-element coercion for opaque RustVec types\n(currently Swift) drop the coercion and operate on the elements as\nnative strings when this flag is set.",
+          "description": "When `true` (combined with `result_is_simple` + `result_is_array`),\nsignals that the result is `Vec<String>` returned to the host as a\nnative string array (e.g., Swift `[String]`) rather than an opaque\n`RustVec<RustString>` requiring `.as_str().toString()` per element.\n\nGenerators that emit per-element coercion for opaque RustVec types\n(currently Swift) drop the coercion and operate on the elements as\nnative strings when this flag is set.",
           "type": "boolean"
         },
         "result_fields": {
