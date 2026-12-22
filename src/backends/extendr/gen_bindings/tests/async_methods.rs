@@ -65,3 +65,70 @@ fn fallible_non_opaque_async_instance_method_maps_the_error_for_r() {
     assert!(out.contains(".fetch().await"), "{out}");
     assert!(out.contains("extendr_api::Error::Other"), "{out}");
 }
+
+fn api_with_method(configure: impl FnOnce(&mut MethodDef)) -> ApiSurface {
+    let mut api = api_with_async_method(false);
+    configure(&mut api.types[0].methods[0]);
+    api
+}
+
+fn ref_mut_method_body(error_type: Option<&str>) -> String {
+    let typ = api_with_async_method(false).types.remove(0);
+    let method = MethodDef {
+        name: "refresh".to_string(),
+        return_type: TypeRef::Unit,
+        is_async: true,
+        receiver: Some(ReceiverKind::RefMut),
+        error_type: error_type.map(str::to_string),
+        ..Default::default()
+    };
+    let cfg = ExtendrBackend::binding_config("test_lib", &[]);
+    crate::codegen::generators::gen_method(
+        &method,
+        &ExtendrBackend,
+        &cfg,
+        &typ,
+        false,
+        &ahash::AHashSet::new(),
+        &ahash::AHashSet::new(),
+        &ahash::AHashMap::new(),
+    )
+}
+
+#[test]
+fn async_ref_mut_method_moves_the_receiver_through_the_block_and_returns_it() {
+    let out = ref_mut_method_body(None);
+    assert!(
+        out.contains("let (core_self, _) = alef_r_block_on(move || async move {"),
+        "{out}"
+    );
+    assert!(out.contains("core_self.refresh().await"), "{out}");
+    assert!(!out.contains("core_self.refresh();"), "{out}");
+    assert!(!out.contains("let mut core_self = test_lib"), "{out}");
+}
+
+#[test]
+fn fallible_async_ref_mut_method_awaits_before_applying_question_mark() {
+    let out = ref_mut_method_body(Some("ClientError"));
+    assert!(out.contains("core_self.refresh().await"), "{out}");
+    assert!(out.contains("extendr_api::Error::Other"), "{out}");
+    assert!(!out.contains("core_self.refresh()?"), "{out}");
+}
+
+#[test]
+fn async_cow_return_is_owned_inside_the_async_block() {
+    let out = generated_for(api_with_method(|m| m.returns_cow = true));
+    assert!(
+        out.contains("async move { core_self.fetch().await.into_owned() })"),
+        "the borrowed output must be owned before it leaves the block: {out}"
+    );
+}
+
+#[test]
+fn fallible_async_cow_return_is_owned_inside_the_async_block() {
+    let out = generated_for(api_with_method(|m| {
+        m.returns_cow = true;
+        m.error_type = Some("ClientError".to_string());
+    }));
+    assert!(out.contains("core_self.fetch().await.map(|v| v.into_owned())"), "{out}");
+}

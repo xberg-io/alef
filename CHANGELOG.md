@@ -41,8 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- extendr: async instance methods on non-opaque types are driven to completion with `alef_r_block_on` like async free functions, and their errors are mapped to `extendr_api::Error` (#1197).
-- WASM: a method or function parameter of type `serde_json::Value` is deserialized from the incoming `JsValue` with `serde_wasm_bindgen` instead of being passed to `serde_json::from_str`, which did not compile (#1194).
+- extendr: async instance methods on non-opaque types are driven to completion with `alef_r_block_on` like async free functions; a `&mut self` receiver moves through the block and back, borrowed outputs are owned inside it, and errors are mapped to `extendr_api::Error` (#1197).
+- WASM: a method or function parameter of type `serde_json::Value` is deserialized from the incoming `JsValue` with `serde_wasm_bindgen` (borrowed mutably for `&mut`, left to the wrapper path for newtype-wrapped values) instead of being passed to `serde_json::from_str`, which did not compile (#1194).
 - Elixir: tagged enum maps are decoded by serde wire names (variant tags before runtime aliases, `rename_all_fields`, renamed fields), wire names with quotes are escaped, and a `Json` field returned as a decoded value can be passed back. Dart examples pass `Duration(seconds: 1)` and qualify calls with the bridge class only in flutter_rust_bridge mode.
 - **Docs:** Dart reference examples for functions now analyze: they call through the bridge class, `await` the result and pass every required named argument of the structs and enum variants they construct (#1163).
 - **Elixir:** service handlers run outside their GenServer, so a handler that calls back into the service no longer deadlocks. A bare-callable registration now gets the wrapper module it starts, and `mix.exs` lists a source directory inside the package as a relative path so `service.ex` compiles.
