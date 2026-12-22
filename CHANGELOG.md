@@ -41,7 +41,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-<<<<<<< HEAD
 - `bytes::Bytes`, `Option<Bytes>` and `&Bytes` function and method parameters now compile in the
   FFI, Python, Node, PHP, WASM, Ruby, Elixir, JNI, R, Swift and Dart bindings, as do `Vec<Bytes>` and
   `Vec<Arc<Bytes>>` fields; the Swift methods of value structs accept `Data` (#1178).
@@ -61,7 +60,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   throws on a byte list it cannot decode instead of reading it as empty or absent.
 - Dart: byte-list enum payloads convert element by element, and a storage enum is skipped for an enum with
   omitted variants and has no conversion back to the core type where a mirror it needs has none.
-=======
 - Elixir: tagged enum maps are decoded by serde wire names (variant tags before runtime aliases, `rename_all_fields`, renamed fields), wire names with quotes are escaped, and a `Json` field returned as a decoded value can be passed back. Dart examples pass `Duration(seconds: 1)` and qualify calls with the bridge class only in flutter_rust_bridge mode.
 - **Docs:** Dart reference examples for functions now analyze: they call through the bridge class, `await` the result and pass every required named argument of the structs and enum variants they construct (#1163).
 - **Elixir:** service handlers run outside their GenServer, so a handler that calls back into the service no longer deadlocks. A bare-callable registration now gets the wrapper module it starts, and `mix.exs` lists a source directory inside the package as a relative path so `service.ex` compiles.
@@ -79,7 +77,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to load.
 - Docs: the Elixir reference page shows positional parameters, not keyword `opts`, for a function
   that carries a trait bridge in a parameter or options field (#1163).
->>>>>>> origin/main
 - Review follow-ups to the locked-handle bindings: R's runtime lookup no longer blocks in a child forked
   while a worker holds the state lock, Ruby only emits the busy check for an async instance method, the
   Node `*Async` variant of a synchronous `&mut self` method waits for the handle instead of rejecting as
