@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Migration
+
+- A wasm e2e or test-app `package.json` is written once and not regenerated, while its `tsconfig.json` names the `node`
+  types since 1.0.0: add `@types/node` to the `devDependencies` of a `package.json` created by an earlier version.
+
 ### Fixed
 
 - Kotlin snippet validation reports a missing dependency again when an unresolved import also breaks a qualified reference under it or an overload reported as `(Unresolved name: ...)`.
