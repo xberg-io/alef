@@ -179,107 +179,95 @@ pub(super) fn render_optional_chain_tail(
     out
 }
 
+fn render_index_step(out: &str, n: usize, lang: &str) -> String {
+    match lang {
+        "rust" | "php" => format!("({out})[{n}]"),
+        "java" => format!("({out}).get({n})"),
+        "kotlin" if n == 0 => format!("({out}).first()"),
+        "kotlin" => format!("({out}).get({n})"),
+        "kotlin_android" if n == 0 => format!("({out}).first()"),
+        "elixir" => format!("Enum.at({out}, {n})"),
+        "zig" => format!("({out}).items[{n}]"),
+        // rust-like for go (but we handle Field differently), python, node, ts, kotlin_android, etc.
+        _ => format!("({out})[{n}]"),
+    }
+}
+
+fn render_field_step(out: &mut String, f: &str, lang: &str) {
+    use heck::{ToLowerCamelCase, ToPascalCase};
+
+    match lang {
+        "rust" => {
+            use heck::ToSnakeCase;
+            out.push('.');
+            out.push_str(&f.to_snake_case());
+        }
+        "go" => {
+            use crate::codegen::naming::to_go_name;
+            out.push('.');
+            out.push_str(&to_go_name(f));
+        }
+        "java" => {
+            out.push('.');
+            out.push_str(&f.to_lower_camel_case());
+            out.push_str("()");
+        }
+        "kotlin" => {
+            // Use safe-call `?.` for all field accessors in Kotlin deep paths.
+            // All streaming tool-call sub-fields (`function`, `id`, `name`,
+            // `arguments`) are nullable in the generated Java records, so `?.`
+            // is always correct here and prevents "non-null asserted call on
+            // nullable receiver" compile errors.
+            out.push_str("?.");
+            out.push_str(&f.to_lower_camel_case());
+            out.push_str("()");
+        }
+        "kotlin_android" => {
+            // kotlin-android: Kotlin data classes use property access (no parens).
+            out.push_str("?.");
+            out.push_str(&f.to_lower_camel_case());
+        }
+        "csharp" => {
+            out.push('.');
+            out.push_str(&f.to_pascal_case());
+        }
+        "php" => {
+            // The PHP collect snippet camelCases every key of the decoded chunk (see
+            // `collect_snippet`), so a multi-word field such as `total_tokens` is read as
+            // `totalTokens`. Single-word fields are unchanged.
+            out.push_str("->");
+            out.push_str(&f.to_lower_camel_case());
+        }
+        "elixir" => {
+            out.push('.');
+            out.push_str(f);
+        }
+        "zig" => {
+            out.push('.');
+            out.push_str(f);
+        }
+        "python" | "ruby" => {
+            out.push('.');
+            out.push_str(f);
+        }
+        // node, wasm, typescript, kotlin, dart, swift all use camelCase
+        _ => {
+            out.push('.');
+            out.push_str(&f.to_lower_camel_case());
+        }
+    }
+}
+
 /// Render the full deep accessor expression by appending per-language tail
 /// segments onto `root_expr`.
 pub(super) fn render_deep_tail(root_expr: &str, tail: &str, lang: &str) -> String {
-    use heck::{ToLowerCamelCase, ToPascalCase};
-
     let segs = parse_tail(tail);
     let mut out = root_expr.to_string();
 
     for seg in &segs {
-        match (seg, lang) {
-            (TailSeg::Index(n), "rust") => {
-                out = format!("({out})[{n}]");
-            }
-            (TailSeg::Index(n), "java") => {
-                out = format!("({out}).get({n})");
-            }
-            (TailSeg::Index(n), "kotlin") => {
-                if *n == 0 {
-                    out = format!("({out}).first()");
-                } else {
-                    out = format!("({out}).get({n})");
-                }
-            }
-            (TailSeg::Index(n), "kotlin_android") => {
-                if *n == 0 {
-                    out = format!("({out}).first()");
-                } else {
-                    out = format!("({out})[{n}]");
-                }
-            }
-            (TailSeg::Index(n), "elixir") => {
-                out = format!("Enum.at({out}, {n})");
-            }
-            (TailSeg::Index(n), "zig") => {
-                out = format!("({out}).items[{n}]");
-            }
-            (TailSeg::Index(n), "php") => {
-                out = format!("({out})[{n}]");
-            }
-            (TailSeg::Index(n), _) => {
-                // rust-like for go (but we handle Field differently), python, node, ts, kotlin, etc.
-                out = format!("({out})[{n}]");
-            }
-            (TailSeg::Field(f), "rust") => {
-                use heck::ToSnakeCase;
-                out.push('.');
-                out.push_str(&f.to_snake_case());
-            }
-            (TailSeg::Field(f), "go") => {
-                use crate::codegen::naming::to_go_name;
-                out.push('.');
-                out.push_str(&to_go_name(f));
-            }
-            (TailSeg::Field(f), "java") => {
-                out.push('.');
-                out.push_str(&f.to_lower_camel_case());
-                out.push_str("()");
-            }
-            (TailSeg::Field(f), "kotlin") => {
-                // Use safe-call `?.` for all field accessors in Kotlin deep paths.
-                // All streaming tool-call sub-fields (`function`, `id`, `name`,
-                // `arguments`) are nullable in the generated Java records, so `?.`
-                // is always correct here and prevents "non-null asserted call on
-                // nullable receiver" compile errors.
-                out.push_str("?.");
-                out.push_str(&f.to_lower_camel_case());
-                out.push_str("()");
-            }
-            (TailSeg::Field(f), "kotlin_android") => {
-                // kotlin-android: Kotlin data classes use property access (no parens).
-                out.push_str("?.");
-                out.push_str(&f.to_lower_camel_case());
-            }
-            (TailSeg::Field(f), "csharp") => {
-                out.push('.');
-                out.push_str(&f.to_pascal_case());
-            }
-            (TailSeg::Field(f), "php") => {
-                // The PHP collect snippet camelCases every key of the decoded chunk (see
-                // `collect_snippet`), so a multi-word field such as `total_tokens` is read as
-                // `totalTokens`. Single-word fields are unchanged.
-                out.push_str("->");
-                out.push_str(&f.to_lower_camel_case());
-            }
-            (TailSeg::Field(f), "elixir") => {
-                out.push('.');
-                out.push_str(f);
-            }
-            (TailSeg::Field(f), "zig") => {
-                out.push('.');
-                out.push_str(f);
-            }
-            (TailSeg::Field(f), "python") | (TailSeg::Field(f), "ruby") => {
-                out.push('.');
-                out.push_str(f);
-            }
-            // node, wasm, typescript, kotlin, dart, swift all use camelCase
-            (TailSeg::Field(f), _) => {
-                out.push('.');
-                out.push_str(&f.to_lower_camel_case());
-            }
+        match seg {
+            TailSeg::Index(n) => out = render_index_step(&out, *n, lang),
+            TailSeg::Field(f) => render_field_step(&mut out, f, lang),
         }
     }
 

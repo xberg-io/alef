@@ -143,103 +143,124 @@ pub(super) fn json_to_java_typed(value: &serde_json::Value, element_type: Option
 pub(super) fn java_builder_expression(
     obj: &serde_json::Map<String, serde_json::Value>,
     type_name: &str,
-    enum_fields: &std::collections::HashSet<String>,
-    nested_types: &std::collections::HashMap<String, String>,
-    nested_types_optional: bool,
-    path_fields: &[String],
-    ir_enum_map: &IrEnumMap,
+    options: &BuilderOptions<'_>,
 ) -> String {
     let mut expr = format!("{}.builder()", type_name);
     for (key, val) in obj {
         // Convert snake_case key to camelCase for method name
         let camel_key = key.to_lower_camel_case();
         let method_name = format!("with{}", camel_key.to_upper_camel_case());
-
-        let java_val = match val {
-            serde_json::Value::String(s) => {
-                // Check if this field is an enum type by checking enum_fields. When the
-                // hand-maintained config is silent, fall back to the IR-derived classification
-                // (anchored at `type_name`, the exact struct this object maps to) so a
-                // consumer that never configured `enum_fields` still gets `EnumType.Variant`
-                // instead of a quoted String literal passed to a builder method whose
-                // parameter type is a Java enum — a CS1503-shaped compile error the field's
-                // declared type can't satisfy. ~keep
-                if enum_fields.contains(&camel_key) || is_ir_enum_field(ir_enum_map, type_name, key) {
-                    // Enum field: infer type name from field name (e.g., "codeBlockStyle" -> "CodeBlockStyle")
-                    let enum_type_name = camel_key.to_upper_camel_case();
-                    let variant_name = s.to_upper_camel_case();
-                    format!("{}.{}", enum_type_name, variant_name)
-                } else if path_fields.contains(key) {
-                    // Path field: wrap in Optional.of(java.nio.file.Path.of(...))
-                    format!("Optional.of(java.nio.file.Path.of(\"{}\"))", escape_java(s))
-                } else {
-                    // String field: emit as a quoted literal (safe at any length).
-                    java_string_literal(s)
-                }
-            }
-            serde_json::Value::Bool(b) => b.to_string(),
-            serde_json::Value::Null => "null".to_string(),
-            serde_json::Value::Number(n) => {
-                // Number field: emit literal with type suffix.
-                // Java records/classes use either `long` (primitive, not nullable) or
-                // `Optional<Long>` (nullable). The codegen wraps in `Optional.of(...)`
-                // by default since most options builder fields are Optional. Calls that
-                // use primitive builder fields can opt into bare values by setting
-                // `nested_types_optional = false`.
-                let camel_key = key.to_lower_camel_case();
-                let is_plain_field = matches!(camel_key.as_str(), "listIndentWidth" | "wrapWidth");
-                let is_primitive_builder = !nested_types_optional;
-
-                if is_plain_field || is_primitive_builder {
-                    // Plain numeric field: no Optional wrapper
-                    if n.is_f64() {
-                        format!("{}d", n)
-                    } else {
-                        format!("{}L", n)
-                    }
-                } else {
-                    // Optional numeric field: wrap in Optional.of()
-                    if n.is_f64() {
-                        format!("Optional.of({}d)", n)
-                    } else {
-                        format!("Optional.of({}L)", n)
-                    }
-                }
-            }
-            serde_json::Value::Array(arr) => {
-                let items: Vec<String> = arr.iter().map(|v| json_to_java_typed(v, None)).collect();
-                format!("java.util.List.of({})", items.join(", "))
-            }
-            serde_json::Value::Object(nested) => {
-                // Recurse with the type from nested_types mapping, or default to snake_case -> PascalCase + "Options".
-                let nested_type = nested_types
-                    .get(key.as_str())
-                    .cloned()
-                    .unwrap_or_else(|| format!("{}Options", key.to_upper_camel_case()));
-                let inner = java_builder_expression(
-                    nested,
-                    &nested_type,
-                    enum_fields,
-                    nested_types,
-                    nested_types_optional,
-                    &[],
-                    ir_enum_map,
-                );
-                // Top-level config builders usually declare nested record fields as
-                // `Optional<T>`. Calls with non-optional nested config builders can opt
-                // into passing the bare builder result.
-                let is_primitive_builder = !nested_types_optional;
-                if is_primitive_builder || !nested_types_optional {
-                    inner
-                } else {
-                    format!("Optional.of({inner})")
-                }
-            }
-        };
+        let java_val = builder_field_value(key, &camel_key, val, type_name, options);
         expr.push_str(&format!(".{}({})", method_name, java_val));
     }
     expr.push_str(".build()");
     expr
+}
+
+/// The configuration shared by every level of a [`java_builder_expression`] call.
+#[derive(Clone, Copy)]
+pub(super) struct BuilderOptions<'a> {
+    pub enum_fields: &'a std::collections::HashSet<String>,
+    pub nested_types: &'a std::collections::HashMap<String, String>,
+    pub nested_types_optional: bool,
+    pub path_fields: &'a [String],
+    pub ir_enum_map: &'a IrEnumMap,
+}
+
+fn builder_number(n: &serde_json::Number, camel_key: &str, nested_types_optional: bool) -> String {
+    // Number field: emit literal with type suffix.
+    // Java records/classes use either `long` (primitive, not nullable) or
+    // `Optional<Long>` (nullable). The codegen wraps in `Optional.of(...)`
+    // by default since most options builder fields are Optional. Calls that
+    // use primitive builder fields can opt into bare values by setting
+    // `nested_types_optional = false`.
+    let is_plain_field = matches!(camel_key, "listIndentWidth" | "wrapWidth");
+    let is_primitive_builder = !nested_types_optional;
+
+    if is_plain_field || is_primitive_builder {
+        // Plain numeric field: no Optional wrapper
+        if n.is_f64() {
+            format!("{}d", n)
+        } else {
+            format!("{}L", n)
+        }
+    } else {
+        // Optional numeric field: wrap in Optional.of()
+        if n.is_f64() {
+            format!("Optional.of({}d)", n)
+        } else {
+            format!("Optional.of({}L)", n)
+        }
+    }
+}
+
+fn builder_field_value(
+    key: &str,
+    camel_key: &str,
+    val: &serde_json::Value,
+    type_name: &str,
+    options: &BuilderOptions<'_>,
+) -> String {
+    let BuilderOptions {
+        enum_fields,
+        nested_types,
+        nested_types_optional,
+        path_fields,
+        ir_enum_map,
+    } = *options;
+    match val {
+        serde_json::Value::String(s) => {
+            // Check if this field is an enum type by checking enum_fields. When the
+            // hand-maintained config is silent, fall back to the IR-derived classification
+            // (anchored at `type_name`, the exact struct this object maps to) so a
+            // consumer that never configured `enum_fields` still gets `EnumType.Variant`
+            // instead of a quoted String literal passed to a builder method whose
+            // parameter type is a Java enum — a CS1503-shaped compile error the field's
+            // declared type can't satisfy. ~keep
+            if enum_fields.contains(camel_key) || is_ir_enum_field(ir_enum_map, type_name, key) {
+                // Enum field: infer type name from field name (e.g., "codeBlockStyle" -> "CodeBlockStyle")
+                let enum_type_name = camel_key.to_upper_camel_case();
+                let variant_name = s.to_upper_camel_case();
+                format!("{}.{}", enum_type_name, variant_name)
+            } else if path_fields.iter().any(|f| f == key) {
+                // Path field: wrap in Optional.of(java.nio.file.Path.of(...))
+                format!("Optional.of(java.nio.file.Path.of(\"{}\"))", escape_java(s))
+            } else {
+                // String field: emit as a quoted literal (safe at any length).
+                java_string_literal(s)
+            }
+        }
+        serde_json::Value::Bool(b) => b.to_string(),
+        serde_json::Value::Null => "null".to_string(),
+        serde_json::Value::Number(n) => builder_number(n, camel_key, nested_types_optional),
+        serde_json::Value::Array(arr) => {
+            let items: Vec<String> = arr.iter().map(|v| json_to_java_typed(v, None)).collect();
+            format!("java.util.List.of({})", items.join(", "))
+        }
+        serde_json::Value::Object(nested) => {
+            // Recurse with the type from nested_types mapping, or default to snake_case -> PascalCase + "Options".
+            let nested_type = nested_types
+                .get(key)
+                .cloned()
+                .unwrap_or_else(|| format!("{}Options", key.to_upper_camel_case()));
+            let inner = java_builder_expression(
+                nested,
+                &nested_type,
+                &BuilderOptions {
+                    path_fields: &[],
+                    ..*options
+                },
+            );
+            // Top-level config builders usually declare nested record fields as
+            // `Optional<T>`. Calls with non-optional nested config builders can opt
+            // into passing the bare builder result.
+            if nested_types_optional {
+                format!("Optional.of({inner})")
+            } else {
+                inner
+            }
+        }
+    }
 }
 
 /// Recursively collect enum types and nested option types used in a builder expression.

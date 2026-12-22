@@ -18,7 +18,7 @@
 use crate::core::ir::{EnumDef, EnumVariant, FieldDef, TypeDef, TypeRef};
 use crate::e2e::field_access::FieldResolver;
 
-use super::values::java_builder_expression;
+use super::values::{BuilderOptions, java_builder_expression};
 
 fn data_node_kind_enum() -> EnumDef {
     EnumDef {
@@ -106,11 +106,13 @@ fn enum_field_classification_table() {
         let out = java_builder_expression(
             &style_obj(),
             case.type_name,
-            &std::collections::HashSet::new(),
-            &std::collections::HashMap::new(),
-            true,
-            &[],
-            &ir_enum_map,
+            &BuilderOptions {
+                enum_fields: &std::collections::HashSet::new(),
+                nested_types: &std::collections::HashMap::new(),
+                nested_types_optional: true,
+                path_fields: &[],
+                ir_enum_map: &ir_enum_map,
+            },
         );
         assert_eq!(
             out.contains(ENUM_MARKER),
@@ -139,11 +141,13 @@ fn an_explicit_enum_fields_config_entry_still_classifies_as_enum() {
     let out = java_builder_expression(
         &style_obj(),
         "OtherOptions",
-        &enum_fields,
-        &std::collections::HashMap::new(),
-        true,
-        &[],
-        &ir_enum_map,
+        &BuilderOptions {
+            enum_fields: &enum_fields,
+            nested_types: &std::collections::HashMap::new(),
+            nested_types_optional: true,
+            path_fields: &[],
+            ir_enum_map: &ir_enum_map,
+        },
     );
     assert!(
         out.contains(ENUM_MARKER),

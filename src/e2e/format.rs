@@ -148,22 +148,14 @@ pub fn run_formatters(
     Ok(deferred)
 }
 
-/// Run the configured formatter for one generated language directory.
-///
-/// Split out of [`run_formatters`] so a failure can be collected per language instead of
-/// aborting the whole pass -- see the ordering note there. ~keep
-fn format_language(
+/// Run a user-supplied `[e2e.format]` override for `lang` in place of the poly pass.
+fn run_format_override(
+    custom: &str,
+    dir: &str,
     lang: &str,
-    e2e_config: &E2eConfig,
-    current_dir: &Path,
-    defer_resolution: bool,
     strict: bool,
     deferred: &mut Vec<DeferredFormatting>,
 ) -> anyhow::Result<()> {
-    let configured_dir = PathBuf::from(format!("{}/{}", e2e_config.effective_output(), lang));
-    let dir_path = resolve_formatter_directory(&configured_dir, current_dir)?;
-    let dir = shell_directory(&dir_path);
-
     // User override takes precedence and replaces the poly pass entirely. Its
     // contents are opaque to us, so registry-mode failures are deferred.
     //
@@ -177,24 +169,30 @@ fn format_language(
     // single-quoting is a no-op for an ordinary path and neutralizes a malicious one; an
     // override that already wraps `{dir}` in its own quotes would double-quote (a real
     // behavior change with no known/tested case of that usage today). ~keep
-    if let Some(custom) = e2e_config.format.get(lang) {
-        let cmd = custom.replace("{dir}", &shell_single_quote(&dir));
-        tracing::debug!("Formatting {lang}: {cmd}");
-        // An override IS the formatting step for `lang`, not a dependency resolver -- the
-        // same contract `resolve_shell_failure` already enforces for `mix format` and (at
-        // its own call site) `go mod tidy`. `dep_mode` is therefore irrelevant here: only a
-        // missing executable is ever survived, in every mode. A version-of-this-line that
-        // deferred ANY override failure under registry mode used to treat a formatter that
-        // ran and rejected the code exactly like a resolver that cannot run pre-publish,
-        // which is how a real `dart = "cd {dir} && dart format ."` override's rejection went
-        // unreported (#408): the run "succeeded" while `test_apps/dart` stayed unformatted,
-        // and `alef verify` had already hashed that unformatted output. ~keep
-        return match run_shell(&cmd, lang) {
-            Ok(()) => Ok(()),
-            Err(failure) => resolve_shell_failure(failure, lang, &cmd, strict, deferred),
-        };
+    let cmd = custom.replace("{dir}", &shell_single_quote(dir));
+    tracing::debug!("Formatting {lang}: {cmd}");
+    // An override IS the formatting step for `lang`, not a dependency resolver -- the
+    // same contract `resolve_shell_failure` already enforces for `mix format` and (at
+    // its own call site) `go mod tidy`. `dep_mode` is therefore irrelevant here: only a
+    // missing executable is ever survived, in every mode. A version-of-this-line that
+    // deferred ANY override failure under registry mode used to treat a formatter that
+    // ran and rejected the code exactly like a resolver that cannot run pre-publish,
+    // which is how a real `dart = "cd {dir} && dart format ."` override's rejection went
+    // unreported (#408): the run "succeeded" while `test_apps/dart` stayed unformatted,
+    // and `alef verify` had already hashed that unformatted output. ~keep
+    match run_shell(&cmd, lang) {
+        Ok(()) => Ok(()),
+        Err(failure) => resolve_shell_failure(failure, lang, &cmd, strict, deferred),
     }
+}
 
+fn run_poly_format(
+    dir_path: &Path,
+    dir: &str,
+    lang: &str,
+    strict: bool,
+    deferred: &mut Vec<DeferredFormatting>,
+) -> anyhow::Result<()> {
     // Default: shell out to `poly fmt --fix` over the directory. poly walks up
     // from `dir_path` for a `poly.toml` (falling back to poly's zero-config
     // defaults when none is found).
@@ -217,8 +215,32 @@ fn format_language(
             reason: MISSING_TOOLCHAIN_REASON.to_owned(),
         });
     } else {
-        crate::cli::pipeline::poly_format_strict(std::slice::from_ref(&dir_path), &dir_path)?;
+        crate::cli::pipeline::poly_format_strict(&[dir_path.to_path_buf()], dir_path)?;
     }
+    Ok(())
+}
+
+/// Run the configured formatter for one generated language directory.
+///
+/// Split out of [`run_formatters`] so a failure can be collected per language instead of
+/// aborting the whole pass -- see the ordering note there. ~keep
+fn format_language(
+    lang: &str,
+    e2e_config: &E2eConfig,
+    current_dir: &Path,
+    defer_resolution: bool,
+    strict: bool,
+    deferred: &mut Vec<DeferredFormatting>,
+) -> anyhow::Result<()> {
+    let configured_dir = PathBuf::from(format!("{}/{}", e2e_config.effective_output(), lang));
+    let dir_path = resolve_formatter_directory(&configured_dir, current_dir)?;
+    let dir = shell_directory(&dir_path);
+
+    if let Some(custom) = e2e_config.format.get(lang) {
+        return run_format_override(custom, &dir, lang, strict, deferred);
+    }
+
+    run_poly_format(&dir_path, &dir, lang, strict, deferred)?;
 
     if lang == "dart" {
         run_dart_format(&dir_path, lang, strict, deferred)?;

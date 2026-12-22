@@ -205,86 +205,46 @@ pub(super) fn type_name_to_create_from_json_dart(type_name: &str) -> String {
         .join("")
 }
 
-/// Build the Dart stringy field classification map for aggregating text accessors
-/// in `Vec<T>` contains assertions. Similar to Swift's `build_swift_first_class_map`,
-/// but Dart doesn't distinguish first-class vs opaque types — we just track stringy
-/// fields per type for the `contains(where:)` closure aggregator.
-pub(super) fn build_dart_first_class_map(
-    type_defs: &[crate::core::ir::TypeDef],
-    enum_defs: &[crate::core::ir::EnumDef],
-    e2e_config: &crate::e2e::config::E2eConfig,
-) -> crate::e2e::field_access::DartFirstClassMap {
+fn classify_stringy(
+    enum_names: &std::collections::HashSet<&str>,
+    ty: &crate::core::ir::TypeRef,
+    field_optional: bool,
+) -> Option<crate::e2e::field_access::StringyFieldKind> {
     use crate::core::ir::TypeRef;
-    use crate::e2e::field_access::{StringyField, StringyFieldKind};
+    use crate::e2e::field_access::StringyFieldKind;
 
-    let mut field_types: std::collections::HashMap<String, std::collections::HashMap<String, String>> =
-        std::collections::HashMap::new();
-
-    fn inner_named(ty: &TypeRef) -> Option<String> {
-        match ty {
-            TypeRef::Named(n) => Some(n.clone()),
-            TypeRef::Optional(inner) | TypeRef::Vec(inner) => inner_named(inner),
+    match ty {
+        TypeRef::String => Some(if field_optional {
+            StringyFieldKind::Optional
+        } else {
+            StringyFieldKind::Plain
+        }),
+        TypeRef::Named(name) if enum_names.contains(name.as_str()) => Some(if field_optional {
+            StringyFieldKind::Optional
+        } else {
+            StringyFieldKind::Plain
+        }),
+        TypeRef::Optional(inner) => match inner.as_ref() {
+            TypeRef::String => Some(StringyFieldKind::Optional),
+            TypeRef::Named(name) if enum_names.contains(name.as_str()) => Some(StringyFieldKind::Optional),
             _ => None,
-        }
-    }
-
-    let enum_names: std::collections::HashSet<&str> = enum_defs.iter().map(|e| e.name.as_str()).collect();
-    let classify_stringy = |ty: &TypeRef, field_optional: bool| -> Option<StringyFieldKind> {
-        match ty {
-            TypeRef::String => Some(if field_optional {
-                StringyFieldKind::Optional
-            } else {
-                StringyFieldKind::Plain
-            }),
-            TypeRef::Named(name) if enum_names.contains(name.as_str()) => Some(if field_optional {
-                StringyFieldKind::Optional
-            } else {
-                StringyFieldKind::Plain
-            }),
-            TypeRef::Optional(inner) => match inner.as_ref() {
-                TypeRef::String => Some(StringyFieldKind::Optional),
-                TypeRef::Named(name) if enum_names.contains(name.as_str()) => Some(StringyFieldKind::Optional),
-                _ => None,
-            },
-            TypeRef::Vec(inner) => match inner.as_ref() {
-                TypeRef::String => Some(StringyFieldKind::Vec),
-                TypeRef::Named(name) if enum_names.contains(name.as_str()) => Some(StringyFieldKind::Vec),
-                _ => None,
-            },
+        },
+        TypeRef::Vec(inner) => match inner.as_ref() {
+            TypeRef::String => Some(StringyFieldKind::Vec),
+            TypeRef::Named(name) if enum_names.contains(name.as_str()) => Some(StringyFieldKind::Vec),
             _ => None,
-        }
-    };
-
-    let mut stringy_fields_by_type: std::collections::HashMap<String, Vec<StringyField>> =
-        std::collections::HashMap::new();
-    for td in type_defs {
-        let mut td_field_types: std::collections::HashMap<String, String> = std::collections::HashMap::new();
-        let mut td_stringy: Vec<StringyField> = Vec::new();
-        for f in &td.fields {
-            if let Some(named) = inner_named(&f.ty) {
-                td_field_types.insert(f.name.clone(), named);
-            }
-            if f.binding_excluded {
-                continue;
-            }
-            if let Some(kind) = classify_stringy(&f.ty, f.optional) {
-                td_stringy.push(StringyField {
-                    name: f.name.clone(),
-                    kind,
-                });
-            }
-        }
-        if !td_field_types.is_empty() {
-            field_types.insert(td.name.clone(), td_field_types);
-        }
-        if !td_stringy.is_empty() {
-            stringy_fields_by_type.insert(td.name.clone(), td_stringy);
-        }
+        },
+        _ => None,
     }
+}
 
-    // Best-effort root-type detection: pick a unique TypeDef that contains all
-    // `result_fields`.
-    let root_type = if e2e_config.result_fields.is_empty() {
+/// Best-effort root-type detection: pick a unique TypeDef that contains all
+/// `result_fields`.
+fn detect_root_type(
+    type_defs: &[crate::core::ir::TypeDef],
+    e2e_config: &crate::e2e::config::E2eConfig,
+) -> Option<String> {
+    if e2e_config.result_fields.is_empty() {
         None
     } else {
         let matches: Vec<&crate::core::ir::TypeDef> = type_defs
@@ -299,7 +259,61 @@ pub(super) fn build_dart_first_class_map(
         } else {
             None
         }
-    };
+    }
+}
+
+/// Build the Dart stringy field classification map for aggregating text accessors
+/// in `Vec<T>` contains assertions. Similar to Swift's `build_swift_first_class_map`,
+/// but Dart doesn't distinguish first-class vs opaque types — we just track stringy
+/// fields per type for the `contains(where:)` closure aggregator.
+pub(super) fn build_dart_first_class_map(
+    type_defs: &[crate::core::ir::TypeDef],
+    enum_defs: &[crate::core::ir::EnumDef],
+    e2e_config: &crate::e2e::config::E2eConfig,
+) -> crate::e2e::field_access::DartFirstClassMap {
+    use crate::core::ir::TypeRef;
+    use crate::e2e::field_access::StringyField;
+
+    let mut field_types: std::collections::HashMap<String, std::collections::HashMap<String, String>> =
+        std::collections::HashMap::new();
+
+    fn inner_named(ty: &TypeRef) -> Option<String> {
+        match ty {
+            TypeRef::Named(n) => Some(n.clone()),
+            TypeRef::Optional(inner) | TypeRef::Vec(inner) => inner_named(inner),
+            _ => None,
+        }
+    }
+
+    let enum_names: std::collections::HashSet<&str> = enum_defs.iter().map(|e| e.name.as_str()).collect();
+    let mut stringy_fields_by_type: std::collections::HashMap<String, Vec<StringyField>> =
+        std::collections::HashMap::new();
+    for td in type_defs {
+        let mut td_field_types: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+        let mut td_stringy: Vec<StringyField> = Vec::new();
+        for f in &td.fields {
+            if let Some(named) = inner_named(&f.ty) {
+                td_field_types.insert(f.name.clone(), named);
+            }
+            if f.binding_excluded {
+                continue;
+            }
+            if let Some(kind) = classify_stringy(&enum_names, &f.ty, f.optional) {
+                td_stringy.push(StringyField {
+                    name: f.name.clone(),
+                    kind,
+                });
+            }
+        }
+        if !td_field_types.is_empty() {
+            field_types.insert(td.name.clone(), td_field_types);
+        }
+        if !td_stringy.is_empty() {
+            stringy_fields_by_type.insert(td.name.clone(), td_stringy);
+        }
+    }
+
+    let root_type = detect_root_type(type_defs, e2e_config);
 
     crate::e2e::field_access::DartFirstClassMap {
         field_types,

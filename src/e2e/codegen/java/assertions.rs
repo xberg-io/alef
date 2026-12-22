@@ -10,7 +10,7 @@ use crate::e2e::field_access::FieldResolver;
 use crate::e2e::fixture::Assertion;
 use heck::ToLowerCamelCase;
 
-use super::assertion_wildcard::render_wildcard_assertion;
+use super::assertion_wildcard::{WildcardPath, render_wildcard_assertion};
 use super::enum_lowering::{EnumLowering, classify_enum_lowering};
 use super::values::json_to_java;
 
@@ -455,7 +455,17 @@ pub(super) fn render_assertion(
         && !f.is_empty()
         && let Some((array_part, elem_part)) = field_resolver.wildcard_split(f)
     {
-        render_wildcard_assertion(out, assertion, result_var, field_resolver, f, &array_part, &elem_part);
+        render_wildcard_assertion(
+            out,
+            assertion,
+            result_var,
+            field_resolver,
+            &WildcardPath {
+                field: f,
+                array_part: &array_part,
+                elem_part: &elem_part,
+            },
+        );
         return;
     }
 

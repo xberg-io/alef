@@ -25,6 +25,33 @@ pub(super) struct RenderContext<'a> {
     pub session: &'a crate::e2e::codegen::SnippetRenderSession<'a>,
 }
 
+fn effective_snippet_function(
+    call: &crate::core::config::e2e::CallConfig,
+    fixture: &Fixture,
+    language: &str,
+    context: &SnippetRenderContext<'_>,
+) -> String {
+    call.effective_function(language)
+        .or_else(|| {
+            // The naive identity fallback below derives a symbol name from the raw
+            // `fixture.call` config text (`register_fn`/`unregister_fn`/`clear_fn`), which
+            // can diverge from what the FFI backend actually generates (see
+            // `trait_bridge_function_identity`'s doc comment). A fixture author who set
+            // `skip.languages` for this language has already declared that the harness
+            // (and by extension this naive fallback) cannot speak for it here; only trust
+            // the fallback when the fixture is not skipped for this language. Fixtures with
+            // a real, extension-owned recipe never reach this branch — the extension loop
+            // above already returned their body, and `recipe_policy::extension_owned_recipe_kind`
+            // already bailed for fixtures that require one but lack it.
+            let skipped_for_language = fixture.skip.as_ref().is_some_and(|skip| skip.should_skip(language));
+            (!skipped_for_language && crate::e2e::fixture::canonical_language(language) == "c")
+                .then(|| crate::e2e::codegen::recipe::trait_bridge_function_identity(context.crate_config, fixture))
+                .flatten()
+        })
+        .unwrap_or_default()
+        .to_string()
+}
+
 pub(super) fn render_snippet_body(
     extensions: &[Box<dyn crate::Extension>],
     generator: &dyn E2eCodegen,
@@ -77,25 +104,7 @@ pub(super) fn render_snippet_body(
     if let Some(kind) = recipe_policy::extension_owned_recipe_kind(fixture, fixture.resolved_args(call)) {
         bail!("{kind} fixture requires an extension-owned documentation recipe");
     }
-    let effective_function = call
-        .effective_function(language)
-        .or_else(|| {
-            // The naive identity fallback below derives a symbol name from the raw
-            // `fixture.call` config text (`register_fn`/`unregister_fn`/`clear_fn`), which
-            // can diverge from what the FFI backend actually generates (see
-            // `trait_bridge_function_identity`'s doc comment). A fixture author who set
-            // `skip.languages` for this language has already declared that the harness
-            // (and by extension this naive fallback) cannot speak for it here; only trust
-            // the fallback when the fixture is not skipped for this language. Fixtures with
-            // a real, extension-owned recipe never reach this branch — the extension loop
-            // above already returned their body, and `recipe_policy::extension_owned_recipe_kind`
-            // already bailed for fixtures that require one but lack it.
-            let skipped_for_language = fixture.skip.as_ref().is_some_and(|skip| skip.should_skip(language));
-            (!skipped_for_language && crate::e2e::fixture::canonical_language(language) == "c")
-                .then(|| crate::e2e::codegen::recipe::trait_bridge_function_identity(context.crate_config, fixture))
-                .flatten()
-        })
-        .unwrap_or_default();
+    let effective_function = effective_snippet_function(call, fixture, language, context);
     if effective_function.trim().is_empty() {
         bail!(
             "built-in `{language}` snippet recipe has no function identity; configure a call function or provide an extension-owned documentation recipe"

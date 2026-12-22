@@ -17,7 +17,7 @@ use heck::{ToLowerCamelCase, ToUpperCamelCase};
 use super::args::{JavaArgsContext, build_args_and_setup};
 use super::assertions::{fractional_scalar_fields, render_assertion};
 use super::http::render_http_test_method;
-use super::values::{java_builder_expression, json_to_java};
+use super::values::{BuilderOptions, java_builder_expression, json_to_java};
 use super::visitor::{apply_java_visitor_arg, build_java_visitor, java_visitor_binding};
 use crate::e2e::codegen::inert_example;
 
@@ -311,11 +311,13 @@ pub(super) fn render_test_method(
                         let builder_expr = java_builder_expression(
                             obj,
                             opts_type,
-                            enum_fields,
-                            nested_types,
-                            nested_types_optional,
-                            path_fields,
-                            &ir_enum_map,
+                            &BuilderOptions {
+                                enum_fields,
+                                nested_types,
+                                nested_types_optional,
+                                path_fields,
+                                ir_enum_map: &ir_enum_map,
+                            },
                         );
                         let var_name = &arg.name;
                         builder_expressions.push_str(&format!("        var {} = {};\n", var_name, builder_expr));
