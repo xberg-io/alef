@@ -24,6 +24,7 @@
 //! resolves them against a registry cannot succeed until that version is
 //! published — see [`DeferredFormatting`]. ~keep
 
+use crate::cli::pipeline::PolyCoverage;
 use crate::core::backend::GeneratedFile;
 use crate::core::config::e2e::DependencyMode;
 use crate::e2e::config::E2eConfig;
@@ -119,8 +120,17 @@ pub fn run_formatters(
     // one language's formatter fails must not decide whether the others run at all -- that made
     // the emitted tree depend on ordering. The run still fails, naming every failure. ~keep
     let mut failures: Vec<String> = Vec::new();
+    let root_coverage = PolyCoverage::probe(std::slice::from_ref(&current_dir), &current_dir);
     for lang in &languages {
-        if let Err(error) = format_language(lang, e2e_config, &current_dir, defer_resolution, strict, &mut deferred) {
+        if let Err(error) = format_language(
+            lang,
+            e2e_config,
+            &current_dir,
+            &root_coverage,
+            defer_resolution,
+            strict,
+            &mut deferred,
+        ) {
             failures.push(format!("{lang}: {error:#}"));
         }
     }
@@ -189,14 +199,15 @@ fn run_format_override(
 fn run_poly_format(
     dir_path: &Path,
     project_root: &Path,
+    root_coverage: &PolyCoverage,
     lang: &str,
     strict: bool,
     deferred: &mut Vec<DeferredFormatting>,
 ) -> anyhow::Result<()> {
-    // Default: `poly fmt --fix` over the directory, run from inside it and then from the project
-    // root. The second pass applies the root `.clang-format`, which the first does not see. It does
-    // not rejoin what the first pass wrapped, so both are needed to reproduce the bytes of a full
-    // regeneration, which `alef verify` compares against. ~keep
+    // Default: `poly fmt --fix` over the directory, run from inside it, then from the project root
+    // over the files a walk from the root reaches. The second pass applies the root
+    // `.clang-format`, which the first does not see. Naming the directory there instead would reach
+    // files the root's `[discovery] exclude` hides, which `alef verify` does not model. ~keep
     //
     // A missing `poly` executable is the same "environment gap" the override branch
     // above already treats leniently under non-`--strict` mode -- checked explicitly
@@ -216,9 +227,9 @@ fn run_poly_format(
             reason: MISSING_TOOLCHAIN_REASON.to_owned(),
         });
     } else {
-        for work_dir in [dir_path, project_root] {
-            crate::cli::pipeline::poly_format_strict(&[dir_path.to_path_buf()], work_dir)?;
-        }
+        crate::cli::pipeline::poly_format_strict(&[dir_path.to_path_buf()], dir_path)?;
+        let rooted = root_coverage.covered_under(project_root, dir_path);
+        crate::cli::pipeline::poly_format_strict(&rooted, project_root)?;
     }
     Ok(())
 }
@@ -231,6 +242,7 @@ fn format_language(
     lang: &str,
     e2e_config: &E2eConfig,
     current_dir: &Path,
+    root_coverage: &PolyCoverage,
     defer_resolution: bool,
     strict: bool,
     deferred: &mut Vec<DeferredFormatting>,
@@ -243,7 +255,7 @@ fn format_language(
         return run_format_override(custom, &dir, lang, strict, deferred);
     }
 
-    run_poly_format(&dir_path, current_dir, lang, strict, deferred)?;
+    run_poly_format(&dir_path, current_dir, root_coverage, lang, strict, deferred)?;
 
     if lang == "dart" {
         run_dart_format(&dir_path, lang, strict, deferred)?;

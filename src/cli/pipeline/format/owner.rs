@@ -226,6 +226,23 @@ impl PolyCoverage {
             .map(|covered| covered.contains(&normalized))
     }
 
+    /// The files under `dir` that [`Self::covers_from`] `root` admits, sorted.
+    pub(crate) fn covered_under(&self, root: &Path, dir: &Path) -> Vec<PathBuf> {
+        let root = normalize_path(root, Path::new(""));
+        let dir = normalize_path(dir, Path::new(""));
+        let mut files: Vec<PathBuf> = self
+            .scopes
+            .iter()
+            .flatten()
+            .filter(|scope| scope.root == root)
+            .flat_map(|scope| scope.covered.iter().flatten())
+            .filter(|path| path.starts_with(&dir))
+            .cloned()
+            .collect();
+        files.sort();
+        files
+    }
+
     /// The working directory the writer uses when it asks poly to format `path`. This remains
     /// known even when that scope's coverage probe failed. ~keep
     pub(crate) fn format_context(&self, path: &Path) -> Option<&Path> {

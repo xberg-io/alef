@@ -827,6 +827,13 @@ fn every_failing_language_is_named() {
     assert!(message.contains("2 of 3"), "got: {message}");
 }
 
+fn format_c_suite(root: &Path, out: &Path) {
+    let root = root.canonicalize().expect("canonical root");
+    let coverage = PolyCoverage::probe(std::slice::from_ref(&root), &root);
+    let mut deferred = Vec::new();
+    format_language("c", &e2e_config_for(out), &root, &coverage, false, true, &mut deferred).expect("format");
+}
+
 /// poly run from inside a language directory does not see the root `.clang-format`, so the
 /// generated C was written in LLVM style and `alef verify`, which formats from the root,
 /// rejected it. ~keep
@@ -850,13 +857,43 @@ fn poly_formats_a_generated_tree_with_the_project_root_style() {
     .unwrap();
     let source = out.join("c/x.c");
     std::fs::write(&source, "int main(void) {\nconst char *s = \"aaaaaaaaaa bbbbbbbbbb cccccccccc dddddddddd eeeeeeeeee ffffffffff gggggggggg\";\nreturn 0;\n}\n").unwrap();
-    let mut deferred = Vec::new();
 
-    format_language("c", &e2e_config_for(&out), root.path(), false, true, &mut deferred).expect("format");
+    format_c_suite(root.path(), &out);
 
     // Four-space indentation comes from the root pass. The split literal comes from the 80-column
     // pass run inside the language directory, which the root pass leaves split.
     let formatted = std::fs::read_to_string(&source).unwrap();
     assert!(formatted.contains("\n    return 0;\n"), "{formatted}");
     assert!(formatted.contains("eeeeeeeeee \"\n"), "{formatted}");
+}
+
+/// A walk from the root never reaches an excluded suite, and `alef verify` models no root pass for
+/// one, so the writer must leave the bytes of the pass run inside the language directory.
+#[test]
+fn poly_leaves_a_root_excluded_suite_in_its_language_directory_style() {
+    let Some(_poly) = crate::test_support::tool_available_with_stable_path("poly") else {
+        return;
+    };
+    let root = tempfile::tempdir().expect("tempdir");
+    let out = root.path().join("e2e-out");
+    std::fs::create_dir_all(out.join("c")).unwrap();
+    std::fs::write(
+        root.path().join(".clang-format"),
+        "BasedOnStyle: LLVM\nIndentWidth: 4\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.path().join("poly.toml"),
+        "[tools.clang-format]\nenabled = true\nversion = \"21.1.8\"\ninstall = \"auto\"\n[discovery]\nexclude = [\"/e2e-out/**\"]\n",
+    )
+    .unwrap();
+    let source = out.join("c/x.c");
+    std::fs::write(&source, "int main(void) {\nint a = 0;\nreturn a;\n}\n").unwrap();
+
+    format_c_suite(root.path(), &out);
+
+    assert_eq!(
+        std::fs::read_to_string(&source).unwrap(),
+        "int main(void) {\n  int a = 0;\n  return a;\n}\n"
+    );
 }
