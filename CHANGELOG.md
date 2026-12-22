@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - ADR 0036 (dedicated export threads for C-family and JNI) and ADR 0038 (async re-entry on one handle is documented, not prevented) are accepted.
+- Quality-debt baseline (#338): split oversized functions in `src/codegen/`, `src/docs/` and `src/e2e/` into focused helpers and dropped the 42 per-file `poly.toml` exemptions they covered; generated output is unchanged.
 
 ## [1.0.0] - 2026-12-22
 
