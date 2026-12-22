@@ -500,3 +500,40 @@ fn optional_cow_method_return_is_owned() {
         "expected the optional Cow to be owned at the boundary:\n{out}"
     );
 }
+
+/// A method taking `serde_json::Value` receives a `JsValue`; it must be deserialized with
+/// `serde_wasm_bindgen`, never fed to `serde_json::from_str` (a `JsValue` is not a `&str`).
+#[test]
+fn json_param_is_deserialized_from_js_value() {
+    use crate::core::ir::ReceiverKind;
+
+    let method = MethodDef {
+        name: "call".to_string(),
+        params: vec![param("payload", TypeRef::Json)],
+        return_type: TypeRef::Unit,
+        receiver: Some(ReceiverKind::Ref),
+        ..Default::default()
+    };
+    let typ = TypeDef {
+        name: "Client".to_string(),
+        rust_path: "sample_core::Client".to_string(),
+        methods: vec![method.clone()],
+        ..Default::default()
+    };
+
+    let out = gen_method(
+        &method,
+        &mapper(),
+        "Client",
+        "sample_core",
+        &AHashSet::default(),
+        "Wasm",
+        &typ,
+        &AHashSet::default(),
+        &ahash::AHashMap::default(),
+        &[],
+    );
+
+    assert!(!out.contains("serde_json::from_str"), "{out}");
+    assert!(out.contains("serde_wasm_bindgen::from_value"), "{out}");
+}

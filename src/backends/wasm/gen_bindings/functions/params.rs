@@ -238,6 +238,19 @@ fn decoded_map_call_arg(param: &ParamDef) -> Option<String> {
     })
 }
 
+/// A `serde_json::Value` parameter arrives as a `JsValue`, so it is deserialized with
+/// `serde_wasm_bindgen` rather than parsed as a JSON string.
+fn json_call_arg(param: &ParamDef) -> String {
+    let name = &param.name;
+    let decode = "serde_wasm_bindgen::from_value::<serde_json::Value>";
+    match (param.optional || matches!(param.ty, TypeRef::Optional(_)), param.is_ref) {
+        (true, true) => format!("{name}.and_then(|v| {decode}(v).ok()).as_ref()"),
+        (true, false) => format!("{name}.and_then(|v| {decode}(v).ok())"),
+        (false, true) => format!("&{decode}({name}).unwrap_or_default()"),
+        (false, false) => format!("{decode}({name}).unwrap_or_default()"),
+    }
+}
+
 pub(in crate::backends::wasm::gen_bindings) fn wasm_call_args(
     params: &[crate::core::ir::ParamDef],
     opaque_types: &AHashSet<String>,
@@ -256,7 +269,8 @@ pub(in crate::backends::wasm::gen_bindings) fn wasm_call_args(
                 .and_then(super::super::types::types_helpers::root_optional_transparent_constructor)
                 .is_some()
     });
-    if !has_borrowed_wrapper && !has_root_optional_owned_wrapper && !params.iter().any(is_decoded_map) {
+    let has_json = params.iter().any(|param| matches!(param.ty, TypeRef::Json));
+    if !has_borrowed_wrapper && !has_root_optional_owned_wrapper && !has_json && !params.iter().any(is_decoded_map) {
         return if use_named_let_bindings {
             generators::gen_call_args_with_let_bindings_no_promote(params, opaque_types)
         } else {
@@ -270,6 +284,8 @@ pub(in crate::backends::wasm::gen_bindings) fn wasm_call_args(
         .map(|(index, param)| {
             if let Some(argument) = decoded_map_call_arg(param) {
                 argument
+            } else if matches!(param.ty, TypeRef::Json) {
+                json_call_arg(param)
             } else if param.newtype_wrapper.is_some() && param.is_ref {
                 if param.optional {
                     let accessor = if param.is_mut { "as_mut" } else { "as_ref" };
