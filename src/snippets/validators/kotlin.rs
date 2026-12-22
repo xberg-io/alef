@@ -476,8 +476,15 @@ impl SnippetValidator for KotlinValidator {
             return true;
         }
         let diagnostics = kotlin_error_diagnostics(output);
-        diagnostics.iter().any(KotlinErrorDiagnostic::is_unresolved_import)
-            && diagnostics.iter().all(KotlinErrorDiagnostic::is_dependency_cascade)
+        let imports: Vec<&str> = diagnostics
+            .iter()
+            .filter(|diagnostic| diagnostic.is_unresolved_import())
+            .filter_map(KotlinErrorDiagnostic::imported_path)
+            .collect();
+        !imports.is_empty()
+            && diagnostics
+                .iter()
+                .all(|diagnostic| diagnostic.is_dependency_cascade(&imports))
     }
 }
 
@@ -503,10 +510,45 @@ impl KotlinErrorDiagnostic<'_> {
             .is_some_and(|byte| *byte == b'.')
     }
 
-    fn is_dependency_cascade(&self) -> bool {
+    fn imported_path(&self) -> Option<&str> {
+        self.source_line
+            .trim_start()
+            .strip_prefix("import ")?
+            .split_whitespace()
+            .next()
+    }
+
+    /// The dotted name ending at the unresolved segment, such as `com.vendor` in
+    /// `com.vendor.json.Mapper()` when the diagnostic points at `vendor`.
+    fn qualified_name(&self) -> Option<&str> {
+        let start = self.column.checked_sub(1)?;
+        let is_name = |c: char| c.is_alphanumeric() || c == '_';
+        let tail = self.source_line.get(start..)?;
+        let end = start + tail.find(|c| !is_name(c)).unwrap_or(tail.len());
+        let head = self.source_line.get(..start)?;
+        let begin = head
+            .char_indices()
+            .rev()
+            .find(|(_, c)| !is_name(*c) && *c != '.')
+            .map_or(0, |(index, c)| index + c.len_utf8());
+        self.source_line.get(begin..end)
+    }
+
+    fn is_qualified_under(&self, imports: &[&str]) -> bool {
+        self.qualified_name().is_some_and(|name| {
+            imports.iter().any(|import| {
+                import
+                    .strip_prefix(name)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+            })
+        })
+    }
+
+    fn is_dependency_cascade(&self, unresolved_imports: &[&str]) -> bool {
         self.is_unresolved_import()
-            || (self.is_unresolved() && !self.is_member_access())
+            || (self.is_unresolved() && (!self.is_member_access() || self.is_qualified_under(unresolved_imports)))
             || self.message.starts_with("cannot infer type for type parameter")
+            || self.message.contains("(Unresolved name:")
     }
 }
 
@@ -569,6 +611,18 @@ mod tests {
     #[test]
     fn unresolved_import_mixed_with_a_member_defect_is_not_a_missing_dependency() {
         let output = "/s/a.kt:1:8: error: unresolved reference 'dev'.\nimport dev.example.Client\n       ^^^\n/s/a.kt:5:17: error: unresolved reference 'html'.\nprintln(format?.html)\n                ^^^^\n";
+        assert!(!KotlinValidator.is_dependency_error(output), "{output}");
+    }
+
+    #[test]
+    fn qualified_reference_and_unresolved_name_behind_an_unresolved_import_are_cascades() {
+        let output = "/s/a.kt:1:12: error: unresolved reference 'vendor'.\nimport com.vendor.json.Mapper\n           ^^^^^^\n/s/a.kt:3:17: error: unresolved reference 'vendor'.\n    val m = com.vendor.json.Mapper()\n                ^^^^^^\n/s/a.kt:4:5: error: function 'run' is inapplicable because of a receiver type mismatch (Unresolved name: Settings).\n    run(Settings())\n    ^^^\n";
+        assert!(KotlinValidator.is_dependency_error(output), "{output}");
+    }
+
+    #[test]
+    fn unresolved_name_without_an_unresolved_import_is_a_snippet_defect() {
+        let output = "/s/a.kt:4:5: error: function 'run' is inapplicable (Unresolved name: Settings).\n    run(Settings())\n    ^^^\n";
         assert!(!KotlinValidator.is_dependency_error(output), "{output}");
     }
 
