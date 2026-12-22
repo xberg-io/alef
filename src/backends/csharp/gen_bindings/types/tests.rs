@@ -732,6 +732,31 @@ fn split_byte_factory_preserves_native_construction() {
 }
 
 #[test]
+fn split_byte_factory_keeps_its_native_helper_for_a_custom_serialized_field() {
+    use crate::core::ir::MethodDef;
+
+    let mut typ = split_byte_input();
+    typ.fields[0].serde_with = Some("serialize_bytes".into());
+    typ.methods.push(MethodDef {
+        name: "from_bytes".into(),
+        is_static: true,
+        return_type: TypeRef::Named(typ.name.clone()),
+        params: vec![split_byte_param("bytes", TypeRef::Bytes)],
+        ..Default::default()
+    });
+    assert!(render_plain_record(&typ).contains("AlefTakeFactoryBytes("));
+    let api = crate::core::ir::ApiSurface {
+        types: vec![typ],
+        ..Default::default()
+    };
+    assert!(
+        render_split_byte_native(&api)
+            .0
+            .contains("demo_input_alef_take_factory_bytes")
+    );
+}
+
+#[test]
 fn split_byte_owned_export_respects_symbol_collisions() {
     use crate::core::ir::{ApiSurface, FunctionDef, MethodDef};
 

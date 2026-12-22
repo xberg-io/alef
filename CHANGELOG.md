@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - PyO3 emits `to_json` for a type whose private fields are all `#[serde(skip)]` and binding-excluded and which implements `Default`; a binding-to-core conversion that rebuilds such a type repeats each retained field's `#[cfg]` gate (#1219).
+- The `alef_take_factory_bytes` FFI helper, and the C# factory that calls it, are kept when the split byte field has `#[serde(serialize_with)]` or `#[serde(with)]` (#1220).
 
 ### Changed
 

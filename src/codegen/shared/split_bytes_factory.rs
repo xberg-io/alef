@@ -15,7 +15,6 @@ pub(crate) fn split_bytes_factory_field<'a>(
         || field.sanitized
         || field.newtype_wrapper.is_some()
         || !matches!(field.core_wrapper, CoreWrapper::None | CoreWrapper::Bytes)
-        || field.serde_with.is_some()
         || field.serde_flatten
         || source_type
             .fields
