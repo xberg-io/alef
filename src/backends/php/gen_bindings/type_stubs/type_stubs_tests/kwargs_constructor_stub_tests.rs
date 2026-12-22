@@ -3,6 +3,7 @@
 //! Split out of `type_stubs_tests` to keep that file at or below its recorded ceiling in
 //! `tests/file_size_baseline.txt`; it is a remediation target that may shrink but never grow.
 
+use super::constructor_shape_stub_tests::kwargs_config_type;
 use super::*;
 
 /// A `binding_excluded` field is absent from `constructor_fields`, so it must be absent from the

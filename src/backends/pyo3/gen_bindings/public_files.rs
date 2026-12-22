@@ -44,13 +44,9 @@ pub(super) fn generate_type_stubs(
     }])
 }
 
-pub(super) fn generate_public_api(
-    api: &ApiSurface,
-    config: &ResolvedCrateConfig,
-) -> anyhow::Result<Vec<GeneratedFile>> {
-    let module_name = config.python_module_name();
-
-    let output_base = config
+/// Directory the Python package sources are written to.
+fn python_output_base(config: &ResolvedCrateConfig) -> PathBuf {
+    config
         .python
         .as_ref()
         .and_then(|p| p.stubs.as_ref())
@@ -58,7 +54,85 @@ pub(super) fn generate_public_api(
         .unwrap_or_else(|| {
             let package_name = config.name.replace('-', "_");
             PathBuf::from(format!("packages/python/{}", package_name))
-        });
+        })
+}
+
+/// Append the component re-exports to `__init__.py` content and return the `components.py` source.
+fn append_component_exports(init_content: &mut String, module_name: &str) -> String {
+    let component_names = [
+        "component_cache_path",
+        "component_load",
+        "component_prefetch",
+        "component_status",
+        "component_activate",
+    ];
+    init_content.push_str("\nfrom .components import (\n");
+    for name in component_names {
+        init_content.push_str(&format!("    {name},\n"));
+    }
+    init_content.push_str(")\n\n__all__.extend([\n");
+    for name in component_names {
+        init_content.push_str(&format!("    \"{name}\",\n"));
+    }
+    init_content.push_str("])\n");
+
+    format!(
+        "from .{module_name} import (\n    component_activate,\n    component_cache_path,\n    component_load,\n    component_prefetch,\n    component_status,\n)\n\n__all__ = [\n    \"component_activate\",\n    \"component_cache_path\",\n    \"component_load\",\n    \"component_prefetch\",\n    \"component_status\",\n]\n"
+    )
+}
+
+fn generated_py_file(output_base: &std::path::Path, name: &str, content: String) -> GeneratedFile {
+    GeneratedFile {
+        path: output_base.join(name),
+        content,
+        generated_header: true,
+    }
+}
+
+fn python_exclude_functions(config: &ResolvedCrateConfig) -> AHashSet<String> {
+    config
+        .python
+        .as_ref()
+        .map(|c| c.exclude_functions.iter().cloned().collect())
+        .unwrap_or_default()
+}
+
+/// The configured extra `__init__` imports, plus the async-runtime shutdown hook when the
+/// managed runtime is enabled and the surface has async items.
+fn extra_init_imports(
+    api: &ApiSurface,
+    config: &ResolvedCrateConfig,
+    module_name: &str,
+) -> std::collections::BTreeMap<String, Vec<String>> {
+    let mut extra_init_imports = config
+        .python
+        .as_ref()
+        .map(|c| c.extra_init_imports.clone())
+        .unwrap_or_default();
+    if super::managed_runtime::enabled(config) && super::managed_runtime::has_async(api) {
+        extra_init_imports
+            .entry(format!(".{module_name}"))
+            .or_default()
+            .push("shutdown_async_runtime".into());
+    }
+    extra_init_imports
+}
+
+fn python_reexported_types(config: &ResolvedCrateConfig) -> Vec<String> {
+    config
+        .python
+        .as_ref()
+        .map(|c| c.reexported_types.clone())
+        .unwrap_or_default()
+}
+
+pub(super) fn generate_public_api(
+    api: &ApiSurface,
+    config: &ResolvedCrateConfig,
+) -> anyhow::Result<Vec<GeneratedFile>> {
+    let module_name = config.python_module_name();
+
+    let output_base = python_output_base(config);
     let package_name = output_base
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
@@ -66,11 +140,7 @@ pub(super) fn generate_public_api(
 
     let mut files = vec![];
 
-    let reexported_types = config
-        .python
-        .as_ref()
-        .map(|c| c.reexported_types.clone())
-        .unwrap_or_default();
+    let reexported_types = python_reexported_types(config);
     let active_trait_bridges: Vec<_> = config.trait_bridges_for(Language::Python).cloned().collect();
 
     let has_serde = types::crate_has_serde(config);
@@ -82,17 +152,9 @@ pub(super) fn generate_public_api(
         has_serde,
         &active_trait_bridges,
     );
-    files.push(GeneratedFile {
-        path: output_base.join("options.py"),
-        content: options_content,
-        generated_header: true,
-    });
+    files.push(generated_py_file(&output_base, "options.py", options_content));
 
-    let exclude_functions: AHashSet<String> = config
-        .python
-        .as_ref()
-        .map(|c| c.exclude_functions.iter().cloned().collect())
-        .unwrap_or_default();
+    let exclude_functions = python_exclude_functions(config);
     let capsule_types = config
         .python
         .as_ref()
@@ -111,30 +173,12 @@ pub(super) fn generate_public_api(
         &exclude_functions,
         config,
     );
-    files.push(GeneratedFile {
-        path: output_base.join("api.py"),
-        content: api_content,
-        generated_header: true,
-    });
+    files.push(generated_py_file(&output_base, "api.py", api_content));
 
     let exceptions_content = errors::gen_exceptions_py(api, &module_name);
-    files.push(GeneratedFile {
-        path: output_base.join("exceptions.py"),
-        content: exceptions_content,
-        generated_header: true,
-    });
+    files.push(generated_py_file(&output_base, "exceptions.py", exceptions_content));
 
-    let mut extra_init_imports = config
-        .python
-        .as_ref()
-        .map(|c| c.extra_init_imports.clone())
-        .unwrap_or_default();
-    if super::managed_runtime::enabled(config) && super::managed_runtime::has_async(api) {
-        extra_init_imports
-            .entry(format!(".{module_name}"))
-            .or_default()
-            .push("shutdown_async_runtime".into());
-    }
+    let extra_init_imports = extra_init_imports(api, config, &module_name);
     let mut init_content = errors::gen_init_py(
         api,
         &module_name,
@@ -149,37 +193,14 @@ pub(super) fn generate_public_api(
         &exclude_functions,
     );
     if !config.components.is_empty() {
-        let component_names = [
-            "component_cache_path",
-            "component_load",
-            "component_prefetch",
-            "component_status",
-            "component_activate",
-        ];
-        init_content.push_str("\nfrom .components import (\n");
-        for name in component_names {
-            init_content.push_str(&format!("    {name},\n"));
-        }
-        init_content.push_str(")\n\n__all__.extend([\n");
-        for name in component_names {
-            init_content.push_str(&format!("    \"{name}\",\n"));
-        }
-        init_content.push_str("])\n");
-
-        let component_content = format!(
-            "from .{module_name} import (\n    component_activate,\n    component_cache_path,\n    component_load,\n    component_prefetch,\n    component_status,\n)\n\n__all__ = [\n    \"component_activate\",\n    \"component_cache_path\",\n    \"component_load\",\n    \"component_prefetch\",\n    \"component_status\",\n]\n"
-        );
+        let component_content = append_component_exports(&mut init_content, &module_name);
         files.push(GeneratedFile {
             path: output_base.join("components.py"),
             content: component_content,
             generated_header: true,
         });
     }
-    files.push(GeneratedFile {
-        path: output_base.join("__init__.py"),
-        content: init_content,
-        generated_header: true,
-    });
+    files.push(generated_py_file(&output_base, "__init__.py", init_content));
 
     Ok(files)
 }

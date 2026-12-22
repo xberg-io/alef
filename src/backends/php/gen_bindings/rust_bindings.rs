@@ -444,18 +444,8 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
             )?;
             let bridge_param = crate::backends::php::trait_bridge::find_bridge_param(func, &active_trait_bridges)
                 .filter(|(_, bridge_cfg)| crate::backends::php::trait_bridge::targets_php(bridge_cfg));
-            if let Some((param_idx, bridge_cfg)) = bridge_param {
-                let bridge_handle_path =
-                    crate::codegen::generators::trait_bridge::bridge_handle_path(api, bridge_cfg, &core_import);
-                let item = crate::backends::php::trait_bridge::gen_bridge_function(
-                    func,
-                    param_idx,
-                    bridge_cfg,
-                    &mapper,
-                    &opaque_types,
-                    &core_import,
-                    &bridge_handle_path,
-                );
+            if let Some((_, bridge_cfg)) = bridge_param {
+                let item = crate::backends::php::trait_bridge::gen_bridge_function(func, bridge_cfg);
                 method_items.push(item);
             } else if func.is_async {
                 let item = gen_async_function_as_static_method(

@@ -79,12 +79,8 @@ mod tests {
         ServiceDef, TypeRef,
     };
 
-    /// Construct a minimal but realistic [`ApiSurface`] that exercises:
-    /// - A service with a constructor, one configurator, one registration
-    ///   (bound to an async handler contract), and Run + Finalize entrypoints.
-    /// - One [`HandlerContractDef`] with wire request/response DTO names.
-    fn make_fixture_surface() -> ApiSurface {
-        let constructor = MethodDef {
+    fn fixture_service_constructor() -> MethodDef {
+        MethodDef {
             name: "new".to_owned(),
             params: vec![],
             return_type: TypeRef::Unit,
@@ -104,9 +100,11 @@ mod tests {
             binding_excluded: false,
             binding_exclusion_reason: None,
             version: Default::default(),
-        };
+        }
+    }
 
-        let configurator = MethodDef {
+    fn fixture_service_configurator() -> MethodDef {
+        MethodDef {
             name: "with_timeout".to_owned(),
             params: vec![ParamDef {
                 name: "timeout_ms".to_owned(),
@@ -132,9 +130,11 @@ mod tests {
             binding_excluded: false,
             binding_exclusion_reason: None,
             version: Default::default(),
-        };
+        }
+    }
 
-        let registration = RegistrationDef {
+    fn fixture_service_registration() -> RegistrationDef {
+        RegistrationDef {
             method: "add_handler".to_owned(),
             callback_param: "handler".to_owned(),
             callback_contract: "RequestHandler".to_owned(),
@@ -160,9 +160,11 @@ mod tests {
             doc: "Register a request handler for a path and method.".to_owned(),
             variants: vec![],
             ..Default::default()
-        };
+        }
+    }
 
-        let run_ep = EntrypointDef {
+    fn fixture_service_run_ep() -> EntrypointDef {
+        EntrypointDef {
             method: "run".to_owned(),
             kind: EntrypointKind::Run,
             is_async: true,
@@ -176,9 +178,11 @@ mod tests {
             return_type: TypeRef::Unit,
             error_type: Some("ServiceError".to_owned()),
             doc: "Run the service.".to_owned(),
-        };
+        }
+    }
 
-        let finalize_ep = EntrypointDef {
+    fn fixture_service_finalize_ep() -> EntrypointDef {
+        EntrypointDef {
             method: "into_router".to_owned(),
             kind: EntrypointKind::Finalize,
             is_async: false,
@@ -186,9 +190,21 @@ mod tests {
             return_type: TypeRef::Named("Router".to_owned()),
             error_type: None,
             doc: "Consume and convert into a router.".to_owned(),
-        };
+        }
+    }
 
-        let service = ServiceDef {
+    fn make_fixture_service() -> ServiceDef {
+        let constructor = fixture_service_constructor();
+
+        let configurator = fixture_service_configurator();
+
+        let registration = fixture_service_registration();
+
+        let run_ep = fixture_service_run_ep();
+
+        let finalize_ep = fixture_service_finalize_ep();
+
+        ServiceDef {
             name: "TestService".to_owned(),
             rust_path: "my_crate::TestService".to_owned(),
             constructor,
@@ -197,9 +213,11 @@ mod tests {
             entrypoints: vec![run_ep, finalize_ep],
             doc: "A test service owner.".to_owned(),
             cfg: None,
-        };
+        }
+    }
 
-        let dispatch_method = MethodDef {
+    fn fixture_contract_dispatch_method() -> MethodDef {
+        MethodDef {
             name: "handle".to_owned(),
             params: vec![ParamDef {
                 name: "request".to_owned(),
@@ -225,9 +243,13 @@ mod tests {
             binding_excluded: false,
             binding_exclusion_reason: None,
             version: Default::default(),
-        };
+        }
+    }
 
-        let contract = HandlerContractDef {
+    fn make_fixture_contract() -> HandlerContractDef {
+        let dispatch_method = fixture_contract_dispatch_method();
+
+        HandlerContractDef {
             trait_name: "RequestHandler".to_owned(),
             rust_path: "my_crate::RequestHandler".to_owned(),
             dispatch: dispatch_method,
@@ -239,13 +261,19 @@ mod tests {
             dispatch_return_type: None,
             response_adapter: None,
             doc: "Async trait for handling requests.".to_owned(),
-        };
+        }
+    }
 
+    /// Construct a minimal but realistic [`ApiSurface`] that exercises:
+    /// - A service with a constructor, one configurator, one registration
+    ///   (bound to an async handler contract), and Run + Finalize entrypoints.
+    /// - One [`HandlerContractDef`] with wire request/response DTO names.
+    fn make_fixture_surface() -> ApiSurface {
         ApiSurface {
             crate_name: "my_crate".to_owned(),
             version: "0.1.0".to_owned(),
-            services: vec![service],
-            handler_contracts: vec![contract],
+            services: vec![make_fixture_service()],
+            handler_contracts: vec![make_fixture_contract()],
             ..ApiSurface::default()
         }
     }

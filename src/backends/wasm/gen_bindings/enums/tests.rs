@@ -78,17 +78,8 @@ fn gen_enum_produces_wasm_bindgen_attribute() {
     assert!(result.contains("Blue = 2,"));
 }
 
-/// Regression: a default-representation (externally tagged, no
-/// `#[serde(tag/content/untagged)]`) data enum shaped like alef's own `FormatMetadata` fixture
-/// (see `tests/backends_kotlin_android_gen_bindings_test.rs`), with a `Custom(String)` payload
-/// variant alongside a unit variant, must not be emitted as a plain `#[wasm_bindgen]` C-style
-/// enum — that representation only holds unit variants, so `Custom`'s payload was silently
-/// dropped (`Custom = 1` with no field) before this fix. It must route through the same
-/// discriminator-struct emitter used for an explicit `#[serde(tag = "...")]` enum, and the
-/// binding<->core conversions must carry the payload both ways. ~keep
-#[test]
-fn default_tagged_data_enum_preserves_custom_string_variant_payload_round_trip() {
-    let e = EnumDef {
+fn format_metadata_enum() -> EnumDef {
+    EnumDef {
         is_non_exhaustive: false,
         is_clone: false,
         name: "FormatMetadata".to_string(),
@@ -145,7 +136,20 @@ fn default_tagged_data_enum_preserves_custom_string_variant_payload_round_trip()
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
-    };
+    }
+}
+
+/// Regression: a default-representation (externally tagged, no
+/// `#[serde(tag/content/untagged)]`) data enum shaped like alef's own `FormatMetadata` fixture
+/// (see `tests/backends_kotlin_android_gen_bindings_test.rs`), with a `Custom(String)` payload
+/// variant alongside a unit variant, must not be emitted as a plain `#[wasm_bindgen]` C-style
+/// enum — that representation only holds unit variants, so `Custom`'s payload was silently
+/// dropped (`Custom = 1` with no field) before this fix. It must route through the same
+/// discriminator-struct emitter used for an explicit `#[serde(tag = "...")]` enum, and the
+/// binding<->core conversions must carry the payload both ways. ~keep
+#[test]
+fn default_tagged_data_enum_preserves_custom_string_variant_payload_round_trip() {
+    let e = format_metadata_enum();
 
     let output = gen_enum(&e, &mapper("Wasm"), "", &std::collections::HashSet::new(), &[], &[]);
     assert!(

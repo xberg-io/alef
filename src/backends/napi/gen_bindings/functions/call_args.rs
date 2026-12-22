@@ -143,137 +143,148 @@ pub(in crate::backends::napi::gen_bindings) fn napi_gen_call_args(
             if let Some(converted) = f32_vec_call_arg(p) {
                 return converted;
             }
-            match &p.ty {
-                TypeRef::Primitive(prim) if needs_napi_cast(prim) => {
-                    let core_ty = core_prim_str(prim);
-                    if p.optional {
-                        format!("{}.map(|v| v as {})", p.name, core_ty)
-                    } else {
-                        format!("{} as {}", p.name, core_ty)
-                    }
-                }
-                TypeRef::Bytes if p.core_wrapper == CoreWrapper::Bytes => {
-                    crate::codegen::generators::core_bytes_from_owned(&p.name, p.optional, p.is_ref)
-                }
-                TypeRef::Duration => {
-                    if p.optional {
-                        format!("{}.map(|v| std::time::Duration::from_millis(v.max(0) as u64))", p.name)
-                    } else {
-                        format!("std::time::Duration::from_millis({}.max(0) as u64)", p.name)
-                    }
-                }
-                TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
-                    if p.is_ref {
-                        if p.optional {
-                            format!("{}.as_ref().map(|v| v.inner.as_ref())", p.name)
-                        } else {
-                            format!("{}.inner.as_ref()", p.name)
-                        }
-                    } else if p.optional {
-                        format!("{}.as_ref().map(|v| (*v.inner).clone())", p.name)
-                    } else {
-                        format!("(*{}.inner).clone()", p.name)
-                    }
-                }
-                TypeRef::Named(_) => {
-                    if p.optional {
-                        if p.is_ref {
-                            format!("{}.as_ref()", p.name)
-                        } else {
-                            format!("{}.map(Into::into)", p.name)
-                        }
-                    } else {
-                        format!("{}.into()", p.name)
-                    }
-                }
-                TypeRef::String | TypeRef::Char => {
-                    if p.optional {
-                        if p.is_ref {
-                            format!("{}.as_deref()", p.name)
-                        } else if p.core_wrapper == CoreWrapper::Cow {
-                            format!("{}.map(std::borrow::Cow::Owned)", p.name)
-                        } else {
-                            p.name.clone()
-                        }
-                    } else if p.is_ref {
-                        format!("&{}", p.name)
-                    } else if p.core_wrapper == CoreWrapper::Cow {
-                        format!("{}.into()", p.name)
-                    } else {
-                        p.name.clone()
-                    }
-                }
-                TypeRef::Path => {
-                    if p.optional {
-                        if p.is_ref {
-                            format!("{}.as_deref().map(std::path::Path::new)", p.name)
-                        } else {
-                            format!("{}.map(std::path::PathBuf::from)", p.name)
-                        }
-                    } else if p.is_ref {
-                        format!("std::path::Path::new(&{})", p.name)
-                    } else {
-                        format!("std::path::PathBuf::from({})", p.name)
-                    }
-                }
-                TypeRef::Bytes => {
-                    if p.optional {
-                        if p.is_ref {
-                            format!("{}.as_deref()", p.name)
-                        } else {
-                            p.name.clone()
-                        }
-                    } else if p.is_ref {
-                        format!("&{}", p.name)
-                    } else {
-                        p.name.clone()
-                    }
-                }
-                TypeRef::Vec(inner) => {
-                    if p.optional {
-                        if p.is_ref {
-                            format!("{}.as_deref()", p.name)
-                        } else {
-                            p.name.clone()
-                        }
-                    } else if p.is_ref
-                        && p.vec_inner_is_ref
-                        && matches!(inner.as_ref(), TypeRef::String | TypeRef::Char)
-                    {
-                        format!("&{}_refs", p.name)
-                    } else if p.is_ref {
-                        format!("&{}", p.name)
-                    } else {
-                        p.name.clone()
-                    }
-                }
-                TypeRef::Map(_, _) => {
-                    if p.optional {
-                        if p.is_ref {
-                            format!("{}.as_ref()", p.name)
-                        } else if p.map_is_btree {
-                            format!(
-                                "{}.map(|m| m.into_iter().collect::<std::collections::BTreeMap<_, _>>())",
-                                p.name
-                            )
-                        } else {
-                            p.name.clone()
-                        }
-                    } else if p.is_ref && p.map_is_btree {
-                        format!("&{}.into_iter().collect::<std::collections::BTreeMap<_, _>>()", p.name)
-                    } else if p.is_ref {
-                        format!("&{}", p.name)
-                    } else if p.map_is_btree {
-                        format!("{}.into_iter().collect::<std::collections::BTreeMap<_, _>>()", p.name)
-                    } else {
-                        p.name.clone()
-                    }
-                }
-                _ => p.name.clone(),
-            }
+            typed_call_arg(p, opaque_types)
         })
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+fn typed_call_arg(p: &ParamDef, opaque_types: &AHashSet<String>) -> String {
+    match &p.ty {
+        TypeRef::Primitive(prim) if needs_napi_cast(prim) => {
+            let core_ty = core_prim_str(prim);
+            if p.optional {
+                format!("{}.map(|v| v as {})", p.name, core_ty)
+            } else {
+                format!("{} as {}", p.name, core_ty)
+            }
+        }
+        TypeRef::Bytes if p.core_wrapper == CoreWrapper::Bytes => {
+            crate::codegen::generators::core_bytes_from_owned(&p.name, p.optional, p.is_ref)
+        }
+        TypeRef::Duration => {
+            if p.optional {
+                format!("{}.map(|v| std::time::Duration::from_millis(v.max(0) as u64))", p.name)
+            } else {
+                format!("std::time::Duration::from_millis({}.max(0) as u64)", p.name)
+            }
+        }
+        TypeRef::Named(name) if opaque_types.contains(name.as_str()) => opaque_call_arg(p),
+        TypeRef::Named(_) => {
+            if p.optional {
+                if p.is_ref {
+                    format!("{}.as_ref()", p.name)
+                } else {
+                    format!("{}.map(Into::into)", p.name)
+                }
+            } else {
+                format!("{}.into()", p.name)
+            }
+        }
+        TypeRef::String | TypeRef::Char => string_call_arg(p),
+        TypeRef::Path => path_call_arg(p),
+        TypeRef::Bytes => {
+            if p.optional {
+                if p.is_ref {
+                    format!("{}.as_deref()", p.name)
+                } else {
+                    p.name.clone()
+                }
+            } else if p.is_ref {
+                format!("&{}", p.name)
+            } else {
+                p.name.clone()
+            }
+        }
+        TypeRef::Vec(inner) => vec_call_arg(p, inner),
+        TypeRef::Map(_, _) => map_call_arg(p),
+        _ => p.name.clone(),
+    }
+}
+
+fn opaque_call_arg(p: &ParamDef) -> String {
+    if p.is_ref {
+        if p.optional {
+            format!("{}.as_ref().map(|v| v.inner.as_ref())", p.name)
+        } else {
+            format!("{}.inner.as_ref()", p.name)
+        }
+    } else if p.optional {
+        format!("{}.as_ref().map(|v| (*v.inner).clone())", p.name)
+    } else {
+        format!("(*{}.inner).clone()", p.name)
+    }
+}
+
+fn string_call_arg(p: &ParamDef) -> String {
+    if p.optional {
+        if p.is_ref {
+            format!("{}.as_deref()", p.name)
+        } else if p.core_wrapper == CoreWrapper::Cow {
+            format!("{}.map(std::borrow::Cow::Owned)", p.name)
+        } else {
+            p.name.clone()
+        }
+    } else if p.is_ref {
+        format!("&{}", p.name)
+    } else if p.core_wrapper == CoreWrapper::Cow {
+        format!("{}.into()", p.name)
+    } else {
+        p.name.clone()
+    }
+}
+
+fn path_call_arg(p: &ParamDef) -> String {
+    if p.optional {
+        if p.is_ref {
+            format!("{}.as_deref().map(std::path::Path::new)", p.name)
+        } else {
+            format!("{}.map(std::path::PathBuf::from)", p.name)
+        }
+    } else if p.is_ref {
+        format!("std::path::Path::new(&{})", p.name)
+    } else {
+        format!("std::path::PathBuf::from({})", p.name)
+    }
+}
+
+fn vec_call_arg(p: &ParamDef, inner: &TypeRef) -> String {
+    if p.optional {
+        if p.is_ref {
+            format!("{}.as_deref()", p.name)
+        } else {
+            p.name.clone()
+        }
+    } else if p.is_ref && p.vec_inner_is_ref && matches!(inner, TypeRef::String | TypeRef::Char) {
+        format!("&{}_refs", p.name)
+    } else if p.is_ref {
+        format!("&{}", p.name)
+    } else {
+        p.name.clone()
+    }
+}
+
+fn map_call_arg(p: &ParamDef) -> String {
+    if p.optional {
+        if p.is_ref {
+            format!("{}.as_ref()", p.name)
+        } else if p.map_is_btree {
+            format!(
+                "{}.map(|m| m.into_iter().collect::<std::collections::BTreeMap<_, _>>())",
+                p.name
+            )
+        } else {
+            p.name.clone()
+        }
+    } else if p.is_ref && p.map_is_btree {
+        format!("&{}.into_iter().collect::<std::collections::BTreeMap<_, _>>()", p.name)
+    } else if p.is_ref {
+        format!("&{}", p.name)
+    } else if p.map_is_btree {
+        format!("{}.into_iter().collect::<std::collections::BTreeMap<_, _>>()", p.name)
+    } else {
+        p.name.clone()
+    }
 }
 
 /// Convert a `Float32Array` parameter into the core `Vec<f32>` / `&[f32]` shape.

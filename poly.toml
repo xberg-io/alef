@@ -189,14 +189,12 @@ ignore = [
 "src/backends/extendr/gen_bindings/bridges/mod.rs" = ["function-too-long"]
 "src/backends/extendr/gen_bindings/mod.rs" = ["cyclomatic-complexity", "function-too-long", "nesting-too-deep"]
 "src/backends/extendr/gen_bindings/options.rs" = ["function-too-long"]
-"src/backends/extendr/gen_bindings/r_package.rs" = ["function-too-long"]
 "src/backends/extendr/gen_bindings/r_wrappers.rs" = [
   "cyclomatic-complexity",
   "function-too-long",
   "too-many-parameters",
 ]
 "src/backends/extendr/gen_bindings/service_api.rs" = ["function-too-long", "too-many-parameters"]
-"src/backends/extendr/gen_bindings/tests/wrappers.rs" = ["file-too-long"]
 "src/backends/extendr/trait_bridge.rs" = ["function-too-long", "too-many-parameters"]
 "src/backends/ffi/gen_bindings/functions/orchestration.rs" = [
   "cyclomatic-complexity",
@@ -291,7 +289,6 @@ ignore = [
 "src/backends/kotlin_android/gen_bindings/trait_interfaces.rs" = ["function-too-long"]
 "src/backends/kotlin_android/gen_build_gradle.rs" = ["function-too-long"]
 "src/backends/kotlin_android/trait_bridge.rs" = ["function-too-long", "too-many-parameters"]
-"src/backends/magnus/gen_bindings/classes/gen_enum.rs" = ["function-too-long"]
 "src/backends/magnus/gen_bindings/classes/mod.rs" = ["function-too-long", "too-many-parameters"]
 "src/backends/magnus/gen_bindings/functions/async_wrappers.rs" = [
   "cyclomatic-complexity",
@@ -303,8 +300,6 @@ ignore = [
   "function-too-long",
   "too-many-parameters",
 ]
-"src/backends/magnus/gen_bindings/functions/scan_args_defaults.rs" = ["function-too-long"]
-"src/backends/magnus/gen_bindings/functions/serde_bindings.rs" = ["function-too-long"]
 "src/backends/magnus/gen_bindings/functions/sync_wrappers.rs" = [
   "cyclomatic-complexity",
   "function-too-long",
@@ -312,14 +307,10 @@ ignore = [
 ]
 "src/backends/magnus/gen_bindings/mod.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/backends/magnus/gen_bindings/service_api.rs" = ["function-too-long", "too-many-parameters"]
-"src/backends/magnus/gen_bindings/service_api/tests.rs" = ["function-too-long"]
-"src/backends/magnus/gen_bindings/streaming.rs" = ["function-too-long"]
-"src/backends/magnus/gen_bindings/tagged_enums.rs" = ["function-too-long"]
 "src/backends/magnus/gen_stubs.rs" = ["function-too-long", "too-many-parameters"]
 "src/backends/magnus/trait_bridge/bridge_functions.rs" = ["function-too-long", "too-many-parameters"]
 "src/backends/magnus/trait_bridge/bridge_generator.rs" = ["function-too-long"]
 "src/backends/magnus/trait_bridge/options_field.rs" = ["function-too-long", "nesting-too-deep", "too-many-parameters"]
-"src/backends/napi/gen_bindings/capsule.rs" = ["function-too-long"]
 "src/backends/napi/gen_bindings/enums.rs" = ["function-too-long", "nesting-too-deep"]
 "src/backends/napi/gen_bindings/enums/tests.rs" = ["function-too-long"]
 "src/backends/napi/gen_bindings/errors.rs" = [
@@ -334,7 +325,6 @@ ignore = [
   "function-too-long",
   "nesting-too-deep",
 ]
-"src/backends/napi/gen_bindings/functions/call_args.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/backends/napi/gen_bindings/functions/return_wrapping.rs" = [
   "cyclomatic-complexity",
   "function-too-long",
@@ -348,7 +338,6 @@ ignore = [
   "nesting-too-deep",
 ]
 "src/backends/napi/gen_bindings/service_api/rust_glue.rs" = ["function-too-long", "too-many-parameters"]
-"src/backends/napi/gen_bindings/service_api/tests.rs" = ["function-too-long"]
 "src/backends/napi/gen_bindings/service_api/typescript.rs" = [
   "function-too-long",
   "nesting-too-deep",
@@ -360,7 +349,6 @@ ignore = [
   "function-too-long",
   "too-many-parameters",
 ]
-"src/backends/napi/trait_bridge.rs" = ["function-too-long", "nesting-too-deep"]
 "src/backends/napi/trait_bridge/bridge.rs" = ["function-too-long"]
 "src/backends/napi/trait_bridge/bridge_functions.rs" = [
   "cyclomatic-complexity",
@@ -369,7 +357,7 @@ ignore = [
 ]
 "src/backends/napi/trait_bridge/bridge_generator.rs" = ["function-too-long"]
 "src/backends/napi/trait_bridge/bridge_generator/sync_bodies.rs" = ["function-too-long"]
-"src/backends/napi/trait_bridge/options_field_bridge.rs" = ["function-too-long", "too-many-parameters"]
+"src/backends/napi/trait_bridge/options_field_bridge.rs" = ["too-many-parameters"]
 "src/backends/napi/trait_bridge/visitor_bridge.rs" = ["function-too-long", "too-many-parameters"]
 "src/backends/php/gen_bindings/functions/async_methods.rs" = ["function-too-long", "too-many-parameters"]
 "src/backends/php/gen_bindings/functions/methods.rs" = [
@@ -390,13 +378,10 @@ ignore = [
   "function-too-long",
   "too-many-parameters",
 ]
-"src/backends/php/gen_bindings/opaque_files.rs" = ["function-too-long", "too-many-parameters"]
 "src/backends/php/gen_bindings/public_api.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/backends/php/gen_bindings/rust_bindings.rs" = ["cyclomatic-complexity", "function-too-long", "nesting-too-deep"]
-"src/backends/php/gen_bindings/service_api/rust.rs" = ["function-too-long"]
 "src/backends/php/gen_bindings/service_api/tests.rs" = ["function-too-long"]
 "src/backends/php/gen_bindings/type_stubs.rs" = ["cyclomatic-complexity", "function-too-long", "nesting-too-deep"]
-"src/backends/php/gen_bindings/type_stubs/type_stubs_tests.rs" = ["file-too-long"]
 "src/backends/php/gen_bindings/types/enums.rs" = ["function-too-long", "too-many-parameters"]
 "src/backends/php/gen_bindings/types/enums/from_impls.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/backends/php/gen_bindings/types/structs.rs" = [
@@ -405,8 +390,6 @@ ignore = [
   "nesting-too-deep",
   "too-many-parameters",
 ]
-"src/backends/php/trait_bridge/bridge_function.rs" = ["too-many-parameters"]
-"src/backends/php/trait_bridge/interfaces.rs" = ["function-too-long"]
 "src/backends/php/trait_bridge/visitor.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/backends/pyo3/gen_bindings/capsule.rs" = ["cyclomatic-complexity", "function-too-long", "nesting-too-deep"]
 "src/backends/pyo3/gen_bindings/capsule_methods.rs" = ["cyclomatic-complexity", "function-too-long", "nesting-too-deep"]
@@ -437,10 +420,6 @@ ignore = [
 ]
 "src/backends/pyo3/gen_bindings/methods.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/backends/pyo3/gen_bindings/mod.rs" = ["cyclomatic-complexity", "function-too-long", "nesting-too-deep"]
-"src/backends/pyo3/gen_bindings/public_files.rs" = ["function-too-long"]
-"src/backends/pyo3/gen_bindings/service_api.rs" = ["function-too-long"]
-"src/backends/pyo3/gen_bindings/service_api/helpers.rs" = ["nesting-too-deep"]
-"src/backends/pyo3/gen_bindings/service_api/python_service.rs" = ["function-too-long"]
 "src/backends/pyo3/gen_bindings/service_api/rust_service.rs" = ["function-too-long", "nesting-too-deep"]
 "src/backends/pyo3/gen_bindings/types/options_py.rs" = [
   "cyclomatic-complexity",
@@ -449,7 +428,6 @@ ignore = [
 ]
 "src/backends/pyo3/gen_stubs.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/backends/pyo3/gen_stubs/classes.rs" = ["function-too-long", "too-many-parameters"]
-"src/backends/pyo3/gen_stubs/functions.rs" = ["function-too-long"]
 "src/backends/pyo3/gen_stubs/protocol.rs" = ["function-too-long", "too-many-parameters"]
 "src/backends/pyo3/trait_bridge.rs" = ["function-too-long", "too-many-parameters"]
 "src/backends/pyo3/trait_bridge/bridge_methods.rs" = [
@@ -458,9 +436,7 @@ ignore = [
   "nesting-too-deep",
   "too-many-parameters",
 ]
-"src/backends/pyo3/trait_bridge/generator.rs" = ["function-too-long"]
 "src/backends/pyo3/trait_bridge/options_field.rs" = ["function-too-long", "too-many-parameters"]
-"src/backends/rustler/gen_bindings/functions/args.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/backends/rustler/gen_bindings/functions/async_functions.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/backends/rustler/gen_bindings/functions/async_methods.rs" = [
   "cyclomatic-complexity",
@@ -488,12 +464,6 @@ ignore = [
 "src/backends/rustler/gen_bindings/helpers/tests.rs" = ["function-too-long"]
 "src/backends/rustler/gen_bindings/native.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/backends/rustler/gen_bindings/public_api.rs" = ["cyclomatic-complexity", "function-too-long", "nesting-too-deep"]
-"src/backends/rustler/gen_bindings/rust_items.rs" = ["function-too-long"]
-"src/backends/rustler/gen_bindings/service_api/elixir.rs" = ["function-too-long"]
-"src/backends/rustler/gen_bindings/service_api/registration_nif.rs" = ["function-too-long"]
-"src/backends/rustler/gen_bindings/service_api/rust.rs" = ["function-too-long"]
-"src/backends/rustler/gen_bindings/service_api/tests.rs" = ["function-too-long"]
-"src/backends/rustler/gen_bindings/tests.rs" = ["function-too-long"]
 "src/backends/rustler/gen_bindings/types.rs" = ["function-too-long", "nesting-too-deep", "too-many-parameters"]
 "src/backends/rustler/gen_bindings/types/tests.rs" = ["function-too-long"]
 "src/backends/rustler/trait_bridge/bridge_functions.rs" = [
@@ -502,9 +472,6 @@ ignore = [
   "nesting-too-deep",
   "too-many-parameters",
 ]
-"src/backends/rustler/trait_bridge/generator.rs" = ["function-too-long"]
-"src/backends/rustler/trait_bridge/tests.rs" = ["function-too-long"]
-"src/backends/rustler/trait_bridge/visitor_bridge.rs" = ["function-too-long"]
 "src/backends/swift/gen_bindings/boxes.rs" = ["function-too-long", "nesting-too-deep"]
 "src/backends/swift/gen_bindings/bridge_artifacts.rs" = ["function-too-long"]
 "src/backends/swift/gen_bindings/client.rs" = ["function-too-long"]
@@ -557,9 +524,7 @@ ignore = [
 ]
 "src/backends/swift/gen_rust_crate/wrappers/streaming_shims.rs" = ["function-too-long"]
 "src/backends/wasm/gen_bindings/cargo.rs" = ["function-too-long"]
-"src/backends/wasm/gen_bindings/enums.rs" = ["function-too-long"]
 "src/backends/wasm/gen_bindings/enums/tagged_conversions.rs" = ["function-too-long", "nesting-too-deep"]
-"src/backends/wasm/gen_bindings/enums/tests.rs" = ["function-too-long"]
 "src/backends/wasm/gen_bindings/functions/async_wrappers.rs" = [
   "function-too-long",
   "nesting-too-deep",
@@ -576,7 +541,6 @@ ignore = [
   "function-too-long",
   "too-many-parameters",
 ]
-"src/backends/wasm/gen_bindings/functions/tests.rs" = ["function-too-long"]
 "src/backends/wasm/gen_bindings/methods.rs" = [
   "cyclomatic-complexity",
   "function-too-long",

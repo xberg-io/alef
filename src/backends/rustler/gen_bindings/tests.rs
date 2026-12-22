@@ -177,15 +177,10 @@ fn test_service_module_omitted_when_no_services() {
     );
 }
 
-/// Build an `ApiSurface` mirroring the demo_crawler `interact_async(engine, url, Vec<PageAction>)`
-/// shape. `PageAction` is a serde-tagged enum with `tag = "type", rename_all = "camelCase"` and
-/// has unit, struct, and explicitly-renamed variants. The wrapper must therefore route the
-/// `actions` param through a `encode_page_action/1` helper before `Jason.encode!`, and that
-/// helper must accept tuple, atom, and map shapes — see the bug recap on the upstream task.
-fn tagged_enum_api_surface() -> ApiSurface {
-    use crate::core::ir::{EnumDef, EnumVariant, FieldDef, FunctionDef, ParamDef, PrimitiveType, TypeDef, TypeRef};
+fn tagged_enum_api_surface_page_action() -> crate::core::ir::EnumDef {
+    use crate::core::ir::{EnumDef, EnumVariant, FieldDef, PrimitiveType, TypeRef};
 
-    let page_action = EnumDef {
+    EnumDef {
         is_non_exhaustive: false,
         is_clone: false,
         name: "PageAction".to_string(),
@@ -251,16 +246,13 @@ fn tagged_enum_api_surface() -> ApiSurface {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
-    };
+    }
+}
 
-    let engine_type = TypeDef {
-        name: "CrawlEngine".to_string(),
-        rust_path: "demo_crawler::CrawlEngine".to_string(),
-        is_opaque: true,
-        ..Default::default()
-    };
+fn tagged_enum_api_surface_interact() -> crate::core::ir::FunctionDef {
+    use crate::core::ir::{FunctionDef, ParamDef, TypeRef};
 
-    let interact = FunctionDef {
+    FunctionDef {
         name: "interact_async".to_string(),
         rust_path: "demo_crawler::interact_async".to_string(),
         original_rust_path: "demo_crawler::interact_async".to_string(),
@@ -285,7 +277,27 @@ fn tagged_enum_api_surface() -> ApiSurface {
         is_async: true,
         error_type: Some("CrawlError".to_string()),
         ..Default::default()
+    }
+}
+
+/// Build an `ApiSurface` mirroring the demo_crawler `interact_async(engine, url, Vec<PageAction>)`
+/// shape. `PageAction` is a serde-tagged enum with `tag = "type", rename_all = "camelCase"` and
+/// has unit, struct, and explicitly-renamed variants. The wrapper must therefore route the
+/// `actions` param through a `encode_page_action/1` helper before `Jason.encode!`, and that
+/// helper must accept tuple, atom, and map shapes — see the bug recap on the upstream task.
+fn tagged_enum_api_surface() -> ApiSurface {
+    use crate::core::ir::TypeDef;
+
+    let page_action = tagged_enum_api_surface_page_action();
+
+    let engine_type = TypeDef {
+        name: "CrawlEngine".to_string(),
+        rust_path: "demo_crawler::CrawlEngine".to_string(),
+        is_opaque: true,
+        ..Default::default()
     };
+
+    let interact = tagged_enum_api_surface_interact();
 
     let mut api = test_api();
     api.types.push(engine_type);
@@ -425,12 +437,9 @@ fn struct_jason_encoder_normalizes_only_binary_byte_fields() {
     );
 }
 
-#[test]
-fn struct_returns_are_specced_with_the_struct_module_type() {
-    use crate::core::ir::{FieldDef, FunctionDef, ParamDef, TypeDef, TypeRef};
+fn push_struct_return_types(api: &mut ApiSurface) {
+    use crate::core::ir::{FieldDef, TypeDef, TypeRef};
 
-    let config = test_config();
-    let mut api = test_api();
     let field = || FieldDef {
         name: "title".to_string(),
         ty: TypeRef::String,
@@ -454,6 +463,11 @@ fn struct_returns_are_specced_with_the_struct_module_type() {
             ..Default::default()
         });
     }
+}
+
+fn push_struct_return_functions(api: &mut ApiSurface) {
+    use crate::core::ir::{FunctionDef, ParamDef, TypeRef};
+
     let named = |n: &str| TypeRef::Named(n.to_string());
     let optional_author = || ParamDef {
         name: "author".to_string(),
@@ -493,7 +507,12 @@ fn struct_returns_are_specced_with_the_struct_module_type() {
             ..Default::default()
         });
     }
+}
 
+fn push_struct_return_error(api: &mut ApiSurface) {
+    use crate::core::ir::TypeRef;
+
+    let named = |n: &str| TypeRef::Named(n.to_string());
     api.errors.push(crate::core::ir::ErrorDef {
         exception_base: None,
         name: "MyError".to_string(),
@@ -510,6 +529,15 @@ fn struct_returns_are_specced_with_the_struct_module_type() {
         binding_exclusion_reason: None,
         version: Default::default(),
     });
+}
+
+#[test]
+fn struct_returns_are_specced_with_the_struct_module_type() {
+    let config = test_config();
+    let mut api = test_api();
+    push_struct_return_types(&mut api);
+    push_struct_return_functions(&mut api);
+    push_struct_return_error(&mut api);
 
     let files = RustlerBackend.generate_public_api(&api, &config).unwrap();
     let body = &files

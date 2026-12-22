@@ -77,6 +77,17 @@ pub fn active_bridge_trait<'a>(
     crate::codegen::generators::trait_bridge::active_bridge_trait_def(bridge, api, &TARGET_SPELLINGS)
 }
 
+/// Whether a parameter type is, or optionally wraps, the named options type.
+fn param_is_options_type(ty: &crate::core::ir::TypeRef, options_type: &str) -> bool {
+    match ty {
+        crate::core::ir::TypeRef::Named(n) => n == options_type,
+        crate::core::ir::TypeRef::Optional(inner) => {
+            matches!(inner.as_ref(), crate::core::ir::TypeRef::Named(n) if n == options_type)
+        }
+        _ => false,
+    }
+}
+
 /// Find a bridge config that uses options_field binding and a parameter of the options_type.
 /// This complements find_bridge_param which only handles FunctionParam bindings.
 pub fn find_options_field_binding<'a>(
@@ -87,23 +98,15 @@ pub fn find_options_field_binding<'a>(
         if bridge.bind_via != crate::core::config::BridgeBinding::OptionsField {
             continue;
         }
-        if let Some(options_type) = &bridge.options_type {
-            for (idx, param) in func.params.iter().enumerate() {
-                let matches = match &param.ty {
-                    crate::core::ir::TypeRef::Named(n) => n == options_type,
-                    crate::core::ir::TypeRef::Optional(inner) => {
-                        if let crate::core::ir::TypeRef::Named(n) = inner.as_ref() {
-                            n == options_type
-                        } else {
-                            false
-                        }
-                    }
-                    _ => false,
-                };
-                if matches {
-                    return Some((idx, bridge));
-                }
-            }
+        let Some(options_type) = &bridge.options_type else {
+            continue;
+        };
+        let position = func
+            .params
+            .iter()
+            .position(|param| param_is_options_type(&param.ty, options_type));
+        if let Some(idx) = position {
+            return Some((idx, bridge));
         }
     }
     None
@@ -196,10 +199,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn plugin_trait_bridge_emits_dispose_method_on_rust_struct() {
-        use crate::core::config::{BridgeBinding, TraitBridgeConfig};
-        use crate::core::ir::{ApiSurface, MethodDef, TypeRef};
+    fn text_processor_trait() -> crate::core::ir::TypeDef {
+        use crate::core::ir::{MethodDef, TypeRef};
 
         let process_method = MethodDef {
             name: "process".to_string(),
@@ -207,7 +208,7 @@ mod tests {
             ..Default::default()
         };
 
-        let trait_def = crate::core::ir::TypeDef {
+        crate::core::ir::TypeDef {
             name: "TextProcessor".to_string(),
             rust_path: "sample_core::TextProcessor".to_string(),
             original_rust_path: String::new(),
@@ -235,9 +236,13 @@ mod tests {
             has_private_fields: false,
             private_fields: Vec::new(),
             version: Default::default(),
-        };
+        }
+    }
 
-        let bridge_cfg = TraitBridgeConfig {
+    fn text_processor_bridge_config() -> crate::core::config::TraitBridgeConfig {
+        use crate::core::config::{BridgeBinding, TraitBridgeConfig};
+
+        TraitBridgeConfig {
             exclude_functions: Vec::new(),
             trait_name: "TextProcessor".to_string(),
             super_trait: Some("Plugin".to_string()),
@@ -255,9 +260,13 @@ mod tests {
             options_field: None,
             context_type: None,
             result_type: None,
-        };
+        }
+    }
 
-        let api = ApiSurface {
+    fn text_processor_api(trait_def: &crate::core::ir::TypeDef) -> crate::core::ir::ApiSurface {
+        use crate::core::ir::ApiSurface;
+
+        ApiSurface {
             unresolved_modules: Vec::new(),
             crate_name: "sample-core".to_string(),
             version: "0.1.0".to_string(),
@@ -270,7 +279,14 @@ mod tests {
             services: vec![],
             handler_contracts: vec![],
             unsupported_public_items: vec![],
-        };
+        }
+    }
+
+    #[test]
+    fn plugin_trait_bridge_emits_dispose_method_on_rust_struct() {
+        let trait_def = text_processor_trait();
+        let bridge_cfg = text_processor_bridge_config();
+        let api = text_processor_api(&trait_def);
 
         let output = super::gen_trait_bridge(
             &trait_def,

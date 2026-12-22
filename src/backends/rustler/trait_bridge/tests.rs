@@ -60,9 +60,8 @@ fn visitor_context_helper_builds_pairs_as_a_vec_literal_not_init_then_push() {
     );
 }
 
-#[test]
-fn options_field_bridge_renders_visitor_setup_template() {
-    let api = ApiSurface {
+fn render_visitor_api() -> ApiSurface {
+    ApiSurface {
         crate_name: "sample".to_string(),
         version: "1.0.0".to_string(),
         types: vec![],
@@ -75,8 +74,11 @@ fn options_field_bridge_renders_visitor_setup_template() {
         handler_contracts: vec![],
         unsupported_public_items: vec![],
         unresolved_modules: Vec::new(),
-    };
-    let func = FunctionDef {
+    }
+}
+
+fn render_visitor_function() -> FunctionDef {
+    FunctionDef {
         name: "render".to_string(),
         rust_path: "sample::render".to_string(),
         original_rust_path: String::new(),
@@ -107,13 +109,11 @@ fn options_field_bridge_renders_visitor_setup_template() {
         binding_excluded: false,
         binding_exclusion_reason: None,
         version: Default::default(),
-    };
-    let field = FieldDef {
-        name: "renderer".to_string(),
-        ty: TypeRef::Named("RenderVisitorHandle".to_string()),
-        ..FieldDef::default()
-    };
-    let bridge = TraitBridgeConfig {
+    }
+}
+
+fn render_visitor_bridge_config() -> TraitBridgeConfig {
+    TraitBridgeConfig {
         exclude_functions: Vec::new(),
         trait_name: "RenderVisitor".to_string(),
         super_trait: None,
@@ -131,7 +131,19 @@ fn options_field_bridge_renders_visitor_setup_template() {
         options_field: Some("renderer".to_string()),
         context_type: None,
         result_type: None,
+    }
+}
+
+#[test]
+fn options_field_bridge_renders_visitor_setup_template() {
+    let api = render_visitor_api();
+    let func = render_visitor_function();
+    let field = FieldDef {
+        name: "renderer".to_string(),
+        ty: TypeRef::Named("RenderVisitorHandle".to_string()),
+        ..FieldDef::default()
     };
+    let bridge = render_visitor_bridge_config();
     let bridge_match = crate::codegen::generators::trait_bridge::BridgeFieldMatch {
         param_index: 1,
         param_name: "options".to_string(),

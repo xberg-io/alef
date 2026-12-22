@@ -13,12 +13,8 @@ fn make_test_config() -> ResolvedCrateConfig {
     }
 }
 
-/// Construct a minimal but realistic [`ApiSurface`] that exercises:
-/// - A service with a constructor, one configurator, one registration
-///   (bound to an async handler contract), and Run entrypoint.
-/// - One [`HandlerContractDef`] with wire request/response DTO names.
-fn make_fixture_surface() -> ApiSurface {
-    let constructor = MethodDef {
+fn make_fixture_service_constructor() -> MethodDef {
+    MethodDef {
         name: "new".to_owned(),
         params: vec![],
         return_type: TypeRef::Unit,
@@ -38,9 +34,11 @@ fn make_fixture_surface() -> ApiSurface {
         binding_excluded: false,
         binding_exclusion_reason: None,
         version: Default::default(),
-    };
+    }
+}
 
-    let configurator = MethodDef {
+fn make_fixture_service_configurator() -> MethodDef {
+    MethodDef {
         name: "with_timeout".to_owned(),
         params: vec![ParamDef {
             name: "timeout_ms".to_owned(),
@@ -66,9 +64,11 @@ fn make_fixture_surface() -> ApiSurface {
         binding_excluded: false,
         binding_exclusion_reason: None,
         version: Default::default(),
-    };
+    }
+}
 
-    let registration = RegistrationDef {
+fn make_fixture_service_registration() -> RegistrationDef {
+    RegistrationDef {
         method: "add_handler".to_owned(),
         callback_param: "handler".to_owned(),
         callback_contract: "RequestHandler".to_owned(),
@@ -94,9 +94,11 @@ fn make_fixture_surface() -> ApiSurface {
         doc: "Register a request handler for a path and method.".to_owned(),
         variants: vec![],
         ..Default::default()
-    };
+    }
+}
 
-    let run_ep = EntrypointDef {
+fn make_fixture_service_run_ep() -> EntrypointDef {
+    EntrypointDef {
         method: "run".to_owned(),
         kind: EntrypointKind::Run,
         is_async: true,
@@ -110,9 +112,20 @@ fn make_fixture_surface() -> ApiSurface {
         return_type: TypeRef::Unit,
         error_type: Some("ServiceError".to_owned()),
         doc: "Run the service.".to_owned(),
-    };
+    }
+}
 
-    let service = ServiceDef {
+/// The service owner half of the fixture surface.
+fn make_fixture_service() -> ServiceDef {
+    let constructor = make_fixture_service_constructor();
+
+    let configurator = make_fixture_service_configurator();
+
+    let registration = make_fixture_service_registration();
+
+    let run_ep = make_fixture_service_run_ep();
+
+    ServiceDef {
         name: "TestService".to_owned(),
         rust_path: "my_crate::TestService".to_owned(),
         constructor,
@@ -121,8 +134,11 @@ fn make_fixture_surface() -> ApiSurface {
         entrypoints: vec![run_ep],
         doc: "A test service owner.".to_owned(),
         cfg: None,
-    };
+    }
+}
 
+/// The handler contract half of the fixture surface.
+fn make_fixture_contract() -> HandlerContractDef {
     let dispatch_method = MethodDef {
         name: "handle".to_owned(),
         params: vec![ParamDef {
@@ -151,7 +167,7 @@ fn make_fixture_surface() -> ApiSurface {
         version: Default::default(),
     };
 
-    let contract = HandlerContractDef {
+    HandlerContractDef {
         trait_name: "RequestHandler".to_owned(),
         rust_path: "my_crate::RequestHandler".to_owned(),
         dispatch: dispatch_method,
@@ -163,13 +179,19 @@ fn make_fixture_surface() -> ApiSurface {
         dispatch_return_type: None,
         response_adapter: None,
         doc: "Async trait for handling requests.".to_owned(),
-    };
+    }
+}
 
+/// Construct a minimal but realistic [`ApiSurface`] that exercises:
+/// - A service with a constructor, one configurator, one registration
+///   (bound to an async handler contract), and Run entrypoint.
+/// - One [`HandlerContractDef`] with wire request/response DTO names.
+fn make_fixture_surface() -> ApiSurface {
     ApiSurface {
         crate_name: "my_crate".to_owned(),
         version: "0.1.0".to_owned(),
-        services: vec![service],
-        handler_contracts: vec![contract],
+        services: vec![make_fixture_service()],
+        handler_contracts: vec![make_fixture_contract()],
         ..ApiSurface::default()
     }
 }

@@ -158,6 +158,39 @@ fn default_result_expression(
         .map(|metadata| crate::codegen::visitor_result::default_result_expr(result_type, &metadata))
 }
 
+/// The PHP open tag, generated-file header, `declare(strict_types=1)` and namespace statement.
+fn php_file_preamble(namespace: &str) -> String {
+    let mut out = String::with_capacity(2048);
+    out.push_str("<?php\n\n");
+    out.push_str(&hash::header(CommentStyle::DoubleSlash));
+    out.push_str("declare(strict_types=1);\n\n");
+    out.push_str(&crate::backends::php::template_env::render(
+        "php_namespace.jinja",
+        crate::alef_context! { namespace => namespace },
+    ));
+    out.push('\n');
+    out
+}
+
+/// The `@param` lines of a method docblock, prefixed by a newline, or empty when there are none.
+fn param_docs_block(param_docs: &[String]) -> String {
+    if param_docs.is_empty() {
+        String::new()
+    } else {
+        format!("\n{}", param_docs.join("\n"))
+    }
+}
+
+/// First sanitized line of the method doc, or the fallback when the method has no doc.
+fn doc_summary(doc: &str, fallback: impl FnOnce() -> String) -> String {
+    if doc.is_empty() {
+        fallback()
+    } else {
+        let sanitized = sanitize_rust_idioms(doc, DocTarget::PhpDoc);
+        sanitized.lines().next().unwrap_or("").to_string()
+    }
+}
+
 /// Generate a PHP interface stub definition for the trait.
 /// This allows PHP users to implement the interface and pass their implementation to functions.
 pub fn gen_visitor_interface(
@@ -173,16 +206,7 @@ pub fn gen_visitor_interface(
     let context_doc = context_param_doc(api, context_type);
     let result_values = result_values_suffix(api, bridge_cfg);
     let default_result_expr = default_result_expression(api, bridge_cfg, trait_type, result_type);
-    let mut out = String::with_capacity(2048);
-
-    out.push_str("<?php\n\n");
-    out.push_str(&hash::header(CommentStyle::DoubleSlash));
-    out.push_str("declare(strict_types=1);\n\n");
-    out.push_str(&crate::backends::php::template_env::render(
-        "php_namespace.jinja",
-        crate::alef_context! { namespace => namespace },
-    ));
-    out.push('\n');
+    let mut out = php_file_preamble(namespace);
 
     out.push_str(&crate::backends::php::template_env::render(
         "php_visitor_interface_start.jinja",
@@ -207,35 +231,20 @@ pub fn gen_visitor_interface(
         let mut param_docs = Vec::new();
 
         for p in &method.params {
-            let is_ctx_param = match &p.ty {
-                TypeRef::Named(n) => Some(n.as_str()) == bridge_cfg.context_type.as_deref(),
-                _ => false,
-            };
+            let is_ctx_param =
+                matches!(&p.ty, TypeRef::Named(n) if Some(n.as_str()) == bridge_cfg.context_type.as_deref());
             if is_ctx_param {
                 continue;
             }
 
             let php_type = rust_type_to_php_type(&p.ty, p.is_ref, p.optional, type_paths);
             method_params_parts.push(format!("{} ${}", php_type, p.name));
-
-            let doc = format!("     * @param {} ${}", php_type, p.name);
-            param_docs.push(doc);
+            param_docs.push(format!("     * @param {} ${}", php_type, p.name));
         }
 
         let method_params = method_params_parts.join(", ");
-
-        let param_docs_str = if param_docs.is_empty() {
-            String::new()
-        } else {
-            format!("\n{}", param_docs.join("\n"))
-        };
-
-        let doc_lines = if !method.doc.is_empty() {
-            let sanitized = sanitize_rust_idioms(&method.doc, DocTarget::PhpDoc);
-            sanitized.lines().next().unwrap_or("").to_string()
-        } else {
-            format!("Handle for {} callback", name)
-        };
+        let param_docs_str = param_docs_block(&param_docs);
+        let doc_lines = doc_summary(&method.doc, || format!("Handle for {} callback", name));
 
         out.push_str(&crate::backends::php::template_env::render(
             "php_visitor_interface_method.jinja",
@@ -276,16 +285,7 @@ pub fn gen_registration_interface(
     api: &ApiSurface,
 ) -> String {
     let interface_name = &bridge_cfg.trait_name;
-    let mut out = String::with_capacity(2048);
-
-    out.push_str("<?php\n\n");
-    out.push_str(&hash::header(CommentStyle::DoubleSlash));
-    out.push_str("declare(strict_types=1);\n\n");
-    out.push_str(&crate::backends::php::template_env::render(
-        "php_namespace.jinja",
-        crate::alef_context! { namespace => namespace },
-    ));
-    out.push('\n');
+    let mut out = php_file_preamble(namespace);
 
     out.push_str(&crate::backends::php::template_env::render(
         "php_interface_start.jinja",
@@ -328,18 +328,9 @@ pub fn gen_registration_interface(
         let return_type = native_struct_php_type(&method.return_type, false, api)
             .unwrap_or_else(|| rust_type_to_php_type(&method.return_type, false, false, type_paths));
 
-        let param_docs_str = if param_docs.is_empty() {
-            String::new()
-        } else {
-            format!("\n{}", param_docs.join("\n"))
-        };
+        let param_docs_str = param_docs_block(&param_docs);
 
-        let doc_lines = if !method.doc.is_empty() {
-            let sanitized = sanitize_rust_idioms(&method.doc, DocTarget::PhpDoc);
-            sanitized.lines().next().unwrap_or("").to_string()
-        } else {
-            format!("Trait method: {}", name)
-        };
+        let doc_lines = doc_summary(&method.doc, || format!("Trait method: {}", name));
 
         out.push_str(&crate::backends::php::template_env::render(
             "php_interface_method.jinja",

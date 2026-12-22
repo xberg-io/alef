@@ -634,11 +634,13 @@ fn opaque_class_stub_types_unit_enum_method_param_and_return_as_string_not_enum_
     let content = super::opaque_files::gen_php_opaque_class_file(
         &session_type,
         "Sample\\Crate",
-        &[],
-        &AHashSet::default(),
-        &[],
-        &AHashMap::default(),
-        &enum_names,
+        &super::opaque_files::PhpOpaqueClassEnv {
+            streaming_adapters: &[],
+            streaming_method_names: &AHashSet::default(),
+            trait_bridges: &[],
+            handler_contract_map: &AHashMap::default(),
+            enum_names: &enum_names,
+        },
     );
 
     assert!(

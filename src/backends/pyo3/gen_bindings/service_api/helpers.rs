@@ -71,18 +71,21 @@ pub(super) fn collect_service_named_types(service: &ServiceDef, out: &mut BTreeS
 /// reference enum classes (e.g. `Method.Get`) inside the wrapper construction,
 /// which must be imported at runtime — TYPE_CHECKING is not sufficient.
 pub(super) fn collect_variant_runtime_types(service: &ServiceDef, out: &mut BTreeSet<String>) {
-    for r in &service.registrations {
-        for variant in &r.variants {
-            if let Some(wc) = &variant.wrapper_call {
-                out.insert(wc.wrapper_type_name.clone());
-                for arg in &wc.args {
-                    if let crate::core::ir::WrapperConstructorArg::Fixed { value_expr, .. } = arg {
-                        let segments: Vec<&str> = value_expr.split("::").collect();
-                        if segments.len() >= 2 {
-                            out.insert(segments[segments.len() - 2].to_owned());
-                        }
-                    }
-                }
+    let wrapper_calls = service
+        .registrations
+        .iter()
+        .flat_map(|r| &r.variants)
+        .filter_map(|variant| variant.wrapper_call.as_ref());
+    for wc in wrapper_calls {
+        out.insert(wc.wrapper_type_name.clone());
+        let fixed_exprs = wc.args.iter().filter_map(|arg| match arg {
+            crate::core::ir::WrapperConstructorArg::Fixed { value_expr, .. } => Some(value_expr),
+            _ => None,
+        });
+        for value_expr in fixed_exprs {
+            let segments: Vec<&str> = value_expr.split("::").collect();
+            if segments.len() >= 2 {
+                out.insert(segments[segments.len() - 2].to_owned());
             }
         }
     }

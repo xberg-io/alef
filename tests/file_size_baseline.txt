@@ -19,7 +19,6 @@
 # <path> <ceiling>
 src/backends/csharp/gen_bindings/functions.rs 1409
 src/backends/csharp/gen_bindings/methods/wrappers.rs 1184
-src/backends/extendr/gen_bindings/tests/wrappers.rs 1331
 src/backends/ffi/gen_bindings/functions/orchestration.rs 1158
 src/backends/ffi/gen_bindings/service_api/tests.rs 1067
 src/backends/ffi/gen_bindings/tests/fields.rs 1043
@@ -31,7 +30,6 @@ src/backends/java/gen_bindings/trait_bridge.rs 1019
 src/backends/java/gen_bindings/trait_bridge/tests.rs 1052
 src/backends/jni/gen_shims/tests.rs 1025
 src/backends/kotlin/gen_bindings/object_wrapper/tests.rs 1350
-src/backends/php/gen_bindings/type_stubs/type_stubs_tests.rs 1087
 src/backends/swift/gen_bindings/dto.rs 1654
 src/backends/swift/gen_bindings/mod.rs 1044
 src/backends/wasm/trait_bridge.rs 1323

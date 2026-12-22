@@ -68,6 +68,31 @@ fn callback_error(spec: &TraitBridgeSpec, message: &str) -> String {
     spec.make_error_with_source(message, "Some(Box::new(e) as Box<dyn std::error::Error + Send + Sync>)")
 }
 
+/// The `bound_method` argument list and the Python call expression for an async method.
+fn run_args_and_call(name: &str, py_args: &str) -> (String, String) {
+    if py_args.is_empty() {
+        ("bound_method,".to_string(), format!("obj.call_method0(\"{name}\")"))
+    } else {
+        (
+            format!("bound_method, {py_args}"),
+            format!("obj.call_method1(\"{name}\", ({py_args}))"),
+        )
+    }
+}
+
+/// Error expression for a returned value that cannot be converted to the declared return type.
+fn plain_deserialize_error(spec: &TraitBridgeSpec, name: &str, return_type_name: &str, is_unit_enum: bool) -> String {
+    if is_unit_enum {
+        spec.make_error(&format!(
+            "format!(\"Plugin '{{}}' method '{name}' returned a value that does not match the expected return type `{return_type_name}`: {{}}. The returned value must be one of `{return_type_name}`'s variant names (e.g. \\\"Early\\\") or its JSON-quoted form.\", cached_name, e)"
+        ))
+    } else {
+        spec.make_error(&format!(
+            "format!(\"Plugin '{{}}' method '{name}' returned a value that does not match the expected return type `{return_type_name}`: {{}}. The returned value must be the native object, a dataclass or mapping matching the fields of `{return_type_name}`, or a JSON string.\", cached_name, e)"
+        ))
+    }
+}
+
 impl Pyo3BridgeGenerator {
     pub(super) fn sync_body(&self, method: &MethodDef, spec: &TraitBridgeSpec, host_alias: Option<&str>) -> String {
         let name = &method.name;
@@ -175,63 +200,7 @@ impl TraitBridgeGenerator for Pyo3BridgeGenerator {
         let name = &method.name;
 
         if let Some(writeback) = writeback::method_shape(method, spec, &self.struct_param_types) {
-            // A writeback type whose DTO keeps every core field can be taken out of the caller and
-            // swapped back, instead of cloned in and field-merged out (see the swap template). An
-            // options-dataclass lift is excluded: it needs the native object, which the swap path
-            // already owns.
-            let swap = self.swap_writeback_types.contains(&writeback.binding_type)
-                && !self.options_dataclass_types.contains(&writeback.binding_type);
-            let mut_arg = swap.then_some((writeback.param_name.as_str(), "__alef_native.clone_ref(py)"));
-            let py_args = self.async_py_args_with(method, mut_arg);
-            let run_args = if py_args.is_empty() {
-                "bound_method,".to_string()
-            } else {
-                format!("bound_method, {py_args}")
-            };
-            let call = if py_args.is_empty() {
-                format!("obj.call_method0(\"{name}\")")
-            } else {
-                format!("obj.call_method1(\"{name}\", ({py_args}))")
-            };
-            let param_cloning = self.param_cloning(method, swap.then_some(writeback.param_name.as_str()));
-            let error_expr = callback_error(
-                spec,
-                &format!("format!(\"Plugin '{{}}' method '{name}' failed: {{}}\", cached_name, e)"),
-            );
-            let json_error_expr =
-                spec.make_error("format!(\"Plugin '{}': JSON serialization failed: {}\", cached_name, e)");
-            let deserialize_error_expr = spec.make_error(&format!(
-                "format!(\"Plugin '{{}}' method '{name}' returned a value that does not match the expected type `{}`: {{}}. The returned value must be the (optionally modified) `{}`, or None to leave it unchanged.\", cached_name, e)",
-                writeback.binding_type,
-                writeback.binding_type,
-            ));
-            let spawn_error_expr = spec.make_error("format!(\"spawn_blocking failed: {}\", e)");
-            let wire_schema_const = self.wire_schema_return_const(&TypeRef::Named(writeback.binding_type.clone()));
-            let template = if swap {
-                "trait_bridge/async_method_mut_writeback_swap.jinja"
-            } else {
-                "trait_bridge/async_method_mut_writeback.jinja"
-            };
-            return crate::backends::pyo3::template_env::render(
-                template,
-                crate::alef_context! {
-                    method_name => name,
-                    call => call,
-                    run_args => run_args,
-                    param_cloning => param_cloning,
-                    mut_param_name => writeback.param_name,
-                    mut_native_ty => writeback.binding_type,
-                    mut_core_ty => writeback.core_type,
-                    merge_fn => writeback.merge_fn,
-                    error_type => spec.error_type,
-                    error_expr => error_expr,
-                    json_error_expr => json_error_expr,
-                    deserialize_error_expr => deserialize_error_expr,
-                    spawn_error_expr => spawn_error_expr,
-                    has_wire_schema => wire_schema_const.is_some(),
-                    wire_schema_const => wire_schema_const.unwrap_or_default(),
-                },
-            );
+            return self.async_writeback_body(method, spec, &writeback);
         }
 
         let params: Vec<minijinja::Value> = method.params.iter().map(|p| self.param_cloning_value(p)).collect();
@@ -244,16 +213,7 @@ impl TraitBridgeGenerator for Pyo3BridgeGenerator {
         );
 
         let py_args = self.async_py_args(method);
-        let run_args = if py_args.is_empty() {
-            "bound_method,".to_string()
-        } else {
-            format!("bound_method, {py_args}")
-        };
-        let call = if py_args.is_empty() {
-            format!("obj.call_method0(\"{name}\")")
-        } else {
-            format!("obj.call_method1(\"{name}\", ({py_args}))")
-        };
+        let (run_args, call) = run_args_and_call(name, &py_args);
         let error_expr = callback_error(
             spec,
             &format!("format!(\"Plugin '{{}}' method '{name}' failed: {{}}\", cached_name, e)"),
@@ -262,15 +222,7 @@ impl TraitBridgeGenerator for Pyo3BridgeGenerator {
             spec.make_error("format!(\"Plugin '{}': JSON serialization failed: {}\", cached_name, e)");
         let return_type_name = self.return_type_display_name(&method.return_type);
         let is_unit_enum = self.is_unit_enum_return(&method.return_type);
-        let deserialize_error_expr = if is_unit_enum {
-            spec.make_error(&format!(
-                "format!(\"Plugin '{{}}' method '{name}' returned a value that does not match the expected return type `{return_type_name}`: {{}}. The returned value must be one of `{return_type_name}`'s variant names (e.g. \\\"Early\\\") or its JSON-quoted form.\", cached_name, e)"
-            ))
-        } else {
-            spec.make_error(&format!(
-                "format!(\"Plugin '{{}}' method '{name}' returned a value that does not match the expected return type `{return_type_name}`: {{}}. The returned value must be the native object, a dataclass or mapping matching the fields of `{return_type_name}`, or a JSON string.\", cached_name, e)"
-            ))
-        };
+        let deserialize_error_expr = plain_deserialize_error(spec, name, &return_type_name, is_unit_enum);
         let spawn_error_expr = spec.make_error("format!(\"spawn_blocking failed: {}\", e)");
 
         if self.is_named(&method.return_type) {
@@ -414,6 +366,64 @@ impl Pyo3BridgeGenerator {
     /// Render the pre-`spawn_blocking` preamble that moves every borrowed param into an owned
     /// local the closure can capture, optionally skipping one param (the swap-writeback document,
     /// which is taken from its `&mut` instead).
+    /// Async method body for a `&mut` DTO parameter whose updated value is written back.
+    fn async_writeback_body(
+        &self,
+        method: &MethodDef,
+        spec: &TraitBridgeSpec,
+        writeback: &writeback::MethodWriteback,
+    ) -> String {
+        let name = &method.name;
+        // A writeback type whose DTO keeps every core field can be taken out of the caller and
+        // swapped back, instead of cloned in and field-merged out (see the swap template). An
+        // options-dataclass lift is excluded: it needs the native object, which the swap path
+        // already owns.
+        let swap = self.swap_writeback_types.contains(&writeback.binding_type)
+            && !self.options_dataclass_types.contains(&writeback.binding_type);
+        let mut_arg = swap.then_some((writeback.param_name.as_str(), "__alef_native.clone_ref(py)"));
+        let py_args = self.async_py_args_with(method, mut_arg);
+        let (run_args, call) = run_args_and_call(name, &py_args);
+        let param_cloning = self.param_cloning(method, swap.then_some(writeback.param_name.as_str()));
+        let error_expr = callback_error(
+            spec,
+            &format!("format!(\"Plugin '{{}}' method '{name}' failed: {{}}\", cached_name, e)"),
+        );
+        let json_error_expr =
+            spec.make_error("format!(\"Plugin '{}': JSON serialization failed: {}\", cached_name, e)");
+        let deserialize_error_expr = spec.make_error(&format!(
+            "format!(\"Plugin '{{}}' method '{name}' returned a value that does not match the expected type `{}`: {{}}. The returned value must be the (optionally modified) `{}`, or None to leave it unchanged.\", cached_name, e)",
+            writeback.binding_type,
+            writeback.binding_type,
+        ));
+        let spawn_error_expr = spec.make_error("format!(\"spawn_blocking failed: {}\", e)");
+        let wire_schema_const = self.wire_schema_return_const(&TypeRef::Named(writeback.binding_type.clone()));
+        let template = if swap {
+            "trait_bridge/async_method_mut_writeback_swap.jinja"
+        } else {
+            "trait_bridge/async_method_mut_writeback.jinja"
+        };
+        crate::backends::pyo3::template_env::render(
+            template,
+            crate::alef_context! {
+                method_name => name,
+                call => call,
+                run_args => run_args,
+                param_cloning => param_cloning,
+                mut_param_name => writeback.param_name.clone(),
+                mut_native_ty => writeback.binding_type.clone(),
+                mut_core_ty => writeback.core_type.clone(),
+                merge_fn => writeback.merge_fn.clone(),
+                error_type => spec.error_type,
+                error_expr => error_expr,
+                json_error_expr => json_error_expr,
+                deserialize_error_expr => deserialize_error_expr,
+                spawn_error_expr => spawn_error_expr,
+                has_wire_schema => wire_schema_const.is_some(),
+                wire_schema_const => wire_schema_const.unwrap_or_default(),
+            },
+        )
+    }
+
     fn param_cloning(&self, method: &MethodDef, skip: Option<&str>) -> String {
         let params: Vec<minijinja::Value> = method
             .params
