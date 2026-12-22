@@ -436,9 +436,7 @@ fn tuple_constructor_tail_default(
     let syn::Expr::Path(path) = &*call.func else {
         return None;
     };
-    let Some(segment) = path.path.segments.first().filter(|_| path.path.segments.len() == 1) else {
-        return None;
-    };
+    let segment = path.path.segments.first().filter(|_| path.path.segments.len() == 1)?;
     if segment.ident != "Self" && segment.ident != self_type {
         return None;
     }
