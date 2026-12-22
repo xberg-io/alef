@@ -476,6 +476,24 @@ mod tests {
     }
 
     #[test]
+    fn enum_tainted_struct_literal_opens_on_its_own_line() {
+        for has_default in [true, false] {
+            let typ = typ("Plain", has_default, vec![field("name", false)]);
+            let out = gen_enum_tainted_from_binding_to_core(
+                &typ,
+                "crate",
+                &AHashSet::new(),
+                &AHashSet::new(),
+                &ConversionConfig::default(),
+                &[],
+                &AHashSet::new(),
+            );
+
+            assert!(out.contains("Self {\n            name: "), "{out}");
+        }
+    }
+
+    #[test]
     fn enum_tainted_binding_excluded_with_default_uses_spread() {
         let typ = typ(
             "DefaultedWithExcluded",

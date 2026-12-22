@@ -1,13 +1,14 @@
-{%- if emit_spread %}
+{% if emit_spread %}
             ..Default::default()
-{%- endif %}
-        }
-{%- if post_statements %}
-        ;
-        {%- for statement in post_statements %}
+{% endif %}
+{% if post_statements %}
+        };
+{% for statement in post_statements %}
         {{ statement }}
-        {%- endfor %}
+{% endfor %}
         __result
-{%- endif %}
+{% else %}
+        }
+{% endif %}
     }
 }
