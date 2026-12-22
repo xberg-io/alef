@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- ADR 0036 (dedicated export threads for C-family and JNI) and ADR 0038 (async re-entry on one handle is documented, not prevented) are accepted.
+
 ## [1.0.0] - 2026-12-22
 
 ### Migration

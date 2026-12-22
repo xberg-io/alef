@@ -116,7 +116,17 @@ number = 35
 status = "accepted"
 blake3 = "86b3a43a74864bd2cb3dd22880ac92d132f0fdf349dca6dfabca3c24652eca27"
 
+[adrs."adrs/0036-poll-c-family-and-jni-futures-on-dedicated-export-threads.md"]
+number = 36
+status = "accepted"
+blake3 = "a03081323f1ee4a55681ba89eb490f02c54968982c1d34ca96ab95001380fccc"
+
 [adrs."adrs/0037-throw-from-synchronous-methods-while-an-async-call-holds-the-handle.md"]
 number = 37
 status = "accepted"
 blake3 = "bbf971505edefe6c441b640bd1216197108680ca4719a5359d1ba750b0a69104"
+
+[adrs."adrs/0038-document-that-async-calls-on-a-handle-are-not-reentrant-from-their-own-host.md"]
+number = 38
+status = "accepted"
+blake3 = "ae00b7c44fe0827c2797a559a2296cbecf2c44330ebca06123e4453d1c5715e2"
