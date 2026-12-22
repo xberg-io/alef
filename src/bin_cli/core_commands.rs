@@ -488,6 +488,13 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
                 let scaffold = pipeline::scaffold(&api, resolved_cfg, &languages, config_path)?;
                 all_diffs.extend(pipeline::diff_files_with_sync(&bindings, &base_dir, resolved_cfg)?);
                 all_diffs.extend(pipeline::diff_files_with_sync(&stubs, &base_dir, resolved_cfg)?);
+                // A regeneration never rewrites a create-once file that exists. ~keep
+                let scaffold = scaffold
+                    .into_iter()
+                    .filter(|file| {
+                        !(crate::cli::commands::adopt::is_create_once_seed(file) && base_dir.join(&file.path).exists())
+                    })
+                    .collect();
                 all_diffs.extend(pipeline::diff_files_with_sync(
                     &[(crate::core::config::Language::Rust, scaffold)],
                     &base_dir,
