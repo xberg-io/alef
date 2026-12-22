@@ -52,6 +52,7 @@ async fn hold() {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+#[allow(dead_code, reason = "only the merge probe pauses on native hosts; other host builds omit it")]
 async fn pause() {
     std::thread::sleep(std::time::Duration::from_millis(1000));
 }
