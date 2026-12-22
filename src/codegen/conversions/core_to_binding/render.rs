@@ -282,7 +282,9 @@ pub fn gen_from_core_to_binding_cfg(
         };
         let conversion = if is_bytes_list(field) {
             let list = if config.map_uses_jsvalue {
-                jsvalue_bytes_list_from_core(&field.name, field)
+                jsvalue_bytes_list_from_core(&field.name, field, is_flattened_optional)
+            } else if is_flattened_optional {
+                bytes_list_from_core(&format!("val.{}.flatten()", field.name), field)
             } else {
                 bytes_list_from_core(&format!("val.{}", field.name), field)
             };

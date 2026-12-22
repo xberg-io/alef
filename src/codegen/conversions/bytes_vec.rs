@@ -53,11 +53,18 @@ pub(crate) fn jsvalue_bytes_list_to_core(name: &str, field: &FieldDef) -> String
 }
 
 /// The list as an array of `Uint8Array`, for a wasm binding's `JsValue` field.
-pub(crate) fn jsvalue_bytes_list_from_core(name: &str, field: &FieldDef) -> String {
+///
+/// `flattened` is true for a field of `Option<Option<..>>`, whose two `None`s both read as `None`.
+pub(crate) fn jsvalue_bytes_list_from_core(name: &str, field: &FieldDef, flattened: bool) -> String {
     let array = |source: &str| {
         format!("js_sys::Array::from_iter({source}.iter().map(|v| js_sys::Uint8Array::from(&v[..]))).into()")
     };
-    if field.optional || matches!(field.ty, TypeRef::Optional(_)) {
+    if flattened {
+        format!(
+            "val.{name}.as_ref().and_then(|list| list.as_ref()).map(|list| {})",
+            array("list")
+        )
+    } else if field.optional || matches!(field.ty, TypeRef::Optional(_)) {
         format!("val.{name}.as_ref().map(|list| {})", array("list"))
     } else {
         array(&format!("val.{name}"))

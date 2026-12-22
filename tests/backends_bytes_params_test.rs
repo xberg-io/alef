@@ -256,7 +256,39 @@ fn jni_wraps_a_decoded_optional_bytes_parameter_of_a_multi_parameter_method() {
         let source = emit(JniBackend, "jni\", \"kotlin_android", &api);
         let call = source.split("client.send(").nth(1).expect("the send call is generated");
         let argument = &call[..call.len().min(60)];
-        let expected = if is_ref { "Some(&data.into())" } else { "Some(data.into())" };
+        let expected = if is_ref {
+            "Some(&data.into())"
+        } else {
+            "Some(data.into())"
+        };
         assert!(argument.starts_with(expected), "is_ref={is_ref}: `{argument}`");
+    }
+}
+
+/// A core field of `Option<Option<Vec<Bytes>>>` flattens to one optional list before the
+/// elements are converted, so `None` and `Some(None)` both read as `None`.
+#[test]
+fn a_double_optional_byte_list_is_flattened_before_its_elements_convert() {
+    let mut blobs = field(
+        "blobs",
+        TypeRef::Optional(Box::new(TypeRef::Vec(Box::new(TypeRef::Bytes)))),
+    );
+    blobs.optional = true;
+    let api = holding(value_type("Holder", vec![blobs]));
+    for (lang, source) in [
+        ("pyo3", emit(Pyo3Backend, "python", &api)),
+        ("wasm", emit(WasmBackend, "wasm", &api)),
+    ] {
+        let from_core = source
+            .split("val.blobs")
+            .skip(1)
+            .map(|rest| &rest[..rest.len().min(24)])
+            .collect::<Vec<_>>();
+        assert!(
+            from_core
+                .iter()
+                .any(|rest| rest.starts_with(".flatten()") || rest.starts_with(".as_ref().and_then")),
+            "{lang}: no flattened read of `val.blobs`: {from_core:?}"
+        );
     }
 }
