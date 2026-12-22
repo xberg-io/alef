@@ -189,14 +189,12 @@ ignore = [
 "src/backends/extendr/gen_bindings/bridges/mod.rs" = ["function-too-long"]
 "src/backends/extendr/gen_bindings/mod.rs" = ["cyclomatic-complexity", "function-too-long", "nesting-too-deep"]
 "src/backends/extendr/gen_bindings/options.rs" = ["function-too-long"]
-"src/backends/extendr/gen_bindings/r_package.rs" = ["function-too-long"]
 "src/backends/extendr/gen_bindings/r_wrappers.rs" = [
   "cyclomatic-complexity",
   "function-too-long",
   "too-many-parameters",
 ]
 "src/backends/extendr/gen_bindings/service_api.rs" = ["function-too-long", "too-many-parameters"]
-"src/backends/extendr/gen_bindings/tests/wrappers.rs" = ["file-too-long"]
 "src/backends/extendr/trait_bridge.rs" = ["function-too-long", "too-many-parameters"]
 "src/backends/ffi/gen_bindings/functions/orchestration.rs" = [
   "cyclomatic-complexity",

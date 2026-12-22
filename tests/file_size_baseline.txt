@@ -19,7 +19,6 @@
 # <path> <ceiling>
 src/backends/csharp/gen_bindings/functions.rs 1409
 src/backends/csharp/gen_bindings/methods/wrappers.rs 1184
-src/backends/extendr/gen_bindings/tests/wrappers.rs 1331
 src/backends/ffi/gen_bindings/functions/orchestration.rs 1158
 src/backends/ffi/gen_bindings/service_api/tests.rs 1067
 src/backends/ffi/gen_bindings/tests/fields.rs 1043

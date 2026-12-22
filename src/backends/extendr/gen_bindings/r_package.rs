@@ -5,16 +5,9 @@ use crate::core::hash::{self, CommentStyle};
 use crate::core::ir::ApiSurface;
 use std::path::PathBuf;
 
-pub(super) fn generate_public_api(
-    api: &ApiSurface,
-    config: &ResolvedCrateConfig,
-) -> anyhow::Result<Vec<GeneratedFile>> {
-    let enabled_features = cfg_registration::effective_r_cfg_features(api, config);
-    let r_cfg_api = cfg_registration::apply_r_cfg_policy(api, &enabled_features);
-    let api = &r_cfg_api;
-    let package_name = config.r_package_name();
-
-    let r_wrapper_dir = if let Some(rust_out) = config.output_paths.get("r") {
+/// Directory the generated R wrapper sources are written to.
+fn r_wrapper_dir(config: &ResolvedCrateConfig) -> String {
+    if let Some(rust_out) = config.output_paths.get("r") {
         let rust_str = rust_out.to_string_lossy();
         let suffixes = ["src/rust/src/", "src/rust/src"];
         let base = suffixes
@@ -24,7 +17,52 @@ pub(super) fn generate_public_api(
         format!("{base}R/")
     } else {
         "packages/r/R/".to_string()
+    }
+}
+
+/// R wrappers for the downloadable native component entry points.
+fn component_wrapper_functions(package_name: &str) -> String {
+    format!(
+        "#' Load a downloadable native component\n#' @param component Component identifier.\n#' @export\ncomponent_load <- function(component) .Call(\"wrap__component_load\", component, PACKAGE = \"{package_name}\")\n\n#' Prefetch downloadable native components\n#' @param components Component identifiers, or NULL for all configured components.\n#' @export\ncomponent_prefetch <- function(components = NULL) .Call(\"wrap__component_prefetch\", components, PACKAGE = \"{package_name}\")\n\n#' Inspect a downloadable native component\n#' @param component Component identifier.\n#' @export\ncomponent_status <- function(component) .Call(\"wrap__component_status\", component, PACKAGE = \"{package_name}\")\n\n#' Return a downloadable native component cache path\n#' @param component Component identifier.\n#' @export\ncomponent_cache_path <- function(component) .Call(\"wrap__component_cache_path\", component, PACKAGE = \"{package_name}\")\n\n"
+    )
+}
+
+/// Emit `options.R` and `options.rs` when the config names an R options type.
+fn push_options_files(
+    files: &mut Vec<GeneratedFile>,
+    api: &ApiSurface,
+    config: &ResolvedCrateConfig,
+    r_wrapper_dir: &str,
+) {
+    let Some(opts_type) = options::find_r_options_type(api, config) else {
+        return;
     };
+    files.push(GeneratedFile {
+        path: PathBuf::from(r_wrapper_dir).join("options.R"),
+        content: options::gen_conversion_options_r(opts_type),
+        generated_header: true,
+    });
+
+    let core_import = config.core_import_name();
+    let options_rs = options::gen_options_rs(api, opts_type, &core_import);
+    let rust_output_path = resolve_output_dir(config.output_paths.get("r"), &config.name, "packages/r/src/rust/src");
+    files.push(GeneratedFile {
+        path: PathBuf::from(&rust_output_path).join("options.rs"),
+        content: options_rs,
+        generated_header: true,
+    });
+}
+
+pub(super) fn generate_public_api(
+    api: &ApiSurface,
+    config: &ResolvedCrateConfig,
+) -> anyhow::Result<Vec<GeneratedFile>> {
+    let enabled_features = cfg_registration::effective_r_cfg_features(api, config);
+    let r_cfg_api = cfg_registration::apply_r_cfg_policy(api, &enabled_features);
+    let api = &r_cfg_api;
+    let package_name = config.r_package_name();
+
+    let r_wrapper_dir = r_wrapper_dir(config);
     let r_pkg_dir = r_wrapper_dir.trim_end_matches("R/").trim_end_matches("R");
 
     let mut files = Vec::new();
@@ -61,9 +99,7 @@ pub(super) fn generate_public_api(
         &core_import,
     );
     if !config.components.is_empty() {
-        wrappers_content.push_str(&format!(
-            "#' Load a downloadable native component\n#' @param component Component identifier.\n#' @export\ncomponent_load <- function(component) .Call(\"wrap__component_load\", component, PACKAGE = \"{package_name}\")\n\n#' Prefetch downloadable native components\n#' @param components Component identifiers, or NULL for all configured components.\n#' @export\ncomponent_prefetch <- function(components = NULL) .Call(\"wrap__component_prefetch\", components, PACKAGE = \"{package_name}\")\n\n#' Inspect a downloadable native component\n#' @param component Component identifier.\n#' @export\ncomponent_status <- function(component) .Call(\"wrap__component_status\", component, PACKAGE = \"{package_name}\")\n\n#' Return a downloadable native component cache path\n#' @param component Component identifier.\n#' @export\ncomponent_cache_path <- function(component) .Call(\"wrap__component_cache_path\", component, PACKAGE = \"{package_name}\")\n\n"
-        ));
+        wrappers_content.push_str(&component_wrapper_functions(&package_name));
     }
     files.push(GeneratedFile {
         path: PathBuf::from(&r_wrapper_dir).join("extendr-wrappers.R"),
@@ -89,25 +125,7 @@ pub(super) fn generate_public_api(
         generated_header: false,
     });
 
-    if let Some(opts_type) = options::find_r_options_type(api, config) {
-        files.push(GeneratedFile {
-            path: PathBuf::from(&r_wrapper_dir).join("options.R"),
-            content: options::gen_conversion_options_r(opts_type),
-            generated_header: true,
-        });
-    }
-
-    if let Some(opts_type) = options::find_r_options_type(api, config) {
-        let core_import = config.core_import_name();
-        let options_rs = options::gen_options_rs(api, opts_type, &core_import);
-        let rust_output_path =
-            resolve_output_dir(config.output_paths.get("r"), &config.name, "packages/r/src/rust/src");
-        files.push(GeneratedFile {
-            path: PathBuf::from(&rust_output_path).join("options.rs"),
-            content: options_rs,
-            generated_header: true,
-        });
-    }
+    push_options_files(&mut files, api, config, &r_wrapper_dir);
 
     Ok(files)
 }
