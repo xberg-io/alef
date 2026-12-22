@@ -622,21 +622,7 @@ fn ffi_manifest_reconciliation_restores_the_clippy_workspace_lints_rationale_com
     toml::from_str::<toml::Value>(&reconciled).expect("valid reconciled TOML");
 }
 
-/// Regression for the alef/poly generator-formatter oscillation described in task #373: poly's
-/// tree-sitter-based CMake formatter converges to this exact (visually uneven, but idempotent
-/// and deterministic) indentation as its fixed point for a `find_package` config module —
-/// verified empirically against `poly fmt --fix --fix-generated` and against the byte-identical
-/// shape already committed in real consumer repos' `*-ffi-config.cmake` files. A "cleaner"
-/// uniformly-indented version would get silently rewritten by poly on every regen. ~keep
-#[test]
-fn ffi_cmake_config_matches_polys_canonical_fixed_point() {
-    let files = scaffold_ffi(&crate::core::ir::ApiSurface::default(), &minimal_config()).expect("scaffold");
-    let cmake = files
-        .iter()
-        .find(|f| f.path.to_string_lossy().ends_with("-ffi-config.cmake"))
-        .expect("cmake config module must be emitted");
-
-    const EXPECTED: &str = r#"# my-lib-ffi CMake config-mode find module
+const EXPECTED_FFI_CMAKE_CONFIG: &str = r#"# my-lib-ffi CMake config-mode find module
 #
 # Defines the imported target:
 #   my-lib-ffi::my-lib-ffi
@@ -724,8 +710,23 @@ mark_as_advanced(_FFI_LIBRARY _FFI_INCLUDE_DIR)
 unset(_FFI_CMAKE_DIR)
 unset(_FFI_PREFIX)
 "#;
+
+/// Regression for the alef/poly generator-formatter oscillation described in task #373: poly's
+/// tree-sitter-based CMake formatter converges to this exact (visually uneven, but idempotent
+/// and deterministic) indentation as its fixed point for a `find_package` config module —
+/// verified empirically against `poly fmt --fix --fix-generated` and against the byte-identical
+/// shape already committed in real consumer repos' `*-ffi-config.cmake` files. A "cleaner"
+/// uniformly-indented version would get silently rewritten by poly on every regen. ~keep
+#[test]
+fn ffi_cmake_config_matches_polys_canonical_fixed_point() {
+    let files = scaffold_ffi(&crate::core::ir::ApiSurface::default(), &minimal_config()).expect("scaffold");
+    let cmake = files
+        .iter()
+        .find(|f| f.path.to_string_lossy().ends_with("-ffi-config.cmake"))
+        .expect("cmake config module must be emitted");
+
     assert_eq!(
-        cmake.content, EXPECTED,
+        cmake.content, EXPECTED_FFI_CMAKE_CONFIG,
         "cmake config content drifted from poly's verified canonical fixed point"
     );
 }
