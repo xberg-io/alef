@@ -6,7 +6,7 @@
 
 use anyhow::{Context, Result, anyhow};
 use std::path::PathBuf;
-use toml_edit::{ArrayOfTables, DocumentMut, Item, table};
+use toml_edit::{ArrayOfTables, DocumentMut, Item, Value, table};
 
 /// Options for the migrate subcommand.
 ///
@@ -204,12 +204,22 @@ fn remove_format_keys(doc: &mut DocumentMut) -> usize {
             removed += usize::from(ws.remove(key).is_some());
         }
     }
-    if let Some(crates) = doc.get_mut("crates").and_then(Item::as_array_of_tables_mut) {
-        for krate in crates.iter_mut() {
-            for key in KEYS {
-                removed += usize::from(krate.remove(key).is_some());
+    match doc.get_mut("crates") {
+        Some(Item::ArrayOfTables(crates)) => {
+            for krate in crates.iter_mut() {
+                for key in KEYS {
+                    removed += usize::from(krate.remove(key).is_some());
+                }
             }
         }
+        Some(Item::Value(Value::Array(crates))) => {
+            for krate in crates.iter_mut().filter_map(Value::as_inline_table_mut) {
+                for key in KEYS {
+                    removed += usize::from(krate.remove(key).is_some());
+                }
+            }
+        }
+        _ => {}
     }
     removed
 }
@@ -630,6 +640,22 @@ sources = []
         let input = "[workspace]\nlanguages = [\"python\"]\n\n[workspace.format]\npython = true\n\n[[crates]]\nname = \"foo\"\nsources = []\n";
         let output = migrate_toml(input, false)?;
         assert_eq!(output, input);
+        Ok(())
+    }
+    #[test]
+    fn test_migrate_deletes_removed_format_keys_from_inline_array_crates() -> Result<()> {
+        let input = "crates = [{ name = \"foo\", sources = [], format = false }, \
+{ name = \"bar\", sources = [], format_overrides = {} }]\n\n[workspace]\nlanguages = [\"python\"]\n";
+        let output = migrate_toml(input, true)?;
+        assert_loads_without_legacy_error(&output);
+        let parsed: toml::Table = toml::from_str(&output)?;
+        let names: Vec<_> = parsed["crates"]
+            .as_array()
+            .expect("crates array")
+            .iter()
+            .map(|c| c["name"].as_str().expect("name").to_string())
+            .collect();
+        assert_eq!(names, ["foo", "bar"], "{output}");
         Ok(())
     }
 }
