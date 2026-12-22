@@ -38,7 +38,9 @@ mod tests {
         for name in ["v", "b", "data"] {
             let required = rust_byte_vector("out", name, false);
             assert!(
-                required.contains(&format!("for alefByte in {name} {{ alefBuffer.push(value: alefByte) }}")),
+                required.contains(&format!(
+                    "for alefByte in {name} {{ alefBuffer.push(value: alefByte) }}"
+                )),
                 "{required}"
             );
             let optional = rust_byte_vector("out", name, true);
