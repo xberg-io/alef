@@ -51,7 +51,7 @@ pub(super) fn bridge_method_return_sig(
     let ret = if bridge_method_is_ref_slice_of_str(method) {
         "&[&str]".to_string()
     } else {
-        trait_impl_return_type(&method.return_type, source_crate_name, type_paths)
+        trait_impl_return_type(method, source_crate_name, type_paths)
     };
     if method.error_type.is_some() {
         if matches!(method.return_type, TypeRef::Unit) {
@@ -219,7 +219,7 @@ pub(super) fn emit_trait_bridge_method_with_receiver(
         format!("({receiver_expr}.{method_name})({})", call_args.join(", "))
     };
 
-    let ret_conv = trait_impl_return_conversion(&method.return_type, source_crate_name);
+    let ret_conv = trait_impl_return_conversion(method, source_crate_name);
 
     let named_return_default = ret_conv == "__NAMED_RETURN_DEFAULT__";
 

@@ -2,6 +2,8 @@
 mod borrow_shapes;
 #[path = "bridge_fn/borrowed_error_inputs.rs"]
 pub(super) mod borrowed_error_inputs;
+#[path = "bridge_fn/boxed_trait.rs"]
+mod boxed_trait;
 #[path = "bridge_fn/newtypes.rs"]
 mod newtypes;
 #[path = "bridge_fn/unsigned_checks.rs"]
@@ -15,6 +17,7 @@ use super::conversions::{
     dart_call_arg, dart_call_arg_checked, frb_rust_type_inner, frb_widens_primitive, primitive_name,
 };
 use super::helpers::emit_cleaned_dartdoc;
+use crate::backends::dart::trait_methods::{boxed_trait_handle_type, boxed_trait_param_name};
 
 /// Plan for the single `&mut T` DTO parameter a writeback binding must hand back to its caller.
 ///
@@ -78,7 +81,10 @@ pub(crate) fn emit_bridge_fn(
         .params
         .iter()
         .map(|p| {
-            let mut rust_ty = frb_rust_type_mirror(&p.ty, p.optional);
+            let mut rust_ty = match boxed_trait_param_name(p) {
+                Some(trait_name) => boxed_trait_handle_type(trait_name, p.optional),
+                None => frb_rust_type_mirror(&p.ty, p.optional),
+            };
             let is_opaque_handle = if let TypeRef::Named(type_name) = &p.ty {
                 opaque_type_names.contains(type_name.as_str())
             } else {
@@ -327,6 +333,10 @@ fn dart_call_arg_with_mirror_transmute(
 ) -> String {
     if p.newtype_wrapper.is_some() {
         return newtypes::argument(p, checked);
+    }
+    if let Some(trait_name) = boxed_trait_param_name(p) {
+        let trait_path = resolve_core_type(trait_name, source_crate_name, type_paths);
+        return boxed_trait::argument(p, trait_name, &trait_path);
     }
     let name = &p.name;
     let original = p.original_type.as_deref().unwrap_or("");

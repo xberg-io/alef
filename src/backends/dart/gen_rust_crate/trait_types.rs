@@ -1,4 +1,4 @@
-use crate::core::ir::{ParamDef, TypeRef};
+use crate::core::ir::{CoreWrapper, MethodDef, ParamDef, TypeRef};
 
 use super::conversions::{frb_rust_type_inner, primitive_name};
 
@@ -37,6 +37,20 @@ pub(super) fn trait_impl_param_type(
 ) -> String {
     if p.is_ref {
         let base = match &p.ty {
+            TypeRef::Bytes if p.core_wrapper == CoreWrapper::Bytes => {
+                if p.is_mut {
+                    "&mut bytes::Bytes".to_string()
+                } else {
+                    "&bytes::Bytes".to_string()
+                }
+            }
+            TypeRef::Json => {
+                if p.is_mut {
+                    "&mut serde_json::Value".to_string()
+                } else {
+                    "&serde_json::Value".to_string()
+                }
+            }
             TypeRef::Bytes => {
                 if p.is_mut {
                     "&mut [u8]".to_string()
@@ -99,10 +113,13 @@ pub(super) fn trait_impl_param_type(
             }
         };
         if p.optional { format!("Option<{base}>") } else { base }
-    } else if p.optional {
-        format!("Option<{}>", owned_ty(&p.ty, source_crate_name, type_paths))
     } else {
-        owned_ty(&p.ty, source_crate_name, type_paths)
+        let owned = match &p.ty {
+            TypeRef::Bytes if p.core_wrapper == CoreWrapper::Bytes => "bytes::Bytes".to_string(),
+            TypeRef::Json => "serde_json::Value".to_string(),
+            ty => owned_ty(ty, source_crate_name, type_paths),
+        };
+        if p.optional { format!("Option<{owned}>") } else { owned }
     }
 }
 
@@ -114,6 +131,18 @@ pub(super) fn trait_impl_param_conversion(
     excluded_type_paths: &std::collections::BTreeMap<String, String>,
 ) -> String {
     let name = &p.name;
+    if matches!(&p.ty, TypeRef::Json) || (matches!(&p.ty, TypeRef::Bytes) && p.core_wrapper == CoreWrapper::Bytes) {
+        let convert = if matches!(&p.ty, TypeRef::Json) {
+            "to_string"
+        } else {
+            "to_vec"
+        };
+        return if p.optional {
+            format!("let {name} = {name}.map(|x| x.{convert}());")
+        } else {
+            format!("let {name} = {name}.{convert}();")
+        };
+    }
     if p.is_ref {
         if p.optional {
             return match &p.ty {
@@ -188,7 +217,11 @@ pub(super) fn trait_impl_param_conversion(
 /// Build a return-value conversion suffix to transform the FRB-friendly mirror return
 /// value from the DartFnFuture closure back to the original trait return type.
 /// Returns an empty string when no conversion is needed.
-pub(super) fn trait_impl_return_conversion(ty: &TypeRef, _source_crate_name: &str) -> String {
+pub(super) fn trait_impl_return_conversion(method: &MethodDef, _source_crate_name: &str) -> String {
+    let ty = &method.return_type;
+    if let Some(conversion) = core_value_return_conversion(ty, returns_core_bytes(method)) {
+        return conversion;
+    }
     match ty {
         TypeRef::Primitive(prim) => {
             let orig = primitive_name(prim);
@@ -229,11 +262,56 @@ pub(super) fn trait_impl_return_conversion(ty: &TypeRef, _source_crate_name: &st
 /// Return the original Rust type for use in the `impl Trait` return position.
 /// Uses the original primitive widths (not FRB-widened).
 pub(super) fn trait_impl_return_type(
+    method: &MethodDef,
+    source_crate_name: &str,
+    type_paths: &std::collections::HashMap<String, String>,
+) -> String {
+    return_type_text(
+        &method.return_type,
+        returns_core_bytes(method),
+        source_crate_name,
+        type_paths,
+    )
+}
+
+/// Whether the trait method's declared return type spells `bytes::Bytes`, which the IR lowers to the
+/// same `TypeRef::Bytes` as `Vec<u8>`.
+fn returns_core_bytes(method: &MethodDef) -> bool {
+    method.original_return_type.as_deref().is_some_and(|original| {
+        original
+            .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .any(|token| token == "Bytes")
+    })
+}
+
+/// Suffix converting a Dart callback's FRB-friendly value (`Vec<u8>`, JSON text) back to the
+/// trait's `bytes::Bytes` or `serde_json::Value`, or `None` when the type carries neither.
+fn core_value_return_conversion(ty: &TypeRef, core_bytes: bool) -> Option<String> {
+    match ty {
+        TypeRef::Bytes if core_bytes => Some(".into()".to_string()),
+        TypeRef::Json => Some(
+            ".parse::<serde_json::Value>().unwrap_or_else(|e| { \
+             tracing::warn!(error = %e, \"host callback returned invalid JSON; substituting null\"); \
+             serde_json::Value::Null })"
+                .to_string(),
+        ),
+        TypeRef::Optional(inner) => core_value_return_conversion(inner, core_bytes)
+            .map(|inner_conversion| format!(".map(|__v| __v{inner_conversion})")),
+        TypeRef::Vec(inner) => core_value_return_conversion(inner, core_bytes)
+            .map(|inner_conversion| format!(".into_iter().map(|__v| __v{inner_conversion}).collect::<Vec<_>>()")),
+        _ => None,
+    }
+}
+
+fn return_type_text(
     ty: &TypeRef,
+    core_bytes: bool,
     source_crate_name: &str,
     type_paths: &std::collections::HashMap<String, String>,
 ) -> String {
     match ty {
+        TypeRef::Bytes if core_bytes => "bytes::Bytes".to_string(),
+        TypeRef::Json => "serde_json::Value".to_string(),
         TypeRef::Primitive(prim) => primitive_name(prim).to_string(),
         TypeRef::Unit => "()".to_string(),
         TypeRef::String | TypeRef::Char => "String".to_string(),
@@ -242,20 +320,22 @@ pub(super) fn trait_impl_return_type(
             Some(path) => path.clone(),
             None => format!("{source_crate_name}::{name}"),
         },
-        TypeRef::Vec(inner) => format!("Vec<{}>", trait_impl_return_type(inner, source_crate_name, type_paths)),
+        TypeRef::Vec(inner) => format!(
+            "Vec<{}>",
+            return_type_text(inner, core_bytes, source_crate_name, type_paths)
+        ),
         TypeRef::Optional(inner) => {
             format!(
                 "Option<{}>",
-                trait_impl_return_type(inner, source_crate_name, type_paths)
+                return_type_text(inner, core_bytes, source_crate_name, type_paths)
             )
         }
         TypeRef::Map(k, v) => format!(
             "std::collections::HashMap<{}, {}>",
-            trait_impl_return_type(k, source_crate_name, type_paths),
-            trait_impl_return_type(v, source_crate_name, type_paths),
+            return_type_text(k, core_bytes, source_crate_name, type_paths),
+            return_type_text(v, core_bytes, source_crate_name, type_paths),
         ),
         TypeRef::Path => "std::path::PathBuf".to_string(),
         TypeRef::Duration => "std::time::Duration".to_string(),
-        TypeRef::Json => "String".to_string(),
     }
 }
