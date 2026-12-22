@@ -239,9 +239,26 @@ pub fn pyo3_to_json_type_names(surface: &ApiSurface, crate_has_serde: bool) -> A
         .collect()
 }
 
+/// Whether rebuilding `typ` from its binding loses no private state that `Serialize` reads.
+///
+/// Every private field must be `#[serde(skip)]` and binding-excluded, and the core type must have
+/// a `Default` to fill them from. A container `into` serializes through a conversion that can read
+/// any field, and a `has_private_fields` type with no recorded private field (a tuple struct)
+/// gives nothing to check. ~keep
+fn private_state_is_unobserved(typ: &TypeDef) -> bool {
+    !typ.has_private_fields
+        || (typ.has_default
+            && typ.serde_container_conversion.into.is_none()
+            && !typ.private_fields.is_empty()
+            && typ
+                .private_fields
+                .iter()
+                .all(|field| field.serde_skip && field.binding_excluded))
+}
+
 /// The strict [`convertible_types`] set, narrowed to types that hold everything their core type
-/// serializes: no private state, constructor indirection, sanitized field or opaque handle,
-/// here or in any nested struct.
+/// serializes: no serialized private state, constructor indirection, sanitized field or opaque
+/// handle, here or in any nested struct.
 fn faithfully_convertible_types(surface: &ApiSurface) -> AHashSet<String> {
     let mut faithful = convertible_types(surface);
     faithful.retain(|name| {
@@ -249,7 +266,7 @@ fn faithfully_convertible_types(surface: &ApiSurface) -> AHashSet<String> {
             typ.name == *name
                 && !typ.is_trait
                 && !typ.has_lifetime_params
-                && !typ.has_private_fields
+                && private_state_is_unobserved(typ)
                 && !typ
                     .methods
                     .iter()
@@ -475,6 +492,16 @@ pub fn has_sanitized_fields(typ: &TypeDef) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn private_state_without_recorded_fields_is_not_known_to_be_unobserved() {
+        let typ = TypeDef {
+            has_default: true,
+            has_private_fields: true,
+            ..Default::default()
+        };
+        assert!(!private_state_is_unobserved(&typ));
+    }
 
     fn tuple_variant() -> EnumVariant {
         EnumVariant {

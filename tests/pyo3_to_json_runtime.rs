@@ -40,6 +40,66 @@ pub struct Guarded {
     secret: u32,
 }
 
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct Cached {
+    pub content: String,
+    #[cfg(not(any()))]
+    pub gated: u32,
+    #[serde(skip)]
+    #[cfg_attr(alef, alef(skip))]
+    internal_cache: Option<u64>,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct Envelope {
+    pub results: Vec<Cached>,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct SerializedSecret {
+    pub value: u32,
+    #[cfg_attr(alef, alef(skip))]
+    secret: u32,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct OmittedSecret {
+    pub value: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(alef, alef(skip))]
+    secret: Option<u32>,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct VisibleSecret {
+    pub value: u32,
+    #[serde(skip)]
+    secret: u32,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct NoDefault {
+    pub value: u32,
+    #[serde(skip)]
+    #[cfg_attr(alef, alef(skip))]
+    secret: u32,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(into = "Span")]
+pub struct Converted {
+    pub start: u32,
+    #[serde(skip)]
+    #[cfg_attr(alef, alef(skip))]
+    secret: u32,
+}
+
+impl From<Converted> for Span {
+    fn from(value: Converted) -> Self {
+        Self { start: value.start + value.secret }
+    }
+}
+
 #[derive(Clone, Deserialize)]
 pub struct Request {
     pub value: u32,
@@ -56,6 +116,13 @@ mod probe {
         assert_eq!(first, payload);
         let second = super::Document::from_json(first.clone()).unwrap().to_json().unwrap();
         assert_eq!(second, first);
+    }
+
+    #[test]
+    fn skipped_private_state_does_not_change_the_round_trip() {
+        let payload = r#"{"results":[{"content":"text","gated":7}]}"#;
+        let first = super::Envelope::from_json(payload.to_string()).unwrap().to_json().unwrap();
+        assert_eq!(first, payload);
     }
 }
 "##;
@@ -106,6 +173,18 @@ fn should_emit_to_json_only_where_the_value_serializes_faithfully() {
     assert!(class("Span").contains("def to_json(self) -> str: ..."));
     // Private state is not held by the binding, so serializing would invent it.
     assert!(!class("Guarded").contains("def to_json"));
+    for name in ["Cached", "Envelope"] {
+        assert!(class(name).contains("def to_json"), "{name}: {}", stubs[0].content);
+    }
+    for name in [
+        "SerializedSecret",
+        "OmittedSecret",
+        "VisibleSecret",
+        "NoDefault",
+        "Converted",
+    ] {
+        assert!(!class(name).contains("def to_json"), "{name}");
+    }
     // Deserialize without Serialize.
     assert!(!class("Request").contains("def to_json"));
 }
@@ -140,7 +219,7 @@ fn should_round_trip_to_json_through_from_json_in_the_generated_extension() {
         "stdout={stdout} stderr={}",
         String::from_utf8_lossy(&tested.stderr)
     );
-    assert!(stdout.contains("1 passed"), "{stdout}");
+    assert!(stdout.contains("2 passed"), "{stdout}");
 }
 
 fn write(root: &Path, relative: &str, content: &str) {

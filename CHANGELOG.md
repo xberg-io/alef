@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- PyO3 emits `to_json` for a type whose private fields are all `#[serde(skip)]` and binding-excluded and which implements `Default`; a binding-to-core conversion that rebuilds such a type repeats each retained field's `#[cfg]` gate (#1219).
+
 ### Changed
 
 - ADR 0036 (dedicated export threads for C-family and JNI) and ADR 0038 (async re-entry on one handle is documented, not prevented) are accepted.

@@ -619,3 +619,24 @@ pub(super) fn string_field(name: &str) -> FieldDef {
         carried_core_eligible: None,
     }
 }
+
+#[test]
+fn private_field_construction_repeats_the_cfg_gate_of_a_retained_field() {
+    let typ = TypeDef {
+        name: "Cached".to_string(),
+        rust_path: "crate::Cached".to_string(),
+        has_default: true,
+        has_private_fields: true,
+        fields: vec![FieldDef {
+            name: "gated".to_string(),
+            ty: TypeRef::String,
+            cfg: Some("feature = \"extra\"".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let out = gen_from_binding_to_core_cfg(&typ, "sample_core", &ConversionConfig::default());
+
+    assert!(out.contains("#[cfg(feature = \"extra\")]"), "{out}");
+}

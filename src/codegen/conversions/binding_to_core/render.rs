@@ -452,6 +452,7 @@ fn gen_private_field_construction(
     config: &ConversionConfig,
 ) -> String {
     let mut assignments = Vec::new();
+    let mut gated_statements = Vec::new();
     for field in &typ.fields {
         if field.binding_excluded {
             continue;
@@ -474,20 +475,32 @@ fn gen_private_field_construction(
         if expr == "Default::default()" {
             continue;
         }
-        assignments.push(crate::codegen::conversions::construction::FieldAssign {
-            core_field: field.name.clone(),
-            expr: expr.to_string(),
-        });
+        // The binding field exists only under its gate, so the read must repeat it. An attribute
+        // on an assignment expression is unstable (E0658), hence the block. ~keep
+        match field.cfg.as_deref().filter(|gate| !gate.is_empty()) {
+            Some(gate) => gated_statements.push(format!(
+                "#[cfg({})]\n        {{\n            __result.{} = {expr};\n        }}",
+                config.restrict_field_gate(gate),
+                field.name
+            )),
+            None => assignments.push(crate::codegen::conversions::construction::FieldAssign {
+                core_field: field.name.clone(),
+                expr: expr.to_string(),
+            }),
+        }
     }
 
     // When the core type has no `Default`, the emitted impl is a bare `compile_error!` that
     // never references `assignments` at all, so neither lint can fire regardless of their
     // content.
-    let post_statements: Vec<String> = typ
-        .fields
-        .iter()
-        .filter(|field| carries_skipped(field, config))
-        .map(|field| carried_restore_statement(field, typ, config, false))
+    let post_statements: Vec<String> = gated_statements
+        .into_iter()
+        .chain(
+            typ.fields
+                .iter()
+                .filter(|field| carries_skipped(field, config))
+                .map(|field| carried_restore_statement(field, typ, config, false)),
+        )
         .collect();
     let (needs_redundant_closure_allow, needs_useless_conversion_allow) = if typ.has_default {
         needs_clippy_allow(
