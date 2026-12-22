@@ -5,6 +5,7 @@
 use crate::backends::ffi::type_map::{c_return_type_with_paths, is_passthrough_return, is_void_return};
 use crate::codegen::c_consumer;
 use crate::codegen::conversions::core_type_path;
+use crate::codegen::generators::core_bytes_from_owned;
 use crate::core::ir::{CoreWrapper, FunctionDef, MethodDef, ReceiverKind, TypeDef, TypeRef};
 use ahash::{AHashMap, AHashSet};
 
@@ -489,6 +490,9 @@ fn gen_method_wrapper_impl(
                 }
                 // A borrowed byte param is bound as `&[u8]` already; re-borrowing it would
                 // reintroduce the indirection the conversion just avoided. ~keep
+                TypeRef::Bytes if p.core_wrapper == CoreWrapper::Bytes => {
+                    core_bytes_from_owned(&rs, p.optional, p.is_ref)
+                }
                 TypeRef::Bytes if !p.optional => rs,
                 TypeRef::Bytes if p.optional => rs,
                 TypeRef::String | TypeRef::Char if p.optional => {
@@ -1248,6 +1252,9 @@ fn gen_free_function_impl(
                 }
                 // A borrowed byte param is bound as `&[u8]` already; re-borrowing it would
                 // reintroduce the indirection the conversion just avoided. ~keep
+                TypeRef::Bytes if p.core_wrapper == CoreWrapper::Bytes => {
+                    core_bytes_from_owned(&rs, p.optional, p.is_ref)
+                }
                 TypeRef::Bytes if !p.optional => rs,
                 TypeRef::Named(_) if !p.optional => {
                     if p.is_mut || !p.is_ref {

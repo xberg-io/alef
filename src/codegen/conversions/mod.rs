@@ -1,4 +1,5 @@
 mod binding_to_core;
+pub(crate) mod bytes_vec;
 mod config;
 pub(crate) mod construction;
 mod core_to_binding;

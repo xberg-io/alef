@@ -39,6 +39,7 @@ fn gen_type_take_factory_bytes(
             symbol => crate::codegen::c_consumer::method_symbol(prefix, &typ.name, "alef_take_factory_bytes"),
             qualified => crate::codegen::conversions::core_type_path(typ, core_import),
             field => &field.name,
+            core_bytes => field.core_wrapper == crate::core::ir::CoreWrapper::Bytes,
             source_cfg => typ.cfg.as_deref().unwrap_or(""),
         },
     )

@@ -274,9 +274,7 @@ pub(super) fn resolve_newtypes(surface: &mut ApiSurface) {
 
     for typ in &mut surface.types {
         for field in &mut typ.fields {
-            let mut resolved = resolve_typeref(&newtype_map, &mut field.ty, true);
-            resolved.prepend_outer_optional(field.optional);
-            field.newtype_wrapper = resolved.encode();
+            function_newtypes::resolve_field(&newtype_map, field);
         }
         for method in &mut typ.methods {
             for param in &mut method.params {

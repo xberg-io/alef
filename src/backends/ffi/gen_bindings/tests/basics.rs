@@ -493,4 +493,11 @@ fn split_byte_factory_transfers_native_payload_before_serializing_metadata() {
     let source = generate(&api);
     assert_eq!(source.matches("fn my_lib_free_bytes(").count(), 1);
     assert!(!source.contains("fn my_lib_config_alef_take_factory_bytes("));
+
+    api.functions.pop();
+    let payload = api.types[0].fields.iter_mut().find(|field| field.name == "payload");
+    payload.expect("payload field").core_wrapper = CoreWrapper::Bytes;
+    let source = generate(&api);
+    assert!(source.contains("fn my_lib_config_alef_take_factory_bytes("));
+    assert!(source.contains("value.payload.take().map(Vec::<u8>::from)"));
 }

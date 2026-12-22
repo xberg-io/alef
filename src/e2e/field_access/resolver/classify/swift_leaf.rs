@@ -6,7 +6,7 @@
 //! distinction the owner-type fix turns on. Keeping them together is what makes the
 //! shared `swift_leaf_fact` cursor visibly shared. ~keep
 
-use super::super::super::types::{FieldResolver, SwiftFirstClassMap};
+use super::super::super::types::{FieldResolver, StringyFieldKind, SwiftFirstClassMap};
 
 impl FieldResolver {
     pub(crate) fn swift_indexed_element_uses_bridge(&self, field: &str) -> Option<bool> {
@@ -110,11 +110,11 @@ impl FieldResolver {
     /// config never named the type, while `ir_collection_map.root_type` is
     /// `resolve_declared_result_type`'s answer from the call's own signature and is the anchor
     /// the enum and collection maps already share.
-    pub(super) fn swift_leaf_fact(
+    pub(super) fn swift_leaf_fact<T>(
         &self,
         field: &str,
-        fact: impl Fn(&SwiftFirstClassMap, &str, &str, bool) -> Option<bool>,
-    ) -> Option<bool> {
+        fact: impl Fn(&SwiftFirstClassMap, &str, &str, bool) -> Option<T>,
+    ) -> Option<T> {
         let map = &self.swift_first_class_map;
         let resolved = self.resolve(field);
         let segments: Vec<&str> = resolved.split('.').filter(|s| !s.is_empty()).collect();
@@ -137,6 +137,27 @@ impl FieldResolver {
         }
         None
     }
+    /// The textual shape of `field`'s getter. It describes a `RustString` only when the accessor
+    /// is a method call: a first-class stored property is already a Swift value.
+    pub fn swift_leaf_text_shape(&self, field: &str) -> Option<StringyFieldKind> {
+        // ~keep A subscripted leaf is an element of the getter's result, not the getter itself.
+        if field.ends_with(']') {
+            return None;
+        }
+        self.swift_leaf_fact(field, |map, owner, leaf, _| {
+            let fields = map.stringy_fields(owner)?;
+            let kind = fields.iter().find(|entry| entry.name == leaf).map(|entry| entry.kind)?;
+            // ~keep A JSON-bridged getter returns one `RustString` whatever the field type, and a
+            // non-optional getter has nothing to chain `?.` onto.
+            if map.json_bridged_getter(owner, leaf) == Some(true)
+                || (kind == StringyFieldKind::Optional && map.getter_is_optional(owner, leaf) == Some(false))
+            {
+                return Some(StringyFieldKind::Plain);
+            }
+            Some(kind)
+        })
+    }
+
     /// Whether the swift-bridge getter for `field`'s LAST segment returns `Option<..>`, so that a
     /// caller chaining onto the rendered accessor must write `?.` rather than `.`.
     ///

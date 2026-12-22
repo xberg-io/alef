@@ -1,8 +1,9 @@
 use crate::backends::php::type_map::PhpMapper;
+use crate::codegen::generators::core_bytes_from_owned;
 use crate::codegen::naming::to_php_name;
 use crate::codegen::shared::binding_fields;
 use crate::codegen::type_mapper::TypeMapper;
-use crate::core::ir::TypeRef;
+use crate::core::ir::{CoreWrapper, ParamDef, TypeRef};
 use ahash::AHashSet;
 
 use super::primitives::{core_prim_str, needs_i64_cast};
@@ -210,6 +211,15 @@ pub(crate) fn gen_php_function_params(
 /// Generate PHP-specific call arguments.
 /// Non-opaque Named types are passed as `&T`, so we clone before `.into()`.
 /// Handles i64->usize/u64 casts for primitive types that need conversion.
+fn php_core_bytes_argument(php_name: &str, p: &ParamDef) -> String {
+    let owned = if p.optional {
+        format!("{php_name}.map(|b| b.0)")
+    } else {
+        format!("{php_name}.0")
+    };
+    core_bytes_from_owned(&owned, p.optional, p.is_ref)
+}
+
 pub(crate) fn gen_php_call_args(
     params: &[crate::core::ir::ParamDef],
     opaque_types: &AHashSet<String>,
@@ -298,6 +308,7 @@ pub(crate) fn gen_php_call_args_vec(
                         format!("std::path::PathBuf::from({php_name})")
                     }
                 }
+                TypeRef::Bytes if p.core_wrapper == CoreWrapper::Bytes => php_core_bytes_argument(&php_name, p),
                 TypeRef::Bytes => {
                     if p.optional {
                         if p.is_ref {
@@ -594,6 +605,7 @@ pub(crate) fn gen_php_call_args_with_let_bindings_vec(
                         format!("std::path::PathBuf::from({php_name})")
                     }
                 }
+                TypeRef::Bytes if p.core_wrapper == CoreWrapper::Bytes => php_core_bytes_argument(&php_name, p),
                 TypeRef::Bytes => {
                     if p.optional {
                         if p.is_ref {

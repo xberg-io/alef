@@ -339,15 +339,12 @@ pub(crate) fn core_field_type_is_modeled(ty: &syn::Type) -> bool {
                     }
                     _ => false,
                 },
-                // Legacy tuple newtypes nested inside `Vec<T>` lose their wrapper metadata during
-                // `resolve_newtypes`, so a named element inside a vector cannot be reconstructed
-                // from the IR. Only built-in scalar/vocabulary elements are safe here.
                 "Vec" => match &segment.arguments {
                     syn::PathArguments::AngleBracketed(args) if args.args.len() == 1 => {
                         matches!(
                             args.args.first(),
                             Some(syn::GenericArgument::Type(inner))
-                                if core_field_type_is_modeled(inner) && raw_type_has_no_named_path(inner)
+                                if core_field_type_is_modeled(inner)
                         )
                     }
                     _ => false,
@@ -357,35 +354,6 @@ pub(crate) fn core_field_type_is_modeled(ty: &syn::Type) -> bool {
                     matches!(segment.arguments, syn::PathArguments::None)
                 }
                 _ => matches!(segment.arguments, syn::PathArguments::None),
-            }
-        }
-        _ => false,
-    }
-}
-
-/// Whether a raw declared type mentions only built-in modeled leaves (no user-named path).
-fn raw_type_has_no_named_path(ty: &syn::Type) -> bool {
-    match ty {
-        syn::Type::Group(group) => raw_type_has_no_named_path(&group.elem),
-        syn::Type::Paren(paren) => raw_type_has_no_named_path(&paren.elem),
-        syn::Type::Path(type_path) if type_path.qself.is_none() => {
-            let Some(segment) = type_path.path.segments.last() else {
-                return false;
-            };
-            let ident = segment.ident.to_string();
-            match ident.as_str() {
-                "Option" | "Vec" => match &segment.arguments {
-                    syn::PathArguments::AngleBracketed(args) if args.args.len() == 1 => matches!(
-                        args.args.first(),
-                        Some(syn::GenericArgument::Type(inner)) if raw_type_has_no_named_path(inner)
-                    ),
-                    _ => false,
-                },
-                "String" | "str" | "char" | "PathBuf" | "Path" | "Duration" | "bool" | "u8" | "u16" | "u32" | "u64"
-                | "usize" | "i8" | "i16" | "i32" | "i64" | "isize" | "f32" | "f64" => {
-                    matches!(segment.arguments, syn::PathArguments::None)
-                }
-                _ => false,
             }
         }
         _ => false,

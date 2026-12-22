@@ -391,10 +391,12 @@ fn gen_vec_bytes_element_accessors(typ: &TypeDef, field: &FieldDef, prefix: &str
     let type_snake = c_symbol_component(&typ.name);
     let field_name = &field.name;
     let qualified = core_type_path(typ, core_import);
+    // The pointer and length leave the closure by value: it cannot return a borrow of `obj`. ~keep
+    let parts = "map(|value| (value.as_ptr(), value.len()))";
     let element_expr = if field.optional {
-        format!("obj.{field_name}.as_ref().and_then(|items| items.get(index))")
+        format!("obj.{field_name}.as_ref().and_then(|items| items.get(index)).{parts}")
     } else {
-        format!("obj.{field_name}.get(index)")
+        format!("obj.{field_name}.get(index).{parts}")
     };
     let len_expr = if field.optional {
         format!("obj.{field_name}.as_ref().map_or(0, |items| items.len())")
@@ -451,12 +453,12 @@ pub unsafe extern "C" fn {prefix}_{type_snake}_{field_name}_get(
             }}
             std::ptr::null_mut()
         }}
-        Ok(Some(value)) => {{
+        Ok(Some((data, len))) => {{
             if !out_len.is_null() {{
                 // SAFETY: null check above guarantees out_len is a valid pointer.
-                unsafe {{ *out_len = value.len(); }}
+                unsafe {{ *out_len = len; }}
             }}
-            value.as_ptr() as *mut u8
+            data as *mut u8
         }}
     }}
     }})

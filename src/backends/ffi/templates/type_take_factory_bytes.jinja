@@ -23,7 +23,7 @@ pub unsafe extern "C" fn {{ symbol }}(
             }
             Err(error) => { set_handle_error(&error); return std::ptr::null_mut(); }
         };
-        let bytes = value.{{ field }}.take();
+        let bytes = value.{{ field }}.take(){% if core_bytes %}.map(Vec::<u8>::from){% endif %};
         let metadata = match serde_json::to_vec(&value) {
             Ok(json) => match CString::new(json) {
                 Ok(json) => json,

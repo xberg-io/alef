@@ -17,7 +17,8 @@ use crate::backends::swift::naming::swift_rust_shim_ident as swift_ident;
 use crate::codegen::conversions::helpers::{
     apply_param_newtype_to_core, is_explicit_newtype, is_legacy_scalar_newtype,
 };
-use crate::core::ir::{FunctionDef, TypeRef};
+use crate::codegen::generators::core_bytes_from_owned;
+use crate::core::ir::{CoreWrapper, FunctionDef, TypeRef};
 use heck::ToSnakeCase;
 use std::collections::{HashMap, HashSet};
 
@@ -446,6 +447,10 @@ pub(crate) fn swift_call_arg(
             return format!("std::path::Path::new(&{name})");
         }
         return format!("std::path::PathBuf::from({name})");
+    }
+
+    if matches!(p.ty, TypeRef::Bytes) && p.core_wrapper == CoreWrapper::Bytes {
+        return core_bytes_from_owned(&name, p.optional, p.is_ref);
     }
 
     if let TypeRef::Named(type_name) = &p.ty {

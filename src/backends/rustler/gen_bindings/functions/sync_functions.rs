@@ -1,3 +1,4 @@
+use super::args::core_bytes_argument;
 use super::default_deserialization::{
     render_fallible_deser_line, render_ok_expression, render_term_deser_line, vec_deser_lines,
 };
@@ -318,6 +319,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
                             format!("std::path::PathBuf::from({})", p.name)
                         }
                     }
+                    TypeRef::Bytes if p.core_wrapper == CoreWrapper::Bytes => core_bytes_argument(p),
                     TypeRef::Bytes => {
                         if p.optional {
                             if p.is_ref {
@@ -475,6 +477,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
                             format!("std::path::PathBuf::from({})", p.name)
                         }
                     }
+                    TypeRef::Bytes if p.core_wrapper == CoreWrapper::Bytes => core_bytes_argument(p),
                     TypeRef::Bytes => {
                         if p.optional {
                             if p.is_ref {

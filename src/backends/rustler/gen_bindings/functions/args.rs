@@ -1,3 +1,4 @@
+use crate::codegen::generators::core_bytes_from_owned;
 use crate::core::ir::{CoreWrapper, ParamDef, TypeRef};
 use ahash::AHashSet;
 
@@ -59,6 +60,7 @@ pub(super) fn gen_rustler_method_call_args(
                     format!("std::path::PathBuf::from({})", p.name)
                 }
             }
+            TypeRef::Bytes if p.core_wrapper == CoreWrapper::Bytes => core_bytes_argument(p),
             TypeRef::Bytes => {
                 if p.optional {
                     if p.is_ref {
@@ -117,4 +119,14 @@ pub(super) fn gen_rustler_method_call_args(
         })
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// Argument for a core `bytes::Bytes` parameter received as a NIF binary. ~keep
+pub(super) fn core_bytes_argument(p: &ParamDef) -> String {
+    let owned = if p.optional {
+        format!("{}.map(|b| b.as_slice().to_vec())", p.name)
+    } else {
+        format!("{}.as_slice().to_vec()", p.name)
+    };
+    core_bytes_from_owned(&owned, p.optional, p.is_ref)
 }

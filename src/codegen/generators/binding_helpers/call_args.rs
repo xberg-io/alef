@@ -1,7 +1,7 @@
 use crate::codegen::conversions::helpers::{
     apply_param_newtype_to_core, core_prim_str, needs_f64_cast, needs_i32_cast,
 };
-use crate::core::ir::{ParamDef, TypeRef};
+use crate::core::ir::{CoreWrapper, ParamDef, TypeRef};
 use ahash::AHashSet;
 
 /// Build call argument expressions from parameters.
@@ -22,6 +22,35 @@ pub fn gen_call_args(params: &[ParamDef], opaque_types: &AHashSet<String>) -> St
 /// required parameters after optional ones. ~keep
 pub fn gen_call_args_no_promote(params: &[ParamDef], opaque_types: &AHashSet<String>) -> String {
     gen_call_args_vec_inner(params, opaque_types, false).join(", ")
+}
+
+/// Argument for a core `bytes::Bytes` / `&bytes::Bytes` parameter, from a complete expression that
+/// yields an owned `Vec<u8>` (`Option<Vec<u8>>` when `optional`). The core type is left to inference
+/// so binding crates need no `bytes` dependency. ~keep
+pub fn core_bytes_from_owned(expr: &str, optional: bool, is_ref: bool) -> String {
+    match (optional, is_ref) {
+        (false, false) => format!("{expr}.into()"),
+        (false, true) => format!("&{expr}.into()"),
+        (true, false) => format!("{expr}.map(Into::into)"),
+        (true, true) => format!("{expr}.map(Into::into).as_ref()"),
+    }
+}
+
+/// [`core_bytes_from_owned`] for a binding variable that may hold any type dereferencing to `[u8]`,
+/// such as a host byte wrapper, so a borrowed parameter copies out of it first. ~keep
+fn core_bytes_argument(param: &ParamDef, promoted: bool) -> String {
+    let name = &param.name;
+    let value = if promoted {
+        format!("{name}.expect(\"'{name}' is required\")")
+    } else {
+        name.clone()
+    };
+    let optional = param.optional && !promoted;
+    match (optional, param.is_ref) {
+        (false, true) => format!("&{value}.to_vec().into()"),
+        (true, true) => format!("{value}.as_ref().map(|v| v.to_vec().into()).as_ref()"),
+        _ => core_bytes_from_owned(&value, optional, param.is_ref),
+    }
 }
 
 fn apply_param_newtype_argument(expr: &str, param: &ParamDef, promoted: bool) -> Option<String> {
@@ -125,6 +154,7 @@ fn gen_call_args_vec_inner(params: &[ParamDef], opaque_types: &AHashSet<String>,
                         format!("std::path::PathBuf::from({})", p.name)
                     }
                 }
+                TypeRef::Bytes if p.core_wrapper == CoreWrapper::Bytes => core_bytes_argument(p, promoted),
                 TypeRef::Bytes => {
                     if p.optional {
                         if p.is_ref {
@@ -440,6 +470,7 @@ fn gen_call_args_with_let_bindings_inner(
                         format!("std::path::PathBuf::from({})", p.name)
                     }
                 }
+                TypeRef::Bytes if p.core_wrapper == CoreWrapper::Bytes => core_bytes_argument(p, promoted),
                 TypeRef::Bytes => {
                     if p.optional {
                         if p.is_ref {

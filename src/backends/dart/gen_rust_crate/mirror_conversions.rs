@@ -666,6 +666,14 @@ fn field_from_expr_to_core(field: &FieldDef, _source_crate_name: &str) -> String
                         }
                     }
                 },
+                TypeRef::Bytes if field.vec_inner_core_wrapper == CoreWrapper::Arc => {
+                    let map = "into_iter().map(|x| std::sync::Arc::new(x.into())).collect()";
+                    if field.optional {
+                        format!("v.{name}.map(|vec| vec.{map})")
+                    } else {
+                        format!("v.{name}.{map}")
+                    }
+                }
                 TypeRef::Primitive(prim) if !frb_widens_primitive(prim) && field.newtype_wrapper.is_none() => {
                     format!("v.{name}")
                 }
@@ -726,7 +734,8 @@ fn field_from_expr_to_core(field: &FieldDef, _source_crate_name: &str) -> String
             // the type level. Crate-level `#[allow(clippy::useless_conversion)]` absorbs
             let val_conv = match v_ty.as_ref() {
                 TypeRef::Primitive(_) => "v as _",
-                TypeRef::Named(_) => "v.into()",
+                TypeRef::Duration => "std::time::Duration::from_millis(v as u64)",
+                TypeRef::Path => "std::path::PathBuf::from(v)",
                 _ => "v.into()",
             };
             if field.optional {
@@ -752,6 +761,8 @@ fn map_from_expr(name: &str, _k: &TypeRef, v_ty: &TypeRef, optional: bool, core_
         TypeRef::Json => "serde_json::to_string(&v).unwrap_or_default()",
         TypeRef::Named(mirror_name) => return map_named_from_expr(name, mirror_name, optional, core_wrapper),
         TypeRef::Primitive(_) => "v as _",
+        TypeRef::Duration => "v.as_millis() as i64",
+        TypeRef::Path => "v.to_string_lossy().into_owned()",
         _ => "v.into()",
     };
 

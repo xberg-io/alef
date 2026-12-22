@@ -161,3 +161,68 @@ fn snippet_reads_fields_of_a_first_class_type_as_properties() {
     assert!(rendered.contains("result.leaf"), "{rendered}");
     assert!(!rendered.contains("result.leaf()"), "{rendered}");
 }
+
+#[test]
+fn bridge_aliased_string_fields_are_shown_as_swift_strings() {
+    let mut types = vec![
+        record(
+            "Response",
+            vec![
+                ("title", TypeRef::String),
+                ("note", TypeRef::Optional(Box::new(TypeRef::String))),
+                ("names", TypeRef::Vec(Box::new(TypeRef::String))),
+                ("tags", TypeRef::Vec(Box::new(TypeRef::String))),
+                ("items", TypeRef::Vec(Box::new(TypeRef::Named("Item".into())))),
+            ],
+            true,
+        ),
+        record("Item", vec![("label", TypeRef::String)], true),
+    ];
+    types[0]
+        .fields
+        .iter_mut()
+        .find(|field| field.name == "tags")
+        .expect("tags field")
+        .optional = true;
+    let fixture: Fixture = serde_json::from_value(serde_json::json!({
+        "id": "strings", "input": null, "docs": {"topic": "load", "presentation": {"operations": [
+            {"op": "show", "path": "title", "display": true},
+            {"op": "show", "path": "note"},
+            {"op": "show", "path": "names"},
+            {"op": "show", "path": "tags"},
+            {"op": "iterate", "path": "items", "item": "item", "fields": ["label"]}
+        ]}}
+    }))
+    .expect("fixture");
+    let mut e2e = E2eConfig::default();
+    e2e.call.function = "load".into();
+    e2e.call.overrides.insert(
+        "swift".into(),
+        serde_json::from_value(serde_json::json!({"result_type": "Response"})).expect("override"),
+    );
+    e2e.result_fields = ["title", "note", "names", "tags", "items"]
+        .map(String::from)
+        .into_iter()
+        .collect();
+    let config = ResolvedCrateConfig {
+        name: "sample".into(),
+        ..Default::default()
+    };
+
+    let functions = [crate::core::ir::FunctionDef {
+        name: "load".into(),
+        return_type: TypeRef::Named("Response".into()),
+        ..Default::default()
+    }];
+    let rendered = render_with_ir(&fixture, &e2e, &config, &types, &[], &functions).expect("snippet");
+
+    for expected in [
+        "print(result.title().toString())",
+        "debugPrint(result.note().toString())",
+        "debugPrint(result.names().map { $0.as_str().toString() })",
+        "debugPrint(result.tags().toString())",
+        "debugPrint(item.label().toString())",
+    ] {
+        assert!(rendered.contains(expected), "missing `{expected}`:\n{rendered}");
+    }
+}

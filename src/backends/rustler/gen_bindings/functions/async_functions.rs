@@ -1,14 +1,13 @@
 use super::default_deserialization::{render_fallible_deser_line, render_term_deser_line, vec_deser_lines};
-use super::shared::{
-    hoist_opaque_argument_locks, render_async_body, render_named_deser_line, render_preamble, resolve_core_type_path,
-};
+use super::shared::{hoist_opaque_argument_locks, render_async_body, render_preamble, resolve_core_type_path};
 use crate::backends::rustler::gen_bindings::types::gen_rustler_wrap_return;
 use crate::backends::rustler::template_env;
 use crate::backends::rustler::type_map::RustlerMapper;
 use crate::codegen::doc_emission;
+use crate::codegen::generators::core_bytes_from_owned;
 use crate::codegen::shared;
 use crate::codegen::type_mapper::TypeMapper;
-use crate::core::ir::{FunctionDef, TypeDef, TypeRef};
+use crate::core::ir::{CoreWrapper, FunctionDef, TypeDef, TypeRef};
 use ahash::{AHashMap, AHashSet};
 
 /// Generate a Rustler NIF async free function (sync wrapper scheduled on DirtyCpu).
@@ -99,7 +98,14 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_function(
         let mut deser_lines: Vec<String> = Vec::new();
         for p in &func.params {
             if matches!(&p.ty, TypeRef::Bytes) {
-                deser_lines.push(render_named_deser_line("bytes_to_vec.rs.jinja", &p.name));
+                deser_lines.push(
+                    template_env::render(
+                        "bytes_to_vec.rs.jinja",
+                        crate::alef_context! { name => &p.name, optional => p.optional },
+                    )
+                    .trim_end()
+                    .to_string(),
+                );
             }
         }
         let call_args: Vec<String> = func
@@ -197,6 +203,9 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_function(
                         } else {
                             format!("std::path::PathBuf::from({})", p.name)
                         }
+                    }
+                    TypeRef::Bytes if p.core_wrapper == CoreWrapper::Bytes => {
+                        core_bytes_from_owned(&p.name, p.optional, p.is_ref)
                     }
                     TypeRef::Bytes => {
                         if p.is_ref {

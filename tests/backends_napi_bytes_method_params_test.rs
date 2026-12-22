@@ -80,3 +80,53 @@ fn methods_copy_a_buffer_param_into_a_vec_before_the_core_call() {
         );
     }
 }
+
+/// A borrowed `&Bytes` parameter has no `Buffer` conversion either: the synchronous call has to
+/// copy the `Buffer` into a `Vec<u8>` before `.into()`, required or optional.
+#[test]
+fn a_borrowed_bytes_param_is_copied_out_of_the_buffer_before_converting() {
+    for optional in [false, true] {
+        let api = ApiSurface {
+            crate_name: "fixture".into(),
+            types: vec![TypeDef {
+                name: "Engine".into(),
+                rust_path: "fixture::Engine".into(),
+                is_opaque: true,
+                methods: vec![MethodDef {
+                    name: "digest".into(),
+                    receiver: Some(ReceiverKind::Ref),
+                    return_type: TypeRef::Primitive(PrimitiveType::U32),
+                    params: vec![ParamDef {
+                        name: "raw".into(),
+                        ty: TypeRef::Bytes,
+                        is_ref: true,
+                        optional,
+                        core_wrapper: CoreWrapper::Bytes,
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let config: NewAlefConfig = toml::from_str(
+            "[workspace]\nlanguages = [\"node\"]\n[[crates]]\nname = \"fixture\"\nsources = [\"src/lib.rs\"]\n",
+        )
+        .expect("config parses");
+        let lib = NapiBackend
+            .generate_bindings(&api, &config.resolve().expect("config resolves").remove(0))
+            .expect("napi bindings generate")
+            .into_iter()
+            .find(|file| file.path.ends_with("lib.rs"))
+            .expect("lib.rs is generated")
+            .content;
+        let start = lib.find("fn digest(").expect("digest is generated");
+        let body = &lib[start..];
+        let body = &body[..body.find("#[napi").unwrap_or(body.len())];
+        assert!(
+            body.contains("to_vec()"),
+            "optional={optional}: the Buffer is not copied before the core call:\n{body}"
+        );
+    }
+}

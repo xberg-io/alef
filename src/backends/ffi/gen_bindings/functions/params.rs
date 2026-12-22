@@ -356,7 +356,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
                     crate::alef_context! {
                         rs_name => rs_name.clone(),
                         name => name.clone(),
-                        is_ref => param.is_ref,
+                        is_ref => param.is_ref && param.core_wrapper != crate::core::ir::CoreWrapper::Bytes,
                         fail_ret => fail_ret.to_string(),
                     },
                 ));
@@ -462,7 +462,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
                     crate::alef_context! {
                         rs_name => rs_name.clone(),
                         name => name.clone(),
-                        is_ref => param.is_ref,
+                        is_ref => param.is_ref && param.core_wrapper != crate::core::ir::CoreWrapper::Bytes,
                         fail_ret => fail_ret.to_string(),
                     },
                 ));
