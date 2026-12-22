@@ -62,10 +62,10 @@ pub(super) fn render_type(ty: &TypeRef, imports: &mut BTreeSet<String>) -> Strin
 }
 
 pub(super) fn format_param(p: &ParamDef, imports: &mut BTreeSet<String>) -> String {
-    let ty_str = if p.optional {
-        format!("{}?", render_type(&p.ty, imports))
-    } else {
-        render_type(&p.ty, imports)
+    let base = match crate::backends::dart::trait_methods::boxed_trait_param_name(p) {
+        Some(trait_name) => format!("{trait_name}DartImpl"),
+        None => render_type(&p.ty, imports),
     };
+    let ty_str = if p.optional { format!("{base}?") } else { base };
     format!("{ty_str} {}", dart_safe_ident(&p.name.to_lower_camel_case()))
 }

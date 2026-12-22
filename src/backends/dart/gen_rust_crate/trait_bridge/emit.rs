@@ -236,6 +236,7 @@ pub(crate) fn emit_trait_bridge(
                 trait_path => trait_path.as_str(),
                 trait_snake => trait_snake.as_str(),
                 struct_name => struct_name.as_str(),
+                callbacks_struct_name => callbacks_struct_name.as_str(),
             },
         ));
         out.push('\n');
