@@ -889,3 +889,7 @@ mod tests {
 #[cfg(test)]
 #[path = "args_component_tests.rs"]
 mod component_tests;
+
+#[cfg(test)]
+#[path = "args_hook_tests.rs"]
+mod hook_tests;
