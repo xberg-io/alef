@@ -52,7 +52,7 @@ fn elixir_wildcard_contains_quantifies_over_every_element() {
     let out = render(&contains_on("items[].name"), &array_resolver("items"));
     assert_eq!(
         out,
-        "      assert Enum.any?((result.items || []), fn e -> String.contains?(to_string(e.name), \"beta\") end)\n",
+        "      assert Enum.any?(List.wrap(result.items), fn e -> String.contains?(to_string(e.name), \"beta\") end)\n",
         "got: {out}"
     );
 }
@@ -78,7 +78,7 @@ fn elixir_wildcard_match_in_a_non_first_element_is_not_pinned_to_element_zero() 
     assertion.value = Some(serde_json::Value::String("only-in-element-1".to_string()));
     let out = render(&assertion, &array_resolver("items"));
     assert!(!out.contains("Enum.at("), "index-pinned lookup survived: {out}");
-    assert!(out.contains("Enum.any?((result.items || [])"), "got: {out}");
+    assert!(out.contains("Enum.any?(List.wrap(result.items)"), "got: {out}");
     assert!(out.contains("to_string(e.name)"), "got: {out}");
 }
 

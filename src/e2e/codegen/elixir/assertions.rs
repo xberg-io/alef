@@ -52,8 +52,9 @@ pub(super) fn render_assertion(
         match f.as_str() {
             "chunks_have_content" => {
                 let result_var = &chunks_result_var(field_resolver, "elixir", result_var);
-                let pred =
-                    format!("Enum.all?({result_var}.chunks || [], fn c -> c.content != nil and c.content != \"\" end)");
+                let pred = format!(
+                    "Enum.all?(List.wrap({result_var}.chunks), fn c -> c.content != nil and c.content != \"\" end)"
+                );
                 match assertion.assertion_type.as_str() {
                     "is_true" => {
                         let _ = writeln!(out, "      assert {pred}");
@@ -70,7 +71,7 @@ pub(super) fn render_assertion(
             "chunks_have_embeddings" => {
                 let result_var = &chunks_result_var(field_resolver, "elixir", result_var);
                 let pred = format!(
-                    "Enum.all?({result_var}.chunks || [], fn c -> c.embedding != nil and c.embedding != [] end)"
+                    "Enum.all?(List.wrap({result_var}.chunks), fn c -> c.embedding != nil and c.embedding != [] end)"
                 );
                 match assertion.assertion_type.as_str() {
                     "is_true" => {
@@ -88,7 +89,7 @@ pub(super) fn render_assertion(
             "chunks_have_heading_context" => {
                 let result_var = &chunks_result_var(field_resolver, "elixir", result_var);
                 let pred = format!(
-                    "Enum.all?({result_var}.chunks || [], fn c -> c.metadata != nil and c.metadata.heading_context != nil end)"
+                    "Enum.all?(List.wrap({result_var}.chunks), fn c -> c.metadata != nil and c.metadata.heading_context != nil end)"
                 );
                 match assertion.assertion_type.as_str() {
                     "is_true" => {
@@ -111,7 +112,7 @@ pub(super) fn render_assertion(
                 // and hide a genuine `heading_context` regression. ~keep
                 let result_var = &chunks_result_var(field_resolver, "elixir", result_var);
                 let expr = format!(
-                    "case List.first({result_var}.chunks || []) do
+                    "case List.first(List.wrap({result_var}.chunks)) do
         c when is_map(c) -> c.metadata != nil and c.metadata.heading_context != nil
         _ -> false
       end"
@@ -771,8 +772,8 @@ pub(super) fn build_elixir_method_call(
 
 /// Render the `foo[].bar` wildcard forms as an `Enum.any?/2` quantifier over every
 /// element of the array, rather than an index-0 lookup. The array expression is
-/// nil-guarded with `|| []` because an absent optional list surfaces as `nil` and
-/// `Enum.any?/2` would raise on it.
+/// wrapped in `List.wrap/1` because an absent optional list surfaces as `nil` and
+/// `Enum.any?/2` would raise on it. `|| []` would warn on a field typed as always a list.
 fn render_wildcard_assertion(
     out: &mut String,
     assertion: &Assertion,
@@ -780,7 +781,7 @@ fn render_wildcard_assertion(
     elem_accessor: &str,
     field: &str,
 ) {
-    let guarded = format!("({array_accessor} || [])");
+    let guarded = format!("List.wrap({array_accessor})");
     let any_expr = |elixir_val: &str| {
         format!("Enum.any?({guarded}, fn e -> String.contains?(to_string({elem_accessor}), {elixir_val}) end)")
     };
@@ -1343,7 +1344,7 @@ mod tests {
         );
         assert_eq!(
             out,
-            "      assert Enum.all?(result.chunks || [], fn c -> c.content != nil and c.content != \"\" end)\n"
+            "      assert Enum.all?(List.wrap(result.chunks), fn c -> c.content != nil and c.content != \"\" end)\n"
         );
     }
 

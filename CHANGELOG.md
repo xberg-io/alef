@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `alef generate` and `alef all` format every language after an interrupted run, and `alef generate --clean` does too; a rerun used to report nothing to write and leave the files unformatted.
 - Dart: the private `.alef-frb-*.yaml` a killed `flutter_rust_bridge_codegen` run leaves behind is removed by the next run and ignored by a newly scaffolded `.gitignore`.
 - API docs for PHP and Java no longer print `(core default: —; ...)` when the core default is unknown.
+- Elixir e2e tests wrap optional lists in `List.wrap/1` instead of `|| []`, which warned about a never-executed right side on a field typed as always a list.
 
 ### Changed
 

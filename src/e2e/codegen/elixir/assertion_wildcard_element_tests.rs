@@ -57,7 +57,7 @@ fn wildcard_container_stays_anchored_to_the_result_variable() {
     let rendered = render(&report_resolver("elixir"));
 
     assert!(
-        rendered.contains("Enum.any?((result.records || []), fn e ->"),
+        rendered.contains("Enum.any?(List.wrap(result.records), fn e ->"),
         "container half must quantify over the result variable's own field, got: {rendered}"
     );
 }
@@ -70,7 +70,7 @@ fn wildcard_container_keeps_its_envelope_projection() {
     let rendered = render(&envelope_resolver("elixir"));
 
     assert!(
-        rendered.contains("Enum.any?((Enum.at(result.results, 0).records || []), fn e ->"),
+        rendered.contains("Enum.any?(List.wrap(Enum.at(result.results, 0).records), fn e ->"),
         "container half must keep the result-anchored envelope projection, got: {rendered}"
     );
     assert_container_accessor_appears_once(&rendered, CONTAINER_ACCESSOR);
