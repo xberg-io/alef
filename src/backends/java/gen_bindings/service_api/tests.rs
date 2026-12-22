@@ -4,11 +4,8 @@ use crate::core::ir::{
     TypeDef, TypeRef, WrapperConstructorCall,
 };
 
-/// Construct a minimal but realistic [`ApiSurface`] that exercises:
-/// - A service with a constructor, one registration, and Run entrypoint
-/// - One [`HandlerContractDef`] with wire request/response DTO names
-fn make_fixture_surface() -> ApiSurface {
-    let constructor = MethodDef {
+fn fixture_constructor() -> MethodDef {
+    MethodDef {
         name: "new".to_owned(),
         params: vec![],
         return_type: TypeRef::Unit,
@@ -28,9 +25,11 @@ fn make_fixture_surface() -> ApiSurface {
         binding_excluded: false,
         binding_exclusion_reason: None,
         version: Default::default(),
-    };
+    }
+}
 
-    let registration = RegistrationDef {
+fn fixture_registration() -> RegistrationDef {
+    RegistrationDef {
         method: "add_handler".to_owned(),
         callback_param: "handler".to_owned(),
         callback_contract: "RequestHandler".to_owned(),
@@ -88,9 +87,27 @@ fn make_fixture_surface() -> ApiSurface {
             },
         ],
         ..Default::default()
-    };
+    }
+}
 
-    let run_ep = EntrypointDef {
+fn fixture_contract() -> HandlerContractDef {
+    HandlerContractDef {
+        trait_name: "RequestHandler".to_owned(),
+        rust_path: "my_crate::RequestHandler".to_owned(),
+        dispatch: fixture_dispatch_method(),
+        optional_methods: vec![],
+        wire_request_type: Some("RequestData".to_owned()),
+        wire_response_type: Some("ResponseData".to_owned()),
+        dispatch_extra_params: vec![],
+        wire_param_name: None,
+        dispatch_return_type: None,
+        response_adapter: None,
+        doc: "Async trait for handling requests.".to_owned(),
+    }
+}
+
+fn fixture_run_entrypoint() -> EntrypointDef {
+    EntrypointDef {
         method: "run".to_owned(),
         kind: EntrypointKind::Run,
         is_async: true,
@@ -104,20 +121,11 @@ fn make_fixture_surface() -> ApiSurface {
         return_type: TypeRef::Unit,
         error_type: Some("ServiceError".to_owned()),
         doc: "Run the service.".to_owned(),
-    };
+    }
+}
 
-    let service = ServiceDef {
-        name: "TestService".to_owned(),
-        rust_path: "my_crate::TestService".to_owned(),
-        constructor,
-        configurators: vec![],
-        registrations: vec![registration],
-        entrypoints: vec![run_ep],
-        doc: "A test service owner.".to_owned(),
-        cfg: None,
-    };
-
-    let dispatch_method = MethodDef {
+fn fixture_dispatch_method() -> MethodDef {
+    MethodDef {
         name: "handle".to_owned(),
         params: vec![ParamDef {
             name: "request".to_owned(),
@@ -143,21 +151,31 @@ fn make_fixture_surface() -> ApiSurface {
         binding_excluded: false,
         binding_exclusion_reason: None,
         version: Default::default(),
+    }
+}
+
+/// Construct a minimal but realistic [`ApiSurface`] that exercises:
+/// - A service with a constructor, one registration, and Run entrypoint
+/// - One [`HandlerContractDef`] with wire request/response DTO names
+fn make_fixture_surface() -> ApiSurface {
+    let constructor = fixture_constructor();
+
+    let registration = fixture_registration();
+
+    let run_ep = fixture_run_entrypoint();
+
+    let service = ServiceDef {
+        name: "TestService".to_owned(),
+        rust_path: "my_crate::TestService".to_owned(),
+        constructor,
+        configurators: vec![],
+        registrations: vec![registration],
+        entrypoints: vec![run_ep],
+        doc: "A test service owner.".to_owned(),
+        cfg: None,
     };
 
-    let contract = HandlerContractDef {
-        trait_name: "RequestHandler".to_owned(),
-        rust_path: "my_crate::RequestHandler".to_owned(),
-        dispatch: dispatch_method,
-        optional_methods: vec![],
-        wire_request_type: Some("RequestData".to_owned()),
-        wire_response_type: Some("ResponseData".to_owned()),
-        dispatch_extra_params: vec![],
-        wire_param_name: None,
-        dispatch_return_type: None,
-        response_adapter: None,
-        doc: "Async trait for handling requests.".to_owned(),
-    };
+    let contract = fixture_contract();
 
     ApiSurface {
         crate_name: "my_crate".to_owned(),

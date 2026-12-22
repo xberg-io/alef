@@ -26,6 +26,40 @@ pub(in crate::backends::go::gen_bindings) fn gen_config_options(
     ));
     out.push('\n');
 
+    emit_with_option_functions(&mut out, typ, &go_name, data_enum_names, struct_names, trait_bridges);
+
+    out.push_str(&crate::backends::go::template_env::render(
+        "config_new_constructor_header.jinja",
+        crate::alef_context! {
+            go_name => &go_name,
+        },
+    ));
+
+    emit_default_fields(
+        &mut out,
+        typ,
+        enum_names,
+        passthrough_enum_names,
+        data_enum_names,
+        struct_names,
+    );
+
+    out.push_str(&crate::backends::go::template_env::render(
+        "config_new_constructor_footer.jinja",
+        minijinja::Value::default(),
+    ));
+
+    out
+}
+
+fn emit_with_option_functions(
+    out: &mut String,
+    typ: &TypeDef,
+    go_name: &str,
+    data_enum_names: &std::collections::HashSet<&str>,
+    struct_names: &std::collections::HashSet<&str>,
+    trait_bridges: &[TraitBridgeConfig],
+) {
     for field in binding_fields(&typ.fields) {
         if is_tuple_field(field) {
             continue;
@@ -44,7 +78,7 @@ pub(in crate::backends::go::gen_bindings) fn gen_config_options(
         out.push_str(&crate::backends::go::template_env::render(
             "config_with_option_comment.jinja",
             crate::alef_context! {
-                go_name => &go_name,
+                go_name => go_name,
                 field_go_name => &field_go_name,
                 field_name => &field.name,
             },
@@ -59,7 +93,7 @@ pub(in crate::backends::go::gen_bindings) fn gen_config_options(
         out.push_str(&crate::backends::go::template_env::render(
             "config_with_option_signature.jinja",
             crate::alef_context! {
-                go_name => &go_name,
+                go_name => go_name,
                 field_go_name => &field_go_name,
                 param_type => param_type.as_ref(),
                 assign_val => assign_val,
@@ -67,14 +101,16 @@ pub(in crate::backends::go::gen_bindings) fn gen_config_options(
         ));
         out.push('\n');
     }
+}
 
-    out.push_str(&crate::backends::go::template_env::render(
-        "config_new_constructor_header.jinja",
-        crate::alef_context! {
-            go_name => &go_name,
-        },
-    ));
-
+fn emit_default_fields(
+    out: &mut String,
+    typ: &TypeDef,
+    enum_names: &std::collections::HashSet<&str>,
+    passthrough_enum_names: &std::collections::HashSet<&str>,
+    data_enum_names: &std::collections::HashSet<&str>,
+    struct_names: &std::collections::HashSet<&str>,
+) {
     for field in binding_fields(&typ.fields) {
         if is_tuple_field(field) {
             continue;
@@ -112,11 +148,4 @@ pub(in crate::backends::go::gen_bindings) fn gen_config_options(
             },
         ));
     }
-
-    out.push_str(&crate::backends::go::template_env::render(
-        "config_new_constructor_footer.jinja",
-        minijinja::Value::default(),
-    ));
-
-    out
 }

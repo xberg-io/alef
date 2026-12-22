@@ -54,53 +54,13 @@ impl Backend for GleamBackend {
         let module_name = gleam_module_name(&config.name);
         let nif_module = gleam_nif_module(config);
 
-        let exclude_functions: std::collections::HashSet<&str> = config
-            .gleam
-            .as_ref()
-            .map(|c| c.exclude_functions.iter().map(String::as_str).collect())
-            .unwrap_or_default();
-        let exclude_types: std::collections::HashSet<&str> = config
-            .gleam
-            .as_ref()
-            .map(|c| c.exclude_types.iter().map(String::as_str).collect())
-            .unwrap_or_default();
+        let exclude_functions = excluded_names(config, |c| &c.exclude_functions);
+        let exclude_types = excluded_names(config, |c| &c.exclude_types);
 
         let mut imports: BTreeSet<&'static str> = BTreeSet::new();
         let mut body = String::new();
 
-        for ty in api
-            .types
-            .iter()
-            .filter(|t| !(exclude_types.contains(t.name.as_str()) || !t.is_trait && !t.methods.is_empty()))
-        {
-            emit_type(ty, &mut body, &mut imports);
-            body.push('\n');
-        }
-
-        let collisions = build_collision_set(api);
-
-        // The dependency this binding wraps -- used to tell a HOST-owned cfg-gated enum variant
-        // (declared unconditionally, deferring to the compiler) apart from a FOREIGN one this
-        // binding's own `configured_features` may prove unreachable. See `emit_enum`'s doc
-        // comment for why Gleam's declaration must consult the same authority the Rustler NIF
-        // declaration it shims already does. ~keep
-        let configured_features = crate::codegen::cfg::enabled_features_for_language(config, Language::Gleam);
-        for en in api.enums.iter().filter(|e| !exclude_types.contains(e.name.as_str())) {
-            emit_enum(
-                en,
-                &collisions,
-                &module_name,
-                Some(configured_features.as_slice()),
-                &mut body,
-                &mut imports,
-            );
-            body.push('\n');
-        }
-
-        for err in &api.errors {
-            emit_error_type(err, &collisions, &mut body, &mut imports);
-            body.push('\n');
-        }
+        emit_types_enums_and_errors(api, config, &module_name, &exclude_types, &mut body, &mut imports);
 
         let declared_errors: Vec<String> = api.errors.iter().map(|e| e.name.clone()).collect();
         for f in api
@@ -136,57 +96,13 @@ impl Backend for GleamBackend {
             }
         }
 
-        let active_bridges: Vec<&TraitBridgeConfig> = config
-            .trait_bridges_for(Language::Gleam)
-            .filter(|b| !b.exclude_languages.iter().any(|l| l == "gleam"))
-            .collect();
-
-        let visible_type_names: std::collections::HashSet<&str> = api
-            .types
-            .iter()
-            .filter(|t| !t.is_trait)
-            .map(|t| t.name.as_str())
-            .chain(api.enums.iter().map(|e| e.name.as_str()))
-            .collect();
-        let mut support_nifs_emitted = false;
-        for bridge_cfg in &active_bridges {
-            let trait_type = api.types.iter().find(|t| t.is_trait && t.name == bridge_cfg.trait_name);
-            emit_trait_bridge_shims(
-                bridge_cfg,
-                trait_type,
-                &nif_module,
-                &declared_errors,
-                &visible_type_names,
-                &mut body,
-                &mut imports,
-            );
-            body.push('\n');
-
-            if !support_nifs_emitted {
-                emit_trait_support_nifs(&nif_module, &mut body);
-                support_nifs_emitted = true;
-            }
-        }
+        emit_trait_bridges(api, config, &nif_module, &declared_errors, &mut body, &mut imports);
 
         if !config.components.is_empty() {
             emit_component_api(&nif_module, &mut body, &mut imports);
         }
 
-        let mut content = String::new();
-        content.push_str(crate::core::hash::SELF_MARKING_HEADER_LINE);
-        content.push_str("\n\n");
-        for import in &imports {
-            content.push_str(&crate::backends::gleam::template_env::render(
-                "import_line.jinja",
-                crate::alef_context! {
-                    import => import,
-                },
-            ));
-        }
-        if !imports.is_empty() {
-            content.push('\n');
-        }
-        content.push_str(&body);
+        let content = assemble_module(&imports, &body);
 
         let dir = resolve_output_dir(None, &config.name, "packages/gleam/src");
         let path = PathBuf::from(dir).join(format!("{module_name}.gleam"));
@@ -257,6 +173,120 @@ fn emit_component_api(nif_module: &str, out: &mut String, imports: &mut BTreeSet
         "@external(erlang, \"{nif_module}\", \"component_cache_path\")\n\
          pub fn component_cache_path(component: String) -> Result(String, String)\n\n"
     ));
+}
+
+fn emit_types_enums_and_errors(
+    api: &ApiSurface,
+    config: &ResolvedCrateConfig,
+    module_name: &str,
+    exclude_types: &std::collections::HashSet<&str>,
+    body: &mut String,
+    imports: &mut BTreeSet<&'static str>,
+) {
+    for ty in api
+        .types
+        .iter()
+        .filter(|t| !(exclude_types.contains(t.name.as_str()) || !t.is_trait && !t.methods.is_empty()))
+    {
+        emit_type(ty, body, imports);
+        body.push('\n');
+    }
+
+    let collisions = build_collision_set(api);
+
+    // The dependency this binding wraps -- used to tell a HOST-owned cfg-gated enum variant
+    // (declared unconditionally, deferring to the compiler) apart from a FOREIGN one this
+    // binding's own `configured_features` may prove unreachable. See `emit_enum`'s doc
+    // comment for why Gleam's declaration must consult the same authority the Rustler NIF
+    // declaration it shims already does. ~keep
+    let configured_features = crate::codegen::cfg::enabled_features_for_language(config, Language::Gleam);
+    for en in api.enums.iter().filter(|e| !exclude_types.contains(e.name.as_str())) {
+        emit_enum(
+            en,
+            &collisions,
+            module_name,
+            Some(configured_features.as_slice()),
+            body,
+            imports,
+        );
+        body.push('\n');
+    }
+
+    for err in &api.errors {
+        emit_error_type(err, &collisions, body, imports);
+        body.push('\n');
+    }
+}
+
+fn excluded_names<'a>(
+    config: &'a ResolvedCrateConfig,
+    select: impl Fn(&'a crate::core::config::GleamConfig) -> &'a Vec<String>,
+) -> std::collections::HashSet<&'a str> {
+    config
+        .gleam
+        .as_ref()
+        .map(|c| select(c).iter().map(String::as_str).collect())
+        .unwrap_or_default()
+}
+
+fn emit_trait_bridges(
+    api: &ApiSurface,
+    config: &ResolvedCrateConfig,
+    nif_module: &str,
+    declared_errors: &[String],
+    body: &mut String,
+    imports: &mut BTreeSet<&'static str>,
+) {
+    let active_bridges: Vec<&TraitBridgeConfig> = config
+        .trait_bridges_for(Language::Gleam)
+        .filter(|b| !b.exclude_languages.iter().any(|l| l == "gleam"))
+        .collect();
+
+    let visible_type_names: std::collections::HashSet<&str> = api
+        .types
+        .iter()
+        .filter(|t| !t.is_trait)
+        .map(|t| t.name.as_str())
+        .chain(api.enums.iter().map(|e| e.name.as_str()))
+        .collect();
+    let mut support_nifs_emitted = false;
+    for bridge_cfg in &active_bridges {
+        let trait_type = api.types.iter().find(|t| t.is_trait && t.name == bridge_cfg.trait_name);
+        emit_trait_bridge_shims(
+            bridge_cfg,
+            trait_type,
+            nif_module,
+            declared_errors,
+            &visible_type_names,
+            body,
+            imports,
+        );
+        body.push('\n');
+
+        if !support_nifs_emitted {
+            emit_trait_support_nifs(nif_module, body);
+            support_nifs_emitted = true;
+        }
+    }
+}
+
+fn assemble_module(imports: &BTreeSet<&'static str>, body: &str) -> String {
+    let mut content = String::new();
+    content.push_str(crate::core::hash::SELF_MARKING_HEADER_LINE);
+    content.push_str("\n\n");
+    for import in imports {
+        content.push_str(&crate::backends::gleam::template_env::render(
+            "import_line.jinja",
+            crate::alef_context! {
+                import => import,
+            },
+        ));
+    }
+    if !imports.is_empty() {
+        content.push('\n');
+    }
+    content.push_str(body);
+    content
 }
 
 #[cfg(test)]
