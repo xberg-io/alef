@@ -928,6 +928,13 @@ mod tests {
             "expected a full helper body with an htm_convert FFI call, got:\n{out}"
         );
 
+        assert!(
+            out.contains("C.makeVisitorCallbacks(*(*unsafe.Pointer)(unsafe.Pointer(&id)))")
+                && !out.contains("unsafe.Pointer(id)"),
+            "the uintptr registry key must reach C without an integer-to-pointer conversion, which \
+             `go vet` rejects as possible misuse of unsafe.Pointer, got:\n{out}"
+        );
+
         assert_eq!(handle_c_type, "HTMAlefHandle");
         assert!(
             out.contains("var cOptions C.HTMAlefHandle"),
