@@ -407,6 +407,7 @@ Upgrading from 0.135.x, review these breaking changes:
 
 ### Tests
 
+- The locked-handle host fixture no longer trips `dead_code` under denied warnings on native host builds.
 - CI drives the generated Node, wasm and Ruby locked-handle bindings from their hosts (Ruby on Linux
   and macOS only) and fails unless each selected test executed.
 - Regression coverage for `bytes::Bytes` (bare and optional) and `Arc<T>` / `Vec<Arc<T>>` fields across the pyo3, napi, wasm, magnus, rustler, php, extendr, ffi, swift and dart generators and the extractor (#1178, #1179).
