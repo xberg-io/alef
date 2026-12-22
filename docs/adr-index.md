@@ -43,5 +43,6 @@ log; add a row in the same change as a new record.
 | [0033](../adrs/0033-drop-intel-macos-from-the-generated-default-targets.md) | Drop Intel macOS from the generated default targets | accepted | 2026-12-04 |
 | [0034](../adrs/0034-poll-ruby-and-php-futures-on-a-grown-stack-of-the-calling-thread.md) | Poll Ruby and PHP futures on a grown stack of the calling thread | accepted | 2026-12-21 |
 | [0035](../adrs/0035-poll-c-family-and-jni-futures-on-runtime-worker-stacks.md)    | Poll C-family and JNI futures on runtime worker stacks    | accepted | 2026-12-21 |
-| [0036](../adrs/0036-poll-c-family-and-jni-futures-on-dedicated-export-threads.md) | Poll C-family and JNI futures on dedicated export threads | proposed | 2026-12-21 |
+| [0036](../adrs/0036-poll-c-family-and-jni-futures-on-dedicated-export-threads.md) | Poll C-family and JNI futures on dedicated export threads | accepted | 2026-12-21 |
 | [0037](../adrs/0037-throw-from-synchronous-methods-while-an-async-call-holds-the-handle.md) | Throw from synchronous methods while an async call holds the handle | accepted | 2026-12-21 |
+| [0038](../adrs/0038-document-that-async-calls-on-a-handle-are-not-reentrant-from-their-own-host.md) | Document that async calls on a handle are not reentrant from their own host callbacks | accepted | 2026-12-22 |
