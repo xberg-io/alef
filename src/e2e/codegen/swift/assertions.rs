@@ -451,18 +451,18 @@ pub(super) fn render_assertion_with_usage_accessors(
                         // `[String]` (e.g. `manifestLanguages() -> [String]`),
                         // not the opaque `RustVec<RustString>`. Iterating
                         // elements yields plain Swift `String`, which has no
-                        // `asStr()` — emit a direct `.contains(...)` instead.
+                        // `as_str()` — emit a direct `.contains(...)` instead.
                         let _ = writeln!(
                             out,
                             "        XCTAssertTrue({result_var}.contains({swift_val}), \"expected to contain: \\({swift_val})\")"
                         );
                     } else {
                         // RustVec<RustString> iteration yields RustStringRef (no `toString()`);
-                        // use `.asStr().toString()` to convert each element to a Swift String.
-                        // swift-bridge renames `as_str` → `asStr` automatically.
+                        // use `.as_str().toString()` to convert each element to a Swift String.
+                        // The core `RustStringRef` extension defines `as_str` in snake_case.
                         let _ = writeln!(
                             out,
-                            "        XCTAssertTrue({result_var}.map {{ $0.asStr().toString() }}.contains({swift_val}), \"expected to contain: \\({swift_val})\")"
+                            "        XCTAssertTrue({result_var}.map {{ $0.as_str().toString() }}.contains({swift_val}), \"expected to contain: \\({swift_val})\")"
                         );
                     }
                 } else {

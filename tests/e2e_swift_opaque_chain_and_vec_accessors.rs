@@ -15,10 +15,9 @@
 //!    chaining on non-optional values with "cannot use optional chaining on
 //!    non-optional value of type 'RustVec<…>'".
 //!
-//! 3. The contains-via-map closure emitted snake_case `as_str()` — but
-//!    swift-bridge renames the Rust `fn as_str(&self) -> &str` method to
-//!    lowerCamelCase `asStr()` on the Swift side, so the original closure
-//!    fails to compile: "value of type 'XRef' has no member 'as_str'".
+//! 3. The contains-via-map closure emitted lowerCamelCase `asStr()`, but
+//!    swift-bridge's core `RustStringRef` extension defines `as_str()` in
+//!    snake_case and never renames it, so the closure fails to compile.
 //!
 //! The fixes apply in `crates/alef-e2e/src/codegen/swift.rs`
 //! (`swift_build_accessor`, `swift_array_contains_expr`) and
@@ -259,16 +258,16 @@ fn contains_over_non_optional_vec_does_not_use_optional_chain() {
          Rendered:\n{rendered}"
     );
     assert!(
-        !rendered.contains(".map { $0.asStr().toString() } ?? []"),
+        !rendered.contains(".map { $0.as_str().toString() } ?? []"),
         "must not coalesce a non-optional `[String]` with `?? []`. \
          Rendered:\n{rendered}"
     );
 }
 
-/// Bug 3: vec contains closure uses camelCase `asStr()` (swift-bridge rename),
-/// never snake_case `as_str()`.
+/// Bug 3: vec contains closure uses snake_case `as_str()` (the swift-bridge core
+/// `RustStringRef` method), never `asStr()`.
 #[test]
-fn contains_via_map_uses_camelcase_as_str_accessor() {
+fn contains_via_map_uses_snake_case_as_str_accessor() {
     let rendered = render(make_fixture(
         "smoke_structure_contains_class",
         "contains",
@@ -276,13 +275,13 @@ fn contains_via_map_uses_camelcase_as_str_accessor() {
         serde_json::json!("Class"),
     ));
     assert!(
-        rendered.contains("$0.asStr().toString()"),
-        "vec-contains closure must call `asStr()` (camelCase). \
+        rendered.contains("$0.as_str().toString()"),
+        "vec-contains closure must call `as_str()` (snake_case). \
          Rendered:\n{rendered}"
     );
     assert!(
-        !rendered.contains("$0.as_str()"),
-        "vec-contains closure must not emit snake_case `as_str()` — \
-         swift-bridge renames the method to `asStr`. Rendered:\n{rendered}"
+        !rendered.contains("asStr()"),
+        "vec-contains closure must not emit `asStr()`, which swift-bridge never \
+         generates. Rendered:\n{rendered}"
     );
 }

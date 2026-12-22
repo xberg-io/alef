@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Swift: vector-building forwarder closures use a `__alefVec` local, so a `Vec` parameter named `v` is no longer shadowed and iterated in place of the caller's array.
+- Swift: a struct field whose type reaches an `exclude_types` entry no longer gets a getter or constructor argument in the bridge crate, so swift-bridge no longer rejects the module with "Type must be declared with type Internal" (#1199).
+- Swift e2e: `Vec<String>` element reads on opaque parents call `as_str()`, the snake_case method swift-bridge defines on `RustStringRef`, instead of the nonexistent `asStr()` (#1198).
 - Dart: a free function taking `Box<dyn Trait>` or `Option<Box<dyn Trait>>` now takes the trait bridge's `{Trait}DartImpl` handle, in both the Rust bridge and the Dart facade, and boxes the handle's callbacks instead of transmuting the wrapper into an unsized trait object; generation fails with the function's name when the trait has no Dart trait bridge (#1196).
 - Dart: a trait bridge now implements methods that take or return `bytes::Bytes` or `serde_json::Value` with the trait's exact types, converting to and from the host callback's `Vec<u8>` and JSON text inside the impl, instead of the lowered `Vec<u8>` / `String` that failed with E0053 (#1195).
 - extendr: async instance methods on non-opaque types are driven to completion with `alef_r_block_on` like async free functions; a `&mut self` receiver moves through the block and back, borrowed outputs are owned inside it, and errors are mapped to `extendr_api::Error` (#1197).

@@ -61,22 +61,22 @@ pub(super) fn enum_param_conversion(
 ) -> String {
     if vec {
         let push = if unit {
-            "v.push(value: RustString(item.rawValue))".to_string()
+            "__alefVec.push(value: RustString(item.rawValue))".to_string()
         } else {
-            "let data = try JSONEncoder().encode(item); v.push(value: RustString(String(data: data, encoding: .utf8) ?? \"null\"))".to_string()
+            "let data = try JSONEncoder().encode(item); __alefVec.push(value: RustString(String(data: data, encoding: .utf8) ?? \"null\"))".to_string()
         };
         if optional {
             let try_kw = if unit { "" } else { "try " };
             format!(
-                "let {local} = {try_kw}{swift_param_name}.map {{ items -> RustVec<RustString> in let v = RustVec<RustString>(); for item in items {{ {push} }}; return v }}"
+                "let {local} = {try_kw}{swift_param_name}.map {{ items -> RustVec<RustString> in let __alefVec = RustVec<RustString>(); for item in items {{ {push} }}; return __alefVec }}"
             )
         } else if unit {
             format!(
-                "let {local}: RustVec<RustString> = {{ let v = RustVec<RustString>(); for item in {swift_param_name} {{ {push} }}; return v }}()"
+                "let {local}: RustVec<RustString> = {{ let __alefVec = RustVec<RustString>(); for item in {swift_param_name} {{ {push} }}; return __alefVec }}()"
             )
         } else {
             format!(
-                "let {local}: RustVec<RustString> = try {{ let v = RustVec<RustString>(); for item in {swift_param_name} {{ {push} }}; return v }}()"
+                "let {local}: RustVec<RustString> = try {{ let __alefVec = RustVec<RustString>(); for item in {swift_param_name} {{ {push} }}; return __alefVec }}()"
             )
         }
     } else {

@@ -74,11 +74,11 @@ fn forwarder_param_signature(
             let local = format!("_rb_{swift_param_name}");
             let setup = if optional || matches!(ty, TypeRef::Optional(_)) {
                 Some(format!(
-                    "let {local} = {swift_param_name}.map {{ bytes -> RustVec<UInt8> in let v = RustVec<UInt8>(); for b in bytes {{ v.push(value: b) }}; return v }}"
+                    "let {local} = {swift_param_name}.map {{ bytes -> RustVec<UInt8> in let __alefVec = RustVec<UInt8>(); for b in bytes {{ __alefVec.push(value: b) }}; return __alefVec }}"
                 ))
             } else {
                 Some(format!(
-                    "let {local}: RustVec<UInt8> = {{ let v = RustVec<UInt8>(); for b in {swift_param_name} {{ v.push(value: b) }}; return v }}()"
+                    "let {local}: RustVec<UInt8> = {{ let __alefVec = RustVec<UInt8>(); for b in {swift_param_name} {{ __alefVec.push(value: b) }}; return __alefVec }}()"
                 ))
             };
             (
@@ -111,11 +111,11 @@ fn forwarder_param_signature(
                 let local = format!("_rb_{swift_param_name}");
                 let setup = if optional || matches!(ty, TypeRef::Optional(_)) {
                     Some(format!(
-                        "let {local} = {swift_param_name}.map {{ strs -> RustVec<RustString> in let v = RustVec<RustString>(); for s in strs {{ v.push(value: RustString(s)) }}; return v }}"
+                        "let {local} = {swift_param_name}.map {{ strs -> RustVec<RustString> in let __alefVec = RustVec<RustString>(); for s in strs {{ __alefVec.push(value: RustString(s)) }}; return __alefVec }}"
                     ))
                 } else {
                     Some(format!(
-                        "let {local}: RustVec<RustString> = {{ let v = RustVec<RustString>(); for s in {swift_param_name} {{ v.push(value: RustString(s)) }}; return v }}()"
+                        "let {local}: RustVec<RustString> = {{ let __alefVec = RustVec<RustString>(); for s in {swift_param_name} {{ __alefVec.push(value: RustString(s)) }}; return __alefVec }}()"
                     ))
                 };
                 (
@@ -132,11 +132,11 @@ fn forwarder_param_signature(
                 let local = format!("_rb_{swift_param_name}");
                 let setup = if optional || matches!(ty, TypeRef::Optional(_)) {
                     Some(format!(
-                        "let {local} = {swift_param_name}.map {{ xs -> RustVec<{inner}> in let v = RustVec<{inner}>(); for x in xs {{ v.push(value: x) }}; return v }}"
+                        "let {local} = {swift_param_name}.map {{ xs -> RustVec<{inner}> in let __alefVec = RustVec<{inner}>(); for x in xs {{ __alefVec.push(value: x) }}; return __alefVec }}"
                     ))
                 } else {
                     Some(format!(
-                        "let {local}: RustVec<{inner}> = {{ let v = RustVec<{inner}>(); for x in {swift_param_name} {{ v.push(value: x) }}; return v }}()"
+                        "let {local}: RustVec<{inner}> = {{ let __alefVec = RustVec<{inner}>(); for x in {swift_param_name} {{ __alefVec.push(value: x) }}; return __alefVec }}()"
                     ))
                 };
                 (
@@ -156,11 +156,11 @@ fn forwarder_param_signature(
                 let bridge_name = format!("RustBridge.{name}");
                 let setup = if optional || matches!(ty, TypeRef::Optional(_)) {
                     Some(format!(
-                        "let {local} = try {swift_param_name}.map {{ items -> RustVec<{bridge_name}> in let v = RustVec<{bridge_name}>(); for item in items {{ v.push(value: try item.intoRust()) }}; return v }}"
+                        "let {local} = try {swift_param_name}.map {{ items -> RustVec<{bridge_name}> in let __alefVec = RustVec<{bridge_name}>(); for item in items {{ __alefVec.push(value: try item.intoRust()) }}; return __alefVec }}"
                     ))
                 } else {
                     Some(format!(
-                        "let {local}: RustVec<{bridge_name}> = try {{ let v = RustVec<{bridge_name}>(); for item in {swift_param_name} {{ v.push(value: try item.intoRust()) }}; return v }}()"
+                        "let {local}: RustVec<{bridge_name}> = try {{ let __alefVec = RustVec<{bridge_name}>(); for item in {swift_param_name} {{ __alefVec.push(value: try item.intoRust()) }}; return __alefVec }}()"
                     ))
                 };
                 (
@@ -177,11 +177,11 @@ fn forwarder_param_signature(
                 let inner = super::overloads::swift_type_name(elem);
                 let setup = if optional || matches!(ty, TypeRef::Optional(_)) {
                     Some(format!(
-                        "let {local} = {swift_param_name}.map {{ xs -> RustVec<{inner}> in let v = RustVec<{inner}>(); for x in xs {{ v.push(value: x) }}; return v }}"
+                        "let {local} = {swift_param_name}.map {{ xs -> RustVec<{inner}> in let __alefVec = RustVec<{inner}>(); for x in xs {{ __alefVec.push(value: x) }}; return __alefVec }}"
                     ))
                 } else {
                     Some(format!(
-                        "let {local}: RustVec<{inner}> = {{ let v = RustVec<{inner}>(); for x in {swift_param_name} {{ v.push(value: x) }}; return v }}()"
+                        "let {local}: RustVec<{inner}> = {{ let __alefVec = RustVec<{inner}>(); for x in {swift_param_name} {{ __alefVec.push(value: x) }}; return __alefVec }}()"
                     ))
                 };
                 (
@@ -969,3 +969,5 @@ fn swift_type_name(ty: &TypeRef) -> String {
 mod enum_param_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod vec_param_shadowing_tests;
