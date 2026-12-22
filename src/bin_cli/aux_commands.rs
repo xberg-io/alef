@@ -224,6 +224,7 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
                             }
 
                             cache::write_stage_hash(&e2e_crate.name, &cache_key, stage_hash.as_str(), &output_paths)?;
+                            cache::write_stage_seeds(&e2e_crate.name, &cache_key, &files, &base_dir)?;
                         }
                         grand_count += count;
                     }
@@ -543,6 +544,7 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
                             }
 
                             cache::write_stage_hash(&e2e_crate.name, &cache_key, stage_hash.as_str(), &output_paths)?;
+                            cache::write_stage_seeds(&e2e_crate.name, &cache_key, &files, &base_dir)?;
                         }
                         grand_count += count;
                     }

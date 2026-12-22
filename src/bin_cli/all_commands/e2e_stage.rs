@@ -308,6 +308,7 @@ fn run_e2e_substage(
                     );
                 }
                 cache::write_stage_hash(&resolved_cfg.name, "e2e", e2e_stage_hash.as_str(), &output_paths)?;
+                cache::write_stage_seeds(&resolved_cfg.name, "e2e", &files, base_dir)?;
             }
 
             for path in output_paths {
@@ -425,6 +426,7 @@ fn run_test_apps_substage(
                     test_apps_stage_hash.as_str(),
                     &output_paths,
                 )?;
+                cache::write_stage_seeds(&resolved_cfg.name, "test-apps", &files, base_dir)?;
             }
 
             for path in output_paths {

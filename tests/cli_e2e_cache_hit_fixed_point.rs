@@ -156,3 +156,30 @@ fn consecutive_e2e_generations_are_byte_identical_and_keep_eligible_fixture() {
         "the eligible external-redaction fixture must survive the cache-hit generation"
     );
 }
+
+/// A create-once seed (`package.json`) carries no ownership stamp, but deleting it must still miss
+/// the cache, or the suite stays without it until something else changes.
+#[test]
+fn a_deleted_create_once_seed_is_recreated_instead_of_reported_as_cached() {
+    let fixture = tempfile::tempdir().expect("create fixture directory");
+    let root = fixture.path();
+    let bin_dir = root.join("tools");
+    write_fixture(root);
+    let config = fs::read_to_string(root.join("alef.toml")).expect("read alef.toml");
+    fs::write(
+        root.join("alef.toml"),
+        config.replace("languages = [\"rust\"]", "languages = [\"node\"]"),
+    )
+    .expect("select the node suite");
+    write_marker_stripping_poly(&bin_dir);
+
+    let first = run_e2e_generate(root, &bin_dir);
+    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    let seed = root.join("e2e/node/package.json");
+    fs::remove_file(&seed).expect("the first generation writes the seed");
+
+    let second = run_e2e_generate(root, &bin_dir);
+
+    assert!(second.status.success(), "{}", String::from_utf8_lossy(&second.stderr));
+    assert!(seed.exists(), "{}", String::from_utf8_lossy(&second.stderr));
+}

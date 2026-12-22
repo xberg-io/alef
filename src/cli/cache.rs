@@ -1,6 +1,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::core::backend::GeneratedFile;
+
 mod maintenance;
 mod ownership;
 mod toml_merge;
@@ -179,7 +181,7 @@ pub fn write_ir_cache(crate_name: &str, api: &crate::core::ir::ApiSurface, cache
 }
 
 pub use crate::cli::cache_identity::{CacheKey, compute_ir_key, compute_lang_hash, compute_stage_hash};
-pub(crate) use crate::cli::cache_outputs::{outputs_exist, stamped_outputs_agree_with_disk};
+pub(crate) use crate::cli::cache_outputs::{outputs_exist, seeds_exist, stamped_outputs_agree_with_disk};
 
 /// Per-crate hashes directory: `.alef/<crate>/hashes/`.
 fn hashes_dir(crate_name: &str) -> PathBuf {
@@ -831,10 +833,37 @@ pub fn is_stage_cached(crate_name: &str, stage: &str, stage_hash: &CacheKey) -> 
             if cached.trim() != stage_hash.as_str() {
                 return false;
             }
-            outputs_exist(&manifest_path) && stamped_outputs_agree_with_disk(&manifest_path)
+            outputs_exist(&manifest_path)
+                && seeds_exist(&dir.join(format!("{stage}.seeds")))
+                && stamped_outputs_agree_with_disk(&manifest_path)
         }
         Err(_) => false,
     }
+}
+
+/// Record the unmarked, create-once files a stage emitted, so that deleting one misses the cache.
+///
+/// Kept apart from the output manifest, whose paths alef formats, stamps and sweeps.
+pub fn write_stage_seeds(
+    crate_name: &str,
+    stage: &str,
+    files: &[GeneratedFile],
+    base_dir: &Path,
+) -> anyhow::Result<()> {
+    let seeds: Vec<PathBuf> = files
+        .iter()
+        .filter(|file| !file.carries_alef_marker())
+        .map(|file| base_dir.join(&file.path))
+        .filter(|path| path.exists())
+        .collect();
+    let record = hashes_dir(crate_name).join(format!("{stage}.seeds"));
+    if seeds.is_empty() {
+        if record.exists() {
+            fs::remove_file(record)?;
+        }
+        return Ok(());
+    }
+    write_manifest(&record, &seeds)
 }
 
 /// Read the manifest of output paths previously written for the given stage.

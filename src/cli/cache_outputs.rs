@@ -101,3 +101,9 @@ pub(crate) fn stamped_outputs_agree_with_disk(manifest_path: &Path) -> bool {
     }
     true
 }
+
+/// Whether every create-once seed recorded in `record_path` is still on disk. No record means the
+/// stage emitted none, or predates the record.
+pub(crate) fn seeds_exist(record_path: &Path) -> bool {
+    !record_path.exists() || outputs_exist(record_path)
+}
