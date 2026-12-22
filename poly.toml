@@ -644,9 +644,7 @@ ignore = [
 "src/cli/pipeline/version_tests/swift_checksum.rs" = ["function-too-long"]
 "src/cli/pipeline/version_tests/swift_placeholder.rs" = ["function-too-long"]
 "src/cli/pipeline/version_tests/sync_versions.rs" = ["file-too-long", "function-too-long"]
-"src/codegen/builder.rs" = ["function-too-long"]
 "src/codegen/cfg.rs" = ["cyclomatic-complexity"]
-"src/codegen/config_gen/magnus.rs" = ["function-too-long"]
 "src/codegen/config_gen/shared.rs" = ["cyclomatic-complexity", "function-too-long", "nesting-too-deep"]
 "src/codegen/config_gen/tests.rs" = ["function-too-long"]
 "src/codegen/config_gen/tests/defaults.rs" = ["file-too-long"]
@@ -655,20 +653,10 @@ ignore = [
 "src/codegen/conversions/binding_to_core/wrappers.rs" = ["function-too-long"]
 "src/codegen/conversions/core_to_binding/fields.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/codegen/conversions/core_to_binding/render.rs" = ["cyclomatic-complexity", "function-too-long", "nesting-too-deep"]
-"src/codegen/conversions/core_to_binding/wrappers.rs" = [
-  "cyclomatic-complexity",
-  "function-too-long",
-  "nesting-too-deep",
-]
-"src/codegen/conversions/helpers/enum_arms.rs" = ["function-too-long"]
-"src/codegen/conversions/helpers/type_discovery.rs" = ["cyclomatic-complexity", "function-too-long", "nesting-too-deep"]
+"src/codegen/conversions/core_to_binding/wrappers.rs" = ["function-too-long", "nesting-too-deep"]
+"src/codegen/conversions/helpers/type_discovery.rs" = ["cyclomatic-complexity", "nesting-too-deep"]
 "src/codegen/conversions/tests.rs" = ["file-too-long", "function-too-long"]
-"src/codegen/doc_emission/sanitize.rs" = ["cyclomatic-complexity", "function-too-long"]
-"src/codegen/doc_emission/sections.rs" = ["function-too-long"]
-"src/codegen/error_gen/host_langs.rs" = ["function-too-long"]
-"src/codegen/error_gen/napi_wasm.rs" = ["function-too-long"]
 "src/codegen/error_gen/native.rs" = ["function-too-long"]
-"src/codegen/error_gen/pyo3.rs" = ["function-too-long"]
 "src/codegen/generators/binding_helpers/async_body.rs" = ["function-too-long", "too-many-parameters"]
 "src/codegen/generators/binding_helpers/call_args.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/codegen/generators/binding_helpers/let_bindings.rs" = ["function-too-long", "nesting-too-deep"]
@@ -684,7 +672,6 @@ ignore = [
 ]
 "src/codegen/generators/enums.rs" = ["function-too-long"]
 "src/codegen/generators/functions.rs" = ["cyclomatic-complexity", "function-too-long", "nesting-too-deep"]
-"src/codegen/generators/methods/impl_blocks.rs" = ["function-too-long"]
 "src/codegen/generators/methods/instance.rs" = [
   "cyclomatic-complexity",
   "function-too-long",
@@ -697,10 +684,6 @@ ignore = [
   "too-many-parameters",
 ]
 "src/codegen/generators/structs.rs" = ["cyclomatic-complexity", "function-too-long"]
-"src/codegen/generators/trait_bridge/trait_impl.rs" = ["function-too-long"]
-"src/codegen/shared.rs" = ["function-too-long"]
-"src/codegen/visitor_context.rs" = ["function-too-long"]
-"src/codegen/visitor_result.rs" = ["function-too-long"]
 "src/core/config/e2e/call.rs" = ["type-too-long"]
 "src/core/config/lint_defaults.rs" = ["function-too-long"]
 "src/core/config/new_config.rs" = ["cyclomatic-complexity", "file-too-long", "function-too-long", "nesting-too-deep"]
@@ -715,13 +698,10 @@ ignore = [
   "too-many-parameters",
 ]
 "src/core/validation/since_version.rs" = ["cyclomatic-complexity", "function-too-long"]
-"src/docs/language_pages/enum_render.rs" = ["function-too-long"]
 "src/docs/language_pages/excludes.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/docs/language_pages/mod.rs" = ["function-too-long"]
 "src/docs/language_pages/streaming.rs" = ["function-too-long", "too-many-parameters"]
-"src/docs/language_pages/type_render.rs" = ["function-too-long"]
 "src/docs/mod.rs" = ["function-too-long", "too-many-parameters"]
-"src/docs/naming.rs" = ["function-too-long"]
 "src/docs/signatures.rs" = ["cyclomatic-complexity", "function-too-long", "too-many-parameters"]
 "src/docs/snippet_summary.rs" = ["function-too-long"]
 "src/docs/type_mapping.rs" = ["function-too-long"]
@@ -749,7 +729,6 @@ ignore = [
   "too-many-parameters",
 ]
 "src/e2e/codegen/c/visitor.rs" = ["function-too-long"]
-"src/e2e/codegen/client/http_call.rs" = ["function-too-long"]
 "src/e2e/codegen/csharp.rs" = ["cyclomatic-complexity", "file-too-long", "function-too-long", "too-many-parameters"]
 "src/e2e/codegen/csharp/assertions.rs" = [
   "cyclomatic-complexity",
@@ -757,7 +736,6 @@ ignore = [
   "function-too-long",
   "too-many-parameters",
 ]
-"src/e2e/codegen/csharp/project.rs" = ["function-too-long"]
 "src/e2e/codegen/csharp/setup.rs" = [
   "cyclomatic-complexity",
   "function-too-long",
@@ -771,7 +749,6 @@ ignore = [
 "src/e2e/codegen/dart.rs" = ["function-too-long", "too-many-parameters"]
 "src/e2e/codegen/dart/assertions.rs" = ["cyclomatic-complexity", "function-too-long", "nesting-too-deep"]
 "src/e2e/codegen/dart/assertions/tests.rs" = ["function-too-long"]
-"src/e2e/codegen/dart/http.rs" = ["function-too-long"]
 "src/e2e/codegen/dart/project.rs" = ["function-too-long"]
 "src/e2e/codegen/dart/snippet.rs" = ["function-too-long"]
 "src/e2e/codegen/dart/stubs.rs" = ["function-too-long"]
@@ -835,7 +812,6 @@ ignore = [
   "too-many-parameters",
 ]
 "src/e2e/codegen/java/http.rs" = ["function-too-long"]
-"src/e2e/codegen/java/project.rs" = ["function-too-long"]
 "src/e2e/codegen/java/snippet.rs" = ["function-too-long"]
 "src/e2e/codegen/java/stubs.rs" = ["function-too-long", "too-many-parameters"]
 "src/e2e/codegen/java/test_file.rs" = ["cyclomatic-complexity", "function-too-long", "too-many-parameters"]
@@ -889,14 +865,13 @@ ignore = [
 "src/e2e/codegen/python/config.rs" = ["function-too-long"]
 "src/e2e/codegen/python/http.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/e2e/codegen/python/mod.rs" = ["file-too-long", "function-too-long", "too-many-parameters"]
-"src/e2e/codegen/python/snippet.rs" = ["function-too-long", "too-many-parameters"]
+"src/e2e/codegen/python/snippet.rs" = ["function-too-long"]
 "src/e2e/codegen/python/stubs.rs" = ["function-too-long"]
 "src/e2e/codegen/python/test_file.rs" = ["cyclomatic-complexity", "function-too-long", "too-many-parameters"]
 "src/e2e/codegen/python/test_function.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/e2e/codegen/python/test_function/args.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/e2e/codegen/python/test_function/error_assertions.rs" = ["function-too-long", "too-many-parameters"]
 "src/e2e/codegen/python/test_function/result_assertions.rs" = ["function-too-long", "too-many-parameters"]
-"src/e2e/codegen/python/visitors.rs" = ["function-too-long"]
 "src/e2e/codegen/r.rs" = ["function-too-long", "too-many-parameters"]
 "src/e2e/codegen/r/args.rs" = ["cyclomatic-complexity", "function-too-long"]
 "src/e2e/codegen/r/assertions.rs" = ["cyclomatic-complexity", "file-too-long", "function-too-long", "nesting-too-deep"]
@@ -1019,7 +994,6 @@ ignore = [
   "too-many-parameters",
 ]
 "src/e2e/codegen/zig/build.rs" = ["function-too-long", "too-many-parameters"]
-"src/e2e/codegen/zig/http.rs" = ["function-too-long"]
 "src/e2e/codegen/zig/mod.rs" = ["function-too-long", "too-many-parameters"]
 "src/e2e/codegen/zig/stubs.rs" = ["function-too-long"]
 "src/e2e/codegen/zig/test_file.rs" = [
