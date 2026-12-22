@@ -1,5 +1,6 @@
 use crate::codegen::conversions::helpers::type_discovery::field_references_excluded_type;
 use crate::codegen::shared::binding_fields;
+use crate::codegen::skipped_fields::carried_skipped_fields;
 use crate::core::ir::{ApiSurface, CoreWrapper, EnumDef, EnumVariant, FieldDef, TypeDef, TypeRef};
 use ahash::{AHashMap, AHashSet};
 
@@ -256,8 +257,20 @@ fn private_state_is_unobserved(typ: &TypeDef) -> bool {
                 .all(|field| field.serde_skip && field.binding_excluded))
 }
 
+/// Whether rebuilding `typ` from its binding loses no binding-excluded public field that
+/// `Serialize` reads.
+///
+/// Such a field survives only when the binding carries its value privately, or when serde never
+/// writes it. A container `into` serializes through a conversion that can read a skipped field. ~keep
+fn excluded_state_is_preserved(typ: &TypeDef) -> bool {
+    let carried: AHashSet<&str> = carried_skipped_fields(typ).map(|field| field.name.as_str()).collect();
+    typ.fields.iter().filter(|field| field.binding_excluded).all(|field| {
+        carried.contains(field.name.as_str()) || (field.serde_skip && typ.serde_container_conversion.into.is_none())
+    })
+}
+
 /// The strict [`convertible_types`] set, narrowed to types that hold everything their core type
-/// serializes: no serialized private state, constructor indirection, sanitized field or opaque
+/// serializes: no serialized private or dropped excluded state, constructor indirection, sanitized field or opaque
 /// handle, here or in any nested struct.
 fn faithfully_convertible_types(surface: &ApiSurface) -> AHashSet<String> {
     let mut faithful = convertible_types(surface);
@@ -267,6 +280,7 @@ fn faithfully_convertible_types(surface: &ApiSurface) -> AHashSet<String> {
                 && !typ.is_trait
                 && !typ.has_lifetime_params
                 && private_state_is_unobserved(typ)
+                && excluded_state_is_preserved(typ)
                 && !typ
                     .methods
                     .iter()

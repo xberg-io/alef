@@ -100,6 +100,51 @@ impl From<Converted> for Span {
     }
 }
 
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct CarriedPublic {
+    pub value: u32,
+    #[cfg_attr(alef, alef(skip))]
+    pub hidden: u32,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct DroppedPublic {
+    pub value: u32,
+    #[cfg(not(any()))]
+    #[cfg_attr(alef, alef(skip))]
+    pub hidden: u32,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct HoldsDropped {
+    pub inner: DroppedPublic,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct SkippedPublic {
+    pub value: u32,
+    #[serde(skip)]
+    #[cfg(not(any()))]
+    #[cfg_attr(alef, alef(skip))]
+    pub hidden: u32,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(into = "Span")]
+pub struct ConvertedPublic {
+    pub start: u32,
+    #[serde(skip)]
+    #[cfg(not(any()))]
+    #[cfg_attr(alef, alef(skip))]
+    pub secret: u32,
+}
+
+impl From<ConvertedPublic> for Span {
+    fn from(value: ConvertedPublic) -> Self {
+        Self { start: value.start + value.secret }
+    }
+}
+
 #[derive(Clone, Deserialize)]
 pub struct Request {
     pub value: u32,
@@ -122,6 +167,13 @@ mod probe {
     fn skipped_private_state_does_not_change_the_round_trip() {
         let payload = r#"{"results":[{"content":"text","gated":7}]}"#;
         let first = super::Envelope::from_json(payload.to_string()).unwrap().to_json().unwrap();
+        assert_eq!(first, payload);
+    }
+
+    #[test]
+    fn excluded_public_value_is_carried_through_to_json() {
+        let payload = r#"{"value":1,"hidden":9}"#;
+        let first = super::CarriedPublic::from_json(payload.to_string()).unwrap().to_json().unwrap();
         assert_eq!(first, payload);
     }
 }
@@ -173,7 +225,7 @@ fn should_emit_to_json_only_where_the_value_serializes_faithfully() {
     assert!(class("Span").contains("def to_json(self) -> str: ..."));
     // Private state is not held by the binding, so serializing would invent it.
     assert!(!class("Guarded").contains("def to_json"));
-    for name in ["Cached", "Envelope"] {
+    for name in ["Cached", "Envelope", "CarriedPublic", "SkippedPublic"] {
         assert!(class(name).contains("def to_json"), "{name}: {}", stubs[0].content);
     }
     for name in [
@@ -182,6 +234,9 @@ fn should_emit_to_json_only_where_the_value_serializes_faithfully() {
         "VisibleSecret",
         "NoDefault",
         "Converted",
+        "DroppedPublic",
+        "HoldsDropped",
+        "ConvertedPublic",
     ] {
         assert!(!class(name).contains("def to_json"), "{name}");
     }
@@ -219,7 +274,7 @@ fn should_round_trip_to_json_through_from_json_in_the_generated_extension() {
         "stdout={stdout} stderr={}",
         String::from_utf8_lossy(&tested.stderr)
     );
-    assert!(stdout.contains("2 passed"), "{stdout}");
+    assert!(stdout.contains("3 passed"), "{stdout}");
 }
 
 fn write(root: &Path, relative: &str, content: &str) {
