@@ -102,6 +102,66 @@ pub(crate) fn type_name(name: &str, lang: Language, ffi_prefix: &str) -> String 
     }
 }
 
+// Notes on the per-language override arms in `func_name` below.
+// ~keep Java's keyword renames must match `safe_java_method_name`
+// (backends/java/gen_bindings/helpers.rs:207-215), which is what the Java backend applies
+// to every opaque-type method: `default` -> `defaultInstance`, `new` -> `create`, any
+// other keyword collision -> a trailing-underscore form. The previous hand-written arm
+// emitted `defaultOptions`, a name the backend never generates, and carried no `new` arm
+// at all -- so an opaque type's default static constructor (`pub fn new`, the shape the
+// IR carries for it) arrived at the identifier gate as the Java reserved word `new` and
+// panicked the whole docs run instead of documenting `create`. Mirrored rather than
+// delegated because the backend applies it only to opaque methods, while this function
+// also names free functions (examples.rs, language_pages/function_render.rs); the mirror
+// is arm-for-arm and shares the same `JAVA_KEYWORDS` constant, and
+// `test_func_name_java_matches_backend_safe_java_method_name` pins it across that whole
+// constant rather than a sample. The two camel-case helpers differ in name only for these
+// inputs -- every entry in `JAVA_KEYWORDS` is a plain lowercase word, which both leave
+// unchanged, so the membership arm keys identically on both sides.
+//
+// ~keep `true`, `false`, and `null` used to be a shared blind spot here: they are reserved
+// *literals*, not keywords, and were absent from `JAVA_KEYWORDS` -- so neither this table's
+// membership arm nor `safe_java_method_name` renamed a method literally named one of them,
+// and the backend emitted non-compiling Java that only the docs gate's separate, wider
+// `reserved_words(Java)` table (formatting.rs) ever caught. Closed at the source:
+// `JAVA_KEYWORDS` (core/keywords.rs) now includes all three, so `safe_java_method_name`
+// and this table's membership arm both escape them the same way they escape any other
+// keyword, and `reserved_words(Java)` no longer needs its own copy of the three literals.
+// ~keep Dart's `new` is an ordinary reserved-word collision, not a declaration-shape
+// mismatch the way Swift's `init` is (see `is_swift_static_constructor` in signatures.rs):
+// the docs pipeline already renders a static factory method for a static `new` returning
+// `Self` (`static Future<T> {name}(...)`), which is a legal Dart declaration for any legal
+// name -- only the identifier `new` itself is reserved. Mirrors the Java `new` -> `create`
+// arm above for the same reason: a curated or default opaque constructor used to reach the
+// identifier gate as the raw reserved word `new`, and the docs pipeline shipped
+// `static Future<DownloadManager> new(String version)` -- three such sites in one real
+// consumer's `api-dart.md`, none of which compile. Given its own named arm ahead of the
+// general sweep below so it keeps the more idiomatic `create` instead of falling through
+// to the mechanical `new_`.
+//
+// ~keep The class this whole function exists to close is not "constructors named `new`" --
+// it is "any emitted `pub fn` whose name is a keyword in the target language". A second,
+// independently measured consumer tree hit `global` (Python), `get` (Dart, Kotlin), and
+// `new` (Dart) on four *ordinary* methods with no constructor shape at all
+// (`pub fn global() -> &'static Registry`, `pub fn get(&self, id: &str) -> Option<&Preset>`
+// repeated across five registries). None of those collide in every language --
+// `identifier_violation`'s own per-language tables are the single source of truth for
+// which word collides where (Kotlin's `get` is a conservative soft-keyword inclusion,
+// documented on `reserved_words`; a narrower per-backend list would let it through and
+// silently disagree with the gate that judges the output). So: any language whose grammar
+// reserves the word in every position (`!reserved_words_bind_in_member_position`, i.e.
+// everyone except Node/Wasm/Php) gets the trailing-underscore escape already used
+// throughout `core::keywords` for exactly this purpose (`python_ident`, `kotlin_ident`,
+// `swift_ident`, `dart_ident`, ...) -- checked against `identifier_violation` itself, not
+// a second hand-copied list, so the escape and the gate can never disagree about what
+// needs escaping. Node/Wasm/Php are excluded because `func_name` has no position
+// parameter: those two languages only relax the reserved-word rule in *member* position
+// (formatting.rs's `reserved_words_bind_in_member_position`), and a free-function
+// *declaration* using the same name is still illegal there -- escaping it here would hide
+// that real declaration-position violation instead of reporting it. Java is excluded
+// because its own arms above already cover it with a more idiomatic mapping; running both
+// would be redundant, not wrong, but the explicit arms document *why* those two words are
+// special-cased instead of falling through to the mechanical escape.
 /// Convert a Rust function name to the idiomatic name for the target language.
 ///
 /// The `base` casing below delegates to [`public_casing`] -- the same authority
@@ -125,65 +185,6 @@ pub(crate) fn func_name(name: &str, lang: Language, ffi_prefix: &str) -> String 
         }
         _ => public_casing(lang, PublicIdentifierKind::Function, name),
     };
-    // ~keep Java's keyword renames must match `safe_java_method_name`
-    // (backends/java/gen_bindings/helpers.rs:207-215), which is what the Java backend applies
-    // to every opaque-type method: `default` -> `defaultInstance`, `new` -> `create`, any
-    // other keyword collision -> a trailing-underscore form. The previous hand-written arm
-    // emitted `defaultOptions`, a name the backend never generates, and carried no `new` arm
-    // at all -- so an opaque type's default static constructor (`pub fn new`, the shape the
-    // IR carries for it) arrived at the identifier gate as the Java reserved word `new` and
-    // panicked the whole docs run instead of documenting `create`. Mirrored rather than
-    // delegated because the backend applies it only to opaque methods, while this function
-    // also names free functions (examples.rs, language_pages/function_render.rs); the mirror
-    // is arm-for-arm and shares the same `JAVA_KEYWORDS` constant, and
-    // `test_func_name_java_matches_backend_safe_java_method_name` pins it across that whole
-    // constant rather than a sample. The two camel-case helpers differ in name only for these
-    // inputs -- every entry in `JAVA_KEYWORDS` is a plain lowercase word, which both leave
-    // unchanged, so the membership arm keys identically on both sides.
-    //
-    // ~keep `true`, `false`, and `null` used to be a shared blind spot here: they are reserved
-    // *literals*, not keywords, and were absent from `JAVA_KEYWORDS` -- so neither this table's
-    // membership arm nor `safe_java_method_name` renamed a method literally named one of them,
-    // and the backend emitted non-compiling Java that only the docs gate's separate, wider
-    // `reserved_words(Java)` table (formatting.rs) ever caught. Closed at the source:
-    // `JAVA_KEYWORDS` (core/keywords.rs) now includes all three, so `safe_java_method_name`
-    // and this table's membership arm both escape them the same way they escape any other
-    // keyword, and `reserved_words(Java)` no longer needs its own copy of the three literals.
-    // ~keep Dart's `new` is an ordinary reserved-word collision, not a declaration-shape
-    // mismatch the way Swift's `init` is (see `is_swift_static_constructor` in signatures.rs):
-    // the docs pipeline already renders a static factory method for a static `new` returning
-    // `Self` (`static Future<T> {name}(...)`), which is a legal Dart declaration for any legal
-    // name -- only the identifier `new` itself is reserved. Mirrors the Java `new` -> `create`
-    // arm above for the same reason: a curated or default opaque constructor used to reach the
-    // identifier gate as the raw reserved word `new`, and the docs pipeline shipped
-    // `static Future<DownloadManager> new(String version)` -- three such sites in one real
-    // consumer's `api-dart.md`, none of which compile. Given its own named arm ahead of the
-    // general sweep below so it keeps the more idiomatic `create` instead of falling through
-    // to the mechanical `new_`.
-    //
-    // ~keep The class this whole function exists to close is not "constructors named `new`" --
-    // it is "any emitted `pub fn` whose name is a keyword in the target language". A second,
-    // independently measured consumer tree hit `global` (Python), `get` (Dart, Kotlin), and
-    // `new` (Dart) on four *ordinary* methods with no constructor shape at all
-    // (`pub fn global() -> &'static Registry`, `pub fn get(&self, id: &str) -> Option<&Preset>`
-    // repeated across five registries). None of those collide in every language --
-    // `identifier_violation`'s own per-language tables are the single source of truth for
-    // which word collides where (Kotlin's `get` is a conservative soft-keyword inclusion,
-    // documented on `reserved_words`; a narrower per-backend list would let it through and
-    // silently disagree with the gate that judges the output). So: any language whose grammar
-    // reserves the word in every position (`!reserved_words_bind_in_member_position`, i.e.
-    // everyone except Node/Wasm/Php) gets the trailing-underscore escape already used
-    // throughout `core::keywords` for exactly this purpose (`python_ident`, `kotlin_ident`,
-    // `swift_ident`, `dart_ident`, ...) -- checked against `identifier_violation` itself, not
-    // a second hand-copied list, so the escape and the gate can never disagree about what
-    // needs escaping. Node/Wasm/Php are excluded because `func_name` has no position
-    // parameter: those two languages only relax the reserved-word rule in *member* position
-    // (formatting.rs's `reserved_words_bind_in_member_position`), and a free-function
-    // *declaration* using the same name is still illegal there -- escaping it here would hide
-    // that real declaration-position violation instead of reporting it. Java is excluded
-    // because its own arms above already cover it with a more idiomatic mapping; running both
-    // would be redundant, not wrong, but the explicit arms document *why* those two words are
-    // special-cased instead of falling through to the mechanical escape.
     match (lang, base.as_str()) {
         (Language::Java, "default") => "defaultInstance".to_string(),
         (Language::Java, "new") => "create".to_string(),
