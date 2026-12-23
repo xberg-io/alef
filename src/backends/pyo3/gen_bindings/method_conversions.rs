@@ -320,7 +320,8 @@ fn render_method_wrapper(
     names: &std::collections::HashSet<String>,
 ) {
     let method = conversion.method;
-    let stem = format!("{}_{}", conversion.owner.to_snake_case(), method.name);
+    // ~keep Two underscores: with one, `Reader.text_parse` and `ReaderText.parse` name the same global.
+    let stem = format!("{}__{}", conversion.owner.to_snake_case(), method.name);
     let original = format!("_alef_native_{stem}");
     let wrapper = format!("_alef_{stem}");
 

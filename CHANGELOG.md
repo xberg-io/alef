@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `options.py` dataclass where they returned the native object, as module functions already do. A dataclass has the
   fields and the forwarded methods of the native class, but not `to_json`, static helpers or methods taking other
   native values. A type stub for these methods names `options.<Type>`.
+  Methods that take `self` by value, such as a message's `into_text`, are dropped with them.
+- Python: an async method whose result is converted is now a coroutine. The call starts when it is awaited, and
+  it no longer offers the future's `done()`, `cancel()` or `add_done_callback()`; `await`, `asyncio.gather` and
+  `asyncio.ensure_future` work as before.
 - A wasm e2e or test-app `package.json` is written once and not regenerated, while its `tsconfig.json` names the `node`
   types since 1.0.0: add `@types/node` to the `devDependencies` of a `package.json` created by an earlier version.
 

@@ -166,12 +166,12 @@ fn a_static_method_is_installed_as_a_static_method() {
     assert!(
         rendered
             .api_py
-            .contains("def _alef_engine_tuned(config: Any) -> Any:\n"),
+            .contains("def _alef_engine__tuned(config: Any) -> Any:\n"),
         "{}",
         rendered.api_py
     );
     assert!(
-        rendered.api_py.contains("    staticmethod(_alef_engine_tuned),\n"),
+        rendered.api_py.contains("    staticmethod(_alef_engine__tuned),\n"),
         "{}",
         rendered.api_py
     );
@@ -183,7 +183,7 @@ fn a_streaming_method_converts_items_once() {
     let rendered = render(&api, &config(STREAMING));
     assert!(
         rendered.api_py.contains(
-            "    return _alef_convert_stream(_alef_native_engine_watch(self, _rust_config), _from_native_report)\n"
+            "    return _alef_convert_stream(_alef_native_engine__watch(self, _rust_config), _from_native_report)\n"
         ),
         "{}",
         rendered.api_py
@@ -208,14 +208,14 @@ fn an_async_adapter_method_converts_its_result_once() {
     assert!(
         rendered
             .api_py
-            .contains("async def _alef_engine_fetch(self: Any, config: Any) -> Any:\n"),
+            .contains("async def _alef_engine__fetch(self: Any, config: Any) -> Any:\n"),
         "{}",
         rendered.api_py
     );
     assert!(
         rendered
             .api_py
-            .contains("    result = await _alef_native_engine_fetch(self, _rust_config)\n"),
+            .contains("    result = await _alef_native_engine__fetch(self, _rust_config)\n"),
         "{}",
         rendered.api_py
     );
@@ -236,4 +236,23 @@ fn a_method_hidden_by_a_field_getter_is_not_replaced() {
     api.types.push(holder);
     let rendered = render(&api, &config(""));
     assert!(!rendered.api_py.contains("setattr("), "{}", rendered.api_py);
+}
+
+#[test]
+fn methods_whose_joined_names_coincide_get_their_own_wrappers() {
+    let report = || TypeRef::Named("Report".to_string());
+    let mut api = surface(Vec::new());
+    for (owner, name) in [("Reader", "text_parse"), ("ReaderText", "parse")] {
+        api.types.push(TypeDef {
+            name: owner.to_string(),
+            rust_path: format!("test_lib::{owner}"),
+            is_opaque: true,
+            methods: vec![method(name, true, report())],
+            ..Default::default()
+        });
+    }
+    let rendered = render(&api, &config(""));
+    for wrapper in ["def _alef_reader__text_parse(", "def _alef_reader_text__parse("] {
+        assert_eq!(rendered.api_py.matches(wrapper).count(), 1, "{}", rendered.api_py);
+    }
 }
