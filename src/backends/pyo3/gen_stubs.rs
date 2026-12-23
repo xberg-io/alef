@@ -348,7 +348,14 @@ pub fn gen_stubs(
         }
     }
 
-    // This stub describes the native module; public dataclass twins are typed by options.py. ~keep
+    // This stub describes the native module; public dataclass twins are typed by options.py.
+    // A wrapped method names the public types its wrapper accepts and returns. ~keep
+    use crate::backends::pyo3::gen_bindings::method_conversions as conversions;
+    let method_conversions = conversions::converted_methods(api, config);
+    let mut streaming_return_types = streaming_return_types;
+    let non_opaque =
+        conversions::stub_types_with_public_methods(non_opaque, &method_conversions, &mut streaming_return_types);
+    let opaque = conversions::stub_types_with_public_methods(opaque, &method_conversions, &mut streaming_return_types);
     for typ in &non_opaque {
         let typ_for_stub = with_to_json_stub(with_from_json_stub(typ, api, has_serde), &to_json_types);
         body_lines.push(gen_type_stub(

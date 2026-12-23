@@ -34,6 +34,7 @@ pub mod errors;
 pub mod functions;
 mod host_getters;
 pub(crate) mod managed_runtime;
+pub(in crate::backends::pyo3) mod method_conversions;
 pub mod methods;
 mod mutex;
 #[cfg(test)]

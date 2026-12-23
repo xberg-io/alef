@@ -9,11 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Migration
 
+- Python: methods of a native class (for example a handle's `process` or `configuration`) now return the public
+  `options.py` dataclass where they returned the native object, as module functions already do. A dataclass has the
+  fields and the forwarded methods of the native class, but not `to_json`, static helpers or methods taking other
+  native values. A type stub for these methods names `options.<Type>`.
 - A wasm e2e or test-app `package.json` is written once and not regenerated, while its `tsconfig.json` names the `node`
   types since 1.0.0: add `@types/node` to the `devDependencies` of a `package.json` created by an earlier version.
 
 ### Fixed
 
+- Python: methods of a native class accept the public `options.py` dataclasses for their parameters and return them,
+  as module functions do; passing a public config used to raise `TypeError`. Covers optional and list values, async,
+  static and streaming methods; native objects are still accepted.
 - Kotlin snippet validation reports a missing dependency again when an unresolved import also breaks a qualified reference under it or an overload reported as `(Unresolved name: ...)`, and, with no configured session, member lookups and lambda parameters that depend on it.
 - Node: the carried-state property names are `c"..."` literals, so the generated crate passes `clippy::manual_c_str_literals`.
 - Dart: the generated Rust crate allows `clippy::clone_on_copy`, which carried field storage trips on `Copy` fields.

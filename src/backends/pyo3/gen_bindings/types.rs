@@ -239,7 +239,7 @@ fn gen_from_native_converters(api: &ApiSurface, dto: &DtoConfig, reexported_type
 
 /// Python expression converting one field value from the native object to the
 /// options-dataclass shape. Returns `src` unchanged when no conversion applies.
-fn from_native_field_expr(
+pub(super) fn from_native_field_expr(
     ty: &crate::core::ir::TypeRef,
     options_types: &std::collections::HashSet<String>,
     src: &str,

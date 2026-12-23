@@ -1,0 +1,35 @@
+{{ original }} = _rust.{{ owner }}.{{ attribute }}
+
+
+@_alef_functools.wraps({{ original }})
+{% if multiline %}
+{{ keyword }} {{ wrapper }}(
+{% for param in params %}
+    {{ param.declaration }},{% if param.builtin %}  # noqa: A002{% endif +%}
+{% endfor %}
+) -> Any:
+{% else %}
+{{ keyword }} {{ wrapper }}({% for param in params %}{{ param.declaration }}{% if not loop.last %}, {% endif %}{% endfor %}) -> Any:
+{% endif %}
+{% for conversion in conversions %}
+    {{ conversion.variable }}: Any = (
+        {{ conversion.expression }}
+    )
+{% endfor %}
+{% if result_expression %}
+    result = {% if awaits %}await {% endif %}{{ call }}
+    return {{ result_expression }}
+{% elif item_converter %}
+    return _alef_convert_stream({{ call }}, {{ item_converter }})
+{% else %}
+    return {{ call }}
+{% endif %}
+
+
+setattr(  # noqa: B010
+    _rust.{{ owner }},
+    "{{ attribute }}",
+    {{ installed }},
+)
+
+

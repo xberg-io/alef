@@ -192,6 +192,13 @@ pub(super) fn generate_public_api(
         &config.opaque_types,
         &exclude_functions,
     );
+    // `api.py` installs the method wrappers on the native classes, so it must be imported even
+    // when the package re-exports nothing from it. ~keep
+    if !super::method_conversions::converted_methods(api, config).is_empty()
+        && !init_content.contains("from .api import")
+    {
+        init_content.push_str("\nfrom . import api as _api  # noqa: F401\n");
+    }
     if !config.components.is_empty() {
         let component_content = append_component_exports(&mut init_content, &module_name);
         files.push(GeneratedFile {

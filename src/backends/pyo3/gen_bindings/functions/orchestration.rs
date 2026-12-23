@@ -172,7 +172,12 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_api_py(
             .into_iter()
             .collect();
     forwarding.sort();
-    for name in &forwarding {
+    let method_conversions = crate::backends::pyo3::gen_bindings::method_conversions::converted_methods(api, config);
+    let method_param_types: Vec<String> = method_conversions
+        .iter()
+        .flat_map(|conversion| conversion.param_types().map(str::to_string))
+        .collect();
+    for name in forwarding.iter().chain(&method_param_types) {
         collect_needed(name, &walk_types, &mut needed_converters, &mut visited);
     }
     let mut converter_types = default_types.clone();
@@ -293,6 +298,9 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_api_py(
     if needs_native_cache {
         out.push_str("import weakref\n");
     }
+    if !method_conversions.is_empty() {
+        out.push_str("import functools as _alef_functools\n");
+    }
     if needs_warnings {
         // Aliased so a parameter or local named `warnings` cannot shadow the module.
         out.push_str("import warnings as _alef_warnings\n");
@@ -400,13 +408,26 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_api_py(
         }
     }
 
+    // An adapter function forwards to the engine method. When that method is wrapped it already
+    // returns the public value, so the function converts nothing. ~keep
+    let converted_results =
+        crate::backends::pyo3::gen_bindings::method_conversions::converted_results(&method_conversions);
+    let no_converters = std::collections::HashSet::new();
+    let adapter_publishable_types = |adapter: &crate::core::config::AdapterConfig| {
+        let owner = adapter.owner_type.as_deref().unwrap_or_default();
+        if converted_results.contains(&(owner, adapter.name.as_str())) {
+            &no_converters
+        } else {
+            &options_publishable_return_types
+        }
+    };
     let streaming_item_converters: std::collections::BTreeSet<String> = adapters
         .iter()
-        .filter_map(|adapter| streaming_item_converter(adapter, &options_publishable_return_types))
+        .filter_map(|adapter| streaming_item_converter(adapter, adapter_publishable_types(adapter)))
         .collect();
     let adapter_return_converters: std::collections::BTreeSet<String> = adapters
         .iter()
-        .filter_map(|adapter| adapter_return_converter(adapter, &options_publishable_return_types))
+        .filter_map(|adapter| adapter_return_converter(adapter, adapter_publishable_types(adapter)))
         .collect();
 
     // A wrapper returning a type `options.py` publishes calls that type's `_from_native_*`
@@ -434,8 +455,12 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_api_py(
     options_imports.extend(streaming_item_converters.iter().map(String::as_str));
     options_imports.extend(adapter_return_converters.iter().map(String::as_str));
     options_imports.extend(function_return_converters.iter().map(String::as_str));
+    let method_return_converters =
+        crate::backends::pyo3::gen_bindings::method_conversions::result_converter_imports(&method_conversions, api);
+    options_imports.extend(method_return_converters.iter().map(String::as_str));
     native_imports.sort_unstable();
     options_imports.sort_unstable();
+    options_imports.dedup();
     if !native_imports.is_empty() {
         // isort: blank line between `import X as _rust` (absolute) and `from .Y import` (relative).
         out.push('\n');
@@ -515,9 +540,13 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_api_py(
             adapter,
             &api.types,
             &options_dataclass_types,
-            &options_publishable_return_types,
+            adapter_publishable_types(adapter),
         );
     }
+
+    out.push_str(
+        &crate::backends::pyo3::gen_bindings::method_conversions::render_method_wrappers(&method_conversions, api),
+    );
 
     out
 }

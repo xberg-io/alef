@@ -1,0 +1,5 @@
+async def _alef_convert_stream(stream: Any, convert: Any) -> Any:
+    async for item in stream:
+        yield convert(item)
+
+

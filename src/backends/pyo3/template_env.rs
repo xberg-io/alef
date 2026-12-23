@@ -2,6 +2,14 @@ use minijinja::Environment;
 
 static TEMPLATES: &[(&str, &str)] = &[
     (
+        "method_stream_converter.py.jinja",
+        include_str!("templates/method_stream_converter.py.jinja"),
+    ),
+    (
+        "method_wrapper.py.jinja",
+        include_str!("templates/method_wrapper.py.jinja"),
+    ),
+    (
         "json_checked_constructor.rs.jinja",
         include_str!("templates/json_checked_constructor.rs.jinja"),
     ),
