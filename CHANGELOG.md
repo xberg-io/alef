@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-23
+
 ### Fixed
 
 - The published `alef` crate compiles again: 1.0.1 left `gen_shims/error_shim_tests.rs` out of the
