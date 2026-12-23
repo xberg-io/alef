@@ -9,6 +9,8 @@ use std::process::Command;
 mod python_native;
 
 const CORE: &str = r#"
+// The private and skipped fields model core state the binding never reads.
+#![allow(dead_code)]
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -222,7 +224,7 @@ fn surface(root: &Path) -> (ApiSurface, ResolvedCrateConfig) {
     write(
         root,
         "sample-core/Cargo.toml",
-        "[package]\nname='sample-core'\nversion='0.1.0'\nedition='2024'\n[dependencies]\nserde={version='1',features=['derive']}\n",
+        "[package]\nname='sample-core'\nversion='0.1.0'\nedition='2024'\n[dependencies]\nserde={version='1',features=['derive']}\n[lints.rust]\nunexpected_cfgs={level='warn',check-cfg=['cfg(alef)']}\n",
     );
     write(root, "sample-core/src/lib.rs", CORE);
     let source = root.join("sample-core/src/lib.rs");

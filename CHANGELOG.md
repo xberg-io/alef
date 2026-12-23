@@ -49,6 +49,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Quality-debt baseline pay-down (#338): split oversized functions and test modules across the backends, `src/codegen`, `src/docs`, `src/e2e`, `src/cli`, `src/core`, `src/scaffold` and `tests/`, cutting the `poly.toml` baseline from 1153 rule exemptions across 593 files to 989 across 457, with unchanged generated output.
 - The README quick start and the `alef` skill match 1.0: no `--format` flag, a `1.0.0` version pin and an upgrade checklist.
 
+### Tests
+
+- The `to_json` runtime fixture crate builds under `RUSTFLAGS="-D warnings"`, which failed CI on macOS and Ubuntu.
+
 ## [1.0.0] - 2026-12-22
 
 ### Migration
