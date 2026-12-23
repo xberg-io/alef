@@ -27,6 +27,7 @@ fn published_alef_crate_allowlists_runtime_files() {
             "!src/test_support.rs",
             "!src/test_support/**",
             "src/backends/jni/gen_shims/backend_tests.rs",
+            "src/backends/jni/gen_shims/error_shim_tests.rs",
             "src/backends/jni/gen_shims/target_gate_tests.rs",
             "src/backends/jni/gen_shims/tests.rs",
             "src/backends/jni/gen_shims/transparent_string_tests.rs",
