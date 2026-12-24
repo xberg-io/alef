@@ -279,6 +279,8 @@ Cancelling an async call aborts the Rust future:
 
 - Go: pass a cancelled `context.Context`.
 - C#: the overload of an async method taking a `CancellationToken` throws `OperationCanceledException`.
+- Java: pass a `NativeCancellationToken` and call `cancel()` from another thread; the call throws
+  `OperationCancelledException`. `CompletableFuture.cancel()` alone does not stop the Rust work.
 
 ## Debugging
 

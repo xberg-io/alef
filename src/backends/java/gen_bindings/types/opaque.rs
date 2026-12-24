@@ -6,6 +6,7 @@ use crate::core::ir::{MethodDef, PrimitiveType, ReceiverKind, TypeDef, TypeRef};
 use ahash::AHashSet;
 use heck::{ToLowerCamelCase, ToSnakeCase};
 
+use crate::backends::java::gen_bindings::cancellation;
 use crate::backends::java::gen_bindings::helpers::{emit_javadoc_for_item, safe_java_method_name};
 use crate::backends::java::gen_bindings::marshal::{is_ffi_string_return, java_ffi_return_cast, java_ffi_return_expr};
 
@@ -17,7 +18,7 @@ use extended::{
 mod instance;
 #[cfg(test)]
 mod optional_bytes_result_tests;
-use instance::{InstanceMethodParams, gen_instance_method};
+use instance::{InstanceMethodParams, gen_cancellable_instance_method, gen_instance_method};
 
 struct OpaqueClassMethods<'a> {
     streaming_adapters: Vec<&'a AdapterConfig>,
@@ -91,18 +92,19 @@ fn emit_opaque_class_methods(
         );
     }
     for method in &methods.instance_methods {
-        gen_instance_method(
-            body,
-            InstanceMethodParams {
-                method,
-                prefix: naming.prefix,
-                owner_snake: naming.type_snake,
-                main_class: naming.main_class,
-                enum_names: type_names.enum_names,
-                opaque_type_names: type_names.opaque_type_names,
-                to_json_type_names: type_names.to_json_type_names,
-            },
-        );
+        let params = || InstanceMethodParams {
+            method,
+            prefix: naming.prefix,
+            owner_snake: naming.type_snake,
+            main_class: naming.main_class,
+            enum_names: type_names.enum_names,
+            opaque_type_names: type_names.opaque_type_names,
+            to_json_type_names: type_names.to_json_type_names,
+        };
+        gen_instance_method(body, params());
+        if cancellation::method_is_cancellable(method) {
+            gen_cancellable_instance_method(body, params());
+        }
     }
     for method in &methods.static_factory_methods {
         gen_static_factory_method(

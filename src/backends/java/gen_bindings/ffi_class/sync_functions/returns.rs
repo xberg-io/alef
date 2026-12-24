@@ -1,4 +1,5 @@
 use super::*;
+use crate::backends::java::gen_bindings::cancellation;
 
 pub(super) fn emit_sync_return(out: &mut String, invocation: &SyncInvocation<'_>) {
     let return_type = &invocation.dispatch_return_type;
@@ -22,7 +23,7 @@ fn emit_void_return(out: &mut String, invocation: &SyncInvocation<'_>) {
         "ffi_invoke_void.jinja",
         crate::alef_context! {
             ffi_handle => &invocation.ffi_handle,
-            args => invocation.call_args.join(", "),
+            args => invocation.native_args().join(", "),
         },
     ));
     invocation.emit_owned_batch_cleanup(out);
@@ -33,7 +34,7 @@ fn emit_void_return(out: &mut String, invocation: &SyncInvocation<'_>) {
 }
 
 fn emit_clear_return(out: &mut String, invocation: &SyncInvocation<'_>) {
-    let mut call_args = invocation.call_args.clone();
+    let mut call_args = invocation.native_args();
     call_args.push("outErr".to_string());
     out.push_str("            var outErr = arena.allocate(ValueLayout.ADDRESS);\n");
     out.push_str(&crate::backends::java::template_env::render(
@@ -170,6 +171,10 @@ fn emit_json_mapper_return(out: &mut String, class_name: &str, optional: bool) {
 
 fn emit_vec_return(out: &mut String, invocation: &SyncInvocation<'_>, inner: &TypeRef) {
     emit_result_pointer_call(out, invocation);
+    // `readJsonList` wraps what it throws, which would bury the cancellation.
+    if invocation.cancellable {
+        out.push_str("            if (resultPtr.equals(MemorySegment.NULL)) {\n                checkLastError();\n            }\n");
+    }
     let type_ref = format!(
         "new com.fasterxml.jackson.core.type.TypeReference<java.util.List<{}>>() {{ }}",
         java_boxed_type(inner)
@@ -192,6 +197,11 @@ fn emit_bytes_return(out: &mut String, invocation: &SyncInvocation<'_>) {
     } else {
         format!("{}, ", invocation.call_args.join(", "))
     };
+    let cancel_arg = if invocation.cancellable {
+        format!(", {}", cancellation::ARGUMENT)
+    } else {
+        String::new()
+    };
     let free_bytes_handle = format!("NativeLib.{}_FREE_BYTES", invocation.prefix.to_uppercase());
     out.push_str(&crate::backends::java::template_env::render(
         "bytes_result_call.jinja",
@@ -200,6 +210,7 @@ fn emit_bytes_return(out: &mut String, invocation: &SyncInvocation<'_>) {
             args,
             free_bytes_handle,
             optional => invocation.is_optional_return,
+            cancel_arg,
         },
     ));
     invocation.emit_owned_batch_cleanup(out);
@@ -222,7 +233,7 @@ fn emit_primitive_return(out: &mut String, invocation: &SyncInvocation<'_>) {
         crate::alef_context! {
             cast_type => java_ffi_return_cast(&invocation.dispatch_return_type),
             ffi_handle => &invocation.ffi_handle,
-            call_args => &call_args,
+            call_args => invocation.native_args().join(", "),
         },
     ));
     invocation.emit_owned_batch_cleanup(out);
@@ -264,7 +275,7 @@ pub(super) fn emit_writeback_return(
         "ffi_invoke_void.jinja",
         crate::alef_context! {
             ffi_handle => &invocation.ffi_handle,
-            args => invocation.call_args.join(", "),
+            args => invocation.native_args().join(", "),
         },
     ));
     invocation.emit_owned_batch_cleanup(out);
@@ -298,7 +309,7 @@ fn emit_result_pointer_call(out: &mut String, invocation: &SyncInvocation<'_>) {
         "ffi_result_ptr_call.jinja",
         crate::alef_context! {
             ffi_handle => &invocation.ffi_handle,
-            args => invocation.call_args.join(", "),
+            args => invocation.native_args().join(", "),
         },
     ));
     invocation.emit_owned_batch_cleanup(out);

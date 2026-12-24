@@ -7,6 +7,7 @@ use ahash::{AHashMap, AHashSet};
 use heck::ToSnakeCase;
 use std::collections::{HashMap, HashSet};
 
+use super::super::cancellation;
 use super::super::helpers::{emit_javadoc_for_item, is_bridge_param_java, render_nullable_type};
 use super::super::marshal::{
     SplitBytesTypes, ffi_param_args, is_bytes_result, is_ffi_string_return, java_ffi_return_cast, java_ffi_return_expr,
@@ -31,6 +32,8 @@ struct SyncInvocation<'a> {
     large_types: &'a AHashSet<String>,
     /// The `Vec<T>` parameter routed through the batch `_OWNED` entry point, if any.
     owned_batch_param: Option<&'a ParamDef>,
+    /// Calls the `_CANCELLABLE` sibling, which takes the token after every other argument.
+    cancellable: bool,
 }
 
 struct SyncInvocationParams<'a> {
@@ -80,7 +83,18 @@ impl<'a> SyncInvocation<'a> {
             is_clear_fn: clear_fn_handles.contains_key(&func.name),
             large_types,
             owned_batch_param,
+            cancellable: false,
         }
+    }
+
+    /// The arguments of the primary native call. `call_args` alone is what the `_LEN` and
+    /// presence companions take.
+    fn native_args(&self) -> Vec<String> {
+        let mut args = self.call_args.clone();
+        if self.cancellable {
+            args.push(cancellation::ARGUMENT.to_string());
+        }
+        args
     }
 
     /// Transfer every handle the native batch entry point consumed out of `NativeResources`.
@@ -413,6 +427,30 @@ pub(super) fn gen_sync_function_method_with_visitor(out: &mut String, params: Sy
             split_bytes,
             owned_batch_param,
         },
+        false,
+    );
+}
+
+/// The overload taking a `NativeCancellationToken`, for a function the caller has already
+/// established is eligible, so it is neither a capsule, a visitor nor a batch function.
+pub(super) fn gen_cancellable_sync_function_method(out: &mut String, params: SyncFunctionMethodWithVisitorParams<'_>) {
+    emit_regular_sync_method(
+        out,
+        RegularSyncMethodParams {
+            func: params.func,
+            prefix: params.prefix,
+            class_name: params.class_name,
+            opaque_types: params.opaque_types,
+            bridge_param_names: params.bridge_param_names,
+            bridge_type_aliases: params.bridge_type_aliases,
+            has_visitor_bridge: params.has_visitor_bridge,
+            clear_fn_handles: params.clear_fn_handles,
+            large_types: params.large_types,
+            visitor_bridge: params.visitor_bridge,
+            split_bytes: params.split_bytes,
+            owned_batch_param: params.owned_batch_param,
+        },
+        true,
     );
 }
 
@@ -431,7 +469,7 @@ struct RegularSyncMethodParams<'a> {
     owned_batch_param: Option<&'a ParamDef>,
 }
 
-fn emit_regular_sync_method(out: &mut String, params: RegularSyncMethodParams<'_>) {
+fn emit_regular_sync_method(out: &mut String, params: RegularSyncMethodParams<'_>, cancellable: bool) {
     let RegularSyncMethodParams {
         func,
         prefix,
@@ -456,13 +494,11 @@ fn emit_regular_sync_method(out: &mut String, params: RegularSyncMethodParams<'_
         Some(wb) => java_return_type(&wb.ty).into_owned(),
         None => java_return_type(&func.return_type).into_owned(),
     };
-    emit_method_header(
-        out,
-        func,
-        class_name,
-        &return_type_str,
-        &public_params(func, bridge_param_names, bridge_type_aliases),
-    );
+    let mut signature = public_params(func, bridge_param_names, bridge_type_aliases);
+    if cancellable {
+        signature.push(cancellation::PARAMETER.to_string());
+    }
+    emit_method_header(out, func, class_name, &return_type_str, &signature);
     if has_visitor_bridge {
         emit_visitor_dispatch(out, func, bridge_param_names, bridge_type_aliases, visitor_bridge);
     }
@@ -476,7 +512,7 @@ fn emit_regular_sync_method(out: &mut String, params: RegularSyncMethodParams<'_
         split_bytes,
         owned_batch_param,
     );
-    let invocation = SyncInvocation::new(SyncInvocationParams {
+    let mut invocation = SyncInvocation::new(SyncInvocationParams {
         func,
         prefix,
         class_name,
@@ -487,6 +523,10 @@ fn emit_regular_sync_method(out: &mut String, params: RegularSyncMethodParams<'_
         large_types,
         owned_batch_param,
     });
+    if cancellable {
+        invocation.ffi_handle.push_str(cancellation::HANDLE_SUFFIX);
+        invocation.cancellable = true;
+    }
     if let Some(wb) = writeback {
         let handle_var = format!("c{}", to_java_name(&wb.name));
         let return_type_name = mut_writeback::writeback_type_name(wb).unwrap_or_default();

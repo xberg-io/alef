@@ -8,6 +8,7 @@ use ahash::AHashSet;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
+mod cancellation;
 mod components;
 mod exclusion;
 mod facade;
@@ -338,6 +339,14 @@ impl Backend for JavaBackend {
             content: gen_exception_class(&package, &main_class),
             generated_header: true,
         });
+
+        if cancellation::has_cancellable_calls(api, config) {
+            files.push(GeneratedFile {
+                path: base_path.join("NativeCancellationToken.java"),
+                content: cancellation::token_class(&package, &prefix),
+                generated_header: true,
+            });
+        }
 
         let family_names = crate::codegen::error_gen::family_interface_names_with_reserved(
             api,

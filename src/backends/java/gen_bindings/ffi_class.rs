@@ -129,6 +129,28 @@ pub(crate) fn gen_main_class(
         );
         body.push('\n');
 
+        if super::cancellation::function_is_cancellable(func, api, config, prefix) {
+            sync_functions::gen_cancellable_sync_function_method(
+                &mut body,
+                SyncFunctionMethodWithVisitorParams {
+                    func,
+                    prefix,
+                    class_name,
+                    opaque_types: &opaque_types,
+                    bridge_param_names,
+                    bridge_type_aliases,
+                    has_visitor_bridge: false,
+                    clear_fn_handles: &clear_fn_handles,
+                    large_types: &native_plan.types,
+                    visitor_bridge: None,
+                    capsule_types,
+                    split_bytes: &split_bytes,
+                    owned_batch_param: None,
+                },
+            );
+            body.push('\n');
+        }
+
         let generate_config = config.generate_overrides.get("java").unwrap_or(&config.generate);
         if func.is_async && generate_config.async_wrappers {
             gen_async_wrapper_method(&mut body, func, bridge_param_names, bridge_type_aliases, &opaque_types);

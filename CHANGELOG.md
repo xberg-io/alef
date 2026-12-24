@@ -53,6 +53,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Java: blocking calls into async functions and opaque-type methods gain an overload taking a
+  `NativeCancellationToken`. `cancel()` from another thread aborts the Rust future and the call throws
+  `OperationCancelledException`. Signatures without a token are unchanged. Cancelling the `CompletableFuture` of an
+  `xxxAsync` wrapper still does not stop the Rust work; pass a token for that. Static factories and capsule or
+  bridge wrappers get none (part of #1244).
 - C#: fallible async functions and opaque-type methods gain an overload taking a `CancellationToken`. Cancelling it
   aborts the Rust future and throws `OperationCanceledException`. Signatures without a token are unchanged.
   Static constructors, bytes-returning functions and capsule or bridge wrappers get none (part of #1244).

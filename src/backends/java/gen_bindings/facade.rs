@@ -12,7 +12,7 @@ pub(crate) fn gen_facade_class(
     package: &str,
     public_class: &str,
     raw_class: &str,
-    _prefix: &str,
+    prefix: &str,
     bridge_param_names: &HashSet<String>,
     bridge_type_aliases: &HashSet<String>,
     _has_visitor_pattern: bool,
@@ -23,7 +23,7 @@ pub(crate) fn gen_facade_class(
     let functions: Vec<minijinja::Value> = api
         .functions
         .iter()
-        .map(|func| {
+        .flat_map(|func| {
             let params: Vec<String> = func
                 .params
                 .iter()
@@ -124,7 +124,26 @@ pub(crate) fn gen_facade_class(
                 vec![]
             };
 
-            crate::alef_context! {
+            let cancellable = super::cancellation::function_is_cancellable(func, api, config, prefix).then(|| {
+                let mut params = params.clone();
+                params.push(super::cancellation::PARAMETER.to_string());
+                let mut call_args = call_args.clone();
+                call_args.push(super::cancellation::PARAMETER_NAME.to_string());
+                crate::alef_context! {
+                    javadoc => javadoc.clone(),
+                    return_type => return_type.clone(),
+                    is_void => is_void,
+                    is_optional => is_optional,
+                    needs_optional_unwrap => needs_optional_unwrap,
+                    java_name => java_name.clone(),
+                    params => params,
+                    null_checks => null_checks.clone(),
+                    call_args => call_args,
+                    has_optional_overload => false,
+                }
+            });
+
+            let plain = crate::alef_context! {
                 javadoc => javadoc,
                 return_type => return_type,
                 is_void => is_void,
@@ -137,7 +156,8 @@ pub(crate) fn gen_facade_class(
                 has_optional_overload => has_optional_overload,
                 required_params => required_params,
                 full_args => full_args,
-            }
+            };
+            std::iter::once(plain).chain(cancellable)
         })
         .collect();
 

@@ -128,6 +128,10 @@ static TEMPLATES: &[(&str, &str)] = &[
     ("ffi_imports.jinja", include_str!("templates/ffi_imports.jinja")),
     ("ffi_null_check.jinja", include_str!("templates/ffi_null_check.jinja")),
     (
+        "native_cancellation_token.jinja",
+        include_str!("templates/native_cancellation_token.jinja"),
+    ),
+    (
         "method_handle_nullable.jinja",
         include_str!("templates/method_handle_nullable.jinja"),
     ),

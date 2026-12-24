@@ -1,4 +1,5 @@
 use super::*;
+use crate::backends::java::gen_bindings::cancellation;
 
 struct InstanceMethodSymbols {
     method_name: String,
@@ -17,6 +18,8 @@ struct InstanceMethodSymbols {
     /// only `dispatch_return` (the *unwrapped* inner type) and `owned_receiver`, so asking the
     /// authority from there would mean rebuilding the very facts it judges. ~keep
     presence_handle: Option<String>,
+    /// The token argument of a cancellable overload, with its leading comma, or empty.
+    cancel_arg: String,
 }
 
 fn instance_method_symbols(
@@ -50,6 +53,7 @@ fn instance_method_symbols(
         owned_receiver: method.receiver == Some(ReceiverKind::Owned),
         presence_handle,
         prefix_upper,
+        cancel_arg: String::new(),
     }
 }
 
@@ -394,6 +398,7 @@ fn emit_bytes_result(out: &mut String, context: &ResultMarshalling<'_>) {
             empty_return,
             free_bytes,
             success_return,
+            cancel_arg => symbols.cancel_arg,
         },
     ));
 }
@@ -612,6 +617,16 @@ pub(super) struct InstanceMethodParams<'a> {
 
 /// Emit a non-streaming instance method on an opaque-handle owner.
 pub(super) fn gen_instance_method(out: &mut String, params: InstanceMethodParams) {
+    gen_instance_method_variant(out, params, false);
+}
+
+/// The overload taking a `NativeCancellationToken`, for a method the caller has already
+/// established is eligible.
+pub(super) fn gen_cancellable_instance_method(out: &mut String, params: InstanceMethodParams) {
+    gen_instance_method_variant(out, params, true);
+}
+
+fn gen_instance_method_variant(out: &mut String, params: InstanceMethodParams, cancellable: bool) {
     let InstanceMethodParams {
         method,
         prefix,
@@ -621,7 +636,15 @@ pub(super) fn gen_instance_method(out: &mut String, params: InstanceMethodParams
         opaque_type_names,
         to_json_type_names,
     } = params;
-    let symbols = instance_method_symbols(method, prefix, owner_snake, main_class);
+    let mut symbols = instance_method_symbols(method, prefix, owner_snake, main_class);
+    if cancellable {
+        symbols.ffi_handle.push_str(cancellation::HANDLE_SUFFIX);
+        if !symbols.params_signature.is_empty() {
+            symbols.params_signature.push_str(", ");
+        }
+        symbols.params_signature.push_str(cancellation::PARAMETER);
+        symbols.cancel_arg = format!(", {}", cancellation::ARGUMENT);
+    }
     if !emit_instance_method_header(out, method, &symbols) {
         return;
     }
@@ -635,7 +658,11 @@ pub(super) fn gen_instance_method(out: &mut String, params: InstanceMethodParams
     let Some(call_args) = marshal_instance_params(out, method, &marshalling) else {
         return;
     };
-    let args_joined = receiver_call_args(out, symbols.owned_receiver, call_args);
+    let mut args_joined = receiver_call_args(out, symbols.owned_receiver, call_args);
+    // The bytes call places the token itself, after its out-parameters.
+    if !symbols.is_bytes_result {
+        args_joined.push_str(&symbols.cancel_arg);
+    }
     emit_instance_result(
         out,
         &ResultMarshalling {

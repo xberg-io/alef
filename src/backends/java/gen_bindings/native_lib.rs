@@ -5,6 +5,9 @@ use ahash::AHashSet;
 use heck::ToSnakeCase;
 use std::collections::BTreeSet;
 
+use super::cancellation::{
+    function_is_cancellable, has_cancellable_calls, method_is_cancellable, sibling_handle, token_handles,
+};
 use super::marshal::{
     gen_ffi_layout_with_enums, gen_function_descriptor, is_bytes_result, is_ffi_string_return, push_param_layouts,
 };
@@ -221,6 +224,11 @@ pub(crate) fn gen_native_lib(
             )
         };
         function_handles.push(handle_code);
+
+        if function_is_cancellable(func, api, config, prefix) {
+            optional_symbols.insert(crate::codegen::c_consumer::cancellable_symbol(&ffi_name));
+            function_handles.push(sibling_handle(&handle_name, &ffi_name, &return_layout, &param_layouts));
+        }
 
         if let Some(batch) = crate::codegen::shared::split_bytes_batch_param(func, api, prefix) {
             // The byte-aware batch companion replaces the JSON `Vec<T>` parameter with a
@@ -745,6 +753,11 @@ pub(crate) fn gen_native_lib(
             );
             function_handles.push(handle_code);
 
+            if method_is_cancellable(method) {
+                optional_symbols.insert(crate::codegen::c_consumer::cancellable_symbol(&ffi_name));
+                function_handles.push(sibling_handle(&handle_name, &ffi_name, &return_layout, &param_layouts));
+            }
+
             if let Some(handle) = presence_handle_declaration(
                 &method.return_type,
                 method.receiver.as_ref(),
@@ -832,6 +845,13 @@ pub(crate) fn gen_native_lib(
                     }
                 }
             }
+        }
+    }
+
+    if has_cancellable_calls(api, config) {
+        for (symbol, declaration) in token_handles(prefix) {
+            optional_symbols.insert(symbol);
+            function_handles.push(declaration);
         }
     }
 
