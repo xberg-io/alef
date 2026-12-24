@@ -245,3 +245,61 @@ fn test_rbs_plugin_interface_omits_defaulted_methods_and_documents_them() {
         "defaulted method must be documented as optional:\n{content}"
     );
 }
+
+#[test]
+fn test_rbs_declares_the_bridge_when_a_core_function_shares_its_name() {
+    let backend = MagnusBackend;
+    let mut config = make_config_with_stubs();
+    config.replace_trait_bridges(vec![alef::core::config::TraitBridgeConfig {
+        trait_name: "OcrBackend".to_string(),
+        register_fn: Some("register_ocr_backend".to_string()),
+        unregister_fn: Some("unregister_ocr_backend".to_string()),
+        clear_fn: Some("clear_ocr_backends".to_string()),
+        ..Default::default()
+    }]);
+    let core_function = |name: &str| FunctionDef {
+        name: name.to_string(),
+        rust_path: format!("test_lib::{name}"),
+        params: vec![ParamDef {
+            name: "priority".to_string(),
+            ty: TypeRef::Primitive(PrimitiveType::U32),
+            ..Default::default()
+        }],
+        return_type: TypeRef::String,
+        ..Default::default()
+    };
+    let api = ApiSurface {
+        crate_name: "test_lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![TypeDef {
+            name: "OcrBackend".to_string(),
+            rust_path: "test_lib::OcrBackend".to_string(),
+            is_trait: true,
+            is_opaque: true,
+            ..Default::default()
+        }],
+        functions: vec![
+            core_function("register_ocr_backend"),
+            core_function("unregister_ocr_backend"),
+            core_function("clear_ocr_backends"),
+        ],
+        ..Default::default()
+    };
+
+    let content = backend.generate_type_stubs(&api, &config).unwrap()[0].content.clone();
+
+    let declarations: Vec<&str> = content
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.contains("ocr_backend"))
+        .collect();
+    assert_eq!(
+        declarations,
+        [
+            "def self.register_ocr_backend: (untyped backend, String name) -> nil",
+            "def self.unregister_ocr_backend: (String name) -> nil",
+            "def self.clear_ocr_backends: () -> nil",
+        ],
+        "{content}"
+    );
+}

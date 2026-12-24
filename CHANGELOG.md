@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pass a `bytearray`, failed type checking. They are now `bytes | bytearray` (#1238).
 - Docs: the Rust reference page listed `#[doc(hidden)]` types, functions, enums, errors, fields and methods. No
   reference page lists them now; `alef(skip)` items are still public Rust and stay on the Rust page (#1243).
+- Ruby: when a plugin registration function has the same name as a core function, the RBS declared
+  the core function's parameters; it now declares the bridge the module binds (part of #1242).
 - Elixir: `@spec` and `@callback` advertised `{:error, atom, String.t()}`; a fallible call returns
   `{:error, String.t() | Exception.t()}` (part of #1242).
 - WASM: a method of an opaque type that takes or returns an excluded type is no longer wrapped; the

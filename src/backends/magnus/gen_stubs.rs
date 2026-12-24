@@ -154,7 +154,13 @@ pub fn gen_stubs(
         lines.push("".to_string());
     }
 
-    for func in &api.functions {
+    // A function a trait bridge owns is bound to the bridge, never to the core function of the ~keep
+    // same name (`gen_module_init` skips it), so only the bridge loop below may declare it. ~keep
+    for func in api
+        .functions
+        .iter()
+        .filter(|func| !config.trait_bridge_manages_function(&func.name))
+    {
         lines.push(gen_function_stub(
             func,
             streaming_return_types,
@@ -185,8 +191,6 @@ pub fn gen_stubs(
             "".to_string(),
         ]);
     }
-    let declared_function_names: std::collections::HashSet<&str> =
-        api.functions.iter().map(|f| f.name.as_str()).collect();
     for bridge in trait_bridges {
         // The RBS declares the module functions `gen_module_init` binds, and that emitter skips a
         // bridge this returns `None` for — declaring one it skipped describes a method Ruby never
@@ -194,9 +198,7 @@ pub fn gen_stubs(
         if crate::backends::magnus::trait_bridge::active_bridge_trait(bridge, api).is_none() {
             continue;
         }
-        if let Some(register_fn) = bridge.register_fn.as_deref()
-            && !declared_function_names.contains(register_fn)
-        {
+        if let Some(register_fn) = bridge.register_fn.as_deref() {
             let backend_type = if trait_interfaces.contains(bridge.trait_name.as_str()) {
                 plugin_interface_name(&bridge.trait_name)
             } else {
@@ -207,15 +209,11 @@ pub fn gen_stubs(
             ));
             lines.push("".to_string());
         }
-        if let Some(unregister_fn) = bridge.unregister_fn.as_deref()
-            && !declared_function_names.contains(unregister_fn)
-        {
+        if let Some(unregister_fn) = bridge.unregister_fn.as_deref() {
             lines.push(format!("  def self.{unregister_fn}: (String name) -> nil"));
             lines.push("".to_string());
         }
-        if let Some(clear_fn) = bridge.clear_fn.as_deref()
-            && !declared_function_names.contains(clear_fn)
-        {
+        if let Some(clear_fn) = bridge.clear_fn.as_deref() {
             lines.push(format!("  def self.{clear_fn}: () -> nil"));
             lines.push("".to_string());
         }
