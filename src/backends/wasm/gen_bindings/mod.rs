@@ -239,6 +239,7 @@ impl Backend for WasmBackend {
                 let owner = a.owner_type.as_deref()?;
                 Some(format!("{owner}.{}", a.name))
             })
+            .chain(helpers::methods_referencing_excluded_types(&api.types, &exclude_types))
             .collect();
 
         for adapter in &config.adapters {

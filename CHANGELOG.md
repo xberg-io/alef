@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- WASM: a method of an opaque type that takes or returns an excluded type is no longer wrapped; the
+  wrapper named a type the generated crate does not declare. The opaque type itself is still wrapped
+  (part of #1235).
 - Swift: generation failed on a `#[serde(flatten)]` map of `serde_json::Value`
   (`HashMap<String, Value>`, `BTreeMap`, or an `Option` of one). It is now a `[String: JSONValue]`
   property that collects the sibling keys no other field names and writes them back at the top level

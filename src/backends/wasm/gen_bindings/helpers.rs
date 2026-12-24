@@ -209,6 +209,29 @@ pub(crate) fn function_signature_references_excluded_type(
         || field_references_excluded_type(&function.return_type, excluded_types)
 }
 
+/// The `Type.method` keys of methods that take or return a type this binding does not declare.
+/// A wrapper for one would name a type that does not exist in the generated crate.
+pub(super) fn methods_referencing_excluded_types<'a>(
+    types: &'a [crate::core::ir::TypeDef],
+    excluded_types: &'a [String],
+) -> impl Iterator<Item = String> + 'a {
+    types.iter().flat_map(move |typ| {
+        typ.methods
+            .iter()
+            .filter(|method| {
+                method
+                    .params
+                    .iter()
+                    .any(|param| field_references_excluded_type(&param.ty, excluded_types))
+                    || field_references_excluded_type(&method.return_type, excluded_types)
+            })
+            .map(move |method| format!("{}.{}", typ.name, method.name))
+    })
+}
+
+#[cfg(test)]
+mod excluded_method_tests;
+
 /// Prepend `#[cfg(<pred>)]` to a code item when the source symbol carries a cfg predicate.
 pub(super) fn prepend_cfg(cfg: Option<&str>, item: String) -> String {
     match cfg {
