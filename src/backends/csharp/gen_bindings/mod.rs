@@ -34,6 +34,7 @@ pub(super) struct StreamingMethodMeta {
 #[cfg(test)]
 mod abi_parity_tests;
 mod abi_version;
+mod cancellation;
 mod components;
 pub(super) mod enums;
 // Re-exported at crate visibility for the same reason `variant_dispatch_prefix` below is: the
@@ -338,6 +339,21 @@ impl Backend for CsharpBackend {
             content: strip_trailing_whitespace(&native_methods),
             generated_header: true,
         });
+
+        if cancellation::has_cancellable_calls(
+            api,
+            &prefix,
+            &csharp_trait_bridges,
+            &capsule_types,
+            &streaming_methods,
+            &exclude_functions,
+        ) {
+            files.push(GeneratedFile {
+                path: base_path.join("NativeCancelScope.cs"),
+                content: strip_trailing_whitespace(&cancellation::scope_file(&namespace)),
+                generated_header: true,
+            });
+        }
 
         if let Some(version) = config.ffi_abi_version() {
             files.push(GeneratedFile {

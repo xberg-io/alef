@@ -1,3 +1,4 @@
+use super::super::cancellation;
 use super::super::errors::{emit_return_marshalling_indented, emit_return_statement, emit_return_statement_indented};
 use super::super::pinvoke::{is_bytes_result_func, is_bytes_result_method};
 use super::super::{
@@ -49,6 +50,7 @@ fn function_native_call<'a>(
         call_indent,
         argument_indent,
         failure_check: FailureCheck::LastError,
+        cancellable: false,
     }
 }
 
@@ -80,6 +82,7 @@ fn method_native_call<'a>(
         call_indent,
         argument_indent,
         failure_check: FailureCheck::NullSentinel,
+        cancellable: false,
     }
 }
 
@@ -181,6 +184,43 @@ pub(super) fn gen_wrapper_function(
     owned: Option<&crate::core::ir::ParamDef>,
     native_decode_plan: &super::super::native_decode::Plan,
 ) -> String {
+    gen_wrapper_function_variant(
+        func,
+        exception_name,
+        _prefix,
+        enum_names,
+        true_opaque_types,
+        handle_returned_types,
+        enum_data_variant_names,
+        bridge_param_names,
+        bridge_type_aliases,
+        _has_visitor_callbacks,
+        types,
+        owned,
+        native_decode_plan,
+        false,
+    )
+}
+
+/// `cancellable` renders the overload taking a `CancellationToken`, which the caller has already
+/// established the function is eligible for.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn gen_wrapper_function_variant(
+    func: &FunctionDef,
+    exception_name: &str,
+    _prefix: &str,
+    enum_names: &HashSet<String>,
+    true_opaque_types: &HashSet<String>,
+    handle_returned_types: &HashSet<String>,
+    enum_data_variant_names: &HashSet<String>,
+    bridge_param_names: &HashSet<String>,
+    bridge_type_aliases: &HashSet<String>,
+    _has_visitor_callbacks: bool,
+    types: &[crate::core::ir::TypeDef],
+    owned: Option<&crate::core::ir::ParamDef>,
+    native_decode_plan: &super::super::native_decode::Plan,
+    cancellable: bool,
+) -> String {
     use crate::backends::csharp::template_env::render;
 
     let mut out = String::with_capacity(1024);
@@ -202,6 +242,15 @@ pub(super) fn gen_wrapper_function(
                 crate::alef_context! { param_name, optional_text },
             ));
         }
+    }
+
+    if cancellable && !func.doc.is_empty() {
+        let param_name = "cancellationToken";
+        let optional_text = "";
+        out.push_str(&render(
+            "param_doc.jinja",
+            crate::alef_context! { param_name, optional_text },
+        ));
     }
 
     out.push_str("    public static ");
@@ -234,7 +283,8 @@ pub(super) fn gen_wrapper_function(
     for (i, param) in visible_params.iter().enumerate() {
         let param_name = param.name.to_lower_camel_case();
         let param_type = csharp_type(&param.ty);
-        if param.optional && !param_type.ends_with('?') {
+        // An overload's defaults would make a call without the token ambiguous.
+        if param.optional && !param_type.ends_with('?') && !cancellable {
             out.push_str(
                 render(
                     "param_decl_optional.jinja",
@@ -255,6 +305,13 @@ pub(super) fn gen_wrapper_function(
         if i < visible_params.len() - 1 {
             out.push_str(", ");
         }
+    }
+
+    if cancellable {
+        if !visible_params.is_empty() {
+            out.push_str(", ");
+        }
+        out.push_str(cancellation::PARAMETER);
     }
 
     out.push_str(")\n    {\n");
@@ -329,6 +386,10 @@ pub(super) fn gen_wrapper_function(
         );
     }
 
+    if cancellable {
+        cs_native_name.push_str(cancellation::NATIVE_SUFFIX);
+    }
+
     let needs_outer_try = needs_param_teardown(&visible_params, true_opaque_types, enum_names);
 
     if func.is_async {
@@ -367,6 +428,9 @@ pub(super) fn gen_wrapper_function(
         }
         out.push_str(lambda_indent);
         out.push_str("{\n");
+        if cancellable {
+            out.push_str(&cancellation::scope_statement(body_indent));
+        }
 
         let mut native_call = function_native_call(
             func,
@@ -378,6 +442,10 @@ pub(super) fn gen_wrapper_function(
         );
         if owned.is_some() {
             native_call.args[0].insert_str(0, "ref ");
+        }
+        if cancellable {
+            native_call.args.push(cancellation::TOKEN_ARGUMENT.to_string());
+            native_call.cancellable = true;
         }
         native_call.emit(&mut out);
 

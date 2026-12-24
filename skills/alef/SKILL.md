@@ -273,6 +273,13 @@ never on the message: 1 conversion, 2 unknown, 3 panic, 4 invalid handle, 5 canc
 A hand-written plugin host sets the vtable's `struct_size` to `sizeof` the struct. Registration takes ownership of
 `user_data` only when it returns 0; otherwise free it yourself.
 
+## Cancellation
+
+Cancelling an async call aborts the Rust future:
+
+- Go: pass a cancelled `context.Context`.
+- C#: the overload of an async method taking a `CancellationToken` throws `OperationCanceledException`.
+
 ## Debugging
 
 Missing type or function:

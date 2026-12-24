@@ -53,6 +53,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- C#: fallible async functions and opaque-type methods gain an overload taking a `CancellationToken`. Cancelling it
+  aborts the Rust future and throws `OperationCanceledException`. Signatures without a token are unchanged.
+  Static constructors, bytes-returning functions and capsule or bridge wrappers get none (part of #1244).
 - `[crates.ffi] abi_version`: the header defines `{PREFIX}_ABI_VERSION`, the library exports
   `{prefix}_abi_version()`, and Go, Java and C# refuse to load a library with another version. Zig checks the
   header at compile time and exposes `checkAbiVersion()`, which you call yourself because Zig has no load hook.

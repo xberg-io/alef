@@ -278,6 +278,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/variant_accessor_property.jinja"),
     ),
     ("dll_import_attr.jinja", include_str!("templates/dll_import_attr.jinja")),
+    (
+        "native_cancel_scope.jinja",
+        include_str!("templates/native_cancel_scope.jinja"),
+    ),
     ("extern_void_ptr.jinja", include_str!("templates/extern_void_ptr.jinja")),
     (
         "extern_ptr_from_json.jinja",

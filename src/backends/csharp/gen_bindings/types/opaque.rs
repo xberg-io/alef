@@ -1,7 +1,7 @@
 use super::super::errors::{emit_return_marshalling_indented, emit_return_statement, emit_return_statement_indented};
 use super::super::{
-    StreamingMethodMeta, emit_named_param_setup, emit_named_param_teardown, emit_named_param_teardown_indented,
-    returns_ptr, zero_sentinel,
+    StreamingMethodMeta, cancellation, emit_named_param_setup, emit_named_param_teardown,
+    emit_named_param_teardown_indented, needs_param_teardown, returns_ptr, zero_sentinel,
 };
 use super::constructors::{gen_opaque_factory_method, gen_opaque_static_constructor, is_static_constructor};
 use crate::backends::csharp::template_env::render;
@@ -105,6 +105,20 @@ pub(in crate::backends::csharp::gen_bindings) fn gen_opaque_handle(
             enum_data_variant_names,
             native_decode_plan,
         ));
+        if cancellation::method_is_cancellable(method) {
+            out.push('\n');
+            out.push_str(&gen_opaque_method_variant(
+                method,
+                types,
+                &class_name,
+                exception_name,
+                enum_names,
+                true_opaque_types,
+                enum_data_variant_names,
+                native_decode_plan,
+                true,
+            ));
+        }
     }
 
     if let Some(ctor) = client_constructor {
@@ -229,6 +243,18 @@ fn emit_presence_gate(
     }
 }
 
+/// Close the `try` around a cancellable overload with the parameter handle teardown.
+fn emit_teardown_finally(
+    out: &mut String,
+    visible_params: &[crate::core::ir::ParamDef],
+    true_opaque_types: &HashSet<String>,
+    enum_names: &HashSet<String>,
+) {
+    out.push_str("        }\n        finally\n        {\n");
+    emit_named_param_teardown_indented(out, visible_params, "            ", true_opaque_types, enum_names);
+    out.push_str("        }\n");
+}
+
 /// Generate a single public method on an opaque handle class.
 ///
 /// The method delegates to `NativeMethods.{TypeName}{MethodName}(this.Handle, ...)`.
@@ -242,6 +268,33 @@ pub(super) fn gen_opaque_method(
     true_opaque_types: &HashSet<String>,
     enum_data_variant_names: &HashSet<String>,
     native_decode_plan: &super::super::native_decode::Plan,
+) -> String {
+    gen_opaque_method_variant(
+        method,
+        types,
+        class_name,
+        exception_name,
+        enum_names,
+        true_opaque_types,
+        enum_data_variant_names,
+        native_decode_plan,
+        false,
+    )
+}
+
+/// `cancellable` renders the overload taking a `CancellationToken`, which the caller has already
+/// established the method is eligible for.
+#[allow(clippy::too_many_arguments)]
+fn gen_opaque_method_variant(
+    method: &MethodDef,
+    types: &[TypeDef],
+    class_name: &str,
+    exception_name: &str,
+    enum_names: &HashSet<String>,
+    true_opaque_types: &HashSet<String>,
+    enum_data_variant_names: &HashSet<String>,
+    native_decode_plan: &super::super::native_decode::Plan,
+    cancellable: bool,
 ) -> String {
     let mut out = String::new();
 
@@ -308,7 +361,8 @@ pub(super) fn gen_opaque_method(
     for (i, param) in visible_params.iter().enumerate() {
         let param_name = param.name.to_lower_camel_case();
         let param_type = csharp_type(&param.ty);
-        if param.optional && !param_type.ends_with('?') {
+        // An overload's defaults would make a call without the token ambiguous.
+        if param.optional && !param_type.ends_with('?') && !cancellable {
             out.push_str(
                 render(
                     "param_decl_optional.jinja",
@@ -329,6 +383,12 @@ pub(super) fn gen_opaque_method(
             out.push_str(", ");
         }
     }
+    if cancellable {
+        if !visible_params.is_empty() {
+            out.push_str(", ");
+        }
+        out.push_str(cancellation::PARAMETER);
+    }
     out.push_str(")\n    {\n");
 
     emit_named_param_setup(
@@ -341,16 +401,26 @@ pub(super) fn gen_opaque_method(
         enum_names,
     );
 
-    let cs_native_name = format!("{class_name}{method_cs_name}");
+    let native_suffix = if cancellable { cancellation::NATIVE_SUFFIX } else { "" };
+    let cs_native_name = format!("{class_name}{method_cs_name}{native_suffix}");
+    // A cancelled call is an ordinary failure path, so the overload frees its parameter handles in
+    // a `finally` instead of after the result checks. ~keep
+    let teardown_in_finally = cancellable && needs_param_teardown(&visible_params, true_opaque_types, enum_names);
 
     // Built once and consumed twice: by the primary call below, and by the presence companion's
     // gate. The companion's C signature *is* the primary export's parameter list. ~keep
-    let call_args = super::super::native_call_args(
+    let mut call_args = super::super::native_call_args(
         (!is_static).then_some(receiver_arg.as_str()),
         &visible_params,
         true_opaque_types,
         BYTES_LEN_CAST,
     );
+    if cancellable {
+        call_args.push(cancellation::TOKEN_ARGUMENT.to_string());
+    }
+    if teardown_in_finally {
+        out.push_str("        try\n        {\n");
+    }
 
     if super::super::pinvoke::is_bytes_result_method(method) {
         let mut args_block = String::new();
@@ -379,12 +449,18 @@ pub(super) fn gen_opaque_method(
                 ));
             }
         }
-        let receiver_guard = if is_static {
+        let mut receiver_guard = if is_static {
             String::new()
         } else {
             let guard_indent = if method.is_async { "            " } else { "        " };
             format!("{guard_indent}using var {receiver_guard_var} = {receiver_guard_call};\n")
         };
+        let (mut cancel_arg, mut cancel_check) = (String::new(), String::new());
+        if cancellable {
+            receiver_guard.insert_str(0, &cancellation::scope_statement("            "));
+            cancel_arg = format!(",\n                {}", cancellation::TOKEN_ARGUMENT);
+            cancel_check = format!("\n{}", cancellation::check_statement("            ").trim_end());
+        }
         out.push_str(&render(
             "opaque_bytes_result_call.jinja",
             crate::alef_context! {
@@ -394,8 +470,13 @@ pub(super) fn gen_opaque_method(
                 exception_name,
                 consumes_receiver,
                 receiver_guard,
+                cancel_arg,
+                cancel_check,
             },
         ));
+        if teardown_in_finally {
+            emit_teardown_finally(&mut out, &visible_params, true_opaque_types, enum_names);
+        }
         out.push_str("    }\n\n");
         return out;
     }
@@ -407,6 +488,9 @@ pub(super) fn gen_opaque_method(
             out.push_str("        return await Task.Run(() =>\n        {\n");
         }
 
+        if cancellable {
+            out.push_str(&cancellation::scope_statement("            "));
+        }
         if !is_static {
             out.push_str(&format!(
                 "            using var {receiver_guard_var} = {receiver_guard_call};\n"
@@ -434,6 +518,9 @@ pub(super) fn gen_opaque_method(
         ));
         emit_call_arguments(&mut out, &call_args, "indented_arg_async.jinja");
         out.push_str("\n            );\n");
+        if cancellable {
+            out.push_str(&cancellation::check_statement("            "));
+        }
         if consumes_receiver {
             out.push_str(&render(
                 "consumed_handle_invalidate.jinja",
@@ -471,9 +558,20 @@ pub(super) fn gen_opaque_method(
             enum_data_variant_names,
             native_decode_plan,
         );
-        emit_named_param_teardown_indented(&mut out, &visible_params, "            ", true_opaque_types, enum_names);
+        if !teardown_in_finally {
+            emit_named_param_teardown_indented(
+                &mut out,
+                &visible_params,
+                "            ",
+                true_opaque_types,
+                enum_names,
+            );
+        }
         emit_return_statement_indented(&mut out, &method.return_type, "            ");
         out.push_str("        });\n");
+        if teardown_in_finally {
+            emit_teardown_finally(&mut out, &visible_params, true_opaque_types, enum_names);
+        }
     } else {
         if !is_static {
             out.push_str(&format!(

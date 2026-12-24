@@ -24,6 +24,7 @@ pub use trait_bridge::{trait_clear_symbol, trait_register_symbol, trait_unregist
 
 use crate::codegen::naming::pascal_to_snake;
 use crate::core::config::{ResolvedCrateConfig, resolve_output_dir};
+use crate::core::ir::{ReceiverKind, TypeRef};
 use heck::{ToPascalCase, ToShoutySnakeCase};
 use std::path::PathBuf;
 
@@ -174,6 +175,24 @@ pub fn stream_adapter_symbol(prefix: &str, owner_type: &str, adapter_name: &str,
 /// primary export's exact signature, so the primary symbol's ABI never changes.
 pub fn cancellable_symbol(fn_symbol: &str) -> String {
     format!("{fn_symbol}_cancellable")
+}
+
+/// Whether a host wrapper over an export can offer a cancellable variant of itself.
+///
+/// The export must block on a future, so that a `_cancellable` sibling exists, and be fallible,
+/// because a cancelled call has nothing else to report it through. An `Option` return with a
+/// presence companion is out: the companion re-runs the call without a token. An owned receiver is
+/// out: a host cannot tell whether a cancelled call had already consumed the handle.
+pub(crate) fn has_cancellable_variant(
+    is_async: bool,
+    can_return_error: bool,
+    return_type: &TypeRef,
+    receiver: Option<&ReceiverKind>,
+) -> bool {
+    is_async
+        && can_return_error
+        && receiver != Some(&ReceiverKind::Owned)
+        && !crate::backends::ffi::type_map::result_presence_companion_exists(return_type, receiver)
 }
 
 /// Return the C symbol name that allocates a cancel token: `{prefix}_cancel_token_new`.

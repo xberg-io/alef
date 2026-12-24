@@ -7,6 +7,7 @@
 //! recorded. Rather than hoist the argument construction four times, the whole sequence lives
 //! here once: build args, gate on presence, call, judge. ~keep
 
+use super::super::cancellation;
 use super::super::marshalling::{returns_ptr, zero_sentinel};
 use super::super::result_presence::presence_gate;
 use crate::backends::csharp::template_env::render;
@@ -38,6 +39,8 @@ pub(super) struct NativeCall<'a> {
     /// The indent each argument line sits on.
     pub argument_indent: &'a str,
     pub failure_check: FailureCheck,
+    /// A cancellable overload: the cancel check runs between the call and the result check.
+    pub cancellable: bool,
 }
 
 impl NativeCall<'_> {
@@ -84,6 +87,10 @@ impl NativeCall<'_> {
             }
             out.push_str(self.call_indent);
             out.push_str(");\n");
+        }
+
+        if self.cancellable {
+            out.push_str(&cancellation::check_statement(self.call_indent));
         }
 
         self.emit_result_check(out);

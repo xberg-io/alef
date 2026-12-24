@@ -1,7 +1,7 @@
 use super::super::StreamingMethodMeta;
 use super::adapters::{gen_adapter_wrapper, gen_opaque_streaming_static_wrapper};
 use super::bridge_fields::gen_bridge_field_wrapper_function;
-use super::wrappers::{gen_wrapper_function, gen_wrapper_method};
+use super::wrappers::{gen_wrapper_function, gen_wrapper_function_variant, gen_wrapper_method};
 use crate::codegen::generators::trait_bridge::find_bridge_field;
 use crate::codegen::naming::{csharp_type_name, to_csharp_name};
 use crate::codegen::shared::{binding_fields, is_split_bytes_factory, split_bytes_factory_field};
@@ -134,6 +134,24 @@ pub(in crate::backends::csharp::gen_bindings) fn gen_wrapper_class(
                 crate::codegen::shared::split_bytes_owned_param(func, api, prefix),
                 native_decode_plan,
             ));
+            if super::super::cancellation::function_is_cancellable(func, api, prefix, trait_bridges, capsule_types) {
+                out.push_str(&gen_wrapper_function_variant(
+                    func,
+                    exception_name,
+                    prefix,
+                    &enum_names,
+                    &true_opaque_types,
+                    &handle_returned_types,
+                    &enum_data_variant_names,
+                    bridge_param_names,
+                    bridge_type_aliases,
+                    has_visitor_callbacks,
+                    &api.types,
+                    crate::codegen::shared::split_bytes_owned_param(func, api, prefix),
+                    native_decode_plan,
+                    true,
+                ));
+            }
         }
     }
 

@@ -4,8 +4,8 @@
 {{ receiver_guard }}            var rc = NativeMethods.{{ native_method_name }}(
 {{ args_block }}                out var outPtr,
                 out var outLen,
-                out var outCap
-            );
+                out var outCap{{ cancel_arg }}
+            );{{ cancel_check }}
 {% if consumes_receiver %}
             handleTransfer.Commit();
 {% endif %}

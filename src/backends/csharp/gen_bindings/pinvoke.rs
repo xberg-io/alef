@@ -153,6 +153,33 @@ pub(super) fn gen_pinvoke_for_free_function(
     out
 }
 
+/// The three cancel-token stubs every cancellable overload goes through.
+pub(super) fn cancel_token_declarations(prefix: &str) -> String {
+    use crate::codegen::c_consumer;
+
+    let mut out = declaration(
+        &c_consumer::cancel_token_new_symbol(prefix),
+        "CancelTokenNew",
+        "ulong",
+        "",
+    );
+    out.push('\n');
+    out.push_str(&declaration(
+        &c_consumer::cancel_token_cancel_symbol(prefix),
+        "CancelTokenCancel",
+        "int",
+        "ulong token",
+    ));
+    out.push('\n');
+    out.push_str(&declaration(
+        &c_consumer::cancel_token_free_symbol(prefix),
+        "CancelTokenFree",
+        "void",
+        "ulong token",
+    ));
+    out
+}
+
 /// `capsule_types` is threaded in so this emitter derives its return type from the same
 /// authority as [`gen_pinvoke_for_func`] instead of from a map that cannot see capsules at all.
 /// It resolves to [`FfiEmitter::Method`], which for a capsule return deliberately keeps the

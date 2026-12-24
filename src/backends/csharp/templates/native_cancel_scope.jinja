@@ -1,0 +1,40 @@
+using System;
+using System.Threading;
+
+namespace {{ namespace }};
+
+/// <summary>One native cancel token, tripped when the managed token is cancelled.</summary>
+internal sealed class NativeCancelScope : IDisposable
+{
+    private readonly CancellationToken _cancellationToken;
+    private readonly CancellationTokenRegistration _registration;
+
+    internal NativeCancelScope(CancellationToken cancellationToken)
+    {
+        _cancellationToken = cancellationToken;
+        var token = NativeMethods.CancelTokenNew();
+        if (token == 0)
+        {
+            throw new InvalidOperationException("Failed to create a native cancel token");
+        }
+        Token = token;
+        _registration = cancellationToken.Register(() => NativeMethods.CancelTokenCancel(token));
+    }
+
+    internal ulong Token { get; }
+
+    internal void ThrowIfCancelled()
+    {
+        if (NativeMethods.LastErrorCode() == {{ cancelled_code }})
+        {
+            throw new OperationCanceledException(_cancellationToken);
+        }
+    }
+
+    public void Dispose()
+    {
+        // Waits for a running cancel callback, so the token is never tripped after it is freed.
+        _registration.Dispose();
+        NativeMethods.CancelTokenFree(Token);
+    }
+}
