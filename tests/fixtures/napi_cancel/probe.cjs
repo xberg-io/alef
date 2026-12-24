@@ -10,15 +10,15 @@ const sleep = (millis) => new Promise((resolve) => setTimeout(resolve, millis));
 const LONG = 60000;
 
 // Start a call that would run for a minute, abort it, and require the Rust future to be dropped.
-async function abandons(start) {
+async function abandons(start, afterReject = () => {}) {
   const before = binding.abandoned();
   const controller = new AbortController();
   const call = start(controller.signal);
   await sleep(50);
   controller.abort();
   await assert.rejects(call, (error) => error.name === "AbortError");
-  // A future on the blocking pool is dropped just after the promise rejects.
-  for (let attempt = 0; attempt < 100 && binding.abandoned() === before; attempt += 1) await sleep(10);
+  // The future is already dropped, and its handle free, when the promise rejects.
+  afterReject();
   check(binding.abandoned(), before + 1);
 }
 
@@ -32,9 +32,11 @@ async function main() {
   await abandons((signal) => binding.nap(LONG, signal));
   await abandons((signal) => binding.Napper.rest(LONG, signal));
   await abandons((signal) => napper.napOnce(LONG, signal));
-  await abandons((signal) => napper.napCounted(LONG, signal));
+  await abandons(
+    (signal) => napper.napCounted(LONG, signal),
+    () => check(napper.naps(), 0),
+  );
 
-  // The abandoned `&mut self` call released the handle.
   check(await napper.napCounted(1), 1);
   check(await napper.napCounted(1, new AbortController().signal), 2);
   check(napper.naps(), 2);

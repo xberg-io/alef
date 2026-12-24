@@ -31,14 +31,15 @@ async fn helper() {}
 
 fn stream_adapter() -> AdapterConfig {
     let adapter: AdapterConfig =
-        toml::from_str("name = 'stream'\ncore_path = 'stream'\npattern = 'streaming'").expect("adapter");
+        toml::from_str("name = 'stream'\ncore_path = 'stream'\npattern = 'streaming'\nowner_type = 'Worker'")
+            .expect("adapter");
     assert!(matches!(adapter.pattern, AdapterPattern::Streaming));
     adapter
 }
 
 fn generated() -> String {
     let mut source = BINDINGS.to_string();
-    append_exports(&mut source, &[stream_adapter()]).expect("cancellable exports");
+    append_exports(&mut source, &[stream_adapter()], "Js").expect("cancellable exports");
     syn::parse_file(&source).expect("generated Rust parses");
     source
 }
@@ -62,15 +63,53 @@ fn every_async_export_gets_a_sibling_that_drops_its_future() {
         source.starts_with(BINDINGS),
         "existing exports must stay byte-identical"
     );
-    for absent in ["_stream(", "_dispose(", "_name(", "_helper(", "ALEF_CANCEL"] {
+    for absent in ["_stream(", "_dispose(", "_name(", "_helper(", "ALEF_CANCEL", "blocking"] {
         assert!(!source.contains(absent), "unexpected {absent}:\n{source}");
+    }
+}
+
+#[test]
+fn streaming_adapters_are_skipped_only_on_their_owner() {
+    let mut source = r#"
+#[napi]
+impl JsWorker {
+    #[napi]
+    pub async fn stream(&self) -> Result<Iterator> { todo!() }
+}
+
+#[napi]
+impl JsOther {
+    #[napi]
+    pub async fn stream(&self) -> Result<String> { todo!() }
+}
+
+#[napi]
+pub async fn stream(engine: &JsWorker) -> Result<Iterator> { todo!() }
+"#
+    .to_string();
+    append_exports(&mut source, &[stream_adapter()], "Js").expect("cancellable exports");
+    assert_eq!(source.matches("fn __alef_cancellable_stream(").count(), 1, "{source}");
+    assert!(source.contains("#[napi]\nimpl JsOther {\n#[allow"), "{source}");
+}
+
+#[test]
+fn raw_identifiers_keep_their_prefix_only_in_the_call() {
+    let mut source = "#[napi]\npub async fn r#move(r#type: String) -> Result<()> { todo!() }\n".to_string();
+    append_exports(&mut source, &[], "Js").expect("cancellable exports");
+    syn::parse_file(&source).expect("generated Rust parses");
+    for expected in [
+        "#[napi(js_name = \"__alefCancellable_move\")]",
+        "pub async fn __alef_cancellable_move(r#type: String, ",
+        "async move { r#move(r#type).await }",
+    ] {
+        assert!(source.contains(expected), "missing {expected}:\n{source}");
     }
 }
 
 #[test]
 fn run_local_futures_are_cancelled_through_a_task_local() {
     let mut source = format!("{BINDINGS}\nasync fn alef_run_local() {{}}\n");
-    append_exports(&mut source, &[]).expect("cancellable exports");
+    append_exports(&mut source, &[], "Js").expect("cancellable exports");
     assert!(
         source.contains("ALEF_CANCEL.scope(cancellation.clone(), work)"),
         "{source}"
@@ -80,7 +119,7 @@ fn run_local_futures_are_cancelled_through_a_task_local() {
 #[test]
 fn sync_bindings_are_left_alone() {
     let mut source = "#[napi]\npub fn ping() {}\n".to_string();
-    append_exports(&mut source, &[]).expect("no exports");
+    append_exports(&mut source, &[], "Js").expect("no exports");
     assert_eq!(source, "#[napi]\npub fn ping() {}\n");
 }
 

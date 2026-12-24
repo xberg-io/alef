@@ -64,7 +64,12 @@ where
     }
     let runtime = tokio::runtime::Handle::current();
     let cancellation = ALEF_CANCEL.try_with(Clone::clone).ok();
+    let running = cancellation
+        .as_ref()
+        .and_then(|cancellation| cancellation.blocking.clone().try_read_owned().ok());
     let task = tokio::task::spawn_blocking(move || {
+        // Locals drop in reverse order: the turns are free before the cancelled export resumes. ~keep
+        let _running = running;
         let _turns = turns;
         runtime.block_on(async move {
             match cancellation {

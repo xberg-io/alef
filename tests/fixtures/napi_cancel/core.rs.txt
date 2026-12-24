@@ -8,8 +8,13 @@ struct Running(bool);
 
 impl Drop for Running {
     fn drop(&mut self) {
-        let counter = if self.0 { &FINISHED } else { &ABANDONED };
-        counter.fetch_add(1, Ordering::SeqCst);
+        if self.0 {
+            FINISHED.fetch_add(1, Ordering::SeqCst);
+            return;
+        }
+        // A slow cleanup: a promise that rejected before the future was gone would be seen.
+        std::thread::sleep(Duration::from_millis(200));
+        ABANDONED.fetch_add(1, Ordering::SeqCst);
     }
 }
 

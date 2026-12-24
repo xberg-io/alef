@@ -12,6 +12,7 @@ use crate::core::config::{AdapterConfig, AdapterPattern};
 use anyhow::Context;
 use quote::ToTokens;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use syn::ext::IdentExt;
 use syn::{Attribute, FnArg, ImplItem, Item, Meta, Pat, ReturnType, Signature, Type, Visibility};
 
 /// Native names starting with this are plumbing for `binding.cjs`, never part of the public API.
@@ -23,16 +24,20 @@ const SHIM_TABLE: &str = "const CANCELLABLE = {};";
 /// Append a cancellable sibling for every exported `async fn` of the generated bindings.
 ///
 /// Streaming adapters only start a stream and `dispose` releases a bridge, so neither gets one.
-pub(super) fn append_exports(source: &mut String, adapters: &[AdapterConfig]) -> anyhow::Result<()> {
+/// `prefix` is the Rust name prefix of the binding classes.
+pub(super) fn append_exports(source: &mut String, adapters: &[AdapterConfig], prefix: &str) -> anyhow::Result<()> {
     let run_local = source.contains("async fn alef_run_local");
     if !source.contains("async fn") {
         return Ok(());
     }
-    let skipped: HashSet<&str> = adapters
+    // A streaming adapter is a method of its owner class and a free function of the same name.
+    let skipped: HashSet<(Option<String>, &str)> = adapters
         .iter()
         .filter(|adapter| matches!(adapter.pattern, AdapterPattern::Streaming))
-        .map(|adapter| adapter.name.as_str())
-        .chain(["dispose"])
+        .flat_map(|adapter| {
+            let class = adapter.owner_type.as_ref().map(|owner| format!("{prefix}{owner}"));
+            [(class, adapter.name.as_str()), (None, adapter.name.as_str())]
+        })
         .collect();
     let module = syn::parse_file(source).context("parsing generated NAPI bindings for cancellable exports")?;
     let mut siblings = Vec::new();
@@ -84,12 +89,14 @@ fn sibling(
     visibility: &Visibility,
     signature: &Signature,
     owner: Option<&str>,
-    skipped: &HashSet<&str>,
+    skipped: &HashSet<(Option<String>, &str)>,
 ) -> anyhow::Result<Option<String>> {
     let Some(options) = napi_options(attributes)? else {
         return Ok(None);
     };
-    let name = signature.ident.to_string();
+    // `ident` keeps a raw identifier's `r#` for the call; names built from it must not.
+    let ident = &signature.ident;
+    let name = ident.unraw().to_string();
     let special = options.iter().any(|option| {
         matches!(option, Meta::Path(path) if ["constructor", "getter", "setter", "factory"]
             .iter()
@@ -98,7 +105,8 @@ fn sibling(
     if signature.asyncness.is_none()
         || !matches!(visibility, Visibility::Public(_))
         || special
-        || skipped.contains(name.as_str())
+        || name == "dispose"
+        || skipped.contains(&(owner.map(str::to_string), name.as_str()))
         || string_option(&options, "namespace").is_some()
     {
         return Ok(None);
@@ -122,9 +130,9 @@ fn sibling(
     }
     let arguments = arguments.join(", ");
     let mut call = match (&receiver, owner) {
-        (Some(_), _) => format!("self.{name}({arguments})"),
-        (None, Some(_)) => format!("Self::{name}({arguments})"),
-        (None, None) => format!("{name}({arguments})"),
+        (Some(_), _) => format!("self.{ident}({arguments})"),
+        (None, Some(_)) => format!("Self::{ident}({arguments})"),
+        (None, None) => format!("{ident}({arguments})"),
     };
     let unsafety = tokens(&signature.safety);
     if !unsafety.is_empty() {

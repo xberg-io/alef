@@ -60,7 +60,12 @@ tokio = { version = "1", features = ["rt-multi-thread"] }
             write(root, &file.path, &file.content);
         }
     }
-    for file in NapiBackend.generate_bindings(&api, &config).expect("complete bindings") {
+    let bindings = NapiBackend.generate_bindings(&api, &config).expect("complete bindings");
+    assert!(
+        bindings.iter().any(|file| file.content.contains("alef_run_local(vec!")),
+        "the `&mut self` export must run on the blocking pool"
+    );
+    for file in bindings {
         write(root, &file.path, &file.content);
     }
     let stubs = NapiBackend.generate_type_stubs(&api, &config).expect("type stubs");
@@ -119,6 +124,6 @@ fn abort_signal_cancels_running_calls_in_node() {
     assert_success(&output);
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "cancellation: 15 checks passed\n"
+        "cancellation: 16 checks passed\n"
     );
 }

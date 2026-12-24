@@ -3,6 +3,10 @@
 #[derive(Clone, Default)]
 pub struct AlefCancellation {
     state: std::sync::Arc<std::sync::Mutex<(bool, Vec<std::task::Waker>)>>,
+{% if run_local %}
+    /// Read by each blocking task of the call until it has released its handles. ~keep
+    blocking: std::sync::Arc<tokio::sync::RwLock<()>>,
+{% endif %}
 }
 
 #[napi]
@@ -48,8 +52,14 @@ async fn alef_cancellable<T>(
 {% if run_local %}
     let work = ALEF_CANCEL.scope(cancellation.clone(), work);
 {% endif %}
-    cancellation
-        .guard(work)
-        .await
-        .unwrap_or_else(|| Err(napi::Error::new(napi::Status::Cancelled, "alef:cancelled")))
+    match cancellation.guard(work).await {
+        Some(output) => output,
+        None => {
+{% if run_local %}
+            // The caller may use the handle as soon as the promise rejects. ~keep
+            drop(cancellation.blocking.write().await);
+{% endif %}
+            Err(napi::Error::new(napi::Status::Cancelled, "alef:cancelled"))
+        }
+    }
 }
