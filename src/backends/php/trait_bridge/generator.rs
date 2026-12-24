@@ -5,7 +5,7 @@
 
 use crate::codegen::generators::trait_bridge::{BridgeOutput, TraitBridgeGenerator, TraitBridgeSpec};
 use crate::core::config::TraitBridgeConfig;
-use crate::core::ir::{ApiSurface, MethodDef, TypeDef, TypeRef};
+use crate::core::ir::{ApiSurface, MethodDef, PrimitiveType, TypeDef, TypeRef};
 use std::collections::HashMap;
 
 /// PHP-specific trait bridge generator.
@@ -188,6 +188,16 @@ impl TraitBridgeGenerator for PhpBridgeGenerator {
 
         let deserialize_error_expr = spec.make_error("format!(\"Deserialize error: {}\", e)");
         let call_error_expr = spec.make_error("e.to_string()");
+        let is_integer_return = matches!(
+            &method.return_type,
+            TypeRef::Primitive(primitive) if !matches!(
+                    primitive,
+                    PrimitiveType::Bool | PrimitiveType::I64 | PrimitiveType::F32 | PrimitiveType::F64
+                )
+        );
+        let range_error_expr = spec.make_error(&format!(
+            "format!(\"method '{name}' returned {{host_value}}, outside the {return_type} range\")"
+        ));
         // Native decode only applies to the generic (non-primitive, non-native-struct) branch: ~keep
         // `is_primitive_return` already decodes primitives directly via `val.long()`/`val.bool()`, ~keep
         // and `native_return_binding` already covers known serde structs. ~keep
@@ -205,6 +215,8 @@ impl TraitBridgeGenerator for PhpBridgeGenerator {
                 is_result_type => is_result_type,
                 is_unit_return => is_unit_return,
                 is_primitive_return => is_primitive_return,
+                is_integer_return => is_integer_return,
+                range_error_expr => range_error_expr,
                 return_type => return_type,
                 native_return_binding => self.native_struct_return(&method.return_type),
                 native_decodable => native_decodable,

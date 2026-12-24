@@ -41,6 +41,9 @@ pub struct ConversionConfig<'a> {
     pub type_name_prefix: &'a str,
     /// U64/Usize/Isize need `as i64` casts (NAPI, PHP — JS/PHP lack native u64).
     pub cast_large_ints_to_i64: bool,
+    /// Binding to core: convert the `i64` values of [`Self::cast_large_ints_to_i64`] with a range
+    /// check instead of `as`, so a negative value fails with the field name (PHP).
+    pub checked_unsigned_casts: bool,
     /// Enum names mapped to String in the binding layer (PHP only).
     /// Named fields referencing these use `format!("{:?}")` in core→binding.
     pub enum_string_names: Option<&'a AHashSet<String>>,

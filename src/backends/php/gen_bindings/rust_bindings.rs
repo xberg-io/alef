@@ -3,7 +3,8 @@ use crate::backends::php::gen_bindings::functions::{
     PhpFunctionTarget, PhpParamTypeSets, gen_async_function_as_static_method, gen_function_as_static_method,
 };
 use crate::backends::php::gen_bindings::helpers::{
-    gen_enum_tainted_from_binding_to_core, gen_tokio_runtime, has_enum_named_field, references_named_type,
+    PANIC_GUARD_DEFINITION, gen_enum_tainted_from_binding_to_core, gen_tokio_runtime, has_enum_named_field,
+    references_named_type,
 };
 use crate::backends::php::gen_bindings::rust_items::{
     gen_streaming_adapter_facade_method, generate_config_m4, has_no_arg_new_returning_self,
@@ -613,6 +614,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
         .collect();
     let php_conv_config = ConversionConfig {
         cast_large_ints_to_i64: true,
+        checked_unsigned_casts: true,
         enum_string_names: Some(enum_names_ref),
         enum_string_fallback_variant: Some(&enum_string_fallback_variant_map),
         untagged_data_enum_names: Some(&mapper.untagged_data_enum_names),
@@ -769,6 +771,8 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
             }
         }
     }
+
+    builder.add_item(PANIC_GUARD_DEFINITION);
 
     let root_exception = php_root_exception_name(&extension_name);
     builder.add_item(&crate::codegen::error_gen::gen_php_error_types(

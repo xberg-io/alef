@@ -1,3 +1,4 @@
+use crate::codegen::checked_int::checked_r_number_expr;
 use crate::codegen::conversions::ConversionConfig;
 use crate::codegen::conversions::config::WasmCamelRecasedEnum;
 use crate::codegen::conversions::helpers::{
@@ -659,9 +660,9 @@ pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, co
         TypeRef::Primitive(p) if config.cast_large_ints_to_i64 && needs_i64_cast(p) => {
             let core_ty = core_prim_str(p);
             if optional {
-                format!("{name}: val.{name}.map(|v| v as {core_ty})")
+                format!("{name}: val.{name}.map(|v| {})", int_cast("v", core_ty, name, config))
             } else {
-                format!("{name}: val.{name} as {core_ty}")
+                format!("{name}: {}", int_cast(&format!("val.{name}"), core_ty, name, config))
             }
         }
         TypeRef::Primitive(PrimitiveType::F32) if config.cast_f32_to_f64 => {
@@ -673,15 +674,21 @@ pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, co
         }
         TypeRef::Duration if config.cast_large_ints_to_i64 => {
             if optional {
-                format!("{name}: val.{name}.map(|v| std::time::Duration::from_millis(v as u64))")
+                format!(
+                    "{name}: val.{name}.map(|v| std::time::Duration::from_millis({}))",
+                    int_cast("v", "u64", name, config)
+                )
             } else {
-                format!("{name}: std::time::Duration::from_millis(val.{name} as u64)")
+                format!(
+                    "{name}: std::time::Duration::from_millis({})",
+                    int_cast(&format!("val.{name}"), "u64", name, config)
+                )
             }
         }
         TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Primitive(p) if needs_i64_cast(p)) => {
             if let TypeRef::Primitive(p) = inner.as_ref() {
                 let core_ty = core_prim_str(p);
-                format!("{name}: val.{name}.map(|v| v as {core_ty})")
+                format!("{name}: val.{name}.map(|v| {})", int_cast("v", core_ty, name, config))
             } else {
                 field_conversion_to_core(name, ty, optional)
             }
@@ -693,9 +700,11 @@ pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, co
             if let TypeRef::Primitive(p) = inner.as_ref() {
                 let core_ty = core_prim_str(p);
                 if optional {
-                    format!("{name}: val.{name}.map(|v| v.into_iter().map(|x| x as {core_ty}).collect())")
+                    let cast = int_cast("x", core_ty, name, config);
+                    format!("{name}: val.{name}.map(|v| v.into_iter().map(|x| {cast}).collect())")
                 } else {
-                    format!("{name}: val.{name}.into_iter().map(|v| v as {core_ty}).collect()")
+                    let cast = int_cast("v", core_ty, name, config);
+                    format!("{name}: val.{name}.into_iter().map(|v| {cast}).collect()")
                 }
             } else {
                 field_conversion_to_core(name, ty, optional)
@@ -706,10 +715,11 @@ pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, co
         {
             if let TypeRef::Primitive(p) = v.as_ref() {
                 let core_ty = core_prim_str(p);
+                let cast = int_cast("v", core_ty, name, config);
                 if optional {
-                    format!("{name}: val.{name}.map(|m| m.into_iter().map(|(k, v)| (k, v as {core_ty})).collect())")
+                    format!("{name}: val.{name}.map(|m| m.into_iter().map(|(k, v)| (k, {cast})).collect())")
                 } else {
-                    format!("{name}: val.{name}.into_iter().map(|(k, v)| (k, v as {core_ty})).collect()")
+                    format!("{name}: val.{name}.into_iter().map(|(k, v)| (k, {cast})).collect()")
                 }
             } else {
                 field_conversion_to_core(name, ty, optional)
@@ -758,19 +768,17 @@ pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, co
             format!("{name}: val.{name}.map(|v| v.into_iter().map(|x| x as f32).collect())")
         }
         TypeRef::Primitive(p) if config.cast_uints_to_i32 && needs_i32_cast(p) => {
-            let core_ty = core_prim_str(p);
             if optional {
-                format!("{name}: val.{name}.map(|v| v as {core_ty})")
+                format!("{name}: val.{name}.map(|v| {})", checked_r_number_expr("v", p, name))
             } else {
-                format!("{name}: val.{name} as {core_ty}")
+                format!("{name}: {}", checked_r_number_expr(&format!("val.{name}"), p, name))
             }
         }
         TypeRef::Optional(inner)
             if config.cast_uints_to_i32 && matches!(inner.as_ref(), TypeRef::Primitive(p) if needs_i32_cast(p)) =>
         {
             if let TypeRef::Primitive(p) = inner.as_ref() {
-                let core_ty = core_prim_str(p);
-                format!("{name}: val.{name}.map(|v| v as {core_ty})")
+                format!("{name}: val.{name}.map(|v| {})", checked_r_number_expr("v", p, name))
             } else {
                 field_conversion_to_core(name, ty, optional)
             }
@@ -779,22 +787,22 @@ pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, co
             if config.cast_uints_to_i32 && matches!(inner.as_ref(), TypeRef::Primitive(p) if needs_i32_cast(p)) =>
         {
             if let TypeRef::Primitive(p) = inner.as_ref() {
-                let core_ty = core_prim_str(p);
                 if optional {
-                    format!("{name}: val.{name}.map(|v| v.into_iter().map(|x| x as {core_ty}).collect())")
+                    let element = checked_r_number_expr("x", p, name);
+                    format!("{name}: val.{name}.map(|v| v.into_iter().map(|x| {element}).collect())")
                 } else {
-                    format!("{name}: val.{name}.into_iter().map(|v| v as {core_ty}).collect()")
+                    let element = checked_r_number_expr("v", p, name);
+                    format!("{name}: val.{name}.into_iter().map(|v| {element}).collect()")
                 }
             } else {
                 field_conversion_to_core(name, ty, optional)
             }
         }
         TypeRef::Primitive(p) if config.cast_large_ints_to_f64 && needs_f64_cast(p) => {
-            let core_ty = core_prim_str(p);
             if optional {
-                format!("{name}: val.{name}.map(|v| v as {core_ty})")
+                format!("{name}: val.{name}.map(|v| {})", checked_r_number_expr("v", p, name))
             } else {
-                format!("{name}: val.{name} as {core_ty}")
+                format!("{name}: {}", checked_r_number_expr(&format!("val.{name}"), p, name))
             }
         }
         TypeRef::Optional(inner)
@@ -802,8 +810,7 @@ pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, co
                 && matches!(inner.as_ref(), TypeRef::Primitive(p) if needs_f64_cast(p)) =>
         {
             if let TypeRef::Primitive(p) = inner.as_ref() {
-                let core_ty = core_prim_str(p);
-                format!("{name}: val.{name}.map(|v| v as {core_ty})")
+                format!("{name}: val.{name}.map(|v| {})", checked_r_number_expr("v", p, name))
             } else {
                 field_conversion_to_core(name, ty, optional)
             }
@@ -813,11 +820,12 @@ pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, co
                 && matches!(inner.as_ref(), TypeRef::Primitive(p) if needs_f64_cast(p)) =>
         {
             if let TypeRef::Primitive(p) = inner.as_ref() {
-                let core_ty = core_prim_str(p);
                 if optional {
-                    format!("{name}: val.{name}.map(|v| v.into_iter().map(|x| x as {core_ty}).collect())")
+                    let element = checked_r_number_expr("x", p, name);
+                    format!("{name}: val.{name}.map(|v| v.into_iter().map(|x| {element}).collect())")
                 } else {
-                    format!("{name}: val.{name}.into_iter().map(|v| v as {core_ty}).collect()")
+                    let element = checked_r_number_expr("v", p, name);
+                    format!("{name}: val.{name}.into_iter().map(|v| {element}).collect()")
                 }
             } else {
                 field_conversion_to_core(name, ty, optional)
@@ -827,11 +835,11 @@ pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, co
             if config.cast_large_ints_to_f64 && matches!(v.as_ref(), TypeRef::Primitive(p) if needs_f64_cast(p)) =>
         {
             if let TypeRef::Primitive(p) = v.as_ref() {
-                let core_ty = core_prim_str(p);
+                let element = checked_r_number_expr("v", p, name);
                 if optional {
-                    format!("{name}: val.{name}.map(|m| m.into_iter().map(|(k, v)| (k, v as {core_ty})).collect())")
+                    format!("{name}: val.{name}.map(|m| m.into_iter().map(|(k, v)| (k, {element})).collect())")
                 } else {
-                    format!("{name}: val.{name}.into_iter().map(|(k, v)| (k, v as {core_ty})).collect()")
+                    format!("{name}: val.{name}.into_iter().map(|(k, v)| (k, {element})).collect()")
                 }
             } else {
                 field_conversion_to_core(name, ty, optional)
@@ -847,6 +855,15 @@ pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, co
             _ => field_conversion_to_core(name, ty, optional),
         },
         _ => field_conversion_to_core(name, ty, optional),
+    }
+}
+
+/// Convert the binding's `i64` expression `value` into `core_ty` for the field `name`.
+fn int_cast(value: &str, core_ty: &str, name: &str, config: &ConversionConfig) -> String {
+    if config.checked_unsigned_casts {
+        crate::codegen::checked_int::checked_int_expr(value, core_ty, name)
+    } else {
+        format!("{value} as {core_ty}")
     }
 }
 

@@ -722,7 +722,7 @@ fn php_mut_dto_param_returns_the_updated_value() {
     // real type, or nothing at all for `()`. So a write-back must add `-> Record`, and the
     // pre-fix unit shape (`tag_record(record: &Record) {`, no arrow) must be gone.
     assert!(
-        generated.contains("-> Record"),
+        generated.contains("-> PhpResult<Record>"),
         "expected the binding to return the mutated DTO type instead of `()`:\n{generated}"
     );
     assert!(
@@ -788,8 +788,8 @@ fn php_immutable_dto_param_keeps_void_return() {
     );
 
     assert!(
-        generated.contains("read_record(record: &Record) {"),
-        "immutable borrow must keep the unit signature (no `-> Type` arrow):\n{generated}"
+        generated.contains("read_record(record: &Record) -> PhpResult<()> {"),
+        "immutable borrow must keep the unit result, guarded for its conversion:\n{generated}"
     );
     assert!(
         !generated.contains("-> Record"),

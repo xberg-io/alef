@@ -11,8 +11,8 @@ use heck::ToLowerCamelCase;
 
 use super::super::helpers::{
     gen_php_call_args, gen_php_call_args_with_let_bindings, gen_php_function_params,
-    gen_php_lossy_binding_to_core_fields, gen_php_named_let_bindings, has_json_param, param_conversion_is_fallible,
-    php_wrap_return, wrap_body_in_ok,
+    gen_php_lossy_binding_to_core_fields, gen_php_named_let_bindings, guard_panics, has_json_param,
+    param_conversion_is_fallible, php_wrap_return, wrap_body_in_ok,
 };
 use super::params::{
     PhpEnumReturnSets, PhpFunctionTarget, PhpParamTypeSets, apply_bridge_none_substitutions,
@@ -182,6 +182,14 @@ pub(crate) fn gen_instance_method(
         return String::new();
     };
     let body = if json_wrap { wrap_body_in_ok(&body) } else { body };
+    let (body, return_annotation) = guard_panics(
+        body,
+        return_annotation,
+        &method.params,
+        opaque_types,
+        &mapper.enum_names,
+        false,
+    );
 
     let mut out = String::new();
     // The `#[php_impl]` facade is Rust source, so doc text must be emitted as Rust line
@@ -340,6 +348,15 @@ pub(crate) fn gen_instance_method_non_opaque(
         return String::new();
     };
     let body = if json_wrap { wrap_body_in_ok(&body) } else { body };
+    let converts_receiver = body.contains(".into()") || body.contains("Into::into");
+    let (body, return_annotation) = guard_panics(
+        body,
+        return_annotation,
+        &method.params,
+        opaque_types,
+        &mapper.enum_names,
+        converts_receiver,
+    );
 
     let trait_allow = if generators::is_trait_method_name(&method.name) {
         "#[allow(clippy::should_implement_trait)]\n"
@@ -465,6 +482,14 @@ pub(crate) fn gen_static_method(
         return String::new();
     };
     let body = if json_wrap { wrap_body_in_ok(&body) } else { body };
+    let (body, return_annotation) = guard_panics(
+        body,
+        return_annotation,
+        &method.params,
+        opaque_types,
+        &mapper.enum_names,
+        false,
+    );
 
     let mut out = String::new();
     doc_emission::emit_rustdoc(&mut out, &method.doc, "    ");
@@ -550,6 +575,15 @@ pub(crate) fn gen_function_as_static_method(
     if is_php_bytes_return(&func.return_type) {
         return_annotation = override_bytes_return_type(&return_annotation);
     }
+
+    let (body, return_annotation) = guard_panics(
+        body,
+        return_annotation,
+        &visible_params,
+        type_sets.opaque,
+        type_sets.enums,
+        false,
+    );
 
     let mut out = String::new();
     doc_emission::emit_rustdoc(&mut out, &func.doc, "    ");

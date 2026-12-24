@@ -10,7 +10,7 @@ use heck::ToLowerCamelCase;
 
 use super::super::helpers::{
     gen_php_call_args, gen_php_call_args_with_let_bindings, gen_php_function_params, gen_php_named_let_bindings,
-    has_json_param, php_wrap_return,
+    guard_panics, has_json_param, php_wrap_return,
 };
 use super::params::{
     PhpEnumReturnSets, PhpFunctionTarget, PhpParamTypeSets, apply_bridge_none_substitutions,
@@ -58,6 +58,15 @@ pub(crate) fn gen_async_function_as_static_method(
     if is_php_bytes_return(&func.return_type) {
         return_annotation = override_bytes_return_type(&return_annotation);
     }
+
+    let (body, return_annotation) = guard_panics(
+        body,
+        return_annotation,
+        &visible_params,
+        type_sets.opaque,
+        type_sets.enums,
+        false,
+    );
 
     let mut out = String::new();
     doc_emission::emit_rustdoc(&mut out, &func.doc, "    ");
@@ -307,6 +316,15 @@ pub(crate) fn gen_async_instance_method(
     } else {
         return String::new();
     };
+
+    let (body, return_annotation) = guard_panics(
+        body,
+        return_annotation,
+        &method.params,
+        opaque_types,
+        &mapper.enum_names,
+        false,
+    );
 
     let mut out = String::new();
     doc_emission::emit_rustdoc(&mut out, &method.doc, "    ");

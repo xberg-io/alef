@@ -4,6 +4,7 @@ use ahash::AHashSet;
 
 use super::enum_defaults::{gen_string_to_enum_expr, get_direct_enum_named, get_vec_enum_named};
 use super::primitives::{core_prim_str, needs_i64_cast};
+use crate::codegen::checked_int::{checked_int_expr, checked_millis_expr};
 
 /// Detect whether a field's `TypeRef` references an untagged data enum.
 /// The PHP backend maps these to `serde_json::Value` in the binding struct, so
@@ -292,27 +293,27 @@ fn gen_php_field_expr_by_type(ty: &TypeRef, context: PhpFieldExprByTypeContext) 
 
 fn gen_php_primitive_cast_expr(name: &str, optional: bool, core_ty: &str) -> String {
     if optional {
-        format!("self.{name}.map(|v| v as {core_ty})")
+        format!("self.{name}.map(|v| {})", checked_int_expr("v", core_ty, name))
     } else {
-        format!("self.{name} as {core_ty}")
+        checked_int_expr(&format!("self.{name}"), core_ty, name)
     }
 }
 
 fn gen_php_duration_expr(name: &str, optional: bool, has_default: bool, core_path: &str) -> String {
     if optional {
-        format!("self.{name}.map(|v| std::time::Duration::from_millis(v as u64))")
+        format!("self.{name}.map(|v| {})", checked_millis_expr("v", name))
     } else if has_default {
         crate::backends::php::template_env::render(
             "php_duration_default_expr.jinja",
             crate::alef_context! {
                 value_expr => &format!("self.{name}"),
-                cast => " as u64",
+                millis => &checked_int_expr("v", "u64", name),
                 core_type => core_path,
                 field_name => name,
             },
         )
     } else {
-        format!("std::time::Duration::from_millis(self.{name} as u64)")
+        checked_millis_expr(&format!("self.{name}"), name)
     }
 }
 
@@ -352,9 +353,11 @@ fn gen_php_vec_field_expr(inner: &TypeRef, name: &str, optional: bool) -> String
         TypeRef::Primitive(p) if needs_i64_cast(p) => {
             let core_ty = core_prim_str(p);
             if optional {
-                format!("self.{name}.clone().map(|v| v.into_iter().map(|x| x as {core_ty}).collect())")
+                let cast = checked_int_expr("x", core_ty, name);
+                format!("self.{name}.clone().map(|v| v.into_iter().map(|x| {cast}).collect())")
             } else {
-                format!("self.{name}.clone().into_iter().map(|v| v as {core_ty}).collect()")
+                let cast = checked_int_expr("v", core_ty, name);
+                format!("self.{name}.clone().into_iter().map(|v| {cast}).collect()")
             }
         }
         _ => format!("self.{name}.clone()"),
@@ -365,10 +368,10 @@ fn gen_php_optional_field_expr(inner: &TypeRef, name: &str, is_boxed: bool) -> S
     match inner {
         TypeRef::Primitive(p) if needs_i64_cast(p) => {
             let core_ty = core_prim_str(p);
-            format!("self.{name}.map(|v| v as {core_ty})")
+            format!("self.{name}.map(|v| {})", checked_int_expr("v", core_ty, name))
         }
         TypeRef::Duration => {
-            format!("self.{name}.map(|v| std::time::Duration::from_millis(v as u64))")
+            format!("self.{name}.map(|v| {})", checked_millis_expr("v", name))
         }
         TypeRef::Named(_) => {
             if is_boxed {
@@ -383,7 +386,8 @@ fn gen_php_optional_field_expr(inner: &TypeRef, name: &str, is_boxed: bool) -> S
         TypeRef::Vec(vi) if matches!(vi.as_ref(), TypeRef::Primitive(p) if needs_i64_cast(p)) => {
             if let TypeRef::Primitive(p) = vi.as_ref() {
                 let core_ty = core_prim_str(p);
-                format!("self.{name}.clone().map(|v| v.into_iter().map(|x| x as {core_ty}).collect())")
+                let cast = checked_int_expr("x", core_ty, name);
+                format!("self.{name}.clone().map(|v| v.into_iter().map(|x| {cast}).collect())")
             } else {
                 format!("self.{name}.clone()")
             }

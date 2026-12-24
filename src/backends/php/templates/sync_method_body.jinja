@@ -8,6 +8,9 @@ match result {
         // For primitives, extract directly from Zval without JSON parsing
 {% if return_type == "bool" %}
         let int_val = val.long().unwrap_or_default() != 0;
+{% elif is_integer_return %}
+        let host_value = val.long().unwrap_or_default();
+        let int_val = {{ return_type }}::try_from(host_value).map_err(|_| {{ range_error_expr }})?;
 {% else %}
         let int_val = val.long().unwrap_or_default() as {{ return_type }};
 {% endif %}
@@ -45,6 +48,11 @@ match result {
     Ok(val) => match val.long() {
 {% if return_type == "bool" %}
         Some(v) => v != 0,
+{% elif is_integer_return %}
+        Some(v) => {{ return_type }}::try_from(v).unwrap_or_else(|_| {
+            tracing::warn!(wrapper = "{{ wrapper }}", method = "{{ method_name }}", value = v, "host returned an integer outside the {{ return_type }} range; returning default");
+            Default::default()
+        }),
 {% else %}
         Some(v) => v as {{ return_type }},
 {% endif %}

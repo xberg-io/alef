@@ -7,6 +7,7 @@ use crate::core::ir::{CoreWrapper, ParamDef, TypeRef};
 use ahash::AHashSet;
 
 use super::primitives::{core_prim_str, needs_i64_cast};
+use crate::codegen::checked_int::{checked_int_expr, checked_millis_expr};
 
 /// Return true if any field of the type (recursively through Optional/Vec) is a Named type
 /// that is an enum. PHP maps enum Named types to String, so From/Into impls would need
@@ -252,9 +253,9 @@ pub(crate) fn gen_php_call_args_vec(
                 TypeRef::Primitive(prim) if needs_i64_cast(prim) => {
                     let core_ty = core_prim_str(prim);
                     if p.optional {
-                        format!("{php_name}.map(|v| v as {})", core_ty)
+                        format!("{php_name}.map(|v| {})", checked_int_expr("v", core_ty, &p.name))
                     } else {
-                        format!("{php_name} as {}", core_ty)
+                        checked_int_expr(&php_name, core_ty, &p.name)
                     }
                 }
                 TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
@@ -384,9 +385,9 @@ pub(crate) fn gen_php_call_args_vec(
                 }
                 TypeRef::Duration => {
                     if p.optional {
-                        format!("{php_name}.map(|v| std::time::Duration::from_millis(v.max(0) as u64))")
+                        format!("{php_name}.map(|v| {})", checked_millis_expr("v", &p.name))
                     } else {
-                        format!("std::time::Duration::from_millis({php_name}.max(0) as u64)")
+                        checked_millis_expr(&php_name, &p.name)
                     }
                 }
                 TypeRef::Json => php_json_decode_expr(&php_name, &p.name, p.optional),
@@ -543,9 +544,9 @@ pub(crate) fn gen_php_call_args_with_let_bindings_vec(
                 TypeRef::Primitive(prim) if needs_i64_cast(prim) => {
                     let core_ty = core_prim_str(prim);
                     if p.optional {
-                        format!("{php_name}.map(|v| v as {})", core_ty)
+                        format!("{php_name}.map(|v| {})", checked_int_expr("v", core_ty, &p.name))
                     } else {
-                        format!("{php_name} as {}", core_ty)
+                        checked_int_expr(&php_name, core_ty, &p.name)
                     }
                 }
                 TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
@@ -693,9 +694,9 @@ pub(crate) fn gen_php_call_args_with_let_bindings_vec(
                 }
                 TypeRef::Duration => {
                     if p.optional {
-                        format!("{php_name}.map(|v| std::time::Duration::from_millis(v.max(0) as u64))")
+                        format!("{php_name}.map(|v| {})", checked_millis_expr("v", &p.name))
                     } else {
-                        format!("std::time::Duration::from_millis({php_name}.max(0) as u64)")
+                        checked_millis_expr(&php_name, &p.name)
                     }
                 }
                 TypeRef::Json => php_json_decode_expr(&php_name, &p.name, p.optional),

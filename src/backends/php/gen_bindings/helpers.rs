@@ -1,4 +1,5 @@
 mod enum_defaults;
+mod panic_guard;
 mod params;
 mod primitives;
 mod return_wrapping;
@@ -7,6 +8,7 @@ mod struct_conversion;
 
 #[allow(unused_imports)]
 pub(crate) use enum_defaults::{gen_convertible_enum_tainted, gen_enum_tainted_from_binding_to_core};
+pub(crate) use panic_guard::{PANIC_GUARD_DEFINITION, guard_panics};
 pub(crate) use params::{
     gen_php_call_args, gen_php_call_args_with_let_bindings, gen_php_call_args_with_let_bindings_vec,
     gen_php_function_params, gen_php_named_let_bindings, has_enum_named_field, has_json_param,

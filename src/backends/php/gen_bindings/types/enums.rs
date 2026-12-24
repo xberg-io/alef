@@ -754,7 +754,7 @@ pub(crate) fn gen_flat_data_enum_variant_constructors(
     core_import: &str,
 ) -> Vec<String> {
     use super::super::helpers::{
-        gen_php_call_args_with_let_bindings_vec, gen_php_function_params, gen_php_named_let_bindings,
+        gen_php_call_args_with_let_bindings_vec, gen_php_function_params, gen_php_named_let_bindings, guard_panics,
         param_conversion_is_fallible,
     };
     use crate::codegen::generators::{collect_all_variant_constructors, variant_constructor_is_reachable};
@@ -832,6 +832,15 @@ pub(crate) fn gen_flat_data_enum_variant_constructors(
                 .params
                 .iter()
                 .any(|p| param_conversion_is_fallible(p, opaque_types, enum_names));
+            let (body, return_type) = if fallible {
+                (
+                    format!("{let_bindings}Ok({core_variant}.into())"),
+                    "PhpResult<Self>".to_string(),
+                )
+            } else {
+                (format!("{let_bindings}{core_variant}.into()"), "Self".to_string())
+            };
+            let (body, return_type) = guard_panics(body, return_type, &ctor.params, opaque_types, enum_names, false);
 
             Some(crate::backends::php::template_env::render(
                 "php_flat_enum_variant_constructor.jinja",
@@ -839,9 +848,8 @@ pub(crate) fn gen_flat_data_enum_variant_constructors(
                     php_name => to_php_name(&ctor.snake_name),
                     rust_fn_name => format!("_factory_{}", ctor.snake_name),
                     params => params,
-                    let_bindings => let_bindings,
-                    core_variant => core_variant,
-                    fallible => fallible,
+                    return_type => return_type,
+                    body => body,
                 },
             ))
         })

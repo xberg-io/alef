@@ -215,9 +215,15 @@ fn gen_from_binding_to_core_cfg_inner(
             }
             let binding_name_field = config.binding_field_name_owned(&typ.name, &field.name);
             if config.duration_field_is_optionalized(typ, field) {
-                let cast = if config.cast_large_ints_to_i64 { " as u64" } else { "" };
+                let millis = if config.checked_unsigned_casts {
+                    crate::codegen::checked_int::checked_int_expr("__v", "u64", &field.name)
+                } else if config.cast_large_ints_to_i64 {
+                    "__v as u64".to_string()
+                } else {
+                    "__v".to_string()
+                };
                 let statement = format!(
-                    "if let Some(__v) = val.{binding_name_field} {{ __result.{} = std::time::Duration::from_millis(__v{cast}); }}",
+                    "if let Some(__v) = val.{binding_name_field} {{ __result.{} = std::time::Duration::from_millis({millis}); }}",
                     field.name
                 );
                 statements.push(cfg_gated_statement(field, config, statement));
@@ -857,7 +863,23 @@ pub fn gen_from_lifetime_type_constructor(
                             || (config.cast_uints_to_i32 && needs_i32_cast(p));
                         if needs_cast {
                             let core_ty = core_prim_str(p);
-                            format!("val.{binding_field} as {core_ty}")
+                            if (config.cast_large_ints_to_f64 && needs_f64_cast(p))
+                                || (config.cast_uints_to_i32 && needs_i32_cast(p))
+                            {
+                                crate::codegen::checked_int::checked_r_number_expr(
+                                    &format!("val.{binding_field}"),
+                                    p,
+                                    &field.name,
+                                )
+                            } else if config.checked_unsigned_casts && needs_i64_cast(p) {
+                                crate::codegen::checked_int::checked_int_expr(
+                                    &format!("val.{binding_field}"),
+                                    core_ty,
+                                    &field.name,
+                                )
+                            } else {
+                                format!("val.{binding_field} as {core_ty}")
+                            }
                         } else {
                             format!("val.{binding_field}")
                         }

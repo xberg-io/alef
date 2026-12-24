@@ -2,14 +2,8 @@
    struct via the generated `From<core::Enum>` impl (`.into()`), reusing the same param/let-binding
    machinery method bodies use. Exposed to PHP under the snake name; Rust fn is `_factory_<snake>` to
    avoid colliding with the variant's `get_<flat>` accessor. A `Vec<NamedStruct>` field can fail to
-   decode, forcing a `PhpResult<Self>` return. #}
+   decode, and a converted value can be out of range, both forcing a `PhpResult<Self>` return. #}
 #[php(name = "{{ php_name }}")]
-{% if fallible -%}
-pub fn {{ rust_fn_name }}({{ params }}) -> PhpResult<Self> {
-    {{ let_bindings }}Ok({{ core_variant }}.into())
+pub fn {{ rust_fn_name }}({{ params }}) -> {{ return_type }} {
+    {{ body }}
 }
-{%- else -%}
-pub fn {{ rust_fn_name }}({{ params }}) -> Self {
-    {{ let_bindings }}{{ core_variant }}.into()
-}
-{%- endif %}

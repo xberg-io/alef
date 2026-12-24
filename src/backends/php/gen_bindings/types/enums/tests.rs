@@ -104,7 +104,10 @@ mod variant_constructor_tests {
             ..Default::default()
         };
         let code = run(&def, &mapper());
-        assert!(code.contains("pub fn _factory_llm(llm: &LlmConfig) -> Self"), "{code}");
+        assert!(
+            code.contains("pub fn _factory_llm(llm: &LlmConfig) -> PhpResult<Self>"),
+            "{code}"
+        );
         assert!(!code.contains("llm_core"), "must inline, no _core binding: {code}");
         assert!(
             code.contains("test_lib::Wrapper::Llm { llm: llm.clone().into() }.into()"),
@@ -246,7 +249,10 @@ mod variant_constructor_tests {
         };
         let code = run(&def, &mapper());
         assert!(
-            code.contains("test_lib::Sized_::Big { count: count as u64 }.into()"),
+            code.contains(
+                "test_lib::Sized_::Big { count: u64::try_from(count).unwrap_or_else(|_| \
+                 panic!(\"`count` is outside the valid u64 range\")) }.into()"
+            ),
             "{code}"
         );
     }

@@ -141,12 +141,12 @@ pub(crate) fn gen_enum_tainted_from_binding_to_core(
             && config.option_duration_on_defaults
             && typ.has_default
         {
-            let cast = if config.cast_large_ints_to_i64 { " as u64" } else { "" };
+            let millis = crate::codegen::checked_int::checked_int_expr("v", "u64", name);
             let conversion = crate::backends::php::template_env::render(
                 "php_duration_default_expr.jinja",
                 crate::alef_context! {
                     value_expr => &format!("val.{name}"),
-                    cast => cast,
+                    millis => millis,
                     core_type => &core_path,
                     field_name => name.as_str(),
                 },

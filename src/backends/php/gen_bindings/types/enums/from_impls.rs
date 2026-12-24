@@ -399,10 +399,11 @@ fn flat_enum_binding_to_core_field_expr(f: &crate::core::ir::FieldDef, flat_name
                 PrimitiveType::Isize => "isize",
                 _ => unreachable!(),
             };
+            let cast = crate::codegen::checked_int::checked_int_expr("v", core_ty, &f.name);
             if f.optional {
-                format!("val.{flat_name}.map(|v| v as {core_ty})")
+                format!("val.{flat_name}.map(|v| {cast})")
             } else {
-                format!("val.{flat_name}.map(|v| v as {core_ty}).unwrap_or_default()")
+                format!("val.{flat_name}.map(|v| {cast}).unwrap_or_default()")
             }
         }
         TypeRef::Primitive(_) | TypeRef::String => {
