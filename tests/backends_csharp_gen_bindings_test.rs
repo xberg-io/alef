@@ -158,6 +158,7 @@ fn test_duplicate_variant_names_across_error_enums_do_not_corrupt_files() {
     let config = make_config("sample_router", Some("SampleRouter"), true);
 
     let make_variant = |name: &str, doc: &str, is_unit: bool| ErrorVariant {
+        doc_hidden: false,
         name: name.to_string(),
         error_code: None,
         message_template: Some(format!("{}: {{0}}", name.to_lowercase())),

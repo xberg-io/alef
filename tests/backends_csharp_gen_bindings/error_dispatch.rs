@@ -14,6 +14,7 @@ fn error_api(name: &str) -> ApiSurface {
             rust_path: format!("test::{name}"),
             original_rust_path: String::new(),
             variants: vec![ErrorVariant {
+                doc_hidden: false,
                 name: "InvalidInput".to_string(),
                 error_code: None,
                 message_template: Some("invalid input: {0}".to_string()),

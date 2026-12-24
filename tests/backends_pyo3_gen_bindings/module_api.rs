@@ -563,6 +563,7 @@ fn test_error_types() {
             original_rust_path: String::new(),
             variants: vec![
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "NotFound".to_string(),
                     error_code: None,
                     fields: vec![],
@@ -574,6 +575,7 @@ fn test_error_types() {
                     is_tuple: false,
                 },
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "InvalidInput".to_string(),
                     error_code: None,
                     fields: vec![],
@@ -887,6 +889,7 @@ fn test_exceptions_py_reexports_native_classes() {
             original_rust_path: String::new(),
             variants: vec![
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "AuthenticationError".to_string(),
                     error_code: None,
                     fields: vec![],
@@ -898,6 +901,7 @@ fn test_exceptions_py_reexports_native_classes() {
                     is_tuple: false,
                 },
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "RateLimitedError".to_string(),
                     error_code: None,
                     fields: vec![],

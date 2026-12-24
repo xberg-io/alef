@@ -106,6 +106,7 @@ fn error_enum_conforms_to_error_protocol() {
             original_rust_path: String::new(),
             variants: vec![
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "NotFound".into(),
                     error_code: None,
                     message_template: Some("Resource not found".into()),
@@ -117,6 +118,7 @@ fn error_enum_conforms_to_error_protocol() {
                     doc: String::new(),
                 },
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "Timeout".into(),
                     error_code: None,
                     message_template: Some("Request timed out".into()),
@@ -167,6 +169,7 @@ fn error_enum_named_error_is_renamed_to_module_error() {
             rust_path: "demo_crate::Error".into(),
             original_rust_path: String::new(),
             variants: vec![ErrorVariant {
+                doc_hidden: false,
                 name: "NotFound".into(),
                 error_code: None,
                 message_template: Some("not found".into()),
@@ -222,6 +225,7 @@ fn error_enum_with_methods_emits_extension_properties() {
             original_rust_path: String::new(),
             variants: vec![
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "NotFound".into(),
                     error_code: None,
                     message_template: Some("not found".into()),
@@ -233,6 +237,7 @@ fn error_enum_with_methods_emits_extension_properties() {
                     doc: String::new(),
                 },
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "ServerError".into(),
                     error_code: None,
                     message_template: Some("server error".into()),

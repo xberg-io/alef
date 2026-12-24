@@ -141,6 +141,7 @@ type = "BatchCrawlStreamRequest"
             rust_path: "demo::DemoError".into(),
             original_rust_path: String::new(),
             variants: vec![ErrorVariant {
+                doc_hidden: false,
                 name: "Network".into(),
                 error_code: None,
                 message_template: None,

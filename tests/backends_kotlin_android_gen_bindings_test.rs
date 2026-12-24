@@ -1468,6 +1468,7 @@ fn make_tuple_error_api() -> ApiSurface {
             original_rust_path: String::new(),
             variants: vec![
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "ParseError".to_string(),
                     error_code: None,
                     message_template: Some("HTML parsing error: {0}".to_string()),
@@ -1505,6 +1506,7 @@ fn make_tuple_error_api() -> ApiSurface {
                     doc: String::new(),
                 },
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "Located".to_string(),
                     error_code: None,
                     message_template: Some("Error at {0}:{1}".to_string()),
@@ -1571,6 +1573,7 @@ fn make_tuple_error_api() -> ApiSurface {
                     doc: String::new(),
                 },
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "Unknown".to_string(),
                     error_code: None,
                     message_template: Some("unknown error".to_string()),
@@ -2373,6 +2376,7 @@ fn make_exclude_types_api() -> ApiSurface {
             rust_path: "demo::TowerError".into(),
             original_rust_path: String::new(),
             variants: vec![ErrorVariant {
+                doc_hidden: false,
                 name: "Generic".into(),
                 error_code: None,
                 message_template: Some("error".into()),

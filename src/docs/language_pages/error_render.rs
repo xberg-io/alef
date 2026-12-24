@@ -118,7 +118,7 @@ pub(super) fn render_error(err: &ErrorDef, api: &ApiSurface, lang: Language, ffi
         out.push('\n');
         out.push_str("| Exception | Description |\n");
         out.push_str("|-----------|-------------|\n");
-        for variant in &err.variants {
+        for variant in err.variants.iter().filter(|variant| !variant.doc_hidden) {
             let vname = python_exception_name(&variant.name, &err.name);
             let vdoc = if !variant.doc.is_empty() {
                 clean_doc_inline_in_api(&variant.doc, lang, api, Some(&err.name), ffi_prefix)
@@ -140,7 +140,7 @@ pub(super) fn render_error(err: &ErrorDef, api: &ApiSurface, lang: Language, ffi
         out.push('\n');
         out.push_str("| Variant | Description |\n");
         out.push_str("|---------|-------------|\n");
-        for variant in &err.variants {
+        for variant in err.variants.iter().filter(|variant| !variant.doc_hidden) {
             let vname = error_variant_identifier(&variant.name, &err.name, &api.errors, lang, ffi_prefix);
             let vdoc = if !variant.doc.is_empty() {
                 clean_doc_inline_in_api(&variant.doc, lang, api, Some(&err.name), ffi_prefix)

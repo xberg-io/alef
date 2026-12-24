@@ -309,6 +309,7 @@ fn result_function_checks_last_error_code() {
             rust_path: "demo::DemoError".into(),
             original_rust_path: String::new(),
             variants: vec![ErrorVariant {
+                doc_hidden: false,
                 name: "Connection".into(),
                 error_code: None,
                 message_template: None,
@@ -563,6 +564,7 @@ fn error_set_emits_zig_error_with_pascal_case_tags() {
             original_rust_path: String::new(),
             variants: vec![
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "connection_failed".into(),
                     error_code: None,
                     message_template: None,
@@ -574,6 +576,7 @@ fn error_set_emits_zig_error_with_pascal_case_tags() {
                     doc: String::new(),
                 },
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "timeout".into(),
                     error_code: None,
                     message_template: None,
@@ -677,6 +680,7 @@ fn opaque_handle_with_no_methods_is_emitted() {
             rust_path: "demo::DemoError".into(),
             original_rust_path: String::new(),
             variants: vec![ErrorVariant {
+                doc_hidden: false,
                 name: "NotFound".into(),
                 error_code: None,
                 message_template: None,

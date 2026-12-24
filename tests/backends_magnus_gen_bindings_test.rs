@@ -845,6 +845,7 @@ fn test_error_types() {
             original_rust_path: String::new(),
             variants: vec![
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "InvalidFormat".to_string(),
                     error_code: None,
                     fields: vec![],
@@ -856,6 +857,7 @@ fn test_error_types() {
                     is_tuple: false,
                 },
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "OutOfRange".to_string(),
                     error_code: None,
                     fields: vec![],

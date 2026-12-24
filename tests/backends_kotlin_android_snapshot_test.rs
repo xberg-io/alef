@@ -196,6 +196,7 @@ fn make_basic_api() -> ApiSurface {
             original_rust_path: String::new(),
             variants: vec![
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "InvalidInput".to_string(),
                     error_code: None,
                     message_template: Some("invalid input provided".to_string()),
@@ -207,6 +208,7 @@ fn make_basic_api() -> ApiSurface {
                     doc: "Input validation failed.".to_string(),
                 },
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "ProcessingFailed".to_string(),
                     error_code: None,
                     message_template: Some("processing failed".to_string()),

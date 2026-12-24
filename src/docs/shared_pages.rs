@@ -47,7 +47,11 @@ pub(super) fn generate_configuration_doc(
     out.push_str("## Configuration Reference\n\n");
     out.push_str("This page documents all configuration types and their defaults across all languages.\n\n");
 
-    let config_types: Vec<&TypeDef> = api.types.iter().filter(|ty| is_configuration_type(ty)).collect();
+    let config_types: Vec<&TypeDef> = api
+        .types
+        .iter()
+        .filter(|ty| is_configuration_type(ty) && !is_doc_hidden(&ty.binding_exclusion_reason))
+        .collect();
 
     for ty in &config_types {
         append_configuration_type(&mut out, ty, api);
@@ -98,7 +102,12 @@ pub(super) fn generate_types_doc(
     out.push_str("## Types Reference\n\n");
     out.push_str("All types defined by the library, grouped by category. Types are shown using Rust as the canonical representation.\n\n");
 
-    let types_to_doc: Vec<&TypeDef> = api.types.iter().filter(|t| !is_update_type(&t.name)).collect();
+    // Binding projection keeps service owner types, hidden ones included. ~keep
+    let types_to_doc: Vec<&TypeDef> = api
+        .types
+        .iter()
+        .filter(|t| !is_update_type(&t.name) && !is_doc_hidden(&t.binding_exclusion_reason))
+        .collect();
 
     if types_to_doc.is_empty() && api.enums.is_empty() {
         out.push_str("No types defined.\n");
@@ -495,7 +504,7 @@ fn append_error_type(out: &mut String, err: &crate::core::ir::ErrorDef, api: &Ap
     out.push('\n');
     out.push_str("| Variant | Message | Description |\n");
     out.push_str("|---------|---------|-------------|\n");
-    for variant in &err.variants {
+    for variant in err.variants.iter().filter(|variant| !variant.doc_hidden) {
         let tmpl = variant.message_template.as_deref().unwrap_or("");
         let vdoc = if !variant.doc.is_empty() {
             clean_doc_inline_in_api(&variant.doc, Language::Python, api, Some(&err.name), "")

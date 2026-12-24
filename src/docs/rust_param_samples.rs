@@ -1,5 +1,6 @@
 use crate::core::config::Language;
 use crate::core::ir::{ApiSurface, ParamDef, TypeRef};
+use crate::docs::is_doc_hidden;
 
 pub(crate) fn rust_param_sample(param: &ParamDef, ffi_prefix: &str, api: &ApiSurface) -> String {
     let signature = crate::docs::rust_types::rust_param_type_in(param, ffi_prefix, api);
@@ -333,11 +334,15 @@ fn uniquely_qualified_match<'a, T>(
 }
 
 fn enum_sample(enum_def: &crate::core::ir::EnumDef, original: &str) -> String {
-    let variant = enum_def
-        .variants
-        .iter()
+    let shown = || {
+        enum_def
+            .variants
+            .iter()
+            .filter(|variant| !is_doc_hidden(&variant.binding_exclusion_reason))
+    };
+    let variant = shown()
         .find(|variant| variant.is_default && variant.fields.is_empty())
-        .or_else(|| enum_def.variants.iter().find(|variant| variant.fields.is_empty()));
+        .or_else(|| shown().find(|variant| variant.fields.is_empty()));
     match variant {
         Some(variant) => format!("{original}::{}", variant.name),
         None => default_or_placeholder(original, enum_def.has_default),

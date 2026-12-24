@@ -662,6 +662,9 @@ pub struct ErrorVariant {
     #[serde(default)]
     pub is_tuple: bool,
     pub doc: String,
+    /// True for a `#[doc(hidden)]` variant: reference pages leave it out, bindings still map it. ~keep
+    #[serde(default)]
+    pub doc_hidden: bool,
 }
 
 impl ErrorVariant {

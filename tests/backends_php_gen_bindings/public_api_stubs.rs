@@ -11,6 +11,7 @@ fn test_multiple_types_with_shared_error() {
         original_rust_path: String::new(),
         variants: vec![
             ErrorVariant {
+                doc_hidden: false,
                 name: "IoError".to_string(),
                 error_code: None,
                 fields: vec![],
@@ -22,6 +23,7 @@ fn test_multiple_types_with_shared_error() {
                 is_tuple: false,
             },
             ErrorVariant {
+                doc_hidden: false,
                 name: "ParseError".to_string(),
                 error_code: None,
                 fields: vec![],

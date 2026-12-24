@@ -9,6 +9,7 @@ fn mirror_error_introspection_uses_safe_from_conversion_not_transmute() {
         original_rust_path: String::new(),
         variants: vec![
             ErrorVariant {
+                doc_hidden: false,
                 name: "Auth".to_string(),
                 error_code: None,
                 message_template: None,
@@ -23,6 +24,7 @@ fn mirror_error_introspection_uses_safe_from_conversion_not_transmute() {
                 doc: String::new(),
             },
             ErrorVariant {
+                doc_hidden: false,
                 name: "Timeout".to_string(),
                 error_code: None,
                 message_template: None,
@@ -157,6 +159,7 @@ fn mirror_error_from_impl_handles_optional_string_duration_and_sanitized_fields(
         original_rust_path: String::new(),
         variants: vec![
             ErrorVariant {
+                doc_hidden: false,
                 name: "Budget".to_string(),
                 error_code: None,
                 message_template: None,
@@ -171,6 +174,7 @@ fn mirror_error_from_impl_handles_optional_string_duration_and_sanitized_fields(
                 doc: String::new(),
             },
             ErrorVariant {
+                doc_hidden: false,
                 name: "RateLimit".to_string(),
                 error_code: None,
                 message_template: None,
@@ -185,6 +189,7 @@ fn mirror_error_from_impl_handles_optional_string_duration_and_sanitized_fields(
                 doc: String::new(),
             },
             ErrorVariant {
+                doc_hidden: false,
                 name: "Serialization".to_string(),
                 error_code: None,
                 message_template: None,
@@ -322,6 +327,7 @@ fn mirror_error_from_impl_uses_tuple_syntax_for_tuple_variants() {
         original_rust_path: String::new(),
         variants: vec![
             ErrorVariant {
+                doc_hidden: false,
                 name: "ExecutionError".to_string(),
                 error_code: None,
                 message_template: None,
@@ -333,6 +339,7 @@ fn mirror_error_from_impl_uses_tuple_syntax_for_tuple_variants() {
                 doc: String::new(),
             },
             ErrorVariant {
+                doc_hidden: false,
                 name: "NetworkError".to_string(),
                 error_code: None,
                 message_template: None,
@@ -347,6 +354,7 @@ fn mirror_error_from_impl_uses_tuple_syntax_for_tuple_variants() {
                 doc: String::new(),
             },
             ErrorVariant {
+                doc_hidden: false,
                 name: "SchemaError".to_string(),
                 error_code: None,
                 message_template: None,
@@ -358,6 +366,7 @@ fn mirror_error_from_impl_uses_tuple_syntax_for_tuple_variants() {
                 doc: String::new(),
             },
             ErrorVariant {
+                doc_hidden: false,
                 name: "Unknown".to_string(),
                 error_code: None,
                 message_template: None,

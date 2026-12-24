@@ -551,6 +551,32 @@ fn test_error_enum_retry_after_duration_method_is_extracted() {
     );
 }
 
+#[test]
+fn doc_hidden_error_variants_are_marked_and_skipped_ones_are_not() {
+    let source = r#"
+        #[derive(Debug, thiserror::Error)]
+        pub enum LoadError {
+            #[error("missing")]
+            Missing,
+            #[doc(hidden)]
+            #[error("internal")]
+            Internal,
+            #[cfg_attr(alef, alef(skip))]
+            #[error("skipped")]
+            Skipped,
+        }
+    "#;
+
+    let surface = extract_from_source(source);
+
+    let marked: Vec<(&str, bool)> = surface.errors[0]
+        .variants
+        .iter()
+        .map(|variant| (variant.name.as_str(), variant.doc_hidden))
+        .collect();
+    assert_eq!(marked, [("Missing", false), ("Internal", true), ("Skipped", false)]);
+}
+
 /// Generic public functions cannot be safely represented as a concrete binding
 /// surface unless explicit monomorphization metadata exists.
 

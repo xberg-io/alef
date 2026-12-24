@@ -415,6 +415,7 @@ fn test_exception_stubs() {
             original_rust_path: String::new(),
             variants: vec![
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "Download".to_string(),
                     error_code: None,
                     message_template: None,
@@ -426,6 +427,7 @@ fn test_exception_stubs() {
                     doc: "Download error.".to_string(),
                 },
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "ParseFailed".to_string(),
                     error_code: None,
                     message_template: None,

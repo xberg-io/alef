@@ -55,6 +55,7 @@ fn surface() -> ApiSurface {
             rust_path: format!("test_lib::{ERROR_NAME}"),
             original_rust_path: String::new(),
             variants: vec![ErrorVariant {
+                doc_hidden: false,
                 error_code: Some(100),
                 name: ERROR_VARIANT.to_string(),
                 message_template: None,

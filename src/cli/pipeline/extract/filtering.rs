@@ -23,6 +23,8 @@ const EXCLUDE_FIELDS_REASON: &str = "exclude.fields config";
 /// `extract_field` used by both `extract_field` call sites for struct and named-variant
 /// fields). Malformed entries (not exactly one `.` splitting a non-empty type and field
 /// name) are logged and skipped rather than panicking.
+///
+/// A field that already has a reason keeps it: the reference pages read `doc(hidden)` from it. ~keep
 pub(super) fn apply_exclude_fields(api: &mut ApiSurface, fields: &[String]) {
     apply_exclude_fields_with_warnings(api, fields, true);
 }
@@ -50,7 +52,9 @@ fn apply_exclude_fields_with_warnings(api: &mut ApiSurface, fields: &[String], w
             for field in &mut typ.fields {
                 if field.name == field_name {
                     field.binding_excluded = true;
-                    field.binding_exclusion_reason = Some(EXCLUDE_FIELDS_REASON.to_string());
+                    field
+                        .binding_exclusion_reason
+                        .get_or_insert_with(|| EXCLUDE_FIELDS_REASON.to_string());
                     matched = true;
                 }
             }
@@ -63,7 +67,9 @@ fn apply_exclude_fields_with_warnings(api: &mut ApiSurface, fields: &[String], w
                 for field in &mut variant.fields {
                     if field.name == field_name {
                         field.binding_excluded = true;
-                        field.binding_exclusion_reason = Some(EXCLUDE_FIELDS_REASON.to_string());
+                        field
+                            .binding_exclusion_reason
+                            .get_or_insert_with(|| EXCLUDE_FIELDS_REASON.to_string());
                         matched = true;
                     }
                 }

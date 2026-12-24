@@ -36,6 +36,7 @@ fn bool_return_in_error_union_emits_not_zero_conversion() {
             rust_path: "demo::DemoError".into(),
             original_rust_path: String::new(),
             variants: vec![ErrorVariant {
+                doc_hidden: false,
                 name: "Unauthorized".into(),
                 error_code: None,
                 message_template: None,
@@ -273,6 +274,7 @@ fn string_param_fallible_defers_free_after_c_call() {
             rust_path: "demo::DemoError".into(),
             original_rust_path: String::new(),
             variants: vec![ErrorVariant {
+                doc_hidden: false,
                 name: "NotFound".into(),
                 error_code: None,
                 message_template: None,
@@ -532,6 +534,7 @@ type = "CrawlStreamRequest"
             rust_path: "demo::DemoError".into(),
             original_rust_path: String::new(),
             variants: vec![ErrorVariant {
+                doc_hidden: false,
                 name: "Network".into(),
                 error_code: None,
                 message_template: None,
@@ -742,6 +745,7 @@ type = "CrawlStreamRequest"
             rust_path: "demo::DemoError".into(),
             original_rust_path: String::new(),
             variants: vec![ErrorVariant {
+                doc_hidden: false,
                 name: "Network".into(),
                 error_code: None,
                 message_template: None,

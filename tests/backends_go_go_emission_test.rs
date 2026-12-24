@@ -79,6 +79,7 @@ fn test_error_method_uses_pointer_receiver() {
             original_rust_path: String::new(),
             variants: vec![
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "ConfigError".to_string(),
                     error_code: None,
                     fields: vec![],
@@ -90,6 +91,7 @@ fn test_error_method_uses_pointer_receiver() {
                     has_from: false,
                 },
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "ParseError".to_string(),
                     error_code: None,
                     fields: vec![],

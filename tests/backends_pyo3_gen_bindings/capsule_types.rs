@@ -155,6 +155,7 @@ fn test_capsule_types_end_to_end() {
             rust_path: "sample_pack::Error".to_string(),
             original_rust_path: String::new(),
             variants: vec![ErrorVariant {
+                doc_hidden: false,
                 name: "NotFound".to_string(),
                 error_code: None,
                 message_template: Some("language not found: {0}".to_string()),

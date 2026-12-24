@@ -1,6 +1,7 @@
 use crate::core::config::Language;
 use crate::core::ir::{ApiSurface, DefaultValue, FieldDef, TypeDef, TypeRef};
 use crate::docs::enum_variant_ref::format_enum_variant_ref;
+use crate::docs::is_doc_hidden;
 use crate::docs::type_mapping::doc_type;
 
 struct DefaultRendering<'a> {
@@ -416,11 +417,12 @@ fn format_empty_enum(
         && let TypeRef::Named(type_name_str) = field_ty
         && let Some(enum_def) = api.enums.iter().find(|e| &e.name == type_name_str)
     {
-        let variant = enum_def
-            .variants
-            .iter()
-            .find(|v| v.is_default)
-            .or_else(|| enum_def.variants.first());
+        let variant = enum_def.variants.iter().find(|v| v.is_default).or_else(|| {
+            enum_def
+                .variants
+                .iter()
+                .find(|v| !is_doc_hidden(&v.binding_exclusion_reason))
+        });
         if let Some(v) = variant {
             return Some(format!(
                 "`{}`",

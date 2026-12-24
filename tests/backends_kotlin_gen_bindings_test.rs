@@ -394,6 +394,7 @@ fn unit_error_variant_emits_sealed_class() {
             original_rust_path: String::new(),
             variants: vec![
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "NotFound".into(),
                     error_code: None,
                     message_template: Some("Resource not found".into()),
@@ -405,6 +406,7 @@ fn unit_error_variant_emits_sealed_class() {
                     doc: String::new(),
                 },
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "Timeout".into(),
                     error_code: None,
                     message_template: Some("Request timed out".into()),
@@ -452,6 +454,7 @@ fn error_variant_with_fields_emits_data_class() {
             rust_path: "demo::ParseError".into(),
             original_rust_path: String::new(),
             variants: vec![ErrorVariant {
+                doc_hidden: false,
                 name: "InvalidFormat".into(),
                 error_code: None,
                 message_template: Some("Invalid format at line {0}".into()),
@@ -500,6 +503,7 @@ fn error_sealed_class_with_methods_emits_abstract_properties() {
             rust_path: "demo::ApiError".into(),
             original_rust_path: String::new(),
             variants: vec![ErrorVariant {
+                doc_hidden: false,
                 name: "NotFound".into(),
                 error_code: None,
                 message_template: Some("not found".into()),
@@ -1414,6 +1418,7 @@ fn make_enum_variant(name: &str, fields: Vec<FieldDef>) -> EnumVariant {
 
 fn make_error_variant(name: &str, fields: Vec<FieldDef>, message: &str) -> ErrorVariant {
     ErrorVariant {
+        doc_hidden: false,
         name: name.to_string(),
         error_code: None,
         message_template: Some(message.to_string()),

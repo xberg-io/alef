@@ -240,6 +240,7 @@ fn make_demo_api() -> ApiSurface {
             rust_path: "demo::DemoError".to_string(),
             original_rust_path: String::new(),
             variants: vec![ErrorVariant {
+                doc_hidden: false,
                 name: "ApiError".to_string(),
                 error_code: None,
                 message_template: Some("api error".to_string()),
@@ -848,6 +849,7 @@ fn real_ir_shape_optional_ref_result_async() {
             rust_path: "demo::DemoError".to_string(),
             original_rust_path: String::new(),
             variants: vec![ErrorVariant {
+                doc_hidden: false,
                 name: "Fail".to_string(),
                 error_code: None,
                 message_template: Some("fail".to_string()),

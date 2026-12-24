@@ -438,6 +438,7 @@ fn native_fallible_function_checks_error_code() {
             original_rust_path: String::new(),
             doc: String::new(),
             variants: vec![ErrorVariant {
+                doc_hidden: false,
                 name: "ParseFailed".to_string(),
                 error_code: None,
                 is_unit: true,

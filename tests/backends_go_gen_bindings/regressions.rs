@@ -404,6 +404,7 @@ fn test_opaque_error_type_uses_value_semantics() {
             rust_path: "test_lib::GraphQLError".to_string(),
             original_rust_path: String::new(),
             variants: vec![ErrorVariant {
+                doc_hidden: false,
                 name: "ValidationError".to_string(),
                 error_code: None,
                 fields: vec![],

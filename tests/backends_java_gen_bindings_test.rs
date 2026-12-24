@@ -287,6 +287,7 @@ fn every_single_string_super_call_has_a_matching_parent_constructor() {
             name: "XbergError".to_string(),
             rust_path: "test_lib::XbergError".to_string(),
             variants: vec![ErrorVariant {
+                doc_hidden: false,
                 name: "LoadError".to_string(),
                 error_code: None,
                 message_template: Some("load failed".to_string()),

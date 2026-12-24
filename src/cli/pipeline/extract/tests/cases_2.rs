@@ -57,6 +57,41 @@ fn apply_filters_marks_field_binding_excluded_when_listed_in_exclude_fields() {
     );
 }
 
+/// The reference pages hide `doc(hidden)` fields by their reason, so `exclude.fields` naming the
+/// same field must not replace it. ~keep
+#[test]
+fn exclude_fields_keeps_the_doc_hidden_reason_of_a_listed_field() {
+    let hidden = crate::core::ir::FieldDef {
+        name: "bar".to_string(),
+        binding_excluded: true,
+        binding_exclusion_reason: Some("doc(hidden)".to_string()),
+        ..crate::core::ir::FieldDef::default()
+    };
+    let mut foo = make_typedef("Foo");
+    foo.fields = vec![hidden.clone()];
+    let mut surface = surface_with(vec![foo], vec![]);
+    surface.enums = vec![crate::core::ir::EnumDef {
+        name: "Mode".to_string(),
+        rust_path: "test::Mode".to_string(),
+        variants: vec![crate::core::ir::EnumVariant {
+            name: "Custom".to_string(),
+            fields: vec![hidden],
+            ..Default::default()
+        }],
+        ..Default::default()
+    }];
+
+    let mut config = ResolvedCrateConfig::default();
+    config.exclude.fields = vec!["Foo.bar".to_string(), "Mode.bar".to_string()];
+
+    let result = apply_filters(surface, &config).expect("filters must resolve every configured entry");
+
+    for field in [&result.types[0].fields[0], &result.enums[0].variants[0].fields[0]] {
+        assert!(field.binding_excluded);
+        assert_eq!(field.binding_exclusion_reason.as_deref(), Some("doc(hidden)"));
+    }
+}
+
 /// A field whose named type is not part of the binding surface is sanitized to `String`, which
 /// erases the only record of what the Rust source actually declared. `type_rust_path` does not
 /// cover it: `extract_field_type_rust_path` returns `None` for a single-segment path, which is

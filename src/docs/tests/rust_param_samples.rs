@@ -196,3 +196,28 @@ fn wrapped_callback_keeps_its_input_types() {
         assert_valid_expression(&sample);
     }
 }
+
+#[test]
+fn enum_sample_never_names_a_doc_hidden_variant() {
+    let mut api = api_with_types();
+    api.enums = vec![crate::core::ir::EnumDef {
+        name: "Mode".to_string(),
+        rust_path: "mylib::Mode".to_string(),
+        variants: vec![
+            crate::core::ir::EnumVariant {
+                name: "Concealed".to_string(),
+                is_default: true,
+                binding_excluded: true,
+                binding_exclusion_reason: Some("doc(hidden)".to_string()),
+                ..Default::default()
+            },
+            crate::core::ir::EnumVariant {
+                name: "Visible".to_string(),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    }];
+    let sample = rust_original_param_sample(&param(TypeRef::Named("Mode".into()), "Mode"), Language::Rust, &api);
+    assert_eq!(sample.as_deref(), Some("Mode::Visible"));
+}

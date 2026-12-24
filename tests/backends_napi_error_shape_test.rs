@@ -72,6 +72,7 @@ fn api() -> ApiSurface {
             original_rust_path: String::new(),
             variants: vec![
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "RateLimited".to_string(),
                     error_code: None,
                     fields: vec![],
@@ -83,6 +84,7 @@ fn api() -> ApiSurface {
                     is_tuple: false,
                 },
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "Timeout".to_string(),
                     error_code: None,
                     fields: vec![],

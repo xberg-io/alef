@@ -182,6 +182,7 @@ fn test_error_types() {
             original_rust_path: String::new(),
             variants: vec![
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "NotFound".to_string(),
                     error_code: None,
                     fields: vec![],
@@ -193,6 +194,7 @@ fn test_error_types() {
                     is_tuple: false,
                 },
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "InvalidInput".to_string(),
                     error_code: None,
                     fields: vec![make_field("reason", TypeRef::String, false)],
@@ -293,6 +295,7 @@ fn test_async_function() {
             rust_path: "test_lib::FetchError".to_string(),
             original_rust_path: String::new(),
             variants: vec![ErrorVariant {
+                doc_hidden: false,
                 name: "NetworkError".to_string(),
                 error_code: None,
                 fields: vec![],
@@ -403,6 +406,7 @@ fn test_cfg_gated_async_function() {
             rust_path: "test_lib::EmbedError".to_string(),
             original_rust_path: String::new(),
             variants: vec![ErrorVariant {
+                doc_hidden: false,
                 name: "NotAvailable".to_string(),
                 error_code: None,
                 fields: vec![],

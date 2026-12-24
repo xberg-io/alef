@@ -59,6 +59,7 @@ fn function(name: &str, is_async: bool) -> FunctionDef {
 
 fn variant(name: &str) -> ErrorVariant {
     ErrorVariant {
+        doc_hidden: false,
         name: name.to_string(),
         error_code: None,
         fields: vec![],

@@ -89,6 +89,7 @@ fn sample_error() -> ErrorDef {
         original_rust_path: String::new(),
         variants: vec![
             ErrorVariant {
+                doc_hidden: false,
                 error_code: Some(100),
                 name: "ParseError".to_string(),
                 message_template: Some("HTML parsing error: {0}".to_string()),
@@ -100,6 +101,7 @@ fn sample_error() -> ErrorDef {
                 doc: String::new(),
             },
             ErrorVariant {
+                doc_hidden: false,
                 error_code: Some(101),
                 name: "IoError".to_string(),
                 message_template: Some("I/O error: {0}".to_string()),
@@ -111,6 +113,7 @@ fn sample_error() -> ErrorDef {
                 doc: String::new(),
             },
             ErrorVariant {
+                doc_hidden: false,
                 error_code: Some(102),
                 name: "Other".to_string(),
                 message_template: Some("Conversion error: {0}".to_string()),
@@ -280,6 +283,7 @@ fn test_unit_variant_pattern() {
         rust_path: "my_crate::MyError".to_string(),
         original_rust_path: String::new(),
         variants: vec![ErrorVariant {
+            doc_hidden: false,
             error_code: Some(100),
             name: "NotFound".to_string(),
             message_template: Some("not found".to_string()),
@@ -309,6 +313,7 @@ fn test_struct_variant_pattern() {
         rust_path: "my_crate::MyError".to_string(),
         original_rust_path: String::new(),
         variants: vec![ErrorVariant {
+            doc_hidden: false,
             error_code: Some(100),
             name: "Parsing".to_string(),
             message_template: Some("parsing error: {message}".to_string()),
@@ -351,6 +356,7 @@ fn test_error_converter_match_arms_are_newline_separated_and_indented() {
         original_rust_path: String::new(),
         variants: vec![
             ErrorVariant {
+                doc_hidden: false,
                 error_code: Some(100),
                 name: "Parsing".to_string(),
                 message_template: Some("parsing error: {message}".to_string()),
@@ -362,6 +368,7 @@ fn test_error_converter_match_arms_are_newline_separated_and_indented() {
                 doc: String::new(),
             },
             ErrorVariant {
+                doc_hidden: false,
                 error_code: Some(101),
                 name: "NotFound".to_string(),
                 message_template: Some("not found".to_string()),
@@ -431,6 +438,7 @@ fn test_napi_error_class_code_field_resolves_per_variant_and_unit_pattern_has_no
     error.name = "MyError".to_string();
     error.rust_path = "my_crate::MyError".to_string();
     error.variants = vec![ErrorVariant {
+        doc_hidden: false,
         error_code: Some(100),
         name: "NotFound".to_string(),
         message_template: None,
@@ -610,6 +618,7 @@ fn test_gen_go_error_struct_no_field_method_collision() {
         original_rust_path: String::new(),
         doc: String::new(),
         variants: vec![ErrorVariant {
+            doc_hidden: false,
             error_code: Some(100),
             name: "Network".to_string(),
             message_template: None,
@@ -894,6 +903,7 @@ fn test_acronym_aware_snake_phrase_plain_words() {
 #[test]
 fn test_variant_display_message_acronym_first_word() {
     let variant = ErrorVariant {
+        doc_hidden: false,
         error_code: Some(100),
         name: "Io".to_string(),
         message_template: Some("I/O error: {0}".to_string()),
@@ -911,6 +921,7 @@ fn test_variant_display_message_acronym_first_word() {
 #[test]
 fn test_variant_display_message_no_template_uses_acronyms() {
     let variant = ErrorVariant {
+        doc_hidden: false,
         error_code: Some(100),
         name: "IoError".to_string(),
         message_template: None,
@@ -927,6 +938,7 @@ fn test_variant_display_message_no_template_uses_acronyms() {
 #[test]
 fn test_variant_display_message_struct_template_no_leak() {
     let variant = ErrorVariant {
+        doc_hidden: false,
         error_code: Some(100),
         name: "Ocr".to_string(),
         message_template: Some("OCR error: {message}".to_string()),
@@ -950,6 +962,7 @@ fn test_go_sentinels_no_placeholder_leak() {
         original_rust_path: String::new(),
         variants: vec![
             ErrorVariant {
+                doc_hidden: false,
                 error_code: Some(100),
                 name: "Io".to_string(),
                 message_template: Some("IO error: {message}".to_string()),
@@ -961,6 +974,7 @@ fn test_go_sentinels_no_placeholder_leak() {
                 doc: String::new(),
             },
             ErrorVariant {
+                doc_hidden: false,
                 error_code: Some(100),
                 name: "Ocr".to_string(),
                 message_template: Some("OCR error: {message}".to_string()),
@@ -972,6 +986,7 @@ fn test_go_sentinels_no_placeholder_leak() {
                 doc: String::new(),
             },
             ErrorVariant {
+                doc_hidden: false,
                 error_code: Some(100),
                 name: "Timeout".to_string(),
                 message_template: Some("extraction timed out after {elapsed_ms}ms (limit: {limit_ms}ms)".to_string()),
@@ -1030,6 +1045,7 @@ fn test_variant_display_message_drops_what_surrounded_each_value() {
     ];
     for (template, expected) in cases {
         let variant = ErrorVariant {
+            doc_hidden: false,
             error_code: Some(100),
             name: "ParseError".to_string(),
             message_template: Some(template.to_string()),

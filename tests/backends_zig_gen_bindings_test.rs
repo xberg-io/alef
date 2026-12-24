@@ -191,6 +191,7 @@ fn error_set_includes_out_of_memory_and_return_type_is_single_error_set() {
             rust_path: "demo::DemoError".into(),
             original_rust_path: String::new(),
             variants: vec![ErrorVariant {
+                doc_hidden: false,
                 name: "Extraction".into(),
                 error_code: None,
                 message_template: None,

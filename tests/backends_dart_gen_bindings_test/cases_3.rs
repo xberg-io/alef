@@ -586,6 +586,7 @@ fn error_message_template_strips_placeholders_and_escapes_special_chars() {
             original_rust_path: String::new(),
             variants: vec![
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "Plugin".into(),
                     error_code: None,
                     message_template: Some("Plugin error in '{plugin_name}': {message}".into()),
@@ -600,6 +601,7 @@ fn error_message_template_strips_placeholders_and_escapes_special_chars() {
                     doc: String::new(),
                 },
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "WithBackslash".into(),
                     error_code: None,
                     message_template: Some("Path C:\\Users\\{name}".into()),
@@ -611,6 +613,7 @@ fn error_message_template_strips_placeholders_and_escapes_special_chars() {
                     doc: String::new(),
                 },
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "WithDollar".into(),
                     error_code: None,
                     message_template: Some("Cost: ${amount}".into()),

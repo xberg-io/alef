@@ -217,6 +217,7 @@ fn make_basic_api() -> ApiSurface {
             original_rust_path: String::new(),
             variants: vec![
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "InvalidInput".to_string(),
                     error_code: None,
                     message_template: Some("invalid input provided".to_string()),
@@ -228,6 +229,7 @@ fn make_basic_api() -> ApiSurface {
                     doc: "Input validation failed.".to_string(),
                 },
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "ProcessingFailed".to_string(),
                     error_code: None,
                     message_template: Some("processing failed".to_string()),
@@ -880,6 +882,7 @@ fn snapshot_tuple_field_as_vec() {
             rust_path: "demo::DemoError".to_string(),
             original_rust_path: String::new(),
             variants: vec![ErrorVariant {
+                doc_hidden: false,
                 name: "ExtractionFailed".to_string(),
                 error_code: None,
                 message_template: Some("keyword extraction failed".to_string()),

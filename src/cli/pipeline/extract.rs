@@ -28,7 +28,7 @@ use type_helpers::{
 };
 use validation::validate_extracted_api;
 
-const IR_CACHE_SCHEMA_VERSION: &str = "ir-cache-v4";
+const IR_CACHE_SCHEMA_VERSION: &str = "ir-cache-v5";
 
 /// Normalize references after Rust-only definitions have been removed from a binding projection.
 /// ~keep The source surface is sanitized while those definitions are intentionally still present,

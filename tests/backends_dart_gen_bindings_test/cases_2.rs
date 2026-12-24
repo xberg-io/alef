@@ -287,6 +287,7 @@ fn error_type_emits_sealed_class_hierarchy() {
             original_rust_path: String::new(),
             variants: vec![
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "NotFound".into(),
                     error_code: None,
                     message_template: Some("Resource not found".into()),
@@ -298,6 +299,7 @@ fn error_type_emits_sealed_class_hierarchy() {
                     doc: String::new(),
                 },
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "InvalidFormat".into(),
                     error_code: None,
                     message_template: Some("Invalid format at line {0}".into()),

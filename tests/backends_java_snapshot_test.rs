@@ -382,6 +382,7 @@ fn print_generated_java_code() {
             original_rust_path: String::new(),
             variants: vec![
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "IoError".to_string(),
                     error_code: None,
                     message_template: Some("I/O error".to_string()),
@@ -393,6 +394,7 @@ fn print_generated_java_code() {
                     doc: "File I/O error".to_string(),
                 },
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "ParseError".to_string(),
                     error_code: None,
                     message_template: Some("Parsing failed".to_string()),

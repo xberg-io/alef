@@ -554,6 +554,7 @@ fn mpp_error_sealed_class_in_common_main() {
             original_rust_path: String::new(),
             doc: String::new(),
             variants: vec![ErrorVariant {
+                doc_hidden: false,
                 name: "NotFound".into(),
                 error_code: None,
                 message_template: Some("not found".into()),

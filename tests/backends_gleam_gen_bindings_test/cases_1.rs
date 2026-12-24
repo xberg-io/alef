@@ -197,6 +197,7 @@ fn error_emits_custom_type() {
             original_rust_path: String::new(),
             variants: vec![
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "NotFound".into(),
                     error_code: None,
                     message_template: None,
@@ -208,6 +209,7 @@ fn error_emits_custom_type() {
                     doc: String::new(),
                 },
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "InvalidInput".into(),
                     error_code: None,
                     message_template: None,

@@ -48,6 +48,7 @@ fn make_api_with_binding_excluded_error() -> ApiSurface {
             original_rust_path: String::new(),
             variants: vec![
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "UnitVariant".to_string(),
                     error_code: None,
                     message_template: Some("unit variant".to_string()),
@@ -59,6 +60,7 @@ fn make_api_with_binding_excluded_error() -> ApiSurface {
                     doc: "Unit variant for testing.".to_string(),
                 },
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "TupleWithExcludedField".to_string(),
                     error_code: None,
                     message_template: Some("tuple with excluded field".to_string()),
@@ -73,6 +75,7 @@ fn make_api_with_binding_excluded_error() -> ApiSurface {
                     doc: "Tuple variant with a binding-excluded field.".to_string(),
                 },
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "StructWithExcludedField".to_string(),
                     error_code: None,
                     message_template: Some("struct with excluded field".to_string()),

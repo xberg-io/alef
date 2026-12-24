@@ -250,6 +250,7 @@ fn opaque_type_returned_from_free_function_emits_forwarder() {
             rust_path: "demo::Error".to_string(),
             original_rust_path: String::new(),
             variants: vec![ErrorVariant {
+                doc_hidden: false,
                 name: "Unknown".to_string(),
                 error_code: None,
                 message_template: Some("Unknown error".to_string()),

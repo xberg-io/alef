@@ -400,6 +400,7 @@ pub(crate) fn extract_error_enum(item: &syn::ItemEnum, crate_name: &str, module_
                 is_unit,
                 is_tuple,
                 doc: variant_doc,
+                doc_hidden: extract_binding_exclusion_reason(&v.attrs).as_deref() == Some("doc(hidden)"),
             }
         })
         .collect();

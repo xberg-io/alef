@@ -23,6 +23,7 @@ fn test_error_types() {
             original_rust_path: String::new(),
             variants: vec![
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "NotFound".to_string(),
                     error_code: None,
                     fields: vec![],
@@ -34,6 +35,7 @@ fn test_error_types() {
                     is_tuple: false,
                 },
                 ErrorVariant {
+                    doc_hidden: false,
                     name: "InvalidInput".to_string(),
                     error_code: None,
                     fields: vec![make_field("reason", TypeRef::String, false)],
@@ -93,6 +95,7 @@ fn coded_error_keeps_the_native_message_and_still_matches_its_sentinel() {
             rust_path: "test_lib::GoError".to_string(),
             original_rust_path: String::new(),
             variants: vec![ErrorVariant {
+                doc_hidden: false,
                 name: "Timeout".to_string(),
                 error_code: Some(1014),
                 fields: vec![

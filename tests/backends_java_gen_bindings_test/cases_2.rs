@@ -147,6 +147,7 @@ fn test_duplicate_error_variant_exception_classes_are_emitted_once() {
     let backend = JavaBackend;
     let config = make_test_config("dev.example");
     let duplicate_variant = ErrorVariant {
+        doc_hidden: false,
         name: "DepthLimitExceeded".to_string(),
         error_code: None,
         message_template: Some("depth limit exceeded".to_string()),

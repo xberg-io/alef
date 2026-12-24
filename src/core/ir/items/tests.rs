@@ -261,6 +261,7 @@ fn error_variant_field_coverage_witness(value: ErrorVariant) {
         is_unit: _,          // selects the unit-variant pattern shape
         is_tuple: _,         // selects the tuple-variant wildcard pattern `(..)`
         doc: _,              // doc-comment emission
+        doc_hidden: _,       // reference docs only; bindings still map a hidden variant
     } = value;
 }
 
