@@ -1138,7 +1138,9 @@ fn gen_free_function_impl(
             params => params,
             return_type => return_type,
             source_cfg => func.cfg.as_deref().unwrap_or(""),
-            return_len_key => returns_c_char(&func.return_type).then_some(ffi_name.as_str()),
+            // The `_len` companion exists under the base symbol only and every host calls that one, also
+            // after the `_owned` and `_cancellable` siblings. ~keep
+            return_len_key => returns_c_char(&func.return_type).then_some(base_ffi_name.as_str()),
             inline_callee => inline_callee.clone(),
         },
     );
@@ -1512,7 +1514,7 @@ fn gen_free_function_impl(
                         super::super::capsule::capsule_into_raw_expr(&val_expr)
                     )
                 } else if returns_c_char(&func.return_type) {
-                    gen_owned_c_char_to_c_with_len(&val_expr, &func.return_type, "            ", &ffi_name)
+                    gen_owned_c_char_to_c_with_len(&val_expr, &func.return_type, "            ", &base_ffi_name)
                 } else {
                     gen_owned_value_to_c(&val_expr, &func.return_type, "            ", enum_names, &ffi_name)
                 };
@@ -1540,7 +1542,7 @@ fn gen_free_function_impl(
             } else if capsule_cfg.is_some() {
                 format!("    {}", super::super::capsule::capsule_into_raw_expr(&result_expr))
             } else if returns_c_char(&func.return_type) {
-                gen_owned_c_char_to_c_with_len(&result_expr, &func.return_type, "    ", &ffi_name)
+                gen_owned_c_char_to_c_with_len(&result_expr, &func.return_type, "    ", &base_ffi_name)
             } else {
                 gen_owned_value_to_c(&result_expr, &func.return_type, "    ", enum_names, &ffi_name)
             };

@@ -625,3 +625,22 @@ fn a_large_cancellable_future_fits_a_small_host_stack() {
     "#,
     );
 }
+
+#[test]
+fn a_cancellable_string_export_records_its_length_under_the_primary_symbol() {
+    let mut api = async_api(true);
+    api.functions[0].return_type = TypeRef::String;
+
+    let source = generated_lib(&api, false);
+
+    // `ml_download_len` reads the primary's key, so a sibling writing its own would leave it stale.
+    let cancellable = body_of(&source, "ml_download_cancellable");
+    assert!(
+        cancellable.contains("set_last_return_len(\"ml_download\","),
+        "{cancellable}"
+    );
+    assert!(
+        !source.contains("set_last_return_len(\"ml_download_cancellable\""),
+        "{source}"
+    );
+}

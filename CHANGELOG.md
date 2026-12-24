@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or returns the default with a warning when the Rust method is infallible, instead of being cast. In R a fallible
   callback that returns no number now fails as well (#1241).
 - **Breaking** (FFI): bad arguments and bad JSON have their own last-error codes. A null pointer, invalid UTF-8, an unknown enum
+
+### Changed (breaking C ABI and generated bindings)
+
+- FFI: bad arguments and bad JSON have their own last-error codes. A null pointer, invalid UTF-8, an unknown enum
   value or an out-of-range index is now `InvalidArgument = 6` (was 1), and JSON that does not parse is
   `InvalidJson = 7` (was 2). Failing to serialize a result or read a stored value is `Conversion = 1` (was 2).
   Errors returned by constructors and service APIs keep their `#[alef(error_code = N)]` code, or 2, instead of a
@@ -69,6 +73,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- FFI: `{function}_len` returned a stale length after a free function's `_cancellable` or `_owned` sibling
+  returned a string; the sibling now records the length under the primary function's name.
 - Python: the native `__init__` stub typed `bytes` parameters as `bytes` only, so the generated facade, which can
   pass a `bytearray`, failed type checking. They are now `bytes | bytearray` (#1238).
 - Docs: the Rust reference page listed `#[doc(hidden)]` types, functions, enums, errors, fields and methods. No
