@@ -8,6 +8,6 @@ impl {{ bridge_name }} {
     /// All required fn pointers in `vtable` must be non-null.
     pub unsafe fn new(name: String, vtable: {{ vtable_name }}, user_data: *const std::ffi::c_void) -> Self {
 {{ cache_init_blocks }}
-        Self { vtable, user_data, cached_name: name, cached_version: String::new(), {{ field_inits }}}
+        Self { vtable, user_data, owns_user_data: Default::default(), cached_name: name, cached_version: String::new(), {{ field_inits }}}
     }
 }

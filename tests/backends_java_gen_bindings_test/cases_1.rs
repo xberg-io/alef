@@ -77,7 +77,7 @@ fn trait_bridge_string_return_is_not_json_quoted() {
         .as_str();
 
     assert!(
-        bridge.contains("MemorySegment jsonCs = arena.allocateFrom(callbackResult);"),
+        bridge.contains("MemorySegment jsonCs = allocateCallbackString(callbackResult);"),
         "Java trait callback string returns must pass raw UTF-8 through: {bridge}"
     );
     assert!(
@@ -178,7 +178,7 @@ fn trait_bridge_register_downcall_passes_vtable_address() {
     );
     assert!(
         bridge.contains(
-            "NativeLib.TEST_REGISTER_RENDERER.invoke(nameCs, bridge.vtableSegment(), MemorySegment.NULL, outErr)"
+            "NativeLib.TEST_REGISTER_RENDERER.invoke(nameCs, bridge.vtableSegment(), bridge.userDataSegment(), outErr)"
         ),
         "register helper should pass the vtable MemorySegment value, got:\n{bridge}"
     );

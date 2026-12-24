@@ -4,6 +4,8 @@
 pub struct {{ bridge_name }} {
     vtable: {{ vtable_name }},
     user_data: *const std::ffi::c_void,
+    /// Set once registration succeeds. Until then the caller still owns `user_data`.
+    owns_user_data: std::sync::atomic::AtomicBool,
     cached_name: String,
     cached_version: String,
 {%- if extra_fields %}

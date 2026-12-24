@@ -43,6 +43,7 @@ int main(void) {
         return EXIT_FAILURE;
     }
     {{ vtable_type }} vtable = {
+        .struct_size = sizeof({{ vtable_type }}),
 {% for callback in callbacks %}        .{{ callback.field }} = {{ callback.name }},
 {% endfor %}        .free_string = sample_release_callback_string,
         .free_user_data = sample_free_context,
@@ -50,6 +51,8 @@ int main(void) {
     char *error = NULL;
     int32_t status = {{ register_symbol }}("test-backend", &vtable, context, &error);
     if (status != 0) {
+        /* A failed registration leaves user_data with the caller. */
+        free(context);
         {{ free_string_symbol }}(error);
         return EXIT_FAILURE;
     }

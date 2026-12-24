@@ -14,6 +14,7 @@ static inline {{ c_vtable_struct }}* {{ vtable_constructor }}({{ ctor_params }})
 	{{ c_vtable_struct }}* vtable = ({{ c_vtable_struct }}*)malloc(sizeof({{ c_vtable_struct }}));
 	if (!vtable) return NULL;
 	memset(vtable, 0, sizeof({{ c_vtable_struct }}));
+	vtable->struct_size = sizeof({{ c_vtable_struct }});
 
 {%- for slot in method_slots %}
 {% if slot.has_default %}

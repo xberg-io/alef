@@ -479,6 +479,15 @@ fn make_vtable_emits_comptime_function_and_thunk() {
         "missing make_validator_vtable: {out}"
     );
     assert!(out.contains("IValidator{"), "missing vtable literal: {out}");
+    let size = out
+        .find("struct_size: usize = @sizeOf(c.struct_")
+        .expect("struct_size field");
+    let destructor = out.find("    free_string: ?*const fn").expect("free_string field");
+    let method = out.find("    validate: ?*const fn").expect("method field");
+    assert!(
+        size < destructor && destructor < method,
+        "field order must match the C layout: {out}"
+    );
     assert!(out.contains("@ptrCast(@alignCast(ud))"), "missing @ptrCast cast: {out}");
     assert!(out.contains("callconv(.c)"), "missing callconv(.c) in thunk: {out}");
     assert!(out.contains(".validate ="), "missing .validate thunk field: {out}");

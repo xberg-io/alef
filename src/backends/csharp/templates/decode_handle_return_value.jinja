@@ -1,0 +1,9 @@
+{{ indent }}{{ pascal }} returnValue;
+{{ indent }}try
+{{ indent }}{
+{{ indent }}    returnValue = NativeDecoders.{{ decoder }}(nativeResult);
+{{ indent }}}
+{{ indent }}finally
+{{ indent }}{
+{{ indent }}    NativeMethods.{{ pascal }}Free(nativeResult);
+{{ indent }}}

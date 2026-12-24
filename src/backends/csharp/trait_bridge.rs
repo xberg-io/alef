@@ -463,8 +463,43 @@ fn gen_single_trait_bridge(
 
     let mut vtable_slots = String::with_capacity(1024);
     let mut slot_names: Vec<String> = Vec::new();
+    // Slot 0 follows `struct_size`, so slot `i` sits at `(i + 1) * IntPtr.Size`.
     let mut offset = 0usize;
     let ptr_size = std::mem::size_of::<*const ()>();
+
+    slot_names.push("free_string".to_string());
+    vtable_slots.push_str(&render(
+        "vtable_slot_comment.jinja",
+        crate::alef_context! { slot_idx => offset, slot_name => "free_string" },
+    ));
+    vtable_slots.push_str("        var freeStringFn = new FreeStringFn(FreeStringCallback);\n");
+    vtable_slots.push_str(&render(
+        "vtable_slot_assign.jinja",
+        crate::alef_context! { slot_idx => offset, fn_var => "freeString" },
+    ));
+    vtable_slots.push_str(&render(
+        "vtable_write_intptr.jinja",
+        crate::alef_context! { byte_offset => (offset + 1) * ptr_size, fn_var => "freeString" },
+    ));
+    vtable_slots.push('\n');
+    offset += 1;
+
+    slot_names.push("free_user_data".to_string());
+    vtable_slots.push_str(&render(
+        "vtable_slot_comment.jinja",
+        crate::alef_context! { slot_idx => offset, slot_name => "free_user_data" },
+    ));
+    vtable_slots.push_str("        var freeFn = new FreeUserDataFn(FreeUserDataCallback);\n");
+    vtable_slots.push_str(&render(
+        "vtable_slot_assign.jinja",
+        crate::alef_context! { slot_idx => offset, fn_var => "free" },
+    ));
+    vtable_slots.push_str(&render(
+        "vtable_write_intptr.jinja",
+        crate::alef_context! { byte_offset => (offset + 1) * ptr_size, fn_var => "free" },
+    ));
+    vtable_slots.push('\n');
+    offset += 1;
 
     if has_super_trait {
         slot_names.push("name_fn".to_string());
@@ -479,7 +514,7 @@ fn gen_single_trait_bridge(
         ));
         vtable_slots.push_str(&render(
             "vtable_write_intptr.jinja",
-            crate::alef_context! { byte_offset => offset * ptr_size, fn_var => "name" },
+            crate::alef_context! { byte_offset => (offset + 1) * ptr_size, fn_var => "name" },
         ));
         vtable_slots.push('\n');
         offset += 1;
@@ -496,7 +531,7 @@ fn gen_single_trait_bridge(
         ));
         vtable_slots.push_str(&render(
             "vtable_write_intptr.jinja",
-            crate::alef_context! { byte_offset => offset * ptr_size, fn_var => "version" },
+            crate::alef_context! { byte_offset => (offset + 1) * ptr_size, fn_var => "version" },
         ));
         vtable_slots.push('\n');
         offset += 1;
@@ -513,7 +548,7 @@ fn gen_single_trait_bridge(
         ));
         vtable_slots.push_str(&render(
             "vtable_write_intptr.jinja",
-            crate::alef_context! { byte_offset => offset * ptr_size, fn_var => "init" },
+            crate::alef_context! { byte_offset => (offset + 1) * ptr_size, fn_var => "init" },
         ));
         vtable_slots.push('\n');
         offset += 1;
@@ -530,7 +565,7 @@ fn gen_single_trait_bridge(
         ));
         vtable_slots.push_str(&render(
             "vtable_write_intptr.jinja",
-            crate::alef_context! { byte_offset => offset * ptr_size, fn_var => "shutdown" },
+            crate::alef_context! { byte_offset => (offset + 1) * ptr_size, fn_var => "shutdown" },
         ));
         vtable_slots.push('\n');
         offset += 1;
@@ -548,7 +583,7 @@ fn gen_single_trait_bridge(
                 slot_name => &slot_name,
                 method_camel => &method_camel,
                 method_pascal => &method_pascal,
-                byte_offset => offset * ptr_size,
+                byte_offset => (offset + 1) * ptr_size,
                 is_optional_defaulted => is_delegate_forwardable_defaulted_method(trait_def, method),
                 trait_interface => format!("I{}", trait_pascal),
                 provider_interface => format!("I{}{}Provider", trait_pascal, method_pascal),
@@ -558,38 +593,6 @@ fn gen_single_trait_bridge(
         vtable_slots.push('\n');
         offset += 1;
     }
-
-    slot_names.push("free_string".to_string());
-    vtable_slots.push_str(&render(
-        "vtable_slot_comment.jinja",
-        crate::alef_context! { slot_idx => offset, slot_name => "free_string" },
-    ));
-    vtable_slots.push_str("        var freeStringFn = new FreeStringFn(FreeStringCallback);\n");
-    vtable_slots.push_str(&render(
-        "vtable_slot_assign.jinja",
-        crate::alef_context! { slot_idx => offset, fn_var => "freeString" },
-    ));
-    vtable_slots.push_str(&render(
-        "vtable_write_intptr.jinja",
-        crate::alef_context! { byte_offset => offset * ptr_size, fn_var => "freeString" },
-    ));
-    vtable_slots.push('\n');
-    offset += 1;
-
-    slot_names.push("free_user_data".to_string());
-    vtable_slots.push_str(&render(
-        "vtable_slot_comment.jinja",
-        crate::alef_context! { slot_idx => offset, slot_name => "free_user_data" },
-    ));
-    vtable_slots.push_str("        var freeFn = new FreeUserDataFn(FreeUserDataCallback);\n");
-    vtable_slots.push_str(&render(
-        "vtable_slot_assign.jinja",
-        crate::alef_context! { slot_idx => offset, fn_var => "free" },
-    ));
-    vtable_slots.push_str(&render(
-        "vtable_write_intptr.jinja",
-        crate::alef_context! { byte_offset => offset * ptr_size, fn_var => "free" },
-    ));
 
     let mut callbacks = String::with_capacity(4096);
 
@@ -916,8 +919,8 @@ fn gen_single_trait_bridge(
     callbacks.push('\n');
 
     // Size the allocation from the slots actually written rather than recomputing the
-    // arithmetic: the emitter writes slot `i` at `i * IntPtr.Size`, so a block narrower than
-    // the slot list would put the final `WriteIntPtr` past the allocation. ~keep
+    // arithmetic: the emitter writes slot `i` at `(i + 1) * IntPtr.Size`, so a block narrower
+    // than the slot list would put the final `WriteIntPtr` past the allocation. ~keep
     let num_vtable_fields = slot_names.len();
 
     out.push_str(&render(

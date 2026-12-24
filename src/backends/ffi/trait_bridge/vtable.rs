@@ -75,7 +75,7 @@ impl FfiBridgeGenerator {
 
         let vtable = self.vtable_name(spec);
         out.push_str(&crate::backends::ffi::template_env::render(
-            "vtable_free_user_data.jinja",
+            "vtable_struct_footer.jinja",
             crate::alef_context! {
                 vtable_name => &vtable,
             },

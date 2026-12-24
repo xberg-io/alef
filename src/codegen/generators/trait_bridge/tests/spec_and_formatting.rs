@@ -427,6 +427,8 @@ fn vtable_slot_names_follow_rust_declaration_order() {
     assert_eq!(
         vtable_slot_names(&trait_def, true, &[]),
         vec![
+            "free_string",
+            "free_user_data",
             "name_fn",
             "version_fn",
             "initialize_fn",
@@ -434,10 +436,8 @@ fn vtable_slot_names_follow_rust_declaration_order() {
             "process_image",
             "backend_type",
             "supported_languages",
-            "free_string",
-            "free_user_data",
         ],
-        "slots must be the four plugin slots, then own methods in declaration order, then destructors"
+        "slots must be the destructors, the four plugin slots, then own methods in declaration order"
     );
 }
 
@@ -485,7 +485,7 @@ fn vtable_slot_names_omit_only_super_trait_and_skipped_methods() {
 
     assert_eq!(
         vtable_slot_names(&trait_def, false, &["probe".to_string()]),
-        vec!["backend_type", "free_string", "free_user_data"],
+        vec!["free_string", "free_user_data", "backend_type"],
         "a super-trait method and an ffi_skip_methods entry are the only own methods without a slot"
     );
 }

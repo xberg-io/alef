@@ -321,7 +321,7 @@ fn bridge_class_does_not_json_quote_raw_string_results() {
     let body = files.bridge_content.as_str();
 
     assert!(
-        body.contains("MemorySegment jsonCs = arena.allocateFrom(callbackResult);"),
+        body.contains("MemorySegment jsonCs = allocateCallbackString(callbackResult);"),
         "String callback results must be returned as raw UTF-8, got:\n{body}"
     );
     assert!(
@@ -360,7 +360,7 @@ fn bridge_class_does_not_double_encode_excluded_named_json_results() {
         "excluded named return should surface as a raw JSON String, got:\n{body}"
     );
     assert!(
-        body.contains("MemorySegment jsonCs = arena.allocateFrom(callbackResult);"),
+        body.contains("MemorySegment jsonCs = allocateCallbackString(callbackResult);"),
         "excluded named JSON return must be passed through without writeValueAsString, got:\n{body}"
     );
 }
@@ -998,6 +998,8 @@ fn vtable_keeps_a_slot_for_a_method_returning_an_invisible_type() {
     assert_eq!(
         files.vtable_slot_names,
         vec![
+            "free_string",
+            "free_user_data",
             "name_fn",
             "version_fn",
             "initialize_fn",
@@ -1006,8 +1008,6 @@ fn vtable_keeps_a_slot_for_a_method_returning_an_invisible_type() {
             "supports_language",
             "backend_type",
             "supported_languages",
-            "free_string",
-            "free_user_data",
         ],
         "Java must claim one slot per Rust vtable field, in Rust declaration order"
     );
@@ -1021,16 +1021,16 @@ fn vtable_keeps_a_slot_for_a_method_returning_an_invisible_type() {
     assert_eq!(
         stub_writes,
         vec![
-            "initStubName(0L * ValueLayout.ADDRESS.byteSize());",
-            "initStubVersion(1L * ValueLayout.ADDRESS.byteSize());",
-            "initStubInitialize(2L * ValueLayout.ADDRESS.byteSize());",
-            "initStubShutdown(3L * ValueLayout.ADDRESS.byteSize());",
-            "initStubProcessImage(4L * ValueLayout.ADDRESS.byteSize());",
-            "initStubSupportsLanguage(5L * ValueLayout.ADDRESS.byteSize());",
-            "initStubBackendType(6L * ValueLayout.ADDRESS.byteSize());",
-            "initStubSupportedLanguages(7L * ValueLayout.ADDRESS.byteSize());",
-            "initStubFreeString(8L * ValueLayout.ADDRESS.byteSize());",
-            "initStubFreeUserData(9L * ValueLayout.ADDRESS.byteSize());",
+            "initStubFreeString(1L * ValueLayout.ADDRESS.byteSize());",
+            "initStubFreeUserData(2L * ValueLayout.ADDRESS.byteSize());",
+            "initStubName(3L * ValueLayout.ADDRESS.byteSize());",
+            "initStubVersion(4L * ValueLayout.ADDRESS.byteSize());",
+            "initStubInitialize(5L * ValueLayout.ADDRESS.byteSize());",
+            "initStubShutdown(6L * ValueLayout.ADDRESS.byteSize());",
+            "initStubProcessImage(7L * ValueLayout.ADDRESS.byteSize());",
+            "initStubSupportsLanguage(8L * ValueLayout.ADDRESS.byteSize());",
+            "initStubBackendType(9L * ValueLayout.ADDRESS.byteSize());",
+            "initStubSupportedLanguages(10L * ValueLayout.ADDRESS.byteSize());",
         ],
         "each stub must be written at its own index, in declaration order"
     );
@@ -1115,7 +1115,7 @@ fn writeback_process_stub_declares_out_document_and_marshals_it() {
     assert!(
         files.bridge_content.contains(
             "outDocument.reinterpret(ValueLayout.ADDRESS.byteSize()).set(ValueLayout.ADDRESS, 0, \
-                 arena.allocateFrom(__alef_wb_json))"
+                 allocateCallbackString(__alef_wb_json))"
         ),
         "handler must marshal the mutated document into the reply slot;\nactual:\n{}",
         files.bridge_content
@@ -1417,5 +1417,44 @@ fn two_mut_params_with_one_opaque_declare_no_reply_slot_and_write_nothing() {
         files.interface_content.contains("void process("),
         "{}",
         files.interface_content
+    );
+}
+
+/// Returned strings get an arena each, closed by `freeString`; the vtable leads with its size.
+#[test]
+fn bridge_frees_each_callback_string_and_sizes_the_vtable() {
+    let trait_def = make_trait("OcrBackend", vec![make_method("process", TypeRef::String, vec![])]);
+    let visible = all_named_visible(&trait_def.methods);
+    let files = gen_trait_bridge_files(
+        &trait_def,
+        "krz",
+        "dev.sample_crate",
+        true,
+        None,
+        None,
+        &visible,
+        &HashSet::new(),
+        &[],
+    );
+    let body = files.bridge_content.as_str();
+
+    for line in [
+        "this.vtable.set(ValueLayout.JAVA_LONG, 0L, VTABLE_SIZE);",
+        "ValueLayout.JAVA_LONG,",
+        "Arena stringArena = Arena.ofShared();",
+        "Arena stringArena = callbackStrings.remove(ptr.address());",
+        "stringArena.close();",
+        "MemorySegment message = allocateCallbackString(",
+        "allocateCallbackString(impl.name())",
+        "allocateCallbackString(impl.version())",
+        "Arena.global());",
+        "NATIVE_OWNED.put(bridge.userData, bridge);",
+        "NATIVE_OWNED.remove(bridge.userData);",
+    ] {
+        assert!(body.contains(line), "missing `{line}`:\n{body}");
+    }
+    assert!(
+        !body.contains(" arena.allocateFrom("),
+        "no callback string may live in the bridge arena:\n{body}"
     );
 }

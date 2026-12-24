@@ -419,6 +419,25 @@ pub fn emit_trait_bridge(
         },
     ));
 
+    let c_vtable_type = format!(
+        "c.struct_{}",
+        c_prefixed_type_name(prefix, &format!("{trait_name}VTable"))
+    );
+
+    // `struct_size` and the destructors lead, matching the C layout; methods are appended.
+    out.push_str("    /// Size of the C vtable; lets the library accept vtables from older layouts.\n");
+    out.push_str(&format!("    struct_size: usize = @sizeOf({c_vtable_type}),\n"));
+    out.push('\n');
+
+    out.push_str("    /// Called by the Rust runtime to release strings returned by callbacks.\n");
+    out.push_str("    free_string: ?*const fn (ptr: [*c]u8) callconv(.c) void = null,\n");
+    out.push('\n');
+
+    out.push_str("    /// Called by the Rust runtime when the bridge is dropped.\n");
+    out.push_str("    /// Use this to release any Zig-side state held via `user_data`.\n");
+    out.push_str("    free_user_data: ?*const fn (user_data: ?*anyopaque) callconv(.c) void = null,\n");
+    out.push('\n');
+
     if has_super_trait {
         out.push_str("    /// Return the plugin name into `out_name` (heap-allocated, caller frees).\n");
         out.push_str(
@@ -495,25 +514,12 @@ pub fn emit_trait_bridge(
         ));
     }
 
-    out.push_str("    /// Called by the Rust runtime to release strings returned by callbacks.\n");
-    out.push_str("    free_string: ?*const fn (ptr: [*c]u8) callconv(.c) void = null,\n");
-    out.push('\n');
-
-    out.push_str("    /// Called by the Rust runtime when the bridge is dropped.\n");
-    out.push_str("    /// Use this to release any Zig-side state held via `user_data`.\n");
-    out.push_str("    free_user_data: ?*const fn (user_data: ?*anyopaque) callconv(.c) void = null,\n");
-
     out.push_str("};\n");
     out.push('\n');
 
     if matches!(bridge_cfg.bind_via, BridgeBinding::FunctionParam) {
         let c_register = format!("c.{prefix}_register_{snake}");
         let c_unregister = format!("c.{prefix}_unregister_{snake}");
-        let c_vtable_type = format!(
-            "c.struct_{}",
-            c_prefixed_type_name(prefix, &format!("{trait_name}VTable"))
-        );
-
         out.push_str(&crate::backends::zig::template_env::render(
             "register_fn_doc1.jinja",
             crate::alef_context! {

@@ -344,6 +344,7 @@ mod tests {
         let header = concat!(
             "#include <stddef.h>\n#include <stdint.h>\n",
             "typedef struct SampleSampleBackendVTable {\n",
+            "size_t struct_size;\n",
             "int32_t (*name_fn)(const void *, char **, char **);\n",
             "int32_t (*version_fn)(const void *, char **, char **);\n",
             "int32_t (*initialize_fn)(const void *, char **);\n",

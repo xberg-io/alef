@@ -87,8 +87,8 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/vtable_struct_header.jinja"),
     ),
     (
-        "vtable_free_user_data.jinja",
-        include_str!("templates/vtable_free_user_data.jinja"),
+        "vtable_struct_footer.jinja",
+        include_str!("templates/vtable_struct_footer.jinja"),
     ),
     ("bridge_struct.jinja", include_str!("templates/bridge_struct.jinja")),
     ("bridge_drop.jinja", include_str!("templates/bridge_drop.jinja")),

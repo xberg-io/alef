@@ -72,8 +72,9 @@ public sealed class {{ trait_pascal }}Bridge : IDisposable {
     }
 
     private void BuildVtable() {
-        // Allocate unmanaged vtable struct (array of function pointers)
-        _vtable = global::System.Runtime.InteropServices.Marshal.AllocHGlobal(IntPtr.Size * {{ num_vtable_fields }});
+        // Allocate the unmanaged vtable struct: struct_size, then the function pointers
+        _vtable = global::System.Runtime.InteropServices.Marshal.AllocHGlobal(IntPtr.Size * {{ num_vtable_fields + 1 }});
+        global::System.Runtime.InteropServices.Marshal.WriteIntPtr(_vtable, 0, new IntPtr(IntPtr.Size * {{ num_vtable_fields + 1 }}));
 
 {{ vtable_slots }}
     }
@@ -179,7 +180,7 @@ public sealed class {{ trait_pascal }}Bridge : IDisposable {
                 }
                 bridge.Dispose();
                 var errorMsg = global::System.Runtime.InteropServices.Marshal.PtrToStringUTF8(outError) ?? "Unknown error";
-                global::System.Runtime.InteropServices.Marshal.FreeCoTaskMem(outError);
+                NativeMethods.FreeString(outError);
                 throw new InvalidOperationException($"Failed to register {name}: {errorMsg}");
             }
 

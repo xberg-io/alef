@@ -261,6 +261,8 @@ fn excluded_return_type_does_not_remove_a_vtable_slot() {
     assert_eq!(
         emitted_slot_comments(&bridges.content),
         vec![
+            "free_string",
+            "free_user_data",
             "name_fn",
             "version_fn",
             "initialize_fn",
@@ -268,13 +270,11 @@ fn excluded_return_type_does_not_remove_a_vtable_slot() {
             "supports_language_fn",
             "backend_type_fn",
             "supported_languages_fn",
-            "free_string",
-            "free_user_data",
         ],
         "every Rust vtable field must get a slot, at its own index"
     );
     assert!(
-        bridges.content.contains("Marshal.AllocHGlobal(IntPtr.Size * 9)"),
+        bridges.content.contains("Marshal.AllocHGlobal(IntPtr.Size * 10)"),
         "the block must stay as wide as the Rust vtable struct;\nactual:\n{}",
         bridges.content
     );

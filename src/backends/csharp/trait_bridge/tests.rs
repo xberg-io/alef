@@ -572,6 +572,8 @@ fn vtable_slots_follow_rust_vtable_field_order() {
     assert_eq!(
         emitted_slot_comments(&emitted.content),
         vec![
+            "free_string",
+            "free_user_data",
             "name_fn",
             "version_fn",
             "initialize_fn",
@@ -579,13 +581,11 @@ fn vtable_slots_follow_rust_vtable_field_order() {
             "supports_language_fn",
             "backend_type_fn",
             "supported_languages_fn",
-            "free_string",
-            "free_user_data",
         ],
         "each slot must be written once, at its own index, in declaration order"
     );
     assert!(
-        emitted.content.contains("Marshal.AllocHGlobal(IntPtr.Size * 9)"),
+        emitted.content.contains("Marshal.AllocHGlobal(IntPtr.Size * 10)"),
         "the block must be exactly as wide as the number of slots written into it;\nactual:\n{}",
         emitted.content
     );
@@ -607,33 +607,33 @@ fn ffi_skip_methods_do_not_claim_a_vtable_slot() {
     assert_eq!(
         emitted.vtable_slot_names[0].1,
         vec![
+            "free_string",
+            "free_user_data",
             "name_fn",
             "version_fn",
             "initialize_fn",
             "shutdown_fn",
             "supports_language",
             "supported_languages",
-            "free_string",
-            "free_user_data",
         ],
         "a skipped method is absent from the C ABI, so it must not occupy a C# slot"
     );
     assert_eq!(
         emitted_slot_comments(&emitted.content),
         vec![
+            "free_string",
+            "free_user_data",
             "name_fn",
             "version_fn",
             "initialize_fn",
             "shutdown_fn",
             "supports_language_fn",
             "supported_languages_fn",
-            "free_string",
-            "free_user_data",
         ],
         "the skipped method must not be written into the block either"
     );
     assert!(
-        emitted.content.contains("Marshal.AllocHGlobal(IntPtr.Size * 8)"),
+        emitted.content.contains("Marshal.AllocHGlobal(IntPtr.Size * 9)"),
         "the block must shrink with the slot list;\nactual:\n{}",
         emitted.content
     );
@@ -869,8 +869,9 @@ fn defaulted_method_is_optional_capability_interface_and_nil_vtable_slot_when_ab
         "provider-present branch must register the callback delegate:\n{content}"
     );
     let ptr_size = std::mem::size_of::<*const ()>();
-    // Slots: name, version, initialize, shutdown, render_result, capabilities.
-    let nil_slot = format!("WriteIntPtr(_vtable, {}, IntPtr.Zero)", 5 * ptr_size);
+    // Slots: struct_size, free_string, free_user_data, name, version, initialize, shutdown,
+    // render_result, capabilities.
+    let nil_slot = format!("WriteIntPtr(_vtable, {}, IntPtr.Zero)", 8 * ptr_size);
     assert!(
         content.contains(&nil_slot),
         "provider-absent branch must explicitly leave the vtable slot nil:\n{content}"
@@ -1286,4 +1287,24 @@ fn two_mut_params_with_one_opaque_declare_no_reply_slot_and_write_nothing() {
         "the vtable is ambiguous for two `&mut` params and passes no reply slot:\n{content}"
     );
     assert!(!content.contains("__wb_json"), "{content}");
+}
+
+/// `out_error` is a Rust string, so only the library's allocator may free it.
+#[test]
+fn registration_errors_are_freed_by_the_library_and_the_vtable_declares_its_size() {
+    let trait_def = ocr_shaped_trait();
+    let mut bridge_cfg = make_bridge_cfg("OcrBackend", Some("Plugin"));
+    bridge_cfg.unregister_fn = Some("unregister_ocr_backend".to_string());
+    bridge_cfg.clear_fn = Some("clear_ocr_backends".to_string());
+    let bridges = vec![("OcrBackend".to_string(), &bridge_cfg, &trait_def)];
+    let visible_types: HashSet<&str> = vec!["OcrBackend", "OcrBackendType"].into_iter().collect();
+
+    let content = gen_trait_bridges_file("SampleCrate", "sample_crate", &bridges, &visible_types).content;
+
+    assert_eq!(content.matches("NativeMethods.FreeString(outError);").count(), 4);
+    assert!(!content.contains("FreeCoTaskMem(outError)"), "{content}");
+    assert!(
+        content.contains("Marshal.WriteIntPtr(_vtable, 0, new IntPtr(IntPtr.Size * "),
+        "struct_size must be written first:\n{content}"
+    );
 }

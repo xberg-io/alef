@@ -41,6 +41,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   concurrently. A change the call makes through interior mutability held by value stays in the copy, and freeing
   the handle during the call drops the registry's object at once. `&mut` and non-`Clone` handles are unchanged
   (#1237).
+- Plugin vtables start with `size_t struct_size`, followed by `free_string` and `free_user_data`, then the plugin
+  and trait callbacks. Every offset moved, so vtables compiled against the old layout must be rebuilt. A caller
+  sets `struct_size` to `sizeof` its struct; the library reads no further, treats callbacks past it as null and
+  rejects a size that does not reach the end of `free_user_data`. New callbacks are appended. The Go, Java, C#
+  and Zig bridges and C snippets set it; hand-written hosts must too (#1236).
+- Plugin registration takes ownership of `user_data` only when it succeeds. On any non-zero return (or a 0 handle
+  from `*_bridge_new`) `free_user_data` is no longer called and the caller keeps ownership (#1236).
 
 ### Added
 
@@ -96,6 +103,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   floats were truncated. R visitor contexts and callback arguments no longer round 64-bit integers or wrap `u32`; an
   integer an R double cannot hold exactly raises an error (#1241).
 - FFI: creating a handle no longer scans every slot; freed slots are kept on a free list (#1237).
+- Java plugin bridges free each string returned by a callback when the library releases it, instead of keeping all
+  of them until the bridge closes. A bridge's upcall stubs now live until the library drops it, so `unregister`
+  and `clear` can no longer release stubs a running call is using (#1236).
+- C#: registration, unregistration and clear errors are freed with the library's `FreeString` instead of
+  `Marshal.FreeCoTaskMem`, and a native handle is freed when decoding its record throws (#1236).
 
 - WASM: a method of an opaque type that takes or returns an excluded type is no longer wrapped; the
   wrapper named a type the generated crate does not declare. The opaque type itself is still wrapped

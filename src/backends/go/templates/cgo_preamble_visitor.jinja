@@ -9,6 +9,7 @@ extern int32_t {{ callback.export_name }}({{ callback.c_sig }});
 static {{ vtable_c_type }} makeVisitorVTable(void) {
     {{ vtable_c_type }} vtbl;
     memset(&vtbl, 0, sizeof(vtbl));
+    vtbl.struct_size = sizeof(vtbl);
 {% for callback in callbacks %}
     vtbl.{{ callback.c_field }} = {{ callback.export_name }};
 {% endfor %}

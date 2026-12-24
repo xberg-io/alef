@@ -166,6 +166,7 @@ fn c_trait_bridge_vtable_recipe_counts_as_generated() {
         .expect("C trait bridge snippet");
     assert!(c.file.content.contains("register_sample_backend"));
     assert!(c.file.content.contains(".free_user_data = sample_free_context"));
+    assert!(c.file.content.contains(".struct_size = sizeof("));
 }
 
 #[test]

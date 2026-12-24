@@ -442,14 +442,14 @@ fn gen_bridge_file(
         vec![
             crate::alef_context! {
                 signature => "int handleName(MemorySegment userData, MemorySegment outName, MemorySegment outError)",
-                body => "outName.reinterpret(ValueLayout.ADDRESS.byteSize()).set(ValueLayout.ADDRESS, 0, arena.allocateFrom(impl.name()))",
+                body => "outName.reinterpret(ValueLayout.ADDRESS.byteSize()).set(ValueLayout.ADDRESS, 0, allocateCallbackString(impl.name()))",
                 error_return => "1",
                 void_call => true,
                 success_return => "0",
             },
             crate::alef_context! {
                 signature => "int handleVersion(MemorySegment userData, MemorySegment outVersion, MemorySegment outError)",
-                body => "outVersion.reinterpret(ValueLayout.ADDRESS.byteSize()).set(ValueLayout.ADDRESS, 0, arena.allocateFrom(impl.version()))",
+                body => "outVersion.reinterpret(ValueLayout.ADDRESS.byteSize()).set(ValueLayout.ADDRESS, 0, allocateCallbackString(impl.version()))",
                 error_return => "1",
                 void_call => true,
                 success_return => "0",
@@ -473,8 +473,26 @@ fn gen_bridge_file(
         vec![]
     };
 
-    let mut stubs: Vec<Value> = vec![];
-    let mut slot_names: Vec<String> = vec![];
+    // The vtable leads with its destructors, after `struct_size`: `vtable_slot_names` order.
+    let mut stubs: Vec<Value> = vec![
+        crate::alef_context! {
+            var_name => "stubFreeString",
+            pascal_name => "FreeString",
+            handle_name => "freeString",
+            return_type => "void.class",
+            method_type_params => "MemorySegment.class",
+            descriptor_return => "ValueLayout.ADDRESS",
+            descriptor_params => "ValueLayout.ADDRESS",
+            returns_void => true,
+            is_default => false,
+            method_name => "",
+        },
+        crate::alef_context! {
+            pascal_name => "FreeUserData",
+            shared_segment => "FREE_USER_DATA_STUB",
+        },
+    ];
+    let mut slot_names: Vec<String> = vec!["free_string".to_string(), "free_user_data".to_string()];
     if has_super_trait {
         let lifecycle_stubs = vec![
             (
@@ -798,37 +816,10 @@ fn gen_bridge_file(
 
     let num_methods = bridge_methods.len();
     let num_super_slots = if has_super_trait { 4usize } else { 0usize };
-    stubs.push(crate::alef_context! {
-        var_name => "stubFreeString",
-        pascal_name => "FreeString",
-        handle_name => "freeString",
-        return_type => "void.class",
-        method_type_params => "MemorySegment.class",
-        descriptor_return => "ValueLayout.ADDRESS",
-        descriptor_params => "ValueLayout.ADDRESS",
-        returns_void => true,
-        is_default => false,
-        method_name => "",
-    });
-
-    stubs.push(crate::alef_context! {
-        var_name => "stubFreeUserData",
-        pascal_name => "FreeUserData",
-        handle_name => "freeUserData",
-        return_type => "void.class",
-        method_type_params => "MemorySegment.class",
-        descriptor_return => "ValueLayout.ADDRESS",
-        descriptor_params => "ValueLayout.ADDRESS",
-        returns_void => true,
-        is_default => false,
-        method_name => "",
-    });
-    slot_names.push("free_string".to_string());
-    slot_names.push("free_user_data".to_string());
 
     // Size the struct layout from the stubs actually written rather than recomputing
-    // the arithmetic: the template writes stub `i` at `i * ADDRESS.byteSize()`, so a
-    // layout narrower than the stub list would place the final upcall past the
+    // the arithmetic: the template writes stub `i` at `(i + 1) * ADDRESS.byteSize()`, past
+    // `struct_size`, so a layout narrower than the stub list would place the final upcall past the
     // allocation. ~keep
     let num_vtable_fields = stubs.len();
     let register_takes_name = has_super_trait;
@@ -885,7 +876,9 @@ fn gen_bridge_file(
         num_methods => num_methods,
         num_super_slots => num_super_slots,
         num_vtable_fields => num_vtable_fields,
-        vtable_layout_fields_list => vec!["ValueLayout.ADDRESS"; num_vtable_fields],
+        vtable_layout_fields_list => std::iter::once("ValueLayout.JAVA_LONG")
+            .chain(std::iter::repeat_n("ValueLayout.ADDRESS", num_vtable_fields))
+            .collect::<Vec<_>>(),
         lifecycle_methods => lifecycle_methods,
         stubs => stubs,
         methods => methods,

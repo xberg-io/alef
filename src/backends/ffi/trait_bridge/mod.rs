@@ -349,7 +349,8 @@ pub fn gen_bridge_new_free(prefix: &str, pascal_prefix: &str, trait_name: &str) 
     format!(
         r#"/// Create a new `{bridge_name}` from a vtable and opaque user_data pointer.
 ///
-/// Returns a heap-allocated `{bridge_name}` on success, or null if `vtable` is null.
+/// Returns a heap-allocated `{bridge_name}` on success, or 0 if `vtable` is null or its
+/// `struct_size` is too small; `user_data` then stays with the caller.
 /// The caller is responsible for calling `{fn_free}` exactly once when the bridge is
 /// no longer needed.
 ///
@@ -367,10 +368,21 @@ pub unsafe extern "C" fn {fn_new}(
     if vtable.is_null() {{
         return 0;
     }}
-    // SAFETY: vtable is non-null (checked above); caller guarantees it is valid for this call.
-    let bridge = unsafe {{ {bridge_name}::new(String::new(), *vtable, user_data) }};
+    // SAFETY: vtable is non-null (checked above); caller guarantees it is readable for the
+    // `struct_size` bytes it declares.
+    let Some(vtable) = (unsafe {{ {vtable_name}::read_sized(vtable) }}) else {{
+        return 0;
+    }};
+    // SAFETY: the caller guarantees `user_data` is usable by the bridge.
+    let bridge = unsafe {{ {bridge_name}::new(String::new(), vtable, user_data) }};
     match insert_handle(bridge) {{
-        Ok(handle) => handle,
+        Ok(handle) => {{
+            // Ownership of `user_data` transfers only now that the caller gets a handle.
+            let _ = with_handle::<{bridge_name}, _>(handle, |bridge| {{
+                bridge.owns_user_data.store(true, std::sync::atomic::Ordering::Release);
+            }});
+            handle
+        }}
         Err(error) => {{ set_handle_error(&error); 0 }}
     }}
     }})

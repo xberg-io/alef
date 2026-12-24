@@ -793,3 +793,163 @@ fn required_non_shared_ref_method_suppresses_ffi_default_delegates() {
         "required receiverless method must still be emitted in the bridge impl:\n{code}"
     );
 }
+
+/// Compiles the emitted vtable, bridge and registration code and drives it the way a C host
+/// built against another layout would.
+#[test]
+fn registration_reads_a_sized_vtable_and_frees_user_data_only_after_success() {
+    let trait_def = make_trait_def("Backend", vec![make_method("run", TypeRef::Unit, false, true)]);
+    let mut bridge_cfg = sample_bridge_cfg("Backend");
+    bridge_cfg.register_fn = Some("register_backend".to_string());
+    bridge_cfg.registry_getter = Some("registry".to_string());
+    let generator = FfiBridgeGenerator {
+        prefix: "ml".to_string(),
+        core_import: "my_lib".to_string(),
+        type_paths: std::collections::HashMap::new(),
+        error_type: "MyError".to_string(),
+        plugin_error_constructor: None,
+        lifetime_type_names: std::collections::HashSet::new(),
+    };
+    let spec = crate::codegen::generators::trait_bridge::TraitBridgeSpec {
+        trait_def: &trait_def,
+        bridge_config: &bridge_cfg,
+        core_import: "my_lib",
+        wrapper_prefix: "Ml",
+        type_paths: std::collections::HashMap::new(),
+        lifetime_type_names: std::collections::HashSet::new(),
+        error_type: "MyError".to_string(),
+        error_constructor: "MyError::from({msg})".to_string(),
+    };
+    let generated = [
+        generator.gen_vtable_struct(&spec),
+        generator.gen_bridge_struct(&spec),
+        generator.gen_bridge_drop(&spec),
+        generator.gen_constructor_impl(&spec),
+        generator.gen_registration_fn_impl(&spec),
+    ]
+    .join("\n");
+    let out_error =
+        crate::backends::ffi::template_env::render("ffi_set_out_error_helper.jinja", crate::alef_context! {});
+
+    let source = format!(
+        r#"#![allow(dead_code)]
+use std::sync::Arc;
+use std::sync::atomic::{{AtomicBool, AtomicUsize, Ordering}};
+
+mod my_lib {{
+    pub trait Backend: Send + Sync {{}}
+}}
+
+static REJECT: AtomicBool = AtomicBool::new(false);
+static FREED: AtomicUsize = AtomicUsize::new(0);
+static REGISTRY: std::sync::Mutex<Registry> = std::sync::Mutex::new(Registry(Vec::new()));
+
+struct Registry(Vec<Arc<dyn my_lib::Backend>>);
+
+impl Registry {{
+    fn register(&mut self, backend: Arc<dyn my_lib::Backend>) -> Result<(), String> {{
+        if REJECT.load(Ordering::SeqCst) {{
+            return Err("rejected".to_string());
+        }}
+        self.0.push(backend);
+        Ok(())
+    }}
+
+    fn remove(&mut self, _name: &str) -> Result<(), String> {{
+        self.0.clear();
+        Ok(())
+    }}
+}}
+
+struct Lock;
+
+impl Lock {{
+    fn write(&self) -> std::sync::MutexGuard<'static, Registry> {{
+        REGISTRY.lock().unwrap()
+    }}
+}}
+
+fn registry() -> Lock {{
+    Lock
+}}
+
+fn catch_ffi_panic<T>(_fallback: T, body: impl FnOnce() -> T) -> T {{
+    body()
+}}
+
+{out_error}
+
+{generated}
+
+impl my_lib::Backend for MlBackendBridge {{}}
+
+unsafe extern "C" fn free_string(_: *mut std::ffi::c_char) {{}}
+
+unsafe extern "C" fn free_user_data(_: *mut std::ffi::c_void) {{
+    FREED.fetch_add(1, Ordering::SeqCst);
+}}
+
+/// A vtable from a host that knows none of the callbacks.
+#[repr(C)]
+struct Shorter {{
+    struct_size: usize,
+    free_string: Option<unsafe extern "C" fn(*mut std::ffi::c_char)>,
+    free_user_data: Option<unsafe extern "C" fn(*mut std::ffi::c_void)>,
+}}
+
+fn register(struct_size: usize) -> i32 {{
+    let vtable = Shorter {{ struct_size, free_string: Some(free_string), free_user_data: Some(free_user_data) }};
+    let mut error: *mut std::ffi::c_char = std::ptr::null_mut();
+    // SAFETY: every pointer is valid for the call, and `struct_size` never exceeds `Shorter`.
+    let status = unsafe {{
+        ml_register_backend(
+            c"host".as_ptr(),
+            (&raw const vtable).cast(),
+            std::ptr::null(),
+            &raw mut error,
+        )
+    }};
+    if !error.is_null() {{
+        // SAFETY: the error string was allocated by `CString::into_raw`.
+        drop(unsafe {{ std::ffi::CString::from_raw(error) }});
+    }}
+    status
+}}
+
+fn main() {{
+    let full = std::mem::size_of::<Shorter>();
+    assert!(full < std::mem::size_of::<MlBackendVTable>(), "the host layout must be shorter");
+
+    assert_eq!(register(full), 0, "a shorter vtable is accepted");
+    assert_eq!(FREED.load(Ordering::SeqCst), 0, "a registered bridge keeps user_data");
+    REGISTRY.lock().unwrap().0.clear();
+    assert_eq!(FREED.load(Ordering::SeqCst), 1, "dropping a registered bridge frees user_data");
+
+    assert_eq!(register(full - 1), 1, "a vtable that stops inside the destructors is rejected");
+    assert_eq!(FREED.load(Ordering::SeqCst), 1);
+
+    REJECT.store(true, Ordering::SeqCst);
+    assert_eq!(register(full), 1, "the registry rejects the bridge");
+    assert_eq!(FREED.load(Ordering::SeqCst), 1, "a rejected registration leaves user_data with the caller");
+}}
+"#
+    );
+
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let source_path = directory.path().join("vtable.rs");
+    let binary_path = directory.path().join("vtable-test");
+    std::fs::write(&source_path, source).expect("write harness");
+    let compile = std::process::Command::new("rustc")
+        .current_dir(directory.path())
+        .args(["--edition=2024", "-o"])
+        .arg(&binary_path)
+        .arg(&source_path)
+        .output()
+        .expect("run rustc");
+    assert!(compile.status.success(), "{}", String::from_utf8_lossy(&compile.stderr));
+    let run = std::process::Command::new(&binary_path)
+        .current_dir(directory.path())
+        .output()
+        .expect("run vtable harness");
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+}

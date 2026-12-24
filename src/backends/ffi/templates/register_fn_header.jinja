@@ -9,9 +9,13 @@
 ///
 /// # Safety
 ///
-/// All function pointers in `vtable` must remain valid until the plugin is
+/// `vtable.struct_size` must be `sizeof` the struct the caller filled in. All
+/// function pointers in `vtable` must remain valid until the plugin is
 /// unregistered. `user_data` must be safe to use from any thread that calls
 /// into the plugin.
+///
+/// The library takes ownership of `user_data` only when this returns 0. On any
+/// other return `free_user_data` is not called and the caller keeps ownership.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn {{ full_register_name }}(
     name: *const std::ffi::c_char,
@@ -30,8 +34,14 @@ pub unsafe extern "C" fn {{ full_register_name }}(
         unsafe { ffi_set_out_error(out_error, "vtable must not be null") };
         return 1;
     }
-    // SAFETY: null check above guarantees vtable is a valid pointer.
-    let vtable_ref = unsafe { &*vtable };
+    // SAFETY: vtable is non-null (checked above) and, per this function's contract, readable for
+    // the `struct_size` bytes it declares.
+    let Some(vtable_copy) = (unsafe { {{ vtable_name }}::read_sized(vtable) }) else {
+        // SAFETY: out_error is validated by ffi_set_out_error itself (null-checked internally).
+        unsafe { ffi_set_out_error(out_error, "vtable.struct_size is too small") };
+        return 1;
+    };
+    let vtable_ref = &vtable_copy;
     if vtable_ref.free_string.is_none() {
         // SAFETY: out_error is validated by ffi_set_out_error itself (null-checked internally).
         unsafe { ffi_set_out_error(out_error, "vtable.free_string must not be null") };

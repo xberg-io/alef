@@ -85,15 +85,15 @@ fn excluded_return_type_does_not_remove_a_vtable_slot() {
     assert_eq!(
         stub_writes,
         vec![
-            "initStubName(0L * ValueLayout.ADDRESS.byteSize());",
-            "initStubVersion(1L * ValueLayout.ADDRESS.byteSize());",
-            "initStubInitialize(2L * ValueLayout.ADDRESS.byteSize());",
-            "initStubShutdown(3L * ValueLayout.ADDRESS.byteSize());",
-            "initStubSupportsLanguage(4L * ValueLayout.ADDRESS.byteSize());",
-            "initStubBackendType(5L * ValueLayout.ADDRESS.byteSize());",
-            "initStubSupportedLanguages(6L * ValueLayout.ADDRESS.byteSize());",
-            "initStubFreeString(7L * ValueLayout.ADDRESS.byteSize());",
-            "initStubFreeUserData(8L * ValueLayout.ADDRESS.byteSize());",
+            "initStubFreeString(1L * ValueLayout.ADDRESS.byteSize());",
+            "initStubFreeUserData(2L * ValueLayout.ADDRESS.byteSize());",
+            "initStubName(3L * ValueLayout.ADDRESS.byteSize());",
+            "initStubVersion(4L * ValueLayout.ADDRESS.byteSize());",
+            "initStubInitialize(5L * ValueLayout.ADDRESS.byteSize());",
+            "initStubShutdown(6L * ValueLayout.ADDRESS.byteSize());",
+            "initStubSupportsLanguage(7L * ValueLayout.ADDRESS.byteSize());",
+            "initStubBackendType(8L * ValueLayout.ADDRESS.byteSize());",
+            "initStubSupportedLanguages(9L * ValueLayout.ADDRESS.byteSize());",
         ],
         "every Rust vtable field must get a stub, at its own index"
     );

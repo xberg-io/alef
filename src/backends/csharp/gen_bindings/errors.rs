@@ -188,10 +188,10 @@ pub(super) fn emit_return_marshalling_indented(
             // The type carries a large byte field: build it through the field accessors so no
             // decimal JSON array crosses the boundary. ~keep
             let decoder = super::native_decode::decoder_name(type_name);
-            out.push_str(&format!(
-                "{indent}var returnValue = NativeDecoders.{decoder}(nativeResult);\n"
+            out.push_str(&render(
+                "decode_handle_return_value.jinja",
+                crate::alef_context! { indent, pascal, decoder },
             ));
-            out.push_str(&format!("{indent}NativeMethods.{pascal}Free(nativeResult);\n"));
             return;
         }
         if true_opaque_types.contains(type_name)
@@ -265,10 +265,10 @@ pub(super) fn emit_return_marshalling_indented(
                 let pascal = csharp_type_name(type_name);
                 if native_decode_plan.types.contains(type_name) {
                     let decoder = super::native_decode::decoder_name(type_name);
-                    out.push_str(&format!(
-                        "{indent}var returnValue = NativeDecoders.{decoder}(nativeResult);\n"
+                    out.push_str(&render(
+                        "decode_handle_return_value.jinja",
+                        crate::alef_context! { indent, pascal, decoder },
                     ));
-                    out.push_str(&format!("{indent}NativeMethods.{pascal}Free(nativeResult);\n"));
                     return;
                 }
                 if true_opaque_types.contains(type_name)

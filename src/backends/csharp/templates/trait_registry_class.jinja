@@ -54,7 +54,7 @@ public static class {{ registry_class }} {
                 }
                 bridge.Dispose();
                 var errorMsg = global::System.Runtime.InteropServices.Marshal.PtrToStringUTF8(outError) ?? "Unknown error";
-                global::System.Runtime.InteropServices.Marshal.FreeCoTaskMem(outError);
+                NativeMethods.FreeString(outError);
                 throw new InvalidOperationException($"Failed to register {name}: {errorMsg}");
             }
 
@@ -77,7 +77,7 @@ public static class {{ registry_class }} {
         var result = NativeMethods.Unregister{{ trait_pascal }}(name, out var outError);
         if (result != 0) {
             var errorMsg = global::System.Runtime.InteropServices.Marshal.PtrToStringUTF8(outError) ?? "Unknown error";
-            global::System.Runtime.InteropServices.Marshal.FreeCoTaskMem(outError);
+            NativeMethods.FreeString(outError);
             throw new InvalidOperationException($"Failed to unregister {name}: {errorMsg}");
         }
 
@@ -93,7 +93,7 @@ public static class {{ registry_class }} {
         var result = NativeMethods.Clear{{ trait_pascal }}(out var outError);
         if (result != 0) {
             var errorMsg = global::System.Runtime.InteropServices.Marshal.PtrToStringUTF8(outError) ?? "Unknown error";
-            global::System.Runtime.InteropServices.Marshal.FreeCoTaskMem(outError);
+            NativeMethods.FreeString(outError);
             throw new InvalidOperationException($"Failed to clear {{ trait_pascal }} registry: {errorMsg}");
         }
 

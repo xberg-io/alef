@@ -1,3 +1,8 @@
-{{ indent }}var returnValue = NativeDecoders.{{ class_name }}FromHandle(nativeResult);
-{{ indent }}NativeMethods.{{ class_name }}Free(nativeResult);
-{{ indent }}return returnValue;
+{{ indent }}try
+{{ indent }}{
+{{ indent }}    return NativeDecoders.{{ class_name }}FromHandle(nativeResult);
+{{ indent }}}
+{{ indent }}finally
+{{ indent }}{
+{{ indent }}    NativeMethods.{{ class_name }}Free(nativeResult);
+{{ indent }}}

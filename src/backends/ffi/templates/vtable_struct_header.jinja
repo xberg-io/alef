@@ -4,7 +4,17 @@
 ///
 /// All function pointers must be valid for the lifetime of any bridge created from
 /// this vtable.  `free_user_data`, when non-null, is called once with `user_data`
-/// when the bridge is dropped.
+/// when a successfully registered bridge is dropped.
+///
+/// Set `struct_size` to `sizeof` this struct. New callbacks are added at the end, so a
+/// caller built against an older layout keeps working: the callbacks it does not know
+/// about are treated as null.
 #[derive(Copy, Clone)]
 #[repr(C)]
 pub struct {{ vtable_name }} {
+    /// Size in bytes of the struct the caller filled in.
+    pub struct_size: usize,
+    /// Optional string destructor: called for strings returned by vtable callbacks.
+    pub free_string: Option<unsafe extern "C" fn(*mut std::ffi::c_char)>,
+    /// Optional destructor: called once with `user_data` when the bridge is dropped.
+    pub free_user_data: Option<unsafe extern "C" fn(*mut std::ffi::c_void)>,

@@ -591,6 +591,10 @@ fn test_gen_trait_bridges_file_generates_exported_trampolines() {
         code.contains("//export goOcrBackendFreeUserData"),
         "free_user_data trampoline must be exported"
     );
+    assert!(
+        code.contains("vtable->struct_size = sizeof("),
+        "the vtable must declare its size"
+    );
 }
 
 #[test]

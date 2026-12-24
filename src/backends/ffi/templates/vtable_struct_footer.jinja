@@ -1,0 +1,34 @@
+}
+
+// SAFETY: all fields are a size and function pointers, which are Send + Sync.
+unsafe impl Send for {{ vtable_name }} {}
+unsafe impl Sync for {{ vtable_name }} {}
+
+impl {{ vtable_name }} {
+    /// Copy a caller's vtable, reading no further than its `struct_size`. Callbacks past it are
+    /// left null. Returns `None` when `struct_size` does not cover the leading destructors.
+    ///
+    /// # Safety
+    ///
+    /// `vtable` must be non-null, aligned and readable for the `struct_size` bytes it declares.
+    // Unused when the bridge has neither a register nor a `new` function.
+    #[allow(dead_code)]
+    unsafe fn read_sized(vtable: *const Self) -> Option<Self> {
+        // SAFETY: `struct_size` is the first field of every layout.
+        let size = unsafe { vtable.cast::<usize>().read() };
+        if size < std::mem::offset_of!(Self, free_user_data) + std::mem::size_of::<usize>() {
+            return None;
+        }
+        let mut copy = std::mem::MaybeUninit::<Self>::zeroed();
+        // SAFETY: the copy is bounded by both layouts, and all-zero bytes are a valid value
+        // (a zero size and null function pointers).
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                vtable.cast::<u8>(),
+                copy.as_mut_ptr().cast::<u8>(),
+                size.min(std::mem::size_of::<Self>()),
+            );
+            Some(copy.assume_init())
+        }
+    }
+}

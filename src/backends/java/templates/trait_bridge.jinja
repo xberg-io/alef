@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 {% endif %}
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
@@ -38,7 +39,14 @@ public final class {{ bridge_class }} implements AutoCloseable {
     private static final ConcurrentHashMap<String, {{ bridge_class }}>
             {{ registry_field }} = new ConcurrentHashMap<>();
 
-    // C vtable: {{ num_vtable_fields }} fields ({{ num_super_slots }} plugin methods + {{ num_methods }} trait methods + free_string + free_user_data)
+    /** Bridges whose user_data the native registry owns, keyed by that pointer value. */
+    private static final ConcurrentHashMap<Long, {{ bridge_class }}>
+            NATIVE_OWNED = new ConcurrentHashMap<>();
+    private static final AtomicLong NEXT_USER_DATA = new AtomicLong();
+    // Never released: it runs while the bridge it frees closes the arena holding the other stubs.
+    private static final MemorySegment FREE_USER_DATA_STUB = createFreeUserDataStub();
+
+    // C vtable: struct_size + {{ num_vtable_fields }} function pointers (free_string + free_user_data + {{ num_super_slots }} plugin methods + {{ num_methods }} trait methods)
     private static final MemoryLayout VTABLE_LAYOUT = MemoryLayout.structLayout(
 {% for field in vtable_layout_fields_list %}
             {{ field }}{{ "," if not loop.last }}
@@ -48,6 +56,8 @@ public final class {{ bridge_class }} implements AutoCloseable {
 
     private final Arena arena;
     private final MemorySegment vtable;
+    private final long userData = NEXT_USER_DATA.incrementAndGet();
+    private final ConcurrentHashMap<Long, Arena> callbackStrings = new ConcurrentHashMap<>();
     private final I{{ trait_pascal }} impl;
 
     {{ bridge_class }}(final I{{ trait_pascal }} impl) {
@@ -55,6 +65,7 @@ public final class {{ bridge_class }} implements AutoCloseable {
         this.arena = Arena.ofShared();
         this.vtable = arena.allocate(VTABLE_SIZE);
         this.vtable.fill((byte) 0);
+        this.vtable.set(ValueLayout.JAVA_LONG, 0L, VTABLE_SIZE);
         try {
             initializeStubs();
         } catch (ReflectiveOperationException e) {
@@ -68,11 +79,16 @@ public final class {{ bridge_class }} implements AutoCloseable {
         // helper well under checkstyle's MethodLength cap, even for traits with
         // many methods (e.g. OcrBackend has ~15 stubs).
 {% for stub in stubs %}
-        initStub{{ stub.pascal_name }}({{ loop.index0 }}L * ValueLayout.ADDRESS.byteSize());
+        initStub{{ stub.pascal_name }}({{ loop.index }}L * ValueLayout.ADDRESS.byteSize());
 {% endfor %}
     }
 
 {% for stub in stubs %}
+{% if stub.shared_segment %}
+    private void initStub{{ stub.pascal_name }}(long offset) {
+        vtable.set(ValueLayout.ADDRESS, offset, {{ stub.shared_segment }});
+    }
+{% else %}
     private void initStub{{ stub.pascal_name }}(long offset) throws ReflectiveOperationException {
 {% if stub.is_default %}        if (!isOverridden("{{ stub.method_name }}")) {
             return;
@@ -86,10 +102,13 @@ public final class {{ bridge_class }} implements AutoCloseable {
             arena);
         vtable.set(ValueLayout.ADDRESS, offset, {{ stub.var_name }});
     }
+{% endif %}
 
 {% endfor %}
 
     MemorySegment vtableSegment() { return vtable; }
+
+    MemorySegment userDataSegment() { return MemorySegment.ofAddress(userData); }
 
 {% if lifecycle_methods %}
 {% for method in lifecycle_methods %}
@@ -117,7 +136,7 @@ public final class {{ bridge_class }} implements AutoCloseable {
 {% if method.writeback_local %}
             if (__alef_wb_result != null) {
                 String __alef_wb_json = {{ method.writeback_serialize }};
-                {{ method.writeback_out }}.reinterpret(ValueLayout.ADDRESS.byteSize()).set(ValueLayout.ADDRESS, 0, arena.allocateFrom(__alef_wb_json));
+                {{ method.writeback_out }}.reinterpret(ValueLayout.ADDRESS.byteSize()).set(ValueLayout.ADDRESS, 0, allocateCallbackString(__alef_wb_json));
             }
 {% endif %}
         } catch (Throwable e) {
@@ -137,10 +156,10 @@ public final class {{ bridge_class }} implements AutoCloseable {
 {% if method.has_return and method.marshal_result %}
             {{ method.return_type }} callbackResult = impl.{{ method.name }}({{ method.call_args }});
 {% if method.raw_result %}
-            MemorySegment jsonCs = arena.allocateFrom(callbackResult);
+            MemorySegment jsonCs = allocateCallbackString(callbackResult);
 {% else %}
             String json = JSON.writeValueAsString(callbackResult);
-            MemorySegment jsonCs = arena.allocateFrom(json);
+            MemorySegment jsonCs = allocateCallbackString(json);
 {% endif %}
             outResult.reinterpret(ValueLayout.ADDRESS.byteSize()).set(ValueLayout.ADDRESS, 0, jsonCs);
 {% elif method.has_return %}
@@ -152,7 +171,7 @@ public final class {{ bridge_class }} implements AutoCloseable {
             {{ method.writeback_return_type }} __alef_wb_result = impl.{{ method.name }}({{ method.call_args }});
             if (__alef_wb_result != null) {
                 String __alef_wb_json = {{ method.writeback_serialize }};
-                {{ method.writeback_out }}.reinterpret(ValueLayout.ADDRESS.byteSize()).set(ValueLayout.ADDRESS, 0, arena.allocateFrom(__alef_wb_json));
+                {{ method.writeback_out }}.reinterpret(ValueLayout.ADDRESS.byteSize()).set(ValueLayout.ADDRESS, 0, allocateCallbackString(__alef_wb_json));
             }
 {% else %}
             impl.{{ method.name }}({{ method.call_args }});
@@ -186,16 +205,52 @@ public final class {{ bridge_class }} implements AutoCloseable {
 
 {% endif %}
     private void writeError(MemorySegment outError, Throwable e) {
-        try { outError.reinterpret(ValueLayout.ADDRESS.byteSize()).set(ValueLayout.ADDRESS, 0, arena.allocateFrom(e.getClass().getSimpleName() + ": " + e.getMessage())); }
+        try {
+            MemorySegment message = allocateCallbackString(e.getClass().getSimpleName() + ": " + e.getMessage());
+            outError.reinterpret(ValueLayout.ADDRESS.byteSize()).set(ValueLayout.ADDRESS, 0, message);
+        }
         catch (Throwable ignored) { /* swallow */ }
     }
 
-    private void freeString(MemorySegment ptr) {
-        // Strings returned by Java callbacks are arena-owned and released when this bridge closes.
+    /** Copy a string handed to native code into an arena that {@code freeString} closes. */
+    private MemorySegment allocateCallbackString(String value) {
+        Arena stringArena = Arena.ofShared();
+        MemorySegment segment = stringArena.allocateFrom(value);
+        callbackStrings.put(segment.address(), stringArena);
+        return segment;
     }
 
-    private void freeUserData(MemorySegment userData) {
-        // User data is Java-side state (the impl object), not freed by Rust on drop.
+    private void freeString(MemorySegment ptr) {
+        Arena stringArena = callbackStrings.remove(ptr.address());
+        if (stringArena != null) {
+            stringArena.close();
+        }
+    }
+
+    private static MemorySegment createFreeUserDataStub() {
+        try {
+            return LINKER.upcallStub(
+                LOOKUP.findStatic({{ bridge_class }}.class, "freeUserData",
+                    MethodType.methodType(void.class, MemorySegment.class)),
+                FunctionDescriptor.ofVoid(ValueLayout.ADDRESS),
+                Arena.global());
+        } catch (ReflectiveOperationException e) {
+            throw new ExceptionInInitializerError(e);
+        }
+    }
+
+    /** Called by the native side when it drops a registered bridge: no callback can follow. */
+    private static void freeUserData(MemorySegment userData) {
+        {{ bridge_class }} bridge = NATIVE_OWNED.remove(userData.address());
+        if (bridge == null) {
+            return;
+        }
+        try {
+            bridge.close();
+        } catch (Throwable e) {
+            // An exception escaping an upcall terminates the JVM.
+            LOGGER.log(System.Logger.Level.WARNING, "failed to release bridge", e);
+        }
     }
 
     /** Read a NUL-terminated native C string safely without unbounded reinterpret. */
@@ -203,8 +258,16 @@ public final class {{ bridge_class }} implements AutoCloseable {
         return ptr.reinterpret(4096).getString(0);
     }
 
+    /** Release the upcall stubs. A no-op while the native registry still owns this bridge. */
     @Override
-    public void close() { arena.close(); }
+    public synchronized void close() {
+        if (NATIVE_OWNED.containsKey(userData) || !arena.scope().isAlive()) {
+            return;
+        }
+        callbackStrings.values().forEach(Arena::close);
+        callbackStrings.clear();
+        arena.close();
+    }
 
     /** Register a {{ trait_pascal }} implementation via Panama FFM upcall stubs. */
 {% if register_takes_name %}
@@ -221,7 +284,8 @@ public final class {{ bridge_class }} implements AutoCloseable {
                 var nameCs = nameArena.allocateFrom({{ name_expr }});
 {% endif %}
                 MemorySegment outErr = nameArena.allocate(ValueLayout.ADDRESS);
-                int rc = (int) (long) NativeLib.{{ prefix_upper }}_REGISTER_{{ trait_snake_upper }}.invoke(nameCs, bridge.vtableSegment(), MemorySegment.NULL, outErr);
+                NATIVE_OWNED.put(bridge.userData, bridge);
+                int rc = (int) (long) NativeLib.{{ prefix_upper }}_REGISTER_{{ trait_snake_upper }}.invoke(nameCs, bridge.vtableSegment(), bridge.userDataSegment(), outErr);
                 if (rc != 0) {
                     MemorySegment errPtr = outErr.get(ValueLayout.ADDRESS, 0);
                     String msg = errPtr.equals(MemorySegment.NULL) ? "registration failed (rc=" + rc + ")" : readNativeString(errPtr);
@@ -229,6 +293,8 @@ public final class {{ bridge_class }} implements AutoCloseable {
                 }
             }
         } catch (Throwable t) {
+            // A failed registration leaves user_data with the caller.
+            NATIVE_OWNED.remove(bridge.userData);
             bridge.close();
             if (t instanceof Exception e) {
                 throw e;

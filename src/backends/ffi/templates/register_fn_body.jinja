@@ -10,8 +10,8 @@
     };
 
     // SAFETY: vtable pointer and user_data validity is the caller's responsibility.
-    let bridge = unsafe { {{ bridge_name }}::new(plugin_name, *vtable_ref, user_data) };
-    let arc: Arc<dyn {{ trait_path }}> = Arc::new(bridge);
+    let bridge = Arc::new(unsafe { {{ bridge_name }}::new(plugin_name, *vtable_ref, user_data) });
+    let arc: Arc<dyn {{ trait_path }}> = bridge.clone();
 
     let registry = {{ registry_getter }}();
     let mut registry = registry.write();
@@ -21,6 +21,7 @@
         unsafe { ffi_set_out_error(out_error, &e.to_string()) };
         return 1;
     }
+    bridge.owns_user_data.store(true, std::sync::atomic::Ordering::Release);
     0
     })
 }

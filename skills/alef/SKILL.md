@@ -270,6 +270,9 @@ Set `[crates.ffi] abi_version` to stamp the header and library with a version th
 never on the message: 1 conversion, 2 unknown, 3 panic, 4 invalid handle, 5 cancelled, 6 invalid argument,
 7 invalid JSON, 100 and up your own `#[alef(error_code = N)]`.
 
+A hand-written plugin host sets the vtable's `struct_size` to `sizeof` the struct. Registration takes ownership of
+`user_data` only when it returns 0; otherwise free it yourself.
+
 ## Debugging
 
 Missing type or function:
