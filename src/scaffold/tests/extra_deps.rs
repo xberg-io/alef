@@ -212,6 +212,7 @@ fn test_scaffold_language_level_extra_deps_override_crate_level() {
         serde_rename_all: None,
         capsule_types: std::collections::HashMap::new(),
         release_gil: false,
+        kw_only_options: false,
         exclude_functions: vec![],
         exclude_types: vec![],
         extra_dependencies: python_extra,

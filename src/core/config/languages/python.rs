@@ -99,6 +99,10 @@ pub struct PythonConfig {
     /// wrappers included, releases it regardless of this setting.
     #[serde(default)]
     pub release_gil: bool,
+    /// When true, emit `kw_only=True` on every `options.py` dataclass, so fields can only be
+    /// passed by name. Off by default: turning it on breaks positional callers.
+    #[serde(default)]
+    pub kw_only_options: bool,
     /// Functions to exclude from Python binding generation.
     #[serde(default)]
     pub exclude_functions: Vec<String>,

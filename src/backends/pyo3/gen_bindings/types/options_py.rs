@@ -3,6 +3,7 @@
 use super::*;
 use crate::backends::pyo3::gen_stubs::{SHADOWABLE_BUILTIN_TYPES, qualify_shadowed_builtin_types};
 
+#[allow(clippy::too_many_arguments)]
 pub(in crate::backends::pyo3::gen_bindings) fn gen_options_py(
     api: &ApiSurface,
     module_name: &str,
@@ -11,6 +12,7 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_options_py(
     has_serde: bool,
     trait_bridges: &[crate::core::config::TraitBridgeConfig],
     adapters: &[crate::core::config::AdapterConfig],
+    kw_only: bool,
 ) -> String {
     use crate::core::ir::TypeRef;
 
@@ -349,7 +351,11 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_options_py(
         // `weakref_slot=True` gives the frozen config a weak-reference hook for the module-level
         // `_to_rust_*` cache (#1052). It is not a dataclass field: `dataclasses.fields()`,
         // `asdict()`, `replace()`, `repr` and `==` stay exactly the declared wire fields. ~keep
-        out.push_str("@dataclass(frozen=True, slots=True, weakref_slot=True)\n");
+        out.push_str(if kw_only {
+            "@dataclass(frozen=True, slots=True, weakref_slot=True, kw_only=True)\n"
+        } else {
+            "@dataclass(frozen=True, slots=True, weakref_slot=True)\n"
+        });
         out.push_str(&crate::backends::pyo3::template_env::render(
             "dataclass_header.jinja",
             crate::alef_context! { name => &typ.name },

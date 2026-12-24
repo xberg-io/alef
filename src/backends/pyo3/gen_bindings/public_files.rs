@@ -152,6 +152,7 @@ pub(super) fn generate_public_api(
         has_serde,
         &active_trait_bridges,
         &config.adapters,
+        config.python.as_ref().is_some_and(|python| python.kw_only_options),
     );
     files.push(generated_py_file(&output_base, "options.py", options_content));
 

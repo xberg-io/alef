@@ -26,6 +26,7 @@ fn python_config(exclude_types: &[&str], capsule_types: &[&str]) -> PythonConfig
             })
             .collect(),
         release_gil: false,
+        kw_only_options: false,
         exclude_functions: vec![],
         exclude_types: exclude_types.iter().map(|name| (*name).to_string()).collect(),
         extra_dependencies: Default::default(),

@@ -145,6 +145,16 @@ Use `include` for small curated APIs. Use `exclude` for large APIs where most
 public items should bind except known internal, generic, trait, or unsupported
 items.
 
+### Python keyword-only options
+
+```toml
+[crates.python]
+kw_only_options = true
+```
+
+With this key every `options.py` dataclass is `kw_only=True`, so a positional call raises `TypeError` instead of
+binding values in Rust field order. It is off by default because it breaks positional callers.
+
 ### Node 64-bit integers
 
 A Node binding declares Rust `u64` and `usize` as `number`. A result a JavaScript number cannot hold exactly

@@ -101,6 +101,7 @@ pub fn is_python_builtin_name(name: &str) -> bool {
 
 pub(super) const SHADOWABLE_BUILTIN_TYPES: &[&str] = &[
     "bytes",
+    "bytearray",
     "str",
     "int",
     "float",
@@ -177,8 +178,16 @@ pub(super) fn constructor_rust_type_to_python(rust_type: &str) -> &str {
 /// Struct constructors use typed PyO3 extraction, including enum fields.
 /// An enum's own `Enum(value)` constructor accepting str/int does not make
 /// extraction of that enum from a containing constructor coerce raw values.
+///
+/// A `bytes` parameter also takes `bytearray`, which the native extraction accepts and the
+/// generated facade's `_alef_to_bytes` returns. Containers of `bytes` are left alone: widening an
+/// invariant `list` or `dict` element would reject a caller's `list[bytes]`. ~keep
 pub(super) fn constructor_param_type(ty: &TypeRef) -> String {
-    python_type(ty)
+    match ty {
+        TypeRef::Bytes => "bytes | bytearray".to_string(),
+        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Bytes) => "bytes | bytearray | None".to_string(),
+        _ => python_type(ty),
+    }
 }
 
 /// Append the `to_json` entry for the types `gen_bindings::mod` injects that method into.

@@ -14,9 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unsafe values. The generated crate enables napi's `napi6` feature. Without the key the TypeScript declarations
   are unchanged (#1228). Integers outside the safe range inside a `serde_json::Value` also arrive as `bigint`,
   while `index.d.ts` still types the value `JsonValue`.
+  are unchanged (#1228).
+- `[crates.python] kw_only_options`: opt-in `kw_only=True` on every `options.py` dataclass, so a positional call
+  raises `TypeError` instead of binding values in Rust field order. Off by default (#1238).
 
 ### Fixed
 
+- Python: the native `__init__` stub typed `bytes` parameters as `bytes` only, so the generated facade, which can
+  pass a `bytearray`, failed type checking. They are now `bytes | bytearray` (#1238).
 - WASM: a method of an opaque type that takes or returns an excluded type is no longer wrapped; the
   wrapper named a type the generated crate does not declare. The opaque type itself is still wrapped
   (part of #1235).

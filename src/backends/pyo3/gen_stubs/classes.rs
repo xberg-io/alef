@@ -917,4 +917,35 @@ mod tests {
             "    def __init__(\n        self,\n        llm: LlmConfig,\n        alt_text: CaptionAltTextMode,\n        provider: CaptionProvider,\n    ) -> None: ..."
         );
     }
+
+    #[test]
+    fn type_init_stub_widens_bytes_parameters_to_accept_bytearray() {
+        let field = |name: &str, ty: TypeRef, optional: bool| FieldDef {
+            name: name.to_string(),
+            ty,
+            optional,
+            ..Default::default()
+        };
+        let typ = TypeDef {
+            name: "Payload".to_string(),
+            fields: vec![
+                field("data", TypeRef::Bytes, false),
+                field("extra", TypeRef::Bytes, true),
+                field("chunks", TypeRef::Vec(Box::new(TypeRef::Bytes)), false),
+            ],
+            has_default: true,
+            ..Default::default()
+        };
+
+        let stub = gen_type_init_stub(
+            &typ,
+            &ApiSurface::default(),
+            &ResolvedCrateConfig::default(),
+            &OptionsFieldBridges::default(),
+        );
+
+        assert!(stub.contains("data: bytes | bytearray = ..."), "{stub}");
+        assert!(stub.contains("extra: bytes | bytearray | None = None"), "{stub}");
+        assert!(stub.contains("chunks: list[bytes] = ..."), "{stub}");
+    }
 }

@@ -5720,6 +5720,11 @@
             "null"
           ]
         },
+        "kw_only_options": {
+          "default": false,
+          "description": "When true, emit `kw_only=True` on every `options.py` dataclass, so fields can only be\npassed by name. Off by default: turning it on breaks positional callers.",
+          "type": "boolean"
+        },
         "module_name": {
           "type": [
             "string",

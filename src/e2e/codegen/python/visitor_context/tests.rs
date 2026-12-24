@@ -446,6 +446,7 @@ fn python_config_excluding(exclude_types: &[&str]) -> crate::core::config::Pytho
         serde_rename_all: None,
         capsule_types: Default::default(),
         release_gil: false,
+        kw_only_options: false,
         exclude_functions: vec![],
         exclude_types: exclude_types.iter().map(|name| (*name).to_string()).collect(),
         extra_dependencies: Default::default(),

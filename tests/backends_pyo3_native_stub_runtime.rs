@@ -2,7 +2,7 @@ use alef::backends::pyo3::Pyo3Backend;
 use alef::core::backend::Backend;
 use alef::core::config::{NewAlefConfig, ResolvedCrateConfig};
 use alef::core::ir::{
-    ApiSurface, ErrorDef, ErrorVariant, FieldDef, FunctionDef, MethodDef, ReceiverKind, TypeDef, TypeRef,
+    ApiSurface, ErrorDef, ErrorVariant, FieldDef, FunctionDef, MethodDef, ParamDef, ReceiverKind, TypeDef, TypeRef,
 };
 use alef::e2e::codegen::{E2eCodegen, python::PythonE2eCodegen};
 use alef::e2e::config::E2eConfig;
@@ -54,6 +54,72 @@ fn should_forward_instance_methods_to_public_dataclasses_and_keep_static_helpers
         "{diagnostics}"
     );
     run_native(fixture.path(), &api, &config);
+}
+
+#[test]
+fn should_type_check_a_generated_package_that_passes_a_bytes_field_to_the_native_constructor() {
+    let fixture = tempfile::tempdir().unwrap();
+    let config = toml::from_str::<NewAlefConfig>(
+        "[workspace]\nlanguages=['python']\n[[crates]]\nname='sample-core'\nsources=[]\n[crates.python]\nmodule_name='_sample'\nkw_only_options=true\n[crates.python.stubs]\noutput='sample'\n",
+    )
+    .unwrap()
+    .resolve()
+    .unwrap()
+    .remove(0);
+    let field = |name: &str, optional: bool| FieldDef {
+        name: name.into(),
+        ty: TypeRef::Bytes,
+        optional,
+        ..Default::default()
+    };
+    let api = ApiSurface {
+        crate_name: "sample-core".into(),
+        types: vec![TypeDef {
+            name: "Payload".into(),
+            rust_path: "sample_core::Payload".into(),
+            has_default: true,
+            is_clone: true,
+            fields: vec![field("data", false), field("extra", true)],
+            ..Default::default()
+        }],
+        functions: vec![FunctionDef {
+            name: "submit".into(),
+            rust_path: "sample_core::submit".into(),
+            params: vec![ParamDef {
+                name: "payload".into(),
+                ty: TypeRef::Named("Payload".into()),
+                ..Default::default()
+            }],
+            return_type: TypeRef::Unit,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let root = fixture.path();
+    for file in Pyo3Backend.generate_type_stubs(&api, &config).unwrap() {
+        write(root, "sample/_sample.pyi", &file.content);
+    }
+    for file in Pyo3Backend.generate_public_api(&api, &config).unwrap() {
+        let name = file.path.file_name().unwrap().to_string_lossy().into_owned();
+        write(root, &format!("sample/{name}"), &file.content);
+    }
+    write(
+        root,
+        "pyrefly.toml",
+        "project-includes=['**/*.py']\nsearch-path=['.']\n",
+    );
+
+    let options = std::fs::read_to_string(root.join("sample/options.py")).unwrap();
+    assert!(options.contains("kw_only=True"), "{options}");
+    let api_py = std::fs::read_to_string(root.join("sample/api.py")).unwrap();
+    assert!(api_py.contains("_alef_to_bytes(value.data)"), "{api_py}");
+    let checked = Command::new("pyrefly")
+        .args(["check", "sample/api.py", "sample/options.py"])
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert_success(&checked);
 }
 
 fn surface() -> (ApiSurface, ResolvedCrateConfig) {
