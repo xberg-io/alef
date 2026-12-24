@@ -1,3 +1,7 @@
+mod post_build;
+
+use post_build::{post_build_suite, rewrites_rust_sources};
+
 use crate::cli::pipeline::helpers::{
     check_precondition, run_before, run_command_streamed_with_env, run_command_streamed_with_envs,
 };
@@ -113,7 +117,17 @@ pub fn test(config: &ResolvedCrateConfig, languages: &[Language], e2e: bool, cov
         // `alef test` never runs `cargo build` itself, so it cannot name a single profile the
         // way `alef build`'s own post-build dispatch can -- ask for whichever is on disk. ~keep
         &mut |lang, bc| {
-            super::run_post_build(lang, bc, config, &base_dir, super::StagingProfile::PreferOnDisk).map(drop)
+            post_build_suite(
+                lang,
+                bc,
+                &mut |lang, bc| {
+                    super::run_post_build(lang, bc, config, &base_dir, super::StagingProfile::PreferOnDisk).map(drop)
+                },
+                &mut |lang| {
+                    let only = std::collections::HashSet::from([lang]);
+                    crate::cli::pipeline::format_generated_reporting(config, &base_dir, Some(&only), false).map(drop)
+                },
+            )
         },
     )?;
 
@@ -280,12 +294,7 @@ fn prepare_suites(
 /// that need the compiled output. A backend whose post-build rewrites no Rust source has only
 /// the latter.
 fn split_post_build(bc: BuildConfig) -> (BuildConfig, BuildConfig) {
-    let rewrites_rust = bc.post_build.iter().any(|step| {
-        matches!(
-            step,
-            PostBuildStep::CarryFrbCfgGates { .. } | PostBuildStep::SaltFrbContentHash { .. }
-        )
-    });
+    let rewrites_rust = rewrites_rust_sources(&bc);
     let mut source_steps = BuildConfig {
         post_build: Vec::new(),
         ..bc.clone()

@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arguments of host callbacks, with everything they hold. Leaving such a field out of a constructor still applies
   the Rust default and the attribute then reads `None`; passing `None` to it explicitly is now a type error.
   Dataclasses that are only ever arguments are unchanged.
+- `alef test --e2e` formats the Dart sources after its Flutter Rust Bridge post-build, as generation does, so a test
+  run no longer leaves the committed `frb_generated.dart` in the codegen's own layout.
 
 ## [1.0.2] - 2026-12-23
 
