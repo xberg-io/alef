@@ -427,6 +427,35 @@ jobs:
       - name: Generated stdio host round trip
         run: mise run test:run -- --test e2e_component_stdio_host_test -- --ignored --nocapture
 
+  # The `#[ignore]`d PHP fixture compiles a generated extension and loads it in PHP, so it needs PHP
+  # and its headers, which the `test` job does not install. It is the only check that the
+  # `[crates.php] constructor_defaults` constructor compiles. ~keep
+  php-native:
+    name: PHP constructor defaults at runtime
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      # PHP stays on its setup action (toolchain-management rule). ~keep
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          coverage: none
+      - name: Install Python
+        uses: xberg-io/actions/setup-mise@v1
+        with:
+          install-args: python
+      - uses: xberg-io/actions/setup-rust@v1
+        with:
+          use-sccache: "false"
+          install-llvm-cov: "false"
+          cache-key-prefix: ci-php-native
+      - name: Construct a generated PHP type with the Rust defaults
+        run: >-
+          mise run test:run -- --test php_optional_constructor_native_runtime --
+          --ignored --exact should_construct_with_the_rust_defaults_when_constructor_defaults_is_set --nocapture
+
   # Runs the consumer's own toolchain gate over a tree alef emits, in a scratch directory.
   # The `validate` job above lints alef; this one lints alef's *output*, which nothing
   # else in this workflow looks at. Kept a separate job because it needs poly and

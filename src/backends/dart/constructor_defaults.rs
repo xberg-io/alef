@@ -1,19 +1,39 @@
+use super::field_defaults::Surface;
+use crate::backends::dart::type_map::dart_primitive_is_bigint;
 use crate::codegen::naming::{dart_value_identifier, pascal_to_camel};
 use crate::core::ir::{DefaultValue, FieldDef, PrimitiveType, TypeRef};
 
-pub(super) fn literal(field: &FieldDef) -> Option<String> {
+/// The Dart constant a recorded constructor extension defaults to on `surface`, or `None` when Dart
+/// has none: `BigInt`, `Uint8List` and FRB's typed lists have no constant constructor.
+pub(super) fn literal(field: &FieldDef, surface: Surface) -> Option<String> {
     let value = field.typed_default.as_ref()?;
     if field.optional && matches!(value, DefaultValue::Empty) {
         return Some("null".into());
     }
-    render(&field.ty, value)
+    render(&field.ty, value, surface)
 }
 
-fn render(ty: &TypeRef, value: &DefaultValue) -> Option<String> {
+fn render(ty: &TypeRef, value: &DefaultValue, surface: Surface) -> Option<String> {
     if let TypeRef::Optional(inner) = ty
         && !matches!(value, DefaultValue::None | DefaultValue::Empty)
     {
-        return render(inner, value);
+        return render(inner, value, surface);
+    }
+    let big_int = matches!(ty, TypeRef::Primitive(primitive) if dart_primitive_is_bigint(primitive));
+    let typed_list = match ty {
+        TypeRef::Bytes => true,
+        TypeRef::Vec(element) => !surface.is_plain_list(element),
+        _ => false,
+    };
+    if typed_list || (big_int && matches!(value, DefaultValue::IntLiteral(_) | DefaultValue::Empty)) {
+        return None;
+    }
+    if *ty == TypeRef::Duration && surface == Surface::Ffi {
+        return match value {
+            DefaultValue::IntLiteral(millis) => Some(format!("const Duration(milliseconds: {millis})")),
+            DefaultValue::Empty => Some("Duration.zero".into()),
+            _ => None,
+        };
     }
     match value {
         DefaultValue::BoolLiteral(value) => Some(value.to_string()),
@@ -33,7 +53,7 @@ fn render(ty: &TypeRef, value: &DefaultValue) -> Option<String> {
             let TypeRef::Vec(element) = ty else { return None };
             let values = items
                 .iter()
-                .map(|item| render(element, item))
+                .map(|item| render(element, item, surface))
                 .collect::<Option<Vec<_>>>()?;
             Some(format!("const [{}]", values.join(", ")))
         }
@@ -43,7 +63,7 @@ fn render(ty: &TypeRef, value: &DefaultValue) -> Option<String> {
                 TypeRef::Primitive(PrimitiveType::F32 | PrimitiveType::F64) => "0.0",
                 TypeRef::Primitive(_) | TypeRef::Duration => "0",
                 TypeRef::String | TypeRef::Path => "\"\"",
-                TypeRef::Vec(_) | TypeRef::Bytes => "const []",
+                TypeRef::Vec(_) => "const []",
                 TypeRef::Map(_, _) => "const {}",
                 TypeRef::Optional(_) => "null",
                 _ => return None,
@@ -77,12 +97,12 @@ pub(super) fn frb_literal(field: &FieldDef) -> Option<String> {
     }
 }
 
-pub(super) fn validate(api: &crate::core::ir::ApiSurface) -> anyhow::Result<()> {
+pub(super) fn validate(api: &crate::core::ir::ApiSurface, surface: Surface) -> anyhow::Result<()> {
     for owner in &api.types {
         for field in crate::codegen::shared::binding_fields(&owner.fields) {
             if owner.is_constructor_extension(field) {
                 anyhow::ensure!(
-                    literal(field).is_some(),
+                    literal(field, surface).is_some(),
                     "Dart cannot render constructor default for {}.{} ({:?})",
                     owner.name,
                     field.name,

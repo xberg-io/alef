@@ -52,7 +52,11 @@ impl Backend for DartBackend {
     }
 
     fn generate_bindings(&self, api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
-        super::constructor_defaults::validate(api)?;
+        let surface = match dart_style(config) {
+            DartStyle::Frb => super::field_defaults::Surface::Frb,
+            DartStyle::Ffi => super::field_defaults::Surface::Ffi,
+        };
+        super::constructor_defaults::validate(api, surface)?;
         if dart_style(config) == DartStyle::Ffi {
             return gen_ffi::emit(api, config);
         }

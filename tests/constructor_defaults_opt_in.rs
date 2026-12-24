@@ -45,8 +45,12 @@ pub fn run(settings: Settings) -> u32 { settings.retries }
 "#;
 
 fn surface(directory: &Path) -> ApiSurface {
+    extract(directory, CORE)
+}
+
+fn extract(directory: &Path, core: &str) -> ApiSurface {
     let source = directory.join("core.rs");
-    std::fs::write(&source, CORE).unwrap();
+    std::fs::write(&source, core).unwrap();
     alef::extract::extractor::extract(&[source.as_path()], "fixture", "1.0.0", None).unwrap()
 }
 
@@ -86,13 +90,16 @@ fn php(extra: &str) -> (String, String) {
 
 fn dart(extra: &str) -> String {
     let directory = tempfile::tempdir().unwrap();
-    DartBackend
-        .generate_bindings(&surface(directory.path()), &config("dart", extra))
-        .unwrap()
+    render_dart(&surface(directory.path()), extra).unwrap()
+}
+
+fn render_dart(api: &ApiSurface, extra: &str) -> anyhow::Result<String> {
+    Ok(DartBackend
+        .generate_bindings(api, &config("dart", extra))?
         .into_iter()
         .map(|file| file.content)
         .collect::<Vec<_>>()
-        .join("\n")
+        .join("\n"))
 }
 
 #[test]
@@ -112,6 +119,15 @@ fn should_start_the_php_constructor_from_the_rust_default_when_opted_in() {
     ] {
         assert!(stubs.contains(&format!("${name} = null")), "{name}:\n{stubs}");
     }
+    // Only the parameters are nullable; the properties keep their real types.
+    for declaration in [
+        "public int $retries;",
+        "public string $name;",
+        "public ?string $nickname;",
+    ] {
+        assert!(stubs.contains(declaration), "missing `{declaration}`:\n{stubs}");
+    }
+    assert!(!stubs.contains("public readonly ?int $retries"), "{stubs}");
 }
 
 #[test]
@@ -131,10 +147,65 @@ fn should_default_dart_ffi_factory_arguments_that_have_a_constant() {
         "@Default(\"x\") String name",
         "@Default(Mode.fast) Mode mode",
         "@Default(const Inner()) Inner inner",
+        // `Inner` has one field, and `const Inner()` needs it defaulted.
+        "@Default(\"\") String label",
         "@Default(const []) List<int> weights",
         "required BigInt limit",
     ] {
         assert!(source.contains(expected), "missing `{expected}`:\n{source}");
+    }
+    assert!(!source.contains("required String label"), "{source}");
+}
+
+#[test]
+fn should_require_a_field_less_struct_in_the_ffi_style() {
+    let directory = tempfile::tempdir().unwrap();
+    let api = extract(
+        directory.path(),
+        r#"
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Marker {}
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Holder { pub marker: Marker, pub count: u32 }
+"#,
+    );
+
+    let source = render_dart(&api, "style = \"ffi\"\nconstructor_defaults = true").unwrap();
+
+    assert!(source.contains("required Marker marker"), "{source}");
+    assert!(!source.contains("const Marker()"), "{source}");
+}
+
+/// An extension field of type `ty` whose Rust default is the type's zero.
+fn extension(ty: &str, style: &str) -> anyhow::Result<String> {
+    let directory = tempfile::tempdir().unwrap();
+    let api = extract(
+        directory.path(),
+        &format!(
+            "#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]\n\
+             #[alef(legacy_constructor_fields = [\"url\"])]\n\
+             pub struct Response {{ pub url: String, pub added: {ty} }}\n"
+        ),
+    );
+    render_dart(&api, &format!("style = \"{style}\""))
+}
+
+#[test]
+fn should_reject_an_extension_default_dart_has_no_constant_for() {
+    for (ty, style) in [
+        ("Vec<u32>", "frb"),
+        ("Vec<f64>", "frb"),
+        ("Vec<std::time::Duration>", "frb"),
+        ("Vec<u8>", "frb"),
+        ("Vec<u8>", "ffi"),
+        ("u64", "frb"),
+        ("u64", "ffi"),
+    ] {
+        let error = extension(ty, style).expect_err(ty).to_string();
+        assert!(error.contains("Response.added"), "{ty} {style}: {error}");
+    }
+    for (ty, style) in [("Vec<String>", "frb"), ("Vec<bool>", "frb"), ("Vec<u32>", "ffi")] {
+        assert!(extension(ty, style).is_ok(), "{ty} {style}");
     }
 }
 

@@ -28,10 +28,32 @@ fn should_construct_with_the_rust_defaults_when_constructor_defaults_is_set() {
         "{}\n{}",
         core_source(),
         r#"
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Item { pub name: String }
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
-pub struct Defaulted { pub retries: u32, pub label: String, pub details: BlockDetails }
+pub struct Defaulted {
+    pub retries: u32,
+    pub label: String,
+    pub details: BlockDetails,
+    pub nickname: Option<String>,
+    pub items: Vec<Item>,
+    pub payload: serde_json::Value,
+    pub timeout: std::time::Duration,
+    pub body: Vec<u8>,
+}
 impl Default for Defaulted {
-    fn default() -> Self { Self { retries: 3, label: "x".to_string(), details: BlockDetails::default() } }
+    fn default() -> Self {
+        Self {
+            retries: 3,
+            label: "x".to_string(),
+            details: BlockDetails::default(),
+            nickname: Some("n".to_string()),
+            items: Vec::new(),
+            payload: serde_json::Value::default(),
+            timeout: std::time::Duration::from_millis(250),
+            body: Vec::new(),
+        }
+    }
 }
 "#
     );
@@ -54,17 +76,34 @@ impl Default for Defaulted {
         .arg("-r")
         .arg(
             r#"
+function check(bool $ok, string $case): void { if (!$ok) { throw new Exception($case); } }
 $empty = new Fixture\Defaulted();
-$named = new Fixture\Defaulted(label: 'y');
-if ($empty->retries !== 3 || $empty->label !== 'x' || $named->retries !== 3 || $named->label !== 'y') {
-    throw new Exception('Rust defaults changed');
-}
+check($empty->retries === 3 && $empty->label === 'x' && $empty->nickname === 'n', 'scalar defaults');
+check($empty->timeout === 250 && $empty->getItems() === [] && $empty->getBody() === '', 'other defaults');
+check($empty->getPayload() === 'null', 'json default');
+$set = new Fixture\Defaulted(
+    nickname: 'm',
+    items: [new Fixture\Item(name: 'i')],
+    payload: '{"a":1}',
+    timeout: 5,
+    body: "a\0b",
+);
+check($set->retries === 3 && $set->label === 'x', 'untouched defaults');
+check($set->nickname === 'm' && $set->timeout === 5 && $set->getBody() === "a\0b", 'supplied scalars');
+check(count($set->getItems()) === 1 && $set->getItems()[0]->name === 'i', 'supplied structs');
+check($set->getPayload() === '{"a":1}', 'supplied json');
+check((new Fixture\Defaulted(nickname: null))->nickname === 'n', 'null counts as omitted');
 echo "defaults passed\n";
 "#,
         )
         .output()
         .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(String::from_utf8_lossy(&output.stdout), "defaults passed\n");
 }
 
@@ -159,22 +198,13 @@ fn build_extension(directory: &Path, source: &str) -> PathBuf {
     std::fs::write(directory.join("src/lib.rs"), source).unwrap();
     std::fs::write(
         directory.join("Cargo.toml"),
-        r#"[package]
-name = "alef-php-constructor-probe"
-version = "0.0.0"
-edition = "2024"
-[lib]
-crate-type = ["cdylib"]
-[dependencies]
-ext-php-rs = "=0.16.3"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-"#,
+        CARGO_MANIFEST.replace("{ext_php_rs}", alef::core::template_versions::cargo::EXT_PHP_RS),
     )
     .unwrap();
     std::fs::write(
         directory.join("mise.toml"),
-        "[tasks.build]\nrun = \"cargo build --offline\"\n",
+        // Not `--offline`: a clean CI runner has not fetched ext-php-rs. ~keep
+        "[tasks.build]\nrun = \"cargo build\"\n",
     )
     .unwrap();
     let target = std::env::var_os("ALEF_PHP_NATIVE_TARGET_DIR")
@@ -191,6 +221,18 @@ serde_json = "1"
         std::env::consts::DLL_SUFFIX
     ))
 }
+
+const CARGO_MANIFEST: &str = r#"[package]
+name = "alef-php-constructor-probe"
+version = "0.0.0"
+edition = "2024"
+[lib]
+crate-type = ["cdylib"]
+[dependencies]
+ext-php-rs = "={ext_php_rs}"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+"#;
 
 fn core_source() -> &'static str {
     r#"

@@ -123,6 +123,12 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
     // crate-wide serde availability rather than leaving the template's unconditional serde
     // reference unmatched by the crate-wide import/derive gate below. ~keep
     let has_serde = php_crate_requires_serde(api, config);
+    if !has_serde && php_config.is_some_and(|c| c.constructor_defaults) {
+        tracing::warn!(
+            "[crates.php] constructor_defaults has no effect: the PHP binding crate has no `serde` \
+             (with `derive`) and `serde_json` dependencies"
+        );
+    }
 
     // Including them ensures gen_php_struct emits #[serde(skip)] for fields of those types so
     let bridge_type_aliases_php: Vec<String> = crate::backends::php::trait_bridge::active_bridges(config)

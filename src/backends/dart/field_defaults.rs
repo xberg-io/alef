@@ -24,6 +24,18 @@ pub(super) enum Surface {
     Ffi,
 }
 
+impl Surface {
+    /// Whether a vector of `element` is a Dart `List`, not a typed list without a constant form.
+    /// FRB carries integers, floats and durations (as milliseconds) in typed lists.
+    pub(super) fn is_plain_list(self, element: &TypeRef) -> bool {
+        match element {
+            TypeRef::Primitive(primitive) => self == Self::Ffi || *primitive == PrimitiveType::Bool,
+            TypeRef::Duration => self == Self::Ffi,
+            _ => true,
+        }
+    }
+}
+
 pub(super) struct FieldDefaults<'a> {
     api: &'a ApiSurface,
     surface: Surface,
@@ -44,6 +56,8 @@ impl<'a> FieldDefaults<'a> {
                 .types
                 .iter()
                 .filter(|ty| has_constructor_defaults(ty) && !exclude_types.contains(ty.name.as_str()))
+                // The FFI style emits a field-less type as an opaque handle class, which needs a pointer.
+                .filter(|ty| surface == Surface::Frb || binding_fields(&ty.fields).next().is_some())
                 .filter(|ty| !defaults.constructible.contains(ty.name.as_str()))
                 .filter(|ty| binding_fields(&ty.fields).all(|field| defaults.literal(ty, field).is_some()))
                 .map(|ty| ty.name.as_str())
@@ -91,7 +105,7 @@ impl<'a> FieldDefaults<'a> {
                 crate::codegen::shared::float_literal_digits(*value)
             }
             (DefaultValue::EnumVariant(variant), TypeRef::Named(name)) => self.unit_variant(name, Some(variant)),
-            (DefaultValue::ListLiteral(items), TypeRef::Vec(element)) if self.is_plain_list(element) => {
+            (DefaultValue::ListLiteral(items), TypeRef::Vec(element)) if self.surface.is_plain_list(element) => {
                 let values = items
                     .iter()
                     .map(|item| self.render(element, item))
@@ -109,7 +123,7 @@ impl<'a> FieldDefaults<'a> {
             TypeRef::Primitive(PrimitiveType::F32 | PrimitiveType::F64) => "0.0",
             TypeRef::Primitive(primitive) if !dart_primitive_is_bigint(primitive) => "0",
             TypeRef::String | TypeRef::Path => "\"\"",
-            TypeRef::Vec(element) if self.is_plain_list(element) => "const []",
+            TypeRef::Vec(element) if self.surface.is_plain_list(element) => "const []",
             TypeRef::Map(_, _) => "const {}",
             TypeRef::Duration if self.surface == Surface::Ffi => "Duration.zero",
             TypeRef::Duration => "0",
@@ -120,12 +134,6 @@ impl<'a> FieldDefaults<'a> {
             _ => return None,
         };
         Some(literal.into())
-    }
-
-    /// Whether a vector of `element` is a Dart `List`, not a typed list without a constant form.
-    fn is_plain_list(&self, element: &TypeRef) -> bool {
-        self.surface == Surface::Ffi
-            || !matches!(element, TypeRef::Primitive(primitive) if *primitive != PrimitiveType::Bool)
     }
 
     /// `Name.variant` for an enum without payloads: the given variant, or else the default one.

@@ -120,3 +120,30 @@ fn vec_let_binding(
         },
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::backends::php::PhpBackend;
+    use crate::core::backend::Backend;
+    use crate::core::config::new_config::NewAlefConfig;
+    use crate::core::ir::ApiSurface;
+    use tracing_test::traced_test;
+
+    #[traced_test]
+    #[test]
+    fn constructor_defaults_without_serde_is_reported() {
+        let raw: NewAlefConfig = toml::from_str(
+            "[workspace]\nlanguages=[\"php\"]\n[[crates]]\nname=\"fixture\"\nsources=[\"src/lib.rs\"]\n\
+             [crates.php]\nconstructor_defaults = true\n",
+        )
+        .unwrap();
+        let mut config = raw.resolve().unwrap().remove(0);
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::write(directory.path().join("Cargo.toml"), "[dependencies]\n").unwrap();
+        config.output_paths.insert("php".into(), directory.path().join("src"));
+
+        PhpBackend.generate_bindings(&ApiSurface::default(), &config).unwrap();
+
+        assert!(logs_contain("constructor_defaults has no effect"));
+    }
+}

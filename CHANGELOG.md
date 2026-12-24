@@ -106,6 +106,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the core function's parameters; it now declares the bridge the module binds (part of #1242).
 - Elixir: `@spec` and `@callback` advertised `{:error, atom, String.t()}`; a fallible call returns
   `{:error, String.t() | Exception.t()}` (part of #1242).
+- Dart: a recorded constructor extension whose default has no Dart constant (`u64`, bytes, and in FRB style a
+  numeric or duration list) emitted code that did not compile, as did a `Duration` default in FFI style. The
+  former now fails generation naming the field; the latter is a `const Duration` (#1241).
 - Swift: under `initializer_defaults`, an optional argument whose Rust default is a value Swift cannot spell (a
   function, a variant with data) defaulted to `nil` instead of staying required (#1240).
 - Swift: a function, client method or streaming call no longer consumes a single (`T` or `Optional<T>`) opaque

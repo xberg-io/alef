@@ -266,6 +266,14 @@ pub(super) fn generate_type_stubs(
                 ));
             }
             shape @ (StubConstructorShape::Positional | StubConstructorShape::Defaulted) => {
+                if shape == StubConstructorShape::Defaulted {
+                    // Every parameter is nullable and the property is not, so none is promoted.
+                    let mut declared = typ.clone();
+                    declared.fields.retain(|field| field.cfg.is_none());
+                    for declaration in gen_kwargs_property_declarations(&declared, &enum_names, serde_available) {
+                        content.push_str(&declaration);
+                    }
+                }
                 let params = gen_constructor_stub_params_with(
                     typ,
                     &enum_names,
@@ -740,7 +748,7 @@ fn gen_struct_constructor_stub_params(
 /// optional fields sort after required fields, while a serde-defaulted field keeps its legacy
 /// positional slot and becomes nullable only when the remaining parameters are nullable. ~keep
 ///
-/// Every parameter is optional when `all_optional`.
+/// When `all_optional`, every parameter is optional and none is a promoted property.
 fn gen_constructor_stub_params_with(
     typ: &crate::core::ir::TypeDef,
     enum_names: &AHashSet<String>,
@@ -771,8 +779,8 @@ fn gen_constructor_stub_params_with(
             };
             let default = if optional { " = null" } else { "" };
             let php_name = php_constructor_param_name(typ, f);
-            if !is_php_prop_scalar(&f.ty, enum_names) {
-                // Constructor-representable but not a real PHP property (no `#[php(prop)]`
+            if all_optional || !is_php_prop_scalar(&f.ty, enum_names) {
+                // Declared separately, or constructor-representable but not a real PHP property (no `#[php(prop)]`
                 // on the extension's struct field) — a plain, non-promoted parameter.
                 return format!("        {nullable} ${php_name}{default}");
             }

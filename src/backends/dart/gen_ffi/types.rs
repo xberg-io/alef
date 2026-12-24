@@ -4,7 +4,7 @@ use crate::core::config::{Language, ResolvedCrateConfig};
 use crate::core::ir::{EnumDef, FieldDef, TypeDef};
 
 use super::type_map::dart_type;
-use crate::backends::dart::field_defaults::FieldDefaults;
+use crate::backends::dart::field_defaults::{FieldDefaults, Surface};
 use crate::backends::dart::template_env;
 
 /// Emit a Dart class for a struct-style type.
@@ -37,7 +37,20 @@ pub(super) fn emit_type(
 
     let visible_fields: Vec<_> = binding_fields(&ty.fields).collect();
 
-    if visible_fields.len() == 1 && !ty.is_constructor_extension(visible_fields[0]) {
+    let default_of = |field: &FieldDef| {
+        field_defaults
+            .and_then(|defaults| defaults.literal(ty, field))
+            .or_else(|| {
+                ty.constructor_extension_value(field)
+                    .and_then(|_| super::super::constructor_defaults::literal(field, Surface::Ffi))
+            })
+    };
+
+    // The single-field template is the `required` shape; a defaulted field takes the general one.
+    if visible_fields.len() == 1
+        && !ty.is_constructor_extension(visible_fields[0])
+        && default_of(visible_fields[0]).is_none()
+    {
         let field = visible_fields[0];
         let ty_str = dart_type(&field.ty, field.optional);
         let name = dart_field_identifier(ty, field, config);
@@ -69,12 +82,7 @@ pub(super) fn emit_type(
                     },
                 ));
             }
-            let default_value = field_defaults
-                .and_then(|defaults| defaults.literal(ty, field))
-                .or_else(|| {
-                    ty.constructor_extension_value(field)
-                        .and_then(|_| super::super::constructor_defaults::literal(field))
-                });
+            let default_value = default_of(field);
             out.push_str(&template_env::render(
                 "freezed_required_param.jinja",
                 crate::alef_context! {
