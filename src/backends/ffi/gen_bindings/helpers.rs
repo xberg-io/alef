@@ -779,6 +779,7 @@ pub(super) fn gen_ffi_cancel_token(prefix: &str) -> String {
 ///
 /// Error protocol: `_next` returns null on both clean end-of-stream AND error.
 /// After null, caller checks `{prefix}_last_error_code()` — 0 is clean end, non-zero is error.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn gen_stream_handle_functions(
     prefix: &str,
     owner_type: &str,

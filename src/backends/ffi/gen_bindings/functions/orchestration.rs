@@ -111,6 +111,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_streaming_method_wrapper(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(in crate::backends::ffi::gen_bindings) fn gen_method_wrapper(
     typ: &TypeDef,
     method: &MethodDef,
@@ -137,6 +138,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_method_wrapper(
 /// The `{symbol}_cancellable` sibling of an async method's export: identical, plus a trailing
 /// cancel-token handle that aborts the blocking call. `None` for a method that does not block on
 /// a future, which has nothing to cancel.
+#[allow(clippy::too_many_arguments)]
 pub(in crate::backends::ffi::gen_bindings) fn gen_cancellable_method_wrapper(
     typ: &TypeDef,
     method: &MethodDef,
