@@ -78,7 +78,7 @@ fn casts_remapped_primitive_back_to_core() {
     let code = methods.join("\n");
     assert!(code.contains("pub fn _factory_big(count: f64) -> Sized_"), "{code}");
     assert!(
-        code.contains("test_lib::Sized_::Big { count: { let number: f64 = count; if number.fract() != 0.0 || number < u64::MIN as f64 || number > u64::MAX as f64 { panic!(\"`count` is outside the valid u64 range\") } number as u64 } }.into()"),
+        code.contains("test_lib::Sized_::Big { count: { let number: f64 = count; if number.fract() != 0.0 || number < u64::MIN as f64 || number >= u64::MAX as f64 + 1.0 { panic!(\"`count` is outside the valid u64 range\") } number as u64 } }.into()"),
         "{code}"
     );
 }
@@ -311,7 +311,7 @@ fn casts_optional_remapped_primitive_back_to_core() {
         "{code}"
     );
     assert!(
-        code.contains("test_lib::Bounded::Limit { max: max.map(|v| { let number: f64 = v; if number.fract() != 0.0 || number < u64::MIN as f64 || number > u64::MAX as f64 { panic!(\"`max` is outside the valid u64 range\") } number as u64 }) }.into()"),
+        code.contains("test_lib::Bounded::Limit { max: max.map(|v| { let number: f64 = v; if number.fract() != 0.0 || number < u64::MIN as f64 || number >= u64::MAX as f64 + 1.0 { panic!(\"`max` is outside the valid u64 range\") } number as u64 }) }.into()"),
         "{code}"
     );
 }

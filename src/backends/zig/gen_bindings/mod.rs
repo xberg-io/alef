@@ -348,7 +348,19 @@ impl Backend for ZigBackend {
         let error_type = config.error_type.as_deref().unwrap_or("error");
         for bridge_cfg in config.trait_bridges_for(Language::Zig) {
             if let Some(trait_def) = api.types.iter().find(|t| t.name == bridge_cfg.trait_name && t.is_trait) {
-                emit_trait_bridge(&prefix, error_type, bridge_cfg, trait_def, &exclude_types, &mut content);
+                let has_c_vtable = crate::backends::ffi::trait_bridge::emits_bridge_vtable(
+                    bridge_cfg,
+                    config.ffi.as_ref().is_some_and(|f| f.visitor_callbacks),
+                );
+                emit_trait_bridge(
+                    &prefix,
+                    error_type,
+                    bridge_cfg,
+                    trait_def,
+                    &exclude_types,
+                    has_c_vtable,
+                    &mut content,
+                );
                 content.push('\n');
             } else {
                 // Refused rather than skipped: without the trait definition the `make_<trait>_vtable`

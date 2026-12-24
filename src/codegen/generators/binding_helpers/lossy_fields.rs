@@ -1,4 +1,5 @@
-use crate::codegen::conversions::helpers::{core_prim_str, needs_f64_cast, needs_i32_cast};
+use crate::codegen::checked_int::checked_r_number_expr;
+use crate::codegen::conversions::helpers::{needs_f64_cast, needs_i32_cast};
 use crate::core::ir::{CoreWrapper, TypeDef, TypeRef};
 use ahash::AHashSet;
 
@@ -152,19 +153,17 @@ fn gen_lossy_binding_to_core_fields_inner(
         }
         let expr = match &field.ty {
             TypeRef::Primitive(p) if cast_uints_to_i32 && needs_i32_cast(p) => {
-                let core_ty = core_prim_str(p);
                 if field.optional {
-                    format!("self.{name}.map(|v| v as {core_ty})")
+                    format!("self.{name}.map(|v| {})", checked_r_number_expr("v", p, name))
                 } else {
-                    format!("self.{name} as {core_ty}")
+                    checked_r_number_expr(&format!("self.{name}"), p, name)
                 }
             }
             TypeRef::Primitive(p) if cast_large_ints_to_f64 && needs_f64_cast(p) => {
-                let core_ty = core_prim_str(p);
                 if field.optional {
-                    format!("self.{name}.map(|v| v as {core_ty})")
+                    format!("self.{name}.map(|v| {})", checked_r_number_expr("v", p, name))
                 } else {
-                    format!("self.{name} as {core_ty}")
+                    checked_r_number_expr(&format!("self.{name}"), p, name)
                 }
             }
             TypeRef::Primitive(_) => format!("self.{name}"),
@@ -240,19 +239,21 @@ fn gen_lossy_binding_to_core_fields_inner(
                     }
                 }
                 TypeRef::Primitive(p) if cast_uints_to_i32 && needs_i32_cast(p) => {
-                    let core_ty = core_prim_str(p);
                     if field.optional {
-                        format!("self.{name}.clone().map(|v| v.into_iter().map(|x| x as {core_ty}).collect())")
+                        let element = checked_r_number_expr("x", p, name);
+                        format!("self.{name}.clone().map(|v| v.into_iter().map(|x| {element}).collect())")
                     } else {
-                        format!("self.{name}.clone().into_iter().map(|v| v as {core_ty}).collect()")
+                        let element = checked_r_number_expr("v", p, name);
+                        format!("self.{name}.clone().into_iter().map(|v| {element}).collect()")
                     }
                 }
                 TypeRef::Primitive(p) if cast_large_ints_to_f64 && needs_f64_cast(p) => {
-                    let core_ty = core_prim_str(p);
                     if field.optional {
-                        format!("self.{name}.clone().map(|v| v.into_iter().map(|x| x as {core_ty}).collect())")
+                        let element = checked_r_number_expr("x", p, name);
+                        format!("self.{name}.clone().map(|v| v.into_iter().map(|x| {element}).collect())")
                     } else {
-                        format!("self.{name}.clone().into_iter().map(|v| v as {core_ty}).collect()")
+                        let element = checked_r_number_expr("v", p, name);
+                        format!("self.{name}.clone().into_iter().map(|v| {element}).collect()")
                     }
                 }
                 _ => format!("self.{name}.clone()"),
@@ -274,12 +275,12 @@ fn gen_lossy_binding_to_core_fields_inner(
                     }
                     TypeRef::Vec(vi) => match vi.as_ref() {
                         TypeRef::Primitive(p) if cast_uints_to_i32 && needs_i32_cast(p) => {
-                            let core_ty = core_prim_str(p);
-                            format!("self.{name}.clone().map(|v| v.into_iter().map(|x| x as {core_ty}).collect())")
+                            let element = checked_r_number_expr("x", p, name);
+                            format!("self.{name}.clone().map(|v| v.into_iter().map(|x| {element}).collect())")
                         }
                         TypeRef::Primitive(p) if cast_large_ints_to_f64 && needs_f64_cast(p) => {
-                            let core_ty = core_prim_str(p);
-                            format!("self.{name}.clone().map(|v| v.into_iter().map(|x| x as {core_ty}).collect())")
+                            let element = checked_r_number_expr("x", p, name);
+                            format!("self.{name}.clone().map(|v| v.into_iter().map(|x| {element}).collect())")
                         }
                         _ => format!("self.{name}.clone()"),
                     },
@@ -315,23 +316,23 @@ fn gen_lossy_binding_to_core_fields_inner(
                     }
                 }
                 TypeRef::Primitive(p) if cast_uints_to_i32 && needs_i32_cast(p) => {
-                    let core_ty = core_prim_str(p);
+                    let element = checked_r_number_expr("v", p, name);
                     if field.optional {
                         format!(
-                            "self.{name}.clone().map(|m| m.into_iter().map(|(k, v)| (k.into(), v as {core_ty})).collect())"
+                            "self.{name}.clone().map(|m| m.into_iter().map(|(k, v)| (k.into(), {element})).collect())"
                         )
                     } else {
-                        format!("self.{name}.clone().into_iter().map(|(k, v)| (k.into(), v as {core_ty})).collect()")
+                        format!("self.{name}.clone().into_iter().map(|(k, v)| (k.into(), {element})).collect()")
                     }
                 }
                 TypeRef::Primitive(p) if cast_large_ints_to_f64 && needs_f64_cast(p) => {
-                    let core_ty = core_prim_str(p);
+                    let element = checked_r_number_expr("v", p, name);
                     if field.optional {
                         format!(
-                            "self.{name}.clone().map(|m| m.into_iter().map(|(k, v)| (k.into(), v as {core_ty})).collect())"
+                            "self.{name}.clone().map(|m| m.into_iter().map(|(k, v)| (k.into(), {element})).collect())"
                         )
                     } else {
-                        format!("self.{name}.clone().into_iter().map(|(k, v)| (k.into(), v as {core_ty})).collect()")
+                        format!("self.{name}.clone().into_iter().map(|(k, v)| (k.into(), {element})).collect()")
                     }
                 }
                 _ => {

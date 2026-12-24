@@ -42,7 +42,7 @@ match result {
             .and_then(|i| {{ return_type }}::try_from(i).ok()){% endif %}
             .or_else(|| {
                 val.as_real()
-                    .filter(|r| r.fract() == 0.0 && *r >= {{ return_type }}::MIN as f64 && *r <= {{ return_type }}::MAX as f64)
+                    .filter(|r| r.fract() == 0.0 && *r >= {{ return_type }}::MIN as f64 && *r < {{ return_type }}::MAX as f64 + 1.0)
                     .map(|r| r as {{ return_type }})
             });
 {% else %}

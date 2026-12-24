@@ -1,6 +1,6 @@
 use crate::core::ir::{CoreWrapper, MethodDef, ParamDef, TypeRef};
 
-use super::conversions::{frb_narrows_integer, frb_rust_type_inner, from_frb_cast, primitive_name};
+use super::conversions::{frb_narrows_integer, frb_rust_type_inner, primitive_name};
 
 /// Build the owned (non-ref) Rust type using original widths (not FRB-widened).
 pub(super) fn owned_ty(ty: &TypeRef, src: &str, tp: &std::collections::HashMap<String, String>) -> String {
@@ -217,7 +217,10 @@ pub(super) fn trait_impl_param_conversion(
 /// Build a return-value conversion suffix to transform the FRB-friendly mirror return
 /// value from the DartFnFuture closure back to the original trait return type.
 /// Returns an empty string when no conversion is needed.
-pub(super) fn trait_impl_return_conversion(method: &MethodDef, _source_crate_name: &str) -> String {
+///
+/// An integer the trait's type cannot hold must not panic in a callback: a fallible method returns
+/// the error `error_constructor` builds, an infallible one the default.
+pub(super) fn trait_impl_return_conversion(method: &MethodDef, error_constructor: &str) -> String {
     let ty = &method.return_type;
     if let Some(conversion) = core_value_return_conversion(ty, returns_core_bytes(method)) {
         return conversion;
@@ -227,11 +230,8 @@ pub(super) fn trait_impl_return_conversion(method: &MethodDef, _source_crate_nam
             let orig = primitive_name(prim);
             let widened = frb_rust_type_inner(ty);
             if frb_narrows_integer(prim) {
-                let name = &method.name;
-                format!(
-                    ".try_into().unwrap_or_else(|_: std::num::TryFromIntError| \
-                     panic!(\"`{name}` is outside the valid {orig} range\"))"
-                )
+                let conversion = ".try_into()";
+                recover_range_error(method, orig, conversion, "std::num::TryFromIntError", error_constructor)
             } else if orig != widened {
                 format!(" as {orig}")
             } else {
@@ -244,10 +244,22 @@ pub(super) fn trait_impl_return_conversion(method: &MethodDef, _source_crate_nam
                 if let TypeRef::Primitive(prim) = inner2.as_ref() {
                     let orig = primitive_name(prim);
                     let widened = frb_rust_type_inner(inner2);
+                    if frb_narrows_integer(prim) {
+                        let conversion = format!(
+                            ".into_iter().map(|v| v.into_iter().map({orig}::try_from)\
+                             .collect::<Result<Vec<_>, _>>()).collect::<Result<Vec<_>, _>>()"
+                        );
+                        return recover_range_error(
+                            method,
+                            orig,
+                            &conversion,
+                            "std::num::TryFromIntError",
+                            error_constructor,
+                        );
+                    }
                     if orig != widened {
-                        let element = from_frb_cast("x", prim, &method.name, orig);
                         return format!(
-                            ".into_iter().map(|v| v.into_iter().map(|x| {element}).collect()).collect::<Vec<_>>()"
+                            ".into_iter().map(|v| v.into_iter().map(|x| x as {orig}).collect()).collect::<Vec<_>>()"
                         );
                     }
                 }
@@ -256,14 +268,43 @@ pub(super) fn trait_impl_return_conversion(method: &MethodDef, _source_crate_nam
             if let TypeRef::Primitive(prim) = inner.as_ref() {
                 let orig = primitive_name(prim);
                 let widened = frb_rust_type_inner(inner);
+                if frb_narrows_integer(prim) {
+                    let conversion = format!(".into_iter().map({orig}::try_from).collect::<Result<Vec<_>, _>>()");
+                    return recover_range_error(
+                        method,
+                        orig,
+                        &conversion,
+                        "std::num::TryFromIntError",
+                        error_constructor,
+                    );
+                }
                 if orig != widened {
-                    let element = from_frb_cast("x", prim, &method.name, orig);
-                    return format!(".into_iter().map(|x| {element}).collect::<Vec<_>>()");
+                    return format!(".into_iter().map(|x| x as {orig}).collect::<Vec<_>>()");
                 }
             }
             String::new()
         }
         _ => String::new(),
+    }
+}
+
+/// Finish the `Result`-valued `conversion` suffix of a range-checked return.
+fn recover_range_error(
+    method: &MethodDef,
+    target: &str,
+    conversion: &str,
+    error: &str,
+    error_constructor: &str,
+) -> String {
+    let message = format!("`{}` returned a value outside the valid {target} range", method.name);
+    if method.error_type.is_some() {
+        let constructed = error_constructor.replace("{msg}", &format!("String::from(\"{message}\")"));
+        format!("{conversion}.map_err(|_: {error}| {constructed})?")
+    } else {
+        format!(
+            "{conversion}.unwrap_or_else(|_: {error}| {{ tracing::warn!(\"{message}; returning default\"); \
+             Default::default() }})"
+        )
     }
 }
 

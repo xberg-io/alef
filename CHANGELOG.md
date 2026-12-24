@@ -21,32 +21,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking** (PHP, R, Dart): a trait-bridge callback that returns a value outside the integer return type fails,
   or returns the default with a warning when the Rust method is infallible, instead of being cast. In R a fallible
   callback that returns no number now fails as well (#1241).
-### Changed (breaking C ABI and generated bindings)
-
-- FFI: bad arguments and bad JSON have their own last-error codes. A null pointer, invalid UTF-8, an unknown enum
+- **Breaking** (FFI): bad arguments and bad JSON have their own last-error codes. A null pointer, invalid UTF-8, an unknown enum
   value or an out-of-range index is now `InvalidArgument = 6` (was 1), and JSON that does not parse is
   `InvalidJson = 7` (was 2). Failing to serialize a result or read a stored value is `Conversion = 1` (was 2).
   Errors returned by constructors and service APIs keep their `#[alef(error_code = N)]` code, or 2, instead of a
   fixed 1 or 2. C# and Java throw `NativeArgumentException` and `NativeJsonException` for 6 and 7. C# picks the
   exception class of a variant with an `error_code` by that number, and matches message prefixes only for variants
   without one (#1237).
-- FFI header: generator-declared types lose the export prefix. `XBERGAlefHandle` is now `XbergHandle`,
+- **Breaking** (FFI header): generator-declared types lose the export prefix. `XBERGAlefHandle` is now `XbergHandle`,
   `XBERGAlefFfiErrorCode` is `XbergErrorCode`, its members `XbergAlefNone`, `XbergAlefConversion`, ... are
   `XbergErrorCodeNone`, `XbergErrorCodeConversion`, ..., and `XBERGXbergOcrBackendVTable` is
   `XbergOcrBackendVTable` (likewise the visitor context and callback structs). Your own types keep the prefix.
   The `*_alef_take_factory_bytes` exports are no longer declared in the header. Regenerate the header and every
   binding together, and rename these types in hand-written C (#1237).
-- FFI: a call no longer holds a handle's lock while it runs if the handle is a `Clone` type passed by shared
+- **Breaking** (FFI): a call no longer holds a handle's lock while it runs if the handle is a `Clone` type passed by shared
   reference (receiver or parameter) or by value; the call works on a copy. Calls on one handle now run
   concurrently. A change the call makes through interior mutability held by value stays in the copy, and freeing
   the handle during the call drops the registry's object at once. `&mut` and non-`Clone` handles are unchanged
   (#1237).
-- Plugin vtables start with `size_t struct_size`, followed by `free_string` and `free_user_data`, then the plugin
+- **Breaking** (C ABI): plugin vtables start with `size_t struct_size`, followed by `free_string` and `free_user_data`, then the plugin
   and trait callbacks. Every offset moved, so vtables compiled against the old layout must be rebuilt. A caller
   sets `struct_size` to `sizeof` its struct; the library reads no further, treats callbacks past it as null and
   rejects a size that does not reach the end of `free_user_data`. New callbacks are appended. The Go, Java, C#
   and Zig bridges and C snippets set it; hand-written hosts must too (#1236).
-- Plugin registration takes ownership of `user_data` only when it succeeds. On any non-zero return (or a 0 handle
+- **Breaking** (C ABI): plugin registration takes ownership of `user_data` only when it succeeds. On any non-zero return (or a 0 handle
   from `*_bridge_new`) `free_user_data` is no longer called and the caller keeps ownership (#1236).
 
 ### Added
@@ -55,13 +53,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `{prefix}_abi_version()`, and Go, Java and C# refuse to load a library with another version. Zig checks the
   header at compile time and exposes `checkAbiVersion()`, which you call yourself because Zig has no load hook.
   Nothing is emitted when unset (#1237).
-
 - `[crates.node] u64_as_bigint`: opt-in `bigint` mapping for Rust `u64`, `Option<u64>` and containers of `u64`.
   Results are `bigint`; inputs accept a `bigint` or a safe-integer `number` and reject negative, overflowing and
   unsafe values. The generated crate enables napi's `napi6` feature. Without the key the TypeScript declarations
   are unchanged (#1228). Integers outside the safe range inside a `serde_json::Value` also arrive as `bigint`,
   while `index.d.ts` still types the value `JsonValue`.
-  are unchanged (#1228).
 - `[crates.python] kw_only_options`: opt-in `kw_only=True` on every `options.py` dataclass, so a positional call
   raises `TypeError` instead of binding values in Rust field order. Off by default (#1238).
 - `[crates.wasm] options_constructors`: opt-in, **breaking** for the projects that enable it. A type with a
@@ -70,10 +66,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `[crates.swift] initializer_defaults`: opt-in. Initializer arguments default to the Rust default wherever it
   has a Swift spelling, and the recorded legacy initializers are then dropped; a default computed by a Rust
   function or a data-carrying variant stays required (#1240).
-- `[crates.node] u64_as_bigint`: opt-in `bigint` mapping for Rust `u64`, `Option<u64>` and containers of `u64`.
-  Results are `bigint`; inputs accept a `bigint` or a safe-integer `number` and reject negative, overflowing and
-  unsafe values. The generated crate enables napi's `napi6` feature. Without the key the TypeScript declarations
-  are unchanged (#1228).
 
 ### Fixed
 
@@ -108,7 +100,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `clear` can no longer release stubs a running call is using (#1236).
 - C#: registration, unregistration and clear errors are freed with the library's `FreeString` instead of
   `Marshal.FreeCoTaskMem`, and a native handle is freed when decoding its record throws (#1236).
-
 - WASM: a method of an opaque type that takes or returns an excluded type is no longer wrapped; the
   wrapper named a type the generated crate does not declare. The opaque type itself is still wrapped
   (part of #1235).
@@ -127,7 +118,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   produced a binding that did not compile (#1232).
 - Node: a host callback given a struct with a `u64` or `usize` no JavaScript number holds, at any depth, was
   handed an invalid value. The struct is now checked and the callback is not called (#1232).
-
 - Node: `alef scaffold` and `alef all` add `--dts index.native.d.ts` to the `build` script of an existing `package.json`, so
   `napi build` no longer overwrites alef's `index.d.ts`. A `napi build` command written in your own `alef.toml`
   needs the same flag (#1231).

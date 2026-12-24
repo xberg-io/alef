@@ -883,10 +883,7 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
         let error_type_name = config.error_type_name();
         let plugin_error_constructor = config.ffi_plugin_error_constructor();
         for bridge_cfg in &active_trait_bridges {
-            if visitor_callbacks_enabled
-                && bridge_cfg.bind_via == crate::core::config::BridgeBinding::OptionsField
-                && bridge_cfg.register_fn.is_none()
-            {
+            if !crate::backends::ffi::trait_bridge::emits_bridge_vtable(bridge_cfg, visitor_callbacks_enabled) {
                 continue;
             }
             if let Some(trait_def) = trait_map.get(bridge_cfg.trait_name.as_str()) {

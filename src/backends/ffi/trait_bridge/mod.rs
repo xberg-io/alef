@@ -27,6 +27,14 @@ use crate::core::config::{Language, ResolvedCrateConfig, TraitBridgeConfig};
 use crate::core::ir::{ApiSurface, TypeDef, TypeRef};
 use std::collections::{HashMap, HashSet};
 
+/// Whether the FFI crate declares a vtable for this bridge. With the visitor callbacks enabled, an
+/// options-field bridge without a register function is served by the visitor surface alone.
+pub(crate) fn emits_bridge_vtable(bridge_cfg: &TraitBridgeConfig, visitor_callbacks_enabled: bool) -> bool {
+    !(visitor_callbacks_enabled
+        && bridge_cfg.bind_via == crate::core::config::BridgeBinding::OptionsField
+        && bridge_cfg.register_fn.is_none())
+}
+
 use helpers::prim_to_c;
 
 /// The `exclude_languages` spellings that name this target: the e2e-consumer language (`"c"`)

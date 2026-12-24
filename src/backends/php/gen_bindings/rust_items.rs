@@ -82,6 +82,14 @@ pub(crate) fn php_variant_wrapper_constructor_method(
     } else {
         ("Self", body)
     };
+    let (body, ret) = crate::backends::php::gen_bindings::helpers::guard_panics(
+        body,
+        ret.to_string(),
+        &ctor.params,
+        opaque_types,
+        &mapper.enum_names,
+        false,
+    );
     let fn_sig = if sig_params.is_empty() {
         format!("pub fn new() -> {ret}")
     } else {

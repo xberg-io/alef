@@ -41,7 +41,7 @@ pub(crate) fn checked_r_number_expr(value: &str, primitive: &PrimitiveType, name
     } else if needs_f64_cast(primitive) {
         format!(
             "{{ let number: f64 = {value}; if number.fract() != 0.0 || number < {target}::MIN as f64 \
-             || number > {target}::MAX as f64 {{ panic!(\"`{name}` is outside the valid {target} range\") }} \
+             || number >= {target}::MAX as f64 + 1.0 {{ panic!(\"`{name}` is outside the valid {target} range\") }} \
              number as {target} }}"
         )
     } else {

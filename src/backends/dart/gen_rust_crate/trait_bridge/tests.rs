@@ -123,6 +123,7 @@ fn excluded_named_result_return_deserializes_with_error_mapping() {
         &type_paths,
         &excluded_type_paths,
         &std::collections::HashSet::new(),
+        "demo::Error::from({msg})",
     );
 
     assert!(
@@ -180,6 +181,7 @@ fn excluded_named_result_param_serializes_with_error_mapping() {
         &type_paths,
         &excluded_type_paths,
         &std::collections::HashSet::new(),
+        "demo::Error::from({msg})",
     );
 
     assert!(

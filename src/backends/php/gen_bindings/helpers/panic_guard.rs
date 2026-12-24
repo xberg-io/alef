@@ -21,6 +21,11 @@ fn __alef_catch_panic<T>(body: impl FnOnce() -> PhpResult<T>) -> PhpResult<T> {
     })
 }"#;
 
+/// Run a body that already evaluates to a `Result` with a `PhpException` under the guard.
+pub(crate) fn catch_panics(body: &str) -> String {
+    format!("__alef_catch_panic(|| {{\n        {body}\n    }})")
+}
+
 /// Guard a method body that can fail or that converts a value the caller supplied, either a
 /// parameter or (`converts_receiver`) the fields of the object the method is called on.
 ///
@@ -35,8 +40,7 @@ pub(crate) fn guard_panics(
     converts_receiver: bool,
 ) -> (String, String) {
     if return_annotation.starts_with("PhpResult<") {
-        let body = format!("__alef_catch_panic(|| {{\n        {body}\n    }})");
-        return (body, return_annotation);
+        return (catch_panics(&body), return_annotation);
     }
     let converts = converts_receiver
         || body.contains("::try_from(")

@@ -308,6 +308,9 @@ impl Backend for SwiftBackend {
             .map(|e| e.name.clone())
             .collect();
 
+        let classifier = dto::FirstClassClassifier::classify(&api.types, &api.enums, &exclude_types);
+        let known_dto_names = classifier.known().clone();
+
         let initializer_defaults = config.swift.as_ref().is_some_and(|swift| swift.initializer_defaults);
         let zero_arg_constructible_names = if initializer_defaults {
             initializer_defaults::zero_arg_constructible_names(api, &mapper, &known_dto_names, &unit_serde_enum_names)
@@ -332,8 +335,6 @@ impl Backend for SwiftBackend {
             .map(|t| t.name.clone())
             .collect();
 
-        let classifier = dto::FirstClassClassifier::classify(&api.types, &api.enums, &exclude_types);
-        let known_dto_names = classifier.known().clone();
         let recursion = dto::InlineRecursion::new(api.types.iter().filter(|t| !exclude_types.contains(&t.name)));
         let wire_key_type = dto::decoder_key_name(api, &exclude_types, &module_name);
         // Emitted once, before any DTO that might reference it, and only for crates that

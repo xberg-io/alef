@@ -29,7 +29,9 @@ use crate::codegen::c_consumer;
 use crate::codegen::conversions::core_type_path;
 use crate::core::ir::{CoreWrapper, FunctionDef, MethodDef, ParamDef, ReceiverKind, TypeDef, TypeRef};
 
-use super::orchestration::{named_handle_type, named_type_path};
+use super::orchestration::{
+    named_handle_type, named_type_path, released_params, releases_receiver, render_handle_release,
+};
 use super::params::{
     ParamConversionContext, gen_param_conversion_with_enums, optional_borrowed_param_call_arg,
     param_has_explicit_newtype,

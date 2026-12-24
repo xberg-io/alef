@@ -196,7 +196,7 @@ pub(crate) fn gen_opaque_struct_methods_with_exclude(
                         method_name => method_name,
                         params => params_str,
                         return_type => crate::backends::php::STREAM_RESULT_TYPE,
-                        body => body,
+                        body => super::super::helpers::catch_panics(body),
                     },
                 );
                 impl_builder.add_method(&method_code);

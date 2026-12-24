@@ -115,6 +115,7 @@ fn options_visitor_uses_symbols_emitted_by_ffi_backend() {
         &bridge_cfg,
         &trait_def,
         &HashSet::new(),
+        true,
         &mut out,
     );
 
@@ -145,6 +146,7 @@ fn function_param_vtable_type_matches_the_header_name() {
         &bridge_cfg,
         &trait_def,
         &HashSet::new(),
+        true,
         &mut out,
     );
 
@@ -188,6 +190,7 @@ fn trait_vtable_includes_free_string_and_status_lifecycle_callbacks() {
         &bridge_cfg,
         &trait_def,
         &std::collections::HashSet::new(),
+        true,
         &mut out,
     );
 
@@ -218,6 +221,7 @@ fn infallible_complex_return_matches_ffi_out_error_abi() {
         &bridge_cfg,
         &trait_def,
         &HashSet::new(),
+        true,
         &mut out,
     );
 
@@ -251,6 +255,7 @@ fn vtable_thunk_out_params_are_non_optional_c_pointers() {
         &bridge_cfg,
         &trait_def,
         &HashSet::new(),
+        true,
         &mut out,
     );
 
@@ -293,6 +298,7 @@ fn single_method_trait_emits_vtable_and_register() {
         &bridge_cfg,
         &trait_def,
         &std::collections::HashSet::new(),
+        true,
         &mut out,
     );
 
@@ -341,6 +347,7 @@ fn emit_trait_bridge_emits_clear_fn_when_configured() {
         &bridge_cfg,
         &trait_def,
         &std::collections::HashSet::new(),
+        true,
         &mut out,
     );
 
@@ -378,6 +385,7 @@ fn emit_trait_bridge_omits_clear_fn_when_not_configured() {
         &bridge_cfg,
         &trait_def,
         &std::collections::HashSet::new(),
+        true,
         &mut out,
     );
 
@@ -418,6 +426,7 @@ fn multi_method_trait_with_super_trait_emits_lifecycle_slots() {
         &bridge_cfg,
         &trait_def,
         &std::collections::HashSet::new(),
+        true,
         &mut out,
     );
 
@@ -471,6 +480,7 @@ fn make_vtable_emits_comptime_function_and_thunk() {
         &bridge_cfg,
         &trait_def,
         &std::collections::HashSet::new(),
+        true,
         &mut out,
     );
 
@@ -513,6 +523,7 @@ fn make_vtable_with_super_trait_emits_lifecycle_stubs() {
         &bridge_cfg,
         &trait_def,
         &std::collections::HashSet::new(),
+        true,
         &mut out,
     );
 
@@ -572,6 +583,7 @@ fn make_vtable_fallible_method_returns_i32_error_code() {
         &bridge_cfg,
         &trait_def,
         &std::collections::HashSet::new(),
+        true,
         &mut out,
     );
 
@@ -631,6 +643,7 @@ fn make_vtable_primitive_return_passes_through() {
         &bridge_cfg,
         &trait_def,
         &std::collections::HashSet::new(),
+        true,
         &mut out,
     );
 
@@ -814,6 +827,7 @@ fn vtable_preserves_named_types_for_c_abi_compatibility() {
         &bridge_cfg,
         &trait_def,
         &excluded,
+        true,
         &mut out,
     );
 
@@ -865,6 +879,7 @@ fn make_vtable_thunks_preserve_c_abi_types() {
         &bridge_cfg,
         &trait_def,
         &excluded,
+        true,
         &mut out,
     );
 
@@ -915,6 +930,7 @@ fn writeback_process_declares_out_document_and_marshals_the_host_json() {
         &bridge_cfg,
         &trait_def,
         &HashSet::new(),
+        true,
         &mut out,
     );
 
@@ -952,6 +968,7 @@ fn non_mut_zig_process_has_no_writeback_slot() {
         &bridge_cfg,
         &trait_def,
         &HashSet::new(),
+        true,
         &mut out,
     );
 

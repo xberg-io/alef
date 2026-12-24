@@ -72,10 +72,10 @@ pub(super) fn render_handle_release(out: &mut String, released: &[&str]) {
     }
     let keep = released
         .iter()
-        .map(|name| format!("*handle != {name}"))
+        .map(|name| format!("*__alef_handle != {name}"))
         .collect::<Vec<_>>()
         .join(" && ");
-    out.push_str(&format!("    __alef_guards.retain(|(handle, _)| {keep});\n"));
+    out.push_str(&format!("    __alef_guards.retain(|(__alef_handle, _)| {keep});\n"));
 }
 
 pub(in crate::backends::ffi::gen_bindings) fn gen_streaming_method_wrapper(

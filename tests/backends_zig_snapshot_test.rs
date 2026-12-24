@@ -584,7 +584,7 @@ fn trait_bridge_register_fn_passes_vtable_pointer_not_value() {
         .clone();
 
     assert!(
-        content.contains("const _c_vtable: *const c.struct_DEMODemoOcrBackendVTable = @ptrCast(&vtable);")
+        content.contains("const _c_vtable: *const c.struct_DemoOcrBackendVTable = @ptrCast(&vtable);")
             && content.contains("c.demo_register_ocr_backend(name, _c_vtable,"),
         "BUG: register_ocr_backend should reinterpret the vtable pointer without a value @bitCast. Content:\n{}",
         content

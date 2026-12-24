@@ -113,11 +113,9 @@ impl<'a> ClassArgs<'a> {
     }
 }
 
-/// Declare the imported argument types and the copy helper that `content` names.
+/// Declare the imported argument types and the copy helper that `content` names. A stubbed export
+/// takes the argument without copying it, so the two are needed independently.
 pub(in crate::backends::wasm) fn declare_class_args(mut content: String) -> String {
-    if !content.contains(COPY_FN) {
-        return content;
-    }
     let marker = format!("Option<{OPTIONAL_TYPE_PREFIX}");
     let classes: BTreeSet<String> = content
         .match_indices(&marker)
@@ -128,13 +126,16 @@ pub(in crate::backends::wasm) fn declare_class_args(mut content: String) -> Stri
                 .collect()
         })
         .collect();
+    let copies = content.contains(COPY_FN);
     for class in classes {
         content.push_str(&format!(
             "\n#[wasm_bindgen]\nextern \"C\" {{\n    #[wasm_bindgen(typescript_type = \"{class}\")]\n    \
              pub type {OPTIONAL_TYPE_PREFIX}{class};\n}}\n"
         ));
     }
-    content.push('\n');
-    content.push_str(COPY_FN_SOURCE);
+    if copies {
+        content.push('\n');
+        content.push_str(COPY_FN_SOURCE);
+    }
     content
 }

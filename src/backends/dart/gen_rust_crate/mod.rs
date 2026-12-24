@@ -702,6 +702,7 @@ fn emit_lib_rs(
                 source_crate_name,
                 &type_paths,
                 &lifetime_type_names,
+                &config.error_constructor_template(None),
             );
         }
     }

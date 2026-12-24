@@ -30,6 +30,7 @@ use crate::backends::dart::trait_methods::{
 ///
 /// Dart-side wiring (`class MyOcrBackend extends OcrBackend { ... }`) is
 /// post-FRB-codegen-runtime work and is NOT generated here.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn emit_trait_bridge(
     out: &mut String,
     trait_def: &TypeDef,
@@ -38,6 +39,7 @@ pub(crate) fn emit_trait_bridge(
     source_crate_name: &str,
     type_paths: &std::collections::HashMap<String, String>,
     lifetime_type_names: &std::collections::HashSet<String>,
+    error_constructor: &str,
 ) {
     let trait_name = &trait_def.name;
     let trait_snake = trait_name.to_snake_case();
@@ -203,6 +205,7 @@ pub(crate) fn emit_trait_bridge(
                 type_paths,
                 &api.excluded_type_paths,
                 lifetime_type_names,
+                error_constructor,
             );
             out.push('\n');
         } else if is_static_trait_method(method) && !method.has_default_impl {

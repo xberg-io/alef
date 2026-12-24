@@ -390,6 +390,7 @@ pub fn emit_make_vtable(
 /// `bridge_cfg` is the trait bridge configuration entry.
 /// `trait_def` is the IR type definition for the trait (must have `is_trait = true`).
 /// `excluded_types` is the set of type names that are excluded from the public binding surface.
+/// `has_c_vtable` says whether the FFI header declares this trait's vtable struct.
 /// `out` is the output buffer to append to.
 pub fn emit_trait_bridge(
     prefix: &str,
@@ -397,6 +398,7 @@ pub fn emit_trait_bridge(
     bridge_cfg: &TraitBridgeConfig,
     trait_def: &TypeDef,
     excluded_types: &HashSet<String>,
+    has_c_vtable: bool,
     out: &mut String,
 ) {
     let trait_name = &trait_def.name;
@@ -425,9 +427,11 @@ pub fn emit_trait_bridge(
     );
 
     // `struct_size` and the destructors lead, matching the C layout; methods are appended.
-    out.push_str("    /// Size of the C vtable; lets the library accept vtables from older layouts.\n");
-    out.push_str(&format!("    struct_size: usize = @sizeOf({c_vtable_type}),\n"));
-    out.push('\n');
+    if has_c_vtable {
+        out.push_str("    /// Size of the C vtable; lets the library accept vtables from older layouts.\n");
+        out.push_str(&format!("    struct_size: usize = @sizeOf({c_vtable_type}),\n"));
+        out.push('\n');
+    }
 
     out.push_str("    /// Called by the Rust runtime to release strings returned by callbacks.\n");
     out.push_str("    free_string: ?*const fn (ptr: [*c]u8) callconv(.c) void = null,\n");

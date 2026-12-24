@@ -12,16 +12,16 @@ use crate::core::ir::{ApiSurface, FunctionDef, TypeRef};
 use ahash::AHashSet;
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn gen_async_free_function(
+pub(super) fn gen_async_free_function<'a>(
     input_dtos: &str,
     func: &FunctionDef,
-    mapper: &WasmMapper,
+    mapper: &'a WasmMapper,
     core_import: &str,
-    opaque_types: &AHashSet<String>,
+    opaque_types: &'a AHashSet<String>,
     mutex_types: &AHashSet<String>,
     api: &ApiSurface,
     params: &[String],
-    mut class_args: ClassArgs<'_>,
+    mut class_args: ClassArgs<'a>,
     attrs: &str,
     js_name_attr: &str,
     return_annotation: &str,

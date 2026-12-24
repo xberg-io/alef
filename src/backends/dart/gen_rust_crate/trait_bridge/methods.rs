@@ -73,7 +73,9 @@ pub(super) fn bridge_method_return_sig(
 ///
 /// For methods with an `error_type`, the return type is
 /// `{source_crate}::Result<T>` — the Dart callback never fails, so the body
-/// wraps the awaited value in `Ok(...)`.
+/// wraps the awaited value in `Ok(...)`. A value outside the trait's integer range is the one
+/// failure, built with `error_constructor`.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn emit_trait_bridge_method(
     out: &mut String,
     method: &MethodDef,
@@ -82,6 +84,7 @@ pub(super) fn emit_trait_bridge_method(
     type_paths: &std::collections::HashMap<String, String>,
     excluded_type_paths: &std::collections::BTreeMap<String, String>,
     lifetime_type_names: &std::collections::HashSet<String>,
+    error_constructor: &str,
 ) {
     let method_name = &method.name;
 
@@ -192,7 +195,7 @@ pub(super) fn emit_trait_bridge_method(
         format!("(self.{method_name})({})", call_args.join(", "))
     };
 
-    let ret_conv = trait_impl_return_conversion(method, source_crate_name);
+    let ret_conv = trait_impl_return_conversion(method, error_constructor);
 
     let named_return_default = ret_conv == "__NAMED_RETURN_DEFAULT__";
 

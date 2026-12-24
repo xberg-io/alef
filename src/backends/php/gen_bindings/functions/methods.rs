@@ -348,7 +348,8 @@ pub(crate) fn gen_instance_method_non_opaque(
         return String::new();
     };
     let body = if json_wrap { wrap_body_in_ok(&body) } else { body };
-    let converts_receiver = body.contains(".into()") || body.contains("Into::into");
+    let converts_receiver =
+        body.contains(".into()") || body.contains("Into::into") || body.contains("::from(self.clone())");
     let (body, return_annotation) = guard_panics(
         body,
         return_annotation,

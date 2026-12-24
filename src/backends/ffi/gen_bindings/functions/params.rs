@@ -3,6 +3,7 @@ use crate::core::ir::{NewtypeContainer, NewtypeConversion, ParamDef, TypeRef};
 use ahash::{AHashMap, AHashSet};
 
 use super::super::helpers::ffi_null_return_value;
+use super::orchestration::releases_handle;
 use super::signatures::c_symbol_component;
 
 fn type_ref_to_rust_type(ty: &TypeRef, core_import: &str) -> String {

@@ -229,11 +229,24 @@ impl KeywordConfig {
 }
 
 pub fn extract_keywords(text: String, config: KeywordConfig) -> Result<Vec<String>, AlefBridgeError> {
+    alef_catch_panic(|| {
     demo::extract_keywords(text, config.0).map_err(alef_bridge_error).map(|v| v.into_iter().map(|s| s.to_string()).collect::<Vec<_>>())
+    })
 }
 
 pub fn keyword_config_from_json(json: String) -> Result<KeywordConfig, AlefBridgeError> {
     serde_json::from_str::<demo::KeywordConfig>(&json)
         .map(KeywordConfig)
         .map_err(alef_bridge_error)
+}
+
+fn alef_catch_panic<T>(call: impl FnOnce() -> Result<T, AlefBridgeError>) -> Result<T, AlefBridgeError> {
+    ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(call)).unwrap_or_else(|payload| {
+        let message = payload
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+            .unwrap_or("unknown panic");
+        Err(AlefBridgeError::from(format!("alef: the call panicked: {message}")))
+    })
 }
