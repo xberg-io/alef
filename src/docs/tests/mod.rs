@@ -62,6 +62,7 @@ mod function_dedup;
 mod generate_docs;
 mod generated_stage;
 mod headings;
+mod hidden_items;
 mod java_exception_agreement;
 mod language_pages;
 mod markdown_canonical;

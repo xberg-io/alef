@@ -8,6 +8,7 @@ use crate::docs::descriptions::generate_enum_variant_description;
 use crate::docs::doc_cleaning::{clean_doc_in_api, clean_doc_inline_in_api, demote_headings_to_start_at};
 use crate::docs::enum_payload_fields::variant_field_descriptions;
 use crate::docs::formatting::escape_table_cell;
+use crate::docs::is_doc_hidden;
 use crate::docs::naming::{enum_variant_name, field_name, lang_code_fence, type_name};
 use crate::docs::{doc_type, template_env, version_labels};
 
@@ -94,7 +95,11 @@ fn variant_description(
         generate_enum_variant_description(&variant.name)
     };
     let variant_fields: Vec<_> = if lang == Language::Rust {
-        variant.fields.iter().collect()
+        variant
+            .fields
+            .iter()
+            .filter(|field| !is_doc_hidden(&field.binding_exclusion_reason))
+            .collect()
     } else {
         binding_fields(&variant.fields).collect()
     };
@@ -163,7 +168,11 @@ pub(super) fn render_enum(
 
     out.push_str("| Value | Description |\n");
     out.push_str("|-------|-------------|\n");
-    for variant in &en.variants {
+    for variant in en
+        .variants
+        .iter()
+        .filter(|variant| !is_doc_hidden(&variant.binding_exclusion_reason))
+    {
         let vname = enum_value_label(en, variant, lang, api, ffi_prefix);
         let vdoc = variant_description(en, variant, lang, api, ffi_prefix);
         out.push_str(&template_env::render(

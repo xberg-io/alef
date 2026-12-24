@@ -49,6 +49,12 @@ pub use context::{CliSurface, DocsRenderContext, McpSurface};
 /// own doc for why. ~keep
 pub(crate) use render::with_html_header;
 
+/// True for an item extracted from `#[doc(hidden)]`. Rustdoc hides it, so no reference page lists
+/// it, the Rust page included; `alef(skip)` items are still public Rust and stay there. ~keep
+fn is_doc_hidden(binding_exclusion_reason: &Option<String>) -> bool {
+    binding_exclusion_reason.as_deref() == Some("doc(hidden)")
+}
+
 /// The cfg-feature set the shared, language-neutral pages (`configuration.md`, `types.md`,
 /// `errors.md`) are filtered against: the union of every language `config` CONFIGURES
 /// (`config.languages`), never the `languages` a single `generate_docs` call was asked to

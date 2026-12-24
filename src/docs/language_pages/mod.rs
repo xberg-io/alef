@@ -10,6 +10,7 @@ use crate::codegen::cfg::collect_cfg_features;
 use crate::core::backend::GeneratedFile;
 use crate::core::config::{Language, ResolvedCrateConfig};
 use crate::core::ir::{ApiSurface, EnumDef, ErrorDef, FunctionDef, TypeDef};
+use crate::docs::is_doc_hidden;
 use crate::docs::naming::{lang_display_name, lang_slug};
 use crate::docs::sorting::{is_update_type, type_sort_key};
 use crate::docs::template_env;
@@ -98,6 +99,7 @@ pub(super) fn generate_lang_doc(
         .functions
         .iter()
         .filter(|f| !exclude_functions.contains(&f.name) && (lang == Language::Rust || !f.binding_excluded))
+        .filter(|f| !is_doc_hidden(&f.binding_exclusion_reason))
         .collect();
     if !public_fns.is_empty() {
         out.push_str("### Functions\n\n");
@@ -114,6 +116,7 @@ pub(super) fn generate_lang_doc(
             !is_update_type(&t.name)
                 && !exclude_types.contains(&t.name)
                 && (lang == Language::Rust || !t.binding_excluded)
+                && !is_doc_hidden(&t.binding_exclusion_reason)
         })
         .collect();
 
@@ -131,6 +134,7 @@ pub(super) fn generate_lang_doc(
         .enums
         .iter()
         .filter(|e| !exclude_types.contains(&e.name) && (lang == Language::Rust || !e.binding_excluded))
+        .filter(|e| !is_doc_hidden(&e.binding_exclusion_reason))
         .collect();
     if !enums_to_doc.is_empty() {
         out.push_str("### Enums\n\n");
@@ -144,6 +148,7 @@ pub(super) fn generate_lang_doc(
         .errors
         .iter()
         .filter(|e| lang == Language::Rust || !e.binding_excluded)
+        .filter(|e| !is_doc_hidden(&e.binding_exclusion_reason))
         .collect();
     if !errors_to_doc.is_empty() {
         out.push_str("### Errors\n\n");

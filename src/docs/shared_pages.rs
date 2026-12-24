@@ -12,6 +12,7 @@ use super::enum_payload_fields::variant_field_descriptions;
 use super::formatting::{
     doc_type_with_optional, escape_table_cell, field_host_type_optional, format_field_default_for_type,
 };
+use super::is_doc_hidden;
 use super::sorting::is_update_type;
 use super::{template_env, version_labels};
 
@@ -156,7 +157,11 @@ pub(super) fn render_enum_for_shared_doc(en: &EnumDef, lang: Language, api: &Api
         out.push_str("|---------|-------------|\n");
     }
 
-    for variant in &en.variants {
+    for variant in en
+        .variants
+        .iter()
+        .filter(|variant| !is_doc_hidden(&variant.binding_exclusion_reason))
+    {
         append_shared_variant(&mut out, en, variant, lang, api, has_wire_rename);
     }
 

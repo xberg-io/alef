@@ -4,6 +4,7 @@ use crate::core::ir::{ApiSurface, MethodDef, ReceiverKind, TypeDef, TypeRef};
 use crate::docs::descriptions::generate_field_description;
 use crate::docs::doc_cleaning::{clean_doc_in_api, clean_doc_inline_in_api, demote_headings_to_start_at};
 use crate::docs::formatting::{doc_type_with_optional, escape_table_cell, field_host_type_optional};
+use crate::docs::is_doc_hidden;
 use crate::docs::naming::{field_name, type_name};
 use crate::docs::rust_types::rust_field_type_in;
 use crate::docs::template_env;
@@ -103,7 +104,10 @@ fn push_ffi_handle_note(out: &mut String, tname: &str, lang: Language, ffi_prefi
 
 fn push_field_table(out: &mut String, ty: &TypeDef, lang: Language, api: &ApiSurface, ffi_prefix: &str) {
     let fields: Vec<_> = if lang == Language::Rust {
-        ty.fields.iter().collect()
+        ty.fields
+            .iter()
+            .filter(|field| !is_doc_hidden(&field.binding_exclusion_reason))
+            .collect()
     } else {
         binding_fields(&ty.fields).collect()
     };
@@ -195,6 +199,7 @@ pub(super) fn render_type(
         ty.methods
             .iter()
             .filter(|method| method_visible_in_lang(config, method, &ty.name, lang))
+            .filter(|method| !is_doc_hidden(&method.binding_exclusion_reason))
             .filter(|method| !is_phantom_default_method(ty, method, lang))
             .collect()
     } else {

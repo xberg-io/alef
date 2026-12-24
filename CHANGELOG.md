@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Python: the native `__init__` stub typed `bytes` parameters as `bytes` only, so the generated facade, which can
   pass a `bytearray`, failed type checking. They are now `bytes | bytearray` (#1238).
+- Docs: the Rust reference page listed `#[doc(hidden)]` types, functions, enums, errors, fields and methods. No
+  reference page lists them now; `alef(skip)` items are still public Rust and stay on the Rust page (#1243).
 - WASM: a method of an opaque type that takes or returns an excluded type is no longer wrapped; the
   wrapper named a type the generated crate does not declare. The opaque type itself is still wrapped
   (part of #1235).
