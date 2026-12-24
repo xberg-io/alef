@@ -1,7 +1,9 @@
 use super::super::{csharp_file_header, emit_named_param_setup, emit_named_param_teardown_indented, is_tuple_field};
 use super::bridge_fields::bridge_config_for_field;
 use crate::backends::csharp::type_map::{csharp_type, csharp_type_for_dto_field};
-use crate::codegen::naming::{csharp_type_name, field_uses_duration_map_wire, to_csharp_name};
+use crate::codegen::naming::{
+    csharp_type_name, field_is_flattened_json_bag, field_uses_base64_wire, field_uses_duration_map_wire, to_csharp_name,
+};
 use crate::codegen::shared::binding_fields;
 use crate::core::config::TraitBridgeConfig;
 use crate::core::ir::{DefaultValue, PrimitiveType, TypeDef, TypeRef};
@@ -130,7 +132,9 @@ pub(in crate::backends::csharp::gen_bindings) fn gen_record_type_with_plan(
             };
 
         let needs_bytes_int_converter = matches!(&field.ty, TypeRef::Bytes);
-        if needs_bytes_int_converter {
+        if field_uses_base64_wire(field) {
+            out.push_str("    [JsonConverter(typeof(Base64ByteArrayJsonConverter))]\n");
+        } else if needs_bytes_int_converter {
             out.push_str("    [JsonConverter(typeof(ByteArrayJsonConverter))]\n");
         }
 
@@ -148,9 +152,9 @@ pub(in crate::backends::csharp::gen_bindings) fn gen_record_type_with_plan(
             out.push_str(&render("json_converter_attr.jinja", crate::alef_context! { base }));
         }
 
-        // `#[serde(flatten)]` on a `serde_json::Value` field: emit
+        // A flattened `serde_json::Value`, or map of them: emit as extension data,
         // like `ResponseTool { tool_type, #[serde(flatten)] config: Value }`
-        let is_flattened_json = field.serde_flatten && matches!(&field.ty, TypeRef::Json);
+        let is_flattened_json = field_is_flattened_json_bag(field);
         if is_flattened_json {
             let cs_name = to_csharp_name(&field.name);
             out.push_str("    [JsonExtensionData]\n");
@@ -945,7 +949,7 @@ fn record_is_default_constructible(
 /// type has no meaningful zero. Over-reporting here is safe (the caller falls back to a nullable
 /// property); under-reporting would emit `new T()` against a type that cannot be constructed. ~keep
 fn field_becomes_required_property(field: &crate::core::ir::FieldDef, is_complex: bool) -> bool {
-    if field.optional || (field.serde_flatten && matches!(&field.ty, TypeRef::Json)) {
+    if field.optional || field_is_flattened_json_bag(field) {
         return false;
     }
     // Mirrors the dedicated `Unresolved`/`TupleVariant`/`StructVariant` arm in

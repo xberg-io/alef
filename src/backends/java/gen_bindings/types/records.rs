@@ -1,6 +1,6 @@
 use crate::backends::java::type_map::{java_boxed_type, java_type};
 use crate::codegen::java_literal::escape_java_string_literal;
-use crate::codegen::naming::field_uses_duration_map_wire;
+use crate::codegen::naming::{field_is_flattened_json_bag, field_uses_base64_wire, field_uses_duration_map_wire};
 use crate::codegen::shared::binding_fields;
 use crate::core::config::{JavaBuilderMode, TraitBridgeConfig};
 use crate::core::hash::{self, CommentStyle};
@@ -40,8 +40,8 @@ pub(crate) fn gen_record_type(
             options_field_bridge_trait_name(typ.name.as_str(), f.name.as_str(), &f.ty, trait_bridges);
         let is_visitor_field = visitor_trait_name.is_some();
 
-        // `#[serde(flatten)]` on a `serde_json::Value` field: emit
-        let is_flattened_json = f.serde_flatten && matches!(&f.ty, TypeRef::Json);
+        // A flattened `serde_json::Value`, or map of them, is the record's any-property bag. ~keep
+        let is_flattened_json = field_is_flattened_json_bag(f);
 
         // Non-optional fields with #[serde(default)] must use boxed types in the record
         let has_serde_default = is_serde_default_marker(f.default.as_deref());
@@ -153,7 +153,10 @@ pub(crate) fn gen_record_type(
             decl.push_str("@JsonIgnore ");
         }
 
-        if needs_bytes_int_serialize {
+        if field_uses_base64_wire(f) {
+            // Overrides the mapper-wide integer-array serializer for `byte[]`.
+            decl.push_str("@JsonSerialize(using = com.fasterxml.jackson.databind.ser.std.ByteArraySerializer.class) ");
+        } else if needs_bytes_int_serialize {
             decl.push_str("@JsonSerialize(using = ByteArraySerializer.class) ");
         }
 

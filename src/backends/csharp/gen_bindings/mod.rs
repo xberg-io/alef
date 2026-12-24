@@ -1,5 +1,5 @@
 use crate::codegen::naming::{
-    csharp_type_name, csharp_wrapper_class_name, field_uses_duration_map_wire, to_csharp_name,
+    csharp_type_name, csharp_wrapper_class_name, field_uses_base64_wire, field_uses_duration_map_wire, to_csharp_name,
 };
 use crate::codegen::shared::binding_fields;
 use crate::core::backend::{Backend, BuildConfig, BuildDependency, Capabilities, GeneratedFile, PostBuildStep};
@@ -713,6 +713,18 @@ impl Backend for CsharpBackend {
             files.push(GeneratedFile {
                 path: base_path.join("ByteArrayJsonConverter.cs"),
                 content: types::gen_byte_array_to_int_array_converter(&namespace),
+                generated_header: true,
+            });
+        }
+
+        let needs_base64_converter = api
+            .types
+            .iter()
+            .any(|t| binding_fields(&t.fields).any(field_uses_base64_wire));
+        if needs_base64_converter {
+            files.push(GeneratedFile {
+                path: base_path.join("Base64ByteArrayJsonConverter.cs"),
+                content: types::gen_base64_byte_array_converter(&namespace),
                 generated_header: true,
             });
         }

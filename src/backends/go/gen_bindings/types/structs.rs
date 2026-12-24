@@ -2,7 +2,7 @@ use std::borrow::Cow;
 
 use crate::backends::go::type_map::{go_field_type, go_optional_field_type};
 use crate::codegen::c_consumer;
-use crate::codegen::naming::{go_type_name, to_go_name, wire_field_name, wire_variant_value};
+use crate::codegen::naming::{field_uses_base64_wire, go_type_name, to_go_name, wire_field_name, wire_variant_value};
 use crate::codegen::shared::binding_fields;
 use crate::core::config::{BridgeBinding, TraitBridgeConfig};
 use crate::core::ir::{EnumDef, FieldDef, TypeDef, TypeRef};
@@ -373,7 +373,7 @@ fn render_marshal_aux_fields(
         if is_options_field_bridge_field(typ, field, trait_bridges) {
             continue;
         }
-        let field_type = if matches!(&field.ty, TypeRef::Bytes) {
+        let field_type = if matches!(&field.ty, TypeRef::Bytes) && !field_uses_base64_wire(field) {
             Cow::Borrowed("[]int")
         } else {
             go_struct_field_type(
@@ -420,7 +420,17 @@ fn render_marshal_aux_assignments(
             ));
             continue;
         }
-        let template = if matches!(&field.ty, TypeRef::Bytes) {
+        // A Base64 field stays `[]byte`, which `encoding/json` writes as Base64. A required one must
+        // not reach Rust as `null`. ~keep
+        let base64 = field_uses_base64_wire(field);
+        if base64 && matches!(&field.ty, TypeRef::Bytes) && !field.optional {
+            out.push_str(&crate::backends::go::template_env::render(
+                "struct_marshal_required_collection.jinja",
+                crate::alef_context! { go_field => &go_field, go_type => "[]byte" },
+            ));
+            continue;
+        }
+        let template = if matches!(&field.ty, TypeRef::Bytes) && !base64 {
             let use_default_pointer = !field.optional && needs_omitempty_pointer(typ, field, sets.structs);
             if field.optional || use_default_pointer {
                 "struct_marshal_bytes_field_pointer.jinja"
@@ -455,7 +465,10 @@ fn render_struct_marshal_json(
     out.push('\n');
     out.push_str(&crate::backends::go::template_env::render(
         "struct_marshal_json_header.jinja",
-        crate::alef_context! { go_name => go_name },
+        crate::alef_context! {
+            go_name => go_name,
+            keeps_base64 => binding_fields(&typ.fields).any(field_uses_base64_wire),
+        },
     ));
     out.push_str(&render_marshal_aux_fields(typ, sets, trait_bridges));
     out.push_str(&crate::backends::go::template_env::render(

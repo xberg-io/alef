@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pass a `bytearray`, failed type checking. They are now `bytes | bytearray` (#1238).
 - Docs: the Rust reference page listed `#[doc(hidden)]` types, functions, enums, errors, fields and methods. No
   reference page lists them now; `alef(skip)` items are still public Rust and stay on the Rust page (#1243).
+- Go, C#, Java: a byte field marked `#[serde(with = "…base64…")]` is sent as a Base64 string. URL-safe
+  and unpadded codecs, and unmarked `Vec<u8>` fields, keep the integer array (#1242).
+- Java, C#, Kotlin Android: a `#[serde(flatten)]` map of `serde_json::Value` was written as a nested
+  key named after the field. Its entries are now sibling keys, and unknown keys are read back into it.
 - Go: sentinel error messages no longer keep the quotes, units, bracketed labels, connecting words
   and colons that surrounded a removed `{placeholder}`, so `timed out after {ms}ms (limit: {max}ms)`
   reads `timed out` (part of #1242).

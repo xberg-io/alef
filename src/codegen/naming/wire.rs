@@ -70,3 +70,71 @@ pub fn wire_variant_value(variant_name: &str, serde_rename: Option<&str>, rename
 pub fn field_uses_duration_map_wire(field: &FieldDef) -> bool {
     matches!(field.ty, TypeRef::Duration) && field.serde_with.is_none()
 }
+
+/// Whether Rust encodes this byte field as standard Base64, so a host must send a string rather
+/// than the integer array serde derives for `Vec<u8>`.
+///
+/// The mark is `#[serde(with = "…")]` naming a module whose last segment says `base64`. A
+/// `serialize_with` function leaves deserialization derived, and URL-safe or unpadded alphabets
+/// are not what the hosts write, so neither counts. ~keep
+pub fn field_uses_base64_wire(field: &FieldDef) -> bool {
+    let ty = match &field.ty {
+        TypeRef::Optional(inner) => inner.as_ref(),
+        ty => ty,
+    };
+    matches!(ty, TypeRef::Bytes)
+        && field.serde_with.as_deref().is_some_and(|path| {
+            let codec = path.rsplit("::").next().unwrap_or(path).to_ascii_lowercase();
+            codec.contains("base64")
+                && !codec.starts_with("serialize")
+                && !["url", "nopad", "no_pad"].iter().any(|other| codec.contains(other))
+        })
+}
+
+/// Whether this is a `#[serde(flatten)]` string-keyed map of `serde_json::Value`, or an `Option`
+/// of one. Its entries are sibling keys on the wire, never a key of their own.
+pub fn field_is_flattened_json_map(field: &FieldDef) -> bool {
+    let ty = match &field.ty {
+        TypeRef::Optional(inner) => inner.as_ref(),
+        ty => ty,
+    };
+    field.serde_flatten
+        && matches!(ty, TypeRef::Map(key, value)
+            if matches!((key.as_ref(), value.as_ref()), (TypeRef::String, TypeRef::Json)))
+}
+
+/// Whether this flattened field absorbs arbitrary sibling keys: a `serde_json::Value` or a map
+/// accepted by [`field_is_flattened_json_map`].
+pub fn field_is_flattened_json_bag(field: &FieldDef) -> bool {
+    (field.serde_flatten && matches!(field.ty, TypeRef::Json)) || field_is_flattened_json_map(field)
+}
+
+#[cfg(test)]
+mod base64_mark_tests {
+    use super::field_uses_base64_wire;
+    use crate::core::ir::{FieldDef, TypeRef};
+
+    #[test]
+    fn only_a_standard_base64_module_on_a_byte_field_counts() {
+        let cases = [
+            (TypeRef::Bytes, Some("super::serde_helpers::base64_bytes"), true),
+            (TypeRef::Bytes, Some("base64"), true),
+            (TypeRef::Optional(Box::new(TypeRef::Bytes)), Some("base64_opt"), true),
+            (TypeRef::Bytes, None, false),
+            (TypeRef::Bytes, Some("serde_bytes"), false),
+            (TypeRef::Bytes, Some("base64url"), false),
+            (TypeRef::Bytes, Some("base64_nopad"), false),
+            (TypeRef::Bytes, Some("codec::serialize_base64"), false),
+            (TypeRef::Bytes, Some("base64::serialize"), false),
+            (TypeRef::String, Some("base64"), false),
+        ];
+        for (ty, serde_with, expected) in cases {
+            let field = FieldDef {
+                ty: ty.clone(),
+                serde_with: serde_with.map(str::to_string),
+                ..Default::default()
+            };
+            assert_eq!(field_uses_base64_wire(&field), expected, "{ty:?} {serde_with:?}");
+        }
+    }
+}

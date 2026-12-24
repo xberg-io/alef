@@ -56,8 +56,8 @@ pub use symbols::{
     internal_rust_identifier, to_c_name,
 };
 pub use wire::{
-    apply_serde_rename_all, field_uses_duration_map_wire, serde_wire_name, wire_field_name, wire_field_name_camel,
-    wire_variant_value,
+    apply_serde_rename_all, field_is_flattened_json_bag, field_is_flattened_json_map, field_uses_base64_wire,
+    field_uses_duration_map_wire, serde_wire_name, wire_field_name, wire_field_name_camel, wire_variant_value,
 };
 
 #[cfg(test)]

@@ -1,3 +1,4 @@
+use crate::codegen::naming::field_is_flattened_json_map;
 use crate::core::ir::{MethodDef, TypeDef, TypeRef};
 use std::collections::BTreeSet;
 
@@ -169,10 +170,18 @@ pub(crate) fn emit_type_with_imports(
             // it on both directions, confirmed empirically against jackson-module-kotlin
             // (write path emits the mangled name with `@param:` alone; read path is unaffected
             // either way). ~keep
+            // A flattened map is the any-property bag: its entries are sibling keys, so it has
+            // no wire name of its own. ~keep
+            let is_flattened_map = field_is_flattened_json_map(field);
+            if is_flattened_map {
+                out.push_str("    @get:com.fasterxml.jackson.annotation.JsonAnyGetter\n");
+                out.push_str("    @param:com.fasterxml.jackson.annotation.JsonAnySetter\n");
+            }
             let wire_name = field
                 .serde_rename
                 .clone()
-                .or_else(|| kotlin_property_name_defeats_bean_introspection(name).then(|| field.name.clone()));
+                .or_else(|| kotlin_property_name_defeats_bean_introspection(name).then(|| field.name.clone()))
+                .filter(|_| !is_flattened_map);
             if let Some(wire_name) = &wire_name {
                 out.push_str(&crate::backends::kotlin::template_env::render(
                     "json_property_annotation.jinja",

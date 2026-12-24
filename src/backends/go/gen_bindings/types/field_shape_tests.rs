@@ -460,3 +460,61 @@ fn required_collection_fields_keep_omitempty_or_no_omission() {
     );
     assert!(!output.contains("omitzero"), "{output}");
 }
+
+#[test]
+fn a_base64_byte_field_round_trips_and_an_unmarked_one_stays_an_integer_array() {
+    let bytes = |name: &str, serde_with: Option<&str>| FieldDef {
+        name: name.into(),
+        ty: TypeRef::Bytes,
+        serde_with: serde_with.map(str::to_string),
+        ..Default::default()
+    };
+    let type_def = TypeDef {
+        name: "Payload".into(),
+        rust_path: "sample::Payload".into(),
+        fields: vec![
+            bytes("data", Some("super::serde_helpers::base64_bytes")),
+            bytes("raw", None),
+        ],
+        has_serde: true,
+        ..Default::default()
+    };
+    let output = gen_struct_type(
+        &type_def,
+        &HashSet::new(),
+        &HashSet::new(),
+        &HashSet::new(),
+        (&HashSet::from(["Payload"]), &[], &[]),
+        &[],
+    );
+
+    assert!(output.contains("aux.Data = v.Data\n"), "{output}");
+    assert!(output.contains("aux.Data = []byte{}\n"), "{output}");
+    assert!(!output.contains("aux.Data = make([]int"), "{output}");
+    assert!(output.contains("aux.Raw = make([]int, len(v.Raw))\n"), "{output}");
+    assert_go_runtime_invariant(
+        &output,
+        r#"	encoded, err := json.Marshal(Payload{Data: []byte("hi"), Raw: []byte{1, 255}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(encoded) != `{"data":"aGk=","raw":[1,255]}` {
+		t.Fatalf("wire: %s", encoded)
+	}
+	var back Payload
+	if err := json.Unmarshal(encoded, &back); err != nil {
+		t.Fatal(err)
+	}
+	if string(back.Data) != "hi" || len(back.Raw) != 2 || back.Raw[1] != 255 {
+		t.Fatalf("round trip: %#v", back)
+	}
+	empty, err := json.Marshal(Payload{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(empty) != `{"data":"","raw":[]}` {
+		t.Fatalf("empty: %s", empty)
+	}
+"#,
+    );
+}

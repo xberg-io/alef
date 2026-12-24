@@ -17,6 +17,58 @@ pub(crate) fn gen_byte_array_to_int_array_converter(namespace: &str) -> String {
     out
 }
 
+/// The converter for byte fields Rust encodes as Base64. Applied per property, it overrides the
+/// integer-array converter registered on the serializer options.
+pub(crate) fn gen_base64_byte_array_converter(namespace: &str) -> String {
+    use crate::backends::csharp::template_env::render;
+
+    let mut out = csharp_file_header();
+    out.push_str("using System;\n");
+    out.push_str("using System.Text.Json;\n");
+    out.push_str("using System.Text.Json.Serialization;\n\n");
+
+    out.push_str(&render("namespace_decl.jinja", crate::alef_context! { namespace }));
+    out.push('\n');
+
+    out.push_str(BASE64_BYTE_ARRAY_CONVERTER);
+    out
+}
+
+const BASE64_BYTE_ARRAY_CONVERTER: &str = r#"/// <summary>
+/// Converts byte arrays to and from Base64 strings.
+/// </summary>
+public sealed class Base64ByteArrayJsonConverter : JsonConverter<byte[]?>
+{
+    /// <summary>
+    /// Reads a byte array from a Base64 string.
+    /// </summary>
+    public override byte[]? Read(
+        ref Utf8JsonReader reader,
+        Type typeToConvert,
+        JsonSerializerOptions options)
+    {
+        return reader.TokenType == JsonTokenType.Null ? null : reader.GetBytesFromBase64();
+    }
+
+    /// <summary>
+    /// Writes a byte array as a Base64 string.
+    /// </summary>
+    public override void Write(
+        Utf8JsonWriter writer,
+        byte[]? value,
+        JsonSerializerOptions options)
+    {
+        if (value is null)
+        {
+            writer.WriteNullValue();
+            return;
+        }
+
+        writer.WriteBase64StringValue(value);
+    }
+}
+"#;
+
 /// Split out of [`gen_byte_array_to_int_array_converter`] to keep that generator under the length metric.
 fn push_byte_array_converter(out: &mut String) {
     out.push_str("/// <summary>\n");

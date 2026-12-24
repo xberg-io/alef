@@ -1,6 +1,6 @@
 use crate::backends::java::type_map::{java_boxed_type, java_type};
 use crate::codegen::java_literal::escape_java_string_literal;
-use crate::codegen::naming::{field_uses_duration_map_wire, to_class_name};
+use crate::codegen::naming::{field_is_flattened_json_bag, field_uses_duration_map_wire, to_class_name};
 use crate::codegen::shared::binding_fields;
 use crate::core::config::{JavaBuilderMode, TraitBridgeConfig};
 use crate::core::ir::{DefaultValue, PrimitiveType, TypeDef, TypeRef};
@@ -39,11 +39,8 @@ pub(super) fn should_emit_builder(typ: &TypeDef, builder_mode: JavaBuilderMode) 
             let visible_fields: Vec<_> = binding_fields(&typ.fields).collect();
             let field_count = visible_fields.len();
 
-            // A `#[serde(flatten)]` field on a `serde_json::Value` type requires
-            if visible_fields
-                .iter()
-                .any(|f| f.serde_flatten && matches!(&f.ty, TypeRef::Json))
-            {
+            // A flattened any-property bag needs the builder's `@JsonAnySetter` to be read back.
+            if visible_fields.iter().any(|f| field_is_flattened_json_bag(f)) {
                 return true;
             }
 
@@ -101,8 +98,8 @@ pub(super) fn gen_builder_nested_class(
             options_field_bridge_trait_name(typ.name.as_str(), field.name.as_str(), &field.ty, trait_bridges);
         let is_visitor_field = visitor_trait_name.is_some();
 
-        // `#[serde(flatten)]` on a `serde_json::Value` field — store as
-        let is_flattened_json = field.serde_flatten && matches!(&field.ty, TypeRef::Json);
+        // A flattened `serde_json::Value`, or map of them — store as
+        let is_flattened_json = field_is_flattened_json_bag(field);
 
         // Similarly, non-optional fields with #[serde(default)] use boxed types so that
         let has_serde_default = is_serde_default_marker(field.default.as_deref());
@@ -353,7 +350,7 @@ pub(super) fn gen_builder_nested_class(
         let visitor_trait_name =
             options_field_bridge_trait_name(typ.name.as_str(), field.name.as_str(), &field.ty, trait_bridges);
         let is_visitor_field = visitor_trait_name.is_some();
-        let is_flattened_json = field.serde_flatten && matches!(&field.ty, TypeRef::Json);
+        let is_flattened_json = field_is_flattened_json_bag(field);
         let has_serde_default = is_serde_default_marker(field.default.as_deref());
         // `TupleVariant`/`StructVariant` are resolved values (alef read them), not `Unresolved`,
         // but this backend has no per-argument Java expression for "construct enum variant X
@@ -445,7 +442,9 @@ pub(super) fn gen_builder_nested_class(
         }
         body.push_str(" value) {\n");
         let field_stored_as_optional = is_visitor_field
-            || (field.optional && matches!(resolve_field_type(&field.ty, visible_type_names), TypeRef::Optional(_)));
+            || (!is_flattened_json
+                && field.optional
+                && matches!(resolve_field_type(&field.ty, visible_type_names), TypeRef::Optional(_)));
         if field_stored_as_optional {
             body.push_str("            this.");
             body.push_str(&field_name);
@@ -507,7 +506,9 @@ pub(super) fn gen_builder_nested_class(
         let is_visitor_field =
             is_options_field_bridge(typ.name.as_str(), field.name.as_str(), &field.ty, trait_bridges);
         let field_stored_as_optional = is_visitor_field
-            || (field.optional && matches!(resolve_field_type(&field.ty, visible_type_names), TypeRef::Optional(_)));
+            || (!field_is_flattened_json_bag(field)
+                && field.optional
+                && matches!(resolve_field_type(&field.ty, visible_type_names), TypeRef::Optional(_)));
         if field_stored_as_optional {
             body.push_str("                ");
             body.push_str(&field_name);

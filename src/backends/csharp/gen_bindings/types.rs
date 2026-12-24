@@ -16,7 +16,8 @@ mod tests_nested_struct_defaults;
 mod zero_value_tests;
 
 pub(crate) use converters::{
-    gen_byte_array_to_int_array_converter, gen_duration_millis_converter, gen_ffi_json_extensions, gen_json_leniency,
+    gen_base64_byte_array_converter, gen_byte_array_to_int_array_converter, gen_duration_millis_converter,
+    gen_ffi_json_extensions, gen_json_leniency,
 };
 pub(super) use opaque::gen_opaque_handle;
 #[allow(unused_imports)]
