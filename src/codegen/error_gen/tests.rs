@@ -1007,7 +1007,39 @@ fn test_go_sentinels_no_placeholder_leak() {
         "expected acronym-preserving Ocr sentinel, got:\n{output}"
     );
     assert!(
-        output.contains("ErrTimeout = errors.New(\"extraction timed out after"),
-        "expected timeout sentinel to start with the prose, got:\n{output}"
+        output.contains("ErrTimeout = errors.New(\"extraction timed out\")\n"),
+        "expected timeout sentinel without units or dangling words, got:\n{output}"
     );
+}
+
+#[test]
+fn test_variant_display_message_drops_what_surrounded_each_value() {
+    let cases = [
+        ("plugin error in '{plugin_name}': {message}", "plugin error"),
+        (
+            "Extraction timed out after {elapsed_ms}ms (limit: {limit_ms}ms)",
+            "extraction timed out",
+        ),
+        ("limit exceeded: {size}MB > {max}MB", "limit exceeded"),
+        ("unknown \"{0}\" value", "unknown value"),
+        ("connect to {host}:{port} failed", "connect failed"),
+        ("unable to convert {from} to {to}: {source}", "unable to convert"),
+        ("OCR failed (code={code}): {message}", "OCR failed"),
+        ("{0}", "parse error"),
+        ("not logged in", "not logged in"),
+    ];
+    for (template, expected) in cases {
+        let variant = ErrorVariant {
+            error_code: Some(100),
+            name: "ParseError".to_string(),
+            message_template: Some(template.to_string()),
+            fields: vec![],
+            has_source: false,
+            has_from: false,
+            is_unit: false,
+            is_tuple: false,
+            doc: String::new(),
+        };
+        assert_eq!(variant_display_message(&variant), expected, "{template}");
+    }
 }

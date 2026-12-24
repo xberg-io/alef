@@ -197,13 +197,149 @@ pub fn acronym_aware_snake_phrase(variant_name: &str) -> String {
     rendered.join(" ")
 }
 
+/// Stands for a removed `{…}` value while the text around it is cleaned up.
+const REMOVED_VALUE: char = '\u{1}';
+
+/// Suffixes written against a placeholder that are the unit of its value.
+const UNIT_SUFFIXES: &[&str] = &[
+    "%", "ns", "us", "µs", "ms", "s", "m", "h", "B", "KB", "MB", "GB", "KiB", "MiB", "GiB", "px", "x",
+];
+
+/// Words that only introduce the value which follows them.
+const VALUE_CONNECTORS: &[&str] = &[
+    "after", "at", "by", "for", "from", "in", "of", "on", "than", "to", "with",
+];
+
+/// A `Display` template as a fixed message: the placeholders are removed together with the units,
+/// quotes, brackets, connecting words and colons that only made sense around their values.
+///
+/// [`strip_thiserror_placeholders`], which Dart also uses, only removes the placeholders; a
+/// template without any is passed to it unchanged.
+fn message_without_values(template: &str) -> String {
+    if !template.contains('{') {
+        return strip_thiserror_placeholders(template);
+    }
+    let marked = drop_bracketed_values(merge_adjacent_values(mark_values(template)));
+    let mut message = String::with_capacity(marked.len());
+    let mut separator = None;
+    let mut start = 0;
+    let mut chars = marked.char_indices().peekable();
+    while let Some((index, ch)) = chars.next() {
+        let ends_clause = matches!(ch, ':' | ';')
+            && chars
+                .peek()
+                .is_none_or(|&(_, next)| next.is_whitespace() || next == REMOVED_VALUE);
+        if ends_clause {
+            push_clause(&mut message, separator, &marked[start..index]);
+            separator = Some(ch);
+            start = index + ch.len_utf8();
+        }
+    }
+    push_clause(&mut message, separator, &marked[start..]);
+    message
+}
+
+/// Replace every placeholder, and a unit written against it, with [`REMOVED_VALUE`].
+/// `{{` and `}}` are literal braces.
+fn mark_values(template: &str) -> String {
+    let mut marked = String::with_capacity(template.len());
+    let mut chars = template.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if matches!(ch, '{' | '}') && chars.peek() == Some(&ch) {
+            chars.next();
+            marked.push(ch);
+        } else if ch == '{' {
+            chars.by_ref().find(|&inner| inner == '}');
+            let mut suffix = String::new();
+            while let Some(next) = chars.next_if(|next| next.is_alphanumeric() || *next == '%') {
+                suffix.push(next);
+            }
+            marked.push(REMOVED_VALUE);
+            if !UNIT_SUFFIXES.contains(&suffix.as_str()) {
+                marked.push_str(&suffix);
+            }
+        } else {
+            marked.push(ch);
+        }
+    }
+    marked
+}
+
+/// Fold `{a}:{b}`, `{a}.{b}` and quoted values such as `'{a}'` into a single removed value.
+fn merge_adjacent_values(mut marked: String) -> String {
+    let value = REMOVED_VALUE.to_string();
+    loop {
+        let before = marked.len();
+        for joint in [":", "/", ".", "-", ", "] {
+            marked = marked.replace(&format!("{value}{joint}{value}"), &value);
+        }
+        for quote in ['\'', '"', '`'] {
+            marked = marked.replace(&format!("{quote}{value}{quote}"), &value);
+        }
+        if marked.len() == before {
+            return marked;
+        }
+    }
+}
+
+/// Drop every `(…)` or `[…]` group that held a value.
+fn drop_bracketed_values(mut marked: String) -> String {
+    for (open, close) in [('(', ')'), ('[', ']')] {
+        let mut from = 0;
+        while let Some(end) = marked[from..].find(close).map(|offset| from + offset) {
+            match marked[..end].rfind(open) {
+                Some(begin) if marked[begin..end].contains(REMOVED_VALUE) => {
+                    marked.replace_range(begin..=end, &REMOVED_VALUE.to_string());
+                    from = begin;
+                }
+                _ => from = end + 1,
+            }
+        }
+    }
+    marked
+}
+
+/// Append one `:`-delimited clause, unless nothing readable is left of it.
+fn push_clause(message: &mut String, separator: Option<char>, clause: &str) {
+    let spaced = clause.replace(REMOVED_VALUE, &format!(" {REMOVED_VALUE} "));
+    let mut words: Vec<&str> = Vec::new();
+    for word in spaced.split_whitespace() {
+        if word.chars().eq([REMOVED_VALUE]) {
+            while words.last().is_some_and(|last| {
+                last.ends_with('=') || VALUE_CONNECTORS.contains(&last.to_ascii_lowercase().as_str())
+            }) {
+                words.pop();
+            }
+        } else {
+            words.push(word);
+        }
+    }
+    let mut text = words.join(" ");
+    if clause.contains(REMOVED_VALUE) {
+        text = text.replace(" .", ".").replace(" ,", ",");
+        text = text
+            .trim_matches([' ', ',', '-', '=', '/', '|', '<', '>', '+'])
+            .to_string();
+    }
+    if !text.chars().any(char::is_alphanumeric) {
+        return;
+    }
+    if let Some(separator) = separator
+        && !message.is_empty()
+    {
+        message.push(separator);
+        message.push(' ');
+    }
+    message.push_str(&text);
+}
+
 /// Generate a human-readable message for an error variant.
 ///
 /// Uses the `message_template` if present, otherwise falls back to a
 /// space-separated version of the variant name (e.g. "ParseError" -> "parse error").
 pub(super) fn variant_display_message(variant: &ErrorVariant) -> String {
     if let Some(tmpl) = &variant.message_template {
-        let stripped = strip_thiserror_placeholders(tmpl);
+        let stripped = message_without_values(tmpl);
         if stripped.is_empty() {
             return acronym_aware_snake_phrase(&variant.name);
         }
