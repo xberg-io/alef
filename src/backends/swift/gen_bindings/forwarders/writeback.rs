@@ -19,11 +19,10 @@ pub(super) fn emit_free_function_forwarder(
     func: &FunctionDef,
     swift_name: &str,
     writeback_type_name: &str,
-    known_dto_names: &HashSet<String>,
-    enums: EnumParamTypes<'_>,
+    types: ForwarderParamTypes<'_>,
     out: &mut String,
 ) {
-    let (sig, args, conversion_body) = build_params(func, known_dto_names, enums);
+    let (sig, args, conversion_body) = build_params(func, types);
     let struct_name = swift_ident(writeback_type_name);
 
     if !func.doc.is_empty() {
@@ -77,19 +76,14 @@ pub(super) fn emit_free_function_forwarder(
 
 /// Build the parameter signature, call-site arguments, and rendered conversion-line block
 /// shared by both the sync and async writeback forwarder shapes.
-fn build_params(
-    func: &FunctionDef,
-    known_dto_names: &HashSet<String>,
-    enums: EnumParamTypes<'_>,
-) -> (String, String, String) {
+fn build_params(func: &FunctionDef, types: ForwarderParamTypes<'_>) -> (String, String, String) {
     let mut sig_params: Vec<String> = Vec::with_capacity(func.params.len());
     let mut conversion_lines: Vec<String> = Vec::new();
     let mut call_args: Vec<String> = Vec::with_capacity(func.params.len());
 
     for param in &func.params {
         let swift_param_name = swift_ident(&param.name.to_lower_camel_case());
-        let (swift_ty, local_expr) =
-            forwarder_param_signature(&param.ty, &swift_param_name, param.optional, known_dto_names, enums);
+        let (swift_ty, local_expr) = prepared_param_signature(param, &swift_param_name, types);
         let param_default = if param.optional { " = nil" } else { "" };
         sig_params.push(format!("{swift_param_name}: {swift_ty}{param_default}"));
         if let Some(line) = local_expr.setup_line.clone() {

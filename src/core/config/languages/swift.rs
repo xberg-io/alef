@@ -155,6 +155,11 @@ pub struct SwiftConfig {
     /// `[dependencies]` line. ~keep
     #[serde(default)]
     pub ffi_target_dep_overrides: Vec<SwiftTargetDepOverride>,
+    /// Initializers of generated structs take labelled arguments that default to the Rust default, so
+    /// adding a field does not break callers. A defaulted argument may be omitted; the labels keep
+    /// their declared order. Defaults to `false`.
+    #[serde(default)]
+    pub initializer_defaults: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

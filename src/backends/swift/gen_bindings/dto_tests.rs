@@ -63,6 +63,7 @@ fn first_class_struct_skips_nullary_method_colliding_with_a_property() {
         &std::collections::HashSet::new(),
         &Default::default(),
         "AlefWireKey",
+        false,
         &mut out,
     )
     .unwrap();
@@ -122,6 +123,7 @@ fn first_class_struct_keeps_method_with_params_despite_same_base_name() {
         &std::collections::HashSet::new(),
         &Default::default(),
         "AlefWireKey",
+        false,
         &mut out,
     )
     .unwrap();
@@ -250,6 +252,7 @@ fn the_memberwise_init_carries_the_rust_default() {
         &std::collections::HashSet::new(),
         &Default::default(),
         "AlefWireKey",
+        false,
         &mut out,
     )
     .unwrap();
@@ -462,6 +465,7 @@ fn should_render_a_map_field_as_a_swift_dictionary_property() {
         &std::collections::HashSet::new(),
         &Default::default(),
         "AlefWireKey",
+        false,
         &mut out,
     )
     .unwrap();
@@ -596,6 +600,7 @@ fn should_render_a_json_valued_map_field_using_the_json_value_stand_in() {
         &std::collections::HashSet::new(),
         &Default::default(),
         "AlefWireKey",
+        false,
         &mut out,
     )
     .unwrap();
@@ -679,6 +684,7 @@ fn a_required_bare_json_field_keeps_its_enum_and_holder_codable() {
         &std::collections::HashSet::new(),
         &Default::default(),
         "AlefWireKey",
+        false,
         &mut out,
     )
     .unwrap();
@@ -741,6 +747,7 @@ fn an_unrepresentable_field_is_skipped_without_aliasing_the_containing_struct() 
         &std::collections::HashSet::new(),
         &Default::default(),
         "AlefWireKey",
+        false,
         &mut out,
     )
     .unwrap();
@@ -878,6 +885,7 @@ fn an_inline_self_reference_is_omitted_not_bound_as_a_recursive_value() {
         &std::collections::HashSet::new(),
         &Default::default(),
         "AlefWireKey",
+        false,
         &mut out,
     )
     .unwrap();
@@ -967,6 +975,7 @@ fn a_mutual_inline_recursion_omits_both_cycle_edges() {
             &std::collections::HashSet::new(),
             &Default::default(),
             "AlefWireKey",
+            false,
             &mut out,
         )
         .unwrap();

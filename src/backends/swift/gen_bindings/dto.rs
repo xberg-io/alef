@@ -296,6 +296,7 @@ pub(super) fn emit_first_class_struct(
     configured_features: &std::collections::HashSet<&str>,
     text_variants: &ffi_initializer::TextVariants,
     wire_key_type: &str,
+    initializer_defaults: bool,
     out: &mut String,
 ) -> anyhow::Result<()> {
     serde_policy::validate(ty, exclude_fields)?;
@@ -354,9 +355,19 @@ pub(super) fn emit_first_class_struct(
             },
         ));
     }
-    let params = super::constructors::parameters(ty, mapper, &visible_fields);
+    let default_names = initializer_defaults.then_some(super::initializer_defaults::DefaultNames {
+        unit_enum_names,
+        zero_arg_constructible_names,
+    });
+    let params = super::constructors::parameters(ty, mapper, &visible_fields, default_names);
     let init_params = params.join(", ");
-    let legacy_init = super::constructors::recorded_initializers(ty, &visible_fields, &params)?;
+    // Once every argument can be omitted, the labelled initializer already accepts each recorded
+    // signature, and a second all-defaulted overload would make `Type()` ambiguous. ~keep
+    let legacy_init = if initializer_defaults && params.iter().all(|param| param.contains(" = ")) {
+        Vec::new()
+    } else {
+        super::constructors::recorded_initializers(ty, &visible_fields, &params)?
+    };
     let mut init_assignments = String::new();
     for field in &visible_fields {
         let camel = swift_case_ident(&field.name.to_lower_camel_case());

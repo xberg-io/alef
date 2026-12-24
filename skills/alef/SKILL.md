@@ -175,15 +175,19 @@ although `index.d.ts` types the value `JsonValue`.
 
 ### Argument ownership and construction
 
-A WASM export never consumes a class argument. An opt-in key changes how generated config types are
-constructed:
+A WASM export never consumes a class argument, and a Swift call never consumes a `Clone` opaque argument. Two
+opt-in keys change how generated config types are constructed:
 
 ```toml
 [crates.wasm]
 options_constructors = true    # new WasmFooType({ ... }) instead of positional arguments; breaking
+
+[crates.swift]
+initializer_defaults = true    # FooType() and FooType(oneField: x); arguments default to the Rust default
 ```
 
-It applies to types that have a Rust `Default`.
+Both apply to types whose Rust default alef can express. A Swift argument whose default is computed by a Rust
+function stays required.
 
 ## Generated Docs, llms.txt, and Skills
 

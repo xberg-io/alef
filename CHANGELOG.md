@@ -27,6 +27,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `[crates.wasm] options_constructors`: opt-in, **breaking** for the projects that enable it. A type with a
   `Default` is constructed from one options object, every property optional, instead of positional arguments
   (#1239).
+- `[crates.swift] initializer_defaults`: opt-in. Initializer arguments default to the Rust default wherever it
+  has a Swift spelling, and the recorded legacy initializers are then dropped; a default computed by a Rust
+  function or a data-carrying variant stays required (#1240).
+- `[crates.node] u64_as_bigint`: opt-in `bigint` mapping for Rust `u64`, `Option<u64>` and containers of `u64`.
+  Results are `bigint`; inputs accept a `bigint` or a safe-integer `number` and reject negative, overflowing and
+  unsafe values. The generated crate enables napi's `napi6` feature. Without the key the TypeScript declarations
+  are unchanged (#1228).
 
 ### Fixed
 
@@ -45,6 +52,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the core function's parameters; it now declares the bridge the module binds (part of #1242).
 - Elixir: `@spec` and `@callback` advertised `{:error, atom, String.t()}`; a fallible call returns
   `{:error, String.t() | Exception.t()}` (part of #1242).
+- Swift: a function, client method or streaming call no longer consumes a single (`T` or `Optional<T>`) opaque
+  argument of a `Clone` type; it takes a copy, as array elements already did. A type that is not `Clone` stays
+  move-once (#1240).
+- Swift: a panic in a synchronous fallible function or method is thrown as the binding's error instead of
+  aborting the process. A crate built with `panic = "abort"` still aborts (#1240).
 - WASM: a method of an opaque type that takes or returns an excluded type is no longer wrapped; the
   wrapper named a type the generated crate does not declare. The opaque type itself is still wrapped
   (part of #1235).

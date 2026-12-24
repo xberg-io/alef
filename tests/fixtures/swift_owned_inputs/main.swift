@@ -31,6 +31,21 @@ if mode == "unique" {
 } else if mode == "clone-reuse" {
   runReusable()
   precondition(SampleCore.ownedInputDrops() == 5)
+} else if mode == "clone-single-reuse" {
+  let input = SampleCore.makeOwnedInput(value: 7)
+  precondition(SampleCore.singleOwnedValue(input: input) == 7)
+  precondition(SampleCore.singleOwnedValue(input: input) == 7)
+  precondition(SampleCore.singleOptionalValue(input: input) == 7)
+  precondition(SampleCore.singleOptionalValue(input: input) == 7)
+  precondition(SampleCore.singleOptionalValue(input: nil) == 0)
+  precondition(RustBridge.ownedInputIsOwnedForProbe(input))
+} else if mode == "default-initializer" {
+  let settings = SampleCore.DefaultedSettings()
+  precondition(settings == SampleCore.DefaultedSettings(retries: 3, label: "sample"))
+} else if mode == "panic-throws" {
+  var threw = false
+  do { _ = try SampleCore.panickingValue(value: 3) } catch { threw = true }
+  precondition(threw)
 } else if mode == "clone-async-reuse" {
   try await runAsyncReusable()
 } else if mode == "moving-unique" {

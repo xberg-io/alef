@@ -11,6 +11,24 @@ use crate::core::ir::{ApiSurface, ErrorDef, FieldDef, PrimitiveType, TypeRef};
 /// Name of the opaque error type in the bridge module.
 pub(crate) const BRIDGE_ERROR_TYPE: &str = "AlefBridgeError";
 
+/// Name of the helper that turns a panic in a synchronous fallible shim into the bridge error.
+pub(crate) const CATCH_PANIC_FN: &str = "alef_catch_panic";
+
+/// The definition of [`CATCH_PANIC_FN`]. A panic cannot unwind across `extern "C"`, so without it
+/// the process aborts. Async shims need no helper: tokio reports the panic of a spawned task.
+pub(crate) const CATCH_PANIC_DEFINITION: &str = r#"
+fn alef_catch_panic<T>(call: impl FnOnce() -> Result<T, AlefBridgeError>) -> Result<T, AlefBridgeError> {
+    ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(call)).unwrap_or_else(|payload| {
+        let message = payload
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+            .unwrap_or("unknown panic");
+        Err(AlefBridgeError::from(format!("alef: the call panicked: {message}")))
+    })
+}
+"#;
+
 /// The `Result` type of a bridged function whose success type is `ok`.
 pub(crate) fn result_type(ok: &str) -> String {
     format!("Result<{ok}, {BRIDGE_ERROR_TYPE}>")

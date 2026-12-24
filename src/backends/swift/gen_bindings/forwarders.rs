@@ -268,6 +268,16 @@ fn prepared_param_signature(
             &argument.arg_expr,
             swift_name,
         ));
+    } else if argument.setup_line.is_none()
+        && argument.arg_expr == swift_name
+        && crate::backends::swift::owned_vector_inputs::single(param)
+            .is_some_and(|name| types.owned_vector_types.contains(name))
+    {
+        let local = format!("_rb_{}", swift_name.trim_matches('`'));
+        argument.setup_line = Some(crate::backends::swift::owned_vector_inputs::single_conversion(
+            param, &local, swift_name,
+        ));
+        argument.arg_expr = local;
     }
     (signature, argument)
 }
@@ -339,13 +349,11 @@ pub(super) fn emit_free_function_forwarders(
         .map(|t| t.name.clone())
         .collect();
     let handle_returned_types = compute_handle_returned_types(api);
-    let owned_vector_types: HashSet<String> =
-        crate::backends::swift::owned_vector_inputs::collect(api, exclude_types, exclude_functions, |name| {
+    let owned_inputs =
+        crate::backends::swift::owned_vector_inputs::collect(api, config, exclude_types, exclude_functions, |name| {
             known_dto_names.contains(name)
-        })
-        .into_iter()
-        .map(|input| input.name)
-        .collect();
+        });
+    let owned_vector_types: HashSet<String> = owned_inputs.into_iter().map(|input| input.name).collect();
     let enum_params = EnumParamTypes {
         all: enum_names,
         unit: unit_enum_names,
@@ -404,7 +412,12 @@ pub(super) fn emit_free_function_forwarders(
             crate::codegen::mut_writeback::writeback_param(&func.params, &func.return_type, &opaque_types)
                 .and_then(crate::codegen::mut_writeback::writeback_type_name)
         {
-            writeback::emit_free_function_forwarder(func, &swift_name, wb_type_name, known_dto_names, enum_params, out);
+            let types = ForwarderParamTypes {
+                known_dto_names,
+                owned_vector_types: &owned_vector_types,
+                enums: enum_params,
+            };
+            writeback::emit_free_function_forwarder(func, &swift_name, wb_type_name, types, out);
             continue;
         }
         if func.is_async {

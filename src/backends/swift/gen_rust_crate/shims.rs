@@ -864,6 +864,8 @@ pub(crate) fn emit_function_shim(f: &FunctionDef, context: &FunctionShimContext<
 
     let cfg_prefix = f.cfg.as_deref().map(|c| format!("#[cfg({c})]\n")).unwrap_or_default();
 
+    let catch_panic = !f.is_async && !is_capsule_return && (f.error_type.is_some() || forced_fallible);
+
     let return_annotation = if has_explicit_return {
         format!(" -> {return_ty}")
     } else {
@@ -902,7 +904,7 @@ pub(crate) fn emit_function_shim(f: &FunctionDef, context: &FunctionShimContext<
             crate::alef_context! {
                 cfg_prefix => cfg_prefix, fn_name => fn_name, params => params_str,
                 return_annotation => return_annotation, bindings => bindings_str,
-                body => body, is_async => false,
+                body => body, is_async => false, catch_panic => catch_panic,
             },
         ))
     }

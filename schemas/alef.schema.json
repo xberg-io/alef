@@ -7564,6 +7564,11 @@
           },
           "type": "array"
         },
+        "initializer_defaults": {
+          "default": false,
+          "description": "Initializers of generated structs take labelled arguments that default to the Rust default, so\nadding a field does not break callers. A defaulted argument may be omitted; the labels keep\ntheir declared order. Defaults to `false`.",
+          "type": "boolean"
+        },
         "lenient_serde_types": {
           "default": [],
           "description": "Types whose Swift DTO is generated without `serde(deny_unknown_fields)`: it ignores unknown\nkeys instead of rejecting them. For strict types whose fields use custom input codecs\n(`deserialize_with`, `with`) that the strict Swift decoder cannot mirror. Each entry must name\na type with `deny_unknown_fields`.",

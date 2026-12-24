@@ -40,6 +40,7 @@ fn emit(ty: &TypeDef) -> anyhow::Result<String> {
         &HashSet::new(),
         &Default::default(),
         "AlefWireKey",
+        false,
         &mut out,
     )?;
     Ok(out)

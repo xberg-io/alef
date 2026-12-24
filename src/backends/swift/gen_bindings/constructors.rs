@@ -1,4 +1,5 @@
 use super::dto::swift_field_type;
+use super::initializer_defaults::{DefaultNames, argument_default};
 use super::zero_arg_default::swift_constructor_default_literal;
 use crate::backends::swift::naming::swift_source_ident;
 use crate::backends::swift::type_map::SwiftMapper;
@@ -7,7 +8,12 @@ use anyhow::Context;
 use heck::ToLowerCamelCase;
 use serde::Serialize;
 
-pub(super) fn parameters(owner: &TypeDef, mapper: &SwiftMapper, fields: &[&FieldDef]) -> Vec<String> {
+pub(super) fn parameters(
+    owner: &TypeDef,
+    mapper: &SwiftMapper,
+    fields: &[&FieldDef],
+    defaults: Option<DefaultNames<'_>>,
+) -> Vec<String> {
     fields
         .iter()
         .map(|field| {
@@ -15,7 +21,11 @@ pub(super) fn parameters(owner: &TypeDef, mapper: &SwiftMapper, fields: &[&Field
             let already_optional = matches!(&field.ty, TypeRef::Optional(_));
             let swift_ty = swift_field_type(mapper, &field.ty);
             let optional_suffix = if field.optional && !already_optional { "?" } else { "" };
-            match field_default(owner, field) {
+            let default = match defaults {
+                Some(names) => argument_default(owner, field, mapper, names),
+                None => field_default(owner, field),
+            };
+            match default {
                 Some(value) => format!("{name}: {swift_ty}{optional_suffix} = {value}"),
                 None => format!("{name}: {swift_ty}{optional_suffix}"),
             }

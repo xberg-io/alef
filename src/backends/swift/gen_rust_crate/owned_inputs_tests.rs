@@ -8,7 +8,8 @@ use crate::core::ir::ApiSurface;
 use std::path::Path;
 
 fn input_fixture(root: &Path) -> (ApiSurface, ResolvedCrateConfig) {
-    let (_, config) = fixture(root);
+    let (_, mut config) = fixture(root);
+    config.swift.as_mut().unwrap().initializer_defaults = true;
     let source = root.join("src/lib.rs");
     let mut text = std::fs::read_to_string(&source).unwrap();
     text.push_str(include_str!(
@@ -39,13 +40,27 @@ fn owned_vector_forwarders_prepare_distinct_native_values() {
         .find(|file| file.path.ends_with("Sources/SampleCore/SampleCore.swift"))
         .unwrap()
         .content;
+    assert!(
+        facade.contains(r#"public init(retries: UInt32 = 3, label: String = "sample")"#),
+        "{facade}"
+    );
     assert!(facade.contains("x.__alefOwnedVectorInput()"), "{facade}");
+    assert!(
+        facade.contains("let _rb_input = input.__alefOwnedVectorInput()"),
+        "{facade}"
+    );
+    assert!(
+        facade.contains("let _rb_input = input.map { $0.__alefOwnedVectorInput() }"),
+        "{facade}"
+    );
     let rust = &files
         .iter()
         .find(|file| file.path.ends_with("rust/src/lib.rs"))
         .unwrap()
         .content;
     assert!(rust.contains("fn __alef_clone_owned_input"), "{rust}");
+    assert!(rust.contains("alef_catch_panic(|| {"), "{rust}");
+    assert_eq!(rust.matches("fn alef_catch_panic<T>").count(), 1, "{rust}");
     assert!(
         rust.contains("::std::clone::Clone::clone(&value.0)"),
         "use declared trait Clone, not an inherent clone"
@@ -96,6 +111,8 @@ fn prepare_native_fixture(root: &Path) {
 fn borrowed_vector_elements_and_strings_keep_existing_lowering() {
     let root = tempfile::tempdir().unwrap();
     let (mut api, config) = input_fixture(root.path());
+    // Single arguments clone too, so only the vector functions stay in this case.
+    api.functions.retain(|function| !function.name.starts_with("single_"));
     for function in &mut api.functions {
         if function.name.starts_with("consume_owned_inputs") {
             function.params[0].vec_inner_is_ref = true;
@@ -140,6 +157,9 @@ fn owned_vector_inputs_support_repeated_clone_handles_and_checked_moves() {
         "unique",
         "moving-unique",
         "clone-reuse",
+        "clone-single-reuse",
+        "panic-throws",
+        "default-initializer",
         "clone-async-reuse",
         "moving-state",
     ] {

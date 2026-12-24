@@ -23,6 +23,7 @@ pub(crate) mod dto;
 mod enums;
 pub(crate) mod errors;
 mod forwarders;
+mod initializer_defaults;
 mod lenient_serde;
 mod module_imports;
 pub(crate) mod opaque_handles;
@@ -307,6 +308,13 @@ impl Backend for SwiftBackend {
             .map(|e| e.name.clone())
             .collect();
 
+        let initializer_defaults = config.swift.as_ref().is_some_and(|swift| swift.initializer_defaults);
+        let zero_arg_constructible_names = if initializer_defaults {
+            initializer_defaults::zero_arg_constructible_names(api, &mapper, &known_dto_names, &unit_serde_enum_names)
+        } else {
+            zero_arg_default::compute_zero_arg_constructible_names(api, &known_dto_names)
+        };
+
         // either form — untagged enums (`#[serde(untagged)]`) are emitted directly as
         // JSON, and tagged enums (default external tagging or `#[serde(tag = "…")]`)
         let untagged_enum_names: std::collections::HashSet<String> = api
@@ -328,8 +336,6 @@ impl Backend for SwiftBackend {
         let known_dto_names = classifier.known().clone();
         let recursion = dto::InlineRecursion::new(api.types.iter().filter(|t| !exclude_types.contains(&t.name)));
         let wire_key_type = dto::decoder_key_name(api, &exclude_types, &module_name);
-        let zero_arg_constructible_names =
-            zero_arg_default::compute_zero_arg_constructible_names(api, &known_dto_names);
         // Emitted once, before any DTO that might reference it, and only for crates that
         // actually have a `Map<String, Json>` field -- see `dto::api_needs_json_value_type`. ~keep
         if dto::api_needs_json_value_type(api, &known_dto_names) {
@@ -367,6 +373,7 @@ impl Backend for SwiftBackend {
                     &configured_features,
                     &text_variants,
                     &wire_key_type,
+                    initializer_defaults,
                     &mut body,
                 )?;
             } else {
@@ -469,6 +476,18 @@ impl Backend for SwiftBackend {
             .collect();
         let client_class_names: std::collections::HashSet<String> =
             client_constructor_types.iter().map(|&s| s.to_string()).collect();
+        let cloned_inputs: std::collections::HashSet<String> = crate::backends::swift::owned_vector_inputs::collect(
+            api,
+            config,
+            &exclude_types,
+            &exclude_functions,
+            |name| known_dto_names.contains(name),
+        )
+        .into_iter()
+        .filter(|input| input.is_clone)
+        .map(|input| input.name)
+        .collect();
+        let handle_types = crate::backends::swift::gen_rust_crate::type_bridge::compute_handle_returned_types(api);
         let mut sendable_emitted: std::collections::HashSet<String> = std::collections::HashSet::new();
         for ty in api.types.iter().filter(|t| {
             !t.is_trait
@@ -482,7 +501,8 @@ impl Backend for SwiftBackend {
                 &ty.methods,
                 &mapper,
                 config,
-                client::ClientReturnTypes::new(&first_class_types, &client_class_names),
+                client::ClientReturnTypes::new(&first_class_types, &client_class_names)
+                    .with_cloned_inputs(&cloned_inputs, &handle_types),
                 &mut body,
             );
             body.push('\n');
@@ -586,7 +606,13 @@ impl Backend for SwiftBackend {
 
         forwarders::emit_trait_bridge_forwarders(config, &mut body);
 
-        client::emit_streaming_free_functions(config, &first_class_types, &mut sendable_emitted, &mut body);
+        client::emit_streaming_free_functions(
+            config,
+            &first_class_types,
+            &cloned_inputs,
+            &mut sendable_emitted,
+            &mut body,
+        );
 
         {
             for ty in api

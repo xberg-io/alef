@@ -98,6 +98,12 @@ pub(super) fn emit_convenience_wrappers(
 pub(super) struct ClientReturnTypes<'a> {
     pub dto_names: &'a std::collections::HashSet<String>,
     pub class_names: &'a std::collections::HashSet<String>,
+    /// `Clone` argument types the bridge is handed a copy of, and the handle types a method may
+    /// borrow instead. See `owned_vector_inputs`.
+    cloned_inputs: Option<(
+        &'a std::collections::HashSet<String>,
+        &'a std::collections::HashSet<String>,
+    )>,
 }
 
 impl<'a> ClientReturnTypes<'a> {
@@ -105,7 +111,39 @@ impl<'a> ClientReturnTypes<'a> {
         dto_names: &'a std::collections::HashSet<String>,
         class_names: &'a std::collections::HashSet<String>,
     ) -> Self {
-        Self { dto_names, class_names }
+        Self {
+            dto_names,
+            class_names,
+            cloned_inputs: None,
+        }
+    }
+
+    pub(super) fn with_cloned_inputs(
+        mut self,
+        cloned: &'a std::collections::HashSet<String>,
+        handle_types: &'a std::collections::HashSet<String>,
+    ) -> Self {
+        self.cloned_inputs = Some((cloned, handle_types));
+        self
+    }
+
+    /// The argument expression for a parameter that is not a DTO.
+    fn argument(&self, method: &MethodDef, param: &crate::core::ir::ParamDef, swift_name: String) -> String {
+        let Some((cloned, handle_types)) = self.cloned_inputs else {
+            return swift_name;
+        };
+        match crate::backends::swift::owned_vector_inputs::single(param) {
+            // The bridge declares `&T` for these, so it never takes the caller's object. ~keep
+            Some(name) if !method.is_async && param.is_ref && !param.optional && handle_types.contains(name) => {
+                swift_name
+            }
+            Some(name) if cloned.contains(name) => {
+                let optional = param.optional || matches!(param.ty, TypeRef::Optional(_));
+                let chain = if optional { "?" } else { "" };
+                format!("{swift_name}{chain}.__alefOwnedVectorInput()")
+            }
+            _ => swift_name,
+        }
     }
 }
 
@@ -165,7 +203,7 @@ pub(super) fn emit_client_class(
                             format!("try {swift_name}.intoRust()")
                         }
                     }
-                    _ => swift_name,
+                    _ => return_types.argument(method, p, swift_name),
                 }
             })
             .collect();
@@ -278,7 +316,8 @@ pub(super) fn emit_client_class(
         .filter(|a| matches!(a.pattern, AdapterPattern::Streaming))
         .filter(|a| a.owner_type.as_deref() == Some(type_name))
     {
-        emit_streaming_client_method(adapter, &snake_name, first_class_types, &mut streaming_methods);
+        let cloned = return_types.cloned_inputs.map(|(cloned, _)| cloned);
+        emit_streaming_client_method(adapter, &snake_name, first_class_types, cloned, &mut streaming_methods);
     }
 
     out.push_str(&crate::backends::swift::template_env::render(
@@ -298,6 +337,7 @@ pub(super) fn emit_streaming_client_method(
     adapter: &AdapterConfig,
     owner_snake: &str,
     first_class_types: &std::collections::HashSet<String>,
+    cloned_inputs: Option<&std::collections::HashSet<String>>,
     out: &mut String,
 ) {
     use heck::{AsSnakeCase, ToLowerCamelCase};
@@ -327,6 +367,8 @@ pub(super) fn emit_streaming_client_method(
             let simple_ty = p.ty.rsplit("::").next().unwrap_or(&p.ty);
             if first_class_types.contains(simple_ty) {
                 format!("(try {swift_name}.intoRust())")
+            } else if cloned_inputs.is_some_and(|cloned| cloned.contains(simple_ty)) {
+                format!("{swift_name}.__alefOwnedVectorInput()")
             } else {
                 swift_name
             }
@@ -382,6 +424,7 @@ pub(super) fn emit_stream_handle_sendable(adapter: &AdapterConfig, owner_type: &
 pub(super) fn emit_streaming_free_functions(
     config: &ResolvedCrateConfig,
     first_class_types: &std::collections::HashSet<String>,
+    cloned_inputs: &std::collections::HashSet<String>,
     sendable_emitted: &mut std::collections::HashSet<String>,
     out: &mut String,
 ) {
@@ -473,6 +516,8 @@ pub(super) fn emit_streaming_free_functions(
             sig_params.push(format!("_ {swift_name}: {simple_ty}"));
             if first_class_types.contains(simple_ty) {
                 call_args.push(format!("(try {swift_name}.intoRust())"));
+            } else if cloned_inputs.contains(simple_ty) {
+                call_args.push(format!("{swift_name}.__alefOwnedVectorInput()"));
             } else {
                 call_args.push(swift_name);
             }
@@ -619,7 +664,7 @@ mod tests {
     #[test]
     fn streaming_method_awaits_the_async_start_and_next_bridge_calls() {
         let mut out = String::new();
-        emit_streaming_client_method(&streaming_adapter(), "client", &HashSet::new(), &mut out);
+        emit_streaming_client_method(&streaming_adapter(), "client", &HashSet::new(), None, &mut out);
 
         assert!(
             out.contains("let handle = try await alefBridgedCallAsync { try await RustBridge.clientChatStreamStart(self.inner, req) }"),
@@ -642,7 +687,7 @@ mod tests {
             ..ResolvedCrateConfig::default()
         };
         let mut out = String::new();
-        emit_streaming_free_functions(&config, &HashSet::new(), &mut HashSet::new(), &mut out);
+        emit_streaming_free_functions(&config, &HashSet::new(), &HashSet::new(), &mut HashSet::new(), &mut out);
 
         assert!(
             out.contains("let handle = try await alefBridgedCallAsync { try await RustBridge.clientChatStreamStart(client, req) }"),

@@ -447,6 +447,11 @@ pub(crate) fn emit_type_method_shims(
             pre_call_bindings.join("\n") + "\n"
         };
         let body = format!("{bindings_str}{body}");
+        let body = if !method.is_async && (method.error_type.is_some() || forced_fallible) {
+            format!("    alef_catch_panic(|| {{\n{body}\n    }})")
+        } else {
+            body
+        };
 
         let return_clause = if return_ty == "()" {
             String::new()

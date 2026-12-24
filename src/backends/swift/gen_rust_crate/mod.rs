@@ -283,7 +283,7 @@ fn emit_lib_rs(
     let enum_names_owned: std::collections::HashSet<String> = enum_names.iter().map(|s| s.to_string()).collect();
     let mut extern_blocks: Vec<String> = Vec::new();
     let mut owned_vec_accessors = owned_vec::OwnedVecAccessors {
-        inputs: super::owned_vector_inputs::collect(api, exclude_types, exclude_functions, |name| {
+        inputs: super::owned_vector_inputs::collect(api, config, exclude_types, exclude_functions, |name| {
             first_class_names.contains(name) || !visible_type_names.contains(name)
         }),
         ..Default::default()
@@ -829,6 +829,10 @@ fn emit_lib_rs(
             crate::codegen::generators::type_paths::resolve_type_path(enum_name, &source_crate, &type_paths);
         let map_expr = format!("{enum_name}::from");
         json_bridge::emit_from_json_shim(&mut out, &enum_snake, enum_name, &source_path, &map_expr);
+    }
+
+    if out.contains(&format!("{}(", bridge_error::CATCH_PANIC_FN)) {
+        out.push_str(bridge_error::CATCH_PANIC_DEFINITION);
     }
 
     Ok((out, owned_vec_accessors))
