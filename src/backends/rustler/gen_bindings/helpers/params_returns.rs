@@ -57,7 +57,7 @@ pub(in crate::backends::rustler::gen_bindings) fn elixir_return_typespec(
 ) -> String {
     let base = elixir_struct_field_typespec(ty, app_module, opaque_types, &AHashSet::new(), public_types);
     if has_error {
-        format!("{{:ok, {}}} | {{:error, atom, String.t()}}", base)
+        format!("{{:ok, {}}} | {{:error, String.t() | Exception.t()}}", base)
     } else {
         base
     }

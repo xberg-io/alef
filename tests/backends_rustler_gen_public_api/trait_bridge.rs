@@ -72,7 +72,7 @@ fn test_trait_bridge_unregister_and_clear_specs_match_atom_returns() {
         "unregister/clear specs must match Rustler NIF atom returns; got:\n{content}"
     );
     assert!(
-        !content.contains("{:ok, nil}") && !content.contains("{:error, atom, String.t()}"),
+        !content.contains("{:ok, nil}") && !content.contains("{:error, String.t()"),
         "unregister/clear specs must not advertise tuple returns; got:\n{content}"
     );
 }
@@ -156,7 +156,7 @@ fn test_plugin_bridge_emits_typed_host_behaviour() {
         "plugin bridge must emit a typed host behaviour module; got:\n{content}"
     );
     assert!(
-        content.contains("@callback process(map()) :: {:ok, map()} | {:error, atom, String.t()}"),
+        content.contains("@callback process(map()) :: {:ok, map()} | {:error, String.t() | Exception.t()}"),
         "behaviour @callback must type the struct param and the result; got:\n{content}"
     );
 
