@@ -1,3 +1,4 @@
+use crate::codegen::checked_int::checked_r_number_expr;
 use crate::codegen::naming::{PublicIdentifierKind, public_host_identifier};
 use crate::core::config::{Language, ResolvedCrateConfig};
 use crate::core::ir::{ApiSurface, EnumDef, FieldDef, PrimitiveType, TypeDef, TypeRef};
@@ -454,15 +455,8 @@ fn gen_field_decoder_unwrapped(
         TypeRef::Primitive(
             prim @ (PrimitiveType::U64 | PrimitiveType::I64 | PrimitiveType::Usize | PrimitiveType::Isize),
         ) => {
-            let core_ty = match prim {
-                PrimitiveType::U64 => "u64",
-                PrimitiveType::I64 => "i64",
-                PrimitiveType::Usize => "usize",
-                PrimitiveType::Isize => "isize",
-                _ => unreachable!(),
-            };
             if field.optional {
-                code.push_str(&gen_optional_numeric_field(field, "f64", Some(core_ty)));
+                code.push_str(&gen_optional_numeric_field(field, "f64", Some(prim)));
                 return;
             }
             code.push_str("    if let Some(v) = list_get(&list, \"");
@@ -473,8 +467,8 @@ fn gen_field_decoder_unwrapped(
             code.push_str(": {e}\"))?;\n");
             code.push_str("        opts.");
             code.push_str(field_name);
-            code.push_str(" = f64_val as ");
-            code.push_str(core_ty);
+            code.push_str(" = ");
+            code.push_str(&checked_r_number_expr("f64_val", prim, &field.name));
             code.push_str(";\n");
             code.push_str("    }\n");
         }
@@ -563,15 +557,8 @@ fn gen_field_decoder_unwrapped(
                 | PrimitiveType::Isize
                 | PrimitiveType::F64),
             ) => {
-                let cast_type = match prim {
-                    PrimitiveType::U64 => Some("u64"),
-                    PrimitiveType::I64 => Some("i64"),
-                    PrimitiveType::Usize => Some("usize"),
-                    PrimitiveType::Isize => Some("isize"),
-                    PrimitiveType::F64 => None,
-                    _ => unreachable!(),
-                };
-                code.push_str(&gen_optional_numeric_field(field, "f64", cast_type));
+                let integer = Some(prim).filter(|prim| !matches!(prim, PrimitiveType::F64));
+                code.push_str(&gen_optional_numeric_field(field, "f64", integer));
             }
             _ => {}
         },
@@ -584,14 +571,19 @@ fn r_function_component(name: &str) -> String {
     public_host_identifier(Language::R, PublicIdentifierKind::Function, name)
 }
 
-fn gen_optional_numeric_field(field: &FieldDef, decode_type: &str, cast_type: Option<&str>) -> String {
+/// `integer` is the core type the decoded `f64` is range-checked into; `None` keeps the float.
+fn gen_optional_numeric_field(field: &FieldDef, decode_type: &str, integer: Option<&PrimitiveType>) -> String {
+    let value_expr = integer.map_or_else(
+        || "f64_val".to_string(),
+        |primitive| checked_r_number_expr("f64_val", primitive, &field.name),
+    );
     crate::backends::extendr::template_env::render(
         "optional_numeric_field.jinja",
         crate::alef_context! {
             field_name => &field.name,
             lookup_name => field.name.trim_start_matches('_'),
             decode_type => decode_type,
-            cast_type => cast_type,
+            value_expr => value_expr,
         },
     )
 }

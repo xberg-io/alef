@@ -261,7 +261,7 @@ fn magnus_field_line(field: &FieldDef, shape: FieldShape) -> String {
             r#"    h.aset(ruby.to_symbol("{host_name}"), ctx.{name}.as_deref().map(|value| ruby.str_new(value).as_value())).ok();"#
         ),
         FieldShape::Bool => format!(r#"    h.aset(ruby.to_symbol("{host_name}"), ctx.{name}).ok();"#),
-        FieldShape::Number => format!(r#"    h.aset(ruby.to_symbol("{host_name}"), ctx.{name} as i64).ok();"#),
+        FieldShape::Number => format!(r#"    h.aset(ruby.to_symbol("{host_name}"), ctx.{name}).ok();"#),
         FieldShape::Enum => {
             format!(r#"    h.aset(ruby.to_symbol("{host_name}"), format!("{{:?}}", ctx.{name})).ok();"#)
         }
@@ -296,9 +296,7 @@ fn extendr_field_line(field: &FieldDef, shape: FieldShape) -> String {
         }}),"#
         ),
         FieldShape::Bool => format!(r#"        ("{host_name}", extendr_api::Robj::from(ctx.{name})),"#),
-        FieldShape::Number => {
-            format!(r#"        ("{host_name}", extendr_api::Robj::from(ctx.{name} as f64)),"#)
-        }
+        FieldShape::Number => extendr_number_line(field, &host_name),
         FieldShape::Enum => {
             format!(r#"        ("{host_name}", extendr_api::Robj::from(format!("{{:?}}", ctx.{name}).as_str())),"#)
         }
@@ -317,6 +315,40 @@ fn extendr_field_line(field: &FieldDef, shape: FieldShape) -> String {
     }
 }
 
+/// R has no 64-bit integer, so such a field goes over as a double and only when that is exact.
+fn extendr_number_line(field: &FieldDef, host_name: &str) -> String {
+    let name = &field.name;
+    let convert = |value: &str| match number_primitive(field) {
+        Some(PrimitiveType::U64 | PrimitiveType::I64 | PrimitiveType::Usize | PrimitiveType::Isize) => {
+            crate::codegen::checked_int::exact_r_double_expr(value, name)
+        }
+        _ => format!("{value} as f64"),
+    };
+    if field.optional || matches!(field.ty, TypeRef::Optional(_)) {
+        let value = convert("value");
+        format!(
+            r#"        ("{host_name}", match ctx.{name} {{
+            Some(value) => extendr_api::Robj::from({value}),
+            None => extendr_api::Robj::from(extendr_api::NULL),
+        }}),"#
+        )
+    } else {
+        let value = convert(&format!("ctx.{name}"));
+        format!(r#"        ("{host_name}", extendr_api::Robj::from({value})),"#)
+    }
+}
+
+fn number_primitive(field: &FieldDef) -> Option<&PrimitiveType> {
+    let ty = match &field.ty {
+        TypeRef::Optional(inner) => inner.as_ref(),
+        other => other,
+    };
+    match ty {
+        TypeRef::Primitive(primitive) => Some(primitive),
+        _ => None,
+    }
+}
+
 fn rustler_field_line(field: &FieldDef, shape: FieldShape) -> String {
     let host_name = crate::codegen::naming::to_elixir_name(&field.name);
     let name = &field.name;
@@ -332,7 +364,7 @@ fn rustler_field_line(field: &FieldDef, shape: FieldShape) -> String {
             rustler_pair(&host_name, &value_expr)
         }
         FieldShape::Bool => rustler_pair(&host_name, &format!("ctx.{name}.encode(env)")),
-        FieldShape::Number => rustler_pair(&host_name, &format!("(ctx.{name} as i64).encode(env)")),
+        FieldShape::Number => rustler_pair(&host_name, &format!("ctx.{name}.encode(env)")),
         FieldShape::Enum => rustler_pair(&host_name, &format!("format!(\"{{:?}}\", ctx.{name}).encode(env)")),
         FieldShape::StringMap => {
             let value_expr = format!(

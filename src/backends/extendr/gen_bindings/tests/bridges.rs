@@ -78,7 +78,7 @@ fn casts_remapped_primitive_back_to_core() {
     let code = methods.join("\n");
     assert!(code.contains("pub fn _factory_big(count: f64) -> Sized_"), "{code}");
     assert!(
-        code.contains("test_lib::Sized_::Big { count: count as u64 }.into()"),
+        code.contains("test_lib::Sized_::Big { count: { let number: f64 = count; if number.fract() != 0.0 || number < u64::MIN as f64 || number > u64::MAX as f64 { panic!(\"`count` is outside the valid u64 range\") } number as u64 } }.into()"),
         "{code}"
     );
 }
@@ -149,7 +149,7 @@ fn skips_variant_constructor_when_any_field_is_unconstructible() {
         "Vec<DTO>-field variant must be skipped: {code}"
     );
     assert!(
-        code.contains("test_lib::Job::Ping { seq: seq as u32 }.into()"),
+        code.contains("test_lib::Job::Ping { seq: u32::try_from(seq).unwrap_or_else(|_| panic!(\"`seq` is outside the valid u32 range\")) }.into()"),
         "primitive-only variant must still be generated: {code}"
     );
 }
@@ -311,7 +311,7 @@ fn casts_optional_remapped_primitive_back_to_core() {
         "{code}"
     );
     assert!(
-        code.contains("test_lib::Bounded::Limit { max: max.map(|v| v as u64) }.into()"),
+        code.contains("test_lib::Bounded::Limit { max: max.map(|v| { let number: f64 = v; if number.fract() != 0.0 || number < u64::MIN as f64 || number > u64::MAX as f64 { panic!(\"`max` is outside the valid u64 range\") } number as u64 }) }.into()"),
         "{code}"
     );
 }

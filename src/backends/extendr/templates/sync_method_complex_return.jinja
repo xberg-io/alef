@@ -36,19 +36,33 @@ match result {
         let extracted = val.as_integer()
             .map(|i| i != 0)
             .or_else(|| val.as_real().map(|r| r != 0.0));
+{% elif is_integer_return %}
+        // A value `{{ return_type }}` cannot hold, or a number with a fraction, is rejected.
+        let extracted = val.as_integer(){% if return_type != "i32" %}
+            .and_then(|i| {{ return_type }}::try_from(i).ok()){% endif %}
+            .or_else(|| {
+                val.as_real()
+                    .filter(|r| r.fract() == 0.0 && *r >= {{ return_type }}::MIN as f64 && *r <= {{ return_type }}::MAX as f64)
+                    .map(|r| r as {{ return_type }})
+            });
 {% else %}
         let extracted = val.as_integer()
             .map(|i| i as {{ return_type }})
             .or_else(|| val.as_real().map(|r| r as {{ return_type }}));
 {% endif %}
-{% if has_error %}
+{% if has_error and is_integer_return %}
+        match extracted {
+            Some(v) => Ok(v),
+            None => Err({{ deserialization_error }}),
+        }
+{% elif has_error %}
         let int_val = extracted.unwrap_or_default();
         Ok(int_val)
 {% else %}
         match extracted {
             Some(v) => v,
             None => {
-                tracing::warn!(wrapper = "{{ wrapper }}", method = "{{ method_name }}", "host returned a non-numeric value; returning default");
+                tracing::warn!(wrapper = "{{ wrapper }}", method = "{{ method_name }}", "host returned a non-numeric or out-of-range value; returning default");
                 Default::default()
             }
         }

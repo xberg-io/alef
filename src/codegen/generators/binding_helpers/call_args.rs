@@ -1,6 +1,5 @@
-use crate::codegen::conversions::helpers::{
-    apply_param_newtype_to_core, core_prim_str, needs_f64_cast, needs_i32_cast,
-};
+use crate::codegen::checked_int::checked_r_number_expr;
+use crate::codegen::conversions::helpers::{apply_param_newtype_to_core, needs_f64_cast, needs_i32_cast};
 use crate::core::ir::{CoreWrapper, ParamDef, TypeRef};
 use ahash::AHashSet;
 
@@ -295,16 +294,15 @@ pub fn gen_call_args_cfg(
         .map(|((idx, p), base)| {
             let promoted = crate::codegen::shared::is_promoted_optional(params, idx);
             if let TypeRef::Primitive(prim) = &p.ty {
-                let core_ty = core_prim_str(prim);
                 let needs_cast =
                     (cast_uints_to_i32 && needs_i32_cast(prim)) || (cast_large_ints_to_f64 && needs_f64_cast(prim));
                 if needs_cast {
                     return if p.optional {
-                        format!("{}.map(|v| v as {core_ty})", p.name)
+                        format!("{}.map(|v| {})", p.name, checked_r_number_expr("v", prim, &p.name))
                     } else if promoted {
-                        format!("({base}) as {core_ty}")
+                        checked_r_number_expr(&format!("({base})"), prim, &p.name)
                     } else {
-                        let converted = format!("{} as {core_ty}", p.name);
+                        let converted = checked_r_number_expr(&p.name, prim, &p.name);
                         if p.is_mut {
                             format!("&mut ({converted})")
                         } else if p.is_ref {
@@ -397,13 +395,12 @@ fn gen_call_args_with_let_bindings_inner(
                 let needs_cast =
                     (cast_uints_to_i32 && needs_i32_cast(prim)) || (cast_large_ints_to_f64 && needs_f64_cast(prim));
                 if needs_cast {
-                    let core_ty = core_prim_str(prim);
                     return if p.optional {
-                        format!("{}.map(|v| v as {core_ty})", p.name)
+                        format!("{}.map(|v| {})", p.name, checked_r_number_expr("v", prim, &p.name))
                     } else if promoted {
-                        format!("({}{}) as {core_ty}", p.name, unwrap_suffix)
+                        checked_r_number_expr(&format!("({}{})", p.name, unwrap_suffix), prim, &p.name)
                     } else {
-                        format!("{} as {core_ty}", p.name)
+                        checked_r_number_expr(&p.name, prim, &p.name)
                     };
                 }
             }

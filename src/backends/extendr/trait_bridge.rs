@@ -165,6 +165,15 @@ impl TraitBridgeGenerator for ExtendrBridgeGenerator {
                 return_type => ret_ty,
                 native_return_binding => self.native_struct_return(&method.return_type),
                 is_primitive_return => is_primitive_return,
+                is_integer_return => matches!(
+                    &method.return_type,
+                    TypeRef::Primitive(primitive) if !matches!(
+                        primitive,
+                        crate::core::ir::PrimitiveType::Bool
+                            | crate::core::ir::PrimitiveType::F32
+                            | crate::core::ir::PrimitiveType::F64
+                    )
+                ),
                 missing_method_error => method_error_expr(
                     &spec.error_constructor,
                     name,
@@ -697,16 +706,19 @@ fn build_extendr_arg(p: &crate::core::ir::ParamDef, context_type: Option<&str>) 
     if let TypeRef::Primitive(prim) = &p.ty {
         use crate::core::ir::PrimitiveType;
         match prim {
-            PrimitiveType::U8
-            | PrimitiveType::U16
-            | PrimitiveType::U32
-            | PrimitiveType::I8
-            | PrimitiveType::I16
-            | PrimitiveType::I32 => {
+            PrimitiveType::U8 | PrimitiveType::U16 | PrimitiveType::I8 | PrimitiveType::I16 | PrimitiveType::I32 => {
                 return format!("extendr_api::Robj::from({} as i32)", p.name);
             }
+            // A `u32` above `i32::MAX` does not fit an R integer and goes over as a double.
+            PrimitiveType::U32 => {
+                return format!(
+                    "i32::try_from({0}).map_or_else(|_| extendr_api::Robj::from({0} as f64), extendr_api::Robj::from)",
+                    p.name
+                );
+            }
             PrimitiveType::U64 | PrimitiveType::I64 | PrimitiveType::Usize | PrimitiveType::Isize => {
-                return format!("extendr_api::Robj::from({} as f64)", p.name);
+                let value = crate::codegen::checked_int::exact_r_double_expr(&p.name, &p.name);
+                return format!("extendr_api::Robj::from({value})");
             }
             PrimitiveType::F32 | PrimitiveType::F64 => {
                 return format!("extendr_api::Robj::from({} as f64)", p.name);

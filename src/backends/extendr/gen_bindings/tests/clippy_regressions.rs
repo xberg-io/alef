@@ -171,7 +171,7 @@ fn options_field_bridge_passes_primitive_params_by_value_with_their_extendr_type
         "{output}"
     );
     assert!(
-        output.contains("test_lib::process(&html, use_accessible_names, max_depth as u32, Some(opts))"),
+        output.contains("test_lib::process(&html, use_accessible_names, u32::try_from(max_depth).unwrap_or_else(|_| panic!(\"`max_depth` is outside the valid u32 range\")), Some(opts))"),
         "{output}"
     );
 }

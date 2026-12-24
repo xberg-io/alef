@@ -13,6 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `&Wasm{Type}`; an optional one is copied, so an export that could not fail before now returns `Result` in Rust.
   The `.d.ts` call shape is unchanged. Code that relied on the handle being released by the call must call
   `free()` (#1239).
+- **Breaking** (PHP, Dart, R): a number the Rust type cannot hold is rejected with the field or parameter name
+  instead of being wrapped, saturated or truncated. `-1` for a `u64`, `usize` or duration used to become the largest
+  value in PHP and Dart; R also turned negatives and `NaN` into `0` and dropped fractions. PHP and Dart throw; R
+  raises an error. A `u64::MAX` or `usize::MAX` default that PHP or Dart hands out as `-1` can no longer be passed
+  back in (#1241).
+- **Breaking** (PHP, R, Dart): a trait-bridge callback that returns a value outside the integer return type fails,
+  or returns the default with a warning when the Rust method is infallible, instead of being cast. In R a fallible
+  callback that returns no number now fails as well (#1241).
 
 ### Added
 
@@ -57,6 +65,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   move-once (#1240).
 - Swift: a panic in a synchronous fallible function or method is thrown as the binding's error instead of
   aborting the process. A crate built with `panic = "abort"` still aborts (#1240).
+- PHP: a panic in a generated method or function aborted the PHP process. Calls that can panic on their arguments or
+  return a `PhpResult` now throw an exception instead (#1241).
+- Ruby and Elixir visitor contexts passed every number through `i64`, so large unsigned values turned negative and
+  floats were truncated. R visitor contexts and callback arguments no longer round 64-bit integers or wrap `u32`; an
+  integer an R double cannot hold exactly raises an error (#1241).
 - WASM: a method of an opaque type that takes or returns an excluded type is no longer wrapped; the
   wrapper named a type the generated crate does not declare. The opaque type itself is still wrapped
   (part of #1235).

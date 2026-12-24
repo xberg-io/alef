@@ -289,7 +289,8 @@ pub(crate) fn variant_field_init(
     cast_large_ints_to_f64: bool,
     is_boxed: bool,
 ) -> String {
-    use crate::codegen::conversions::helpers::{core_prim_str, needs_f64_cast, needs_i32_cast};
+    use crate::codegen::checked_int::checked_r_number_expr;
+    use crate::codegen::conversions::helpers::{needs_f64_cast, needs_i32_cast};
     use crate::core::ir::TypeRef;
 
     let name = &param.name;
@@ -298,13 +299,13 @@ pub(crate) fn variant_field_init(
         let needs_cast =
             (cast_uints_to_i32 && needs_i32_cast(prim)) || (cast_large_ints_to_f64 && needs_f64_cast(prim));
         if needs_cast {
-            let core_ty = core_prim_str(prim);
             return if param.optional {
-                format!("{name}.map(|v| v as {core_ty})")
+                let value = checked_r_number_expr("v", prim, name);
+                format!("{name}.map(|v| {value})")
             } else if promoted {
-                format!("{name}.unwrap_or_default() as {core_ty}")
+                checked_r_number_expr(&format!("{name}.unwrap_or_default()"), prim, name)
             } else {
-                format!("{name} as {core_ty}")
+                checked_r_number_expr(name, prim, name)
             };
         }
     }
