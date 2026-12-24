@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-12-24
+
 ### Fixed
 
 - Python: a required field of a returned `options.py` dataclass is no longer typed `T | None`, so
