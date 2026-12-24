@@ -99,7 +99,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reference page lists them now; `alef(skip)` items are still public Rust and stay on the Rust page (#1243).
 - Docs: `#[doc(hidden)]` error variants were still listed on every page. A hidden field also named in
   `[crates.exclude].fields` came back on the Rust page, and hidden enum variants could appear in Rust samples and
-  field defaults. Bindings are unchanged (#1243).
+  field defaults; a hidden default variant now shows as `—`. Bindings are unchanged (#1243).
 - Docs: the Rust reference page left out `alef(skip)` methods, including those of skipped impl blocks and skipped
   types, and items of a `#[doc(hidden)]` module were listed on every page. Bindings are unchanged (#1243).
 - Go, C#, Java: a byte field marked `#[serde(with = "…base64…")]` is sent as a Base64 string. URL-safe

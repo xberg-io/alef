@@ -159,41 +159,65 @@ pub struct ApiSurface {
 }
 
 /// Facts about the source crate that the reference docs need and binding generation must not see. ~keep
+///
+/// Paths are the ones extraction gave the owner, before `path_mappings` rewrote them.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct DocsOnly {
-    /// `alef(skip)` methods by owning type name. They are public Rust, so the Rust reference page
+    /// `alef(skip)` methods by owning type path. They are public Rust, so the Rust reference page
     /// lists them, but they are kept out of [`TypeDef::methods`] so no backend binds them. ~keep
     #[serde(default)]
     pub rust_methods: std::collections::BTreeMap<String, Vec<MethodDef>>,
     /// Types, enums, errors and functions that are public only inside a `#[doc(hidden)]` module. ~keep
     #[serde(default)]
     pub hidden_names: std::collections::BTreeSet<String>,
+    /// `#[doc(hidden)]` fields whose exclusion reason `exclude.fields` replaced, as `path.field` or
+    /// `path::Variant.field`. The reason itself decides what bindings carry, so it cannot say both. ~keep
+    #[serde(default)]
+    pub hidden_fields: std::collections::BTreeSet<String>,
     /// Path prefixes of the `#[doc(hidden)]` modules, held while one extraction runs. ~keep
     #[serde(skip)]
     pub hidden_module_prefixes: std::collections::BTreeSet<String>,
+    /// Paths of items a glob re-export took out of a sibling's hidden module, held likewise. ~keep
+    #[serde(skip)]
+    pub carried_hidden_paths: std::collections::BTreeSet<String>,
+    /// Source names of every `pub use` outside a hidden module: naming an item publishes it. ~keep
+    #[serde(skip)]
+    pub published_names: std::collections::BTreeSet<String>,
+    /// Modules a `pub use module::*` outside a hidden module publishes. ~keep
+    #[serde(skip)]
+    pub published_modules: std::collections::BTreeSet<String>,
 }
 
 impl DocsOnly {
     fn is_empty(&self) -> bool {
-        self.rust_methods.is_empty() && self.hidden_names.is_empty()
+        self.rust_methods.is_empty() && self.hidden_names.is_empty() && self.hidden_fields.is_empty()
     }
 
-    /// Records `method` for `type_name` unless a method of that name is already recorded.
-    pub(crate) fn add_rust_method(&mut self, type_name: &str, method: MethodDef) {
-        let methods = self.rust_methods.entry(type_name.to_string()).or_default();
+    /// Records `method` for the type at `owner_path` unless a method of that name is already recorded.
+    pub(crate) fn add_rust_method(&mut self, owner_path: &str, method: MethodDef) {
+        let methods = self.rust_methods.entry(owner_path.to_string()).or_default();
         if !methods.iter().any(|known| known.name == method.name) {
             methods.push(method);
         }
     }
 
+    /// Follows a type that a re-export moved from `old_path` to `new_path`.
+    pub(crate) fn move_owner(&mut self, old_path: &str, new_path: &str) {
+        for method in self.rust_methods.remove(old_path).unwrap_or_default() {
+            self.add_rust_method(new_path, method);
+        }
+    }
+
     /// Adds what another extraction of a source crate of the same surface recorded.
     pub(crate) fn merge(&mut self, other: DocsOnly) {
-        for (type_name, methods) in other.rust_methods {
+        for (owner_path, methods) in other.rust_methods {
             for method in methods {
-                self.add_rust_method(&type_name, method);
+                self.add_rust_method(&owner_path, method);
             }
         }
         self.hidden_names.extend(other.hidden_names);
+        self.hidden_fields.extend(other.hidden_fields);
+        self.published_names.extend(other.published_names);
     }
 }
 

@@ -129,7 +129,7 @@ fn generate_docs_impl(
     let ffi_prefix = &config.ffi_prefix().to_pascal_case();
     let marked = docs_only::mark_hidden_modules(api);
     let api = marked.as_ref();
-    let rust_api = docs_only::with_rust_methods(api);
+    let rust_api = docs_only::rust_view(api);
     let binding_api = crate::codegen::binding_projection::project(api);
     let non_python_api = non_python_api
         .map(|surface| crate::codegen::binding_projection::project(&docs_only::mark_hidden_modules(surface)));

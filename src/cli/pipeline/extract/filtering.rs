@@ -24,7 +24,8 @@ const EXCLUDE_FIELDS_REASON: &str = "exclude.fields config";
 /// fields). Malformed entries (not exactly one `.` splitting a non-empty type and field
 /// name) are logged and skipped rather than panicking.
 ///
-/// A field that already has a reason keeps it: the reference pages read `doc(hidden)` from it. ~keep
+/// The reason is replaced even on a `doc(hidden)` field, because bindings carry such a field by its
+/// reason. That it is hidden is recorded for the docs in `docs_only`. ~keep
 pub(super) fn apply_exclude_fields(api: &mut ApiSurface, fields: &[String]) {
     apply_exclude_fields_with_warnings(api, fields, true);
 }
@@ -52,9 +53,12 @@ fn apply_exclude_fields_with_warnings(api: &mut ApiSurface, fields: &[String], w
             for field in &mut typ.fields {
                 if field.name == field_name {
                     field.binding_excluded = true;
-                    field
-                        .binding_exclusion_reason
-                        .get_or_insert_with(|| EXCLUDE_FIELDS_REASON.to_string());
+                    if field.binding_exclusion_reason.as_deref() == Some("doc(hidden)") {
+                        api.docs_only
+                            .hidden_fields
+                            .insert(format!("{}.{field_name}", typ.rust_path));
+                    }
+                    field.binding_exclusion_reason = Some(EXCLUDE_FIELDS_REASON.to_string());
                     matched = true;
                 }
             }
@@ -67,9 +71,11 @@ fn apply_exclude_fields_with_warnings(api: &mut ApiSurface, fields: &[String], w
                 for field in &mut variant.fields {
                     if field.name == field_name {
                         field.binding_excluded = true;
-                        field
-                            .binding_exclusion_reason
-                            .get_or_insert_with(|| EXCLUDE_FIELDS_REASON.to_string());
+                        if field.binding_exclusion_reason.as_deref() == Some("doc(hidden)") {
+                            let key = format!("{}::{}.{field_name}", enm.rust_path, variant.name);
+                            api.docs_only.hidden_fields.insert(key);
+                        }
+                        field.binding_exclusion_reason = Some(EXCLUDE_FIELDS_REASON.to_string());
                         matched = true;
                     }
                 }
@@ -201,7 +207,8 @@ pub(super) fn apply_filters(mut api: ApiSurface, config: &ResolvedCrateConfig) -
                 !exclude.methods.contains(&key)
             });
         }
-        for (type_name, methods) in &mut api.docs_only.rust_methods {
+        for (owner_path, methods) in &mut api.docs_only.rust_methods {
+            let type_name = owner_path.rsplit("::").next().unwrap_or(owner_path);
             methods.retain(|m| !exclude.methods.contains(&format!("{type_name}.{}", m.name)));
         }
         for service in &mut api.services {

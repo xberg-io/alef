@@ -2,6 +2,8 @@ use std::path::{Path, PathBuf};
 
 use crate::core::ir::ApiSurface;
 
+use super::reexports::move_type;
+
 use super::helpers::{ReexportKind, collect_reexport_map, is_pub};
 use super::reexports::{UseFilter, collect_use_names};
 
@@ -23,25 +25,63 @@ impl SurfaceOffsets {
     }
 }
 
+/// Resolves what one extraction recorded for the docs, once every re-export has moved its items to
+/// their public paths.
+pub(super) fn settle_docs_only(surface: &mut ApiSurface) {
+    resolve_method_owners(surface);
+    record_hidden_names(surface);
+}
+
+/// Methods are recorded under the path their `impl` block sits at. Moves those of a type declared
+/// elsewhere to it, when exactly one type has that name. ~keep
+fn resolve_method_owners(surface: &mut ApiSurface) {
+    let short_name = |path: &str| path.rsplit("::").next().unwrap_or(path).to_string();
+    let orphans: Vec<String> = surface
+        .docs_only
+        .rust_methods
+        .keys()
+        .filter(|path| !surface.types.iter().any(|ty| &ty.rust_path == *path))
+        .cloned()
+        .collect();
+    for orphan in orphans {
+        let name = short_name(&orphan);
+        let mut owners = surface.types.iter().filter(|ty| short_name(&ty.rust_path) == name);
+        if let (Some(owner), None) = (owners.next(), owners.next()) {
+            let owner_path = owner.rust_path.clone();
+            surface.docs_only.move_owner(&orphan, &owner_path);
+        }
+    }
+}
+
 /// Names the items whose public path runs through a `#[doc(hidden)]` module. A name that is also
-/// public elsewhere stays visible. The items themselves are left as they are, so bindings keep them. ~keep
-pub(super) fn record_hidden_names(surface: &mut ApiSurface) {
-    let prefixes = std::mem::take(&mut surface.docs_only.hidden_module_prefixes);
-    if prefixes.is_empty() {
+/// public elsewhere, or that a `pub use` names, stays visible. The items themselves are left as they
+/// are, so bindings keep them. ~keep
+fn record_hidden_names(surface: &mut ApiSurface) {
+    let docs_only = &mut surface.docs_only;
+    let mut prefixes = std::mem::take(&mut docs_only.hidden_module_prefixes);
+    let carried = std::mem::take(&mut docs_only.carried_hidden_paths);
+    prefixes.retain(|prefix| {
+        let module = prefix.trim_end_matches("::").rsplit("::").next();
+        !module.is_some_and(|module| docs_only.published_modules.contains(module))
+    });
+    if prefixes.is_empty() && carried.is_empty() {
         return;
     }
     let items = (surface.types.iter().map(|ty| (&ty.name, &ty.rust_path)))
         .chain(surface.enums.iter().map(|en| (&en.name, &en.rust_path)))
         .chain(surface.errors.iter().map(|error| (&error.name, &error.rust_path)))
         .chain(surface.functions.iter().map(|func| (&func.name, &func.rust_path)));
-    let (hidden, visible): (Vec<_>, Vec<_>) =
-        items.partition(|(_, path)| prefixes.iter().any(|prefix| path.starts_with(prefix.as_str())));
+    let (hidden, visible): (Vec<_>, Vec<_>) = items.partition(|(_, path)| {
+        carried.contains(*path) || prefixes.iter().any(|prefix| path.starts_with(prefix.as_str()))
+    });
     let visible: std::collections::HashSet<&String> = visible.into_iter().map(|(name, _)| name).collect();
-    surface.docs_only.hidden_names = hidden
+    let names: Vec<String> = hidden
         .into_iter()
-        .filter(|(name, _)| !visible.contains(name))
-        .map(|(name, _)| name.clone())
+        .map(|(name, _)| name)
+        .filter(|name| !visible.contains(name) && !surface.docs_only.published_names.contains(*name))
+        .cloned()
         .collect();
+    surface.docs_only.hidden_names.extend(names);
 }
 
 /// Resolve the directory that owns a module file's *children* -- the files backing any
@@ -143,7 +183,7 @@ pub(super) fn apply_parent_reexport_shortening(
                         format!("{crate_name}::{parent_module_path}")
                     };
                     for ty in &mut surface.types[offsets.types..] {
-                        ty.rust_path = format!("{parent_prefix}::{}", ty.name);
+                        move_type(&mut surface.docs_only, ty, &parent_prefix);
                     }
                     for en in &mut surface.enums[offsets.enums..] {
                         en.rust_path = format!("{parent_prefix}::{}", en.name);
@@ -173,7 +213,7 @@ pub(super) fn apply_parent_reexport_shortening(
             format!("{crate_name}::{parent_module_path}")
         };
         for ty in &mut surface.types[offsets.types..] {
-            ty.rust_path = format!("{parent_prefix}::{}", ty.name);
+            move_type(&mut surface.docs_only, ty, &parent_prefix);
         }
         for en in &mut surface.enums[offsets.enums..] {
             en.rust_path = format!("{parent_prefix}::{}", en.name);
@@ -200,7 +240,7 @@ pub(super) fn apply_parent_reexport_shortening(
 
     for ty in &mut surface.types[offsets.types..] {
         if reexported_names.contains(&ty.name) {
-            ty.rust_path = format!("{parent_prefix}::{}", ty.name);
+            move_type(&mut surface.docs_only, ty, &parent_prefix);
         }
     }
     for en in &mut surface.enums[offsets.enums..] {

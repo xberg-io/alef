@@ -253,8 +253,10 @@ fn mark_type_binding_excluded(surface: &mut ApiSurface, type_name: &str, reason:
     for t in &mut surface.types {
         if t.name == type_name {
             t.binding_excluded = true;
-            // An existing reason wins: the reference pages read `doc(hidden)` from it. ~keep
-            t.binding_exclusion_reason.get_or_insert_with(|| reason.to_string());
+            if t.binding_exclusion_reason.as_deref() == Some("doc(hidden)") {
+                surface.docs_only.hidden_names.insert(t.name.clone());
+            }
+            t.binding_exclusion_reason = Some(reason.to_string());
             break;
         }
     }

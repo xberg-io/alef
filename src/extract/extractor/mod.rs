@@ -172,8 +172,7 @@ pub fn extract(
 
     paths::validate_no_private_path_leaks(&surface, crate_name, &private_module_paths)?;
 
-    // After every re-export has moved its items to their public paths. ~keep
-    paths::record_hidden_names(&mut surface);
+    paths::settle_docs_only(&mut surface);
 
     crate::core::ir::validate_constructor_history(&surface)?;
     crate::codegen::error_gen::validate_exception_hierarchy(&surface)?;
@@ -553,6 +552,7 @@ fn extract_items(
                 }
             }
             syn::Item::Use(item_use) if is_pub(&item_use.vis) => {
+                reexports::record_published(surface, crate_name, module_path, &item_use.tree);
                 resolve_use_tree(
                     &item_use.tree,
                     crate_name,

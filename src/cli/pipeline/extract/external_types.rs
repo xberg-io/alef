@@ -25,6 +25,9 @@ pub(super) fn merge_external_type_roots(api: &mut ApiSurface, config: &ResolvedC
 
         super::type_helpers::normalize_field_type_paths(&mut external_api);
         super::filtering::apply_exclude_fields_silent(&mut external_api, &config.exclude.fields);
+        api.docs_only
+            .hidden_fields
+            .extend(std::mem::take(&mut external_api.docs_only.hidden_fields));
 
         let root_names = resolve_root_names(&external_api, &source_crate.roots, &crate_name)?;
 

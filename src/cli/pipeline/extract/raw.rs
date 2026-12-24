@@ -37,9 +37,21 @@ pub(super) fn extract_raw(config: &ResolvedCrateConfig, _config_path: &Path) -> 
         ..ApiSurface::default()
     };
 
+    // A name hidden in one crate and public in another stays listed. ~keep
+    let mut visible_names = ahash::AHashSet::new();
+
     for (crate_name, sources) in &groups {
         let api = crate::extract::extractor::extract(sources, crate_name, &version, workspace_root)
             .with_context(|| format!("failed to extract API surface from crate {crate_name}"))?;
+        let names = (api.types.iter().map(|ty| &ty.name))
+            .chain(api.enums.iter().map(|en| &en.name))
+            .chain(api.errors.iter().map(|error| &error.name))
+            .chain(api.functions.iter().map(|func| &func.name));
+        visible_names.extend(
+            names
+                .filter(|name| !api.docs_only.hidden_names.contains(*name))
+                .cloned(),
+        );
         merged.types.extend(api.types);
         merged.functions.extend(api.functions);
         merged.enums.extend(api.enums);
@@ -60,6 +72,11 @@ pub(super) fn extract_raw(config: &ResolvedCrateConfig, _config_path: &Path) -> 
                 unresolved
             }));
     }
+
+    let docs_only = &mut merged.docs_only;
+    docs_only
+        .hidden_names
+        .retain(|name| !visible_names.contains(name) && !docs_only.published_names.contains(name));
 
     let return_type_names: ahash::AHashSet<String> = merged
         .functions

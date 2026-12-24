@@ -57,6 +57,7 @@ fn type_index_of<'a>(item: &syn::ItemImpl, type_index: &'a AHashMap<String, usiz
 fn record_rust_only_methods(
     item: &syn::ItemImpl,
     crate_name: &str,
+    module_path: &str,
     surface: &mut ApiSurface,
     result_wrapping_aliases: &ahash::AHashSet<String>,
 ) {
@@ -91,7 +92,8 @@ fn record_rust_only_methods(
             result_wrapping_aliases,
             impl_cfg.as_deref(),
         );
-        surface.docs_only.add_rust_method(&type_name, extracted);
+        let owner_path = build_rust_path(crate_name, module_path, &type_name);
+        surface.docs_only.add_rust_method(&owner_path, extracted);
     }
 }
 
@@ -113,7 +115,7 @@ pub(crate) fn extract_impl_block(
     if let Some(reason) = extract_binding_exclusion_reason(&item.attrs) {
         if reason == "alef(skip)" {
             if item.trait_.is_none() {
-                record_rust_only_methods(item, crate_name, surface, result_wrapping_aliases);
+                record_rust_only_methods(item, crate_name, module_path, surface, result_wrapping_aliases);
             } else if let Some(&idx) = type_index_of(item, type_index) {
                 // Extracted into a copy, so the real surface never sees the skipped block. ~keep
                 let mut scratch = surface.clone();
@@ -129,10 +131,11 @@ pub(crate) fn extract_impl_block(
                     constructors,
                     free_functions,
                 );
-                let type_name = scratch.types[idx].name.clone();
+                let type_name = surface.types[idx].name.clone();
+                let owner_path = build_rust_path(crate_name, module_path, &type_name);
                 for method in scratch.types[idx].methods.split_off(known) {
                     if method.binding_exclusion_reason.as_deref() != Some("doc(hidden)") {
-                        surface.docs_only.add_rust_method(&type_name, method);
+                        surface.docs_only.add_rust_method(&owner_path, method);
                     }
                 }
             }
@@ -174,7 +177,7 @@ pub(crate) fn extract_impl_block(
                 .is_some_and(|&idx| surface.types[idx].binding_excluded))
     {
         // The type is still public Rust, so the Rust reference page lists its methods. ~keep
-        record_rust_only_methods(item, crate_name, surface, result_wrapping_aliases);
+        record_rust_only_methods(item, crate_name, module_path, surface, result_wrapping_aliases);
         return;
     }
 

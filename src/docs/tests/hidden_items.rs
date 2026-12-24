@@ -51,6 +51,10 @@ fn api_with_hidden_and_skipped_items() -> ApiSurface {
             typed_default: Some(DefaultValue::Empty),
             ..make_field("mode", TypeRef::Named("Mode".to_string()), false, None)
         },
+        FieldDef {
+            typed_default: Some(DefaultValue::EnumVariant("Mode::Concealed".to_string())),
+            ..make_field("explicit_mode", TypeRef::Named("Mode".to_string()), false, None)
+        },
     ];
     options.has_default = true;
     options.methods = vec![

@@ -423,6 +423,10 @@ fn format_empty_enum(
                 .iter()
                 .find(|v| !is_doc_hidden(&v.binding_exclusion_reason))
         });
+        // The real default is hidden, and naming another variant would be false. ~keep
+        if variant.is_some_and(|v| is_doc_hidden(&v.binding_exclusion_reason)) {
+            return Some("—".to_string());
+        }
         if let Some(v) = variant {
             return Some(format!(
                 "`{}`",
@@ -434,7 +438,36 @@ fn format_empty_enum(
 }
 
 impl DefaultRendering<'_> {
+    /// Whether `variant` (`Variant` or `Enum::Variant`) is a `doc(hidden)` variant.
+    fn is_hidden_variant(&self, variant: &str) -> bool {
+        let field_ty = match self.field_ty {
+            TypeRef::Optional(inner) => inner.as_ref(),
+            other => other,
+        };
+        let (owner, name) = match variant.rsplit_once("::") {
+            Some((owner, name)) => (Some(owner.rsplit("::").next().unwrap_or(owner)), name),
+            None => (None, variant),
+        };
+        let owner = owner.or(match field_ty {
+            TypeRef::Named(named) => Some(named.as_str()),
+            _ => None,
+        });
+        self.api
+            .enums
+            .iter()
+            .filter(|en| Some(en.name.as_str()) == owner)
+            .flat_map(|en| &en.variants)
+            .any(|v| v.name == name && is_doc_hidden(&v.binding_exclusion_reason))
+    }
+
     fn render(&self, val: &DefaultValue) -> String {
+        if let DefaultValue::EnumVariant(variant)
+        | DefaultValue::TupleVariant(variant, _)
+        | DefaultValue::StructVariant(variant, _) = val
+            && self.is_hidden_variant(variant)
+        {
+            return "—".to_string();
+        }
         match val {
             DefaultValue::BoolLiteral(b) => match self.lang {
                 Language::Python => format!("`{}`", if *b { "True" } else { "False" }),

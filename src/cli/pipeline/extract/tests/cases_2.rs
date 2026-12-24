@@ -57,10 +57,10 @@ fn apply_filters_marks_field_binding_excluded_when_listed_in_exclude_fields() {
     );
 }
 
-/// The reference pages hide `doc(hidden)` fields by their reason, so `exclude.fields` naming the
-/// same field must not replace it. ~keep
+/// Bindings carry a `doc(hidden)` field by its reason, so `exclude.fields` must replace that reason
+/// and record separately that the reference pages still hide the field. ~keep
 #[test]
-fn exclude_fields_keeps_the_doc_hidden_reason_of_a_listed_field() {
+fn exclude_fields_stops_carrying_a_doc_hidden_field_and_remembers_it_is_hidden() {
     let hidden = crate::core::ir::FieldDef {
         name: "bar".to_string(),
         binding_excluded: true,
@@ -88,8 +88,11 @@ fn exclude_fields_keeps_the_doc_hidden_reason_of_a_listed_field() {
 
     for field in [&result.types[0].fields[0], &result.enums[0].variants[0].fields[0]] {
         assert!(field.binding_excluded);
-        assert_eq!(field.binding_exclusion_reason.as_deref(), Some("doc(hidden)"));
+        assert_eq!(field.binding_exclusion_reason.as_deref(), Some("exclude.fields config"));
+        assert!(!crate::codegen::skipped_fields::is_carried_skipped_field(field));
     }
+    let hidden: Vec<&str> = result.docs_only.hidden_fields.iter().map(String::as_str).collect();
+    assert_eq!(hidden, ["my_crate::Foo.bar", "test::Mode::Custom.bar"]);
 }
 
 /// A field whose named type is not part of the binding surface is sanitized to `String`, which

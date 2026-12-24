@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::core::ir::{ApiSurface, DocsOnly};
+use crate::core::ir::{ApiSurface, DocsOnly, TypeDef};
 use anyhow::Result;
 use syn;
 
@@ -137,6 +137,7 @@ fn resolve_external_use(
         &mut ext_private_module_paths,
     )?;
     super::paths::validate_no_private_path_leaks(&ext_surface, crate_name, &ext_private_module_paths)?;
+    super::paths::settle_docs_only(&mut ext_surface);
 
     visited.sibling_surfaces.insert(canonical, ext_surface.clone());
     merge_by_use_filter(surface, ext_surface, subtree, cfg);
@@ -147,7 +148,11 @@ fn resolve_external_use(
 /// Merge the items a `pub use` subtree names (all of them for a glob) from `ext_surface`.
 fn merge_by_use_filter(surface: &mut ApiSurface, ext_surface: ApiSurface, subtree: &syn::UseTree, cfg: Option<String>) {
     match collect_use_names(subtree) {
-        UseFilter::All => merge_surface(surface, ext_surface, cfg),
+        UseFilter::All => {
+            let hidden = hidden_paths_behind_glob(&ext_surface, subtree);
+            surface.docs_only.carried_hidden_paths.extend(hidden);
+            merge_surface(surface, ext_surface, cfg);
+        }
         UseFilter::Names(names) => merge_surface_filtered(surface, ext_surface, &names, cfg),
     }
 }
@@ -201,19 +206,79 @@ pub(crate) fn combine_cfg(item_cfg: Option<String>, outer_cfg: &Option<String>) 
     }
 }
 
-/// Moves the docs-only methods of a merged type along with it. A sibling's hidden modules are not
-/// carried: naming an item in a `pub use` publishes it. ~keep
-fn carry_rust_methods(dst: &mut ApiSurface, src: &mut DocsOnly, type_name: &str) {
-    for method in src.rust_methods.remove(type_name).unwrap_or_default() {
-        dst.docs_only.add_rust_method(type_name, method);
+/// Moves the docs-only methods of a merged type along with it.
+fn carry_rust_methods(dst: &mut ApiSurface, src: &mut DocsOnly, owner_path: &str) {
+    for method in src.rust_methods.remove(owner_path).unwrap_or_default() {
+        dst.docs_only.add_rust_method(owner_path, method);
     }
+}
+
+/// Re-paths a type to the module that re-exports it, taking its docs-only methods along.
+pub(super) fn move_type(docs_only: &mut DocsOnly, ty: &mut TypeDef, parent_prefix: &str) {
+    let new_path = format!("{parent_prefix}::{}", ty.name);
+    docs_only.move_owner(&ty.rust_path, &new_path);
+    ty.rust_path = new_path;
+}
+
+/// Records what a `pub use` names, unless it sits in a hidden module itself.
+pub(super) fn record_published(surface: &mut ApiSurface, crate_name: &str, module_path: &str, tree: &syn::UseTree) {
+    let here = super::helpers::build_rust_path(crate_name, module_path, "");
+    let docs_only = &mut surface.docs_only;
+    if docs_only
+        .hidden_module_prefixes
+        .iter()
+        .any(|prefix| here.starts_with(prefix.as_str()))
+    {
+        return;
+    }
+    collect_published(tree, None, docs_only);
+}
+
+fn collect_published(tree: &syn::UseTree, parent: Option<&syn::Ident>, docs_only: &mut DocsOnly) {
+    match tree {
+        syn::UseTree::Path(path) => collect_published(&path.tree, Some(&path.ident), docs_only),
+        syn::UseTree::Name(name) => {
+            docs_only.published_names.insert(name.ident.to_string());
+        }
+        syn::UseTree::Rename(rename) => {
+            docs_only.published_names.insert(rename.ident.to_string());
+        }
+        syn::UseTree::Glob(_) => {
+            docs_only.published_modules.extend(parent.map(ToString::to_string));
+        }
+        syn::UseTree::Group(group) => {
+            for item in &group.items {
+                collect_published(item, parent, docs_only);
+            }
+        }
+    }
+}
+
+/// The paths among `src`'s hidden items that a glob re-export leaves hidden. A glob that itself goes
+/// through the hidden module publishes what it takes from there. ~keep
+fn hidden_paths_behind_glob(src: &ApiSurface, subtree: &syn::UseTree) -> Vec<String> {
+    let mut published = DocsOnly::default();
+    collect_published(subtree, None, &mut published);
+    let hidden = &src.docs_only.hidden_names;
+    (src.types.iter().map(|ty| (&ty.name, &ty.rust_path)))
+        .chain(src.enums.iter().map(|en| (&en.name, &en.rust_path)))
+        .chain(src.functions.iter().map(|func| (&func.name, &func.rust_path)))
+        .filter(|(name, path)| {
+            hidden.contains(*name)
+                && !published
+                    .published_modules
+                    .iter()
+                    .any(|module| path.contains(&format!("::{module}::")))
+        })
+        .map(|(_, path)| path.clone())
+        .collect()
 }
 
 /// Merge all items from `src` into `dst`, skipping duplicates.
 pub(crate) fn merge_surface(dst: &mut ApiSurface, mut src: ApiSurface, cfg: Option<String>) {
     for mut ty in src.types {
         if !dst.types.iter().any(|t| t.name == ty.name) {
-            carry_rust_methods(dst, &mut src.docs_only, &ty.name);
+            carry_rust_methods(dst, &mut src.docs_only, &ty.rust_path);
             ty.cfg = combine_cfg(ty.cfg, &cfg);
             dst.types.push(ty);
         }
@@ -236,7 +301,7 @@ pub(crate) fn merge_surface(dst: &mut ApiSurface, mut src: ApiSurface, cfg: Opti
 pub(crate) fn merge_surface_filtered(dst: &mut ApiSurface, mut src: ApiSurface, names: &[String], cfg: Option<String>) {
     for mut ty in src.types {
         if names.contains(&ty.name) && !dst.types.iter().any(|t| t.name == ty.name) {
-            carry_rust_methods(dst, &mut src.docs_only, &ty.name);
+            carry_rust_methods(dst, &mut src.docs_only, &ty.rust_path);
             ty.cfg = combine_cfg(ty.cfg, &cfg);
             dst.types.push(ty);
         }
@@ -329,7 +394,7 @@ fn apply_named_reexports(
     } = *marks;
     for ty in &mut surface.types[types_before..] {
         if names.contains(&ty.name) {
-            ty.rust_path = format!("{parent_prefix}::{}", ty.name);
+            move_type(&mut surface.docs_only, ty, parent_prefix);
         }
     }
     for en in &mut surface.enums[enums_before..] {
