@@ -118,12 +118,10 @@ fn options_visitor_uses_symbols_emitted_by_ffi_backend() {
         &mut out,
     );
 
-    // cbindgen prepends its `prefix` setting (the crate's uppercase FFI prefix) to every
-    // emitted C type name, including names that are themselves already prefix-cased — so
-    // the real header declares `SAMPLESampleVisitorCallbacks`, not `SampleVisitorCallbacks`.
+    // The header declares generator-owned types under their Rust names, without the export prefix.
     assert!(
-        out.contains("html_visitor_handle_from_callbacks(callbacks: c.SAMPLESampleVisitorCallbacks) VisitorHandle"),
-        "must use the cbindgen-prefixed struct name and return the VisitorHandle alias. Got:\n{out}"
+        out.contains("html_visitor_handle_from_callbacks(callbacks: c.SampleVisitorCallbacks) VisitorHandle"),
+        "must use the header struct name and return the VisitorHandle alias. Got:\n{out}"
     );
     assert!(out.contains("return c.sample_visitor_create(&_cb);"));
     assert!(!out.contains("sample_html_visitor_handle_from_callbacks"));
@@ -135,12 +133,8 @@ fn options_visitor_uses_symbols_emitted_by_ffi_backend() {
 }
 
 #[test]
-fn function_param_vtable_type_uses_shouty_snake_prefix_not_plain_uppercase() {
-    // `SampleCore` is load-bearing: it has no separator of its own, so shouty-snake-casing it
-    // (what cbindgen's `[export] prefix` actually applies — see `c_consumer::export_type_prefix`)
-    // yields `SAMPLE_CORE`, while plain-uppercasing it yields `SAMPLECORE`. A prefix like
-    // `sample_core` already contains its own underscore, so both formulas would agree and this
-    // test would pass even against the pre-fix `prefix.to_uppercase()` formula. ~keep
+fn function_param_vtable_type_matches_the_header_name() {
+    // `SampleCore` has an internal word boundary, so any re-applied export prefix is visible. ~keep
     let trait_def = make_trait_def("Renderer", vec![make_method("render", vec![], TypeRef::Unit, None)]);
     let bridge_cfg = make_bridge_cfg("Renderer", None);
 
@@ -154,30 +148,13 @@ fn function_param_vtable_type_uses_shouty_snake_prefix_not_plain_uppercase() {
         &mut out,
     );
 
-    let correct_prefix = crate::codegen::c_consumer::export_type_prefix("SampleCore");
-    let buggy_prefix = "SampleCore".to_uppercase();
-    assert_ne!(
-        correct_prefix, buggy_prefix,
-        "fixture prefix must make shouty-snake-case and plain-uppercase disagree"
-    );
-    assert_eq!(correct_prefix, "SAMPLE_CORE");
-
-    // `c_prefixed_type_name` deliberately emits `{ExportPrefix}{PrefixPascal}{suffix}`: cbindgen
-    // prepends its `[export] prefix` to a Rust type name that is itself already prefix-cased, so
-    // the prefix legitimately appears twice (`HTM` + `Htm` + `VisitorCallbacks`). Only the first
-    // segment is the one this test is about; dropping the second asserts a name the generator has
-    // never emitted for any prefix. ~keep
-    let correct_vtable_type = format!("c.struct_{correct_prefix}SampleCoreRendererVTable");
-    let buggy_vtable_type = format!("c.struct_{buggy_prefix}SampleCoreRendererVTable");
-
     assert!(
-        out.contains(&correct_vtable_type),
-        "register_fn_body must @bitCast to the cbindgen-prefixed vtable type ({correct_vtable_type}). Got:\n{out}"
+        out.contains("c.struct_SampleCoreRendererVTable"),
+        "register_fn_body must @bitCast to the header's vtable type. Got:\n{out}"
     );
-    // Negative control: exactly the string the pre-fix `prefix.to_uppercase()` formula produced.
     assert!(
-        !out.contains(&buggy_vtable_type),
-        "must not reference the plain-uppercased vtable type ({buggy_vtable_type}). Got:\n{out}"
+        !out.contains("SAMPLE_CORESampleCore") && !out.contains("SAMPLECORE"),
+        "must not prepend an export prefix to the vtable type. Got:\n{out}"
     );
 }
 

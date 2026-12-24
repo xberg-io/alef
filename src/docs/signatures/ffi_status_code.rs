@@ -19,7 +19,7 @@ fn test_render_c_fn_sig_fallible_void_return_is_int32_t_not_void() {
         Some("InitError"),
     );
     let sig = render_c_fn_sig(&func, TEST_PREFIX);
-    assert_eq!(sig, "int32_t htm_init(HTMAlefHandle config);");
+    assert_eq!(sig, "int32_t htm_init(HtmHandle config);");
     assert!(
         !sig.starts_with("void"),
         "fallible void-return functions must report a status code: {sig}"
@@ -46,7 +46,7 @@ fn test_render_c_fn_sig_fallible_non_void_return_is_unaffected() {
         Some("ParseError"),
     );
     let sig = render_c_fn_sig(&func, TEST_PREFIX);
-    assert_eq!(sig, "HTMAlefHandle htm_parse_document(const char* input);");
+    assert_eq!(sig, "HtmHandle htm_parse_document(const char* input);");
 }
 
 #[test]
@@ -60,17 +60,14 @@ fn test_render_method_signature_ffi_fallible_void_return_is_int32_t() {
         Some("AttachError"),
     );
     let sig = render_method_signature(&method, "Client", Language::Ffi, TEST_PREFIX);
-    assert_eq!(
-        sig,
-        "int32_t htm_client_attach(HTMAlefHandle this, HTMAlefHandle config);"
-    );
+    assert_eq!(sig, "int32_t htm_client_attach(HtmHandle this, HtmHandle config);");
 }
 
 #[test]
 fn test_render_method_signature_ffi_infallible_void_return_stays_void() {
     let method = make_method("reset", vec![], TypeRef::Unit, false, false, None);
     let sig = render_method_signature(&method, "Client", Language::Ffi, TEST_PREFIX);
-    assert_eq!(sig, "void htm_client_reset(HTMAlefHandle this);");
+    assert_eq!(sig, "void htm_client_reset(HtmHandle this);");
 }
 
 #[test]
@@ -156,7 +153,7 @@ fn test_c_signature_and_error_phrase_agree_named_return_uses_integer_not_null() 
         TEST_CRATE_NAME,
     );
 
-    assert!(signature.contains("HTMAlefHandle"), "signature: {signature}");
+    assert!(signature.contains("HtmHandle"), "signature: {signature}");
     assert!(
         !error_phrase.contains("NULL"),
         "a scalar handle has no pointer to compare against NULL, so the error phrase must \

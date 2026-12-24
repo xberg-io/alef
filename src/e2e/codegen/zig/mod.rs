@@ -750,10 +750,8 @@ prefix = "SampleCore"
         );
     }
 
-    /// Zig reaches visitor types through build-system translation of the generated C header, so
-    /// it must spell them with cbindgen's `[export] prefix`. Deriving that prefix from the helper
-    /// the header producer itself calls is the point: asserting a literal would pin whichever
-    /// spelling the emitter happens to use. ~keep
+    /// Zig reaches visitor types through build-system translation of the generated C header, which
+    /// declares them under `{Prefix}{Stem}` without cbindgen's `[export] prefix`. ~keep
     #[test]
     fn visitor_snippet_names_the_c_types_the_header_declares() {
         let mut e2e = E2eConfig::default();
@@ -763,18 +761,17 @@ prefix = "SampleCore"
             .render_snippet_body(&visitor_fixture(), &e2e, &visitor_snippet_config(), &[], &[])
             .expect("snippet");
 
-        let export_prefix = crate::codegen::c_consumer::export_type_prefix("SampleCore");
         assert!(
-            rendered.contains(&format!("c.{export_prefix}SampleCoreVisitorCallbacks")),
+            rendered.contains("c.SampleCoreVisitorCallbacks"),
             "snippet must name the callbacks struct the header declares:\n{rendered}"
         );
         assert!(
-            rendered.contains(&format!("c.{export_prefix}SampleCoreContext")),
+            rendered.contains("c.SampleCoreContext"),
             "snippet must name the callback context struct the header declares:\n{rendered}"
         );
         assert!(
-            !rendered.contains("SAMPLECORE"),
-            "snippet used a bare-uppercase prefix the header never declares:\n{rendered}"
+            !rendered.contains("SAMPLECORE") && !rendered.contains("SAMPLE_CORE"),
+            "snippet prepended an export prefix the header does not use for these types:\n{rendered}"
         );
     }
 }

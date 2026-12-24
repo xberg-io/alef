@@ -95,7 +95,7 @@ fn test_visitor_file_emits_prefixed_struct() {
         &bridge_function("convert", "html", "options", "ParseOptions", "ParseOutput"),
     );
     assert!(
-        output.contains("HTMHtmVisitorCallbacks"),
+        output.contains("HtmVisitorCallbacks"),
         "expected VisitorCallbacks in output, got:\n{}",
         &output[..output.find("import \"C\"").unwrap_or(output.len())]
     );
@@ -199,7 +199,7 @@ fn test_visitor_file_uses_configured_function_options_field_and_result() {
     assert!(output.contains(
         "func renderWithVisitorHelper(document string, settings *RenderOptions, visitor Visitor) (*RenderOutput, error)"
     ));
-    assert!(output.contains("var cOptions C.KRZAlefHandle"));
+    assert!(output.contains("var cOptions C.KrzHandle"));
     assert!(output.contains("cOptions = C.krz_render_options_from_json(optionsJSON)"));
     assert!(output.contains("if cOptions == 0"));
     assert!(output.contains("C.krz_options_set_renderer(cOptions"));

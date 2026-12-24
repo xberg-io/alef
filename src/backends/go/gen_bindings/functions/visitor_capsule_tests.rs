@@ -52,7 +52,7 @@ fn gen_convert_with_visitor_wrapper_uses_scalar_handle_not_opaque_pointer() {
     );
 
     assert!(
-        out.contains("var cOptions C.HTMAlefHandle"),
+        out.contains("var cOptions C.HtmHandle"),
         "cOptions must be declared as the scalar AlefHandle type, got:\n{out}"
     );
     assert!(

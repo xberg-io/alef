@@ -144,6 +144,7 @@ fn every_helper_the_service_body_calls_is_imported_by_its_header() {
 
     for helper in [
         "set_last_error",
+        "set_last_error_from",
         "set_handle_error",
         "with_handle_mut",
         "insert_handle",

@@ -594,6 +594,7 @@ fn streaming_method_wrapper_carries_the_combined_owner_and_method_gate() {
         &api,
         &std::collections::HashMap::new(),
         &std::collections::BTreeSet::new(),
+        None,
     );
     assert!(
         cbindgen_toml.contains("feature = client"),

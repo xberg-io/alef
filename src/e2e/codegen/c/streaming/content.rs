@@ -136,7 +136,7 @@ impl ContentProbe {
 
     /// Reads the first choice of `result` into the buffers. The text goes through the ABI's own
     /// accessors, so it arrives JSON-decoded.
-    pub(super) fn render_capture(&self, out: &mut String, prefix: &str, result: &str, prefix_upper: &str) {
+    pub(super) fn render_capture(&self, out: &mut String, prefix: &str, result: &str, handle_ty: &str) {
         if !self.has_content() {
             return;
         }
@@ -145,7 +145,7 @@ impl ContentProbe {
         out.push_str(&crate::e2e::template_env::render(
             "c/stream_content_capture.jinja",
             crate::alef_context! {
-                prefix => prefix, prefix_upper => prefix_upper, result => result,
+                prefix => prefix, handle_ty => handle_ty, result => result,
                 text => self.text, finish => self.finish, tools => self.tools, wire => self.wire,
                 choices_getter => symbols(&self.item, "choices"),
                 choice_type => crate::codegen::naming::pascal_to_snake(&self.choice),

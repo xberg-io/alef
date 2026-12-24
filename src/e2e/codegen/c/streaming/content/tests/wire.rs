@@ -51,7 +51,7 @@ fn render_types(types: &[TypeDef]) -> (String, String, String) {
     let probe = ContentProbe::resolve(&fixture, types, "StreamChunk");
     let (mut declarations, mut capture, mut assertions) = Default::default();
     probe.render_declarations(&mut declarations);
-    probe.render_capture(&mut capture, "sample", "chunk", "Sample");
+    probe.render_capture(&mut capture, "sample", "chunk", "SampleHandle");
     for assertion in &fixture.assertions {
         assert!(probe.render_assertion(&mut assertions, assertion));
     }

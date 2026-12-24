@@ -3080,6 +3080,16 @@
     "FfiConfig": {
       "additionalProperties": false,
       "properties": {
+        "abi_version": {
+          "default": null,
+          "description": "Version of the generated C ABI. When set, the header defines `{PREFIX}_ABI_VERSION`, the\nlibrary exports `{prefix}_abi_version()`, and the Go, Java, C# and Zig bindings compare\nthe two when they load the library. Raise it on every incompatible ABI change.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "capsule_types": {
           "additionalProperties": {
             "$ref": "#/$defs/FfiCapsuleTypeConfig"

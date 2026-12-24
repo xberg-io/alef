@@ -264,7 +264,7 @@ fn test_doc_type_named_strips_module_path() {
     assert_eq!(doc_type(&ty, Language::Rust, TEST_PREFIX), "OutputFormat");
     // ~keep Every Named type crosses the C ABI as the scalar `AlefHandle` token, never a
     // pointer to a struct named after the Rust type -- see FFI_HANDLE_TYPE_NAME.
-    assert_eq!(doc_type(&ty, Language::Ffi, TEST_PREFIX), "HTMAlefHandle");
+    assert_eq!(doc_type(&ty, Language::Ffi, TEST_PREFIX), "HtmHandle");
 }
 
 #[test]
@@ -272,7 +272,7 @@ fn test_doc_type_named_without_path() {
     let ty = TypeRef::Named("ParseOptions".to_string());
     assert_eq!(doc_type(&ty, Language::Python, TEST_PREFIX), "ParseOptions");
     assert_eq!(doc_type(&ty, Language::Node, TEST_PREFIX), "ParseOptions");
-    assert_eq!(doc_type(&ty, Language::Ffi, TEST_PREFIX), "HTMAlefHandle");
+    assert_eq!(doc_type(&ty, Language::Ffi, TEST_PREFIX), "HtmHandle");
 }
 
 #[test]
@@ -281,8 +281,8 @@ fn test_doc_type_named_ffi_uses_same_handle_name_regardless_of_concrete_type() {
     // C -- there is no per-type struct left to distinguish them by name.
     let a = TypeRef::Named("ClientConfig".to_string());
     let b = TypeRef::Named("ConversionResult".to_string());
-    assert_eq!(doc_type(&a, Language::Ffi, TEST_PREFIX), "HTMAlefHandle");
-    assert_eq!(doc_type(&b, Language::Ffi, TEST_PREFIX), "HTMAlefHandle");
+    assert_eq!(doc_type(&a, Language::Ffi, TEST_PREFIX), "HtmHandle");
+    assert_eq!(doc_type(&b, Language::Ffi, TEST_PREFIX), "HtmHandle");
 }
 
 #[test]
@@ -298,7 +298,7 @@ fn test_doc_type_named_jni_currently_emits_per_type_c_name() {
 #[test]
 fn test_doc_type_optional_named_ffi_is_bare_scalar_handle_not_a_pointer() {
     let ty = TypeRef::Optional(Box::new(TypeRef::Named("ParseOptions".to_string())));
-    assert_eq!(doc_type(&ty, Language::Ffi, TEST_PREFIX), "HTMAlefHandle");
+    assert_eq!(doc_type(&ty, Language::Ffi, TEST_PREFIX), "HtmHandle");
     assert!(!doc_type(&ty, Language::Ffi, TEST_PREFIX).contains('*'));
 }
 

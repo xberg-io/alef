@@ -190,12 +190,13 @@ fn result_presence_companion_distinguishes_none_from_zero_valued_some_at_runtime
             &empty_map,
             &empty_set,
             &empty_set,
+            &empty_set,
             None,
             false,
         ));
         generated.push('\n');
         if let Some(presence) =
-            gen_free_function_result_presence_wrapper(func, "smp", "sample_core", &empty_map, &empty_set)
+            gen_free_function_result_presence_wrapper(func, "smp", "sample_core", &empty_map, &empty_set, &empty_set)
         {
             generated.push_str(&presence);
             generated.push('\n');
@@ -209,11 +210,19 @@ fn result_presence_companion_distinguishes_none_from_zero_valued_some_at_runtime
         &empty_map,
         &empty_set,
         &empty_set,
+        &empty_set,
     ));
     generated.push('\n');
-    let method_presence =
-        gen_method_result_presence_wrapper(&typ, &margin_method, "smp", "sample_core", &empty_map, &empty_set)
-            .expect("Option<f64> &self method must get a presence companion");
+    let method_presence = gen_method_result_presence_wrapper(
+        &typ,
+        &margin_method,
+        "smp",
+        "sample_core",
+        &empty_map,
+        &empty_set,
+        &empty_set,
+    )
+    .expect("Option<f64> &self method must get a presence companion");
     generated.push_str(&method_presence);
     generated.push('\n');
 
@@ -231,6 +240,8 @@ fn result_presence_companion_distinguishes_none_from_zero_valued_some_at_runtime
             panic_error_code => 3,
             invalid_handle_error_code => 4,
             cancelled_error_code => 5,
+            invalid_argument_error_code => 6,
+            invalid_json_error_code => 7,
         },
     );
     // Same excision fields.rs's compile-and-run test uses: `insert_serialized_handle` pulls in
@@ -351,7 +362,16 @@ fn optional_cow_returns_own_inside_the_option() {
         returns_cow: true,
         ..MethodDef::default()
     };
-    let method_out = gen_method_wrapper(&typ, &method, "smp", "sample_core", &empty_map, &empty_set, &empty_set);
+    let method_out = gen_method_wrapper(
+        &typ,
+        &method,
+        "smp",
+        "sample_core",
+        &empty_map,
+        &empty_set,
+        &empty_set,
+        &empty_set,
+    );
     assert!(
         method_out.contains("let result = result.map(|v| v.into_owned());"),
         "optional Cow method must own inside the Option:\n{method_out}"
@@ -372,6 +392,7 @@ fn optional_cow_returns_own_inside_the_option() {
         "smp",
         "sample_core",
         &empty_map,
+        &empty_set,
         &empty_set,
         &empty_set,
         None,
@@ -399,6 +420,7 @@ fn optional_cow_returns_own_inside_the_option() {
         "smp",
         "sample_core",
         &empty_map,
+        &empty_set,
         &empty_set,
         &empty_set,
     );

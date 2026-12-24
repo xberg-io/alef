@@ -6,7 +6,7 @@ use crate::backends::ffi::type_map::{c_return_type_with_paths, is_passthrough_re
 use crate::codegen::c_consumer;
 use crate::codegen::conversions::core_type_path;
 use crate::codegen::generators::core_bytes_from_owned;
-use crate::core::ir::{CoreWrapper, FunctionDef, MethodDef, ReceiverKind, TypeDef, TypeRef};
+use crate::core::ir::{CoreWrapper, FunctionDef, MethodDef, ParamDef, ReceiverKind, TypeDef, TypeRef};
 use ahash::{AHashMap, AHashSet};
 
 use super::super::helpers::{
@@ -38,6 +38,46 @@ pub(super) fn named_type_path(type_name: &str, core_import: &str, path_map: &AHa
         .unwrap_or_else(|| format!("{core_import}::{type_name}"))
 }
 
+/// Whether a `&self` receiver is copied out under its lock, so the call runs without it. A
+/// `Clone` receiver is cloned; a lifetime type is already deserialized from its snapshot. ~keep
+pub(super) fn releases_receiver(typ: &TypeDef, receiver: Option<&ReceiverKind>) -> bool {
+    matches!(receiver.unwrap_or(&ReceiverKind::Ref), ReceiverKind::Ref)
+        && (typ.has_lifetime_params || typ.is_clone || typ.is_copy)
+}
+
+/// Whether a handle parameter is copied out under its lock: a shared reference to a `Clone` type,
+/// or a by-value parameter, which is always cloned. A `&mut` parameter keeps its lock.
+pub(super) fn releases_handle(param: &ParamDef, clone_types: &AHashSet<String>) -> bool {
+    !param.is_mut && (!param.is_ref || named_handle_type(&param.ty).is_some_and(|name| clone_types.contains(name)))
+}
+
+/// The handle parameters whose locks can be released before the call.
+pub(super) fn released_params<'a>(
+    params: &'a [ParamDef],
+    enum_names: &'a AHashSet<String>,
+    clone_types: &'a AHashSet<String>,
+) -> impl Iterator<Item = &'a str> {
+    params
+        .iter()
+        .filter(|param| named_handle_type(&param.ty).is_some_and(|name| !enum_names.contains(name)))
+        .filter(|param| releases_handle(param, clone_types))
+        .map(|param| param.name.as_str())
+}
+
+/// Unlock `released` handles once their values are copied out, so a second call on the same
+/// handle does not wait for this one.
+pub(super) fn render_handle_release(out: &mut String, released: &[&str]) {
+    if released.is_empty() {
+        return;
+    }
+    let keep = released
+        .iter()
+        .map(|name| format!("*handle != {name}"))
+        .collect::<Vec<_>>()
+        .join(" && ");
+    out.push_str(&format!("    __alef_guards.retain(|(handle, _)| {keep});\n"));
+}
+
 pub(in crate::backends::ffi::gen_bindings) fn gen_streaming_method_wrapper(
     typ: &TypeDef,
     method: &MethodDef,
@@ -59,6 +99,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_streaming_method_wrapper(
             doc_comment => doc_comment.trim_end(),
             fn_name => fn_name,
             qualified => qualified,
+            release_client => releases_receiver(typ, None) && !typ.has_lifetime_params,
             callback_type => callback_type,
             body_indented => body_indented,
             // The streaming wrapper is an FFI export like any other and needs the same gate
@@ -78,6 +119,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_method_wrapper(
     path_map: &AHashMap<String, String>,
     enum_names: &AHashSet<String>,
     serde_names: &AHashSet<String>,
+    clone_types: &AHashSet<String>,
 ) -> String {
     gen_method_wrapper_impl(
         typ,
@@ -87,6 +129,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_method_wrapper(
         path_map,
         enum_names,
         serde_names,
+        clone_types,
         false,
     )
 }
@@ -102,6 +145,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_cancellable_method_wrapper(
     path_map: &AHashMap<String, String>,
     enum_names: &AHashSet<String>,
     serde_names: &AHashSet<String>,
+    clone_types: &AHashSet<String>,
 ) -> Option<String> {
     method.is_async.then(|| {
         gen_method_wrapper_impl(
@@ -112,6 +156,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_cancellable_method_wrapper(
             path_map,
             enum_names,
             serde_names,
+            clone_types,
             true,
         )
     })
@@ -126,6 +171,7 @@ fn gen_method_wrapper_impl(
     path_map: &AHashMap<String, String>,
     enum_names: &AHashSet<String>,
     serde_names: &AHashSet<String>,
+    clone_types: &AHashSet<String>,
     cancellable: bool,
 ) -> String {
     let returns_ref = method.returns_ref && !is_owned_default_constructor(method, typ);
@@ -380,6 +426,7 @@ fn gen_method_wrapper_impl(
         ));
     }
 
+    let release_receiver = !method.is_static && releases_receiver(typ, method.receiver.as_ref());
     if !method.is_static {
         let receiver_kind = method.receiver.as_ref().unwrap_or(&ReceiverKind::Ref);
         let null_check = if typ.has_lifetime_params {
@@ -405,7 +452,11 @@ fn gen_method_wrapper_impl(
             match receiver_kind {
                 ReceiverKind::Ref => crate::backends::ffi::template_env::render(
                     "null_check_self_ref.jinja",
-                    crate::alef_context! { fail_ret => fail_ret, qualified => qualified.clone() },
+                    crate::alef_context! {
+                        fail_ret => fail_ret,
+                        qualified => qualified.clone(),
+                        release => release_receiver,
+                    },
                 ),
                 ReceiverKind::RefMut => crate::backends::ffi::template_env::render(
                     "null_check_self_mut.jinja",
@@ -435,10 +486,17 @@ fn gen_method_wrapper_impl(
                     core_import,
                     path_map,
                     enum_names,
+                    clone_types,
                 }),
             },
         ));
     }
+    let released = release_receiver
+        .then_some("this")
+        .into_iter()
+        .chain(released_params(&method.params, enum_names, clone_types))
+        .collect::<Vec<_>>();
+    render_handle_release(&mut out, &released);
 
     for p in &method.params {
         if matches!(p.ty, TypeRef::Map(_, _))
@@ -798,6 +856,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_free_function(
     path_map: &AHashMap<String, String>,
     enum_names: &AHashSet<String>,
     serde_names: &AHashSet<String>,
+    clone_types: &AHashSet<String>,
     capsule_cfg: Option<&crate::core::config::FfiCapsuleTypeConfig>,
     returns_serialized_handle: bool,
 ) -> String {
@@ -808,6 +867,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_free_function(
         path_map,
         enum_names,
         serde_names,
+        clone_types,
         capsule_cfg,
         returns_serialized_handle,
         false,
@@ -824,6 +884,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_owned_free_function(
     path_map: &AHashMap<String, String>,
     enum_names: &AHashSet<String>,
     serde_names: &AHashSet<String>,
+    clone_types: &AHashSet<String>,
     capsule_cfg: Option<&crate::core::config::FfiCapsuleTypeConfig>,
     returns_serialized_handle: bool,
     owned_param: &str,
@@ -835,6 +896,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_owned_free_function(
         path_map,
         enum_names,
         serde_names,
+        clone_types,
         capsule_cfg,
         returns_serialized_handle,
         false,
@@ -859,6 +921,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_owned_batch_free_function(
     path_map: &AHashMap<String, String>,
     enum_names: &AHashSet<String>,
     serde_names: &AHashSet<String>,
+    clone_types: &AHashSet<String>,
     capsule_cfg: Option<&crate::core::config::FfiCapsuleTypeConfig>,
     returns_serialized_handle: bool,
     owned_batch_param: &str,
@@ -870,6 +933,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_owned_batch_free_function(
         path_map,
         enum_names,
         serde_names,
+        clone_types,
         capsule_cfg,
         returns_serialized_handle,
         false,
@@ -888,6 +952,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_cancellable_free_function(
     path_map: &AHashMap<String, String>,
     enum_names: &AHashSet<String>,
     serde_names: &AHashSet<String>,
+    clone_types: &AHashSet<String>,
     capsule_cfg: Option<&crate::core::config::FfiCapsuleTypeConfig>,
     returns_serialized_handle: bool,
 ) -> Option<String> {
@@ -899,6 +964,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_cancellable_free_function(
             path_map,
             enum_names,
             serde_names,
+            clone_types,
             capsule_cfg,
             returns_serialized_handle,
             true,
@@ -916,6 +982,7 @@ fn gen_free_function_impl(
     path_map: &AHashMap<String, String>,
     enum_names: &AHashSet<String>,
     serde_names: &AHashSet<String>,
+    clone_types: &AHashSet<String>,
     capsule_cfg: Option<&crate::core::config::FfiCapsuleTypeConfig>,
     returns_serialized_handle: bool,
     cancellable: bool,
@@ -1173,10 +1240,15 @@ fn gen_free_function_impl(
                     core_import,
                     path_map,
                     enum_names,
+                    clone_types,
                 }),
             },
         ));
     }
+    let released = released_params(&func.params, enum_names, clone_types)
+        .filter(|name| owned_param != Some(*name) && owned_batch_param != Some(*name))
+        .collect::<Vec<_>>();
+    render_handle_release(&mut out, &released);
     if let Some(name) = owned_batch_param {
         let param = func
             .params

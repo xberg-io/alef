@@ -417,6 +417,7 @@ pub(super) fn gen_cbindgen_toml(
     api: &crate::core::ir::ApiSurface,
     capsule_types: &std::collections::HashMap<String, crate::core::config::FfiCapsuleTypeConfig>,
     exclude_types: &std::collections::BTreeSet<String>,
+    abi_version: Option<u32>,
 ) -> String {
     // The literal string written here becomes cbindgen's `[export] prefix`, which cbindgen then
     // prepends verbatim to every exported type name. Shouty-snake is the idiomatic C symbol
@@ -493,11 +494,28 @@ pub(super) fn gen_cbindgen_toml(
         })
         .collect::<Vec<_>>()
         .join("\n");
-    let after_includes = if forward_decls.is_empty() {
+    let mut preamble = String::new();
+    if let Some(version) = abi_version {
+        preamble.push_str(&format!(
+            "/* C ABI version this header was generated for */\n#define {prefix_upper}_ABI_VERSION {version}\n"
+        ));
+    }
+    if !forward_decls.is_empty() {
+        preamble.push_str(&format!("/* Opaque type forward declarations */\n{forward_decls}\n"));
+    }
+    let after_includes = if preamble.is_empty() {
         String::new()
     } else {
-        toml_multiline_basic_string(&format!("/* Opaque type forward declarations */\n{forward_decls}\n"))
+        toml_multiline_basic_string(&preamble)
     };
+
+    // Binding-internal exports: declared by the bindings that call them, not by the public header.
+    let internal_functions = api
+        .types
+        .iter()
+        .filter(|typ| crate::codegen::shared::split_bytes_factory_field(typ, api, prefix).is_some())
+        .map(|typ| c_consumer::method_symbol(prefix, &typ.name, "alef_take_factory_bytes"));
+    let export_exclude: Vec<String> = exclude_types.iter().cloned().chain(internal_functions).collect();
 
     crate::backends::ffi::template_env::render(
         "cbindgen_toml.jinja",
@@ -505,9 +523,43 @@ pub(super) fn gen_cbindgen_toml(
             prefix_upper => &prefix_upper,
             after_includes => &after_includes,
             feature_defines => feature_defines,
-            export_exclude => exclude_types.iter().cloned().collect::<Vec<_>>(),
+            export_exclude => export_exclude,
+            renames => cbindgen_renames(prefix, api),
         },
     )
+}
+
+/// The `[export.rename]` table: header names for the types the generator declares itself.
+///
+/// Without it cbindgen prepends `[export] prefix` to names that are generator internals
+/// (`{Prefix}Handle`) or already carry the prefix (`{PREFIX}{Prefix}{Trait}VTable`). Entries
+/// for types a crate does not emit are ignored by cbindgen. ~keep
+fn cbindgen_renames(prefix: &str, api: &crate::core::ir::ApiSurface) -> Vec<(String, String)> {
+    let pascal = heck::ToPascalCase::to_pascal_case(prefix);
+    let mut renames = vec![
+        ("AlefHandle".to_string(), c_consumer::handle_type(prefix)),
+        ("AlefFfiErrorCode".to_string(), c_consumer::error_code_type(prefix)),
+    ];
+    let mut own_names = std::collections::BTreeSet::from([
+        format!("{pascal}Context"),
+        format!("{pascal}StreamCallback"),
+        format!("{pascal}Visitor"),
+        format!("{pascal}VisitorCallbacks"),
+    ]);
+    for trait_def in api.types.iter().filter(|t| t.is_trait) {
+        own_names.insert(crate::backends::ffi::trait_bridge::vtable_struct_name(
+            prefix,
+            &trait_def.name,
+        ));
+        own_names.insert(format!("{pascal}{}Bridge", trait_def.name));
+    }
+    // A user type that happens to share one of these names keeps its prefix: the forward
+    // declarations spell it that way. ~keep
+    own_names.retain(|name| {
+        !api.types.iter().any(|typ| !typ.is_trait && typ.name == *name) && !api.enums.iter().any(|e| e.name == *name)
+    });
+    renames.extend(own_names.into_iter().map(|name| (name.clone(), name)));
+    renames
 }
 
 /// The `[defines]` table cbindgen uses to turn a source `#[cfg(feature = "x")]` into a header
@@ -675,6 +727,16 @@ pub(super) fn gen_version(prefix: &str) -> String {
     )
 }
 
+pub(super) fn gen_abi_version(prefix: &str, version: u32) -> String {
+    crate::backends::ffi::template_env::render(
+        "abi_version_fn.jinja",
+        crate::alef_context! {
+            prefix => prefix,
+            version => version,
+        },
+    )
+}
+
 pub(super) fn gen_free_bytes(prefix: &str) -> String {
     crate::backends::ffi::template_env::render("free_bytes.jinja", crate::alef_context! { prefix => prefix })
 }
@@ -725,6 +787,7 @@ pub(super) fn gen_stream_handle_functions(
     item_type: &str,
     request_type: &str,
     core_import: &str,
+    release_client: bool,
 ) -> anyhow::Result<String> {
     use heck::{ToPascalCase, ToSnakeCase};
     let pascal_prefix = prefix.to_pascal_case();
@@ -756,6 +819,7 @@ pub(super) fn gen_stream_handle_functions(
         "stream_handle_functions.rs.jinja",
         crate::alef_context! {
             core_call => core_call, error_capture => error_capture,
+            release_client => release_client,
             error_carrier => error_carrier, error_map => error_map,
             fn_free => fn_free, fn_next => fn_next,
             fn_start => fn_start, handle_name => handle_name,
@@ -795,7 +859,13 @@ mod tests {
             ..crate::core::ir::ApiSurface::default()
         };
         let capsule_types = std::collections::HashMap::new();
-        let cbindgen = gen_cbindgen_toml("SampleCore", &api, &capsule_types, &std::collections::BTreeSet::new());
+        let cbindgen = gen_cbindgen_toml(
+            "SampleCore",
+            &api,
+            &capsule_types,
+            &std::collections::BTreeSet::new(),
+            None,
+        );
         let build = gen_build_rs(
             "sample.h",
             "libsample_ffi",

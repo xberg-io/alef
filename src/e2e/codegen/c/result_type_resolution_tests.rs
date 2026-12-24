@@ -377,7 +377,7 @@ fn resolve_fixture_call_info_does_not_bail_for_any_trait_bridge_registry_operati
 /// absence of ANY free -- not the well-formedness of one -- is the property worth pinning.
 ///
 /// Every clause below examines a different way to get this wrong: the bound type (an `i32`
-/// bound to `{PREFIX}AlefHandle` is the original defect), the polarity of the status check
+/// bound to `{Prefix}Handle` is the original defect), the polarity of the status check
 /// (`0` is success here, the inverse of the null-handle convention every other C path
 /// uses), and the presence of any cleanup call. ~keep
 #[test]

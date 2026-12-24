@@ -35,6 +35,7 @@ fn conversion_context<'a>(
         core_import: "sample_crate",
         path_map,
         enum_names,
+        clone_types: enum_names,
     }
 }
 
@@ -91,6 +92,7 @@ fn borrowed_optional_transparent_string_param_uses_as_ref_after_ffi_decoding() {
         &AHashMap::new(),
         &AHashSet::new(),
         &AHashSet::new(),
+        &AHashSet::new(),
         None,
         false,
     );
@@ -144,9 +146,18 @@ fn borrowed_optional_transparent_string_method_and_presence_use_as_ref() {
     let path_map = AHashMap::new();
     let names = AHashSet::new();
 
-    let method_output = gen_method_wrapper(&typ, &method, "sample", "sample_crate", &path_map, &names, &names);
+    let method_output = gen_method_wrapper(
+        &typ,
+        &method,
+        "sample",
+        "sample_crate",
+        &path_map,
+        &names,
+        &names,
+        &names,
+    );
     let presence_output =
-        gen_method_result_presence_wrapper(&typ, &method, "sample", "sample_crate", &path_map, &names)
+        gen_method_result_presence_wrapper(&typ, &method, "sample", "sample_crate", &path_map, &names, &names)
             .expect("optional scalar return should emit a presence companion");
 
     for output in [&method_output, &presence_output] {
@@ -326,6 +337,7 @@ fn enum_param_local_name_uses_param_name_not_type_name() {
             core_import: "sample_crate",
             path_map: &AHashMap::new(),
             enum_names: &enum_names,
+            clone_types: &enum_names,
         },
     );
 
@@ -396,6 +408,7 @@ fn scalar_handle_override_controls_parameter_failure_sentinel() {
             core_import: "sample_lib",
             path_map: &AHashMap::new(),
             enum_names: &AHashSet::new(),
+            clone_types: &AHashSet::new(),
         },
     );
 
@@ -427,13 +440,24 @@ fn consuming_byte_input_companion_moves_only_the_selected_handle() {
     let paths = AHashMap::new();
     let enums = AHashSet::new();
     let serde = AHashSet::new();
-    let borrowed = gen_free_function(&function, "sample", "sample_crate", &paths, &enums, &serde, None, false);
+    let borrowed = gen_free_function(
+        &function,
+        "sample",
+        "sample_crate",
+        &paths,
+        &enums,
+        &serde,
+        &serde,
+        None,
+        false,
+    );
     let consumed = super::orchestration::gen_owned_free_function(
         &function,
         "sample",
         "sample_crate",
         &paths,
         &enums,
+        &serde,
         &serde,
         None,
         false,

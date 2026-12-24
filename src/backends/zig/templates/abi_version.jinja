@@ -1,0 +1,10 @@
+comptime {
+    if (c.{{ prefix_upper }}_ABI_VERSION != {{ version }}) {
+        @compileError("the C header and these bindings were generated for different ABI versions");
+    }
+}
+
+/// Zig has no library load hook: call this once before using the library.
+pub fn checkAbiVersion() error{AbiVersionMismatch}!void {
+    if (c.{{ prefix }}_abi_version() != {{ version }}) return error.AbiVersionMismatch;
+}

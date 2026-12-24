@@ -85,7 +85,13 @@ impl Backend for FfiBackend {
             },
             GeneratedFile {
                 path: crate_root.join("cbindgen.toml"),
-                content: gen_cbindgen_toml(&prefix, api, &ffi_capsule_types, &cbindgen_exclude_types),
+                content: gen_cbindgen_toml(
+                    &prefix,
+                    api,
+                    &ffi_capsule_types,
+                    &cbindgen_exclude_types,
+                    config.ffi_abi_version(),
+                ),
                 generated_header: false,
             },
             GeneratedFile {

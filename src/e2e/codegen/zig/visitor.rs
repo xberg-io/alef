@@ -91,19 +91,15 @@ pub(super) fn emit_visitor_test_body(
     let _ = writeln!(out);
 
     // 1. Per-fixture visitor struct + callbacks table.
-    // Zig reaches these types through build-system translation of the same generated header, so
-    // they carry cbindgen's `[export] prefix` — shouty-snake, not a bare uppercase. Derive it from the
-    // helper the header producer uses rather than re-deriving it here. ~keep
-    let c_prefix = crate::codegen::c_consumer::export_type_prefix(&symbols.visitor_prefix);
     let visitor_type_stem = symbols.visitor_prefix.to_pascal_case();
     // The C FFI re-defines visitor context as a stem-prefixed struct (e.g.
     // `HtmContext`) — distinct from the opaque core `NodeContext`. The
     // callbacks in `HtmVisitorCallbacks` take `*const HtmContext`, so Zig
-    // sees `c.HTMHtmContext` (NOT `c.HTMNodeContext`). Both context and
+    // sees `c.HtmContext` (NOT `c.HTMNodeContext`). Both context and
     // callbacks types follow the `{prefix}{stem}…` pattern.
     let c_types = zig_visitors::ZigVisitorCTypes {
-        context_type: format!("{c_prefix}{visitor_type_stem}Context"),
-        callbacks_type: format!("{c_prefix}{visitor_type_stem}VisitorCallbacks"),
+        context_type: format!("{visitor_type_stem}Context"),
+        callbacks_type: format!("{visitor_type_stem}VisitorCallbacks"),
     };
     let visitor_block = zig_visitors::build_zig_visitor(fixture_id, module_name, visitor_spec, &c_types);
     out.push_str(&visitor_block);

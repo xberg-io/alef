@@ -570,7 +570,7 @@ fn skipped_c_fixture_with_extension_owned_recipe_still_renders() {
 /// test that shipped with the skip-gate fix asserted only
 /// `contains("sample_clear_ocr_backend(NULL);")`, a substring that matches the tail of an
 /// assignment line as happily as a standalone statement — so it passed while the emitter
-/// bound the `i32` this export returns to `{PREFIX}AlefHandle` and then passed it to
+/// bound the `i32` this export returns to `{Prefix}Handle` and then passed it to
 /// `{prefix}__free`. A whole return type and a heap-corrupting free sat inside the span the
 /// assertion did not look at. Substring checks on a call site are blind to everything to the
 /// left of the symbol and everything on the following lines; both are pinned here. ~keep

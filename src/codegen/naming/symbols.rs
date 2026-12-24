@@ -114,7 +114,7 @@ fn collapse_repeated_words(words: Vec<String>) -> Vec<String> {
 /// a second alef-generated library linked into the same translation unit, so the
 /// project's ABI prefix is baked into the member name here.
 pub fn ffi_builtin_error_code_prefix(abi_prefix: &str) -> String {
-    format!("{abi_prefix}_alef").to_pascal_case()
+    format!("{abi_prefix}_error_code").to_pascal_case()
 }
 
 /// Produce a project-agnostic C ABI error-enum member from its canonical Rust identity. ~keep

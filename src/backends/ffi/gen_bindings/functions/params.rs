@@ -47,6 +47,8 @@ pub(in crate::backends::ffi::gen_bindings) struct ParamConversionContext<'a> {
     pub(in crate::backends::ffi::gen_bindings) core_import: &'a str,
     pub(in crate::backends::ffi::gen_bindings) path_map: &'a AHashMap<String, String>,
     pub(in crate::backends::ffi::gen_bindings) enum_names: &'a AHashSet<String>,
+    /// Types a shared handle parameter can be cloned out of, so its lock is not held by the call.
+    pub(in crate::backends::ffi::gen_bindings) clone_types: &'a AHashSet<String>,
 }
 
 fn root_optional_transparent_constructor(wrapper: &str) -> Option<String> {
@@ -185,6 +187,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
         core_import,
         path_map,
         enum_names,
+        clone_types,
     } = conversion;
     let name = &param.name;
     let rs_name = format!("{name}_rs");
@@ -259,6 +262,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
                         rs_name => rs_name.clone(),
                         name => name.clone(),
                         is_ref => param.is_ref,
+                        release => releases_handle(param, clone_types),
                         qualified => path_map.get(type_name).filter(|path| !path.is_empty()).cloned().unwrap_or_else(|| format!("{core_import}::{type_name}")),
                         fail_ret => fail_ret.to_string(),
                     },
@@ -274,6 +278,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
                         rs_name => rs_name.clone(),
                         name => name.clone(),
                         is_ref => param.is_ref,
+                        release => releases_handle(param, clone_types),
                         qualified => path_map.get(type_name).filter(|path| !path.is_empty()).cloned().unwrap_or_else(|| format!("{core_import}::{type_name}")),
                         fail_ret => fail_ret.to_string(),
                     },
@@ -451,6 +456,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
                         name => name.clone(),
                         fail_ret => fail_ret.to_string(),
                         is_ref => param.is_ref,
+                        release => releases_handle(param, clone_types),
                         is_mut => param.is_mut,
                         qualified => path_map.get(type_name).filter(|path| !path.is_empty()).cloned().unwrap_or_else(|| format!("{core_import}::{type_name}")),
                     },

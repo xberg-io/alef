@@ -382,16 +382,16 @@ mod tests {
         callbacks.insert("visit_text".to_string(), CallbackAction::Continue);
         let spec = VisitorSpec { callbacks };
         let c_types = ZigVisitorCTypes {
-            context_type: "KRZKrzNodeContext".to_string(),
-            callbacks_type: "KRZKrzVisitorCallbacks".to_string(),
+            context_type: "KrzNodeContext".to_string(),
+            callbacks_type: "KrzVisitorCallbacks".to_string(),
         };
 
         let content = build_zig_visitor("custom_names", "krz", &spec, &c_types);
 
-        assert!(content.contains("_ctx: [*c]const c.KRZKrzNodeContext"));
-        assert!(content.contains("var _callbacks: c.KRZKrzVisitorCallbacks"));
-        assert!(content.contains("std.mem.zeroes(c.KRZKrzVisitorCallbacks)"));
-        assert!(!content.contains("c.HTMHtmNodeContext"));
-        assert!(!content.contains("c.HTMHtmVisitorCallbacks"));
+        assert!(content.contains("_ctx: [*c]const c.KrzNodeContext"));
+        assert!(content.contains("var _callbacks: c.KrzVisitorCallbacks"));
+        assert!(content.contains("std.mem.zeroes(c.KrzVisitorCallbacks)"));
+        assert!(!content.contains("c.HtmNodeContext"));
+        assert!(!content.contains("c.HtmVisitorCallbacks"));
     }
 }

@@ -38,13 +38,16 @@ struct HandleSlot {
 #[derive(Default)]
 struct HandleRegistry {
     slots: Vec<HandleSlot>,
+    /// Indexes of the empty slots, so an insert never scans the table.
+    free: Vec<usize>,
 }
 
 impl HandleRegistry {
     fn insert<T: std::any::Any + Send>(&mut self, value: T) -> AlefHandle {
         let entry = std::sync::Arc::new(std::sync::Mutex::new(Box::new(value) as Box<dyn std::any::Any + Send>));
         let type_id = std::any::TypeId::of::<T>();
-        if let Some((index, slot)) = self.slots.iter_mut().enumerate().find(|(_, slot)| slot.value.is_none()) {
+        if let Some(index) = self.free.pop() {
+            let slot = &mut self.slots[index];
             slot.type_id = type_id;
             slot.value = Some(entry);
             return encode_handle(index, slot.generation);
@@ -93,6 +96,7 @@ impl HandleRegistry {
         }
         let value = slot.value.take().ok_or(HandleError::StaleGeneration)?;
         slot.generation = next_generation(slot.generation);
+        self.free.push(index);
         Ok(value)
     }
 
@@ -121,6 +125,7 @@ impl HandleRegistry {
         match boxed.downcast::<T>() {
             Ok(value) => {
                 slot.generation = next_generation(slot.generation);
+                self.free.push(index);
                 Ok(*value)
             }
             Err(boxed) => {

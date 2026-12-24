@@ -113,7 +113,12 @@ fn ffi_header_freshness(config: &ResolvedCrateConfig, base_dir: &Path) -> anyhow
     let declared_occurrences = header_declared_function_occurrences(&code, &prefix);
     let declared_names: BTreeSet<String> = declared_occurrences.iter().map(|(_, name)| name.clone()).collect();
 
-    let missing: Vec<&String> = exported.keys().filter(|name| !declared_names.contains(*name)).collect();
+    let missing: Vec<&String> = exported
+        .keys()
+        .filter(|name| !declared_names.contains(*name))
+        // `cbindgen.toml` keeps the binding-internal factory take functions out of the header. ~keep
+        .filter(|name| !name.ends_with("_alef_take_factory_bytes"))
+        .collect();
     let removed: Vec<&String> = declared_names
         .iter()
         .filter(|name| !exported.contains_key(name.as_str()))

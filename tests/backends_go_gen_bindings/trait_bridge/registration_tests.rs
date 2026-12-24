@@ -148,8 +148,8 @@ fn test_gen_trait_bridges_file_uses_correct_vtable_struct_name() {
     let code = gen_trait_bridges_file(&api, &config, "testlib", "sample_crate", "test.h", "../ffi", "..");
 
     assert!(
-        code.contains("static inline SAMPLE_CRATESampleCrateOcrBackendVTable* sample_crate_ocr_backend_vtable_new("),
-        "must use correct cbindgen-generated VTable struct name format: {{CRATE_UPPER}}{{CratePascal}}{{TraitPascal}}VTable"
+        code.contains("static inline SampleCrateOcrBackendVTable* sample_crate_ocr_backend_vtable_new("),
+        "must use correct cbindgen-generated VTable struct name format: {{CratePascal}}{{TraitPascal}}VTable"
     );
     assert!(
         code.contains("vtable := C.sample_crate_ocr_backend_vtable_new("),

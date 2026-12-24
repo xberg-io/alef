@@ -26,7 +26,7 @@ pub unsafe extern "C" fn {{ prefix }}_{{ enum_snake }}_to_string(handle: AlefHan
         Ok(s) => match CString::new(s) {
             Ok(cs) => cs.into_raw(),
             Err(_) => {
-                set_last_error(1, "{{ enum_name }} variant contained interior NUL byte");
+                set_last_error(ALEF_FFI_CONVERSION_ERROR, "{{ enum_name }} variant contained interior NUL byte");
                 std::ptr::null_mut()
             }
         }

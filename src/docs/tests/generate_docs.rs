@@ -452,7 +452,7 @@ fn streaming_adapter_docs_use_language_native_stream_types() {
     assert!(wasm.contains("const chunk = await stream.next();"));
 
     let ffi = doc_content(&files, "api-c");
-    assert!(ffi.contains("LITERLLMAlefHandle literllm_default_client_chat_stream_start"));
+    assert!(ffi.contains("LiterllmHandle literllm_default_client_chat_stream_start"));
 
     let rust = doc_content(&files, "api-rust");
     assert!(rust.contains(

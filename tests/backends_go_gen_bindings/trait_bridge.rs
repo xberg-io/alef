@@ -300,7 +300,7 @@ fn test_options_field_visitor_wrapper_uses_bridge_config_not_convert_names() {
     assert!(binding.contains("Visitor *json.RawMessage `json:\"visitor,omitempty\"`"));
     assert!(binding.contains("if settings != nil && settings.Renderer != nil"));
     assert!(binding.contains("return renderWithVisitorHelper(document, settings, settings.Renderer)"));
-    assert!(binding.contains("var cOptions C.KRZAlefHandle"));
+    assert!(binding.contains("var cOptions C.KrzHandle"));
     assert!(binding.contains("cOptions = C.krz_render_options_from_json(tmpStr)"));
     assert!(binding.contains("if cOptions == 0"));
     assert!(binding.contains("ptr := C.krz_render(cDocument, cOptions)"));

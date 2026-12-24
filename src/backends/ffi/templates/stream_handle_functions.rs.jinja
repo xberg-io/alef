@@ -94,10 +94,18 @@ unsafe fn {{ fn_start }}_open(
         Ok(value) => value,
         Err(error) => { set_handle_error(&error); return 0; }
     };
-    // SAFETY: both registry entry guards remain held for the duration of this call.
-    let client_ref = unsafe { &*client_ptr };
-    // SAFETY: both registry entry guards remain held for the duration of this call.
+    // SAFETY: both registry entry guards are held while the request is copied out.
     let req_owned = unsafe { &*request_ptr }.clone();
+{% if release_client %}
+    // SAFETY: both registry entry guards are held while the client is copied out.
+    let client_owned = unsafe { &*client_ptr }.clone();
+    let client_ref = &client_owned;
+    drop(guards);
+{%- else %}
+    // SAFETY: the client's registry entry guard remains held for the duration of this call.
+    let client_ref = unsafe { &*client_ptr };
+    guards.retain(|(token, _)| *token != req);
+{%- endif %}
 
     let stream_result = match alef_block_on_in(get_ffi_runtime(), cancel.as_ref(), async { {{ core_call }}.await }) {
         Some(result) => result,

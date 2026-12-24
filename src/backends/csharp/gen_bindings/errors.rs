@@ -27,17 +27,13 @@ pub(crate) fn variant_dispatch_prefix(variant: &ErrorVariant) -> Option<String> 
 /// of a second or later error type undispatched) plus the exception class that receives the FFI
 /// "unknown" fallback (`ApiSurface::FFI_ERROR_CODE_UNKNOWN`, code 2).
 ///
-/// Returns `(has_base_error, base_exception_class, dispatch_lines)`. Longer prefixes are tried
-/// first so a variant whose prefix is itself a prefix of another variant's message never
-/// shadows the more specific match.
+/// Returns `(has_base_error, base_exception_class, dispatch_lines)`.
 ///
-/// Every variant dispatches by message prefix here, `InvalidInput` included: the FFI layer's
-/// numeric code 1 is the infrastructure `ALEF_FFI_CONVERSION_ERROR`, not a slot reserved for a
-/// user variant that happens to share that name, and `ApiSurface::validate_error_taxonomy`
-/// forbids user `error_code`s below 100 — so no legitimate user variant can ever earn code 1. A
-/// prior version special-cased `code == 1` straight to `InvalidInputException`, which mislabeled
-/// every real conversion failure as that variant whenever an error enum happened to declare
-/// one. ~keep
+/// A variant with a stable `error_code` dispatches on that number. Only a variant without one
+/// dispatches on its message prefix, longer prefixes first so a variant whose prefix is itself a
+/// prefix of another variant's message never shadows the more specific match. The FFI layer's
+/// own codes are below 100, which `ApiSurface::validate_error_taxonomy` forbids user
+/// `error_code`s from using, so a numeric arm cannot capture an infrastructure failure. ~keep
 pub(super) fn compute_variant_dispatch(errors: &[ErrorDef]) -> (bool, String, Vec<String>) {
     if errors.is_empty() {
         return (false, String::new(), Vec::new());
@@ -45,13 +41,18 @@ pub(super) fn compute_variant_dispatch(errors: &[ErrorDef]) -> (bool, String, Ve
     let base_exception_class = format!("{}Exception", errors[0].name);
 
     let mut seen: HashSet<(String, String)> = HashSet::new();
+    let mut coded: Vec<(u32, String)> = Vec::new();
     let mut variants_with_prefix: Vec<(String, String)> = Vec::new();
     for error in errors {
         for variant in &error.variants {
+            let class_name = format!("{}Exception", variant.name);
+            if let Some(code) = variant.error_code {
+                coded.push((code, class_name));
+                continue;
+            }
             let Some(prefix) = variant_dispatch_prefix(variant) else {
                 continue;
             };
-            let class_name = format!("{}Exception", variant.name);
             if seen.insert((class_name.clone(), prefix.clone())) {
                 variants_with_prefix.push((class_name, prefix));
             }
@@ -59,15 +60,17 @@ pub(super) fn compute_variant_dispatch(errors: &[ErrorDef]) -> (bool, String, Ve
     }
     variants_with_prefix.sort_by_key(|item| std::cmp::Reverse(item.1.len()));
 
-    let dispatch_lines = variants_with_prefix
+    let coded_lines = coded
         .into_iter()
-        .map(|(class, prefix)| {
-            let escaped_prefix = prefix.replace('\\', "\\\\").replace('"', "\\\"");
-            format!("        if (message.StartsWith(\"{escaped_prefix}\")) return WithNativeCode(new {class}(message), code);")
-        })
-        .collect();
+        .map(|(code, class)| format!("        if (code == {code}) return WithNativeCode(new {class}(message), code);"));
+    let prefix_lines = variants_with_prefix.into_iter().map(|(class, prefix)| {
+        let escaped_prefix = prefix.replace('\\', "\\\\").replace('"', "\\\"");
+        format!(
+            "        if (message.StartsWith(\"{escaped_prefix}\")) return WithNativeCode(new {class}(message), code);"
+        )
+    });
 
-    (true, base_exception_class, dispatch_lines)
+    (true, base_exception_class, coded_lines.chain(prefix_lines).collect())
 }
 
 /// Generate a generic `{ClassName} : Exception` class used as the fallback error type. Also
@@ -92,6 +95,8 @@ pub(super) fn gen_exception_class(namespace: &str, class_name: &str, errors: &[E
             "base_exception_class": base_exception_class,
             "variant_dispatch_lines": variant_dispatch_lines,
             "cancelled_code": crate::core::ir::ApiSurface::FFI_ERROR_CODE_CANCELLED,
+            "invalid_argument_code": crate::core::ir::ApiSurface::FFI_ERROR_CODE_INVALID_ARGUMENT,
+            "invalid_json_code": crate::core::ir::ApiSurface::FFI_ERROR_CODE_INVALID_JSON,
             "last_error_bases": last_error_bases,
         })),
     )
@@ -472,6 +477,22 @@ mod tests {
     }
 
     #[test]
+    fn compute_variant_dispatch_matches_a_coded_variant_by_number_not_message() {
+        let coded = ErrorVariant {
+            error_code: Some(101),
+            ..variant("RateLimited", Some("rate limited: {0}"))
+        };
+        let errors = vec![error("ApiError", vec![coded])];
+
+        let (_, _, dispatch_lines) = compute_variant_dispatch(&errors);
+
+        assert_eq!(
+            dispatch_lines,
+            vec!["        if (code == 101) return WithNativeCode(new RateLimitedException(message), code);".to_owned()]
+        );
+    }
+
+    #[test]
     fn compute_variant_dispatch_with_no_errors_disables_dispatch() {
         assert_eq!(compute_variant_dispatch(&[]), (false, String::new(), Vec::new()));
     }
@@ -545,10 +566,28 @@ mod tests {
             "    private static Exception CreateFromLastError(int code, string message)",
             "    {",
             "        if (code == 5) return new OperationCanceledException(message);",
+            "        if (code == 6) return new NativeArgumentException(code, message);",
+            "        if (code == 7) return new NativeJsonException(code, message);",
             "        if (message.StartsWith(\"Authentication failed:\")) return WithNativeCode(new AuthenticationException(message), code);",
             "        if (message.StartsWith(\"Bad request:\")) return WithNativeCode(new BadRequestException(message), code);",
             "        if (code == 2) return WithNativeCode(new ApiErrorException(message), code);",
             "        return new SampleClientException(code, message);",
+            "    }",
+            "}",
+            "",
+            "/// <summary>A native call rejected an argument.</summary>",
+            "public class NativeArgumentException : SampleClientException",
+            "{",
+            "    public NativeArgumentException(int code, string message) : base(code, message)",
+            "    {",
+            "    }",
+            "}",
+            "",
+            "/// <summary>A native call rejected a JSON argument.</summary>",
+            "public class NativeJsonException : SampleClientException",
+            "{",
+            "    public NativeJsonException(int code, string message) : base(code, message)",
+            "    {",
             "    }",
             "}",
         ];

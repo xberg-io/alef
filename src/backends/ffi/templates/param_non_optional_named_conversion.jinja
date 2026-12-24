@@ -6,5 +6,11 @@
         Ok(value) => value,
         Err(error) => { set_handle_error(&error); {{ fail_ret }} }
     };
+{% if release and is_ref %}
+    // SAFETY: the registry entry guard is held while the value is copied out.
+    let {{ rs_name }}_owned = unsafe { &*{{ rs_name }}_ptr }.clone();
+    let {{ rs_name }} = &{{ rs_name }}_owned;
+{%- else %}
     // SAFETY: the registry entry guard remains held for the duration of this call.
     let {{ rs_name }} = {% if is_mut %}unsafe { &mut *{{ rs_name }}_ptr }{% elif is_ref %}unsafe { &*{{ rs_name }}_ptr }{% else %}unsafe { &*{{ rs_name }}_ptr }.clone(){% endif %};
+{%- endif %}

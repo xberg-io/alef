@@ -44,10 +44,7 @@ pub(super) fn render(
         .find(|definition| definition.name == trait_name)
         .ok_or_else(|| anyhow::anyhow!("C trait bridge recipe has no IR definition for `{trait_name}`"))?;
     let callbacks = callbacks(bridge, trait_def, type_defs);
-    // cbindgen's `[export] prefix` (shouty-snake), not a bare uppercase — see
-    // `c_consumer::export_type_prefix`. ~keep
-    let prefix_upper = crate::codegen::c_consumer::export_type_prefix(prefix);
-    let vtable_type = format!("{prefix_upper}{}{}VTable", to_class_name(prefix), trait_name);
+    let vtable_type = format!("{}{}VTable", to_class_name(prefix), trait_name);
     let register_symbol = abi_symbol(prefix, register);
     let unregister_symbol = bridge
         .unregister_fn
@@ -346,15 +343,15 @@ mod tests {
         let rendered = render(&fixture, "sample_ffi.h", "sample", &config, &types).expect("render C bridge snippet");
         let header = concat!(
             "#include <stddef.h>\n#include <stdint.h>\n",
-            "typedef struct SAMPLESampleSampleBackendVTable {\n",
+            "typedef struct SampleSampleBackendVTable {\n",
             "int32_t (*name_fn)(const void *, char **, char **);\n",
             "int32_t (*version_fn)(const void *, char **, char **);\n",
             "int32_t (*initialize_fn)(const void *, char **);\n",
             "int32_t (*shutdown_fn)(const void *, char **);\n",
             "int32_t (*supports)(const void *, const char *);\n",
             "void (*free_string)(char *);\nvoid (*free_user_data)(void *);\n",
-            "} SAMPLESampleSampleBackendVTable;\n",
-            "int32_t sample_register_sample_backend(const char *, const SAMPLESampleSampleBackendVTable *, const void *, char **);\n",
+            "} SampleSampleBackendVTable;\n",
+            "int32_t sample_register_sample_backend(const char *, const SampleSampleBackendVTable *, const void *, char **);\n",
             "int32_t sample_unregister_sample_backend(const char *, char **);\n",
             "void sample_free_string(char *);\n",
         );
@@ -398,10 +395,10 @@ mod tests {
             directory.path().join("runtime.c"),
             concat!(
                 "#include \"sample_ffi.h\"\n",
-                "static const SAMPLESampleSampleBackendVTable *saved_vtable;\n",
+                "static const SampleSampleBackendVTable *saved_vtable;\n",
                 "static void *saved_user_data;\n",
                 "static int releases;\n",
-                "int32_t sample_register_sample_backend(const char *name, const SAMPLESampleSampleBackendVTable *vtable, const void *user_data, char **out_error) {\n",
+                "int32_t sample_register_sample_backend(const char *name, const SampleSampleBackendVTable *vtable, const void *user_data, char **out_error) {\n",
                 "  (void)name; *out_error = 0; saved_vtable = vtable; saved_user_data = (void *)user_data; return 0;\n",
                 "}\n",
                 "int32_t sample_unregister_sample_backend(const char *name, char **out_error) {\n",

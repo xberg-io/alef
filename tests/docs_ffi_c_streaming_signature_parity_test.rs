@@ -22,7 +22,7 @@
 //! adapter's `client`/`req` parameters -- is the scalar `AlefHandle` token
 //! (`type AlefHandle = u64;`, declared literally and unprefixed in the generated Rust source,
 //! `src/backends/ffi/templates/handle_registry.rs.jinja`). cbindgen's `[export] prefix` then
-//! renames it in the final header to `{PREFIX}AlefHandle` -- this is the single source of truth
+//! renames it in the final header to `{Prefix}Handle` -- this is the single source of truth
 //! `crate::codegen::c_consumer::handle_type(prefix)` (public, used by every consumer backend)
 //! already gives, and `doc_type`'s `TypeRef::Named` arm for `Ffi`/`C` already reaches the
 //! identical string via `type_name(FFI_HANDLE_TYPE_NAME, lang, ffi_prefix)` -- see the `~keep`
@@ -223,7 +223,7 @@ fn ffi_c_streaming_start_signature_matches_backend_emitted_shape() {
     // The single public source of truth for what the raw `AlefHandle` scalar becomes in the
     // final cbindgen-rendered header, shared by every consumer backend.
     let expected_handle = alef::codegen::c_consumer::handle_type("test");
-    assert_eq!(expected_handle, "TESTAlefHandle");
+    assert_eq!(expected_handle, "TestHandle");
 
     assert_eq!(
         backend_shape.name, docs_shape.name,

@@ -17,6 +17,8 @@ pub enum AlefFfiErrorCode {
     {{ builtin_prefix }}Panic = {{ panic_error_code }},
     {{ builtin_prefix }}InvalidHandle = {{ invalid_handle_error_code }},
     {{ builtin_prefix }}Cancelled = {{ cancelled_error_code }},
+    {{ builtin_prefix }}InvalidArgument = {{ invalid_argument_error_code }},
+    {{ builtin_prefix }}InvalidJson = {{ invalid_json_error_code }},
 {% for entry in taxonomy %}
     {{ entry.enum_variant }} = {{ entry.code }},
 {% endfor %}
@@ -26,6 +28,8 @@ const ALEF_FFI_CONVERSION_ERROR: i32 = AlefFfiErrorCode::{{ builtin_prefix }}Con
 const ALEF_FFI_UNKNOWN_ERROR: i32 = AlefFfiErrorCode::{{ builtin_prefix }}Unknown as i32;
 const ALEF_FFI_PANIC_ERROR: i32 = AlefFfiErrorCode::{{ builtin_prefix }}Panic as i32;
 const ALEF_INVALID_HANDLE_ERROR: i32 = AlefFfiErrorCode::{{ builtin_prefix }}InvalidHandle as i32;
+const ALEF_FFI_INVALID_ARGUMENT_ERROR: i32 = AlefFfiErrorCode::{{ builtin_prefix }}InvalidArgument as i32;
+const ALEF_FFI_INVALID_JSON_ERROR: i32 = AlefFfiErrorCode::{{ builtin_prefix }}InvalidJson as i32;
 
 fn alef_ffi_error_code({% if has_error_code_impls %}error{% else %}_error{% endif %}: &dyn std::any::Any) -> i32 {
 {% for error_code_impl in error_code_impls %}

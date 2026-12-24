@@ -41,7 +41,7 @@ fn integer_storage_tracks_ir_width_and_sign_without_casts() {
         let probe = UsageProbe::resolve(&fixture, &surface(primitive), "Chunk");
         let mut out = String::new();
         probe.render_declarations(&mut out);
-        probe.render_capture(&mut out, "sample", "chunk", "chunk", "Sample");
+        probe.render_capture(&mut out, "sample", "chunk", "chunk", "SampleHandle");
         assert!(out.contains(expected), "{out}");
         assert!(!out.contains("long long"), "{out}");
     }
@@ -61,7 +61,7 @@ fn skipped_usage_types_and_fields_never_emit_getters() {
         let probe = UsageProbe::resolve(&fixture, &types, "Chunk");
         assert!(!probe.has_fields(), "{excluded}");
         let mut source = String::new();
-        probe.render_capture(&mut source, "sample", "chunk", "chunk", "Sample");
+        probe.render_capture(&mut source, "sample", "chunk", "chunk", "SampleHandle");
         assert!(source.is_empty(), "{source}");
     }
 }
@@ -88,7 +88,7 @@ fn wire_renames_do_not_change_the_ffi_getter_or_local() {
     fixture.assertions[0].field = Some("usage.token-count".into());
     let probe = UsageProbe::resolve(&fixture, &types, "Chunk");
     let mut source = String::new();
-    probe.render_capture(&mut source, "sample", "chunk", "chunk", "Sample");
+    probe.render_capture(&mut source, "sample", "chunk", "chunk", "SampleHandle");
     assert!(source.contains("sample_usage_total_tokens(chunk_usage)"), "{source}");
     assert!(source.contains("last_usage_total_tokens"), "{source}");
     assert!(!source.contains("token-count"), "{source}");
@@ -131,7 +131,7 @@ fn native_c_usage_preserves_width_cross_sign_and_last_chunk_presence() {
 fn render(usage: &UsageProbe, fixture: &Fixture) -> (String, String, String) {
     let (mut declarations, mut capture, mut assertion) = (String::new(), String::new(), String::new());
     usage.render_declarations(&mut declarations);
-    usage.render_capture(&mut capture, "sample", "chunk", "chunk", "Sample");
+    usage.render_capture(&mut capture, "sample", "chunk", "chunk", "SampleHandle");
     assert!(usage.render_assertion(&mut assertion, &fixture.assertions[0]));
     (declarations, capture, assertion)
 }

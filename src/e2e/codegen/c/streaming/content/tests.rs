@@ -112,8 +112,8 @@ fn the_stream_text_is_read_from_each_chunk_delta_and_asserted() {
     for expected in [
         "char *chunk_choices = mylib_stream_chunk_choices(chunk);",
         "alef_json_array_get_index(chunk_choices, 0);",
-        "MYLIBAlefHandle first_choice = mylib_stream_choice_from_json(first_choice_json);",
-        "MYLIBAlefHandle delta = mylib_stream_choice_delta(first_choice);",
+        "MylibHandle first_choice = mylib_stream_choice_from_json(first_choice_json);",
+        "MylibHandle delta = mylib_stream_choice_delta(first_choice);",
         "char *delta_content = mylib_stream_delta_content(delta);",
         "mylib_free_string(delta_content);",
         "mylib_stream_delta_free(delta);",

@@ -15,11 +15,11 @@ pub unsafe extern "C" fn {{ prefix }}_{{ enum_snake }}_to_json(handle: AlefHandl
     }
     match with_handle::<{{ qualified }}, _>(handle, serde_json::to_string) {
         Err(error) => { set_handle_error(&error); std::ptr::null_mut() }
-        Ok(Err(error)) => { set_last_error(2, &error.to_string()); std::ptr::null_mut() }
+        Ok(Err(error)) => { set_last_error(ALEF_FFI_CONVERSION_ERROR, &error.to_string()); std::ptr::null_mut() }
         Ok(Ok(s)) => match CString::new(s) {
             Ok(cs) => cs.into_raw(),
             Err(e) => {
-                set_last_error(2, &e.to_string());
+                set_last_error(ALEF_FFI_CONVERSION_ERROR, &e.to_string());
                 std::ptr::null_mut()
             }
         }

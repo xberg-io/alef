@@ -1,7 +1,7 @@
 {#- Reads the first choice of one streamed chunk into the stream buffers.
 
     Context variables:
-    - prefix, prefix_upper: the crate's C ABI symbol prefix and its handle type prefix
+    - prefix, handle_ty: the crate's C ABI symbol prefix and its handle type name
     - result:        the per-iteration chunk-handle local
     - text, finish, tools: which buffers the fixture asserts on
     - choices_getter, delta_getter, content_getter: ABI accessor symbols
@@ -44,9 +44,9 @@
                 free(choice_delta);
 {%- endif %}
 {%- if text %}
-                {{ prefix_upper }}AlefHandle first_choice = {{ prefix }}_{{ choice_type }}_from_json(first_choice_json);
+                {{ handle_ty }} first_choice = {{ prefix }}_{{ choice_type }}_from_json(first_choice_json);
                 if (first_choice != 0) {
-                    {{ prefix_upper }}AlefHandle delta = {{ delta_getter }}(first_choice);
+                    {{ handle_ty }} delta = {{ delta_getter }}(first_choice);
                     if (delta != 0) {
                         char *delta_content = {{ content_getter }}(delta);
                         if (delta_content != NULL) {

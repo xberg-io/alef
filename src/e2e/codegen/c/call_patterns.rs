@@ -41,7 +41,7 @@ pub(super) fn render_engine_factory_test_function(
 ) -> anyhow::Result<()> {
     // cbindgen's `[export] prefix` (shouty-snake), not a bare uppercase — see
     // `c_consumer::export_type_prefix`. ~keep
-    let prefix_upper = crate::codegen::c_consumer::export_type_prefix(prefix);
+    let handle_ty = crate::codegen::c_consumer::handle_type(prefix);
     let config_snake = config_type.to_snake_case();
 
     // Build config JSON from fixture input (snake_case keys).
@@ -75,7 +75,7 @@ pub(super) fn render_engine_factory_test_function(
     // --- engine setup ---
     let _ = writeln!(
         out,
-        "    {prefix_upper}AlefHandle config_handle = \
+        "    {handle_ty} config_handle = \
          {prefix}_{config_snake}_from_json(\"{config_escaped}\");"
     );
     if expects_error {
@@ -85,10 +85,7 @@ pub(super) fn render_engine_factory_test_function(
     } else {
         let _ = writeln!(out, "    assert(config_handle != 0 && \"failed to parse config\");");
     }
-    let _ = writeln!(
-        out,
-        "    {prefix_upper}AlefHandle engine = {prefix}_create_engine(config_handle);"
-    );
+    let _ = writeln!(out, "    {handle_ty} engine = {prefix}_create_engine(config_handle);");
     let _ = writeln!(out, "    {prefix}_{config_snake}_free(config_handle);");
     if expects_error {
         // Engine creation may legitimately fail for error fixtures (e.g. invalid config
@@ -210,7 +207,7 @@ pub(super) fn render_engine_factory_test_function(
             let raw_snake = raw_type.to_snake_case();
             let _ = writeln!(
                 out,
-                "    {prefix_upper}AlefHandle {result_var} = {prefix}_{function_name}(engine, url{extra_call_args});"
+                "    {handle_ty} {result_var} = {prefix}_{function_name}(engine, url{extra_call_args});"
             );
             let _ = writeln!(
                 out,
@@ -224,7 +221,7 @@ pub(super) fn render_engine_factory_test_function(
 
     let _ = writeln!(
         out,
-        "    {prefix_upper}AlefHandle {result_var} = {prefix}_{function_name}(engine, url{extra_call_args});"
+        "    {handle_ty} {result_var} = {prefix}_{function_name}(engine, url{extra_call_args});"
     );
 
     // When no assertions can be verified (all skipped or error-only), use a soft
@@ -309,7 +306,7 @@ pub(super) fn render_engine_factory_test_function(
                 } else if try_emit_enum_accessor(
                     out,
                     prefix,
-                    &prefix_upper,
+                    &handle_ty,
                     f,
                     resolved,
                     &result_type_snake,
@@ -324,10 +321,7 @@ pub(super) fn render_engine_factory_test_function(
                 } else if let Some(handle_pascal) =
                     infer_opaque_handle_type(fields_c_types, &result_type_snake, resolved)
                 {
-                    let _ = writeln!(
-                        out,
-                        "    {prefix_upper}AlefHandle {local_var} = {accessor_fn}({result_var});"
-                    );
+                    let _ = writeln!(out, "    {handle_ty} {local_var} = {accessor_fn}({result_var});");
                     opaque_handle_locals.insert(local_var.clone(), handle_pascal.to_snake_case());
                 } else {
                     // See `test_function.rs`: a single-segment `resolved` may be the residue
@@ -445,7 +439,7 @@ pub(super) fn render_bytes_test_function(
 ) {
     // cbindgen's `[export] prefix` (shouty-snake), not a bare uppercase — see
     // `c_consumer::export_type_prefix`. ~keep
-    let prefix_upper = crate::codegen::c_consumer::export_type_prefix(prefix);
+    let handle_ty = crate::codegen::c_consumer::handle_type(prefix);
     let mut request_handle_vars: Vec<(String, String)> = Vec::new();
     let mut string_arg_exprs: Vec<String> = Vec::new();
 
@@ -471,7 +465,7 @@ pub(super) fn render_bytes_test_function(
                     let escaped = escape_c(&json_str);
                     let _ = writeln!(
                         out,
-                        "    {prefix_upper}AlefHandle {var_name} = \
+                        "    {handle_ty} {var_name} = \
                              {prefix}_{request_type_snake}_from_json(\"{escaped}\");"
                     );
                     if expects_error {
@@ -542,17 +536,17 @@ pub(super) fn render_bytes_test_function(
         // request deadline) and breaks every HTTP fixture.
         let _ = writeln!(
             out,
-            "    {prefix_upper}AlefHandle client = {prefix}_{factory}(\"test-key\", base_url, (uint64_t)-1, (uint32_t)-1, NULL);"
+            "    {handle_ty} client = {prefix}_{factory}(\"test-key\", base_url, (uint64_t)-1, (uint32_t)-1, NULL);"
         );
     } else if documentation_snippet {
         let _ = writeln!(
             out,
-            "    {prefix_upper}AlefHandle client = {prefix}_{factory}(api_key, NULL, (uint64_t)-1, (uint32_t)-1, NULL);"
+            "    {handle_ty} client = {prefix}_{factory}(api_key, NULL, (uint64_t)-1, (uint32_t)-1, NULL);"
         );
     } else {
         let _ = writeln!(
             out,
-            "    {prefix_upper}AlefHandle client = {prefix}_{factory}(\"test-key\", NULL, (uint64_t)-1, (uint32_t)-1, NULL);"
+            "    {handle_ty} client = {prefix}_{factory}(\"test-key\", NULL, (uint64_t)-1, (uint32_t)-1, NULL);"
         );
     }
     let _ = writeln!(out, "    assert(client != 0 && \"failed to create client\");");

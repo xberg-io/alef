@@ -23,6 +23,7 @@ static TEMPLATES: &[(&str, &str)] = &[
     ("free_string.jinja", include_str!("templates/free_string.jinja")),
     ("free_bytes.jinja", include_str!("templates/free_bytes.jinja")),
     ("version_fn.jinja", include_str!("templates/version_fn.jinja")),
+    ("abi_version_fn.jinja", include_str!("templates/abi_version_fn.jinja")),
     (
         "handle_registry.rs.jinja",
         include_str!("templates/handle_registry.rs.jinja"),

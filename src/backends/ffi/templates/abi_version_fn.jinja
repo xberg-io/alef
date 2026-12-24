@@ -1,0 +1,7 @@
+/// Return the C ABI version of this library, as configured by `[crates.ffi] abi_version`.
+/// # Safety
+/// This function takes no arguments and returns no owned pointer.
+#[unsafe(no_mangle)]
+pub extern "C" fn {{ prefix }}_abi_version() -> u32 {
+    {{ version }}
+}

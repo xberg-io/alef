@@ -139,7 +139,7 @@ fn infer_opaque_handle_type(
 fn try_emit_enum_accessor(
     out: &mut String,
     prefix: &str,
-    prefix_upper: &str,
+    handle_ty: &str,
     raw_field: &str,
     resolved_field: &str,
     parent_snake_type: &str,
@@ -162,10 +162,7 @@ fn try_emit_enum_accessor(
     }
     let enum_snake = enum_pascal.to_snake_case();
     let handle_var = format!("{local_var}_handle");
-    let _ = writeln!(
-        out,
-        "    {prefix_upper}AlefHandle {handle_var} = {accessor_fn}({parent_handle});"
-    );
+    let _ = writeln!(out, "    {handle_ty} {handle_var} = {accessor_fn}({parent_handle});");
     let _ = writeln!(out, "    assert({handle_var} != 0);");
     let _ = writeln!(
         out,
@@ -672,7 +669,7 @@ pub(super) enum ResultTypeName {
 /// The three cases answer "what does this call return" differently, and collapsing them into a
 /// bare name is what let a failed type lookup masquerade as a positive statement that the call
 /// returns an owned opaque handle. That inference is unsound in both directions: it emitted
-/// `{PREFIX}AlefHandle result = f(...)` for an `i32` status and then passed the status to
+/// `{Prefix}Handle result = f(...)` for an `i32` status and then passed the status to
 /// `{prefix}_..._free`, which frees an alef `Box` -- heap corruption in the emitted C, reached
 /// by every call whose result type failed to resolve, not only by trait bridges. Mirrors
 /// `assertions::TargetParams`, which splits the same ambiguity on the argument axis. ~keep
@@ -701,7 +698,7 @@ pub(super) enum UnverifiedBasis {
     /// guessed: `register_fn_header.jinja`, `unregister_fn.jinja` and `clear_fn.jinja` all
     /// declare `-> i32`, with `0` for success and `1` for failure. There is no result handle at
     /// all, which is why they never resolve against the core IR -- and why binding one to
-    /// `{PREFIX}AlefHandle` and freeing it was never a naming slip. ~keep
+    /// `{Prefix}Handle` and freeing it was never a naming slip. ~keep
     TraitBridgeRegistry,
 }
 
@@ -734,7 +731,7 @@ impl ResultTypeName {
         }
     }
 
-    /// The name to emit on a path that binds the call's result to `{PREFIX}AlefHandle` and
+    /// The name to emit on a path that binds the call's result to `{Prefix}Handle` and
     /// hands it to `{prefix}_{result_snake}_free`.
     ///
     /// Deliberately stricter than [`require`](Self::require). `require` answers "what is this
@@ -1345,7 +1342,7 @@ mod snippet_tests {
             .iter()
             .find(|file| file.path.ends_with("test_basic.c"))
             .expect("category test is emitted");
-        assert!(test.content.contains("SAMPLE_COREAlefHandle"), "{}", test.content);
+        assert!(test.content.contains("SampleCoreHandle"), "{}", test.content);
         assert!(test.content.contains("sample_core_clear_free("), "{}", test.content);
         assert!(!test.content.contains(" _clear_free("), "{}", test.content);
     }
@@ -1385,7 +1382,7 @@ mod snippet_tests {
         let files = CCodegen.generate(&[group], &e2e, &config, &[], &[], &[], &[]).unwrap();
         let test = files.iter().find(|file| file.path.ends_with("test_basic.c")).unwrap();
         assert!(test.content.contains("#include \"secondary.h\""), "{}", test.content);
-        assert!(test.content.contains("SECONDARYAlefHandle"), "{}", test.content);
+        assert!(test.content.contains("SecondaryHandle"), "{}", test.content);
         assert!(
             test.content.contains("secondary_secondary_call_free("),
             "{}",
@@ -2329,7 +2326,7 @@ mod snippet_tests {
         let fired = try_emit_enum_accessor(
             &mut out,
             "sample",
-            "SAMPLE",
+            "SampleHandle",
             "status",
             "status",
             "batch_object",

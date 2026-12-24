@@ -70,11 +70,11 @@ fn advance(
     // cbindgen's `[export] prefix` is shouty-snake, not uppercase; re-deriving it here as
     // `to_uppercase` names types the generated header never declares for any prefix carrying an
     // internal word boundary (`SampleCore` -> `SAMPLECORE` vs the header's `SAMPLE_CORE`). ~keep
-    let prefix_upper = crate::codegen::c_consumer::export_type_prefix(args.prefix);
+    let handle_ty = crate::codegen::c_consumer::handle_type(args.prefix);
     step_plain_segment(PlainSegmentArgs {
         out,
         prefix: args.prefix,
-        prefix_upper: &prefix_upper,
+        handle_ty: &handle_ty,
         raw_field: args.raw_field,
         resolved: args.resolved,
         segment,

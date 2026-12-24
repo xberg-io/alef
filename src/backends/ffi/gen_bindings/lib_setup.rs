@@ -7,6 +7,8 @@ pub(super) struct LibSetupContext<'a> {
     pub(super) enum_names: AHashSet<String>,
     pub(super) ffi_param_enums: AHashSet<String>,
     pub(super) clone_names: AHashSet<String>,
+    /// Types a shared handle can be cloned out of, so a call does not hold its lock.
+    pub(super) releasable_names: AHashSet<String>,
     pub(super) serde_names: AHashSet<String>,
     pub(super) fields_c_types: Option<&'a std::collections::HashMap<String, String>>,
 }
@@ -58,6 +60,12 @@ pub(super) fn build_lib_setup_context<'a>(api: &ApiSurface, config: &'a Resolved
         enum_names,
         ffi_param_enums,
         clone_names,
+        releasable_names: api
+            .types
+            .iter()
+            .filter(|typ| !typ.is_trait && (typ.is_clone || typ.is_copy) && !typ.has_lifetime_params)
+            .map(|typ| typ.name.clone())
+            .collect(),
         serde_names,
         fields_c_types: config.e2e.as_ref().map(|e2e| &e2e.fields_c_types),
     }

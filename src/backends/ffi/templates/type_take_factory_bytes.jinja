@@ -27,9 +27,9 @@ pub unsafe extern "C" fn {{ symbol }}(
         let metadata = match serde_json::to_vec(&value) {
             Ok(json) => match CString::new(json) {
                 Ok(json) => json,
-                Err(error) => { set_last_error(2, &error.to_string()); return std::ptr::null_mut(); }
+                Err(error) => { set_last_error(ALEF_FFI_CONVERSION_ERROR, &error.to_string()); return std::ptr::null_mut(); }
             },
-            Err(error) => { set_last_error(2, &error.to_string()); return std::ptr::null_mut(); }
+            Err(error) => { set_last_error(ALEF_FFI_CONVERSION_ERROR, &error.to_string()); return std::ptr::null_mut(); }
         };
         if let Some(bytes) = bytes {
             let bytes = bytes.into_boxed_slice();

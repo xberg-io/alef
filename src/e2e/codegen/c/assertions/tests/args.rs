@@ -81,7 +81,7 @@ fn unregistered_test_backend_trait_panics_instead_of_falling_back_to_null() {
 }
 
 /// Regression for the bug that shipped a `char[37]` literal against a
-/// `TS_PACKAlefHandle` (an `int32_t`) parameter: with no `args` configured, alef
+/// `TsPackHandle` (an `int32_t`) parameter: with no `args` configured, alef
 /// used to splice the fixture's whole `input` JSON as a single C string literal
 /// regardless of the target's real parameters, which cannot compile against
 /// anything the target actually takes. A genuinely zero-argument target
@@ -118,7 +118,7 @@ fn should_emit_empty_parens_when_args_unconfigured_and_target_takes_no_parameter
 /// (`config`, an opaque handle), but the fixture configured no `args`. Splicing the
 /// whole fixture `input` JSON as one C string literal produced
 /// `ts_pack_configure("{\"cache_dir\":...}")` against `int32_t
-/// ts_pack_configure(TS_PACKAlefHandle config)` -- an incompatible
+/// ts_pack_configure(TsPackHandle config)` -- an incompatible
 /// pointer-to-integer conversion that does not compile. The emitter must refuse
 /// with a diagnostic instead of guessing an argument it cannot construct. ~keep
 #[test]

@@ -25,7 +25,7 @@ pub unsafe extern "C" fn {{ prefix }}_{{ type_snake }}_{{ field_name }}({% if ne
 {% if serialized_handle %}
     match result {
         Ok(Ok(value)) => value,
-        Ok(Err(error)) => { set_last_error(2, &error.to_string()); {{ null_return_value }} }
+        Ok(Err(error)) => { set_last_error(ALEF_FFI_CONVERSION_ERROR, &error.to_string()); {{ null_return_value }} }
         Err(error) => { set_handle_error(&error); {{ null_return_value }} }
     }
 {% else %}

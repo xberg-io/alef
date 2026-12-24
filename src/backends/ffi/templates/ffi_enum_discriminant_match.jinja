@@ -1,7 +1,7 @@
     let {{ rs_name }} = match {{ enum_snake }}_from_i32_rs({{ name }}) {
         Some(v) => v,
         None => {
-            set_last_error(1, "{{ error_message }}");
+            set_last_error(ALEF_FFI_INVALID_ARGUMENT_ERROR, "{{ error_message }}");
             {{ fail_ret }}
         },
     };

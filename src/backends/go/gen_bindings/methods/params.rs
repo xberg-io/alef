@@ -13,7 +13,7 @@ use std::collections::HashSet;
 /// non-nil empty one, so the same logical argument crosses the ABI two different ways depending
 /// on how the caller happened to construct it — and `null` is not a value the Rust side accepts:
 /// `ffi/templates/param_non_optional_json_conversion.jinja` runs `serde_json::from_str::<Vec<T>>`
-/// on it and takes the `set_last_error(2, ..)` branch. `param_named_type.jinja` already performs
+/// on it and takes the invalid-JSON error branch. `param_named_type.jinja` already performs
 /// exactly this substitution for a nil DTO pointer; the Vec/Map path was the one that did not.
 ///
 /// An optional collection also returns `None`: Go slices and maps are nil-capable reference

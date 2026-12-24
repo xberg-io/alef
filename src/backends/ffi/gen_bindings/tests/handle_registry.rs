@@ -674,3 +674,129 @@ fn generated_ffi_lib_rs_carries_the_handle_abi_stamp() {
     );
     crate::backends::ffi::handle_abi_stamp::assert_stamped_before_hashing(&lib.content, "ffi lib.rs");
 }
+
+/// Compile the registry and last-error runtime together with `body`, then run it.
+fn run_with_runtime(body: &str) {
+    let last_error = template_env::render(
+        "last_error.jinja",
+        crate::alef_context! {
+            prefix => "smp",
+            builtin_prefix => "",
+            error_code_impls => Vec::<String>::new(),
+            has_error_code_impls => false,
+            taxonomy => Vec::<String>::new(),
+            no_error_code => 0,
+            conversion_error_code => 1,
+            unknown_error_code => 2,
+            panic_error_code => 3,
+            invalid_handle_error_code => 4,
+            cancelled_error_code => 5,
+            invalid_argument_error_code => 6,
+            invalid_json_error_code => 7,
+        },
+    );
+    let mut registry = template_env::render("handle_registry.rs.jinja", crate::alef_context! {});
+    let start = registry
+        .find("struct SerializedHandle")
+        .expect("serialized helper start");
+    let resume = registry[start..]
+        .find("fn with_handle")
+        .map(|offset| start + offset)
+        .expect("core registry helpers resume");
+    registry.replace_range(start..resume, "");
+    let source = format!(
+        "#![allow(dead_code)]\nuse std::cell::RefCell;\nuse std::ffi::{{c_char, CString}};\n{last_error}\n{registry}\n{body}"
+    );
+
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let source_path = directory.path().join("shared_handle.rs");
+    let binary_path = directory.path().join("shared-handle-test");
+    std::fs::write(&source_path, source).expect("write harness");
+    let compile = std::process::Command::new("rustc")
+        .current_dir(directory.path())
+        .args(["--edition=2024", "-o"])
+        .arg(&binary_path)
+        .arg(&source_path)
+        .output()
+        .expect("run rustc");
+    assert!(compile.status.success(), "{}", String::from_utf8_lossy(&compile.stderr));
+    let run = std::process::Command::new(&binary_path)
+        .current_dir(directory.path())
+        .output()
+        .expect("run shared-handle harness");
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+}
+
+#[test]
+fn calls_on_a_shared_clone_handle_overlap_and_a_reused_slot_changes_generation() {
+    let typ = crate::core::ir::TypeDef {
+        name: "Client".to_string(),
+        rust_path: "my_crate::Client".to_string(),
+        is_clone: true,
+        ..Default::default()
+    };
+    let method = crate::core::ir::MethodDef {
+        name: "wait".to_string(),
+        return_type: crate::core::ir::TypeRef::Primitive(crate::core::ir::PrimitiveType::U32),
+        receiver: Some(crate::core::ir::ReceiverKind::Ref),
+        ..Default::default()
+    };
+    let none = ahash::AHashSet::new();
+    let clone_types = ahash::AHashSet::from_iter(["Client".to_string()]);
+    let wrapper = super::super::functions::gen_method_wrapper(
+        &typ,
+        &method,
+        "smp",
+        "my_crate",
+        &ahash::AHashMap::new(),
+        &none,
+        &none,
+        &clone_types,
+    );
+
+    // `wait` returns only once two calls are inside it at the same time.
+    run_with_runtime(&format!(
+        r#"
+mod my_crate {{
+    #[derive(Clone)]
+    pub struct Client {{
+        pub gate: std::sync::Arc<std::sync::Barrier>,
+    }}
+
+    impl Client {{
+        pub fn wait(&self) -> u32 {{
+            self.gate.wait();
+            7
+        }}
+    }}
+}}
+
+{wrapper}
+
+fn main() {{
+    let gate = std::sync::Arc::new(std::sync::Barrier::new(2));
+    let handle = insert_handle(my_crate::Client {{ gate: gate.clone() }}).expect("insert");
+    let (sender, receiver) = std::sync::mpsc::channel();
+    for _ in 0..2 {{
+        let sender = sender.clone();
+        std::thread::spawn(move || {{
+            // SAFETY: the export takes a scalar handle and no pointers.
+            sender.send(unsafe {{ smp_client_wait(handle) }}).expect("send");
+        }});
+    }}
+    for _ in 0..2 {{
+        assert_eq!(
+            receiver.recv_timeout(std::time::Duration::from_secs(10)),
+            Ok(7),
+            "a call on a shared handle waited for the other one"
+        );
+    }}
+
+    remove_handle::<my_crate::Client>(handle).expect("free");
+    let reused = insert_handle(my_crate::Client {{ gate }}).expect("reuse");
+    assert_eq!(reused & 0xffff_ffff, handle & 0xffff_ffff, "the freed slot must be reused");
+    assert_ne!(reused >> 32, handle >> 32, "a reused slot must carry a new generation");
+}}
+"#
+    ));
+}

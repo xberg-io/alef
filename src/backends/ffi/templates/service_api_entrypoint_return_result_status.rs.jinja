@@ -1,4 +1,4 @@
     match {{ call }} {
         Ok(_) => 0,
-        Err(error) => { set_last_error(2, &error.to_string()); 1 }
+        Err(error) => { set_last_error_from(&error, &error.to_string()); 1 }
     }

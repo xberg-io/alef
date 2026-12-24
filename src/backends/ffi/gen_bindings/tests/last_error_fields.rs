@@ -269,6 +269,7 @@ fn generated_stream_next_transition() -> (String, String) {
         "Chunk",
         "sample::Request",
         "sample",
+        false,
     )
     .unwrap();
     let parsed = syn::parse_file(&generated).expect("parse generated stream implementation");

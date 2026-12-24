@@ -737,7 +737,7 @@ mod tests {
         let mut function = function();
         function.return_type = TypeRef::Named("ConversionResult".to_string());
         let rendered = render_function_example(&function, Language::C, "Demo", "Demo");
-        assert!(rendered.contains("DEMOAlefHandle result = demo_parse_document(\"value\");"));
+        assert!(rendered.contains("DemoHandle result = demo_parse_document(\"value\");"));
         assert!(!rendered.contains("DEMOConversionResult *result"));
     }
 

@@ -224,14 +224,14 @@ fn param_conversion(param: &ParamDef, core_import: &str) -> String {
     match &param.ty {
         TypeRef::String | TypeRef::Path => format!(
             r#"    if {name}.is_null() {{
-        set_last_error(1, "Null pointer passed for {name}");
+        set_last_error(ALEF_FFI_INVALID_ARGUMENT_ERROR, "Null pointer passed for {name}");
         return std::ptr::null_mut();
     }}
     // SAFETY: null check above guarantees {name} is a valid pointer.
     let {name}_rs = match unsafe {{ std::ffi::CStr::from_ptr({name}) }}.to_str() {{
         Ok(s) => s,
         Err(_) => {{
-            set_last_error(1, "Invalid UTF-8 in {name} parameter");
+            set_last_error(ALEF_FFI_INVALID_ARGUMENT_ERROR, "Invalid UTF-8 in {name} parameter");
             return std::ptr::null_mut();
         }}
     }};

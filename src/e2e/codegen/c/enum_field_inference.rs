@@ -181,7 +181,7 @@ mod tests {
         let fired = try_emit_enum_accessor(
             &mut out,
             "ts_pack",
-            "TS_PACK",
+            "TsPackHandle",
             "data.kind",
             "kind",
             "data_node",

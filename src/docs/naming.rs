@@ -97,6 +97,10 @@ pub(crate) fn type_name(name: &str, lang: Language, ffi_prefix: &str) -> String 
         // `SAMPLE_CORE` here -- and instructed readers not to "fix" it. That divergence is
         // gone; the instruction would now reintroduce it. Matches the `enum_variant_name`
         // arm below. ~keep
+        // The generated header renames the `AlefHandle` alias to `{Prefix}Handle`. ~keep
+        Language::Ffi | Language::C | Language::Jni if short == "AlefHandle" => {
+            crate::codegen::c_consumer::handle_type(ffi_prefix)
+        }
         Language::Ffi | Language::C | Language::Jni => format!("{}{}", ffi_prefix.to_shouty_snake_case(), cased),
         _ => cased,
     }

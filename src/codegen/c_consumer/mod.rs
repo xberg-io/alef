@@ -24,7 +24,7 @@ pub use trait_bridge::{trait_clear_symbol, trait_register_symbol, trait_unregist
 
 use crate::codegen::naming::pascal_to_snake;
 use crate::core::config::{ResolvedCrateConfig, resolve_output_dir};
-use heck::ToShoutySnakeCase;
+use heck::{ToPascalCase, ToShoutySnakeCase};
 use std::path::PathBuf;
 
 /// Context capturing the shared FFI consumer inputs across all language backends.
@@ -55,8 +55,9 @@ impl<'a> CConsumerContext<'a> {
 ///
 /// This is the string `gen_cbindgen_toml` (`backends/ffi/gen_bindings/helpers.rs`) writes as
 /// cbindgen's `[export] prefix`, which cbindgen then prepends verbatim to each type it exports:
-/// `HtmVisitorCallbacks` becomes `HTMHtmVisitorCallbacks`, and the scalar handle typedef becomes
-/// `typedef uint64_t {PREFIX}AlefHandle`.
+/// `DefaultClient` becomes `HTMDefaultClient`. The types the generator declares itself (the
+/// handle, the error-code enum, plugin vtables and visitor structs) are renamed instead, so their
+/// header names are not doubled: see [`handle_type`] and [`error_code_type`].
 ///
 /// Unlike the *symbol* helpers above, which use `prefix` verbatim, the type prefix is
 /// shouty-snake-cased. The two conversions in play disagree exactly when the prefix has an
@@ -69,13 +70,20 @@ pub fn export_type_prefix(prefix: &str) -> String {
 
 /// Return the C spelling of the scalar opaque handle typedef.
 ///
-/// Format: `{PREFIX}AlefHandle`, declared in the header as `typedef uint64_t {PREFIX}AlefHandle`.
+/// Format: `{Prefix}Handle`, declared in the header as `typedef uint64_t {Prefix}Handle`, where
+/// `{Prefix}` is the PascalCase `[ffi] prefix`. `gen_cbindgen_toml` renames the Rust
+/// `AlefHandle` alias to this spelling.
 ///
 /// Every opaque value crossing the C ABI — clients, options, results, visitors — is this
 /// integer handle, never a pointer. Declaring a local as `{PREFIX}SomeType *` instead is a
 /// pointer/integer type error at the boundary, not a cosmetic misspelling.
 pub fn handle_type(prefix: &str) -> String {
-    format!("{}AlefHandle", export_type_prefix(prefix))
+    format!("{}Handle", prefix.to_pascal_case())
+}
+
+/// Return the C spelling of the last-error code enum: `{Prefix}ErrorCode`.
+pub fn error_code_type(prefix: &str) -> String {
+    format!("{}ErrorCode", prefix.to_pascal_case())
 }
 
 /// Return the C symbol name of a generated free function.
@@ -418,13 +426,13 @@ sources = ["src/lib.rs"]
         );
     }
 
-    /// Opaque values cross the C ABI as `typedef uint64_t {PREFIX}AlefHandle`, never as a
+    /// Opaque values cross the C ABI as `typedef uint64_t {Prefix}Handle`, never as a
     /// pointer to the Rust type. A consumer that declares `{PREFIX}SomeType *` gets an
     /// incompatible pointer/integer conversion, not a link error it can ignore.
     #[test]
     fn handle_type_is_the_prefixed_scalar_handle() {
-        assert_eq!(handle_type("htm"), "HTMAlefHandle");
-        assert_eq!(handle_type("SampleCore"), "SAMPLE_COREAlefHandle");
+        assert_eq!(handle_type("htm"), "HtmHandle");
+        assert_eq!(handle_type("SampleCore"), "SampleCoreHandle");
         assert!(!handle_type("htm").contains('*'));
     }
 

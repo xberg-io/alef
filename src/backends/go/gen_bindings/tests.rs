@@ -1047,7 +1047,7 @@ fn large_bytes_result_uses_field_accessors_instead_of_result_json() {
         .clone();
 
     assert!(
-        binding.contains("func pageFromHandle(handle C.TESTAlefHandle) (*Page, error)"),
+        binding.contains("func pageFromHandle(handle C.TestHandle) (*Page, error)"),
         "a large-bytes result must get a handle decoder:\n{binding}"
     );
     assert!(
@@ -1132,7 +1132,7 @@ fn handle_decoder_calls_the_ffi_field_presence_companion() {
         .content;
 
     assert!(
-        binding.contains("FromHandle(handle C.TESTAlefHandle) (*SampleSource, error)"),
+        binding.contains("FromHandle(handle C.TestHandle) (*SampleSource, error)"),
         "the result must be handle-decoded:\n{binding}"
     );
     for field in ["final_newline", "start_byte"] {

@@ -263,6 +263,13 @@ Unreferenced snippets should normally warn, not fail. Missing references,
 missing required language variants, unknown languages, and skip annotations
 without reasons should fail.
 
+## C ABI
+
+Set `[crates.ffi] abi_version` to stamp the header and library with a version that Go, Java and C# check on load
+(Zig: `checkAbiVersion()`). Raise it on every incompatible ABI change. Branch on `{prefix}_last_error_code()`,
+never on the message: 1 conversion, 2 unknown, 3 panic, 4 invalid handle, 5 cancelled, 6 invalid argument,
+7 invalid JSON, 100 and up your own `#[alef(error_code = N)]`.
+
 ## Debugging
 
 Missing type or function:

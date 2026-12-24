@@ -142,17 +142,11 @@ pub fn gen_trait_bridges_file(
         {
             let trait_pascal = trait_def.name.to_pascal_case();
             let vtable_constructor = c_symbols::go_vtable_constructor_symbol(ffi_prefix, &trait_def.name);
-            // Ask the FFI authority for the Rust struct spelling rather than re-deriving it from
+            // Ask the FFI authority for the struct spelling rather than re-deriving it from
             // `crate_name` — the FFI backend names the `#[repr(C)]` struct from `ffi_prefix`, and
-            // the two inputs diverge whenever `[ffi] prefix` is configured (alef#525). cbindgen
-            // then prepends its `[export] prefix` (the shouty-snake FFI prefix) verbatim to that
-            // already-prefix-cased name, so the C header declares both segments — dropping either
-            // one yields a cgo reference to a struct the header never defines. ~keep
-            let c_vtable_struct = format!(
-                "{}{}",
-                crate::codegen::c_consumer::export_type_prefix(ffi_prefix),
-                crate::backends::ffi::trait_bridge::vtable_struct_name(ffi_prefix, &trait_def.name)
-            );
+            // the two inputs diverge whenever `[ffi] prefix` is configured (alef#525). The header
+            // declares it under that same name. ~keep
+            let c_vtable_struct = crate::backends::ffi::trait_bridge::vtable_struct_name(ffi_prefix, &trait_def.name);
             let vtable_methods: Vec<_> = trait_def
                 .methods
                 .iter()

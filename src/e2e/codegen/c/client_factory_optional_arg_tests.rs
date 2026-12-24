@@ -102,13 +102,13 @@ fn list_files_fixture() -> Fixture {
 
 const HEADER: &str = concat!(
     "#include <stdint.h>\n",
-    "typedef uint64_t SAMPLEAlefHandle;\n",
-    "SAMPLEAlefHandle sample_create_client(const char *api_key, const char *base_url, ",
+    "typedef uint64_t SampleHandle;\n",
+    "SampleHandle sample_create_client(const char *api_key, const char *base_url, ",
     "uint64_t timeout_ms, uint32_t max_retries, const char *user_agent);\n",
-    "void sample_default_client_free(SAMPLEAlefHandle client);\n",
-    "SAMPLEAlefHandle sample_default_client_list_files(SAMPLEAlefHandle client, ",
-    "SAMPLEAlefHandle cursor, const char *note);\n",
-    "void sample_file_list_free(SAMPLEAlefHandle result);\n",
+    "void sample_default_client_free(SampleHandle client);\n",
+    "SampleHandle sample_default_client_list_files(SampleHandle client, ",
+    "SampleHandle cursor, const char *note);\n",
+    "void sample_file_list_free(SampleHandle result);\n",
 );
 
 /// The doc-snippet surface: `render_c_snippet` -> `render_snippet_body` ->

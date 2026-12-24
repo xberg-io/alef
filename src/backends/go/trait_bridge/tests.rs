@@ -693,15 +693,15 @@ fn gen_trait_bridges_file_vtable_struct_name_comes_from_ffi_prefix_not_crate_nam
 
     // Spelled out rather than composed from the helpers under test: deriving the expectation by
     // calling the same functions the generator calls makes the assertion true by construction and
-    // blind to both halves drifting together. `SC` is cbindgen's `[export] prefix`, `Sc` is the
-    // prefix-cased Rust struct name cbindgen prepends it to. ~keep
-    let expected = "SCScOcrBackendVTable";
+    // blind to both halves drifting together. `Sc` is the prefix-cased Rust struct name, which the
+    // header declares as is. ~keep
+    let expected = "ScOcrBackendVTable";
     assert!(
         out.contains(&format!("static inline {expected}* ")),
         "vtable struct declaration must spell `{expected}`;\nactual:\n{out}"
     );
 
-    let crate_name_derivation = "SAMPLE_CRATE_CORESampleCrateCoreOcrBackendVTable";
+    let crate_name_derivation = "SampleCrateCoreOcrBackendVTable";
     assert!(
         !out.contains(crate_name_derivation),
         "still spelling the crate-name-derived vtable struct name, which the FFI backend never \

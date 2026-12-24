@@ -103,12 +103,14 @@ prefix = "sample"
     let lib = files.iter().find(|file| file.path.ends_with("lib.rs")).unwrap();
 
     assert!(lib.content.contains("pub enum AlefFfiErrorCode"));
-    assert!(lib.content.contains("SampleAlefNone = 0"));
-    assert!(lib.content.contains("SampleAlefConversion = 1"));
-    assert!(lib.content.contains("SampleAlefUnknown = 2"));
-    assert!(lib.content.contains("SampleAlefPanic = 3"));
-    assert!(lib.content.contains("SampleAlefInvalidHandle = 4"));
-    assert!(lib.content.contains("SampleAlefCancelled = 5"));
+    assert!(lib.content.contains("SampleErrorCodeNone = 0"));
+    assert!(lib.content.contains("SampleErrorCodeConversion = 1"));
+    assert!(lib.content.contains("SampleErrorCodeUnknown = 2"));
+    assert!(lib.content.contains("SampleErrorCodePanic = 3"));
+    assert!(lib.content.contains("SampleErrorCodeInvalidHandle = 4"));
+    assert!(lib.content.contains("SampleErrorCodeCancelled = 5"));
+    assert!(lib.content.contains("SampleErrorCodeInvalidArgument = 6"));
+    assert!(lib.content.contains("SampleErrorCodeInvalidJson = 7"));
     assert!(lib.content.contains("SampleLibRequestErrorUnavailable = 101"));
     assert!(lib.content.contains("SampleLibStorageErrorUnavailable = 102"));
     assert!(lib.content.contains("sample_lib::RequestError::InvalidInput =>"));
@@ -196,12 +198,12 @@ prefix = "sample"
         .collect();
     assert_eq!(
         members.len(),
-        7,
-        "expected six built-ins plus one taxonomy member: {members:?}"
+        9,
+        "expected eight built-ins plus one taxonomy member: {members:?}"
     );
     for member in &members {
         assert!(
-            member.starts_with("SampleAlef") || member.starts_with("SampleLib"),
+            member.starts_with("SampleErrorCode") || member.starts_with("SampleLib"),
             "member `{member}` is not namespaced and would collide in C's global scope"
         );
     }
@@ -411,6 +413,8 @@ fn catch_ffi_panic_preserves_a_more_specific_error_set_before_an_unrelated_panic
             panic_error_code => 3,
             invalid_handle_error_code => 4,
             cancelled_error_code => 5,
+            invalid_argument_error_code => 6,
+            invalid_json_error_code => 7,
         },
     );
 

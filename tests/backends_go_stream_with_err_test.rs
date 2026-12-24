@@ -24,7 +24,7 @@ const STREAM_HEADER: &str = r#"
 #include <string.h>
 
 typedef uint64_t TESTEngine;
-typedef uint64_t TESTAlefHandle;
+typedef uint64_t TestHandle;
 
 static int test_items_sent = 0;
 
@@ -33,21 +33,21 @@ static inline const char *test_last_error_context(void) { return test_items_sent
 
 static inline void test_engine_free(TESTEngine h) {}
 
-static inline TESTAlefHandle test_cancel_token_new(void) { return 7; }
-static inline int32_t test_cancel_token_cancel(TESTAlefHandle token) { return 0; }
-static inline void test_cancel_token_free(TESTAlefHandle token) {}
+static inline TestHandle test_cancel_token_new(void) { return 7; }
+static inline int32_t test_cancel_token_cancel(TestHandle token) { return 0; }
+static inline void test_cancel_token_free(TestHandle token) {}
 
-static inline TESTAlefHandle test_engine_crawl_stream_start_cancellable(TESTEngine self, TESTAlefHandle token) {
+static inline TestHandle test_engine_crawl_stream_start_cancellable(TESTEngine self, TestHandle token) {
     test_items_sent = 0;
     return 1;
 }
-static inline TESTAlefHandle test_engine_crawl_stream_next(TESTAlefHandle handle) {
+static inline TestHandle test_engine_crawl_stream_next(TestHandle handle) {
     test_items_sent += 1;
     return test_items_sent <= 2 ? 1 : 0;
 }
-static inline void test_engine_crawl_stream_free(TESTAlefHandle handle) {}
+static inline void test_engine_crawl_stream_free(TestHandle handle) {}
 
-static inline char *test_crawl_event_to_json(TESTAlefHandle chunk) {
+static inline char *test_crawl_event_to_json(TestHandle chunk) {
     static const char json[] = "{\"message\":\"x\"}";
     char *copy = (char *)malloc(sizeof(json));
     if (copy) {
@@ -55,7 +55,7 @@ static inline char *test_crawl_event_to_json(TESTAlefHandle chunk) {
     }
     return copy;
 }
-static inline void test_crawl_event_free(TESTAlefHandle chunk) {}
+static inline void test_crawl_event_free(TestHandle chunk) {}
 static inline void test_free_string(char *s) { free(s); }
 "#;
 

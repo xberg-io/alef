@@ -523,9 +523,9 @@ fn marshalled_dto_handle_uses_scalar_zero_sentinel() {
 /*
 #include <stdint.h>
 #include <stdlib.h>
-typedef uint64_t SAMPLEAlefHandle;
-static SAMPLEAlefHandle sample_config_from_json(char *value) {{ (void)value; return 0; }}
-static void sample_config_free(SAMPLEAlefHandle value) {{ (void)value; }}
+typedef uint64_t SampleHandle;
+static SampleHandle sample_config_from_json(char *value) {{ (void)value; return 0; }}
+static void sample_config_free(SampleHandle value) {{ (void)value; }}
 */
 import "C"
 import (

@@ -8,7 +8,7 @@ pub unsafe extern "C" fn {{ prefix }}_{{ enum_snake }}_from_i32(value: i32) -> i
     match value {
 {% for variant in variants %}        {{ variant.index }} => {{ variant.index }}, // {{ variant.name }}
 {% endfor %}        _ => {
-            set_last_error(1, "Invalid {{ enum_name }} variant");
+            set_last_error(ALEF_FFI_INVALID_ARGUMENT_ERROR, "Invalid {{ enum_name }} variant");
             -1
         }
     }

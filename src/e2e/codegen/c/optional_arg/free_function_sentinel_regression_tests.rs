@@ -94,9 +94,9 @@ fn an_omitted_optional_handle_param_with_unconfigured_arg_type_renders_zero() {
         "sample_ffi.h",
         concat!(
             "#include <stdint.h>\n",
-            "typedef uint64_t SAMPLEAlefHandle;\n",
-            "SAMPLEAlefHandle sample_list_batches(SAMPLEAlefHandle cursor);\n",
-            "void sample_batch_report_free(SAMPLEAlefHandle result);\n",
+            "typedef uint64_t SampleHandle;\n",
+            "SampleHandle sample_list_batches(SampleHandle cursor);\n",
+            "void sample_batch_report_free(SampleHandle result);\n",
         ),
     );
 }
@@ -143,9 +143,9 @@ fn an_omitted_optional_string_param_still_renders_null() {
         "sample_ffi.h",
         concat!(
             "#include <stdint.h>\n",
-            "typedef uint64_t SAMPLEAlefHandle;\n",
-            "SAMPLEAlefHandle sample_list_named(const char *prefix);\n",
-            "void sample_named_report_free(SAMPLEAlefHandle result);\n",
+            "typedef uint64_t SampleHandle;\n",
+            "SampleHandle sample_list_named(const char *prefix);\n",
+            "void sample_named_report_free(SampleHandle result);\n",
         ),
     );
 }

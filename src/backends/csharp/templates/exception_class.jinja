@@ -53,6 +53,8 @@ public class {{ class_name }} : Exception
     private static Exception CreateFromLastError(int code, string message)
     {
         if (code == {{ cancelled_code }}) return new OperationCanceledException(message);
+        if (code == {{ invalid_argument_code }}) return new NativeArgumentException(code, message);
+        if (code == {{ invalid_json_code }}) return new NativeJsonException(code, message);
 {% if has_base_error %}
 {% for line in variant_dispatch_lines %}
 {{ line }}
@@ -60,5 +62,21 @@ public class {{ class_name }} : Exception
         if (code == 2) return WithNativeCode(new {{ base_exception_class }}(message), code);
 {% endif %}
         return new {{ class_name }}(code, message);
+    }
+}
+
+/// <summary>A native call rejected an argument.</summary>
+public class NativeArgumentException : {{ class_name }}
+{
+    public NativeArgumentException(int code, string message) : base(code, message)
+    {
+    }
+}
+
+/// <summary>A native call rejected a JSON argument.</summary>
+public class NativeJsonException : {{ class_name }}
+{
+    public NativeJsonException(int code, string message) : base(code, message)
+    {
     }
 }

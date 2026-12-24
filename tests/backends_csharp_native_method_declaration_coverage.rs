@@ -169,6 +169,7 @@ fn visitor_config() -> ResolvedCrateConfig {
             prefix: None,
             error_style: "last_error".to_owned(),
             header_name: None,
+            abi_version: None,
             lib_name: None,
             visitor_callbacks: true,
             features: None,

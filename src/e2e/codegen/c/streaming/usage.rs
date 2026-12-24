@@ -61,7 +61,7 @@ impl UsageProbe {
         }
     }
 
-    pub(super) fn render_capture(&self, out: &mut String, prefix: &str, item: &str, result: &str, prefix_upper: &str) {
+    pub(super) fn render_capture(&self, out: &mut String, prefix: &str, item: &str, result: &str, handle_ty: &str) {
         if self.has_fields() {
             out.push_str(&crate::e2e::template_env::render(
                 "c/usage_capture.jinja",
@@ -69,7 +69,7 @@ impl UsageProbe {
                     fields => self.fields.iter().map(|field| crate::alef_context! {
                     local => &field.local, getter => crate::codegen::naming::ffi_field_accessor_symbol(prefix,&self.type_snake,&field.name),
                 }).collect::<Vec<_>>(), usage_type => &self.type_snake, prefix => prefix,
-                    item => item, result => result, prefix_upper => prefix_upper,
+                    item => item, result => result, handle_ty => handle_ty,
                 },
             ));
         }

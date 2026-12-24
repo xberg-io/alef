@@ -219,7 +219,7 @@ fn nested_optional_handle_type_comes_from_ir_when_config_mapping_is_absent() {
     )
     .expect("every hop resolves");
 
-    assert!(output.contains("SAMPLEAlefHandle summary_handle"), "{output}");
+    assert!(output.contains("SampleHandle summary_handle"), "{output}");
     assert!(output.contains("sample_extraction_result_summary(result)"), "{output}");
     assert!(output.contains("uint64_t summary_processed"), "{output}");
 }

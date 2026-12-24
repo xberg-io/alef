@@ -16,19 +16,19 @@ const OWNER_TYPE_HEADER: &str = r#"
 #include <stdlib.h>
 
 typedef uint64_t TESTApiEngine;
-typedef uint64_t TESTAlefHandle;
+typedef uint64_t TestHandle;
 
 static inline int32_t test_last_error_code(void) { return 0; }
 static inline const char *test_last_error_context(void) { return NULL; }
 static inline void test_api_engine_free(TESTApiEngine h) {}
-static inline TESTAlefHandle test_cancel_token_new(void) { return 1; }
-static inline int32_t test_cancel_token_cancel(TESTAlefHandle token) { return 0; }
-static inline void test_cancel_token_free(TESTAlefHandle token) {}
-static inline TESTAlefHandle test_api_engine_crawl_stream_start_cancellable(TESTApiEngine self, TESTAlefHandle token) { return 1; }
-static inline TESTAlefHandle test_api_engine_crawl_stream_next(TESTAlefHandle handle) { return 0; }
-static inline void test_api_engine_crawl_stream_free(TESTAlefHandle handle) {}
-static inline char *test_crawl_event_to_json(TESTAlefHandle chunk) { return NULL; }
-static inline void test_crawl_event_free(TESTAlefHandle chunk) {}
+static inline TestHandle test_cancel_token_new(void) { return 1; }
+static inline int32_t test_cancel_token_cancel(TestHandle token) { return 0; }
+static inline void test_cancel_token_free(TestHandle token) {}
+static inline TestHandle test_api_engine_crawl_stream_start_cancellable(TESTApiEngine self, TestHandle token) { return 1; }
+static inline TestHandle test_api_engine_crawl_stream_next(TestHandle handle) { return 0; }
+static inline void test_api_engine_crawl_stream_free(TestHandle handle) {}
+static inline char *test_crawl_event_to_json(TestHandle chunk) { return NULL; }
+static inline void test_crawl_event_free(TestHandle chunk) {}
 static inline void test_free_string(char *s) {}
 "#;
 

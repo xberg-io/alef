@@ -29,6 +29,8 @@ const REAL_DEPENDENCIES: &[&str] = &[
     "CoreErrorException.java",
     "PanicException.java",
     "OperationCancelledException.java",
+    "NativeArgumentException.java",
+    "NativeJsonException.java",
     "Callback.java",
     "FlowDecision.java",
 ];

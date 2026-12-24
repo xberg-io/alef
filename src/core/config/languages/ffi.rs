@@ -59,6 +59,11 @@ pub struct FfiConfig {
     #[serde(default = "default_error_style")]
     pub error_style: String,
     pub header_name: Option<String>,
+    /// Version of the generated C ABI. When set, the header defines `{PREFIX}_ABI_VERSION`, the
+    /// library exports `{prefix}_abi_version()`, and the Go, Java, C# and Zig bindings compare
+    /// the two when they load the library. Raise it on every incompatible ABI change.
+    #[serde(default)]
+    pub abi_version: Option<u32>,
     /// Native library name for Go cgo/Java Panama/C# P/Invoke (e.g., "sample_pack_ffi").
     /// Defaults to `{prefix}_ffi`.
     #[serde(default)]

@@ -81,11 +81,11 @@ fn whole_input_typed_file_snippet_constructs_and_owns_the_public_handle() {
         "sample_ffi.h",
         concat!(
             "#include <stdint.h>\n",
-            "typedef uint64_t SAMPLEAlefHandle;\n",
-            "SAMPLEAlefHandle sample_document_input_from_json(const char *json);\n",
-            "void sample_document_input_free(SAMPLEAlefHandle input);\n",
-            "SAMPLEAlefHandle sample_process(SAMPLEAlefHandle input);\n",
-            "void sample_document_result_free(SAMPLEAlefHandle result);\n",
+            "typedef uint64_t SampleHandle;\n",
+            "SampleHandle sample_document_input_from_json(const char *json);\n",
+            "void sample_document_input_free(SampleHandle input);\n",
+            "SampleHandle sample_process(SampleHandle input);\n",
+            "void sample_document_result_free(SampleHandle result);\n",
         ),
     );
 }
@@ -144,20 +144,20 @@ fn multiple_typed_args_and_ir_return_shape_match_the_public_abi() {
         rendered.contains("sample_convert(source_handle, settings_handle)"),
         "{rendered}"
     );
-    assert!(rendered.contains("SAMPLEAlefHandle result"), "{rendered}");
+    assert!(rendered.contains("SampleHandle result"), "{rendered}");
     assert!(!rendered.contains("ObsoleteOptions"), "{rendered}");
     compile_snippet(
         &rendered,
         "sample_ffi.h",
         concat!(
             "#include <stdint.h>\n",
-            "typedef uint64_t SAMPLEAlefHandle;\n",
-            "SAMPLEAlefHandle sample_source_input_from_json(const char *json);\n",
-            "SAMPLEAlefHandle sample_convert_settings_from_json(const char *json);\n",
-            "void sample_source_input_free(SAMPLEAlefHandle value);\n",
-            "void sample_convert_settings_free(SAMPLEAlefHandle value);\n",
-            "SAMPLEAlefHandle sample_convert(SAMPLEAlefHandle source, SAMPLEAlefHandle settings);\n",
-            "void sample_conversion_receipt_free(SAMPLEAlefHandle result);\n",
+            "typedef uint64_t SampleHandle;\n",
+            "SampleHandle sample_source_input_from_json(const char *json);\n",
+            "SampleHandle sample_convert_settings_from_json(const char *json);\n",
+            "void sample_source_input_free(SampleHandle value);\n",
+            "void sample_convert_settings_free(SampleHandle value);\n",
+            "SampleHandle sample_convert(SampleHandle source, SampleHandle settings);\n",
+            "void sample_conversion_receipt_free(SampleHandle result);\n",
         ),
     );
 }
@@ -180,7 +180,7 @@ fn optional_arg(name: &str, field: &str, arg_type: &str) -> crate::e2e::config::
 /// (e.g. `htm_convert(html, options)`): an absent optional `json_object` arg
 /// must render as the scalar `AlefHandle` "none" sentinel `0`, not the pointer
 /// sentinel `NULL` — the C ABI maps every `TypeRef::Named` param to
-/// `typedef uint64_t {PREFIX}AlefHandle`, so `NULL` is an incompatible
+/// `typedef uint64_t {Prefix}Handle`, so `NULL` is an incompatible
 /// pointer-to-integer conversion (`clang -Wint-conversion`) at the call site.
 #[test]
 fn absent_optional_json_object_arg_uses_the_handle_sentinel_not_null() {
@@ -243,9 +243,9 @@ fn absent_optional_json_object_arg_uses_the_handle_sentinel_not_null() {
         "sample_ffi.h",
         concat!(
             "#include <stdint.h>\n",
-            "typedef uint64_t SAMPLEAlefHandle;\n",
-            "SAMPLEAlefHandle sample_convert(const char *html, SAMPLEAlefHandle options);\n",
-            "void sample_conversion_result_free(SAMPLEAlefHandle result);\n",
+            "typedef uint64_t SampleHandle;\n",
+            "SampleHandle sample_convert(const char *html, SampleHandle options);\n",
+            "void sample_conversion_result_free(SampleHandle result);\n",
         ),
     );
 }
@@ -311,9 +311,9 @@ fn absent_optional_string_arg_still_uses_null_pointer_sentinel() {
         "sample_ffi.h",
         concat!(
             "#include <stdint.h>\n",
-            "typedef uint64_t SAMPLEAlefHandle;\n",
-            "SAMPLEAlefHandle sample_convert(const char *html, const char *format_hint);\n",
-            "void sample_conversion_result_free(SAMPLEAlefHandle result);\n",
+            "typedef uint64_t SampleHandle;\n",
+            "SampleHandle sample_convert(const char *html, const char *format_hint);\n",
+            "void sample_conversion_result_free(SampleHandle result);\n",
         ),
     );
 }
@@ -889,7 +889,7 @@ fn correctly_typed_string_argument_still_emits_against_a_string_parameter() {
         "sample_ffi.h",
         concat!(
             "#include <stdint.h>\n",
-            "typedef uint64_t SAMPLEAlefHandle;\n",
+            "typedef uint64_t SampleHandle;\n",
             "int32_t sample_configure(const char *config);\n",
         ),
     );
@@ -961,11 +961,11 @@ fn json_object_argument_still_constructs_a_handle_for_the_same_parameter() {
         "sample_ffi.h",
         concat!(
             "#include <stdint.h>\n",
-            "typedef uint64_t SAMPLEAlefHandle;\n",
-            "SAMPLEAlefHandle sample_sample_config_from_json(const char *json);\n",
-            "void sample_sample_config_free(SAMPLEAlefHandle value);\n",
-            "SAMPLEAlefHandle sample_process(SAMPLEAlefHandle config);\n",
-            "void sample_sample_receipt_free(SAMPLEAlefHandle result);\n",
+            "typedef uint64_t SampleHandle;\n",
+            "SampleHandle sample_sample_config_from_json(const char *json);\n",
+            "void sample_sample_config_free(SampleHandle value);\n",
+            "SampleHandle sample_process(SampleHandle config);\n",
+            "void sample_sample_receipt_free(SampleHandle result);\n",
         ),
     );
 }
@@ -1034,10 +1034,10 @@ fn returns_void_call_constructs_a_handle_for_a_json_object_arg_onto_a_handle_par
         "sample_ffi.h",
         concat!(
             "#include <stdint.h>\n",
-            "typedef uint64_t SAMPLEAlefHandle;\n",
-            "SAMPLEAlefHandle sample_sample_config_from_json(const char *json);\n",
-            "void sample_sample_config_free(SAMPLEAlefHandle value);\n",
-            "void sample_configure(SAMPLEAlefHandle config);\n",
+            "typedef uint64_t SampleHandle;\n",
+            "SampleHandle sample_sample_config_from_json(const char *json);\n",
+            "void sample_sample_config_free(SampleHandle value);\n",
+            "void sample_configure(SampleHandle config);\n",
         ),
     );
 }
@@ -1096,13 +1096,13 @@ fn bytes_result_client_method_still_constructs_a_handle_for_a_json_object_arg() 
         "sample_ffi.h",
         concat!(
             "#include <stdint.h>\n",
-            "typedef uint64_t SAMPLEAlefHandle;\n",
-            "SAMPLEAlefHandle sample_client_new(const char *api_key, const char *base_url, ",
+            "typedef uint64_t SampleHandle;\n",
+            "SampleHandle sample_client_new(const char *api_key, const char *base_url, ",
             "uint64_t timeout_ms, uint32_t max_retries, const char *user_agent);\n",
-            "void sample_default_client_free(SAMPLEAlefHandle client);\n",
-            "SAMPLEAlefHandle sample_sample_transcribe_request_from_json(const char *json);\n",
-            "void sample_sample_transcribe_request_free(SAMPLEAlefHandle value);\n",
-            "int32_t sample_default_client_transcribe(SAMPLEAlefHandle client, SAMPLEAlefHandle request, ",
+            "void sample_default_client_free(SampleHandle client);\n",
+            "SampleHandle sample_sample_transcribe_request_from_json(const char *json);\n",
+            "void sample_sample_transcribe_request_free(SampleHandle value);\n",
+            "int32_t sample_default_client_transcribe(SampleHandle client, SampleHandle request, ",
             "uint8_t **out_ptr, uintptr_t *out_len, uintptr_t *out_cap);\n",
             "void sample_free_bytes(uint8_t *ptr, uintptr_t len, uintptr_t cap);\n",
         ),

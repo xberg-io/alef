@@ -5,7 +5,7 @@
             .map(|owner_ref| owner_ref.{{ method_name }}({{ meta_args }}handler).map(|_| ()))
     }) {
         Ok(Some(Ok(()))) => 0,
-        Ok(Some(Err(error))) => { set_last_error(2, &error.to_string()); 1 }
+        Ok(Some(Err(error))) => { set_last_error_from(&error, &error.to_string()); 1 }
         Ok(None) => 1,
         Err(error) => { set_handle_error(&error); 1 }
     }

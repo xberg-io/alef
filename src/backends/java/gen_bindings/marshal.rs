@@ -509,7 +509,7 @@ impl HelperNeeds {
 /// hierarchy as "FFI call failed", which would bury the cancellation under a nested cause. The
 /// name avoids `CancelledException` because an error enum may declare its own `Cancelled`
 /// variant, whose class this table would otherwise shadow. ~keep
-pub(crate) const INFRASTRUCTURE_ERROR_CLASSES: [(&str, u32, &str); 4] = [
+pub(crate) const INFRASTRUCTURE_ERROR_CLASSES: [(&str, u32, &str); 6] = [
     (
         "ConversionErrorException",
         crate::core::ir::ApiSurface::FFI_ERROR_CODE_CONVERSION,
@@ -529,6 +529,16 @@ pub(crate) const INFRASTRUCTURE_ERROR_CLASSES: [(&str, u32, &str); 4] = [
         "OperationCancelledException",
         crate::core::ir::ApiSurface::FFI_ERROR_CODE_CANCELLED,
         "Exception thrown when a native call is cancelled through its cancellation token.",
+    ),
+    (
+        "NativeArgumentException",
+        crate::core::ir::ApiSurface::FFI_ERROR_CODE_INVALID_ARGUMENT,
+        "Exception thrown when a native call rejects an argument.",
+    ),
+    (
+        "NativeJsonException",
+        crate::core::ir::ApiSurface::FFI_ERROR_CODE_INVALID_JSON,
+        "Exception thrown when a native call rejects a JSON argument.",
     ),
 ];
 
@@ -739,7 +749,7 @@ mod typed_error_tests {
                     .map(|entry| (entry.code, format!("{}Exception", entry.variant))),
             )
             .collect();
-        assert_eq!(expected.len(), 6, "expected 4 infrastructure + 2 taxonomy exceptions");
+        assert_eq!(expected.len(), 8, "expected 6 infrastructure + 2 taxonomy exceptions");
 
         for (code, class_name) in &expected {
             let arm = format!("case {code} -> new {class_name}(msg);");

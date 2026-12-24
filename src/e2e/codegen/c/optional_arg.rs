@@ -3,7 +3,7 @@
 //! JSON-string lowering for a present one.
 //!
 //! The C ABI represents every opaque/named type (`TypeRef::Named`, bare or `Optional<_>`) as
-//! the scalar generational handle `AlefHandle` (`typedef uint64_t {PREFIX}AlefHandle`) -- see
+//! the scalar generational handle `AlefHandle` (`typedef uint64_t {Prefix}Handle`) -- see
 //! `src/backends/ffi/type_map.rs::c_param_optional`/`c_return_optional`. An absent optional
 //! argument of that kind must therefore use `0` as its "none" sentinel, matching the FFI bridge
 //! codegen's own convention (`src/backends/ffi/gen_bindings/helpers.rs::ffi_null_return_value`,

@@ -136,7 +136,7 @@ pub(super) fn render_streaming_test_function(
 ) {
     // cbindgen's `[export] prefix` (shouty-snake), not a bare uppercase — see
     // `c_consumer::export_type_prefix`. ~keep
-    let prefix_upper = crate::codegen::c_consumer::export_type_prefix(prefix);
+    let handle_ty = crate::codegen::c_consumer::handle_type(prefix);
     let owner_snake = streaming.owner_type.to_snake_case();
     let request_type_pascal = &streaming.request_type;
     let request_type_snake = request_type_pascal.to_snake_case();
@@ -175,7 +175,7 @@ pub(super) fn render_streaming_test_function(
                 let escaped = escape_c(&json_str);
                 let _ = writeln!(
                     out,
-                    "    {prefix_upper}AlefHandle {var_name} = \
+                    "    {handle_ty} {var_name} = \
                          {prefix}_{request_type_snake}_from_json(\"{escaped}\");"
                 );
                 let _ = writeln!(out, "    assert({var_name} != 0 && \"failed to build request\");");
@@ -211,7 +211,7 @@ pub(super) fn render_streaming_test_function(
         let _ = writeln!(out, "    const char* _base_url_arg = use_mock ? base_url_buf : NULL;");
         let _ = writeln!(
             out,
-            "    {prefix_upper}AlefHandle client = {prefix}_{client_factory}(api_key, _base_url_arg, (uint64_t)-1, (uint32_t)-1, NULL);"
+            "    {handle_ty} client = {prefix}_{client_factory}(api_key, _base_url_arg, (uint64_t)-1, (uint32_t)-1, NULL);"
         );
     } else if has_mock {
         let _ = writeln!(out, "    const char* mock_base = getenv(\"MOCK_SERVER_URL\");");
@@ -227,27 +227,27 @@ pub(super) fn render_streaming_test_function(
         // request deadline) and breaks every HTTP fixture.
         let _ = writeln!(
             out,
-            "    {prefix_upper}AlefHandle client = {prefix}_{client_factory}(\"test-key\", base_url, (uint64_t)-1, (uint32_t)-1, NULL);"
+            "    {handle_ty} client = {prefix}_{client_factory}(\"test-key\", base_url, (uint64_t)-1, (uint32_t)-1, NULL);"
         );
     } else if documentation_snippet {
         let _ = writeln!(
             out,
-            "    {prefix_upper}AlefHandle client = {prefix}_{client_factory}(api_key, NULL, (uint64_t)-1, (uint32_t)-1, NULL);"
+            "    {handle_ty} client = {prefix}_{client_factory}(api_key, NULL, (uint64_t)-1, (uint32_t)-1, NULL);"
         );
     } else {
         let _ = writeln!(
             out,
-            "    {prefix_upper}AlefHandle client = {prefix}_{client_factory}(\"test-key\", NULL, (uint64_t)-1, (uint32_t)-1, NULL);"
+            "    {handle_ty} client = {prefix}_{client_factory}(\"test-key\", NULL, (uint64_t)-1, (uint32_t)-1, NULL);"
         );
     }
     let _ = writeln!(out, "    assert(client != 0 && \"failed to create client\");");
 
     // The streaming opaque handle is a Rust type named `{Prefix}{Owner}{Method}StreamHandle`;
     // cbindgen additionally prepends the configured uppercase type-name `prefix` (e.g. `SAMPLELLM`),
-    // exactly as it does for ordinary opaque handle types like `{prefix_upper}{owner_type}`.
+    // exactly as it does for ordinary opaque handle types like `{PREFIX}{OwnerType}`.
     let _ = writeln!(
         out,
-        "    {prefix_upper}AlefHandle stream_handle = \
+        "    {handle_ty} stream_handle = \
          {stream_start}(client, {req_handle});"
     );
 
@@ -255,7 +255,7 @@ pub(super) fn render_streaming_test_function(
         out.push_str(&crate::e2e::template_env::render(
             "c/stream_error.c.jinja",
             crate::alef_context! {
-                prefix => prefix, prefix_upper => prefix_upper, stream_next => stream_next,
+                prefix => prefix, handle_ty => handle_ty, stream_next => stream_next,
                 item_type_snake => item_type_snake,
             },
         ));
@@ -301,17 +301,14 @@ pub(super) fn render_streaming_test_function(
     let _ = writeln!(out);
 
     let _ = writeln!(out, "    while (1) {{");
-    let _ = writeln!(
-        out,
-        "        {prefix_upper}AlefHandle {result_var} = {stream_next}(stream_handle);"
-    );
+    let _ = writeln!(out, "        {handle_ty} {result_var} = {stream_next}(stream_handle);");
     out.push_str(&crate::e2e::template_env::render(
         "c/stream_exhausted_branch.jinja",
         crate::alef_context! { result_var => result_var, prefix => prefix },
     ));
     let _ = writeln!(out, "        chunks_count++;");
-    usage.render_capture(out, prefix, &item_type_snake, result_var, &prefix_upper);
-    content.render_capture(out, prefix, result_var, &prefix_upper);
+    usage.render_capture(out, prefix, &item_type_snake, result_var, &handle_ty);
+    content.render_capture(out, prefix, result_var, &handle_ty);
     let _ = writeln!(out, "        {prefix}_{item_type_snake}_free({result_var});");
     let _ = writeln!(out, "    }}");
     let _ = writeln!(out, "    {stream_free}(stream_handle);");
@@ -746,7 +743,7 @@ mod stream_completion_signal_tests {
         let body = usage_driver("usage.total_tokens", &usage_type_defs());
         for expected in [
             "uint64_t last_usage_total_tokens = 0;",
-            "MYLIBAlefHandle chunk_usage = mylib_stream_chunk_usage(chunk);",
+            "MylibHandle chunk_usage = mylib_stream_chunk_usage(chunk);",
             "last_usage_total_tokens = mylib_usage_total_tokens(chunk_usage);",
             "mylib_usage_free(chunk_usage);",
             "assert(usage_seen && last_usage_total_tokens == 18ULL && \"equals assertion failed\");",

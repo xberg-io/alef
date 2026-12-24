@@ -10,5 +10,5 @@ let snapshot_ptr = match locked_handle_ptr::<{{ handle_qualified }}>(&mut __alef
 let snapshot = unsafe { &*snapshot_ptr };
 let obj: {{ qualified }} = match serde_json::from_str(&snapshot.json) {
     Ok(value) => value,
-    Err(error) => { set_last_error(2, &error.to_string()); {{ fail_ret }} }
+    Err(error) => { set_last_error(ALEF_FFI_CONVERSION_ERROR, &error.to_string()); {{ fail_ret }} }
 };

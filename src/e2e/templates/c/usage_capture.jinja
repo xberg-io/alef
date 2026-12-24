@@ -1,4 +1,4 @@
-        {{ prefix_upper }}AlefHandle chunk_usage = {{ prefix }}_{{ item }}_usage({{ result }});
+        {{ handle_ty }} chunk_usage = {{ prefix }}_{{ item }}_usage({{ result }});
         usage_seen = 0;
 {% for field in fields %}        {{ field.local }} = 0;
 {% endfor %}        if (chunk_usage != 0) {

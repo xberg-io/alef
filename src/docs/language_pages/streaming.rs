@@ -705,7 +705,7 @@ mod tests {
         let adapter = make_adapter("chat_stream", "DefaultClient", "ChatChunk");
         let method = make_method("chat_stream", vec![], TypeRef::Unit, false, false, None);
         let example = streaming_c_example(&adapter, &method, "DefaultClient", "ChatChunk", TEST_PREFIX);
-        let expected = "HTMAlefHandle stream = \
+        let expected = "HtmHandle stream = \
                          htm_default_client_chat_stream_start(instance, req);\n\
                          while (stream != NULL) {\n    \
                          HTMChatChunk *chunk = htm_default_client_chat_stream_next(stream);\n    \

@@ -6,8 +6,17 @@ use crate::adapters::async_method::callable_test_support;
 /// runtime the generated crate already shares between all blocking calls.
 #[test]
 fn stream_handles_share_the_process_runtime_instead_of_building_one_per_handle() {
-    let body = gen_stream_handle_functions("sample", "Engine", "public_events", "events", "Item", "u32", "sample")
-        .expect("stream handle generation");
+    let body = gen_stream_handle_functions(
+        "sample",
+        "Engine",
+        "public_events",
+        "events",
+        "Item",
+        "u32",
+        "sample",
+        false,
+    )
+    .expect("stream handle generation");
 
     assert!(
         !body.contains("Builder::new_multi_thread()"),
@@ -41,8 +50,17 @@ fn stream_handles_share_the_process_runtime_instead_of_building_one_per_handle()
 /// while the handle is still open.
 #[test]
 fn stream_next_polls_outside_the_stream_lock_and_restores_only_while_open() {
-    let body = gen_stream_handle_functions("sample", "Engine", "public_events", "events", "Item", "u32", "sample")
-        .expect("stream handle generation");
+    let body = gen_stream_handle_functions(
+        "sample",
+        "Engine",
+        "public_events",
+        "events",
+        "Item",
+        "u32",
+        "sample",
+        false,
+    )
+    .expect("stream handle generation");
     syn::parse_file(&body).expect("the generated stream handle is valid Rust");
     let next = body
         .split("#[unsafe(no_mangle)]")
@@ -78,8 +96,17 @@ fn stream_next_polls_outside_the_stream_lock_and_restores_only_while_open() {
 /// removed (the FFI analogue of PHP's `close()` flag and JNI's live-chunk gate).
 #[test]
 fn free_marks_the_stream_closed_before_detaching_so_a_late_poll_drops_its_chunk() {
-    let body = gen_stream_handle_functions("sample", "Engine", "public_events", "events", "Item", "u32", "sample")
-        .expect("stream handle generation");
+    let body = gen_stream_handle_functions(
+        "sample",
+        "Engine",
+        "public_events",
+        "events",
+        "Item",
+        "u32",
+        "sample",
+        false,
+    )
+    .expect("stream handle generation");
     let free = body
         .split("#[unsafe(no_mangle)]")
         .find(|shim| shim.contains("fn sample_engine_public_events_free("))
@@ -105,8 +132,17 @@ fn free_marks_the_stream_closed_before_detaching_so_a_late_poll_drops_its_chunk(
 /// with a streaming method rejected with E0107; a parse-only test cannot see that. ~keep
 #[test]
 fn every_stream_handle_mut_call_names_both_generic_arguments() {
-    let body = gen_stream_handle_functions("sample", "Engine", "public_events", "events", "Item", "u32", "sample")
-        .expect("stream handle generation");
+    let body = gen_stream_handle_functions(
+        "sample",
+        "Engine",
+        "public_events",
+        "events",
+        "Item",
+        "u32",
+        "sample",
+        false,
+    )
+    .expect("stream handle generation");
     let mut calls = 0;
     for (index, _) in body.match_indices("with_handle_mut::<") {
         let rest = &body[index + "with_handle_mut::<".len()..];
@@ -132,8 +168,17 @@ fn stream_handles_compile_the_configured_core_dispatch_with_one_borrow() {
     ];
     let mut calls = Vec::new();
     for (path, expected) in paths {
-        let body =
-            gen_stream_handle_functions("sample", "Engine", "public_events", path, "Item", "u32", "sample").unwrap();
+        let body = gen_stream_handle_functions(
+            "sample",
+            "Engine",
+            "public_events",
+            path,
+            "Item",
+            "u32",
+            "sample",
+            false,
+        )
+        .unwrap();
         let call = callable_test_support::awaited_core_call(&body);
         assert!(
             !call.contains("& client_ref"),
@@ -143,15 +188,33 @@ fn stream_handles_compile_the_configured_core_dispatch_with_one_borrow() {
     }
     assert_eq!(calls.len(), 6);
     callable_test_support::verify_dispatch(&calls, false);
-    let error = gen_stream_handle_functions("sample", "Engine", "public_events", "events()", "Item", "u32", "sample")
-        .unwrap_err();
+    let error = gen_stream_handle_functions(
+        "sample",
+        "Engine",
+        "public_events",
+        "events()",
+        "Item",
+        "u32",
+        "sample",
+        false,
+    )
+    .unwrap_err();
     assert!(error.to_string().contains("parsing adapter Rust callable"));
 }
 
 #[test]
 fn should_refuse_to_poll_a_stream_opened_before_fork() {
-    let body = gen_stream_handle_functions("sample", "Engine", "public_events", "events", "Item", "u32", "sample")
-        .expect("stream handle generation");
+    let body = gen_stream_handle_functions(
+        "sample",
+        "Engine",
+        "public_events",
+        "events",
+        "Item",
+        "u32",
+        "sample",
+        false,
+    )
+    .expect("stream handle generation");
     assert!(body.contains("process: std::process::id(),"), "{body}");
     assert!(body.contains("the stream was opened before fork"), "{body}");
     assert!(body.contains("std::mem::forget(slot.take());"), "{body}");

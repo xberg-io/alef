@@ -68,8 +68,8 @@ fn eliding_error_at_the_boundary_can_alias_two_variants_of_one_type() {
 
 #[test]
 fn ffi_builtin_error_code_prefix_namespaces_members_per_project() {
-    assert_eq!(ffi_builtin_error_code_prefix("sample"), "SampleAlef");
-    assert_eq!(ffi_builtin_error_code_prefix("ts_pack"), "TsPackAlef");
+    assert_eq!(ffi_builtin_error_code_prefix("sample"), "SampleErrorCode");
+    assert_eq!(ffi_builtin_error_code_prefix("ts_pack"), "TsPackErrorCode");
     assert_ne!(
         ffi_builtin_error_code_prefix("sample"),
         ffi_builtin_error_code_prefix("other")

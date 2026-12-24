@@ -3,7 +3,7 @@
     let {{ name }}_rs = match unsafe { std::ffi::CStr::from_ptr({{ name }}) }.to_str() {
         Ok(s) => s,
         Err(_) => {
-            set_last_error(1, "Invalid UTF-8 in {{ name }} parameter");
+            set_last_error(ALEF_FFI_INVALID_ARGUMENT_ERROR, "Invalid UTF-8 in {{ name }} parameter");
             return 0;
         }
     };

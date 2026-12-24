@@ -21,8 +21,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking** (PHP, R, Dart): a trait-bridge callback that returns a value outside the integer return type fails,
   or returns the default with a warning when the Rust method is infallible, instead of being cast. In R a fallible
   callback that returns no number now fails as well (#1241).
+### Changed (breaking C ABI and generated bindings)
+
+- FFI: bad arguments and bad JSON have their own last-error codes. A null pointer, invalid UTF-8, an unknown enum
+  value or an out-of-range index is now `InvalidArgument = 6` (was 1), and JSON that does not parse is
+  `InvalidJson = 7` (was 2). Failing to serialize a result or read a stored value is `Conversion = 1` (was 2).
+  Errors returned by constructors and service APIs keep their `#[alef(error_code = N)]` code, or 2, instead of a
+  fixed 1 or 2. C# and Java throw `NativeArgumentException` and `NativeJsonException` for 6 and 7. C# picks the
+  exception class of a variant with an `error_code` by that number, and matches message prefixes only for variants
+  without one (#1237).
+- FFI header: generator-declared types lose the export prefix. `XBERGAlefHandle` is now `XbergHandle`,
+  `XBERGAlefFfiErrorCode` is `XbergErrorCode`, its members `XbergAlefNone`, `XbergAlefConversion`, ... are
+  `XbergErrorCodeNone`, `XbergErrorCodeConversion`, ..., and `XBERGXbergOcrBackendVTable` is
+  `XbergOcrBackendVTable` (likewise the visitor context and callback structs). Your own types keep the prefix.
+  The `*_alef_take_factory_bytes` exports are no longer declared in the header. Regenerate the header and every
+  binding together, and rename these types in hand-written C (#1237).
+- FFI: a call no longer holds a handle's lock while it runs if the handle is a `Clone` type passed by shared
+  reference (receiver or parameter) or by value; the call works on a copy. Calls on one handle now run
+  concurrently. A change the call makes through interior mutability held by value stays in the copy, and freeing
+  the handle during the call drops the registry's object at once. `&mut` and non-`Clone` handles are unchanged
+  (#1237).
 
 ### Added
+
+- `[crates.ffi] abi_version`: the header defines `{PREFIX}_ABI_VERSION`, the library exports
+  `{prefix}_abi_version()`, and Go, Java and C# refuse to load a library with another version. Zig checks the
+  header at compile time and exposes `checkAbiVersion()`, which you call yourself because Zig has no load hook.
+  Nothing is emitted when unset (#1237).
 
 - `[crates.node] u64_as_bigint`: opt-in `bigint` mapping for Rust `u64`, `Option<u64>` and containers of `u64`.
   Results are `bigint`; inputs accept a `bigint` or a safe-integer `number` and reject negative, overflowing and
@@ -70,6 +95,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Ruby and Elixir visitor contexts passed every number through `i64`, so large unsigned values turned negative and
   floats were truncated. R visitor contexts and callback arguments no longer round 64-bit integers or wrap `u32`; an
   integer an R double cannot hold exactly raises an error (#1241).
+- FFI: creating a handle no longer scans every slot; freed slots are kept on a free list (#1237).
+
 - WASM: a method of an opaque type that takes or returns an excluded type is no longer wrapped; the
   wrapper named a type the generated crate does not declare. The opaque type itself is still wrapped
   (part of #1235).

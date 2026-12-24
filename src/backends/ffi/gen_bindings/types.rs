@@ -369,7 +369,7 @@ pub unsafe extern "C" fn {prefix}_{type_snake}_{field_name}_get(handle: AlefHand
     let element = with_handle::<{qualified}, _>(handle, |obj| {element_expr});
     match element {{
         Err(error) => {{ set_handle_error(&error); 0 }}
-        Ok(None) => {{ set_last_error(1, "index out of range"); 0 }}
+        Ok(None) => {{ set_last_error(ALEF_FFI_INVALID_ARGUMENT_ERROR, "index out of range"); 0 }}
         Ok(Some(value)) => match insert_handle::<{element_path}>({value_expr}) {{
             Ok(handle) => handle,
             Err(error) => {{ set_handle_error(&error); 0 }}
@@ -1081,6 +1081,8 @@ pub(super) fn gen_opaque_static_constructor(
         core_import,
         path_map,
         enum_names,
+        // A constructor takes no registry guards, so there is no lock to release early. ~keep
+        clone_types: &AHashSet::new(),
     };
     if cancellable {
         out.push_str(&crate::backends::ffi::template_env::render(
@@ -1178,7 +1180,7 @@ pub(super) fn gen_opaque_static_constructor(
         out.push_str("            Err(error) => { set_handle_error(&error); 0 },\n");
         out.push_str("        },\n");
         out.push_str("        Err(e) => {\n");
-        out.push_str("            set_last_error(1, &e.to_string());\n");
+        out.push_str("            set_last_error_from(&e, &e.to_string());\n");
         out.push_str("            0\n");
         out.push_str("        }\n");
         out.push_str("    }\n");

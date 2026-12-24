@@ -11,7 +11,7 @@ pub unsafe extern "C" fn {{ prefix }}_free_bytes(ptr: *mut u8, len: usize, cap: 
             return;
         }
         if len != cap {
-            set_last_error(1, "invalid byte buffer metadata: len and cap differ");
+            set_last_error(ALEF_FFI_INVALID_ARGUMENT_ERROR, "invalid byte buffer metadata: len and cap differ");
             return;
         }
         // SAFETY: The library returns a Box<[u8]> allocation and reports its length

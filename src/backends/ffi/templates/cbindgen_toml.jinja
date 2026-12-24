@@ -17,6 +17,12 @@ after_includes = {{ after_includes }}
 prefix = "{{ prefix_upper }}"
 include = ["AlefFfiErrorCode"]
 exclude = [{% for name in export_exclude %}"{{ name }}"{% if not loop.last %}, {% endif %}{% endfor %}]
+renaming_overrides_prefixing = true
+
+[export.rename]
+{% for rust_name, header_name in renames %}
+"{{ rust_name }}" = "{{ header_name }}"
+{% endfor %}
 
 [fn]
 args = "vertical"

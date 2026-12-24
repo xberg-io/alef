@@ -113,6 +113,11 @@ impl ResolvedCrateConfig {
         }
     }
 
+    /// The configured C ABI version; `None` emits no version define, function or load check.
+    pub fn ffi_abi_version(&self) -> Option<u32> {
+        self.ffi.as_ref().and_then(|f| f.abi_version)
+    }
+
     /// Get the FFI header name.
     ///
     /// Returns `[ffi] header_name` if set, otherwise `"{ffi_prefix}.h"`.

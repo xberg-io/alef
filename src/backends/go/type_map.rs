@@ -147,7 +147,7 @@ pub fn go_optional_field_type(field: &FieldDef) -> Cow<'static, str> {
 }
 
 /// Returns the emitted C name of alef's scalar generational handle type, as cbindgen names
-/// it in the generated header (e.g. `HTMAlefHandle`).
+/// it in the generated header (e.g. `HtmHandle`).
 ///
 /// `backends::ffi::type_map::c_param_optional`/`c_return_optional` map every
 /// `TypeRef::Named` value to this handle unconditionally — never to an opaque pointer — so
@@ -159,7 +159,7 @@ pub fn go_optional_field_type(field: &FieldDef) -> Cow<'static, str> {
 /// plain uppercase disagrees whenever the prefix has an internal word boundary (`SampleCore` ->
 /// `SAMPLE_CORE` vs `SAMPLECORE`). ~keep
 pub fn alef_handle_c_type(ffi_prefix: &str) -> String {
-    format!("{}AlefHandle", c_consumer::export_type_prefix(ffi_prefix))
+    c_consumer::handle_type(ffi_prefix)
 }
 
 /// Maps a TypeRef to its Go type representation.
@@ -274,13 +274,13 @@ mod tests {
         // prefix like `sample_core` already contains its own underscore, so both formulas
         // would produce the same string and this test would pass even against the pre-fix
         // `.to_uppercase()` formula. ~keep
-        let expected = format!("{}AlefHandle", c_consumer::export_type_prefix("SampleCore"));
-        assert_eq!(expected, "SAMPLE_COREAlefHandle");
+        let expected = c_consumer::handle_type("SampleCore");
+        assert_eq!(expected, "SampleCoreHandle");
 
         assert_eq!(alef_handle_c_type("SampleCore"), expected);
         // Negative control: this is exactly what the pre-fix `ffi_prefix.to_uppercase()`
         // formula produced.
-        assert_ne!(alef_handle_c_type("SampleCore"), "SAMPLECOREAlefHandle");
+        assert_ne!(alef_handle_c_type("SampleCore"), "SAMPLECOREHandle");
     }
 
     #[test]

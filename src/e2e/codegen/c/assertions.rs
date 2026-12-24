@@ -111,7 +111,7 @@ fn step_prefixed_segment(
 struct PlainSegmentArgs<'a> {
     out: &'a mut String,
     prefix: &'a str,
-    prefix_upper: &'a str,
+    handle_ty: &'a str,
     raw_field: &'a str,
     resolved: &'a str,
     segment: &'a str,
@@ -137,7 +137,7 @@ fn step_plain_segment(args: PlainSegmentArgs<'_>) -> anyhow::Result<SegmentStep>
     let PlainSegmentArgs {
         out,
         prefix,
-        prefix_upper,
+        handle_ty,
         raw_field,
         resolved,
         segment,
@@ -169,7 +169,7 @@ fn step_plain_segment(args: PlainSegmentArgs<'_>) -> anyhow::Result<SegmentStep>
         step_leaf_segment(StepLeafSegmentArgs {
             out,
             prefix,
-            prefix_upper,
+            handle_ty,
             raw_field,
             resolved,
             segment,
@@ -188,7 +188,7 @@ fn step_plain_segment(args: PlainSegmentArgs<'_>) -> anyhow::Result<SegmentStep>
         step_intermediate_segment(StepIntermediateSegmentArgs {
             out,
             prefix,
-            prefix_upper,
+            handle_ty,
             raw_field,
             resolved,
             segment,
@@ -400,7 +400,7 @@ fn step_bracket_segment(
 struct StepLeafSegmentArgs<'a> {
     out: &'a mut String,
     prefix: &'a str,
-    prefix_upper: &'a str,
+    handle_ty: &'a str,
     raw_field: &'a str,
     resolved: &'a str,
     segment: &'a str,
@@ -424,7 +424,7 @@ fn step_leaf_segment(args: StepLeafSegmentArgs<'_>) -> anyhow::Result<SegmentSte
     let StepLeafSegmentArgs {
         out,
         prefix,
-        prefix_upper,
+        handle_ty,
         raw_field,
         resolved,
         segment,
@@ -460,7 +460,7 @@ fn step_leaf_segment(args: StepLeafSegmentArgs<'_>) -> anyhow::Result<SegmentSte
     if try_emit_enum_accessor(
         out,
         prefix,
-        prefix_upper,
+        handle_ty,
         raw_field,
         seg_snake,
         &walk.current_snake_type,
@@ -483,16 +483,13 @@ fn step_leaf_segment(args: StepLeafSegmentArgs<'_>) -> anyhow::Result<SegmentSte
         let handle_var = format!("{seg_snake}_handle");
         let opaque_snake = opaque_type.to_snake_case();
         if !intermediate_handles.iter().any(|(h, _)| h == &handle_var) {
-            let _ = writeln!(
-                out,
-                "    {prefix_upper}AlefHandle {handle_var} = {accessor_fn}({current_handle});"
-            );
+            let _ = writeln!(out, "    {handle_ty} {handle_var} = {accessor_fn}({current_handle});");
             intermediate_handles.push((handle_var.clone(), opaque_snake.clone()));
         }
         // Treat the handle itself as the local_var for later assertions.
         // Map local_var → handle_var so render_assertion uses the handle name.
         if local_var != handle_var {
-            let _ = writeln!(out, "    {prefix_upper}AlefHandle {local_var} = {handle_var};");
+            let _ = writeln!(out, "    {handle_ty} {local_var} = {handle_var};");
         }
         // return type name so caller can register opaque handle cleanup
         return Ok(SegmentStep::Done(Some(NestedLeafOutcome::Typed(opaque_snake))));
@@ -531,7 +528,7 @@ fn step_leaf_segment(args: StepLeafSegmentArgs<'_>) -> anyhow::Result<SegmentSte
 struct StepIntermediateSegmentArgs<'a> {
     out: &'a mut String,
     prefix: &'a str,
-    prefix_upper: &'a str,
+    handle_ty: &'a str,
     raw_field: &'a str,
     resolved: &'a str,
     segment: &'a str,
@@ -555,7 +552,7 @@ fn step_intermediate_segment(args: StepIntermediateSegmentArgs<'_>) -> anyhow::R
     let StepIntermediateSegmentArgs {
         out,
         prefix,
-        prefix_upper,
+        handle_ty,
         raw_field,
         resolved,
         segment,
@@ -635,7 +632,7 @@ fn step_intermediate_segment(args: StepIntermediateSegmentArgs<'_>) -> anyhow::R
     if !intermediate_handles.iter().any(|(h, _)| h == &handle_var) {
         let _ = writeln!(
             out,
-            "    {prefix_upper}AlefHandle {handle_var} = \
+            "    {handle_ty} {handle_var} = \
              {accessor_fn}({current_handle});"
         );
         let _ = writeln!(out, "    assert({handle_var} != 0);");

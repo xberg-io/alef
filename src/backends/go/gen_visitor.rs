@@ -38,16 +38,17 @@ mod helpers;
 use helpers::{helper_c_param_setup, helper_call_args, helper_params};
 pub(crate) use helpers::{supports_options_visitor_function, visitor_helper_name};
 
-/// Derive the cbindgen-generated C type name for a Rust FFI type.
+/// Derive the header's C type name for a type the FFI generator declares.
 ///
-/// cbindgen prepends its shouty-snake-cased `[export] prefix` to the Rust struct name
-/// verbatim, not a plain uppercase (see `c_consumer::export_type_prefix`). Example:
-/// prefix="abc", Rust name="AbcRendererVTable" → "ABCAbcRendererVTable".
-///
-/// Note: the Rust struct name already includes the pascal-case prefix segment (e.g. `Htm`).
+/// `gen_cbindgen_toml` renames the `AlefHandle` alias to `{Prefix}Handle` and exports every
+/// other generator-declared type (`{Prefix}VisitorCallbacks`, `{Prefix}Context`, ...) under its
+/// Rust name, without the `[export] prefix`. ~keep
 pub(crate) fn ffi_c_type_name(ffi_prefix: &str, rust_basename: &str) -> String {
-    let prefix_upper = crate::codegen::c_consumer::export_type_prefix(ffi_prefix);
-    format!("{prefix_upper}{rust_basename}")
+    if rust_basename == "AlefHandle" {
+        crate::codegen::c_consumer::handle_type(ffi_prefix)
+    } else {
+        rust_basename.to_owned()
+    }
 }
 
 /// A single visitor callback specification.
@@ -365,13 +366,7 @@ pub fn gen_visitor_file(
 
     out.push_str(&hash::header(CommentStyle::DoubleSlash));
 
-    let pascal_prefix = {
-        let mut chars = ffi_prefix.chars();
-        match chars.next() {
-            None => String::new(),
-            Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-        }
-    };
+    let pascal_prefix = heck::ToPascalCase::to_pascal_case(ffi_prefix);
     let _ = vtable_trait_name;
     let visitor_handle_rust_name = format!("{pascal_prefix}Visitor");
     let visitor_handle_c_type = ffi_c_type_name(ffi_prefix, &visitor_handle_rust_name);
@@ -951,13 +946,13 @@ mod tests {
              `go vet` rejects as possible misuse of unsafe.Pointer, got:\n{out}"
         );
 
-        assert_eq!(handle_c_type, "HTMAlefHandle");
+        assert_eq!(handle_c_type, "HtmHandle");
         assert!(
-            out.contains("var cOptions C.HTMAlefHandle"),
+            out.contains("var cOptions C.HtmHandle"),
             "cOptions must be declared as the scalar AlefHandle type, got:\n{out}"
         );
         assert!(
-            !out.contains("*C.HTMAlefHandle") && !out.contains("*C.HTMConversionOptions"),
+            !out.contains("*C.HtmHandle") && !out.contains("*C.HTMConversionOptions"),
             "cOptions must not be declared as a pointer, got:\n{out}"
         );
         assert!(

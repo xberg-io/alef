@@ -222,6 +222,7 @@ fn render_presence_param_conversions(
     core_import: &str,
     path_map: &AHashMap<String, String>,
     enum_names: &AHashSet<String>,
+    clone_types: &AHashSet<String>,
     has_error: bool,
 ) {
     for p in params {
@@ -239,6 +240,7 @@ fn render_presence_param_conversions(
                     core_import,
                     path_map,
                     enum_names,
+                    clone_types,
                 }),
             },
         ));
@@ -365,6 +367,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_method_result_presence_wrapper
     core_import: &str,
     path_map: &AHashMap<String, String>,
     enum_names: &AHashSet<String>,
+    clone_types: &AHashSet<String>,
 ) -> Option<String> {
     if !result_presence_companion_exists(&method.return_type, method.receiver.as_ref()) {
         return None;
@@ -414,6 +417,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_method_result_presence_wrapper
         qualified.clone()
     };
 
+    let release_receiver = !method.is_static && releases_receiver(typ, method.receiver.as_ref());
     if !method.is_static {
         let self_request = Some(format!(
             "Some(HandleRequest {{ handle: this, expected_type: std::any::TypeId::of::<{handle_qualified}>() }})"
@@ -444,7 +448,11 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_method_result_presence_wrapper
                 ),
                 _ => crate::backends::ffi::template_env::render(
                     "null_check_self_ref.jinja",
-                    crate::alef_context! { fail_ret => PRESENCE_FAIL_RET, qualified => qualified.clone() },
+                    crate::alef_context! {
+                        fail_ret => PRESENCE_FAIL_RET,
+                        qualified => qualified.clone(),
+                        release => release_receiver,
+                    },
                 ),
             }
         };
@@ -456,7 +464,21 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_method_result_presence_wrapper
         render_handle_acquisition(&mut out, None, &method.params, core_import, path_map, enum_names);
     }
 
-    render_presence_param_conversions(&mut out, &method.params, core_import, path_map, enum_names, has_error);
+    render_presence_param_conversions(
+        &mut out,
+        &method.params,
+        core_import,
+        path_map,
+        enum_names,
+        clone_types,
+        has_error,
+    );
+    let released = release_receiver
+        .then_some("this")
+        .into_iter()
+        .chain(released_params(&method.params, enum_names, clone_types))
+        .collect::<Vec<_>>();
+    render_handle_release(&mut out, &released);
 
     let call_args = method
         .params
@@ -495,6 +517,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_free_function_result_presence_
     core_import: &str,
     path_map: &AHashMap<String, String>,
     enum_names: &AHashSet<String>,
+    clone_types: &AHashSet<String>,
 ) -> Option<String> {
     if !result_presence_companion_exists(&func.return_type, None) {
         return None;
@@ -540,7 +563,17 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_free_function_result_presence_
     };
 
     render_handle_acquisition(&mut out, None, &func.params, core_import, path_map, enum_names);
-    render_presence_param_conversions(&mut out, &func.params, core_import, path_map, enum_names, has_error);
+    render_presence_param_conversions(
+        &mut out,
+        &func.params,
+        core_import,
+        path_map,
+        enum_names,
+        clone_types,
+        has_error,
+    );
+    let released = released_params(&func.params, enum_names, clone_types).collect::<Vec<_>>();
+    render_handle_release(&mut out, &released);
 
     let call_args = func.params.iter().map(presence_call_arg).collect::<Vec<_>>().join(", ");
     let call = if func.is_async {

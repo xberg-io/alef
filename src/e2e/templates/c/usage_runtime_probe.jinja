@@ -1,11 +1,11 @@
 #include <stdint.h>
 #include <assert.h>
-typedef uint64_t SampleAlefHandle;
-static SampleAlefHandle sample_chunk_usage(SampleAlefHandle chunk) { return chunk; }
-static {{ c_type }} sample_usage_total_tokens(SampleAlefHandle usage) { (void)usage; return {{ actual }}; }
-static void sample_usage_free(SampleAlefHandle usage) { (void)usage; }
+typedef uint64_t SampleHandle;
+static SampleHandle sample_chunk_usage(SampleHandle chunk) { return chunk; }
+static {{ c_type }} sample_usage_total_tokens(SampleHandle usage) { (void)usage; return {{ actual }}; }
+static void sample_usage_free(SampleHandle usage) { (void)usage; }
 int main(void) {
-    SampleAlefHandle chunk = 1;
+    SampleHandle chunk = 1;
 {{ declarations }}
     {
 {{ capture }}

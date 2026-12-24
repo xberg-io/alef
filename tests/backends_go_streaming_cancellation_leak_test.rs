@@ -33,26 +33,26 @@ const STREAM_HEADER: &str = r#"
 #include <string.h>
 
 typedef uint64_t TESTEngine;
-typedef uint64_t TESTAlefHandle;
+typedef uint64_t TestHandle;
 
 static inline int32_t test_last_error_code(void) { return 0; }
 static inline const char *test_last_error_context(void) { return NULL; }
 
 static inline void test_engine_free(TESTEngine h) {}
 
-static inline TESTAlefHandle test_cancel_token_new(void) { return 7; }
-static inline int32_t test_cancel_token_cancel(TESTAlefHandle token) { return 0; }
-static inline void test_cancel_token_free(TESTAlefHandle token) {}
+static inline TestHandle test_cancel_token_new(void) { return 7; }
+static inline int32_t test_cancel_token_cancel(TestHandle token) { return 0; }
+static inline void test_cancel_token_free(TestHandle token) {}
 
 /* Only the cancellable start exists: the generated `WithContext` method must not call a plain
  * `_start`, or this fixture would fail to compile. */
-static inline TESTAlefHandle test_engine_crawl_stream_start_cancellable(TESTEngine self, TESTAlefHandle token) { return 1; }
+static inline TestHandle test_engine_crawl_stream_start_cancellable(TESTEngine self, TestHandle token) { return 1; }
 /* Never returns 0 (end-of-stream): the fixture's stream has no natural end, so only ctx
  * cancellation can stop the Go-side forwarding goroutine. */
-static inline TESTAlefHandle test_engine_crawl_stream_next(TESTAlefHandle handle) { return 1; }
-static inline void test_engine_crawl_stream_free(TESTAlefHandle handle) {}
+static inline TestHandle test_engine_crawl_stream_next(TestHandle handle) { return 1; }
+static inline void test_engine_crawl_stream_free(TestHandle handle) {}
 
-static inline char *test_crawl_event_to_json(TESTAlefHandle chunk) {
+static inline char *test_crawl_event_to_json(TestHandle chunk) {
     static const char json[] = "{\"message\":\"x\"}";
     char *copy = (char *)malloc(sizeof(json));
     if (copy) {
@@ -60,7 +60,7 @@ static inline char *test_crawl_event_to_json(TESTAlefHandle chunk) {
     }
     return copy;
 }
-static inline void test_crawl_event_free(TESTAlefHandle chunk) {}
+static inline void test_crawl_event_free(TestHandle chunk) {}
 static inline void test_free_string(char *s) { free(s); }
 "#;
 

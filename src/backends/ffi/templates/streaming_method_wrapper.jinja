@@ -29,6 +29,12 @@ pub unsafe extern "C" fn {{ fn_name }}(
         Ok(value) => value,
         Err(error) => { set_handle_error(&error); return -1; }
     };
+{% if release_client %}
+    // SAFETY: the registry entry guard is held while the client is copied out.
+    let client_owned = unsafe { &*client }.clone();
+    drop(guards);
+    let client: *const {{ qualified }} = &client_owned;
+{% endif %}
 {{ body_indented }}
     })
 }

@@ -7,8 +7,8 @@ pub(super) fn apply(
     factory: &str,
     json: &str,
 ) -> anyhow::Result<String> {
-    let type_prefix = crate::codegen::c_consumer::export_type_prefix(prefix);
-    let creation = format!("    {type_prefix}AlefHandle client = {prefix}_");
+    let handle_ty = crate::codegen::c_consumer::handle_type(prefix);
+    let creation = format!("    {handle_ty} client = {prefix}_");
     let json_prefix = crate::e2e::codegen::client_factory::client_options_json_prefix(json);
     let mut output = String::new();
     let mut count = 0;
@@ -25,7 +25,7 @@ pub(super) fn apply(
             output.push_str(&crate::e2e::template_env::render(
                 "c/client_options.jinja",
                 crate::alef_context! {
-                    type_prefix => type_prefix, prefix => prefix, factory => factory,
+                    handle_ty => handle_ty, prefix => prefix, factory => factory,
                     json_prefix => crate::e2e::escape::escape_c(&json_prefix),
                     api_key => api_key.trim(), base_url => base_url.trim(),
                 },
@@ -60,7 +60,7 @@ mod tests {
             ("\"test-key\"", "NULL"),
         ] {
             let source = format!(
-                "    SAMPLEAlefHandle client = sample_create_client({credential}, {url}, (uint64_t)-1, (uint32_t)-1, NULL);\n"
+                "    SampleHandle client = sample_create_client({credential}, {url}, (uint64_t)-1, (uint32_t)-1, NULL);\n"
             );
             let fixture = Fixture {
                 id: "configured_client".into(),

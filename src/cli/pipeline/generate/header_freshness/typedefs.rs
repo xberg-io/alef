@@ -97,7 +97,8 @@ const RUST_SCALAR_HANDLE_TYPES: &[&str] = &[
 ];
 
 /// Source-derived typedef-kind hints, keyed by the *bare* Rust type name
-/// (the header name is `{PREFIX_UPPER}{RustName}`, applied by the caller).
+/// (the header name is `{PREFIX_UPPER}{RustName}`, or `{RustName}` for generator-declared types,
+/// applied by the caller).
 ///
 /// A `#[repr(...)] pub struct Name { .. }` in the generated source is
 /// alef's "value-type" binding strategy (IR field `TypeDef::is_opaque ==
@@ -204,8 +205,13 @@ pub(super) fn typedef_kind_problems(
     }
 
     for (rust_name, expected_kind) in source_hints {
-        let header_name = format!("{prefix_upper}{rust_name}");
-        let Some(kinds) = kinds_by_name.get(header_name.as_str()) else {
+        // Types the generator declares itself (plugin vtables, visitor structs) are exported
+        // under their Rust name; every other type carries the export prefix. ~keep
+        let prefixed = format!("{prefix_upper}{rust_name}");
+        let Some((header_name, kinds)) = kinds_by_name
+            .get_key_value(prefixed.as_str())
+            .or_else(|| kinds_by_name.get_key_value(rust_name.as_str()))
+        else {
             continue;
         };
         if kinds.len() == 1 && !kinds.contains(expected_kind) {

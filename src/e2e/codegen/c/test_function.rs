@@ -222,8 +222,8 @@ fn build_client_from_config(
     json: &str,
 ) -> anyhow::Result<String> {
     let api_key_var = crate::e2e::fixture::FixtureEnv::api_key_var_or_default(fixture.env.as_ref());
-    let prefix_upper = crate::codegen::c_consumer::export_type_prefix(prefix);
-    let creation = format!("    {prefix_upper}AlefHandle client = {prefix}_");
+    let handle_ty = crate::codegen::c_consumer::handle_type(prefix);
+    let creation = format!("    {handle_ty} client = {prefix}_");
     let credential_lines = [
         format!("    const char* api_key = getenv(\"{api_key_var}\");"),
         format!("    assert(api_key != NULL && \"{api_key_var} must be set\");"),
@@ -328,12 +328,12 @@ pub(super) fn render_snippet_body(context: SnippetContext<'_>) -> anyhow::Result
         .iter()
         .any(|assertion| assertion.assertion_type == "error");
     if info.returns_void {
-        // `{prefix_upper}AlefHandle` must be spelled the way the header declares it -- see
+        // `{handle_ty}` must be spelled the way the header declares it -- see
         // `render_test_function_impl`'s identical lookup for why this can't be a bare
         // uppercase. Needed here (not just there) because a `json_object` arg onto a
         // handle parameter constructs that handle via `from_json` before this call, same as
         // every other C call path. ~keep
-        let prefix_upper = crate::codegen::c_consumer::export_type_prefix(prefix);
+        let handle_ty = crate::codegen::c_consumer::handle_type(prefix);
         // Build the handle(s) any `json_object` arg needs before the call that consumes
         // them -- exactly what the free-function path in `render_test_function_impl` does.
         // Before this, this branch passed `build_args_string_c` an empty handle map, so a
@@ -345,7 +345,7 @@ pub(super) fn render_snippet_body(context: SnippetContext<'_>) -> anyhow::Result
             &mut setup,
             fixture,
             prefix,
-            &prefix_upper,
+            &handle_ty,
             &info.args,
             &info.options_type_name,
             true,
@@ -581,10 +581,10 @@ pub(super) fn render_test_function_impl(
         }
     }
 
-    // `{prefix_upper}AlefHandle` must be spelled the way the header declares it, and cbindgen's
+    // `{handle_ty}` must be spelled the way the header declares it, and cbindgen's
     // `[export] prefix` is shouty-snake rather than a bare uppercase (they differ for any prefix
     // with an internal word boundary). Route through the helper the header producer uses. ~keep
-    let prefix_upper = crate::codegen::c_consumer::export_type_prefix(prefix);
+    let handle_ty = crate::codegen::c_consumer::handle_type(prefix);
 
     // Status-code shape, decided BEFORE every other branch because every other branch
     // presupposes a return shape rather than establishing one. A trait-bridge registry export
@@ -594,7 +594,7 @@ pub(super) fn render_test_function_impl(
     //
     // Ordering this first is the whole fix. Reached later, a call that inherited a default
     // `client_factory` would already have been rewritten into a client method, and the
-    // fallthrough would have bound an `i32` to `{prefix_upper}AlefHandle` and passed it to
+    // fallthrough would have bound an `i32` to `{handle_ty}` and passed it to
     // `{prefix}_{result}_free`, which frees an alef `Box`: freeing a status integer as a heap
     // handle, in code alef publishes as a documentation example. ~keep
     if result_type_name.returns_status_code() {
@@ -626,7 +626,7 @@ pub(super) fn render_test_function_impl(
             out,
             fixture,
             prefix,
-            &prefix_upper,
+            &handle_ty,
             args,
             options_type_name,
             documentation_snippet,
@@ -816,7 +816,7 @@ pub(super) fn render_test_function_impl(
                     out.push_str(&docs_setup);
                     let _ = writeln!(
                         out,
-                        "    {prefix_upper}AlefHandle {var_name} = \
+                        "    {handle_ty} {var_name} = \
                              {prefix}_{request_type_snake}_from_json({json_expr});"
                     );
                     out.push_str(&docs_cleanup);
@@ -889,7 +889,7 @@ pub(super) fn render_test_function_impl(
             let _ = writeln!(out, "    const char* _base_url_arg = use_mock ? base_url_buf : NULL;");
             let _ = writeln!(
                 out,
-                "    {prefix_upper}AlefHandle client = {prefix}_{factory}(api_key, _base_url_arg, (uint64_t)-1, (uint32_t)-1, NULL);"
+                "    {handle_ty} client = {prefix}_{factory}(api_key, _base_url_arg, (uint64_t)-1, (uint32_t)-1, NULL);"
             );
         } else if has_mock {
             let _ = writeln!(out, "    const char* mock_base = getenv(\"MOCK_SERVER_URL\");");
@@ -901,17 +901,17 @@ pub(super) fn render_test_function_impl(
             );
             let _ = writeln!(
                 out,
-                "    {prefix_upper}AlefHandle client = {prefix}_{factory}(\"test-key\", base_url, (uint64_t)-1, (uint32_t)-1, NULL);"
+                "    {handle_ty} client = {prefix}_{factory}(\"test-key\", base_url, (uint64_t)-1, (uint32_t)-1, NULL);"
             );
         } else if documentation_snippet {
             let _ = writeln!(
                 out,
-                "    {prefix_upper}AlefHandle client = {prefix}_{factory}(api_key, NULL, (uint64_t)-1, (uint32_t)-1, NULL);"
+                "    {handle_ty} client = {prefix}_{factory}(api_key, NULL, (uint64_t)-1, (uint32_t)-1, NULL);"
             );
         } else {
             let _ = writeln!(
                 out,
-                "    {prefix_upper}AlefHandle client = {prefix}_{factory}(\"test-key\", NULL, (uint64_t)-1, (uint32_t)-1, NULL);"
+                "    {handle_ty} client = {prefix}_{factory}(\"test-key\", NULL, (uint64_t)-1, (uint32_t)-1, NULL);"
             );
         }
         let _ = writeln!(out, "    assert(client != 0 && \"failed to create client\");");
@@ -931,10 +931,7 @@ pub(super) fn render_test_function_impl(
         let call_fn = format!("{prefix}_default_client_{function_name}");
 
         if expects_error {
-            let _ = writeln!(
-                out,
-                "    {prefix_upper}AlefHandle {result_var} = {call_fn}(client{method_args});"
-            );
+            let _ = writeln!(out, "    {handle_ty} {result_var} = {call_fn}(client{method_args});");
             // ~keep The failure assert and the epilogue both run BEFORE the frees:
             // `{prefix}_last_error_context()` borrows thread-local storage that the very next FFI
             // call clears (`catch_ffi_panic` starts with `clear_last_error()`), so any `_free` in
@@ -950,10 +947,7 @@ pub(super) fn render_test_function_impl(
             return Ok(());
         }
 
-        let _ = writeln!(
-            out,
-            "    {prefix_upper}AlefHandle {result_var} = {call_fn}(client{method_args});"
-        );
+        let _ = writeln!(out, "    {handle_ty} {result_var} = {call_fn}(client{method_args});");
         let _ = writeln!(out, "    assert({result_var} != 0 && \"expected call to succeed\");");
 
         let mut intermediate_handles: Vec<(String, String)> = Vec::new();
@@ -1020,7 +1014,7 @@ pub(super) fn render_test_function_impl(
                     } else if try_emit_enum_accessor(
                         out,
                         prefix,
-                        &prefix_upper,
+                        &handle_ty,
                         f,
                         resolved,
                         &result_type_snake,
@@ -1036,10 +1030,7 @@ pub(super) fn render_test_function_impl(
                         infer_opaque_handle_type(fields_c_types, &result_type_snake, resolved)
                     {
                         // Opaque struct handle: cannot be read as char*.
-                        let _ = writeln!(
-                            out,
-                            "    {prefix_upper}AlefHandle {local_var} = {accessor_fn}({result_var});"
-                        );
+                        let _ = writeln!(out, "    {handle_ty} {local_var} = {accessor_fn}({result_var});");
                         opaque_handle_locals.insert(local_var.clone(), handle_pascal.to_snake_case());
                     } else {
                         // A single-segment `resolved` is not proof the field is flat: it is
@@ -1398,7 +1389,7 @@ pub(super) fn render_test_function_impl(
         out,
         fixture,
         prefix,
-        &prefix_upper,
+        &handle_ty,
         args,
         options_type_name,
         documentation_snippet,
@@ -1459,7 +1450,7 @@ pub(super) fn render_test_function_impl(
         return Ok(());
     }
 
-    // Everything from here on binds the result to `{prefix_upper}AlefHandle` and ends in
+    // Everything from here on binds the result to `{handle_ty}` and ends in
     // `{prefix}_{result_snake}_free({result_var})` — it claims ownership of an alef `Box`. The
     // name therefore has to be backed by something that says the result IS such a handle; the
     // mere absence of a resolved type is not that, and reading it as one is how an `i32` status
@@ -1469,10 +1460,7 @@ pub(super) fn render_test_function_impl(
     let result_type_name = result_type_name.require_owned_handle()?;
 
     if expects_error {
-        let _ = writeln!(
-            out,
-            "    {prefix_upper}AlefHandle {result_var} = {prefixed_fn}({args_str});"
-        );
+        let _ = writeln!(out, "    {handle_ty} {result_var} = {prefixed_fn}({args_str});");
         // ~keep Cleanup moves after the epilogue: see `emit_c_error_epilogue` — the borrowed
         // `last_error_context()` buffer does not survive the next FFI call.
         let _ = writeln!(out, "    assert({result_var} == 0 && \"expected call to fail\");");
@@ -1483,10 +1471,7 @@ pub(super) fn render_test_function_impl(
     }
 
     // The FFI returns an opaque handle; extract the content string from it.
-    let _ = writeln!(
-        out,
-        "    {prefix_upper}AlefHandle {result_var} = {prefixed_fn}({args_str});"
-    );
+    let _ = writeln!(out, "    {handle_ty} {result_var} = {prefixed_fn}({args_str});");
     let _ = writeln!(out, "    assert({result_var} != 0 && \"expected call to succeed\");");
 
     // Collect fields accessed by assertions so we can emit accessor calls.
@@ -1561,7 +1546,7 @@ pub(super) fn render_test_function_impl(
                 } else if try_emit_enum_accessor(
                     out,
                     prefix,
-                    &prefix_upper,
+                    &handle_ty,
                     f,
                     resolved,
                     &result_type_snake,
@@ -1576,10 +1561,7 @@ pub(super) fn render_test_function_impl(
                 } else if let Some(handle_pascal) =
                     infer_opaque_handle_type(fields_c_types, &result_type_snake, resolved)
                 {
-                    let _ = writeln!(
-                        out,
-                        "    {prefix_upper}AlefHandle {local_var} = {accessor_fn}({result_var});"
-                    );
+                    let _ = writeln!(out, "    {handle_ty} {local_var} = {accessor_fn}({result_var});");
                     opaque_handle_locals.insert(local_var.clone(), handle_pascal.to_snake_case());
                 } else {
                     // See the identical guard in the client-call path above: a single-segment
@@ -1686,7 +1668,7 @@ fn build_json_object_arg_handles(
     out: &mut String,
     fixture: &Fixture,
     prefix: &str,
-    prefix_upper: &str,
+    handle_ty: &str,
     args: &[crate::e2e::config::ArgMapping],
     options_type_name: &str,
     documentation_snippet: bool,
@@ -1747,7 +1729,7 @@ fn build_json_object_arg_handles(
         out.push_str(&crate::e2e::template_env::render(
             "c/typed_handle.jinja",
             crate::alef_context! {
-                prefix_upper => prefix_upper,
+                handle_ty => handle_ty,
                 type_name => type_name,
                 handle => handle,
                 prefix => prefix,
@@ -1879,9 +1861,9 @@ mod snippet_tests {
     #[test]
     fn the_harness_success_macro_never_reaches_a_published_snippet() {
         let function = rendered_function(&[
-            "SAMPLEAlefHandle request = sample_request_from_json(\"{}\");",
+            "SampleHandle request = sample_request_from_json(\"{}\");",
             "if (request == 0) { ALEF_TEST_PASS(); }",
-            "SAMPLEAlefHandle result = sample_default_client_chat(client, request);",
+            "SampleHandle result = sample_default_client_chat(client, request);",
             "assert(result == 0 && \"expected call to fail\");",
         ]);
 
@@ -1908,7 +1890,7 @@ mod snippet_tests {
     #[test]
     fn declared_variable_reads_declarations_and_not_conditions() {
         assert_eq!(
-            declared_variable("SAMPLEAlefHandle result = sample_chat(client);"),
+            declared_variable("SampleHandle result = sample_chat(client);"),
             Some("result")
         );
         assert_eq!(
@@ -1936,9 +1918,9 @@ mod snippet_tests {
         let function = rendered_function(&[
             "const char* api_key = getenv(\"API_KEY\");",
             "assert(api_key != NULL && \"API_KEY must be set\");",
-            "SAMPLEAlefHandle client = sample_create_client(api_key, NULL, (uint64_t)-1, (uint32_t)-1, NULL);",
+            "SampleHandle client = sample_create_client(api_key, NULL, (uint64_t)-1, (uint32_t)-1, NULL);",
             "assert(client != 0 && \"failed to create client\");",
-            "SAMPLEAlefHandle result = sample_default_client_chat(client);",
+            "SampleHandle result = sample_default_client_chat(client);",
             "sample_default_client_free(client);",
             "assert(result == 0 && \"expected call to fail\");",
         ]);
@@ -1952,7 +1934,7 @@ mod snippet_tests {
             .expect("failure guard is emitted");
         let declaration = body
             .lines()
-            .position(|line| line.contains("SAMPLEAlefHandle result ="))
+            .position(|line| line.contains("SampleHandle result ="))
             .expect("result is declared");
         assert!(declaration < guard, "guard precedes its declaration:\n{body}");
         assert!(
@@ -1968,9 +1950,9 @@ mod snippet_tests {
     #[test]
     fn failure_guard_before_its_declaration_is_rejected() {
         let function = rendered_function(&[
-            "SAMPLEAlefHandle client = sample_create_client(api_key, NULL, (uint64_t)-1, (uint32_t)-1, NULL);",
+            "SampleHandle client = sample_create_client(api_key, NULL, (uint64_t)-1, (uint32_t)-1, NULL);",
             "assert(result == 0 && \"expected call to fail\");",
-            "SAMPLEAlefHandle result = sample_default_client_chat(client);",
+            "SampleHandle result = sample_default_client_chat(client);",
         ]);
 
         let error = assemble_snippet_body(&function, "result", true, "chat_auth_401", "result != 0")
@@ -1982,7 +1964,7 @@ mod snippet_tests {
     #[test]
     fn success_snippets_drop_assertions_without_touching_declarations() {
         let function = rendered_function(&[
-            "SAMPLEAlefHandle result = sample_default_client_chat(client);",
+            "SampleHandle result = sample_default_client_chat(client);",
             "assert(result != 0 && \"expected call to succeed\");",
             "sample_chat_response_free(result);",
         ]);
@@ -1992,7 +1974,7 @@ mod snippet_tests {
 
         assert!(!body.contains("assert("), "{body}");
         assert!(
-            body.contains("SAMPLEAlefHandle result = sample_default_client_chat(client);"),
+            body.contains("SampleHandle result = sample_default_client_chat(client);"),
             "{body}"
         );
         assert!(body.contains("sample_chat_response_free(result);"), "{body}");
@@ -2015,7 +1997,7 @@ mod snippet_tests {
     #[test]
     fn a_configured_client_replaces_the_credential_read_and_the_plain_factory_call() {
         let function = client_function(
-            "    SAMPLEAlefHandle client = sample_create_client(api_key, NULL, (uint64_t)-1, (uint32_t)-1, NULL);",
+            "    SampleHandle client = sample_create_client(api_key, NULL, (uint64_t)-1, (uint32_t)-1, NULL);",
         );
         let rewritten = build_client_from_config(
             &function,
@@ -2027,7 +2009,7 @@ mod snippet_tests {
         .expect("rewrites");
 
         assert!(
-            rewritten.contains("SAMPLEAlefHandle client = sample_create_client_from_json(\"{\\\"a\\\":1}\");"),
+            rewritten.contains("SampleHandle client = sample_create_client_from_json(\"{\\\"a\\\":1}\");"),
             "{rewritten}"
         );
         assert!(!rewritten.contains("api_key"), "{rewritten}");
@@ -2039,7 +2021,7 @@ mod snippet_tests {
 
     #[test]
     fn a_client_built_some_other_way_is_refused_instead_of_published_unconfigured() {
-        let function = client_function("    SAMPLEAlefHandle client = sample_open(\"test-key\");");
+        let function = client_function("    SampleHandle client = sample_open(\"test-key\");");
         let error = build_client_from_config(
             &function,
             &crate::e2e::fixture::Fixture::default(),

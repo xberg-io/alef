@@ -296,6 +296,8 @@ fn run_harness(name: &str, main_body: &str) {
             panic_error_code => 3,
             invalid_handle_error_code => 4,
             cancelled_error_code => 5,
+            invalid_argument_error_code => 6,
+            invalid_json_error_code => 7,
         },
     );
     let mut registry = template_env::render("handle_registry.rs.jinja", crate::alef_context! {});

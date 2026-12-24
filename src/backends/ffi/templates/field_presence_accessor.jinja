@@ -27,7 +27,7 @@ pub unsafe extern "C" fn {{ presence_symbol }}(handle: AlefHandle) -> i32 {
 {% if serialized_handle %}
     match result {
         Ok(Ok(value)) => value,
-        Ok(Err(error)) => { set_last_error(2, &error.to_string()); -1 }
+        Ok(Err(error)) => { set_last_error(ALEF_FFI_CONVERSION_ERROR, &error.to_string()); -1 }
         Err(error) => { set_handle_error(&error); -1 }
     }
 {% else %}

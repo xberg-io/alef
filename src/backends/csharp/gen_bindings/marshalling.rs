@@ -55,7 +55,7 @@ pub(super) fn enum_names_with_data_variants(api: &ApiSurface) -> HashSet<String>
 pub(super) const CAPSULE_PINVOKE_RETURN_TYPE: &str = "IntPtr";
 
 /// The P/Invoke type of an alef-owned `AlefHandle` — the handle-registry key the FFI crate
-/// emits as `type AlefHandle = u64` / `typedef uint64_t {PREFIX}AlefHandle`. Every declaration
+/// emits as `type AlefHandle = u64` / `typedef uint64_t {Prefix}Handle`. Every declaration
 /// in this backend that carries a handle across the boundary reads this constant, including the
 /// hand-rolled streaming `extern`s in `functions::gen_native_methods`, so the width is stated
 /// once instead of being spelled `"ulong"` at each emitter.

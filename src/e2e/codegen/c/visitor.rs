@@ -82,10 +82,10 @@ pub(super) fn render_visitor_test_file(
         // here. ~keep
         let call_info = resolve_call_info(call_config, "c", ir, None);
         let prefix = super::effective_c_prefix(call_config, config);
-        let prefix_upper = crate::codegen::c_consumer::export_type_prefix(&prefix);
+        let handle_ty = crate::codegen::c_consumer::handle_type(&prefix);
         let visitor_type_stem = prefix.to_pascal_case();
-        let visitor_callbacks_type = format!("{prefix_upper}{visitor_type_stem}VisitorCallbacks");
-        let visitor_context_type = format!("{prefix_upper}{visitor_type_stem}Context");
+        let visitor_callbacks_type = format!("{visitor_type_stem}VisitorCallbacks");
+        let visitor_context_type = format!("{visitor_type_stem}Context");
         let function_name = call_info.function_name.as_str();
         let options_type_name = call_info.options_type_name.as_str();
         let options_type_snake = options_type_name.to_snake_case();
@@ -144,7 +144,7 @@ pub(super) fn render_visitor_test_file(
         out.push_str(&crate::e2e::template_env::render(
             "c/managed_handle_create.jinja",
             crate::alef_context! {
-                prefix_upper => &prefix_upper,
+                handle_ty => &handle_ty,
                 handle => "_visitor",
                 expression => format!("{prefix}_visitor_create(&_callbacks)"),
                 failure_message => "visitor create failed",
@@ -155,7 +155,7 @@ pub(super) fn render_visitor_test_file(
         // Create options handle.
         let _ = writeln!(
             out,
-            "    {prefix_upper}AlefHandle _options = {prefix}_{options_type_snake}_from_json(\"{options_escaped}\");"
+            "    {handle_ty} _options = {prefix}_{options_type_snake}_from_json(\"{options_escaped}\");"
         );
         let _ = writeln!(out, "    assert(_options != 0 && \"options from_json failed\");");
         let _ = writeln!(out);
@@ -167,7 +167,7 @@ pub(super) fn render_visitor_test_file(
         // Call the configured C FFI function.
         let _ = writeln!(
             out,
-            "    {prefix_upper}AlefHandle _result = {function_name}(\"{html_escaped}\", _options);"
+            "    {handle_ty} _result = {function_name}(\"{html_escaped}\", _options);"
         );
         let _ = writeln!(out, "    assert(_result != 0 && \"visitor call failed\");");
         let _ = writeln!(out);
@@ -682,10 +682,10 @@ mod visitor_tests {
         )
         .expect("visitor test file renders");
 
-        assert!(content.contains("KRZKrzVisitorCallbacks _callbacks"));
-        assert!(content.contains("const KRZKrzContext* _ctx"));
-        assert!(content.contains("KRZAlefHandle _options = krz_render_config_from_json"));
-        assert!(content.contains("KRZAlefHandle _result = krz_render_document"));
+        assert!(content.contains("KrzVisitorCallbacks _callbacks"));
+        assert!(content.contains("const KrzContext* _ctx"));
+        assert!(content.contains("KrzHandle _options = krz_render_config_from_json"));
+        assert!(content.contains("KrzHandle _result = krz_render_document"));
         assert!(content.contains("char* _json = krz_render_output_to_json(_result);"));
         assert!(content.contains("krz_render_output_free(_result);"));
         assert!(content.contains("krz_render_config_free(_options);"));
@@ -696,9 +696,9 @@ mod visitor_tests {
             "conversion_options_from_json",
             "conversion_result_to_json",
             "default_convert",
-            "DEFDftVisitorCallbacks",
-            "DEFDftSyntaxContext",
-            "KRZKrzSyntaxContext",
+            "DftVisitorCallbacks",
+            "DftSyntaxContext",
+            "KrzSyntaxContext",
         ] {
             assert!(
                 !content.contains(hardcoded),
@@ -721,7 +721,7 @@ mod visitor_tests {
         .expect("visitor snippet renders");
 
         assert!(content.contains("static int32_t c_visitor_custom_names_visit_text"));
-        assert!(content.contains("KRZAlefHandle _result = krz_render_document"));
+        assert!(content.contains("KrzHandle _result = krz_render_document"));
         assert!(content.contains("int main(void)"));
         assert!(!content.contains("test_runner.h"));
         assert!(!content.contains("void test_custom_names"));
@@ -748,19 +748,19 @@ mod visitor_tests {
             concat!(
                 "#include <stddef.h>\n",
                 "#include <stdint.h>\n",
-                "typedef uint64_t KRZAlefHandle;\n",
-                "typedef struct KRZKrzContext KRZKrzContext;\n",
-                "typedef struct KRZKrzVisitor KRZKrzVisitor;\n",
-                "typedef struct KRZKrzVisitorCallbacks {\n",
-                "  int32_t (*visit_text)(const KRZKrzContext *, void *, const char *, char **, size_t *);\n",
-                "} KRZKrzVisitorCallbacks;\n",
-                "KRZAlefHandle krz_visitor_create(const KRZKrzVisitorCallbacks *callbacks);\n",
-                "void krz_visitor_free(KRZAlefHandle visitor);\n",
-                "KRZAlefHandle krz_render_config_from_json(const char *json);\n",
-                "void krz_render_config_free(KRZAlefHandle options);\n",
-                "void krz_options_set_visitor(KRZAlefHandle options, KRZAlefHandle visitor);\n",
-                "KRZAlefHandle krz_render_document(const char *html, KRZAlefHandle options);\n",
-                "void krz_render_output_free(KRZAlefHandle result);\n",
+                "typedef uint64_t KrzHandle;\n",
+                "typedef struct KrzContext KrzContext;\n",
+                "typedef struct KrzVisitor KrzVisitor;\n",
+                "typedef struct KrzVisitorCallbacks {\n",
+                "  int32_t (*visit_text)(const KrzContext *, void *, const char *, char **, size_t *);\n",
+                "} KrzVisitorCallbacks;\n",
+                "KrzHandle krz_visitor_create(const KrzVisitorCallbacks *callbacks);\n",
+                "void krz_visitor_free(KrzHandle visitor);\n",
+                "KrzHandle krz_render_config_from_json(const char *json);\n",
+                "void krz_render_config_free(KrzHandle options);\n",
+                "void krz_options_set_visitor(KrzHandle options, KrzHandle visitor);\n",
+                "KrzHandle krz_render_document(const char *html, KrzHandle options);\n",
+                "void krz_render_output_free(KrzHandle result);\n",
             ),
         );
     }
@@ -838,22 +838,15 @@ mod visitor_tests {
         );
     }
 
-    /// The snippet must spell header *types* with cbindgen's `[export] prefix`, which is
-    /// shouty-snake — not a bare uppercase of the symbol prefix. The two agree for every
-    /// single-word prefix, so `SampleCore` is the only shape that can fail here: it is where
-    /// `SAMPLE_CORE` and `SAMPLECORE` part ways.
-    ///
-    /// The header below is built from `c_consumer::export_type_prefix` / `handle_type` — the
-    /// same helpers `gen_cbindgen_toml` uses — so the test compiles the snippet against the
-    /// names the real header would carry rather than against a hand-copied spelling. A snippet
-    /// that re-derives the prefix itself fails as `unknown type name`, which is exactly how it
-    /// failed in a consumer repo. ~keep
+    /// The snippet must spell header *types* as `gen_cbindgen_toml` exports them: the
+    /// generator-declared visitor types keep their Rust names and the handle is `{Prefix}Handle`,
+    /// with no `[export] prefix` on either. `SampleCore` has an internal word boundary, so a
+    /// re-derived spelling shows up as `unknown type name` when the snippet is compiled. ~keep
     #[test]
-    fn c_visitor_snippet_types_match_the_generated_header_export_prefix() {
-        use crate::codegen::c_consumer::{export_type_prefix, handle_type};
+    fn c_visitor_snippet_types_match_the_generated_header() {
+        use crate::codegen::c_consumer::handle_type;
 
         let prefix = "SampleCore";
-        let export_prefix = export_type_prefix(prefix);
         let handle = handle_type(prefix);
         let c_override = CallOverride {
             function: Some(format!("{prefix}_render_document")),
@@ -882,7 +875,7 @@ mod visitor_tests {
         .expect("visitor snippet renders");
 
         assert!(
-            content.contains(&format!("{export_prefix}SampleCoreVisitorCallbacks")),
+            content.contains("SampleCoreVisitorCallbacks"),
             "snippet must name the callbacks struct the header declares:\n{content}"
         );
         assert!(
@@ -890,8 +883,8 @@ mod visitor_tests {
             "the visitor is a scalar `{handle}`, never a pointer:\n{content}"
         );
         assert!(
-            !content.contains("SAMPLECORE"),
-            "snippet used a bare-uppercase prefix the header never declares:\n{content}"
+            !content.contains("SAMPLECORE") && !content.contains("SAMPLE_CORESampleCore"),
+            "snippet prepended an export prefix the header does not use:\n{content}"
         );
 
         // Substituted rather than `format!`ed so the C braces below stay readable and the two
@@ -900,11 +893,11 @@ mod visitor_tests {
             "#include <stddef.h>\n",
             "#include <stdint.h>\n",
             "typedef uint64_t <HANDLE>;\n",
-            "typedef struct <PREFIX>SampleCoreContext <PREFIX>SampleCoreContext;\n",
-            "typedef struct <PREFIX>SampleCoreVisitorCallbacks {\n",
-            "  int32_t (*visit_text)(const <PREFIX>SampleCoreContext *, void *, const char *, char **, size_t *);\n",
-            "} <PREFIX>SampleCoreVisitorCallbacks;\n",
-            "<HANDLE> SampleCore_visitor_create(const <PREFIX>SampleCoreVisitorCallbacks *callbacks);\n",
+            "typedef struct SampleCoreContext SampleCoreContext;\n",
+            "typedef struct SampleCoreVisitorCallbacks {\n",
+            "  int32_t (*visit_text)(const SampleCoreContext *, void *, const char *, char **, size_t *);\n",
+            "} SampleCoreVisitorCallbacks;\n",
+            "<HANDLE> SampleCore_visitor_create(const SampleCoreVisitorCallbacks *callbacks);\n",
             "void SampleCore_visitor_free(<HANDLE> visitor);\n",
             "<HANDLE> SampleCore_render_config_from_json(const char *json);\n",
             "void SampleCore_render_config_free(<HANDLE> options);\n",
@@ -912,9 +905,7 @@ mod visitor_tests {
             "<HANDLE> SampleCore_render_document(const char *html, <HANDLE> options);\n",
             "void SampleCore_render_output_free(<HANDLE> result);\n",
         );
-        let header = HEADER_TEMPLATE
-            .replace("<HANDLE>", &handle)
-            .replace("<PREFIX>", &export_prefix);
+        let header = HEADER_TEMPLATE.replace("<HANDLE>", &handle);
 
         compile_snippet(&content, "sample_core.h", &header);
     }

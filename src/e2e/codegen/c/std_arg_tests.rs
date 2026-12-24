@@ -71,9 +71,9 @@ fn a_std_typed_json_argument_is_passed_as_a_literal_not_a_handle() {
         // the point under test is the *argument*, which must arrive as a `const char *` literal.
         concat!(
             "#include <stdint.h>\n",
-            "typedef uint64_t SAMPLEAlefHandle;\n",
-            "SAMPLEAlefHandle sample_prefetch(const char *languages);\n",
-            "void sample_prefetch_free(SAMPLEAlefHandle result);\n",
+            "typedef uint64_t SampleHandle;\n",
+            "SampleHandle sample_prefetch(const char *languages);\n",
+            "void sample_prefetch_free(SampleHandle result);\n",
         ),
     );
 }

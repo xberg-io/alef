@@ -33,6 +33,7 @@ pub(super) struct StreamingMethodMeta {
 
 #[cfg(test)]
 mod abi_parity_tests;
+mod abi_version;
 mod components;
 pub(super) mod enums;
 // Re-exported at crate visibility for the same reason `variant_dispatch_prefix` below is: the
@@ -337,6 +338,14 @@ impl Backend for CsharpBackend {
             content: strip_trailing_whitespace(&native_methods),
             generated_header: true,
         });
+
+        if let Some(version) = config.ffi_abi_version() {
+            files.push(GeneratedFile {
+                path: base_path.join("NativeAbiCheck.cs"),
+                content: strip_trailing_whitespace(&abi_version::generate(&namespace, &prefix, version)),
+                generated_header: true,
+            });
+        }
 
         if !config.components.is_empty() {
             files.push(GeneratedFile {

@@ -404,7 +404,7 @@ mod tests {
     fn test_doc_type_with_optional_named_ffi_is_bare_scalar_handle_not_a_pointer() {
         let ty = TypeRef::Named("ClientConfig".to_string());
         let rendered = doc_type_with_optional(&ty, Language::Ffi, true, TEST_PREFIX);
-        assert_eq!(rendered, "HTMAlefHandle");
+        assert_eq!(rendered, "HtmHandle");
         assert!(
             !rendered.contains('*'),
             "handle must not be pointer-suffixed: {rendered}"
@@ -449,7 +449,7 @@ mod tests {
             required, optional,
             "a Named type must render identically whether required or optional"
         );
-        assert_eq!(required, "HTMAlefHandle");
+        assert_eq!(required, "HtmHandle");
     }
 
     // ~keep The on-error return value depends on the function's return shape; traced from

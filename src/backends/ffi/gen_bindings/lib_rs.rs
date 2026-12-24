@@ -7,7 +7,7 @@ use crate::backends::ffi::gen_bindings::functions::{
 };
 use crate::backends::ffi::gen_bindings::helpers;
 use crate::backends::ffi::gen_bindings::helpers::{
-    gen_ffi_tokio_runtime, gen_free_bytes, gen_free_string, gen_version,
+    gen_abi_version, gen_ffi_tokio_runtime, gen_free_bytes, gen_free_string, gen_version,
 };
 use crate::backends::ffi::gen_bindings::last_error::gen_last_error;
 use crate::backends::ffi::gen_bindings::lib_setup::{
@@ -144,6 +144,7 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
     let enum_names = &lib_setup.enum_names;
     let ffi_param_enums = &lib_setup.ffi_param_enums;
     let clone_names = &lib_setup.clone_names;
+    let releasable_names = &lib_setup.releasable_names;
     let serde_names = &lib_setup.serde_names;
     // Every declared enum, not just the `Copy` ones: the element accessor's `insert_handle`
     // needs a matching free function, and the backend never emits one for any enum.
@@ -216,6 +217,9 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
     }
 
     builder.add_item(&gen_version(prefix));
+    if let Some(version) = config.ffi_abi_version() {
+        builder.add_item(&gen_abi_version(prefix, version));
+    }
 
     if !config.components.is_empty() {
         builder.add_item(&super::components::gen_component_manager(api, prefix, config)?);
@@ -259,6 +263,7 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
                 item_type,
                 request_type,
                 &core_import,
+                releasable_names.contains(owner_type),
             )?);
         }
     }
@@ -447,6 +452,7 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
                 path_map,
                 ffi_param_enums,
                 serde_names,
+                releasable_names,
             ));
             if let Some(cancellable) = gen_cancellable_method_wrapper(
                 typ,
@@ -456,12 +462,19 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
                 path_map,
                 ffi_param_enums,
                 serde_names,
+                releasable_names,
             ) {
                 builder.add_item(&cancellable);
             }
-            if let Some(presence) =
-                gen_method_result_presence_wrapper(typ, method, prefix, &core_import, path_map, ffi_param_enums)
-            {
+            if let Some(presence) = gen_method_result_presence_wrapper(
+                typ,
+                method,
+                prefix,
+                &core_import,
+                path_map,
+                ffi_param_enums,
+                releasable_names,
+            ) {
                 builder.add_item(&presence);
             }
         }
@@ -689,6 +702,7 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
             path_map,
             ffi_param_enums,
             serde_names,
+            releasable_names,
             capsule_cfg,
             returns_owned_borrowed_handle,
         ));
@@ -700,6 +714,7 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
                 path_map,
                 ffi_param_enums,
                 serde_names,
+                releasable_names,
                 capsule_cfg,
                 returns_owned_borrowed_handle,
                 &param.name,
@@ -712,6 +727,7 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
                 path_map,
                 ffi_param_enums,
                 serde_names,
+                releasable_names,
                 capsule_cfg,
                 returns_owned_borrowed_handle,
                 &param.name,
@@ -724,6 +740,7 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
             path_map,
             ffi_param_enums,
             serde_names,
+            releasable_names,
             capsule_cfg,
             returns_owned_borrowed_handle,
         ) {
@@ -738,9 +755,14 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
                 ffi_param_enums,
             ));
         }
-        if let Some(presence) =
-            gen_free_function_result_presence_wrapper(func, prefix, &core_import, path_map, ffi_param_enums)
-        {
+        if let Some(presence) = gen_free_function_result_presence_wrapper(
+            func,
+            prefix,
+            &core_import,
+            path_map,
+            ffi_param_enums,
+            releasable_names,
+        ) {
             builder.add_item(&presence);
         }
     }

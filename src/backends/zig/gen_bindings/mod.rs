@@ -261,6 +261,18 @@ impl Backend for ZigBackend {
         ));
         content.push('\n');
 
+        if let Some(version) = config.ffi_abi_version() {
+            content.push_str(&crate::backends::zig::template_env::render(
+                "abi_version.jinja",
+                crate::alef_context! {
+                    prefix => &prefix,
+                    prefix_upper => crate::codegen::c_consumer::export_type_prefix(&prefix),
+                    version => version,
+                },
+            ));
+            content.push('\n');
+        }
+
         emit_helpers(&prefix, &api.errors, &mut content);
         content.push('\n');
 

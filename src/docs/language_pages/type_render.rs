@@ -305,7 +305,7 @@ mod tests {
              handle token; got:\n{rendered}"
         );
         assert!(
-            rendered.contains("**C representation:**") && rendered.contains("HTMAlefHandle"),
+            rendered.contains("**C representation:**") && rendered.contains("HtmHandle"),
             "a C DTO page must state the actual handle type explicitly; got:\n{rendered}"
         );
     }

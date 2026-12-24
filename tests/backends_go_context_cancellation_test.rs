@@ -30,7 +30,7 @@ const NATIVE_HEADER: &str = r#"
 #include <unistd.h>
 
 typedef uint64_t TESTEngine;
-typedef uint64_t TESTAlefHandle;
+typedef uint64_t TestHandle;
 
 static _Thread_local int32_t test_code = 0;
 static _Thread_local const char *test_context = "native error";
@@ -44,19 +44,19 @@ static inline int32_t test_last_error_code(void) { return test_code; }
 static inline const char *test_last_error_context(void) { return test_code ? test_context : NULL; }
 static inline const char *test_last_error_variant(void) { return NULL; }
 
-static inline TESTAlefHandle test_cancel_token_new(void) {
+static inline TestHandle test_cancel_token_new(void) {
     int id = atomic_fetch_add(&test_created, 1) + 1;
     atomic_store(&test_token_state[id], 0);
-    return (TESTAlefHandle)id;
+    return (TestHandle)id;
 }
-static inline int32_t test_cancel_token_cancel(TESTAlefHandle token) {
+static inline int32_t test_cancel_token_cancel(TestHandle token) {
     atomic_store(&test_token_state[token], 1);
     atomic_fetch_add(&test_tripped, 1);
     return 0;
 }
-static inline void test_cancel_token_free(TESTAlefHandle token) { atomic_fetch_add(&test_freed, 1); }
+static inline void test_cancel_token_free(TestHandle token) { atomic_fetch_add(&test_freed, 1); }
 
-static inline int test_wait(uint32_t millis, TESTAlefHandle token) {
+static inline int test_wait(uint32_t millis, TestHandle token) {
     for (uint32_t waited = 0; waited < millis; waited += 5) {
         if (token != 0 && atomic_load(&test_token_state[token])) return 1;
         usleep(5000);
@@ -81,7 +81,7 @@ static inline char *test_engine_fetch(TESTEngine self, uint32_t millis) {
 }
 /* Queues behind a running call on the same engine the way the real export does: it polls the
  * engine's lock and gives up with Cancelled as soon as its own token trips. */
-static inline char *test_engine_fetch_cancellable(TESTEngine self, uint32_t millis, TESTAlefHandle token) {
+static inline char *test_engine_fetch_cancellable(TESTEngine self, uint32_t millis, TestHandle token) {
     test_code = 0;
     while (atomic_exchange(&test_engine_busy, 1)) {
         if (token != 0 && atomic_load(&test_token_state[token])) {
@@ -101,7 +101,7 @@ static inline char *test_engine_fetch_cancellable(TESTEngine self, uint32_t mill
 
 /* Converting a request body fails with the FFI's code 2 and the serde message, as a real
  * `_from_json` does for a value the target type does not accept. */
-static inline TESTAlefHandle test_submit_request_from_json(const char *json) {
+static inline TestHandle test_submit_request_from_json(const char *json) {
     test_code = 0;
     if (strstr(json, "bogus")) {
         test_code = 2;
@@ -110,8 +110,8 @@ static inline TESTAlefHandle test_submit_request_from_json(const char *json) {
     }
     return 7;
 }
-static inline void test_submit_request_free(TESTAlefHandle request) {}
-static inline char *test_engine_submit(TESTEngine self, TESTAlefHandle request) {
+static inline void test_submit_request_free(TestHandle request) {}
+static inline char *test_engine_submit(TESTEngine self, TestHandle request) {
     test_code = 0;
     return test_dup("submitted");
 }
@@ -119,21 +119,21 @@ static inline char *test_engine_submit(TESTEngine self, TESTAlefHandle request) 
 /* Stream handles are 1000 + the token id they were started with; the first `_next` yields a chunk
  * at once, every later one blocks until the token trips. */
 static atomic_int test_stream_reads = 0;
-static inline TESTAlefHandle test_engine_crawl_stream_start_cancellable(TESTEngine self, TESTAlefHandle token) {
+static inline TestHandle test_engine_crawl_stream_start_cancellable(TESTEngine self, TestHandle token) {
     test_code = 0;
     atomic_store(&test_stream_reads, 0);
     return 1000 + token;
 }
-static inline TESTAlefHandle test_engine_crawl_stream_next(TESTAlefHandle handle) {
+static inline TestHandle test_engine_crawl_stream_next(TestHandle handle) {
     test_code = 0;
     if (atomic_fetch_add(&test_stream_reads, 1) == 0) return 1;
     if (test_wait(30000, handle - 1000)) test_code = 5;
     return 0;
 }
-static inline void test_engine_crawl_stream_free(TESTAlefHandle handle) {}
+static inline void test_engine_crawl_stream_free(TestHandle handle) {}
 
-static inline char *test_crawl_event_to_json(TESTAlefHandle chunk) { return test_dup("{\"message\":\"x\"}"); }
-static inline void test_crawl_event_free(TESTAlefHandle chunk) {}
+static inline char *test_crawl_event_to_json(TestHandle chunk) { return test_dup("{\"message\":\"x\"}"); }
+static inline void test_crawl_event_free(TestHandle chunk) {}
 
 static inline char *test_token_stats(void) {
     char text[96];

@@ -901,6 +901,8 @@ pub(crate) fn gen_native_lib(
             library_environment_prefix => library_environment_prefix,
             prefix => prefix,
             prefix_upper => prefix.to_uppercase(),
+            // Java has no unsigned int: the constant carries the u32's bit pattern. ~keep
+            abi_version => config.ffi_abi_version().map(|version| (version as i32).to_string()),
             required_symbols => required_symbols,
             function_handles => function_handles,
             accessor_handles => accessor_handles,

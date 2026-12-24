@@ -1,3 +1,4 @@
+mod abi_version;
 mod binding_file;
 mod cancellation;
 mod components;
@@ -234,6 +235,14 @@ impl Backend for GoBackend {
             content,
             generated_header: true,
         }];
+
+        if let Some(version) = config.ffi_abi_version() {
+            files.push(GeneratedFile {
+                path: PathBuf::from(format!("{output_dir}abi_version.go")),
+                content: abi_version::generate(&pkg_name, &ffi_prefix, &ffi_header, version),
+                generated_header: true,
+            });
+        }
 
         if !config.components.is_empty() {
             files.push(GeneratedFile {

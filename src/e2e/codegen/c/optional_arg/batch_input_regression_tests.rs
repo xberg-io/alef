@@ -6,7 +6,7 @@
 //! the opaque `AlefHandle`, while `Vec<_>`, `Map<_, _>` and `Json` cross as the serialized JSON
 //! text in a `*const c_char`. Constructing a handle for a batch parameter therefore contradicts
 //! the header alef itself generated (`incompatible integer to pointer conversion passing
-//! '{PREFIX}AlefHandle' to parameter of type 'const char *'`).
+//! '{Prefix}Handle' to parameter of type 'const char *'`).
 //!
 //! Both arms are asserted here, and both are compiled against a neutral header that declares the
 //! parameter the way the FFI backend actually would — a rendering assertion alone would not
@@ -57,7 +57,7 @@ fn sample_config() -> ResolvedCrateConfig {
 /// REPRODUCTION: a batch parameter (`Vec<ItemInput>`) is declared `const char *` by the FFI
 /// backend, so the snippet must pass the serialized JSON array — not a handle built from the
 /// element type. Before the fix this rendered
-/// `SAMPLEAlefHandle items_handle = sample_item_input_from_json("[...]");` followed by
+/// `SampleHandle items_handle = sample_item_input_from_json("[...]");` followed by
 /// `sample_process_batch(items_handle)`, which does not compile against the generated header.
 #[test]
 fn a_batch_input_declared_const_char_is_passed_as_the_json_string_not_a_handle() {
@@ -100,9 +100,9 @@ fn a_batch_input_declared_const_char_is_passed_as_the_json_string_not_a_handle()
         "sample_ffi.h",
         concat!(
             "#include <stdint.h>\n",
-            "typedef uint64_t SAMPLEAlefHandle;\n",
-            "SAMPLEAlefHandle sample_process_batch(const char *items);\n",
-            "void sample_batch_report_free(SAMPLEAlefHandle result);\n",
+            "typedef uint64_t SampleHandle;\n",
+            "SampleHandle sample_process_batch(const char *items);\n",
+            "void sample_batch_report_free(SampleHandle result);\n",
         ),
     );
 }
@@ -137,7 +137,7 @@ fn a_json_object_arg_declared_a_named_type_still_constructs_a_handle() {
         render_c_snippet(&fixture, &e2e, &sample_config(), &[], &functions).expect("named-arg snippet renders");
 
     assert!(
-        rendered.contains(r#"SAMPLEAlefHandle source_handle = sample_source_input_from_json("{\"text\":\"a\"}")"#),
+        rendered.contains(r#"SampleHandle source_handle = sample_source_input_from_json("{\"text\":\"a\"}")"#),
         "a handle-typed parameter must still have its handle constructed:\n{rendered}"
     );
     assert!(
@@ -153,11 +153,11 @@ fn a_json_object_arg_declared_a_named_type_still_constructs_a_handle() {
         "sample_ffi.h",
         concat!(
             "#include <stdint.h>\n",
-            "typedef uint64_t SAMPLEAlefHandle;\n",
-            "SAMPLEAlefHandle sample_source_input_from_json(const char *json);\n",
-            "void sample_source_input_free(SAMPLEAlefHandle value);\n",
-            "SAMPLEAlefHandle sample_convert(SAMPLEAlefHandle source);\n",
-            "void sample_convert_report_free(SAMPLEAlefHandle result);\n",
+            "typedef uint64_t SampleHandle;\n",
+            "SampleHandle sample_source_input_from_json(const char *json);\n",
+            "void sample_source_input_free(SampleHandle value);\n",
+            "SampleHandle sample_convert(SampleHandle source);\n",
+            "void sample_convert_report_free(SampleHandle result);\n",
         ),
     );
 }
@@ -205,9 +205,9 @@ fn a_free_form_json_parameter_is_passed_as_the_json_string() {
         "sample_ffi.h",
         concat!(
             "#include <stdint.h>\n",
-            "typedef uint64_t SAMPLEAlefHandle;\n",
-            "SAMPLEAlefHandle sample_annotate(const char *payload);\n",
-            "void sample_annotation_report_free(SAMPLEAlefHandle result);\n",
+            "typedef uint64_t SampleHandle;\n",
+            "SampleHandle sample_annotate(const char *payload);\n",
+            "void sample_annotation_report_free(SampleHandle result);\n",
         ),
     );
 }

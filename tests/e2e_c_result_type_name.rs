@@ -10,7 +10,7 @@
 //!
 //! Under the scalar handle ABI (see `03109fc52 fix(zig)!: adopt scalar handle
 //! ABI`), the C e2e codegen declares every handle-typed result as the generic
-//! `{PREFIX}AlefHandle` scalar rather than a per-function PascalCase pointer
+//! `{Prefix}Handle` scalar rather than a per-function PascalCase pointer
 //! type, so `result_type_name` no longer appears as a C type name in the
 //! generated source. It still drives the free-function name (via
 //! `to_snake_case`), which is what these tests assert on.

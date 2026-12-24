@@ -787,7 +787,7 @@ fn test_render_method_signature_wasm_static() {
 // ---------------------------------------------------------------------------
 
 /// The full C method signature for a non-static method, derived from source rather than a
-/// hand-picked literal: `HTMAlefHandle` is `type_name(FFI_HANDLE_TYPE_NAME, C, TEST_PREFIX)`
+/// hand-picked literal: `HtmHandle` is `type_name(FFI_HANDLE_TYPE_NAME, C, TEST_PREFIX)`
 /// and `htm_converter_convert` is `method_name("Converter", "convert", C, TEST_PREFIX)`.
 #[test]
 fn test_render_method_signature_c_non_static_declares_this_receiver() {
@@ -802,7 +802,7 @@ fn test_render_method_signature_c_non_static_declares_this_receiver() {
     let sig = render_method_signature(&method, "Converter", Language::C, TEST_PREFIX);
     assert_eq!(
         sig,
-        "HTMAlefHandle htm_converter_convert(HTMAlefHandle this, HTMAlefHandle options);"
+        "HtmHandle htm_converter_convert(HtmHandle this, HtmHandle options);"
     );
 }
 
@@ -819,7 +819,7 @@ fn test_render_method_signature_c_static_method_has_no_this_receiver() {
         None,
     );
     let sig = render_method_signature(&method, "Document", Language::C, TEST_PREFIX);
-    assert_eq!(sig, "HTMAlefHandle htm_document_create(const char* name);");
+    assert_eq!(sig, "HtmHandle htm_document_create(const char* name);");
     assert!(
         !sig.contains("this"),
         "a static method has no instance to receive, so it must not declare `this`: {sig}"
@@ -844,7 +844,7 @@ fn test_c_signature_and_example_agree_on_method_symbol() {
 
     let signature = render_method_signature(&method, "Converter", Language::C, TEST_PREFIX);
     assert!(
-        signature.starts_with(&format!("HTMAlefHandle {expected_symbol}(")),
+        signature.starts_with(&format!("HtmHandle {expected_symbol}(")),
         "signature: {signature}"
     );
 
