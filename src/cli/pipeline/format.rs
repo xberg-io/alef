@@ -791,17 +791,37 @@ fn poly_format_strict_with_discovery(
     let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = run_poly_formatter(&arg_refs, config_start);
     restore_executable_modes(&executable_modes);
-    result?;
-    debug!("poly fmt over {} path(s) ok", paths.len());
+    match result? {
+        Some(rule) => warn!(
+            "poly fmt did NOT format every path it was given ({}): {rule}",
+            paths
+                .iter()
+                .map(|path| path.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        None => debug!("poly fmt over {} path(s) ok", paths.len()),
+    }
     Ok(())
 }
 
-fn run_poly_formatter(args: &[&str], work_dir: &Path) -> anyhow::Result<()> {
+/// Run `poly fmt --fix`. `Some` carries poly's account of the exclusion when a path named in
+/// `args` was excluded by configuration: poly then exits 0 without having checked it. ~keep
+fn run_poly_formatter(args: &[&str], work_dir: &Path) -> anyhow::Result<Option<String>> {
     let output = Command::new("poly").args(args).current_dir(work_dir).output()?;
     if poly_format_exit_code_is_success(output.status.code()) && !poly_format_output_reports_failure(&output.stderr) {
-        return Ok(());
+        return Ok(poly_excluded_path_rule(&output.stdout));
     }
     Err(formatter_failure(&output))
+}
+
+fn poly_excluded_path_rule(stdout: &[u8]) -> Option<String> {
+    let stdout = String::from_utf8_lossy(stdout);
+    if !stdout.contains("named on the command line matched exclusions") {
+        return None;
+    }
+    let rule = stdout.lines().find(|line| line.trim_start().starts_with("excluded by"));
+    Some(rule.map_or("excluded by configuration", str::trim).to_owned())
 }
 
 fn poly_format_exit_code_is_success(exit_code: Option<i32>) -> bool {

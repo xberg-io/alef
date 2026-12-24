@@ -311,6 +311,30 @@ fn poly_format_rejects_engine_failures_even_when_poly_exits_successfully() {
     ));
 }
 
+/// poly exits 0 after checking nothing when configuration excludes a directory it was handed, so
+/// the exit status alone would report an unformatted e2e suite as formatted.
+#[test]
+fn poly_format_reports_a_named_directory_that_configuration_excluded() {
+    let Some(_path_guard) = crate::test_support::tool_available_with_stable_path("poly") else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let suite = dir.path().join("e2e/java");
+    std::fs::create_dir_all(&suite).unwrap();
+    std::fs::write(suite.join("a.toml"), "x=1\n").unwrap();
+    let target = suite.to_string_lossy().into_owned();
+    let args = ["fmt", "--fix", target.as_str()];
+
+    let formatted = run_poly_formatter(&args, &suite).expect("poly fmt succeeds");
+    assert_eq!(formatted, None, "nothing is excluded yet");
+
+    std::fs::write(dir.path().join("poly.toml"), "[discovery]\nexclude = [\"**/e2e/**\"]\n").unwrap();
+    let rule = run_poly_formatter(&args, &suite)
+        .expect("poly still exits successfully")
+        .expect("the excluded directory must be reported");
+    assert!(rule.contains("**/e2e/**"), "{rule}");
+}
+
 /// poly rewrites changed files via atomic rename, which resets the mode to `0644`.
 /// `poly_format` must put the executable bit back, or every regen strips it from
 /// the generated shebang scripts and poly's own `file-safety` lint rejects the
