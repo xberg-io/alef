@@ -63,7 +63,7 @@ fn adapter_params(
                                 PrimitiveType::U8 => "u8",
                                 PrimitiveType::U32 => "u32",
                                 PrimitiveType::U64 => "AlefNapiUint64",
-                                PrimitiveType::Usize => "usize",
+                                PrimitiveType::Usize => "AlefNapiUsize",
                                 _ => "String",
                             }
                         }
@@ -248,7 +248,7 @@ fn declared_type(rust: &str) -> String {
         "String" => "string".to_string(),
         "bool" => "boolean".to_string(),
         "JsBytes" => "Uint8Array".to_string(),
-        "i32" | "u8" | "u32" | "f64" | "usize" | "AlefNapiInt64" | "AlefNapiUint64" => "number".to_string(),
+        "i32" | "u8" | "u32" | "f64" | "AlefNapiInt64" | "AlefNapiUint64" | "AlefNapiUsize" => "number".to_string(),
         named => node_type_name(named.strip_prefix("Js").unwrap_or(named)).to_string(),
     }
 }

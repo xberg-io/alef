@@ -189,16 +189,18 @@ pub fn gen_bridge_function(
     };
     let core_call = format!("{core_fn_path}({call_args_str})");
 
-    let return_wrap = match &func.return_type {
+    let wide_wrap = crate::backends::napi::wide_ints::wrap_core_value("val", &func.return_type, false);
+    let wraps_infallible = wide_wrap.is_some() && func.error_type.is_none();
+    let return_wrap = wide_wrap.unwrap_or_else(|| match &func.return_type {
         TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
             format!("{name} {{ inner: std::sync::Arc::new(val) }}")
         }
         TypeRef::Named(_) => "val.into()".to_string(),
         TypeRef::String | TypeRef::Bytes => "val.into()".to_string(),
         _ => "val".to_string(),
-    };
+    });
 
-    let core_call = if fallible_inputs && func.error_type.is_none() && return_wrap != "val" {
+    let core_call = if wraps_infallible || (fallible_inputs && func.error_type.is_none() && return_wrap != "val") {
         format!("{{ let val = {core_call}; {return_wrap} }}")
     } else {
         core_call
@@ -273,6 +275,7 @@ fn render_bridge_function_body(
             serde_bindings => serde_bindings,
             core_call => core_call,
             err_conv => err_conv,
+            map_argument => crate::backends::napi::wide_ints::map_argument(return_wrap),
             return_wrap => return_wrap,
         },
     )

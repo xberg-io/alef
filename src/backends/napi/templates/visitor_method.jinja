@@ -18,6 +18,12 @@
             Err(_) => return {{ default_result_expr }},
         };
 
+{% for check in argument_checks %}
+        if let Err(error) = {{ check }} {
+            tracing::warn!(method = "{{ js_method_name }}", %error, "argument cannot be passed to the host callback; returning default");
+            return {{ default_result_expr }};
+        }
+{% endfor %}
 {% if empty_args %}
         let result = {{ scope_call_prefix }}func.call(()){{ scope_call_suffix }};
 {% else %}

@@ -281,8 +281,8 @@ impl Backend for NapiBackend {
         builder.add_item(support::js_bytes_def());
         builder.add_item(support::js_float32_array_serde_def());
 
-        if support::needs_integer_validation(api) {
-            builder.add_item(&support::integer_validation_def());
+        if crate::backends::napi::wide_ints::needs_integer_support(api) {
+            builder.add_item(&crate::backends::napi::wide_ints::integer_support_def());
         }
 
         if has_traits {

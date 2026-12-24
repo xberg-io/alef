@@ -254,3 +254,49 @@ fn optional_integer_inputs_remain_absentable() {
         "absent values must bypass validation, not become a required integer:\n{lib}"
     );
 }
+
+fn output_api() -> ApiSurface {
+    let wide = |name: &str, return_type: TypeRef| FunctionDef {
+        name: name.to_owned(),
+        rust_path: format!("test_lib::{name}"),
+        return_type,
+        ..FunctionDef::default()
+    };
+    let u64_ty = || TypeRef::Primitive(PrimitiveType::U64);
+    ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        functions: vec![
+            wide("total", u64_ty()),
+            wide("maybe", TypeRef::Optional(Box::new(u64_ty()))),
+            wide("rows", TypeRef::Vec(Box::new(TypeRef::Vec(Box::new(u64_ty()))))),
+            wide("by_name", TypeRef::Map(Box::new(TypeRef::String), Box::new(u64_ty()))),
+            wide("width", TypeRef::Primitive(PrimitiveType::Usize)),
+        ],
+        ..ApiSurface::default()
+    }
+}
+
+/// A return-only API needs the wrappers too, and no result may be cast to `i64` (issue #1232).
+#[test]
+fn unsigned_results_are_wrapped_instead_of_cast() {
+    let files = NapiBackend
+        .generate_bindings(&output_api(), &node_config())
+        .expect("generation succeeds");
+    let lib = &files[0].content;
+
+    assert!(
+        !lib.contains("test_lib::total() as i64") && !lib.contains("v as i64"),
+        "an unsigned result was cast to i64:\n{lib}"
+    );
+    for signature in [
+        "fn total() -> AlefNapiUint64",
+        "fn maybe() -> Option<AlefNapiUint64>",
+        "fn rows() -> Vec<Vec<AlefNapiUint64>>",
+        "fn by_name() -> HashMap<String, AlefNapiUint64>",
+        "fn width() -> AlefNapiUsize",
+        "pub struct AlefNapiUint64",
+    ] {
+        assert!(lib.contains(signature), "missing `{signature}`:\n{lib}");
+    }
+}

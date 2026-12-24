@@ -1,3 +1,4 @@
+use crate::backends::napi::wide_ints::wrap_core_value;
 use crate::codegen::generators::trait_bridge::{bridge_param_type as param_type, to_camel_case, visitor_param_type};
 use crate::core::config::TraitBridgeConfig;
 use crate::core::ir::{ApiSurface, MethodDef, ParamDef, TypeDef, TypeRef};
@@ -286,6 +287,7 @@ fn gen_visitor_method_napi(
             result_content => tagged_result.map(|(_, content)| format!("{content:?}")),
             empty_args => empty_args,
             arg_exprs => arg_exprs,
+            argument_checks => crate::backends::napi::wide_ints::check_params(&method.params),
             tuple_args => tuple_args,
             args_tuple_ty => args_tuple_ty,
             scope_call_prefix => scope_call_prefix,
@@ -535,8 +537,6 @@ fn optional_napi_arg(p: &ParamDef, ctx: &NapiArgCtx<'_>) -> Option<String> {
 
 /// Parameter shapes whose marshalling depends on the parameter alone (no bridge context).
 fn scalar_napi_arg(p: &ParamDef) -> Option<String> {
-    use crate::core::ir::PrimitiveType;
-
     Some(match &p.ty {
         // `&str: ToNapiValue`. Routed through the same raw-pointer `ToNapiValue`/
         // `Unknown::from_raw_unchecked` pattern as every other arm below, rather than
@@ -567,7 +567,6 @@ fn scalar_napi_arg(p: &ParamDef) -> Option<String> {
             p.name.clone()
         }),
         TypeRef::Map(_, _) => json_encode_expr(&p.name),
-        TypeRef::Primitive(PrimitiveType::Usize) => to_napi_value_expr(&format!("{} as u32", p.name)),
         TypeRef::Primitive(_) => to_napi_value_expr(&p.name),
         _ => return None,
     })
@@ -593,7 +592,16 @@ fn vec_napi_arg(p: &ParamDef, inner: &TypeRef, ctx: &NapiArgCtx<'_>) -> String {
     json_encode_expr(&p.name)
 }
 
+/// A `u64`/`usize` argument, alone or in a container, goes through the checking wrappers.
+fn wide_int_napi_arg(p: &ParamDef) -> Option<String> {
+    wrap_core_value(&p.name, &crate::backends::napi::wide_ints::declared_type(p), p.is_ref)
+        .map(|value| to_napi_value_expr(&value))
+}
+
 fn build_one_napi_arg(p: &ParamDef, ctx: &NapiArgCtx<'_>) -> String {
+    if let Some(expr) = wide_int_napi_arg(p) {
+        return expr;
+    }
     if let TypeRef::Named(n) = &p.ty {
         return named_napi_arg(p, n, ctx);
     }

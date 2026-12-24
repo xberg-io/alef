@@ -1,0 +1,183 @@
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::Duration;
+
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Config {
+    pub key: u64,
+    pub key_b: Option<u64>,
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Stats {
+    pub total: u64,
+    pub maybe: Option<u64>,
+    pub list: Vec<u64>,
+    pub by_name: HashMap<String, u64>,
+    pub width: usize,
+    pub ttl: Duration,
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub enum Event {
+    Added { amount: u64, limit: Option<u64> },
+    Cleared,
+}
+
+pub struct Accumulator {
+    value: u64,
+}
+
+impl Accumulator {
+    pub fn new(value: u64) -> Self {
+        Self { value }
+    }
+
+    pub fn add(&mut self, x: u64) {
+        self.value += x;
+    }
+
+    pub fn value(&self) -> u64 {
+        self.value
+    }
+
+    pub async fn value_async(&self) -> u64 {
+        self.value
+    }
+
+    pub fn maybe_value(&self) -> Option<u64> {
+        Some(self.value)
+    }
+
+    pub fn history(&self) -> Vec<u64> {
+        vec![self.value]
+    }
+
+    pub fn stats(&self) -> Stats {
+        stats_of(self.value)
+    }
+}
+
+pub fn inspect_keys(config: Config) -> String {
+    format!("{} {:?}", config.key, config.key_b)
+}
+
+pub fn echo(value: u64) -> u64 {
+    value
+}
+
+pub fn echo_opt(value: Option<u64>) -> Option<u64> {
+    value
+}
+
+pub fn echo_vec(value: Vec<u64>) -> Vec<u64> {
+    value
+}
+
+pub fn nested(value: u64) -> Vec<Vec<u64>> {
+    vec![vec![value]]
+}
+
+pub fn keyed(value: u64) -> HashMap<String, u64> {
+    HashMap::from([("k".to_string(), value)])
+}
+
+pub fn checked(value: u64) -> Result<u64, String> {
+    Ok(value)
+}
+
+pub async fn echo_async(value: u64) -> u64 {
+    value
+}
+
+pub fn max_u64() -> u64 {
+    u64::MAX
+}
+
+pub fn max_usize() -> usize {
+    usize::MAX
+}
+
+pub fn get_config(value: u64) -> Config {
+    Config {
+        key: value,
+        key_b: Some(value),
+    }
+}
+
+pub fn stats_of(value: u64) -> Stats {
+    Stats {
+        total: value,
+        maybe: Some(value),
+        list: vec![value],
+        by_name: HashMap::from([("k".to_string(), value)]),
+        width: value as usize,
+        ttl: Duration::from_millis(5),
+    }
+}
+
+pub fn event(value: u64) -> Event {
+    Event::Added {
+        amount: value,
+        limit: Some(value),
+    }
+}
+
+pub fn event_amount(event: Event) -> String {
+    match event {
+        Event::Added { amount, limit } => format!("{amount} {limit:?}"),
+        Event::Cleared => "cleared".to_string(),
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+pub struct SampleCoreError(pub String);
+
+impl From<String> for SampleCoreError {
+    fn from(message: String) -> Self {
+        Self(message)
+    }
+}
+
+#[async_trait::async_trait]
+pub trait Scorer: Send + Sync {
+    fn score(&self, amount: u64, amounts: Vec<u64>) -> Result<u64, SampleCoreError>;
+    async fn score_async(&self, amount: u64) -> Result<u64, SampleCoreError>;
+}
+
+#[derive(Default)]
+pub struct Registry(Vec<Arc<dyn Scorer>>);
+
+impl Registry {
+    pub fn register(&mut self, scorer: Arc<dyn Scorer>) -> Result<(), SampleCoreError> {
+        self.0.push(scorer);
+        Ok(())
+    }
+}
+
+pub struct Lock(Mutex<Registry>);
+
+impl Lock {
+    pub fn write(&self) -> MutexGuard<'_, Registry> {
+        self.0.lock().expect("registry lock")
+    }
+}
+
+pub fn registry() -> &'static Lock {
+    static REGISTRY: OnceLock<Lock> = OnceLock::new();
+    REGISTRY.get_or_init(|| Lock(Mutex::new(Registry::default())))
+}
+
+fn latest() -> Result<Arc<dyn Scorer>, SampleCoreError> {
+    let scorer = registry().write().0.last().cloned();
+    scorer.ok_or_else(|| SampleCoreError("no scorer".to_string()))
+}
+
+pub fn run_score(amount: u64) -> Result<String, SampleCoreError> {
+    latest()?.score(amount, vec![amount]).map(|score| score.to_string())
+}
+
+pub async fn run_score_async(amount: u64) -> Result<String, SampleCoreError> {
+    latest()?.score_async(amount).await.map(|score| score.to_string())
+}

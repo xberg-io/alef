@@ -1112,14 +1112,14 @@ mod validated_integer_variant_tests {
             "amount: amount.map(|v| v as f64)",
             "the binding field is Option<f64>, the core field Option<f32>"
         );
-        let usize_field = primitive_field(PrimitiveType::Usize, true);
+        let isize_field = primitive_field(PrimitiveType::Isize, true);
         assert_eq!(
-            core_to_binding_field_init("amount", &usize_field, false, false, None),
+            core_to_binding_field_init("amount", &isize_field, false, false, None),
             "amount: amount.map(|v| v as i64)"
         );
         assert_eq!(
-            binding_to_core_field_expr("amount", &usize_field, false, false, "test_core", None),
-            "val.amount.map(|v| v as usize)"
+            binding_to_core_field_expr("amount", &isize_field, false, false, "test_core", None),
+            "val.amount.map(|v| v as isize)"
         );
     }
 }

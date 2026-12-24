@@ -161,7 +161,12 @@ pub fn gen_options_field_bridge_function(
     let core_fn_path = core_function_path(func, core_import);
     let core_call = format!("{core_fn_path}({call_args})");
 
-    let return_wrap = return_wrap_expr(&func.return_type, opaque_types);
+    let wide_wrap = crate::backends::napi::wide_ints::wrap_core_value("val", &func.return_type, false);
+    let core_call = match &wide_wrap {
+        Some(wrap) if func.error_type.is_none() && !fallible_inputs => format!("{{ let val = {core_call}; {wrap} }}"),
+        _ => core_call,
+    };
+    let return_wrap = wide_wrap.unwrap_or_else(|| return_wrap_expr(&func.return_type, opaque_types));
 
     let body = crate::backends::napi::template_env::render(
         "options_field_bridge_body.jinja",
@@ -179,6 +184,7 @@ pub fn gen_options_field_bridge_function(
             field_name => field_name,
             core_call => core_call,
             err_conv => err_conv,
+            map_argument => crate::backends::napi::wide_ints::map_argument(&return_wrap),
             return_wrap => return_wrap,
         },
     );

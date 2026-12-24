@@ -1,6 +1,22 @@
 use minijinja::{Environment, UndefinedBehavior};
 
 static TEMPLATES: &[(&str, &str)] = &[
+    (
+        "integer_common.rs.jinja",
+        include_str!("templates/integer_common.rs.jinja"),
+    ),
+    (
+        "integer_int64.rs.jinja",
+        include_str!("templates/integer_int64.rs.jinja"),
+    ),
+    (
+        "integer_uint64_number.rs.jinja",
+        include_str!("templates/integer_uint64_number.rs.jinja"),
+    ),
+    (
+        "integer_usize.rs.jinja",
+        include_str!("templates/integer_usize.rs.jinja"),
+    ),
     ("esm_wrapper.mjs.jinja", include_str!("templates/esm_wrapper.mjs.jinja")),
     (
         "converted_field_assignment.jinja",

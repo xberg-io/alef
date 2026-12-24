@@ -1,0 +1,23 @@
+
+/// The typed error the integer wrappers raise for a value that cannot be represented exactly.
+fn alef_napi_integer_error(expected: &str, detail: &str) -> napi::Error {
+    napi::Error::new(
+        napi::Status::InvalidArg,
+        format!("expected {expected} for an integer field or parameter, but received {detail}"),
+    )
+}
+
+/// The JS number holding `value`, or an error: a number that cannot hold it exactly would hand
+/// the caller a different one.
+fn alef_napi_exact(value: u64, hint: &str) -> napi::Result<f64> {
+    let number = value as f64;
+    // `u64::MAX as f64` rounds up to 2^64, which `as u64` saturates back to `u64::MAX`. ~keep
+    if number >= 18_446_744_073_709_551_616.0 || number as u64 != value {
+        return Err(napi::Error::new(
+            napi::Status::GenericFailure,
+            format!("integer {value} cannot be returned exactly as a JavaScript number{hint}"),
+        ));
+    }
+    Ok(number)
+}
+

@@ -21,7 +21,7 @@ let {{ visitor_kwarg }}_handle: Option<{{ handle_path }}> = {{ options_name }}.a
     });
 {% if has_error %}
 {% if maps_return %}
-    {{ core_call }}.map(|val| {{ return_wrap }}){{ err_conv }}
+    {{ core_call }}.map({{ map_argument }}){{ err_conv }}
 {% else %}
     {{ core_call }}{{ err_conv }}
 {% endif %}

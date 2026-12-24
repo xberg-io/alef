@@ -1,4 +1,5 @@
 use super::call_args::needs_napi_cast;
+use crate::backends::napi::wide_ints::wrap_core_value;
 use crate::codegen::generators;
 use crate::core::ir::TypeRef;
 use ahash::AHashSet;
@@ -22,7 +23,7 @@ fn json_value_return(expr: &str, returns_ref: bool) -> String {
 
 #[allow(clippy::too_many_arguments)]
 /// NAPI-specific return wrapping for opaque instance methods.
-/// Extends the shared `wrap_return` with i64 casts for u64/usize/isize primitives.
+/// Extends the shared `wrap_return` with the u64/usize wrappers and the isize cast.
 pub(in crate::backends::napi::gen_bindings) fn napi_wrap_return(
     expr: &str,
     return_type: &TypeRef,
@@ -33,6 +34,9 @@ pub(in crate::backends::napi::gen_bindings) fn napi_wrap_return(
     prefix: &str,
     mutex_types: &AHashSet<String>,
 ) -> String {
+    if let Some(wrapped) = wrap_core_value(expr, return_type, returns_ref) {
+        return wrapped;
+    }
     match return_type {
         TypeRef::Vec(_) if crate::backends::napi::type_map::is_f32_vec(return_type) => {
             if returns_ref {
@@ -187,6 +191,9 @@ pub(in crate::backends::napi::gen_bindings) fn napi_wrap_return_fn(
     capsule_types: Option<&std::collections::HashMap<String, crate::core::config::NodeCapsuleTypeConfig>>,
     mutex_types: &AHashSet<String>,
 ) -> String {
+    if let Some(wrapped) = wrap_core_value(expr, return_type, returns_ref) {
+        return wrapped;
+    }
     match return_type {
         TypeRef::Vec(_) if crate::backends::napi::type_map::is_f32_vec(return_type) => {
             if returns_ref {

@@ -1,0 +1,48 @@
+
+/// A JS `number` validated as an exact `i64`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[repr(transparent)]
+pub struct AlefNapiInt64(pub i64);
+
+impl napi::bindgen_prelude::TypeName for AlefNapiInt64 {
+    fn type_name() -> &'static str {
+        "number"
+    }
+
+    fn value_type() -> napi::ValueType {
+        napi::ValueType::Unknown
+    }
+}
+
+impl napi::bindgen_prelude::FromNapiValue for AlefNapiInt64 {
+    unsafe fn from_napi_value(env: napi::sys::napi_env, napi_val: napi::sys::napi_value) -> napi::Result<Self> {
+        let unknown = unsafe {
+            <napi::bindgen_prelude::Unknown<'_> as napi::bindgen_prelude::FromNapiValue>::from_napi_value(env, napi_val)
+        }?;
+        if unknown.get_type()? == napi::ValueType::Number {
+            let value: f64 = unsafe { unknown.cast() }?;
+            if !value.is_finite() || value.fract() != 0.0 {
+                return Err(alef_napi_integer_error("i64", "a fractional or non-finite number"));
+            }
+            if !(-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&value) {
+                return Err(alef_napi_integer_error("i64", "a number outside the i64 range"));
+            }
+            Ok(Self(value as i64))
+        } else {
+            Err(alef_napi_integer_error("i64", "a value that is not an integer number"))
+        }
+    }
+}
+
+impl napi::bindgen_prelude::ValidateNapiValue for AlefNapiInt64 {
+    unsafe fn validate(env: napi::sys::napi_env, napi_val: napi::sys::napi_value) -> napi::Result<napi::sys::napi_value> {
+        let _ = unsafe { <Self as napi::bindgen_prelude::FromNapiValue>::from_napi_value(env, napi_val) }?;
+        Ok(std::ptr::null_mut())
+    }
+}
+
+impl napi::bindgen_prelude::ToNapiValue for AlefNapiInt64 {
+    unsafe fn to_napi_value(env: napi::sys::napi_env, val: Self) -> napi::Result<napi::sys::napi_value> {
+        unsafe { <i64 as napi::bindgen_prelude::ToNapiValue>::to_napi_value(env, val.0) }
+    }
+}

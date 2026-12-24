@@ -1,2 +1,2 @@
 {{ bridge_wrap }}
-    {{ serde_bindings }}{{ core_call }}.map(|val| {{ return_wrap }}){{ err_conv }}
+    {{ serde_bindings }}{{ core_call }}.map({{ map_argument }}){{ err_conv }}

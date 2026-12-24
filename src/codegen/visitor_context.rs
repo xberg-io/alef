@@ -150,9 +150,7 @@ fn napi_field_line(field: &FieldDef, shape: FieldShape) -> String {
     obj.set_named_property("{host_name}", {name}_value)?;"#
         ),
         FieldShape::Bool => format!(r#"    obj.set_named_property("{host_name}", ctx.{name})?;"#),
-        FieldShape::Number => {
-            format!(r#"    obj.set_named_property("{host_name}", env.create_double(ctx.{name} as f64)?)?;"#)
-        }
+        FieldShape::Number => napi_number_line(field, &host_name),
         FieldShape::Enum => {
             format!(
                 r#"    obj.set_named_property("{host_name}", env.create_string(&format!("{{:?}}", ctx.{name}))?)?;"#
@@ -172,6 +170,20 @@ fn napi_field_line(field: &FieldDef, shape: FieldShape) -> String {
     }}
     obj.set_named_property("{host_name}", {name}_array)?;"#
         ),
+    }
+}
+
+/// A `u64`/`usize` field goes through the binding's checking wrapper, so a value a JS number
+/// cannot hold fails the context conversion instead of being rounded.
+fn napi_number_line(field: &FieldDef, host_name: &str) -> String {
+    let name = &field.name;
+    let ty = match (&field.ty, field.optional) {
+        (TypeRef::Optional(_), _) | (_, false) => field.ty.clone(),
+        (_, true) => TypeRef::Optional(Box::new(field.ty.clone())),
+    };
+    match crate::backends::napi::wide_ints::wrap_core_value(&format!("ctx.{name}"), &ty, false) {
+        Some(value) => format!(r#"    obj.set_named_property("{host_name}", {value})?;"#),
+        None => format!(r#"    obj.set_named_property("{host_name}", env.create_double(ctx.{name} as f64)?)?;"#),
     }
 }
 

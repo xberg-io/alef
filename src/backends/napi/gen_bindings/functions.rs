@@ -225,11 +225,8 @@ pub(super) fn gen_function(
                     Some(capsule_types),
                     mutex_types,
                 );
-                if wrapped == "val" {
-                    format!("{vec_str_bindings}{serde_bindings}{core_call}{await_kw}{err_conv}")
-                } else {
-                    format!("{vec_str_bindings}{serde_bindings}{core_call}{await_kw}.map(|val| {wrapped}){err_conv}")
-                }
+                let map = crate::backends::napi::wide_ints::map_call(&wrapped);
+                format!("{vec_str_bindings}{serde_bindings}{core_call}{await_kw}{map}{err_conv}")
             }
         } else {
             generators::gen_unimplemented_body(
@@ -352,11 +349,8 @@ pub(super) fn gen_function(
                 Some(capsule_types),
                 mutex_types,
             );
-            if wrapped == "val" {
-                format!("{let_bindings}{core_call}{err_conv}")
-            } else {
-                format!("{let_bindings}{core_call}.map(|val| {wrapped}){err_conv}")
-            }
+            let map = crate::backends::napi::wide_ints::map_call(&wrapped);
+            format!("{let_bindings}{core_call}{map}{err_conv}")
         } else {
             let result = apply_return_newtype_unwrap(&core_call, &func.return_newtype_wrapper);
             format!(

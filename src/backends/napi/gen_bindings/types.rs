@@ -666,7 +666,10 @@ pub(super) fn gen_static_method(
             if wrapped == "val" {
                 format!("{core_call}{err_conv}")
             } else {
-                format!("{core_call}.map(|val| {wrapped}){err_conv}")
+                format!(
+                    "{core_call}.map({}){err_conv}",
+                    crate::backends::napi::wide_ints::map_argument(&wrapped)
+                )
             }
         } else {
             let result = apply_return_newtype_unwrap(&core_call, &method.return_newtype_wrapper);
@@ -880,7 +883,10 @@ pub(super) fn gen_dto_method_fns(
                 if wrapped == "val" {
                     format!("{core_call}{err_conv}")
                 } else {
-                    format!("{core_call}.map(|val| {wrapped}){err_conv}")
+                    format!(
+                        "{core_call}.map({}){err_conv}",
+                        crate::backends::napi::wide_ints::map_argument(&wrapped)
+                    )
                 }
             } else {
                 let result = apply_return_newtype_unwrap(&core_call, &method.return_newtype_wrapper);

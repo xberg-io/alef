@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Node: a `u64` or `usize` result above `i64::MAX` was returned as a negative number, and one above 2^53 could be
+  rounded. A value a JavaScript number holds exactly is now returned as it is, and any other value throws (or
+  rejects); a host callback is not called with such an argument. This covers results, fields, getters, async calls,
+  nested `Vec`, `Option` and map values, visitor contexts and callback arguments. Code that read a `u64::MAX` or
+  `usize::MAX` default now gets an error instead of `-1` (#1232).
+- Node: methods returning `Option<u64>` or `Vec<u64>` and functions returning a map of `u64` produced a binding
+  that did not compile (#1232).
+
 - Node: `alef scaffold` and `alef all` add `--dts index.native.d.ts` to the `build` script of an existing `package.json`, so
   `napi build` no longer overwrites alef's `index.d.ts`. A `napi build` command written in your own `alef.toml`
   needs the same flag (#1231).

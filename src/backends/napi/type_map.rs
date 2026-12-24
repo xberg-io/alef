@@ -25,30 +25,32 @@ pub fn boundary_type(mapper: &NapiMapper, ty: &TypeRef) -> String {
     }
 }
 
-/// Binding-side wrappers for 64-bit integer inputs.
+/// Binding-side wrappers for 64-bit integers.
 ///
 /// `NAPI-RS` decodes a JS number into `i64` with `napi_get_value_int64`, which truncates a
 /// fractional value and saturates a value beyond the range before the binding runs. These
-/// wrappers validate the exact JS value at the napi boundary instead, and are reserved
-/// identifiers: the mapper must never apply the `Js` prefix to them.
+/// wrappers validate the exact JS value at the napi boundary instead, refuse to return an
+/// unsigned value a number cannot hold, and are reserved identifiers: the mapper must never apply the `Js` prefix to them.
 pub const ALEF_NAPI_INT64: &str = "AlefNapiInt64";
 pub const ALEF_NAPI_UINT64: &str = "AlefNapiUint64";
+pub const ALEF_NAPI_USIZE: &str = "AlefNapiUsize";
 
 /// The validating wrapper a 64-bit integer input is declared with, if it needs one.
 pub fn validated_integer_wrapper(primitive: &PrimitiveType) -> Option<&'static str> {
     match primitive {
         PrimitiveType::I64 => Some(ALEF_NAPI_INT64),
         PrimitiveType::U64 => Some(ALEF_NAPI_UINT64),
+        PrimitiveType::Usize => Some(ALEF_NAPI_USIZE),
         _ => None,
     }
 }
 
 pub fn is_validated_integer_wrapper(name: &str) -> bool {
-    name == ALEF_NAPI_INT64 || name == ALEF_NAPI_UINT64
+    name == ALEF_NAPI_INT64 || name == ALEF_NAPI_UINT64 || name == ALEF_NAPI_USIZE
 }
 
 /// TypeMapper for NAPI bindings.
-/// JS numbers are 53-bit safe, so U64/Usize/Isize map to i64.
+/// `u64` and `usize` map to checking wrappers; `isize` maps to `i64`.
 /// Named types get a configurable prefix (defaults to "Js").
 /// Trait types are mapped to JsVisitorRef (a Clone-able wrapper around Object<'static>).
 pub struct NapiMapper {
@@ -89,14 +91,14 @@ impl TypeMapper for NapiMapper {
             PrimitiveType::U8 => "u8",
             PrimitiveType::U16 => "u16",
             PrimitiveType::U32 => "u32",
-            PrimitiveType::U64 => "i64",
+            PrimitiveType::U64 => ALEF_NAPI_UINT64,
             PrimitiveType::I8 => "i8",
             PrimitiveType::I16 => "i16",
             PrimitiveType::I32 => "i32",
             PrimitiveType::I64 => "i64",
             PrimitiveType::F32 => "f64",
             PrimitiveType::F64 => "f64",
-            PrimitiveType::Usize => "i64",
+            PrimitiveType::Usize => ALEF_NAPI_USIZE,
             PrimitiveType::Isize => "i64",
         })
     }

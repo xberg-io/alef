@@ -114,6 +114,160 @@ impl NapiBridgeGenerator {
         self.forwardable_defaulted.contains(&method.name)
     }
 
+    fn gen_async_dispatch_body(&self, method: &MethodDef, spec: &TraitBridgeSpec) -> String {
+        let tsfn_field = Self::tsfn_field_name(method);
+        let payload_expr = self.owned_payload_expr(method);
+        let has_default_impl = method.has_default_impl && self.is_forwardable(method);
+        let has_error = method.error_type.is_some();
+        let wrapper = spec.wrapper_name();
+
+        let error_call = Self::make_callback_error(spec, &method.name, "failed");
+        let error_settle = Self::make_callback_error(spec, &method.name, "rejected");
+        let error_parse = spec.make_error(&format!(
+            "format!(\"Plugin '{{}}' failed to parse return value for method '{}': {{}}\", self.cached_name, e)",
+            method.name
+        ));
+
+        // Unwrap a `napi::Result<T>`-typed expression into `T`: propagate via `?` for a
+        // fallible trait method, or log-and-substitute a default for an infallible one (an
+        // async trait method's `Err` has nowhere else to go — the signature has no `Result`).
+        let unwrap = |expr: &str, error_expr: &str, step: &str| -> String {
+            if has_error {
+                format!("({expr}).map_err(|e| {error_expr})?")
+            } else {
+                format!(
+                    "match {expr} {{\n    \
+                     Ok(v) => v,\n    \
+                     Err(e) => {{\n        \
+                     tracing::warn!(wrapper = \"{wrapper}\", method = \"{method_name}\", error = %e, \"{step}; returning default\");\n        \
+                     return Default::default();\n    \
+                     }}\n\
+                     }}",
+                    method_name = method.name,
+                )
+            }
+        };
+
+        // `self.<field>` is not `Copy` (`ThreadsafeFunction` isn't), so a required method (plain
+        // field) must borrow it explicitly (`&self.field`) rather than move out of `&self` --
+        // `.as_ref()` on the `Option<..>` forwardable case already produces a borrow on its own.
+        let tsfn_expr = if has_default_impl {
+            format!("self.{tsfn_field}.as_ref().expect(\"presence-checked by the default-method guard\")")
+        } else {
+            format!("&self.{tsfn_field}")
+        };
+        let call_prelude = format!("let __payload = {payload_expr};\nlet __call = {tsfn_expr};");
+
+        if let Some(mut_param) = self.writeback_param(method, spec) {
+            let TypeRef::Named(core_name) = &mut_param.ty else {
+                unreachable!("writeback_param only returns Named params");
+            };
+            let js_dto = self.js_dto_type(core_name);
+            let core_path = self
+                .type_paths
+                .get(core_name.as_str())
+                .cloned()
+                .unwrap_or_else(|| core_name.clone());
+            let reply = unwrap(
+                "__call.call_async_catch(__payload).await",
+                &error_call,
+                "threadsafe call failed",
+            );
+            let settled = unwrap("__reply.settle().await", &error_settle, "host callback rejected");
+            let tail = if has_error { "Ok(())" } else { "()" };
+            let inputs =
+                crate::backends::napi::gen_bindings::containers::ContainerContext::new(&self.api, &self.core_import);
+            let assignment = if inputs.is_fallible(&mut_param.ty) {
+                let failure = if has_error {
+                    format!("return Err({error_parse});")
+                } else {
+                    "tracing::warn!(error = %e, \"host returned an unparseable value; leaving the original value unchanged\"); return ();".to_string()
+                };
+                format!(
+                    "*{} = match {core_path}::try_from(__js_result) {{ Ok(value) => value, Err(e) => {{ {failure} }} }};",
+                    mut_param.name
+                )
+            } else {
+                format!("*{} = {core_path}::from(__js_result);", mut_param.name)
+            };
+            return format!(
+                "{call_prelude}\n\
+                 let __reply: AlefJsReply<Option<{js_dto}>> = {reply};\n\
+                 let __maybe: Option<{js_dto}> = {settled};\n\
+                 if let Some(__js_result) = __maybe {{\n    {assignment}\n}}\n\
+                 {tail}",
+            );
+        }
+
+        if matches!(method.return_type, TypeRef::Unit) {
+            let reply = unwrap(
+                "__call.call_async_catch(__payload).await",
+                &error_call,
+                "threadsafe call failed",
+            );
+            let settled = unwrap("__reply.settle().await", &error_settle, "host callback rejected");
+            let tail = if has_error { format!("Ok({settled})") } else { settled };
+            return format!(
+                "{call_prelude}\n\
+                 let __reply: AlefJsReply<()> = {reply};\n\
+                 {tail}"
+            );
+        }
+
+        let decode = self.plan_return_decode(&method.return_type);
+        let reply_ty = decode.reply_ty();
+        let fail_stmt = if has_error {
+            format!("return Err({error_parse});")
+        } else {
+            format!(
+                "tracing::warn!(wrapper = \"{wrapper}\", method = \"{method_name}\", error = %e, \"host returned an unparseable value; returning default\");\n    return Default::default();",
+                method_name = method.name,
+            )
+        };
+        // `ReturnDecode::Native` is a pure passthrough (`__decoded` already IS the return type).
+        // An infallible method's tail is bare (`__decoded`, no `Ok(..)` wrapper), so binding
+        // `settled` to `__decoded` first and using it as the very next tail is exactly
+        // `clippy::let_and_return` (a real lint on the GENERATED code, caught by a scratch-crate
+        // `cargo clippy` compile of this shape -- `-D warnings` in the real gate): inline
+        // `settled` directly as the tail instead. The fallible case's tail is `Ok(__decoded)`,
+        // not bare `__decoded`, so clippy does not flag it -- keep the `let` there for
+        // readability (a multi-line `match` inlined into `Ok(..)` reads worse than named).
+        let is_identity = matches!(decode, ReturnDecode::Native { .. });
+        let reply = unwrap(
+            "__call.call_async_catch(__payload).await",
+            &error_call,
+            "threadsafe call failed",
+        );
+        let settled = unwrap("__reply.settle().await", &error_settle, "host callback rejected");
+
+        if is_identity && !has_error {
+            return format!(
+                "{call_prelude}\n\
+                 let __reply: AlefJsReply<{reply_ty}> = {reply};\n\
+                 {settled}"
+            );
+        }
+
+        let convert = if is_identity {
+            String::new()
+        } else {
+            decode.convert_stmt(&fail_stmt)
+        };
+        let result_var = if is_identity { "__decoded" } else { "__result" };
+        let tail = if has_error {
+            format!("Ok({result_var})")
+        } else {
+            result_var.to_string()
+        };
+        format!(
+            "{call_prelude}\n\
+             let __reply: AlefJsReply<{reply_ty}> = {reply};\n\
+             let __decoded: {reply_ty} = {settled};\n\
+             {convert}\n\
+             {tail}"
+        )
+    }
+
     /// `core::T` is a "native marshalled struct" per the shared predicate — the binding emits a
     /// `Js{T}` DTO (`#[napi(object)]`, `FromNapiValue`) and a `From<Js{T}> for core::T` /
     /// `From<core::T> for Js{T}` pair, so a JS return value in that shape can decode through it
@@ -346,33 +500,6 @@ impl NapiBridgeGenerator {
             },
         }
     }
-
-    /// A `Unit`-returning method with exactly one `&mut` param of a native-marshalled struct
-    /// type is the `PostProcessor::process`-shape write-back case: the host mutates its own copy
-    /// and returns it (or nothing, to mean "unchanged"), instead of the bridge silently
-    /// discarding whatever the JS side returned.
-    fn writeback_param<'a>(&self, method: &'a MethodDef, spec: &TraitBridgeSpec) -> Option<&'a ParamDef> {
-        if !matches!(method.return_type, TypeRef::Unit) {
-            return None;
-        }
-        let mut candidates = method
-            .params
-            .iter()
-            .filter(|p| p.is_mut && matches!(&p.ty, TypeRef::Named(n) if self.struct_param_types.contains(n)));
-        let first = candidates.next()?;
-        if candidates.next().is_some() {
-            let message = format!(
-                "{}::{} has more than one `&mut` native-marshalled-struct param; the napi trait \
-                 bridge can only write back a single param per call",
-                spec.trait_def.name, method.name
-            );
-            let mut conflicts = self.writeback_conflicts.borrow_mut();
-            if !conflicts.contains(&message) {
-                conflicts.push(message);
-            }
-        }
-        Some(first)
-    }
 }
 
 enum ReturnDecode {
@@ -522,12 +649,14 @@ impl TraitBridgeGenerator for NapiBridgeGenerator {
 
         let slow_path_body = self.gen_sync_slow_path_body(method, spec);
 
-        format!(
+        let guard = self.wide_int_guard(method, spec);
+        let dispatch = format!(
             // The helper call is the method's tail expression: a `return` here is a tail-position
             // needless-return, and consumers compile the generated crate with `-D warnings`. ~keep
             "if std::thread::current().id() == self.js_thread {{\n    return self.{on_js_thread_name}({call_args});\n}}\ncrate::alef_run_off_worker(|| {{\n{slow_path_body}\n}})",
             slow_path_body = indent(&slow_path_body, 1),
-        )
+        );
+        format!("{guard}{dispatch}")
     }
 
     /// Every bridged async method is dispatched through its `ThreadsafeFunction`:
@@ -536,157 +665,8 @@ impl TraitBridgeGenerator for NapiBridgeGenerator {
     /// result off-thread, then `AlefJsReply::settle` awaits the `Promise` if the host returned
     /// one. Both steps map callback errors into the configured core error.
     fn gen_async_method_body(&self, method: &MethodDef, spec: &TraitBridgeSpec) -> String {
-        let tsfn_field = Self::tsfn_field_name(method);
-        let payload_expr = self.owned_payload_expr(method);
-        let has_default_impl = method.has_default_impl && self.is_forwardable(method);
-        let has_error = method.error_type.is_some();
-        let wrapper = spec.wrapper_name();
-
-        let error_call = Self::make_callback_error(spec, &method.name, "failed");
-        let error_settle = Self::make_callback_error(spec, &method.name, "rejected");
-        let error_parse = spec.make_error(&format!(
-            "format!(\"Plugin '{{}}' failed to parse return value for method '{}': {{}}\", self.cached_name, e)",
-            method.name
-        ));
-
-        // Unwrap a `napi::Result<T>`-typed expression into `T`: propagate via `?` for a
-        // fallible trait method, or log-and-substitute a default for an infallible one (an
-        // async trait method's `Err` has nowhere else to go — the signature has no `Result`).
-        let unwrap = |expr: &str, error_expr: &str, step: &str| -> String {
-            if has_error {
-                format!("({expr}).map_err(|e| {error_expr})?")
-            } else {
-                format!(
-                    "match {expr} {{\n    \
-                     Ok(v) => v,\n    \
-                     Err(e) => {{\n        \
-                     tracing::warn!(wrapper = \"{wrapper}\", method = \"{method_name}\", error = %e, \"{step}; returning default\");\n        \
-                     return Default::default();\n    \
-                     }}\n\
-                     }}",
-                    method_name = method.name,
-                )
-            }
-        };
-
-        // `self.<field>` is not `Copy` (`ThreadsafeFunction` isn't), so a required method (plain
-        // field) must borrow it explicitly (`&self.field`) rather than move out of `&self` --
-        // `.as_ref()` on the `Option<..>` forwardable case already produces a borrow on its own.
-        let tsfn_expr = if has_default_impl {
-            format!("self.{tsfn_field}.as_ref().expect(\"presence-checked by the default-method guard\")")
-        } else {
-            format!("&self.{tsfn_field}")
-        };
-        let call_prelude = format!("let __payload = {payload_expr};\nlet __call = {tsfn_expr};");
-
-        if let Some(mut_param) = self.writeback_param(method, spec) {
-            let TypeRef::Named(core_name) = &mut_param.ty else {
-                unreachable!("writeback_param only returns Named params");
-            };
-            let js_dto = self.js_dto_type(core_name);
-            let core_path = self
-                .type_paths
-                .get(core_name.as_str())
-                .cloned()
-                .unwrap_or_else(|| core_name.clone());
-            let reply = unwrap(
-                "__call.call_async_catch(__payload).await",
-                &error_call,
-                "threadsafe call failed",
-            );
-            let settled = unwrap("__reply.settle().await", &error_settle, "host callback rejected");
-            let tail = if has_error { "Ok(())" } else { "()" };
-            let inputs =
-                crate::backends::napi::gen_bindings::containers::ContainerContext::new(&self.api, &self.core_import);
-            let assignment = if inputs.is_fallible(&mut_param.ty) {
-                let failure = if has_error {
-                    format!("return Err({error_parse});")
-                } else {
-                    "tracing::warn!(error = %e, \"host returned an unparseable value; leaving the original value unchanged\"); return ();".to_string()
-                };
-                format!(
-                    "*{} = match {core_path}::try_from(__js_result) {{ Ok(value) => value, Err(e) => {{ {failure} }} }};",
-                    mut_param.name
-                )
-            } else {
-                format!("*{} = {core_path}::from(__js_result);", mut_param.name)
-            };
-            return format!(
-                "{call_prelude}\n\
-                 let __reply: AlefJsReply<Option<{js_dto}>> = {reply};\n\
-                 let __maybe: Option<{js_dto}> = {settled};\n\
-                 if let Some(__js_result) = __maybe {{\n    {assignment}\n}}\n\
-                 {tail}",
-            );
-        }
-
-        if matches!(method.return_type, TypeRef::Unit) {
-            let reply = unwrap(
-                "__call.call_async_catch(__payload).await",
-                &error_call,
-                "threadsafe call failed",
-            );
-            let settled = unwrap("__reply.settle().await", &error_settle, "host callback rejected");
-            let tail = if has_error { format!("Ok({settled})") } else { settled };
-            return format!(
-                "{call_prelude}\n\
-                 let __reply: AlefJsReply<()> = {reply};\n\
-                 {tail}"
-            );
-        }
-
-        let decode = self.plan_return_decode(&method.return_type);
-        let reply_ty = decode.reply_ty();
-        let fail_stmt = if has_error {
-            format!("return Err({error_parse});")
-        } else {
-            format!(
-                "tracing::warn!(wrapper = \"{wrapper}\", method = \"{method_name}\", error = %e, \"host returned an unparseable value; returning default\");\n    return Default::default();",
-                method_name = method.name,
-            )
-        };
-        // `ReturnDecode::Native` is a pure passthrough (`__decoded` already IS the return type).
-        // An infallible method's tail is bare (`__decoded`, no `Ok(..)` wrapper), so binding
-        // `settled` to `__decoded` first and using it as the very next tail is exactly
-        // `clippy::let_and_return` (a real lint on the GENERATED code, caught by a scratch-crate
-        // `cargo clippy` compile of this shape -- `-D warnings` in the real gate): inline
-        // `settled` directly as the tail instead. The fallible case's tail is `Ok(__decoded)`,
-        // not bare `__decoded`, so clippy does not flag it -- keep the `let` there for
-        // readability (a multi-line `match` inlined into `Ok(..)` reads worse than named).
-        let is_identity = matches!(decode, ReturnDecode::Native { .. });
-        let reply = unwrap(
-            "__call.call_async_catch(__payload).await",
-            &error_call,
-            "threadsafe call failed",
-        );
-        let settled = unwrap("__reply.settle().await", &error_settle, "host callback rejected");
-
-        if is_identity && !has_error {
-            return format!(
-                "{call_prelude}\n\
-                 let __reply: AlefJsReply<{reply_ty}> = {reply};\n\
-                 {settled}"
-            );
-        }
-
-        let convert = if is_identity {
-            String::new()
-        } else {
-            decode.convert_stmt(&fail_stmt)
-        };
-        let result_var = if is_identity { "__decoded" } else { "__result" };
-        let tail = if has_error {
-            format!("Ok({result_var})")
-        } else {
-            result_var.to_string()
-        };
-        format!(
-            "{call_prelude}\n\
-             let __reply: AlefJsReply<{reply_ty}> = {reply};\n\
-             let __decoded: {reply_ty} = {settled};\n\
-             {convert}\n\
-             {tail}"
-        )
+        let guard = self.wide_int_guard(method, spec);
+        format!("{guard}{}", self.gen_async_dispatch_body(method, spec))
     }
 
     fn gen_constructor(&self, spec: &TraitBridgeSpec) -> String {
@@ -798,6 +778,7 @@ struct SyncOnJsThreadArgs<'a> {
     error_call: &'a str,
 }
 
+mod arguments;
 mod sync_bodies;
 
 impl NapiBridgeGenerator {

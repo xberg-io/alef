@@ -1,0 +1,38 @@
+
+/// A `usize` that is only returned to JavaScript when a number holds it exactly.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[repr(transparent)]
+pub struct AlefNapiUsize(pub usize);
+
+impl napi::bindgen_prelude::TypeName for AlefNapiUsize {
+    fn type_name() -> &'static str {
+        "number"
+    }
+
+    fn value_type() -> napi::ValueType {
+        napi::ValueType::Number
+    }
+}
+
+impl napi::bindgen_prelude::FromNapiValue for AlefNapiUsize {
+    unsafe fn from_napi_value(env: napi::sys::napi_env, napi_val: napi::sys::napi_value) -> napi::Result<Self> {
+        let value = unsafe { <i64 as napi::bindgen_prelude::FromNapiValue>::from_napi_value(env, napi_val) }?;
+        Ok(Self(value as usize))
+    }
+}
+
+impl napi::bindgen_prelude::ValidateNapiValue for AlefNapiUsize {}
+
+impl AlefNapiUsize {
+    /// Whether the value can be handed to JavaScript.
+    pub fn check(self) -> napi::Result<()> {
+        alef_napi_exact(self.0 as u64, "").map(drop)
+    }
+}
+
+impl napi::bindgen_prelude::ToNapiValue for AlefNapiUsize {
+    unsafe fn to_napi_value(env: napi::sys::napi_env, val: Self) -> napi::Result<napi::sys::napi_value> {
+        let number = alef_napi_exact(val.0 as u64, "")?;
+        unsafe { <f64 as napi::bindgen_prelude::ToNapiValue>::to_napi_value(env, number) }
+    }
+}
