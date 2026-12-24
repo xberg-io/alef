@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Swift: generation failed on a `#[serde(flatten)]` map of `serde_json::Value`
+  (`HashMap<String, Value>`, `BTreeMap`, or an `Option` of one). It is now a `[String: JSONValue]`
+  property that collects the sibling keys no other field names and writes them back at the top level
+  (#1234).
 - Node: a `u64` or `usize` result above `i64::MAX` was returned as a negative number, and one above 2^53 could be
   rounded. A value a JavaScript number holds exactly is now returned as it is, and any other value throws (or
   rejects); a host callback is not called with such an argument. This covers results, fields, getters, async calls,

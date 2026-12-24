@@ -8,4 +8,4 @@
                 forKey: __alef_key
             )
         }
-        self.{{ field }} = .object(__alef_flattened)
+        self.{{ field }} = {{ ".object(__alef_flattened)" if shape == "value" else "__alef_flattened" }}

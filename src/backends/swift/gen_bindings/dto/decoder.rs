@@ -48,11 +48,12 @@ pub(super) struct DecoderSetup<'a> {
     pub(super) flatten: Option<&'a FlattenSpec>,
 }
 
-/// A `#[serde(flatten)] serde_json::Value` field: the Swift property that receives the bag and
+/// A `#[serde(flatten)]` field: the Swift property that receives the bag and
 /// the wire keys already claimed by named siblings. `key_type` names the dynamic `CodingKey`
 /// struct the owning type declares.
 pub(super) struct FlattenSpec {
     pub(super) field: String,
+    pub(super) shape: super::serde_policy::FlattenShape,
     pub(super) known_keys: Vec<String>,
     pub(super) key_type: String,
 }
@@ -75,7 +76,7 @@ impl DecoderKeys<'_> {
     }
 }
 
-fn emit_preamble(keys: &DecoderKeys<'_>, out: &mut String) {
+fn emit_preamble(keys: &DecoderKeys<'_>, visible_fields: &[&FieldDef], out: &mut String) {
     out.push_str("    public init(from decoder: any Decoder) throws {\n");
     out.push_str(keys.skipped_assignments);
     if let Some(aliases) = keys.aliases {
@@ -87,7 +88,11 @@ fn emit_preamble(keys: &DecoderKeys<'_>, out: &mut String) {
                 crate::alef_context! { wire_key_type => keys.wire_key_type },
             ));
         }
-        out.push_str("        let container = try decoder.container(keyedBy: CodingKeys.self)\n");
+        // A struct that is only a flattened bag reads nothing by name, and Swift warns on an
+        // unused container. ~keep
+        if keys.flatten.is_none() || visible_fields.iter().any(|field| !field.serde_flatten) {
+            out.push_str("        let container = try decoder.container(keyedBy: CodingKeys.self)\n");
+        }
     }
     if let Some(flatten) = keys.flatten {
         emit_flatten_decode(flatten, out);
@@ -102,7 +107,7 @@ pub(super) fn emit_decoder_init_with_aliases(
     out: &mut String,
     keys: DecoderKeys<'_>,
 ) {
-    emit_preamble(&keys, out);
+    emit_preamble(&keys, visible_fields, out);
     for field in visible_fields.iter().copied().filter(|field| !field.serde_flatten) {
         let camel = swift_case_ident(&field.name.to_lower_camel_case());
         let key = keys.field(field, &camel);
@@ -179,6 +184,7 @@ fn emit_flatten_decode(flatten: &FlattenSpec, out: &mut String) {
         crate::alef_context! {
             field => flatten.field,
             known_keys => flatten.known_key_literals(),
+            shape => flatten.shape.template_name(),
             key_type => flatten.key_type,
         },
     ));

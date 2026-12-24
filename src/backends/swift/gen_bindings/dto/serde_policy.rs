@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use heck::ToSnakeCase;
 
-use crate::core::ir::{TypeDef, TypeRef};
+use crate::core::ir::{FieldDef, TypeDef, TypeRef};
 
 pub(super) fn validate(ty: &TypeDef, exclude_fields: &HashSet<String>) -> anyhow::Result<()> {
     validate_flatten(ty)?;
@@ -44,11 +44,49 @@ pub(super) fn validate(ty: &TypeDef, exclude_fields: &HashSet<String>) -> anyhow
     Ok(())
 }
 
-/// A `#[serde(flatten)]` field is emitted as a structural Codable field only when it is a
-/// required `serde_json::Value`: that is the shape whose Swift form (`JSONValue`) can absorb the
-/// sibling keys this struct does not name. Any other type, or an optional value whose absence
-/// has no distinct encoding, would need a merger alef cannot derive, so refuse rather than emit a
-/// struct that silently drops or misplaces the bag. ~keep
+/// The Swift forms a `#[serde(flatten)]` field takes. Each can hold any sibling key the struct
+/// does not name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum FlattenShape {
+    /// `serde_json::Value`, emitted as a `JSONValue` object.
+    Value,
+    /// A string-keyed map of `serde_json::Value`, emitted as `[String: JSONValue]`.
+    Map,
+    /// The same map inside an `Option`.
+    OptionalMap,
+}
+
+impl FlattenShape {
+    pub(super) fn template_name(self) -> &'static str {
+        match self {
+            Self::Value => "value",
+            Self::Map => "map",
+            Self::OptionalMap => "optional_map",
+        }
+    }
+}
+
+pub(super) fn flatten_shape(field: &FieldDef) -> Option<FlattenShape> {
+    let (ty, optional) = match &field.ty {
+        TypeRef::Optional(inner) => (inner.as_ref(), true),
+        ty => (ty, field.optional),
+    };
+    match ty {
+        TypeRef::Json if !optional => Some(FlattenShape::Value),
+        TypeRef::Map(key, value) if matches!((key.as_ref(), value.as_ref()), (TypeRef::String, TypeRef::Json)) => {
+            Some(if optional {
+                FlattenShape::OptionalMap
+            } else {
+                FlattenShape::Map
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Swift's `Codable` has no flatten attribute, so the bag is merged by hand. Any other type, or an
+/// optional `serde_json::Value` whose absence has no distinct encoding, would need a merger alef
+/// cannot derive, so refuse rather than emit a struct that silently drops or misplaces keys. ~keep
 fn validate_flatten(ty: &TypeDef) -> anyhow::Result<()> {
     let mut flattened = ty
         .fields
@@ -60,10 +98,10 @@ fn validate_flatten(ty: &TypeDef) -> anyhow::Result<()> {
     if flattened.next().is_some() {
         anyhow::bail!("Swift DTO '{}' has more than one serde(flatten) field", ty.name);
     }
-    if field.optional || !matches!(field.ty, TypeRef::Json) {
+    if flatten_shape(field).is_none() {
         anyhow::bail!(
-            "Swift DTO '{}' has a serde(flatten) field '{}' that is not a required serde_json::Value; \
-             only that shape has a Codable flatten representation",
+            "Swift DTO '{}' has a serde(flatten) field '{}' that is neither a required serde_json::Value \
+             nor a string-keyed map of serde_json::Value; only those have a Codable flatten representation",
             ty.name,
             field.name
         );

@@ -150,11 +150,11 @@ pub(crate) fn api_needs_json_value_type(api: &ApiSurface, known_dto_names: &Hash
         .any(|field| matches!(field.ty, TypeRef::Json) || contains_json_map_value(&field.ty))
 }
 
-/// The `#[serde(flatten)] serde_json::Value` field of a struct, if it has one.
+/// The `#[serde(flatten)]` field of a struct, if it has one.
 ///
 /// Rust represents the bag as every sibling key the named fields do not claim. Swift's `Codable`
 /// has no flatten attribute, so the owning struct decodes the unknown keys into a `JSONValue`
-/// object and writes them back at the top level on encode; `known_keys` is what the decoder must
+/// dictionary and writes them back at the top level on encode; `known_keys` is what the decoder must
 /// leave to the named fields. ~keep
 fn flatten_spec(ty: &TypeDef, visible_fields: &[&FieldDef]) -> Option<decoder::FlattenSpec> {
     let field = visible_fields
@@ -181,6 +181,7 @@ fn flatten_spec(ty: &TypeDef, visible_fields: &[&FieldDef]) -> Option<decoder::F
         })
         .collect();
     Some(decoder::FlattenSpec {
+        shape: serde_policy::flatten_shape(field)?,
         field: swift_case_ident(&field.name.to_lower_camel_case()),
         known_keys,
         key_type: "AlefFlattenKey".to_string(),
@@ -443,6 +444,7 @@ pub(super) fn emit_first_class_struct(
                 crate::alef_context! {
                     field => &spec.field,
                     key_type => &spec.key_type,
+                    shape => spec.shape.template_name(),
                     encoded_fields => encoded,
                 },
             )

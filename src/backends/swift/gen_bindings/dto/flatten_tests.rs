@@ -1,4 +1,4 @@
-//! `#[serde(flatten)] serde_json::Value` support in the emitted Swift `Codable` structs.
+//! `#[serde(flatten)]` support in the emitted Swift `Codable` structs.
 
 use super::*;
 
@@ -99,20 +99,108 @@ fn a_flattened_json_value_decodes_and_encodes_the_unclaimed_keys() {
     );
 }
 
-/// Only a required `serde_json::Value` has a structural Swift flatten form; anything else would
-/// silently drop or misplace keys, so generation must fail instead.
+/// Only a `serde_json::Value` or a string-keyed map of them absorbs arbitrary sibling keys;
+/// anything else would silently drop or misplace keys, so generation must fail instead.
 #[test]
-fn a_flattened_field_that_is_not_a_required_json_value_is_rejected() {
-    for ty in [TypeRef::String, TypeRef::Optional(Box::new(TypeRef::Json))] {
+fn a_flattened_field_that_cannot_absorb_arbitrary_keys_is_rejected() {
+    let string_map = TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::String));
+    for ty in [TypeRef::String, TypeRef::Optional(Box::new(TypeRef::Json)), string_map] {
         let mut ty = serde_struct(
             "Merged",
             vec![named_field("kind", TypeRef::String), named_field("rest", ty)],
         );
         ty.fields[1].serde_flatten = true;
-        let error = emit(&ty).expect_err("a non-required-Json flatten field must not be emitted");
+        let error = emit(&ty).expect_err("a field that cannot absorb arbitrary keys must not be emitted");
         assert!(
             error.to_string().contains("serde(flatten)"),
             "the diagnostic must name the flatten contract: {error}"
         );
     }
+}
+
+fn json_map() -> TypeRef {
+    TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::Json))
+}
+
+/// The three shapes a flattened `serde_json::Value` map takes: required beside named fields,
+/// optional beside a renamed field, and the only field of its struct.
+fn flattened_map_types() -> [TypeDef; 3] {
+    let flattened = |name: &str, ty: TypeRef, optional: bool| FieldDef {
+        serde_flatten: true,
+        serde_skip_serializing_if: true,
+        optional,
+        ..named_field(name, ty)
+    };
+    let kind = FieldDef {
+        serde_rename: Some("type".to_string()),
+        ..named_field("kind", TypeRef::String)
+    };
+    [
+        serde_struct(
+            "Problem",
+            vec![
+                named_field("title", TypeRef::String),
+                flattened("extensions", json_map(), false),
+            ],
+        ),
+        serde_struct("Tagged", vec![kind, flattened("rest", json_map(), true)]),
+        serde_struct("Bag", vec![flattened("entries", json_map(), false)]),
+    ]
+}
+
+/// The public struct alone: the FFI conversions after it need the `RustBridge` module.
+fn public_struct(ty: &TypeDef) -> String {
+    let out = emit(ty).expect("a flattened JSON map is representable");
+    let end = out
+        .find("// MARK: - Internal FFI conversions")
+        .expect("conversion marker");
+    out[..end].to_string()
+}
+
+#[test]
+fn a_flattened_json_map_is_a_json_value_dictionary() {
+    let [problem, tagged, _] = flattened_map_types().map(|ty| public_struct(&ty));
+
+    assert!(
+        problem.contains("public let extensions: [String: JSONValue]\n"),
+        "{problem}"
+    );
+    assert!(problem.contains("self.extensions = __alef_flattened\n"), "{problem}");
+    assert!(tagged.contains("public let rest: [String: JSONValue]?\n"), "{tagged}");
+    assert!(tagged.contains("if let __alef_flattened = rest {"), "{tagged}");
+}
+
+#[test]
+fn flattened_json_maps_round_trip_unknown_sibling_keys_in_swift() {
+    let directory = tempfile::tempdir().expect("swift fixture");
+    let Ok(swiftc) = which::which_in("swiftc", std::env::var_os("PATH"), directory.path()) else {
+        assert!(std::env::var_os("ALEF_REQUIRE_SWIFT").is_none(), "swiftc required");
+        return;
+    };
+    let json_value =
+        crate::backends::swift::template_env::render("swift_json_value_type.swift.jinja", crate::alef_context! {});
+    let structs: String = flattened_map_types().iter().map(public_struct).collect();
+    let main = include_str!("flatten_probe.swift");
+    let source = directory.path().join("main.swift");
+    std::fs::write(&source, format!("import Foundation\n{json_value}\n{structs}\n{main}")).expect("swift source");
+    let binary = directory.path().join("probe");
+    let compiled = std::process::Command::new(swiftc)
+        .current_dir(directory.path())
+        .arg("-warnings-as-errors")
+        .arg(&source)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .expect("run swiftc");
+    assert!(
+        compiled.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compiled.stderr)
+    );
+    let run = std::process::Command::new(binary).output().expect("run probe");
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "flattened maps: 9 checks passed\n"
+    );
 }

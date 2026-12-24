@@ -1,6 +1,15 @@
     public func encode(to encoder: any Encoder) throws {
+{% if encoded_fields %}
         var __alef_named = encoder.container(keyedBy: CodingKeys.self)
-{{ encoded_fields }}        if case .object(let __alef_flattened) = {{ field }} {
+{{ encoded_fields }}{% endif %}
+{% if shape == "value" %}
+        if case .object(let __alef_flattened) = {{ field }} {
+{% elif shape == "optional_map" %}
+        if let __alef_flattened = {{ field }} {
+{% else %}
+        do {
+            let __alef_flattened = {{ field }}
+{% endif %}
             var __alef_extra = encoder.container(keyedBy: {{ key_type }}.self)
             for (__alef_key, __alef_value) in __alef_flattened
             where CodingKeys(stringValue: __alef_key) == nil {

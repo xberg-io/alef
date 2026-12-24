@@ -9,6 +9,8 @@ public struct {{ type_name }}: Codable, Sendable, Hashable {
 {% if coding_keys %}
     private enum CodingKeys: String, CodingKey {
 {{ coding_keys }}    }
+{% elif flatten_key %}
+    private enum CodingKeys: CodingKey {}
 {% endif %}
 {% if decoder_helper %}
 {{ decoder_helper }}{% endif %}
