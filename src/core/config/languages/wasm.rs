@@ -134,6 +134,11 @@ pub struct WasmConfig {
     /// A context that does not opt in keeps the copied property.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub visitor_context_accessors: std::collections::BTreeMap<String, String>,
+    /// Constructors of types with a `Default` take one object instead of one positional argument per
+    /// field. Every property is optional and an omitted one keeps the Rust default, so adding a field
+    /// does not break callers. Changes the constructor's signature. Defaults to `false`.
+    #[serde(default)]
+    pub options_constructors: bool,
 }
 
 /// The default wasm-pack target set: every target wasm-pack supports.

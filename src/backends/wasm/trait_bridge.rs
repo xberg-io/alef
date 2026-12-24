@@ -3,10 +3,13 @@
 //! Generates Rust wrapper structs that implement Rust traits by delegating
 //! to JavaScript objects via `js_sys::Reflect` and `js_sys::Function`.
 
+use crate::backends::wasm::gen_bindings::functions::ClassArgs;
+use crate::backends::wasm::type_map::WasmMapper;
 use crate::codegen::generators::trait_bridge::{
     BridgeOutput, TraitBridgeGenerator, TraitBridgeSpec, bridge_param_type as param_type, gen_bridge_all,
     to_camel_case, visitor_param_type,
 };
+use crate::codegen::type_mapper::TypeMapper;
 use crate::core::config::TraitBridgeConfig;
 use crate::core::ir::{ApiSurface, MethodDef, PrimitiveType, TypeDef, TypeRef};
 use std::collections::HashMap;
@@ -748,7 +751,7 @@ pub fn gen_bridge_function(
     func: &crate::core::ir::FunctionDef,
     bridge_param_idx: usize,
     bridge_cfg: &TraitBridgeConfig,
-    mapper: &dyn crate::codegen::type_mapper::TypeMapper,
+    mapper: &WasmMapper,
     opaque_types: &ahash::AHashSet<String>,
     core_import: &str,
     prefix: &str,
@@ -761,6 +764,7 @@ pub fn gen_bridge_function(
     let bridge_param = &func.params[bridge_param_idx];
     let is_optional = bridge_param.optional || matches!(&bridge_param.ty, TypeRef::Optional(_));
 
+    let mut class_args = ClassArgs::new(opaque_types, mapper);
     let mut sig_parts = Vec::new();
     for (idx, p) in func.params.iter().enumerate() {
         if idx == bridge_param_idx {
@@ -771,11 +775,7 @@ pub fn gen_bridge_function(
             }
         } else {
             let promoted = idx > bridge_param_idx || func.params[..idx].iter().any(|pp| pp.optional);
-            let ty = if p.optional || promoted {
-                format!("Option<{}>", mapper.map_type(&p.ty))
-            } else {
-                mapper.map_type(&p.ty)
-            };
+            let ty = class_args.signature_type(p, p.optional || promoted, true);
             sig_parts.push(format!("{}: {}", p.name, ty));
         }
     }
@@ -949,6 +949,7 @@ pub fn gen_bridge_function(
 
     let func_name = &func.name;
     let has_error = func.error_type.is_some();
+    let (body, ret) = class_args.apply(body, ret);
 
     let ctx = crate::alef_context! {
         func_name => func_name.clone(),
@@ -970,7 +971,7 @@ pub fn gen_options_field_bridge_function(
     func: &crate::core::ir::FunctionDef,
     options_param_idx: usize,
     bridge_cfg: &TraitBridgeConfig,
-    mapper: &dyn crate::codegen::type_mapper::TypeMapper,
+    mapper: &WasmMapper,
     opaque_types: &ahash::AHashSet<String>,
     exclude_types: &[String],
     core_import: &str,
@@ -1000,15 +1001,13 @@ pub fn gen_options_field_bridge_function(
         });
     let options_path = format!("{core_import}::{options_type}");
 
+    let mut class_args = ClassArgs::new(opaque_types, mapper);
     let params_str = {
         let mut sig_parts = vec![];
         for (i, p) in func.params.iter().enumerate() {
-            let ty = mapper.map_type(&p.ty);
-            if i == options_param_idx && !ir_param_optional {
-                sig_parts.push(format!("{}: Option<{ty}>", p.name));
-            } else {
-                sig_parts.push(format!("{}: {ty}", p.name));
-            }
+            let optional = i == options_param_idx && !ir_param_optional;
+            let ty = class_args.signature_type(p, optional, true);
+            sig_parts.push(format!("{}: {ty}", p.name));
         }
         sig_parts.push(format!("{visitor_kwarg}: Option<wasm_bindgen::JsValue>"));
         sig_parts.join(", ")
@@ -1134,6 +1133,7 @@ pub fn gen_options_field_bridge_function(
         String::new()
     };
 
+    let (body, ret) = class_args.apply(body, ret);
     let ctx = crate::alef_context! {
         func_name => func_name.clone(),
         params_str => params_str,

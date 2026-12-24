@@ -1,6 +1,7 @@
 //! Async free-function wrapper generation for WASM.
 
-use super::params::{wasm_call_args, wasm_mapped_param_type, wasm_newtype_param_bindings};
+use super::class_args::ClassArgs;
+use super::params::{wasm_call_args, wasm_newtype_param_bindings};
 use super::returns::{type_has_default, wasm_mapped_return_type, wasm_wrap_return_fn, wrap_jsvalue_mapped_return};
 use crate::backends::wasm::type_map::WasmMapper;
 use crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap;
@@ -20,6 +21,7 @@ pub(super) fn gen_async_free_function(
     mutex_types: &AHashSet<String>,
     api: &ApiSurface,
     params: &[String],
+    mut class_args: ClassArgs<'_>,
     attrs: &str,
     js_name_attr: &str,
     return_annotation: &str,
@@ -30,6 +32,7 @@ pub(super) fn gen_async_free_function(
     let has_named = crate::codegen::generators::has_named_params(&func.params, opaque_types);
 
     let async_params: Vec<String> = if has_named {
+        class_args = ClassArgs::new(opaque_types, mapper);
         func.params
             .iter()
             .map(|p| match &p.ty {
@@ -53,16 +56,11 @@ pub(super) fn gen_async_free_function(
                         // falls back to its serde default. `Option<...>` regardless of
                         // `p.optional` preserves the existing "omit -> use default" ergonomics,
                         // mirrored in the binding body below. ~keep
-                        format!("{}: Option<{}>", p.name, wasm_ty)
+                        format!("{}: {}", p.name, class_args.signature_type(p, true, true))
                     }
                 }
                 _ => {
-                    let ty = wasm_mapped_param_type(p, mapper);
-                    let mapped_ty = if p.optional {
-                        format!("Option<{}>", ty)
-                    } else {
-                        super::params::borrow_opaque_param(p, &ty, opaque_types)
-                    };
+                    let mapped_ty = class_args.signature_type(p, p.optional, true);
                     format!("{}: {}", p.name, mapped_ty)
                 }
             })
@@ -191,6 +189,7 @@ pub(super) fn gen_async_free_function(
             ok_return => func.error_type.is_some(),
         },
     );
+    let (body, return_annotation) = class_args.apply(body, return_annotation.to_string());
     let fn_code = crate::backends::wasm::template_env::render(
         "gen_free_function",
         crate::alef_context! {

@@ -8289,6 +8289,11 @@
           "description": "Omit the legacy getrandom 0.2 JS feature shim when the WASM graph no longer uses it.",
           "type": "boolean"
         },
+        "options_constructors": {
+          "default": false,
+          "description": "Constructors of types with a `Default` take one object instead of one positional argument per\nfield. Every property is optional and an omitted one keeps the Rust default, so adding a field\ndoes not break callers. Changes the constructor's signature. Defaults to `false`.",
+          "type": "boolean"
+        },
         "package_name": {
           "default": null,
           "description": "npm package name for the WASM package. Defaults to the Node package\nname with a trailing `-node` removed, plus `-wasm`.",

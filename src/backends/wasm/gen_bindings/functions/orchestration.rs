@@ -1,9 +1,10 @@
 //! Free-function binding orchestration for WASM.
 
+use super::class_args::ClassArgs;
 use super::imports_helpers::emit_rustdoc;
 use super::input_dto::{gen_input_dto_for_type_at_path, should_have_input_dto};
 use super::params::{
-    borrow_opaque_param, format_param_unused, wasm_call_args, wasm_mapped_param_type, wasm_newtype_param_bindings,
+    format_param_unused, wasm_call_args, wasm_mapped_param_type, wasm_newtype_param_bindings,
     wasm_serde_recovery_call_args, wasm_type_path_map,
 };
 use super::returns::{
@@ -102,17 +103,14 @@ pub(in crate::backends::wasm::gen_bindings) fn gen_function_with_emitted_dtos_an
     // `compile_error!` into the consumer's crate. The relaxed predicate subsumes the base one. ~keep
     let can_delegate = generators::can_auto_delegate_function_with_named_let_bindings(func, opaque_types);
 
+    let used = can_delegate || func.is_async;
+    let mut class_args = ClassArgs::new(opaque_types, mapper);
     let params: Vec<String> = func
         .params
         .iter()
         .map(|p| {
-            let ty = wasm_mapped_param_type(p, mapper);
-            let mapped_ty = if p.optional {
-                format!("Option<{}>", ty)
-            } else {
-                borrow_opaque_param(p, &ty, opaque_types)
-            };
-            format_param_unused(&p.name, &mapped_ty, !can_delegate && !func.is_async)
+            let mapped_ty = class_args.signature_type(p, p.optional, used);
+            format_param_unused(&p.name, &mapped_ty, !used)
         })
         .collect();
 
@@ -153,6 +151,7 @@ pub(in crate::backends::wasm::gen_bindings) fn gen_function_with_emitted_dtos_an
             mutex_types,
             api,
             &params,
+            class_args,
             &attrs,
             &js_name_attr,
             &return_annotation,
@@ -230,6 +229,7 @@ pub(in crate::backends::wasm::gen_bindings) fn gen_function_with_emitted_dtos_an
                 },
             )
         };
+        let (body, return_annotation) = class_args.apply(body, return_annotation);
         let fn_code = crate::backends::wasm::template_env::render(
             "gen_free_function",
             crate::alef_context! {
@@ -246,6 +246,7 @@ pub(in crate::backends::wasm::gen_bindings) fn gen_function_with_emitted_dtos_an
     } else if func.error_type.is_some()
         && (func.sanitized || crate::codegen::generators::has_named_params(&func.params, opaque_types))
     {
+        let mut class_args = ClassArgs::new(opaque_types, mapper);
         let serde_params: Vec<String> = func
             .params
             .iter()
@@ -272,12 +273,7 @@ pub(in crate::backends::wasm::gen_bindings) fn gen_function_with_emitted_dtos_an
                     }
                 }
                 _ => {
-                    let ty = wasm_mapped_param_type(p, mapper);
-                    let mapped_ty = if p.optional {
-                        format!("Option<{}>", ty)
-                    } else {
-                        borrow_opaque_param(p, &ty, opaque_types)
-                    };
+                    let mapped_ty = class_args.signature_type(p, p.optional, true);
                     format!("{}: {}", p.name, mapped_ty)
                 }
             })
@@ -492,6 +488,7 @@ pub(in crate::backends::wasm::gen_bindings) fn gen_function_with_emitted_dtos_an
                 },
             )
         };
+        let (body, return_annotation) = class_args.apply(body, return_annotation);
         let fn_code = crate::backends::wasm::template_env::render(
             "gen_free_function",
             crate::alef_context! {

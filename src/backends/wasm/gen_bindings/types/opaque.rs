@@ -159,22 +159,12 @@ fn gen_opaque_method(
     let has_adapter = adapter_bodies.contains_key(&adapter_key);
 
     let params_unused = !can_delegate && !has_adapter && !method.is_async;
+    let mut class_args = ClassArgs::new(opaque_types, mapper);
     let params: Vec<String> = method
         .params
         .iter()
         .map(|p| {
-            let ty = wasm_mapped_param_type(p, mapper);
-            let ty = if !method.is_async
-                && p.is_ref
-                && !p.is_mut
-                && !p.optional
-                && matches!(&p.ty, TypeRef::Named(name) if opaque_types.contains(name))
-            {
-                format!("&{ty}")
-            } else {
-                ty
-            };
-            let mapped_ty = if p.optional { format!("Option<{}>", ty) } else { ty };
+            let mapped_ty = class_args.signature_type(p, p.optional, !params_unused);
             format_param_unused(&p.name, &mapped_ty, params_unused)
         })
         .collect();
@@ -322,6 +312,8 @@ fn gen_opaque_method(
         (body, return_annotation)
     };
 
+    let (body, return_annotation) = class_args.apply(body, return_annotation);
+
     let mut attrs = emit_rustdoc(&method.doc);
     if method.params.len() + 1 > 7 {
         attrs.push_str("#[allow(clippy::too_many_arguments)]\n");
@@ -369,12 +361,12 @@ fn gen_opaque_static_method(method: &MethodDef, context: OpaqueStaticMethodConte
     } = context;
     let can_delegate = shared::can_auto_delegate(method, opaque_types);
 
+    let mut class_args = ClassArgs::new(opaque_types, mapper);
     let params: Vec<String> = method
         .params
         .iter()
         .map(|p| {
-            let ty = wasm_mapped_param_type(p, mapper);
-            let mapped_ty = if p.optional { format!("Option<{}>", ty) } else { ty };
+            let mapped_ty = class_args.signature_type(p, p.optional, can_delegate);
             format_param_unused(&p.name, &mapped_ty, !can_delegate)
         })
         .collect();
@@ -447,6 +439,8 @@ fn gen_opaque_static_method(method: &MethodDef, context: OpaqueStaticMethodConte
     } else {
         gen_wasm_unimplemented_body(&method.return_type, &method.name, method.error_type.is_some())
     };
+
+    let (body, return_annotation) = class_args.apply(body, return_annotation);
 
     let mut attrs = emit_rustdoc(&method.doc);
     if method.params.len() > 7 {

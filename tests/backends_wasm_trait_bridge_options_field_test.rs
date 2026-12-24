@@ -161,7 +161,7 @@ fn options_field_bridge_injects_visitor_handle() {
 
     assert!(
         content.contains(
-            "pub fn render_document(options: Option<WasmRenderOptions>, renderer: Option<wasm_bindgen::JsValue>)"
+            "pub fn render_document(options: Option<AlefOptionalWasmRenderOptions>, renderer: Option<wasm_bindgen::JsValue>)"
         ),
         "options-field bridge wrapper must append the JS visitor parameter;\n{content}"
     );

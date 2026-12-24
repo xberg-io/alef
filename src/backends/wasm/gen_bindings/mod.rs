@@ -38,7 +38,8 @@ pub(crate) use helpers::wasm_callability;
 pub(crate) use helpers::{WasmCallability, wasm_callability_with_excluded_types};
 use helpers::{
     fix_dropped_payload_enum_option_fields, function_signature_references_excluded_type, prepend_cfg,
-    prepend_unknown_type_omission_marker, types_needing_self_delegation_reverse_impl, wasm_output_layout,
+    prepend_unknown_type_omission_marker, types_needing_self_delegation_reverse_impl, validate_transfer_copy_name,
+    wasm_output_layout,
 };
 // Only `trait_bridge_tests` (via `super::function_is_exported`) calls this directly; production
 // code reaches the same check through `function_is_callable`. ~keep
@@ -125,8 +126,10 @@ impl Backend for WasmBackend {
             &text_field_enum_names,
             &exclude_types,
         );
-        let mapper =
-            WasmMapper::new(type_overrides, prefix.clone()).with_text_value_enums(text_value_enum_names.clone());
+        let mapper = WasmMapper::new(type_overrides, prefix.clone())
+            .with_text_value_enums(text_value_enum_names.clone())
+            .with_class_types(helpers::class_type_names(api, &exclude_types))
+            .with_options_constructors(wasm_config.is_some_and(|c| c.options_constructors));
         let core_import = config.core_import_for_language(Language::Wasm);
         // See `enums::gen_enum`'s doc comment: wasm-bindgen cannot express a per-variant cfg
         // guard, so its declaration must be resolved definitively against this binding's own
@@ -857,6 +860,8 @@ impl Backend for WasmBackend {
         // configured path is `src`-suffixed. ~keep
         let layout = wasm_output_layout(config);
         let cargo_toml_path = layout.root.join("Cargo.toml");
+        content = functions::declare_class_args(content);
+        content = types::options_constructor::declare_options_support(content, api, &prefix)?;
 
         let cargo_manifest = gen_cargo_toml_for_source(api, config, &content);
         let build_script = cargo::gen_stack_size_build_script(&content).map(|content| GeneratedFile {
@@ -951,38 +956,6 @@ impl Backend for WasmBackend {
 
         Some(build_config)
     }
-}
-
-/// Reserve the generated ownership-helper name before emitting an invalid duplicate impl.
-/// Both Rust identifiers and their camel-cased JS names matter because wasm-bindgen rejects
-/// either collision. Fields are included because their accessors expose the same JS property.
-/// ~keep
-fn validate_transfer_copy_name(api: &ApiSurface, exclude_types: &[String]) -> anyhow::Result<()> {
-    const RESERVED: &str = "copyForTransfer";
-    for typ in api
-        .types
-        .iter()
-        .filter(|typ| !typ.is_trait && !exclude_types.contains(&typ.name))
-    {
-        let collides = typ
-            .methods
-            .iter()
-            .map(|method| method.name.as_str())
-            .chain(
-                typ.fields
-                    .iter()
-                    .filter(|field| !field.binding_excluded)
-                    .map(|field| field.name.as_str()),
-            )
-            .any(|name| crate::codegen::naming::to_node_name(name) == RESERVED);
-        if collides {
-            anyhow::bail!(
-                "WASM type `{}` exposes `{RESERVED}`, which is reserved for Alef's ownership-transfer helper",
-                typ.name
-            );
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

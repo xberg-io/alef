@@ -173,6 +173,18 @@ durations stay `number`. `u64` inside an untagged enum crosses as serde JSON and
 The key enables `napi6`, so an integer outside the safe range inside a `serde_json::Value` arrives as `bigint`
 although `index.d.ts` types the value `JsonValue`.
 
+### Argument ownership and construction
+
+A WASM export never consumes a class argument. An opt-in key changes how generated config types are
+constructed:
+
+```toml
+[crates.wasm]
+options_constructors = true    # new WasmFooType({ ... }) instead of positional arguments; breaking
+```
+
+It applies to types that have a Rust `Default`.
+
 ## Generated Docs, llms.txt, and Skills
 
 Alef can generate docs in this order:

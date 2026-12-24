@@ -12,8 +12,8 @@ use heck::ToPascalCase;
 
 use super::cow;
 use super::functions::{
-    emit_rustdoc, format_param_unused, gen_wasm_unimplemented_body, wasm_call_args, wasm_mapped_param_type,
-    wasm_mapped_return_type, wasm_newtype_param_bindings, wasm_wrap_return, wrap_jsvalue_mapped_return,
+    ClassArgs, emit_rustdoc, format_param_unused, gen_wasm_unimplemented_body, wasm_call_args, wasm_mapped_return_type,
+    wasm_newtype_param_bindings, wasm_wrap_return, wrap_jsvalue_mapped_return,
 };
 use super::methods::gen_method_with_type_paths;
 use crate::codegen::conversions::helpers::text_value_companion;
@@ -39,6 +39,7 @@ use types_helpers::{
 };
 
 mod opaque;
+pub(super) mod options_constructor;
 pub(super) use opaque::{gen_opaque_struct, gen_opaque_struct_methods};
 
 /// Generate a wasm-bindgen struct definition with private fields.
@@ -185,6 +186,13 @@ pub(super) fn gen_struct_methods(
         .filter(|e| super::enums::is_tagged_data_enum(e, api_types))
         .map(|e| e.name.clone())
         .collect();
+    // The enums a setter takes as the generated wrapper while its getter returns a string. ~keep
+    let wrapper_enum_names: AHashSet<String> = enum_names
+        .iter()
+        .filter(|name| !tagged_data_enum_names.contains(*name))
+        .filter(|name| mapper.named(name).as_ref() == format!("{prefix}{name}"))
+        .cloned()
+        .collect();
     // Every identifier this impl block already mints from the consumer's own API: an inherent
     // method name, and a field name (whose getter is `pub fn {field}`). `gen_clear_method`
     // stands down rather than collide with one as `E0592`. ~keep
@@ -195,16 +203,21 @@ pub(super) fn gen_struct_methods(
         .chain(typ.fields.iter().map(|f| f.name.clone()))
         .collect();
 
+    let takes_options = mapper.options_constructors && typ.has_default;
     if !typ.fields.is_empty() {
-        impl_builder.add_method(&gen_new_method(
-            typ,
-            mapper,
-            exclude_types,
-            prefix,
-            &tagged_data_enum_names,
-            &class_type_names,
-            value_name,
-        ));
+        impl_builder.add_method(&if takes_options {
+            options_constructor::gen_options_constructor(typ, prefix)
+        } else {
+            gen_new_method(
+                typ,
+                mapper,
+                exclude_types,
+                prefix,
+                &tagged_data_enum_names,
+                &class_type_names,
+                value_name,
+            )
+        });
         // The wasm wrapper always has a Default impl — either #[derive(Default)] or the
         if !typ.methods.iter().any(|m| m.name == "default") {
             impl_builder.add_method(&gen_default_method(typ, prefix));
@@ -282,7 +295,12 @@ pub(super) fn gen_struct_methods(
         }
     }
 
-    impl_builder.build()
+    let methods = impl_builder.build();
+    if !takes_options || typ.fields.is_empty() {
+        return methods;
+    }
+    let declaration = options_constructor::gen_options_type(typ, mapper, exclude_types, &wrapper_enum_names);
+    format!("{methods}\n\n{declaration}")
 }
 
 /// Convert snake_case parameter names to camelCase for JS-facing constructor signatures.

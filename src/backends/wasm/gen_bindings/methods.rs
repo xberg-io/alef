@@ -9,8 +9,8 @@ use ahash::AHashSet;
 use heck::ToPascalCase;
 
 use super::functions::{
-    borrow_opaque_param, emit_rustdoc, format_param_unused, wasm_call_args, wasm_mapped_param_type,
-    wasm_mapped_return_type, wasm_newtype_param_bindings, wasm_wrap_return, wrap_jsvalue_mapped_return,
+    ClassArgs, emit_rustdoc, format_param_unused, wasm_call_args, wasm_mapped_return_type, wasm_newtype_param_bindings,
+    wasm_wrap_return, wrap_jsvalue_mapped_return,
 };
 
 #[cfg(test)]
@@ -99,17 +99,14 @@ pub(super) fn gen_method_with_type_paths(
         can_delegate_base
     };
 
+    let used = can_delegate || method.is_async;
+    let mut class_args = ClassArgs::new(opaque_types, mapper);
     let params: Vec<String> = method
         .params
         .iter()
         .map(|p| {
-            let ty = wasm_mapped_param_type(p, mapper);
-            let mapped_ty = if p.optional {
-                format!("Option<{}>", ty)
-            } else {
-                borrow_opaque_param(p, &ty, opaque_types)
-            };
-            format_param_unused(&p.name, &mapped_ty, !can_delegate && !method.is_async)
+            let mapped_ty = class_args.signature_type(p, p.optional, used);
+            format_param_unused(&p.name, &mapped_ty, !used)
         })
         .collect();
 
@@ -149,6 +146,7 @@ pub(super) fn gen_method_with_type_paths(
         let has_named = crate::codegen::generators::has_named_params(&method.params, opaque_types);
 
         let async_params: Vec<String> = if has_named {
+            class_args = ClassArgs::new(opaque_types, mapper);
             method
                 .params
                 .iter()
@@ -162,12 +160,7 @@ pub(super) fn gen_method_with_type_paths(
                         format!("{}: {}", p.name, mapped_ty)
                     }
                     _ => {
-                        let ty = wasm_mapped_param_type(p, mapper);
-                        let mapped_ty = if p.optional {
-                            format!("Option<{}>", ty)
-                        } else {
-                            borrow_opaque_param(p, &ty, opaque_types)
-                        };
+                        let mapped_ty = class_args.signature_type(p, p.optional, true);
                         format!("{}: {}", p.name, mapped_ty)
                     }
                 })
@@ -262,6 +255,7 @@ pub(super) fn gen_method_with_type_paths(
                 ok_return => method.error_type.is_some(),
             },
         );
+        let (body, return_annotation) = class_args.apply(body, return_annotation);
         crate::backends::wasm::template_env::render(
             "gen_instance_method",
             crate::alef_context! {
@@ -469,6 +463,7 @@ pub(super) fn gen_method_with_type_paths(
                 method.error_type.is_some(),
             )
         };
+        let (body, return_annotation) = class_args.apply(body, return_annotation);
         crate::backends::wasm::template_env::render(
             "gen_static_method",
             crate::alef_context! {
@@ -572,6 +567,7 @@ pub(super) fn gen_method_with_type_paths(
                 method.error_type.is_some(),
             )
         };
+        let (body, return_annotation) = class_args.apply(body, return_annotation);
         crate::backends::wasm::template_env::render(
             "gen_instance_method",
             crate::alef_context! {

@@ -601,7 +601,7 @@ fn async_typed_config_omits_unused_input_dto_without_hiding_public_wrapper() {
         "the public typed wrapper must remain exported:\n{content}"
     );
     assert!(
-        content.contains("config: Option<WasmExtractionConfig>"),
+        content.contains("config: Option<AlefOptionalWasmExtractionConfig>"),
         "the async entry point must consume the public typed wrapper:\n{content}"
     );
     assert!(

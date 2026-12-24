@@ -41,6 +41,48 @@ pub(crate) enum WasmCallability {
     UnknownSymbol,
 }
 
+/// The struct types `generate_bindings` emits as `#[wasm_bindgen]` classes without a handle.
+/// Opaque handles are tracked separately.
+pub(super) fn class_type_names(api: &ApiSurface, exclude_types: &[String]) -> AHashSet<String> {
+    api.types
+        .iter()
+        .filter(|typ| !typ.is_trait && !typ.is_opaque && !exclude_types.contains(&typ.name))
+        .map(|typ| typ.name.clone())
+        .collect()
+}
+
+/// Reserve the generated ownership-helper name before emitting an invalid duplicate impl.
+/// Both Rust identifiers and their camel-cased JS names matter because wasm-bindgen rejects
+/// either collision. Fields are included because their accessors expose the same JS property.
+/// ~keep
+pub(super) fn validate_transfer_copy_name(api: &ApiSurface, exclude_types: &[String]) -> anyhow::Result<()> {
+    const RESERVED: &str = "copyForTransfer";
+    for typ in api
+        .types
+        .iter()
+        .filter(|typ| !typ.is_trait && !exclude_types.contains(&typ.name))
+    {
+        let collides = typ
+            .methods
+            .iter()
+            .map(|method| method.name.as_str())
+            .chain(
+                typ.fields
+                    .iter()
+                    .filter(|field| !field.binding_excluded)
+                    .map(|field| field.name.as_str()),
+            )
+            .any(|name| crate::codegen::naming::to_node_name(name) == RESERVED);
+        if collides {
+            anyhow::bail!(
+                "WASM type `{}` exposes `{RESERVED}`, which is reserved for Alef's ownership-transfer helper",
+                typ.name
+            );
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 pub(crate) fn wasm_callability(
     function_name: &str,

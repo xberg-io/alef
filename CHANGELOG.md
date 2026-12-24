@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking** (WASM): an exported function or method no longer consumes a class argument. A required one is
+  `&Wasm{Type}`; an optional one is copied, so an export that could not fail before now returns `Result` in Rust.
+  The `.d.ts` call shape is unchanged. Code that relied on the handle being released by the call must call
+  `free()` (#1239).
+
 ### Added
 
 - `[crates.node] u64_as_bigint`: opt-in `bigint` mapping for Rust `u64`, `Option<u64>` and containers of `u64`.
@@ -17,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are unchanged (#1228).
 - `[crates.python] kw_only_options`: opt-in `kw_only=True` on every `options.py` dataclass, so a positional call
   raises `TypeError` instead of binding values in Rust field order. Off by default (#1238).
+- `[crates.wasm] options_constructors`: opt-in, **breaking** for the projects that enable it. A type with a
+  `Default` is constructed from one options object, every property optional, instead of positional arguments
+  (#1239).
 
 ### Fixed
 
