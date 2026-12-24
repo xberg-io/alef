@@ -919,7 +919,14 @@ fn detached_item(mut item: toml_edit::Item) -> toml_edit::Item {
 /// single-file invocation. Best-effort: `poly_format` warns and returns when poly
 /// is not on PATH.
 fn normalize_poly_config(full_path: &Path, base_dir: &Path) {
+    // A merge into an existing manifest keeps its `alef:hash:` line, and poly skips a stamped
+    // file, so the generator's spelling would stay on disk. Unstamp, format, stamp again. ~keep
+    let paths = std::collections::HashSet::from([full_path.to_path_buf()]);
+    let was_stamped = crate::cli::pipeline::unstamp_before_formatting(&paths) > 0;
     crate::cli::pipeline::poly_format(std::slice::from_ref(&full_path.to_path_buf()), base_dir);
+    if was_stamped && let Err(error) = crate::cli::pipeline::finalize_hashes(&paths, "", &[]) {
+        tracing::warn!("could not restamp {} after formatting: {error:#}", full_path.display());
+    }
 }
 
 #[cfg(test)]
