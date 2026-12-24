@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Node: `alef scaffold` and `alef all` add `--dts index.native.d.ts` to the `build` script of an existing `package.json`, so
+  `napi build` no longer overwrites alef's `index.d.ts`. A `napi build` command written in your own `alef.toml`
+  needs the same flag (#1231).
+
 ## [1.0.3] - 2026-12-24
 
 ### Fixed

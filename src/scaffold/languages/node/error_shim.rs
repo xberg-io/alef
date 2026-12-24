@@ -118,17 +118,31 @@ fn updated_index(index: &str) -> Option<String> {
     Some(index.replacen(stale, fixed, 1))
 }
 
+/// Keep `napi build` away from the two files alef owns: `--no-js` for `index.js`, and a `--dts`
+/// redirect for `index.d.ts`. ~keep
 fn protect_build_script(package: &str) -> Option<String> {
     let parsed: serde_json::Value = serde_json::from_str(package).ok()?;
     let command = parsed.get("scripts")?.get("build")?.as_str()?;
-    if !command.contains("napi build") || command.contains("--no-js") {
+    if !command.contains("napi build") {
+        return None;
+    }
+    let mut flags = String::new();
+    if !command.contains("--no-js") {
+        flags.push_str(" --no-js");
+    }
+    if !command.contains("--dts") {
+        flags.push_str(" --dts ");
+        flags.push_str(crate::core::template_versions::npm::NAPI_AUTO_DTS_FILENAME);
+    }
+    if flags.is_empty() {
         return None;
     }
     let original = serde_json::to_string(command).ok()?;
     if package.matches(&original).count() != 1 {
         return None;
     }
-    let replacement = serde_json::to_string(&command.replacen("napi build", "napi build --no-js", 1)).ok()?;
+    let protected = command.replacen("napi build", &format!("napi build{flags}"), 1);
+    let replacement = serde_json::to_string(&protected).ok()?;
     Some(package.replacen(&original, &replacement, 1))
 }
 
@@ -276,7 +290,7 @@ module.exports.Engine = nativeBinding.Engine
             serde_json::from_str(&std::fs::read_to_string(root.join("package.json")).unwrap()).unwrap();
         assert_eq!(
             parsed["scripts"]["build"],
-            "pnpm exec napi build --no-js --platform --release"
+            "pnpm exec napi build --no-js --dts index.native.d.ts --platform --release"
         );
         assert_eq!(parsed["scripts"]["custom"], "echo keep");
         assert_eq!(parsed["exports"]["."]["import"], "./index.mjs");
