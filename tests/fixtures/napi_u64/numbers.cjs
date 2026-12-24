@@ -61,6 +61,7 @@ async function main() {
   throws(() => binding.echo(1n), /not an integer number/);
 
   const seen = [];
+  const inspected = [];
   binding.registerScorer({
     name: () => "probe",
     score: (amount, amounts) => {
@@ -71,10 +72,19 @@ async function main() {
       seen.push([amount]);
       return 8;
     },
+    inspect: (stats) => {
+      inspected.push([stats.total, stats.range]);
+      return 9;
+    },
   });
   same(binding.runScore(exact), "7");
   same(await binding.runScoreAsync(exact), "8");
   same(seen, [[exact, [exact]], [exact]]);
+  same(binding.runInspect(exact), "9");
+  same(inspected, [[exact, [exact, exact]]]);
+  // A struct argument with a field no number can hold fails before the callback runs.
+  throws(() => binding.runInspectMax(), inexact);
+  same(inspected.length, 1);
 
   console.log(`u64 numbers: ${checks} checks passed`);
 }

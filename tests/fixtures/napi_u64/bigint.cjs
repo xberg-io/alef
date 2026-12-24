@@ -59,6 +59,7 @@ async function main() {
   throws(() => binding.maxUsize(), /cannot be returned exactly/);
 
   const seen = [];
+  const inspected = [];
   binding.registerScorer({
     name: () => "probe",
     score: (amount, amounts) => {
@@ -69,10 +70,19 @@ async function main() {
       seen.push([amount]);
       return 8n;
     },
+    inspect: (stats) => {
+      inspected.push([stats.total, stats.range]);
+      return 9n;
+    },
   });
   same(binding.runScore(max), "7");
   same(await binding.runScoreAsync(max), "8");
   same(seen, [[max, [max]], [max]]);
+  same(binding.runInspect(5n), "9");
+  same(inspected, [[5n, [5, 5]]]);
+  // A struct argument holding a usize no number can hold fails before the callback runs.
+  throws(() => binding.runInspectMax(), /cannot be returned exactly/);
+  same(inspected.length, 1);
 
   console.log(`u64 bigint: ${checks} checks passed`);
 }

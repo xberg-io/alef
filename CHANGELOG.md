@@ -12,7 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `[crates.node] u64_as_bigint`: opt-in `bigint` mapping for Rust `u64`, `Option<u64>` and containers of `u64`.
   Results are `bigint`; inputs accept a `bigint` or a safe-integer `number` and reject negative, overflowing and
   unsafe values. The generated crate enables napi's `napi6` feature. Without the key the TypeScript declarations
-  are unchanged (#1228).
+  are unchanged (#1228). Integers outside the safe range inside a `serde_json::Value` also arrive as `bigint`,
+  while `index.d.ts` still types the value `JsonValue`.
 
 ### Fixed
 
@@ -30,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `usize::MAX` default now gets an error instead of `-1` (#1232).
 - Node: methods returning `Option<u64>` or `Vec<u64>` and functions returning a map of `u64` produced a binding
   that did not compile (#1232).
+- Node: a struct field holding a tuple of 64-bit integers, such as `(usize, usize)` or `Option<(u64, u64)>`,
+  produced a binding that did not compile (#1232).
+- Node: a host callback given a struct with a `u64` or `usize` no JavaScript number holds, at any depth, was
+  handed an invalid value. The struct is now checked and the callback is not called (#1232).
 
 - Node: `alef scaffold` and `alef all` add `--dts index.native.d.ts` to the `build` script of an existing `package.json`, so
   `napi build` no longer overwrites alef's `index.d.ts`. A `napi build` command written in your own `alef.toml`

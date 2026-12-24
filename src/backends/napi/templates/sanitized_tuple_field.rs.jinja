@@ -1,0 +1,1 @@
+{{ "Some(" if some else "" }}{% if optional %}{{ source }}.map(|t| vec![{{ wrapper }}(t.0), {{ wrapper }}(t.1)]){% else %}vec![{{ wrapper }}({{ source }}.0), {{ wrapper }}({{ source }}.1)]{% endif %}{{ ")" if some else "" }}

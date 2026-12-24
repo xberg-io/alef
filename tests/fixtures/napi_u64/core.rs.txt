@@ -15,6 +15,7 @@ pub struct Stats {
     pub list: Vec<u64>,
     pub by_name: HashMap<String, u64>,
     pub width: usize,
+    pub range: (usize, usize),
     pub ttl: Duration,
 }
 
@@ -112,6 +113,7 @@ pub fn stats_of(value: u64) -> Stats {
         list: vec![value],
         by_name: HashMap::from([("k".to_string(), value)]),
         width: value as usize,
+        range: (value as usize, value as usize),
         ttl: Duration::from_millis(5),
     }
 }
@@ -144,6 +146,7 @@ impl From<String> for SampleCoreError {
 pub trait Scorer: Send + Sync {
     fn score(&self, amount: u64, amounts: Vec<u64>) -> Result<u64, SampleCoreError>;
     async fn score_async(&self, amount: u64) -> Result<u64, SampleCoreError>;
+    fn inspect(&self, stats: &Stats) -> Result<u64, SampleCoreError>;
 }
 
 #[derive(Default)]
@@ -180,4 +183,12 @@ pub fn run_score(amount: u64) -> Result<String, SampleCoreError> {
 
 pub async fn run_score_async(amount: u64) -> Result<String, SampleCoreError> {
     latest()?.score_async(amount).await.map(|score| score.to_string())
+}
+
+pub fn run_inspect(value: u64) -> Result<String, SampleCoreError> {
+    latest()?.inspect(&stats_of(value)).map(|seen| seen.to_string())
+}
+
+pub fn run_inspect_max() -> Result<String, SampleCoreError> {
+    run_inspect(u64::MAX)
 }

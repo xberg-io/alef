@@ -160,6 +160,8 @@ With this key `u64`, `Option<u64>` and containers of `u64` are `bigint` in `inde
 `bigint`. Inputs accept a `bigint` or a safe-integer `number` and reject negative, overflowing and unsafe values.
 The generated `Cargo.toml` enables napi's `napi6` feature, so regenerate the scaffold too. `usize`, `i64` and
 durations stay `number`. `u64` inside an untagged enum crosses as serde JSON and keeps napi's own conversion.
+The key enables `napi6`, so an integer outside the safe range inside a `serde_json::Value` arrives as `bigint`
+although `index.d.ts` types the value `JsonValue`.
 
 ## Generated Docs, llms.txt, and Skills
 

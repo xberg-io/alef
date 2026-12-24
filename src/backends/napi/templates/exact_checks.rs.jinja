@@ -1,0 +1,59 @@
+/// Whether every `u64`/`usize` inside a value can be handed to JavaScript. A callback argument
+/// is checked before the call: a failed conversion there leaves no value to pass.
+#[allow(dead_code)]
+trait AlefNapiExact {
+    fn alef_exact(&self) -> napi::Result<()>;
+}
+
+impl AlefNapiExact for AlefNapiUint64 {
+    fn alef_exact(&self) -> napi::Result<()> {
+        (*self).check()
+    }
+}
+
+impl AlefNapiExact for AlefNapiUsize {
+    fn alef_exact(&self) -> napi::Result<()> {
+        (*self).check()
+    }
+}
+
+impl<T: AlefNapiExact> AlefNapiExact for Option<T> {
+    fn alef_exact(&self) -> napi::Result<()> {
+        self.iter().try_for_each(AlefNapiExact::alef_exact)
+    }
+}
+
+impl<T: AlefNapiExact> AlefNapiExact for Vec<T> {
+    fn alef_exact(&self) -> napi::Result<()> {
+        self.iter().try_for_each(AlefNapiExact::alef_exact)
+    }
+}
+
+impl<K, V: AlefNapiExact, S> AlefNapiExact for std::collections::HashMap<K, V, S> {
+    fn alef_exact(&self) -> napi::Result<()> {
+        self.values().try_for_each(AlefNapiExact::alef_exact)
+    }
+}
+
+impl<K, V: AlefNapiExact> AlefNapiExact for std::collections::BTreeMap<K, V> {
+    fn alef_exact(&self) -> napi::Result<()> {
+        self.values().try_for_each(AlefNapiExact::alef_exact)
+    }
+}
+{% for item in structs %}
+
+{% for cfg in item.cfgs %}
+{{ cfg }}
+{% endfor %}
+impl AlefNapiExact for {{ item.name }} {
+    fn alef_exact(&self) -> napi::Result<()> {
+{% for field in item.fields %}
+{% for cfg in field.cfgs %}
+        {{ cfg }}
+{% endfor %}
+        self.{{ field.name }}.alef_exact()?;
+{% endfor %}
+        Ok(())
+    }
+}
+{% endfor %}

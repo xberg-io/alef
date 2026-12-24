@@ -8,7 +8,7 @@
 
 use super::NapiBackend;
 use crate::core::backend::Backend;
-use crate::core::ir::{ApiSurface, FieldDef, FunctionDef, ParamDef, PrimitiveType, TypeDef, TypeRef};
+use crate::core::ir::{ApiSurface, FieldDef, FunctionDef, MethodDef, ParamDef, PrimitiveType, TypeDef, TypeRef};
 
 fn node_config() -> crate::core::config::ResolvedCrateConfig {
     node_config_with("")
@@ -345,4 +345,109 @@ fn bigint_opt_in_enables_napi6_in_the_scaffold() {
 
     assert!(!manifest(&node_config()).contains("napi6"));
     assert!(manifest(&bigint_config()).contains("\"napi6\""));
+}
+
+fn serde_struct(name: &str, fields: Vec<FieldDef>) -> TypeDef {
+    TypeDef {
+        name: name.to_owned(),
+        rust_path: format!("test_lib::{name}"),
+        has_serde: true,
+        fields,
+        ..TypeDef::default()
+    }
+}
+
+/// A field the extractor lowered from a homogeneous tuple.
+fn tuple_field(name: &str, element: PrimitiveType, optional: bool) -> FieldDef {
+    FieldDef {
+        optional,
+        sanitized: true,
+        ..integer_field(name, TypeRef::Vec(Box::new(TypeRef::Primitive(element))))
+    }
+}
+
+/// A callback that receives a struct with integers nested one level down, and one without any.
+fn callback_api() -> ApiSurface {
+    let param = |name: &str, ty: &str| ParamDef {
+        name: name.to_owned(),
+        ty: TypeRef::Named(ty.to_owned()),
+        is_ref: true,
+        ..ParamDef::default()
+    };
+    let method = |name: &str, param: ParamDef| MethodDef {
+        name: name.to_owned(),
+        params: vec![param],
+        error_type: Some("TestError".to_owned()),
+        ..MethodDef::default()
+    };
+    ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![
+            serde_struct(
+                "Stats",
+                vec![
+                    tuple_field("range", PrimitiveType::Usize, false),
+                    tuple_field("window", PrimitiveType::U64, true),
+                ],
+            ),
+            serde_struct(
+                "Report",
+                vec![integer_field("stats", TypeRef::Named("Stats".to_owned()))],
+            ),
+            serde_struct("Label", vec![integer_field("text", TypeRef::String)]),
+            TypeDef {
+                name: "Sink".to_owned(),
+                rust_path: "test_lib::Sink".to_owned(),
+                is_trait: true,
+                methods: vec![
+                    method("report", param("report", "Report")),
+                    method("label", param("label", "Label")),
+                ],
+                ..TypeDef::default()
+            },
+        ],
+        ..ApiSurface::default()
+    }
+}
+
+fn callback_lib() -> String {
+    let config = node_config_with(
+        "\n[[crates.trait_bridges]]\ntrait_name = \"Sink\"\nregister_fn = \"register_sink\"\n\
+         registry_getter = \"test_lib::registry\"\n",
+    );
+    NapiBackend
+        .generate_bindings(&callback_api(), &config)
+        .expect("generation succeeds")
+        .remove(0)
+        .content
+}
+
+/// `as _` cannot produce the wrapper a tuple field is declared with (E0605).
+#[test]
+fn sanitized_integer_tuple_fields_wrap_each_element() {
+    let lib = callback_lib();
+    for initializer in [
+        "range: vec![AlefNapiUsize(val.range.0), AlefNapiUsize(val.range.1)]",
+        "window: val.window.map(|t| vec![AlefNapiUint64(t.0), AlefNapiUint64(t.1)])",
+    ] {
+        assert!(lib.contains(initializer), "missing `{initializer}`:\n{lib}");
+    }
+}
+
+/// A failed conversion of a struct argument leaves no value to pass, so it is checked first.
+#[test]
+fn struct_callback_arguments_holding_wide_integers_are_checked_before_the_call() {
+    let lib = callback_lib();
+    for code in [
+        "AlefNapiExact::alef_exact(&JsReport::from((*report).clone()))",
+        "impl AlefNapiExact for JsReport",
+        "self.stats.alef_exact()?;",
+        "impl AlefNapiExact for JsStats",
+        "self.range.alef_exact()?;",
+        "self.window.alef_exact()?;",
+    ] {
+        assert!(lib.contains(code), "missing `{code}`:\n{lib}");
+    }
+    assert!(!lib.contains("AlefNapiExact::alef_exact(&JsLabel"), "{lib}");
 }

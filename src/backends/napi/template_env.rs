@@ -1,6 +1,11 @@
 use minijinja::{Environment, UndefinedBehavior};
 
 static TEMPLATES: &[(&str, &str)] = &[
+    ("exact_checks.rs.jinja", include_str!("templates/exact_checks.rs.jinja")),
+    (
+        "sanitized_tuple_field.rs.jinja",
+        include_str!("templates/sanitized_tuple_field.rs.jinja"),
+    ),
     (
         "integer_common.rs.jinja",
         include_str!("templates/integer_common.rs.jinja"),

@@ -6,6 +6,7 @@ mod mise_task;
 use alef::backends::napi::NapiBackend;
 use alef::core::backend::Backend;
 use alef::core::config::{Language, NewAlefConfig};
+use alef::core::ir::{PrimitiveType, TypeRef};
 use std::path::Path;
 use std::process::Output;
 
@@ -58,6 +59,16 @@ u64_as_bigint = {u64_as_bigint}
     api.types
         .retain(|typ| !["Lock", "Registry"].contains(&typ.name.as_str()));
     api.functions.retain(|function| function.name != "registry");
+    // What the extraction pipeline makes of a homogeneous tuple field.
+    let range = api
+        .types
+        .iter_mut()
+        .filter(|typ| typ.name == "Stats")
+        .flat_map(|typ| typ.fields.iter_mut())
+        .find(|field| field.name == "range")
+        .expect("the tuple field");
+    range.ty = TypeRef::Vec(Box::new(TypeRef::Primitive(PrimitiveType::Usize)));
+    range.sanitized = true;
     // The scaffold adds `napi-build` when the crate has a build script.
     write(
         root,
@@ -120,7 +131,7 @@ fn unsigned_results_are_exact_numbers_or_errors_in_node() {
     build_and_probe(
         false,
         include_str!("fixtures/napi_u64/numbers.cjs"),
-        "u64 numbers: 33 checks passed\n",
+        "u64 numbers: 37 checks passed\n",
     );
 }
 
@@ -130,6 +141,6 @@ fn opted_in_u64_round_trips_as_bigint_in_node() {
     build_and_probe(
         true,
         include_str!("fixtures/napi_u64/bigint.cjs"),
-        "u64 bigint: 34 checks passed\n",
+        "u64 bigint: 38 checks passed\n",
     );
 }

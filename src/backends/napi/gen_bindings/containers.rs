@@ -7,6 +7,8 @@ use crate::core::ir::{ApiSurface, FieldDef, ParamDef, TypeDef, TypeRef};
 use ahash::{AHashMap, AHashSet};
 use quote::ToTokens;
 
+mod sanitized_tuples;
+
 /// How napi optionalized one field: whether the core type is itself optional, and whether the
 /// binding declaration adds an `Option` layer beyond the core type.
 #[derive(Clone, Copy)]
@@ -440,6 +442,9 @@ impl ContainerContext {
         config: &ConversionConfig<'_>,
         direction: Direction,
     ) -> String {
+        if matches!(direction, Direction::FromCore) {
+            generated = sanitized_tuples::wrap_elements(generated, typ, config);
+        }
         for field in typ
             .fields
             .iter()

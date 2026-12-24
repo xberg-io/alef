@@ -1,5 +1,6 @@
 //! Node.js (NAPI-RS) binding generator backend for alef.
 
+pub(crate) mod exact_checks;
 mod gen_bindings;
 pub(crate) mod template_env;
 pub mod trait_bridge;
