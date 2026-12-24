@@ -14,6 +14,7 @@ use super::super::functions::{
 };
 use super::enums::ty_references_untagged_data_enum;
 
+mod constructor_defaults;
 mod constructor_init;
 mod getters;
 mod methods_entry;
@@ -22,6 +23,8 @@ mod wire_aliases;
 pub(crate) use constructor_init::{php_constructor_param_name, php_property_name};
 use getters::{JSON_TEXT_EXPR, add_php_getter, php_bytes_getter};
 pub(crate) use methods_entry::gen_struct_methods;
+pub(crate) use methods_entry::gen_struct_methods_configured;
+#[allow(unused_imports)]
 pub use methods_entry::gen_struct_methods_with_exclude;
 pub(crate) use view_caches::{ViewCache, clone_impl, inject_view_cache_fields, insert_initializers, view_caches};
 
@@ -471,6 +474,7 @@ fn gen_struct_methods_impl(
     never_skip_cfg_field_names: &[String],
     mutex_types: &AHashSet<String>,
     _untagged_union_text_types: &[String],
+    constructor_defaults: bool,
 ) -> anyhow::Result<String> {
     let mut impl_builder = ImplBuilder::new(&typ.name);
     impl_builder.add_attr("php_impl");
@@ -546,7 +550,16 @@ fn gen_struct_methods_impl(
                         )
                 });
 
-            if has_representable_required {
+            if constructor_defaults && typ.has_default {
+                impl_builder.add_method(&constructor_defaults::gen_constructor(
+                    typ,
+                    mapper,
+                    core_import,
+                    opaque_types,
+                    enum_names,
+                    never_skip_cfg_field_names,
+                ));
+            } else if has_representable_required {
                 // PHP's published signature groups required fields first. Annotated additions must follow
                 // its complete prefix, including the optional tail. PHPStan uses the same ordering
                 // so positional callers see the same runtime and stub slots. ~keep

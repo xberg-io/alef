@@ -4,6 +4,7 @@ use crate::core::config::{Language, ResolvedCrateConfig};
 use crate::core::ir::{EnumDef, FieldDef, TypeDef};
 
 use super::type_map::dart_type;
+use crate::backends::dart::field_defaults::FieldDefaults;
 use crate::backends::dart::template_env;
 
 /// Emit a Dart class for a struct-style type.
@@ -12,7 +13,12 @@ use crate::backends::dart::template_env;
 /// `Pointer<Void>`. For value types with fields, fields are Dart-typed
 /// and the class is annotated with `@freezed` to enable copyWith, toJson,
 /// value equality, and hashCode generation via build_runner.
-pub(super) fn emit_type(ty: &TypeDef, config: &ResolvedCrateConfig, out: &mut String) {
+pub(super) fn emit_type(
+    ty: &TypeDef,
+    config: &ResolvedCrateConfig,
+    field_defaults: Option<&FieldDefaults<'_>>,
+    out: &mut String,
+) {
     if !ty.doc.is_empty() {
         let doc_lines: Vec<String> = ty.doc.lines().map(ToString::to_string).collect();
         out.push_str(&template_env::render(
@@ -63,9 +69,12 @@ pub(super) fn emit_type(ty: &TypeDef, config: &ResolvedCrateConfig, out: &mut St
                     },
                 ));
             }
-            let default_value = ty
-                .constructor_extension_value(field)
-                .and_then(|_| super::super::constructor_defaults::literal(field));
+            let default_value = field_defaults
+                .and_then(|defaults| defaults.literal(ty, field))
+                .or_else(|| {
+                    ty.constructor_extension_value(field)
+                        .and_then(|_| super::super::constructor_defaults::literal(field))
+                });
             out.push_str(&template_env::render(
                 "freezed_required_param.jinja",
                 crate::alef_context! {

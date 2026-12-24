@@ -9,9 +9,11 @@ pub(crate) use enums::{
 };
 #[allow(unused_imports)]
 pub(crate) use structs::{
-    ViewCache, gen_opaque_struct_methods_with_exclude, gen_php_struct, gen_struct_methods, insert_initializers,
-    php_constructor_optional_field_names, php_sort_constructor_fields, ty_is_or_wraps_json, view_caches,
+    ViewCache, gen_opaque_struct_methods_with_exclude, gen_php_struct, gen_struct_methods,
+    gen_struct_methods_configured, insert_initializers, php_constructor_optional_field_names,
+    php_sort_constructor_fields, ty_is_or_wraps_json, view_caches,
 };
+#[allow(unused_imports)]
 pub use structs::{gen_struct_methods_with_exclude, is_php_prop_scalar, php_field_can_be_constructor_param};
 
 pub(crate) use structs::php_omitted_legacy_extension;

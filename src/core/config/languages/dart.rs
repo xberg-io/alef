@@ -19,6 +19,12 @@ pub enum DartStyle {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DartConfig {
+    /// Constructor arguments of a type with a Rust `Default` default to the Rust default, when it
+    /// is a Dart constant. `BigInt`, `Uint8List`, numeric lists (FRB style) and defaults computed
+    /// by a Rust function stay required. On web, FRB's 64-bit integer type does not accept these
+    /// integer literals. Defaults to `false`.
+    #[serde(default)]
+    pub constructor_defaults: bool,
     /// Map of Rust type name -> host-native capsule (Language-passthrough) config.
     /// Dart has no idiomatic high-level tree-sitter `Language` wrapper, so the binding
     /// returns the raw `Pointer<TSLanguage>` / `Pointer<Void>` from the FFI boundary as

@@ -175,7 +175,7 @@ although `index.d.ts` types the value `JsonValue`.
 
 ### Argument ownership and construction
 
-A WASM export never consumes a class argument, and a Swift call never consumes a `Clone` opaque argument. Two
+A WASM export never consumes a class argument, and a Swift call never consumes a `Clone` opaque argument. These
 opt-in keys change how generated config types are constructed:
 
 ```toml
@@ -184,10 +184,16 @@ options_constructors = true    # new WasmFooType({ ... }) instead of positional 
 
 [crates.swift]
 initializer_defaults = true    # FooType() and FooType(oneField: x); arguments default to the Rust default
+
+[crates.php]
+constructor_defaults = true    # new FooType() and new FooType(oneField: $x); needs serde
+
+[crates.dart]
+constructor_defaults = true    # FooType(oneField: x); constant Rust defaults only
 ```
 
-Both apply to types whose Rust default alef can express. A Swift argument whose default is computed by a Rust
-function stays required.
+All apply to types with a Rust `Default`. A Swift or Dart argument whose default is computed by a Rust function
+stays required; so does a Dart `BigInt`, `Uint8List` or (FRB style) numeric list.
 
 ## Generated Docs, llms.txt, and Skills
 

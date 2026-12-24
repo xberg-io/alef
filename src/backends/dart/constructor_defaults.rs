@@ -17,12 +17,7 @@ fn render(ty: &TypeRef, value: &DefaultValue) -> Option<String> {
     }
     match value {
         DefaultValue::BoolLiteral(value) => Some(value.to_string()),
-        DefaultValue::StringLiteral(value) => Some(
-            serde_json::to_string(value)
-                .ok()?
-                .replace('$', "\\$")
-                .replace('~', "\\u007e"),
-        ),
+        DefaultValue::StringLiteral(_) => string_literal(value),
         DefaultValue::IntLiteral(value) => Some(value.to_string()),
         DefaultValue::FloatLiteral(value) => crate::codegen::shared::float_literal_digits(*value),
         DefaultValue::None => Some("null".into()),
@@ -57,6 +52,19 @@ fn render(ty: &TypeRef, value: &DefaultValue) -> Option<String> {
         ),
         _ => None,
     }
+}
+
+/// A Dart string literal. `~` is escaped so a marker comment cannot smuggle `~keep`.
+pub(super) fn string_literal(value: &DefaultValue) -> Option<String> {
+    let DefaultValue::StringLiteral(value) = value else {
+        return None;
+    };
+    Some(
+        serde_json::to_string(value)
+            .ok()?
+            .replace('$', "\\$")
+            .replace('~', "\\u007e"),
+    )
 }
 
 pub(super) fn frb_literal(field: &FieldDef) -> Option<String> {

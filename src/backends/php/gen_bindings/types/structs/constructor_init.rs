@@ -158,7 +158,7 @@ fn reserved_constructor_identifiers(typ: &TypeDef) -> AHashSet<String> {
 /// spelled it, the `let` would shadow the parameter and `Self { .. }` would bind the wrong value
 /// at the wrong type — silently, because the shadowed binding still type-checks whenever the
 /// types happen to agree. Appending `_` terminates because the reserved set is finite. ~keep
-fn core_defaults_local(typ: &TypeDef) -> String {
+pub(super) fn core_defaults_local(typ: &TypeDef) -> String {
     let reserved = reserved_constructor_identifiers(typ);
     let mut local = CORE_DEFAULTS_BASE.to_string();
     while reserved.contains(local.as_str()) {
@@ -302,7 +302,7 @@ fn bare_serde_default_field_init(
 /// already emits the `{param}_core` let-binding (`php_vec_named_struct_let_binding.jinja`) for
 /// every representable `Vec<Named>` field before this function runs; this arm only has to
 /// reference the local it created, by the SAME `{php_param_name}_core` name.
-fn representable_field_init(
+pub(super) fn representable_field_init(
     owner_name: &str,
     field: &FieldDef,
     php_param_name: &str,

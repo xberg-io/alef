@@ -51,7 +51,9 @@ pub(super) fn argument_default(
         (Some(DefaultValue::Empty), _) if !optional => swift_type_based_default(value_type),
         _ => None,
     };
-    spelled.or_else(|| optional.then(|| "nil".to_string()))
+    // `nil` is the Rust default only when nothing says the field starts out set. ~keep
+    let starts_unset = matches!(default, None | Some(DefaultValue::None | DefaultValue::Empty));
+    spelled.or_else(|| (optional && starts_unset).then(|| "nil".to_string()))
 }
 
 /// The DTOs whose initializer accepts no arguments under `initializer_defaults`.
@@ -138,6 +140,25 @@ mod tests {
             .map(|field| argument_default(&outer, field, &SwiftMapper, names))
             .collect();
         assert_eq!(defaults, [Some(".fast".to_string()), Some("Inner()".to_string())]);
+    }
+
+    #[test]
+    fn an_optional_field_with_an_unspellable_default_is_not_nil() {
+        let owner = TypeDef::default();
+        let names = HashSet::new();
+        let defaults = DefaultNames {
+            unit_enum_names: &names,
+            zero_arg_constructible_names: &names,
+        };
+        let of = |value| {
+            let mut field = field("scheme", TypeRef::String, value);
+            field.optional = true;
+            argument_default(&owner, &field, &SwiftMapper, defaults)
+        };
+        assert_eq!(of(Some(DefaultValue::FunctionCall("default_scheme".into()))), None);
+        assert_eq!(of(Some(DefaultValue::Unresolved("build()".into()))), None);
+        assert_eq!(of(Some(DefaultValue::None)), Some("nil".to_string()));
+        assert_eq!(of(None), Some("nil".to_string()));
     }
 
     #[test]

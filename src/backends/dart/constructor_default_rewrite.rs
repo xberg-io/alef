@@ -4,24 +4,38 @@ use anyhow::Context as _;
 pub fn apply_constructor_defaults(source: &str, mirror: &str) -> anyhow::Result<String> {
     let mut result = source.to_string();
     for line in mirror.lines() {
-        let Some(metadata) = line.trim_start().strip_prefix("// ").and_then(|comment| {
-            comment
-                .strip_prefix("~keep ")
-                .unwrap_or(comment)
-                .strip_prefix("alef-constructor-default: ")
-        }) else {
+        let Some(comment) = line.trim_start().strip_prefix("// ") else {
+            continue;
+        };
+        let comment = comment.strip_prefix("~keep ").unwrap_or(comment);
+        // `alef-field-default` covers every mirrored type, and FRB generates a class only for the
+        // types the bridge reaches; a recorded constructor extension must exist. ~keep
+        let (metadata, class_required) = if let Some(metadata) = comment.strip_prefix("alef-constructor-default: ") {
+            (metadata, true)
+        } else if let Some(metadata) = comment.strip_prefix("alef-field-default: ") {
+            (metadata, false)
+        } else {
             continue;
         };
         let [owner, field, value]: [String; 3] =
             serde_json::from_str(metadata).context("reading generated FRB constructor default metadata")?;
+        if !class_required && !class_pattern(&owner)?.is_match(&result) {
+            continue;
+        }
         apply_default(&mut result, &owner, &field, &value)?;
     }
     Ok(result)
 }
 
+fn class_pattern(owner: &str) -> anyhow::Result<regex::Regex> {
+    Ok(regex::Regex::new(&format!(
+        r"\bclass\s+{}\b[^{{]*\{{",
+        regex::escape(owner)
+    ))?)
+}
+
 fn apply_default(source: &mut String, owner: &str, field: &str, value: &str) -> anyhow::Result<()> {
-    let class = regex::Regex::new(&format!(r"\bclass\s+{}\b[^{{]*\{{", regex::escape(owner)))?;
-    let class_start = class
+    let class_start = class_pattern(owner)?
         .find(source)
         .ok_or_else(|| anyhow::anyhow!("FRB class {owner} is missing"))?
         .end();

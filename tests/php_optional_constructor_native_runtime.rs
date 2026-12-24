@@ -20,9 +20,57 @@ fn should_preserve_optional_php_constructor_defaults_with_serde() {
     run_constructor_probe(true);
 }
 
+#[test]
+#[ignore = "requires PHP development headers and PHP"]
+fn should_construct_with_the_rust_defaults_when_constructor_defaults_is_set() {
+    let fixture = tempfile::tempdir().unwrap();
+    let core = format!(
+        "{}\n{}",
+        core_source(),
+        r#"
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Defaulted { pub retries: u32, pub label: String, pub details: BlockDetails }
+impl Default for Defaulted {
+    fn default() -> Self { Self { retries: 3, label: "x".to_string(), details: BlockDetails::default() } }
+}
+"#
+    );
+    let generated = generate(
+        fixture.path(),
+        &core,
+        true,
+        "[crates.php]\nconstructor_defaults = true\n",
+    );
+    let library = build_extension(
+        fixture.path(),
+        &format!(
+            "{generated}\npub mod fixture {{ pub mod core {{ {} }} }}",
+            core.replace("#[alef(legacy_constructor_fields = [\"url\"])]", "")
+        ),
+    );
+    let output = Command::new("php")
+        .arg("-d")
+        .arg(format!("extension={}", library.display()))
+        .arg("-r")
+        .arg(
+            r#"
+$empty = new Fixture\Defaulted();
+$named = new Fixture\Defaulted(label: 'y');
+if ($empty->retries !== 3 || $empty->label !== 'x' || $named->retries !== 3 || $named->label !== 'y') {
+    throw new Exception('Rust defaults changed');
+}
+echo "defaults passed\n";
+"#,
+        )
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "defaults passed\n");
+}
+
 fn run_constructor_probe(serde: bool) {
     let fixture = tempfile::tempdir().unwrap();
-    let generated = generate(fixture.path(), serde);
+    let generated = generate(fixture.path(), core_source(), serde, "");
     let source = format!(
         "{generated}\npub mod fixture {{ pub mod core {{ {} }} }}",
         core_source().replace("#[alef(legacy_constructor_fields = [\"url\"])]", "")
@@ -53,9 +101,9 @@ fn run_constructor_probe(serde: bool) {
     assert_eq!(String::from_utf8_lossy(&output.stdout), "7 constructor cases passed\n");
 }
 
-fn generate(directory: &Path, serde: bool) -> String {
+fn generate(directory: &Path, core: &str, serde: bool, extra_config: &str) -> String {
     let source = directory.join("core.rs");
-    std::fs::write(&source, core_source()).unwrap();
+    std::fs::write(&source, core).unwrap();
     let mut api = alef::extract::extractor::extract(&[source.as_path()], "fixture", "1.0.0", None).unwrap();
     let response = api
         .types
@@ -74,9 +122,10 @@ fn generate(directory: &Path, serde: bool) -> String {
         .find(|field| field.name == "count")
         .unwrap()
         .typed_default = Some(DefaultValue::IntLiteral(0));
-    let raw: NewAlefConfig =
-        toml::from_str("[workspace]\nlanguages=[\"php\"]\n[[crates]]\nname=\"fixture\"\nsources=[\"core.rs\"]\n")
-            .unwrap();
+    let raw: NewAlefConfig = toml::from_str(&format!(
+        "[workspace]\nlanguages=[\"php\"]\n[[crates]]\nname=\"fixture\"\nsources=[\"core.rs\"]\n{extra_config}"
+    ))
+    .unwrap();
     let mut config = raw.resolve().unwrap().remove(0);
     let detector = directory.join("detector");
     std::fs::create_dir_all(detector.join("src")).unwrap();

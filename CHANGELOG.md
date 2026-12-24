@@ -49,6 +49,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `[crates.php] constructor_defaults`: opt-in. On a type with a `Default` in a crate with serde, every
+  `new Type(...)` argument is optional and an omitted one keeps the Rust default, so named arguments work for any
+  subset. An explicit `null` counts as omitted. Positional order is unchanged (#1241).
+- `[crates.dart] constructor_defaults`: opt-in. Constructor arguments of a type with a `Default` default to the
+  Rust default where it is a Dart constant, including `const Inner()` for a nested struct whose arguments all
+  have one. `BigInt`, `Uint8List`, numeric lists (FRB style) and defaults computed by a Rust function stay
+  required. On web, FRB's 64-bit integer type does not accept these literals (#1241).
 - Node: exported async functions and opaque-type methods take an optional `AbortSignal` after their own
   parameters. Aborting it drops the Rust future and the promise rejects with `signal.reason` (an `AbortError` by
   default). Calls without a signal behave as before. Streaming calls, the `*Async` variants of synchronous
@@ -99,6 +106,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the core function's parameters; it now declares the bridge the module binds (part of #1242).
 - Elixir: `@spec` and `@callback` advertised `{:error, atom, String.t()}`; a fallible call returns
   `{:error, String.t() | Exception.t()}` (part of #1242).
+- Swift: under `initializer_defaults`, an optional argument whose Rust default is a value Swift cannot spell (a
+  function, a variant with data) defaulted to `nil` instead of staying required (#1240).
 - Swift: a function, client method or streaming call no longer consumes a single (`T` or `Optional<T>`) opaque
   argument of a `Clone` type; it takes a copy, as array elements already did. A type that is not `Clone` stays
   move-once (#1240).

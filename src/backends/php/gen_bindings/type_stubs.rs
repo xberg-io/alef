@@ -218,13 +218,23 @@ pub(super) fn generate_type_stubs(
             }
         }
 
-        match stub_constructor_shape(
-            typ,
-            &enum_names,
-            &opaque_types,
-            &untagged_data_enum_names,
-            serde_available,
-        ) {
+        // The runtime replaces its constructor under `[crates.php] constructor_defaults` for the
+        // types that have `from_json` and a `Default`. ~keep
+        let defaulted = config.php.as_ref().is_some_and(|c| c.constructor_defaults)
+            && typ.has_default
+            && struct_needs_from_json_stub(typ, &enum_names, serde_available);
+        let shape = if defaulted {
+            StubConstructorShape::Defaulted
+        } else {
+            stub_constructor_shape(
+                typ,
+                &enum_names,
+                &opaque_types,
+                &untagged_data_enum_names,
+                serde_available,
+            )
+        };
+        match shape {
             // The runtime's `use_from_json` branch (structs.rs) only ALSO emits a positional
             // `#[php(constructor)]` when at least one representable field is required; when
             // every representable field is optional, `from_json` (rendered below) is the only
@@ -255,13 +265,14 @@ pub(super) fn generate_type_stubs(
                     crate::alef_context! { params => &params.join(",\n") },
                 ));
             }
-            StubConstructorShape::Positional => {
-                let params = gen_struct_constructor_stub_params(
+            shape @ (StubConstructorShape::Positional | StubConstructorShape::Defaulted) => {
+                let params = gen_constructor_stub_params_with(
                     typ,
                     &enum_names,
                     &opaque_types,
                     &untagged_data_enum_names,
                     serde_available,
+                    shape == StubConstructorShape::Defaulted,
                 );
                 content.push_str(&crate::backends::php::template_env::render(
                     "php_constructor_method.jinja",
@@ -642,6 +653,8 @@ enum StubConstructorShape {
     /// Derived by [`gen_kwargs_constructor_stub_params`], NOT by the positional shape's
     /// required-before-optional derivation. ~keep
     Kwargs,
+    /// `[crates.php] constructor_defaults`: the positional parameters, all optional.
+    Defaulted,
 }
 
 fn stub_constructor_shape(
@@ -702,18 +715,39 @@ fn php_field_effective_optional(typ: &crate::core::ir::TypeDef, f: &FieldDef, se
         || (serde_available && typ.has_default && matches!(f.ty, TypeRef::Duration))
 }
 
-/// Build the parameter list (one entry per line) for a struct's PHPStan `#[php(constructor)]`
-/// stub, in the exact order and shape the real extension's `new(...)` declares.
-///
-/// Field selection and optional-suffix handling mirror `gen_bindings/types/structs.rs`. Ordinary
-/// optional fields sort after required fields, while a serde-defaulted field keeps its legacy
-/// positional slot and becomes nullable only when the remaining parameters are nullable. ~keep
+#[cfg(test)]
 fn gen_struct_constructor_stub_params(
     typ: &crate::core::ir::TypeDef,
     enum_names: &AHashSet<String>,
     opaque_types: &AHashSet<String>,
     untagged_data_enum_names: &AHashSet<String>,
     serde_available: bool,
+) -> Vec<String> {
+    gen_constructor_stub_params_with(
+        typ,
+        enum_names,
+        opaque_types,
+        untagged_data_enum_names,
+        serde_available,
+        false,
+    )
+}
+
+/// Build the parameter list (one entry per line) for a struct's PHPStan `#[php(constructor)]`
+/// stub, in the exact order and shape the real extension's `new(...)` declares.
+///
+/// Field selection and optional-suffix handling mirror `gen_bindings/types/structs.rs`. Ordinary
+/// optional fields sort after required fields, while a serde-defaulted field keeps its legacy
+/// positional slot and becomes nullable only when the remaining parameters are nullable. ~keep
+///
+/// Every parameter is optional when `all_optional`.
+fn gen_constructor_stub_params_with(
+    typ: &crate::core::ir::TypeDef,
+    enum_names: &AHashSet<String>,
+    opaque_types: &AHashSet<String>,
+    untagged_data_enum_names: &AHashSet<String>,
+    serde_available: bool,
+    all_optional: bool,
 ) -> Vec<String> {
     let is_constructor_param = |f: &FieldDef| {
         f.cfg.is_none() && php_field_can_be_constructor_param(&f.ty, enum_names, opaque_types, untagged_data_enum_names)
@@ -728,7 +762,7 @@ fn gen_struct_constructor_stub_params(
     ctor_fields
         .iter()
         .map(|f| {
-            let optional = optional_field_names.contains(f.name.as_str());
+            let optional = all_optional || optional_field_names.contains(f.name.as_str());
             let ptype = enum_aware_php_type(&f.ty, enum_names);
             let nullable = if optional && !ptype.starts_with('?') {
                 format!("?{ptype}")

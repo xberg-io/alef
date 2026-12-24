@@ -8,6 +8,11 @@ use super::{FfiTargetDepOverride, StubsConfig};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PhpConfig {
+    /// Every `#[php(constructor)]` argument of a type with a Rust `Default` is optional, and an
+    /// omitted one keeps the Rust default. Named arguments then work for any subset; an explicit
+    /// `null` counts as omitted. Needs serde in the binding crate. Defaults to `false`.
+    #[serde(default)]
+    pub constructor_defaults: bool,
     pub extension_name: Option<String>,
     /// Cargo crate name for the PHP binding (e.g. `"parser-core-core-php"`).
     /// Used to derive the shared library filename in the e2e test runner.

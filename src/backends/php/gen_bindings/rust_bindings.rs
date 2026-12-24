@@ -366,7 +366,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
                 &lang_rename_all,
                 api,
             ));
-            builder.add_item(&types::gen_struct_methods_with_exclude(
+            builder.add_item(&types::gen_struct_methods_configured(
                 typ,
                 &mapper,
                 has_serde,
@@ -379,6 +379,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
                 &never_skip_cfg_field_names,
                 &mutex_types,
                 &config.untagged_union_text_types,
+                php_config.is_some_and(|c| c.constructor_defaults),
             )?);
         }
     }
