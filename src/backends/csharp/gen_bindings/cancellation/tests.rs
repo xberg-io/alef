@@ -2,7 +2,7 @@ use super::with_token_parameter;
 use crate::backends::csharp::CsharpBackend;
 use crate::core::backend::Backend;
 use crate::core::config::{NewAlefConfig, ResolvedCrateConfig};
-use crate::core::ir::{ApiSurface, FunctionDef, MethodDef, ParamDef, ReceiverKind, TypeDef, TypeRef};
+use crate::core::ir::{ApiSurface, FunctionDef, MethodDef, ParamDef, PrimitiveType, ReceiverKind, TypeDef, TypeRef};
 
 fn config() -> ResolvedCrateConfig {
     let raw: NewAlefConfig = toml::from_str(
@@ -129,6 +129,28 @@ fn should_emit_nothing_for_a_blocking_call() {
     assert!(!code.contains("CancellationToken"), "{code}");
     assert!(!code.contains("NativeCancelScope"), "{code}");
     assert!(!code.contains("cancel_token"), "{code}");
+}
+
+#[test]
+fn should_keep_optional_parameters_nullable_beside_the_token() {
+    let mut surface = api(true);
+    let limit = ParamDef {
+        name: "limit".to_string(),
+        ty: TypeRef::Primitive(PrimitiveType::U32),
+        optional: true,
+        ..ParamDef::default()
+    };
+    surface.functions[0].params.push(limit.clone());
+    surface.types[0].methods[0].params.push(limit);
+
+    let code = generate(&surface);
+
+    assert_eq!(
+        code.matches("uint? limit, global::System.Threading.CancellationToken cancellationToken)")
+            .count(),
+        2,
+        "{code}"
+    );
 }
 
 #[test]

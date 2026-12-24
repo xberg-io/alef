@@ -283,8 +283,7 @@ pub(super) fn gen_wrapper_function_variant(
     for (i, param) in visible_params.iter().enumerate() {
         let param_name = param.name.to_lower_camel_case();
         let param_type = csharp_type(&param.ty);
-        // An overload's defaults would make a call without the token ambiguous.
-        if param.optional && !param_type.ends_with('?') && !cancellable {
+        if param.optional && !param_type.ends_with('?') {
             out.push_str(
                 render(
                     "param_decl_optional.jinja",
