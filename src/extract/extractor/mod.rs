@@ -8,9 +8,11 @@ mod reexports;
 mod result_hints;
 pub(crate) mod service;
 mod types;
+mod wasm32;
 
 use std::path::Path;
 
+pub(crate) use self::wasm32::unavailable_names as wasm32_unavailable_names;
 use crate::core::ir::{ApiSurface, DefaultValue, MethodDef, TypeDef, UnsupportedPublicItem};
 use ahash::AHashMap;
 use anyhow::{Context, Result};

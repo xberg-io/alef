@@ -149,6 +149,18 @@ pub fn compute_lang_hash(ir_json: &str, lang: &str, config_toml: &str) -> CacheK
     compute_lang_hash_for_version(alef_version(), ir_json, lang, config_toml)
 }
 
+/// `config_toml` plus what the wasm backend reads from the sources beyond the IR, for the key of
+/// any output that depends on it. A `wasm32` gate on a module or re-export changes neither the IR
+/// nor the config, so without this the output would be skipped as unchanged. ~keep
+pub(crate) fn with_wasm32_names(config_toml: &str, config: &crate::core::config::ResolvedCrateConfig) -> String {
+    let mut input = config_toml.to_string();
+    for name in crate::extract::extractor::wasm32_unavailable_names(config) {
+        input.push_str("\n# off wasm32: ");
+        input.push_str(name);
+    }
+    input
+}
+
 /// Compute hash for a generation stage (stubs, docs, readme, scaffold, e2e).
 /// `extra` allows including additional content (e.g., fixture files for e2e).
 ///

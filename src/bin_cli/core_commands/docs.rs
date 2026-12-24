@@ -65,7 +65,8 @@ pub(crate) fn handle(
         let docs_stage_key = format!("docs-{}", cache::hash_content(&format!("{selector}:{output_key}")));
         let api = pipeline::extract(resolved_cfg, config_path, false)?;
         let ir_json = serde_json::to_string(&api)?;
-        let stage_hash = cache::compute_stage_hash(&ir_json, &docs_stage_key, &config_toml, &[]);
+        let stage_input = cache::with_wasm32_names(&config_toml, resolved_cfg);
+        let stage_hash = cache::compute_stage_hash(&ir_json, &docs_stage_key, &stage_input, &[]);
         let use_stage_cache = resolved_cfg.docs.is_none();
         let sources_hash = cache::sources_hash(&resolved_cfg.sources)?;
         let alef_toml_bytes = cache::read_alef_toml_bytes(config_path);

@@ -43,7 +43,8 @@ impl EffectiveWasmSurface {
 pub(crate) fn effective_wasm_surface(api: &ApiSurface, config: &ResolvedCrateConfig) -> EffectiveWasmSurface {
     let enabled_features = enabled_features_for_language(config, Language::Wasm);
     let mut excluded = known_exclusions(api, config, &enabled_features);
-    let filtered = filter_wasm_fields(api, config, &enabled_features);
+    let mut filtered = filter_wasm_fields(api, config, &enabled_features);
+    exclude_off_wasm32(&mut filtered, &mut excluded, config);
     let known_type_names = known_type_names(&filtered, config);
     let unknown_type_omissions = collect_unknown_omissions(&filtered, &known_type_names, &mut excluded);
 
@@ -73,6 +74,23 @@ fn known_exclusions(api: &ApiSurface, config: &ResolvedCrateConfig, enabled_feat
     extend_dropped_crate_exclusions(&mut excluded, api, &dropped_crates(config));
 
     excluded
+}
+
+/// Drop what the core sources do not provide on `wasm32`, which the IR's `cfg` does not say for a
+/// gate on a module or a re-export.
+fn exclude_off_wasm32(api: &mut ApiSurface, excluded: &mut BTreeSet<String>, config: &ResolvedCrateConfig) {
+    let unavailable = crate::extract::extractor::wasm32_unavailable_names(config);
+    let types = api.types.iter().map(|definition| &definition.name);
+    let enums = api.enums.iter().map(|definition| &definition.name);
+    let errors = api.errors.iter().map(|definition| &definition.name);
+    excluded.extend(
+        types
+            .chain(enums)
+            .chain(errors)
+            .filter(|name| unavailable.contains(*name))
+            .cloned(),
+    );
+    api.functions.retain(|function| !unavailable.contains(&function.name));
 }
 
 fn dropped_crates(config: &ResolvedCrateConfig) -> BTreeSet<String> {

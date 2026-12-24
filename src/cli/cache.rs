@@ -180,6 +180,7 @@ pub fn write_ir_cache(crate_name: &str, api: &crate::core::ir::ApiSurface, cache
     Ok(())
 }
 
+pub(crate) use crate::cli::cache_identity::with_wasm32_names;
 pub use crate::cli::cache_identity::{CacheKey, compute_ir_key, compute_lang_hash, compute_stage_hash};
 pub(crate) use crate::cli::cache_outputs::{outputs_exist, seeds_exist, stamped_outputs_agree_with_disk};
 

@@ -569,7 +569,7 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
                     &api,
                     &base_dir,
                     config_path,
-                    &config_toml,
+                    &cache::with_wasm32_names(&config_toml, resolved_cfg),
                     &sources_hash,
                     &alef_toml_bytes,
                     clean,

@@ -170,7 +170,12 @@ pub fn generate(
                 return None;
             }
 
-            let lang_hash = cache::compute_lang_hash(&ir_json, &lang_str, &config_toml);
+            let lang_hash = if lang == Language::Wasm {
+                let input = cache::with_wasm32_names(&config_toml, config);
+                cache::compute_lang_hash(&ir_json, &lang_str, &input)
+            } else {
+                cache::compute_lang_hash(&ir_json, &lang_str, &config_toml)
+            };
 
             if !clean && cache::is_lang_cached(&config.name, &lang_str, &lang_hash) {
                 // `info`, not `debug`: a skipped language contributes nothing to the run's

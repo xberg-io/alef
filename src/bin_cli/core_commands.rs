@@ -220,7 +220,8 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
                     format!("Failed to render README cache inputs for crate '{}'", resolved_cfg.name)
                 })?;
                 let inputs = readme_cache::inputs(&languages, &files)?;
-                let stage_hash = cache::compute_stage_hash(&ir_json, "readme", &config_toml, &inputs);
+                let stage_input = cache::with_wasm32_names(&config_toml, resolved_cfg);
+                let stage_hash = cache::compute_stage_hash(&ir_json, "readme", &stage_input, &inputs);
                 let sources_hash = cache::sources_hash(&resolved_cfg.sources)?;
                 let alef_toml_bytes = cache::read_alef_toml_bytes(config_path);
                 if cache::is_stage_cached(&resolved_cfg.name, "readme", &stage_hash) {

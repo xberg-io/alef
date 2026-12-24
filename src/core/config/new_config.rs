@@ -373,6 +373,7 @@ impl NewAlefConfig {
             sources: krate.sources.clone(),
             source_crates,
             resolved_source_crates: std::sync::OnceLock::new(),
+            wasm32_unavailable: Default::default(),
             version_from: krate.version_from.clone().unwrap_or_else(|| "Cargo.toml".to_string()),
             core_import: krate.core_import.clone(),
             workspace_root: krate.workspace_root.clone(),

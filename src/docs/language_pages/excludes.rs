@@ -1,7 +1,8 @@
 use crate::core::config::{Language, ResolvedCrateConfig};
 use std::collections::HashSet;
 
-/// The function and type names excluded from `lang`'s bindings by `alef.toml`.
+/// The function and type names excluded from `lang`'s bindings by `alef.toml`, and for wasm by
+/// the sources' `wasm32` gates.
 ///
 /// Every arm folds in the crate-wide `[crates.exclude]` list plus zero or more per-language
 /// `exclude_functions`/`exclude_types` lists, unioned rather than replaced. The FFI-derived
@@ -12,7 +13,7 @@ use std::collections::HashSet;
 /// function excluded only at the JNI level has no shim for `kotlin_android` to reach either.
 /// `[crates.jni]` has no `exclude_types` field, so only the function half is folded for it.
 ///
-/// This is the ONLY exclusion surface this function reads. It does not consult
+/// Apart from those wasm32 gates it reads only these lists. It does not consult
 /// `[opaque_types]` (a type-remapping declaration, not an exclusion list), `#[alef::skip]` /
 /// `#[doc(hidden)]` (the extraction-time `binding_excluded` IR flag, honored separately and
 /// uniformly across every language by each consumer -- e.g. `generate_lang_doc`'s own
@@ -58,6 +59,10 @@ pub(crate) fn language_excludes(config: &ResolvedCrateConfig, lang: Language) ->
             if let Some(c) = &config.wasm {
                 extend_excludes(&mut functions, &mut types, &c.exclude_functions, &c.exclude_types);
             }
+            // The wasm backend also drops what the sources do not provide on wasm32. ~keep
+            let unavailable = crate::extract::extractor::wasm32_unavailable_names(config);
+            functions.extend(unavailable.iter().cloned());
+            types.extend(unavailable.iter().cloned());
         }
         Language::Ffi | Language::C => {
             if let Some(c) = &config.ffi {

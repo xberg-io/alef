@@ -210,7 +210,9 @@ fn function_is_exported_with_excluded_types(
     {
         return false;
     }
-    if config.trait_bridge_manages_function(function_name) {
+    if config.trait_bridge_manages_function(function_name)
+        || crate::extract::extractor::wasm32_unavailable_names(config).contains(function_name)
+    {
         return false;
     }
     let enabled_features = &enabled_features_for_language(config, Language::Wasm);

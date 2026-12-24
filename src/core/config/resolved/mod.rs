@@ -84,6 +84,9 @@ pub struct ResolvedCrateConfig {
     /// prefer [`Self::resolved_source_crates`] over touching this directly. ~keep
     #[serde(skip)]
     pub resolved_source_crates: OnceLock<Vec<SourceCrate>>,
+    /// Cache for the wasm backend's reading of the sources' `wasm32` gates.
+    #[serde(skip)]
+    pub wasm32_unavailable: OnceLock<std::collections::BTreeSet<String>>,
     pub version_from: String,
     pub core_import: Option<String>,
     pub workspace_root: Option<PathBuf>,

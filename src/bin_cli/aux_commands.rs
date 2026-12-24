@@ -131,7 +131,8 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
                         let ir_json = serde_json::to_string(&api)?;
                         let cache_key = e2e_stage_cache_key(lang.as_deref());
                         let e2e_ref = this_e2e_config;
-                        let stage_hash = cache::compute_stage_hash(&ir_json, &cache_key, &config_toml, &fixture_hash);
+                        let stage_input = cache::with_wasm32_names(&config_toml, e2e_crate);
+                        let stage_hash = cache::compute_stage_hash(&ir_json, &cache_key, &stage_input, &fixture_hash);
                         let sources_hash = cache::sources_hash(&e2e_crate.sources)?;
                         let alef_toml_bytes = cache::read_alef_toml_bytes(config_path);
                         if cache::is_stage_cached(&e2e_crate.name, &cache_key, &stage_hash) {
@@ -409,7 +410,8 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
                             .unwrap_or_else(|| "all".to_string());
                         let cache_key = format!("test-apps-{selector}");
                         let previous_paths = cache::read_stage_paths(&e2e_crate.name, &cache_key);
-                        let stage_hash = cache::compute_stage_hash(&ir_json, &cache_key, &config_toml, &fixture_hash);
+                        let stage_input = cache::with_wasm32_names(&config_toml, e2e_crate);
+                        let stage_hash = cache::compute_stage_hash(&ir_json, &cache_key, &stage_input, &fixture_hash);
                         let sources_hash = cache::sources_hash(&e2e_crate.sources)?;
                         let alef_toml_bytes = cache::read_alef_toml_bytes(config_path);
                         if !clean && cache::is_stage_cached(&e2e_crate.name, &cache_key, &stage_hash) {
