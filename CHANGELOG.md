@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Python: a required field of a returned `options.py` dataclass is no longer typed `T | None`, so
+  `reply.choices[0].message.content` type-checks again. This covers results of functions, methods and streams and
+  arguments of host callbacks, with everything they hold. Leaving such a field out of a constructor still applies
+  the Rust default and the attribute then reads `None`; passing `None` to it explicitly is now a type error.
+  Dataclasses that are only ever arguments are unchanged.
+
 ## [1.0.2] - 2026-12-23
 
 ### Fixed

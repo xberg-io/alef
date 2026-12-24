@@ -132,7 +132,7 @@ fn options_dataclass_type_names_includes_a_holder_of_an_optional_dataclass_type(
 #[test]
 fn gen_options_py_emits_optional_nested_config_holder_as_a_dataclass() {
     let api = optional_nested_config_api();
-    let options_py = gen_options_py(&api, "_rust", &DtoConfig::default(), &[], false, &[]);
+    let options_py = gen_options_py(&api, "_rust", &DtoConfig::default(), &[], false, &[], &[]);
 
     assert!(
         options_py.contains("class OcrPipelineStage:"),
@@ -151,7 +151,7 @@ fn gen_options_py_emits_optional_nested_config_holder_as_a_dataclass() {
 #[test]
 fn gen_options_py_emits_captioning_config_with_a_required_llm_field() {
     let api = captioning_config_api();
-    let options_py = gen_options_py(&api, "_rust", &DtoConfig::default(), &[], false, &[]);
+    let options_py = gen_options_py(&api, "_rust", &DtoConfig::default(), &[], false, &[], &[]);
 
     assert!(
         options_py.contains("class CaptioningConfig:"),
@@ -243,7 +243,7 @@ fn gen_options_py_qualifies_a_field_named_after_its_own_builtin_annotation() {
         }],
         ..ApiSurface::default()
     };
-    let options_py = gen_options_py(&api, "_rust", &DtoConfig::default(), &[], false, &[]);
+    let options_py = gen_options_py(&api, "_rust", &DtoConfig::default(), &[], false, &[], &[]);
 
     assert!(
         options_py.contains("    bytes: builtins.bytes | None = None\n"),
@@ -266,6 +266,6 @@ fn gen_options_py_qualifies_a_field_named_after_its_own_builtin_annotation() {
 #[test]
 fn gen_options_py_omits_builtins_import_when_no_field_shadows() {
     let api = optional_nested_config_api();
-    let options_py = gen_options_py(&api, "_rust", &DtoConfig::default(), &[], false, &[]);
+    let options_py = gen_options_py(&api, "_rust", &DtoConfig::default(), &[], false, &[], &[]);
     assert!(!options_py.contains("import builtins"), "{options_py}");
 }

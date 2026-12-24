@@ -12,6 +12,7 @@ use super::enums::{EmitContext, class_name_to_docstring, sanitize_python_doc};
 
 mod native_methods;
 mod options_py;
+mod returned;
 pub(crate) use native_methods::forwarded_method_names;
 pub(super) use native_methods::{delegated_signature_types, delegating_dataclass_names, renders_dataclass};
 pub(super) use options_py::gen_options_py;

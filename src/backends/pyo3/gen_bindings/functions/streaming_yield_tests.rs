@@ -106,6 +106,7 @@ fn render(api: &ApiSurface, adapter: &AdapterConfig) -> (String, String) {
         &[],
         false,
         &[],
+        &[],
     );
     (api_py, options_py)
 }

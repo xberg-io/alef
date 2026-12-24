@@ -151,6 +151,7 @@ pub(super) fn generate_public_api(
         &reexported_types,
         has_serde,
         &active_trait_bridges,
+        &config.adapters,
     );
     files.push(generated_py_file(&output_base, "options.py", options_content));
 

@@ -232,7 +232,7 @@ fn config_converter_reuses_the_module_level_native_cache() {
 #[test]
 fn module_level_cache_keeps_the_dataclass_contract_and_hits_on_reuse() {
     let api = api_surface();
-    let options_py = gen_options_py(&api, MODULE_NAME, &DtoConfig::default(), &[], false, &[]);
+    let options_py = gen_options_py(&api, MODULE_NAME, &DtoConfig::default(), &[], false, &[], &[]);
     let api_py = render(&api);
 
     let python = crate::backends::pyo3::gen_bindings::probe_python();

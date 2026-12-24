@@ -20,6 +20,8 @@ mod plain_function_typed_error_conversion_tests;
 mod public_return_type_tests;
 mod py_signature;
 #[cfg(test)]
+mod return_field_type_tests;
+#[cfg(test)]
 mod signature_agreement_tests;
 mod template_env;
 pub mod trait_bridge;

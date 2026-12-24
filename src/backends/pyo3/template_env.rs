@@ -51,6 +51,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/trait_bridge/dataclass_field_with_default.jinja"),
     ),
     (
+        "trait_bridge/options_omitted_default.jinja",
+        include_str!("templates/trait_bridge/options_omitted_default.jinja"),
+    ),
+    (
         "trait_bridge/options_from_native.jinja",
         include_str!("templates/trait_bridge/options_from_native.jinja"),
     ),

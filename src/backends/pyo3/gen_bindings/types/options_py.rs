@@ -10,6 +10,7 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_options_py(
     reexported_types: &[String],
     has_serde: bool,
     trait_bridges: &[crate::core::config::TraitBridgeConfig],
+    adapters: &[crate::core::config::AdapterConfig],
 ) -> String {
     use crate::core::ir::TypeRef;
 
@@ -226,6 +227,9 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_options_py(
         out.push_str("    )\n");
     }
     out.push_str("\n\n");
+    let header_end = out.len();
+    let mut uses_omitted_default = false;
+    let returned_names = returned::returned_type_names(api, adapters);
 
     let field_defaults = OptionsFieldDefaults::new(api);
     // The dataclasses this file defines: the set a forwarded method result is converted into. ~keep
@@ -451,7 +455,17 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_options_py(
                 }
             } else {
                 let mut default = field_defaults.literal(field);
-                let type_hint_with_none = if field.typed_default.is_none() && field.optional {
+                let omitted = default == "None"
+                    && bridge_field != Some(field.name.as_str())
+                    && returned_names.contains(&typ.name)
+                    && returned::native_value_is_required(typ, field);
+                if omitted {
+                    default = "_OMITTED".to_string();
+                    uses_omitted_default = true;
+                }
+                let type_hint_with_none = if omitted {
+                    type_hint.clone()
+                } else if field.typed_default.is_none() && field.optional {
                     if !type_hint.contains("None") && matches!(&field.ty, TypeRef::Named(_)) {
                         format!("{} | None", type_hint)
                     } else {
@@ -495,6 +509,14 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_options_py(
     }
 
     out.push_str(&gen_from_native_converters(api, dto, reexported_types));
+
+    if uses_omitted_default {
+        let definition = crate::backends::pyo3::template_env::render(
+            "trait_bridge/options_omitted_default.jinja",
+            crate::alef_context! {},
+        );
+        out.insert_str(header_end, &format!("{}\n\n\n", definition.trim_end()));
+    }
 
     if uses_builtins_import {
         out = import_builtins_for_annotations(out);
