@@ -119,6 +119,11 @@
       "matchDatasources": ["packagist", "hex"],
       "matchPackageNames": ["phpunit/phpunit", "guzzlehttp/guzzle", "gleam_stdlib", "gleam_json", "gleeunit", "envoy"],
       "rangeStrategy": "widen"
+    },
+    {
+      "description": "The Rust channel follows the xberg-io/toolchains baseline, which the toolchain gate enforces",
+      "matchFileNames": ["rust-toolchain.toml"],
+      "enabled": false
     }
   ]
 }
