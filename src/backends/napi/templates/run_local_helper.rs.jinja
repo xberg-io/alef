@@ -38,6 +38,12 @@ fn alef_lock_now<T>(handle: &std::sync::Arc<std::sync::Mutex<T>>) -> napi::Resul
     }
 }
 
+tokio::task_local! {
+    /// The cancellation of the running export. `alef_run_local` drives its future on another thread,
+    /// which dropping the export's future would not stop. ~keep
+    static ALEF_CANCEL: AlefCancellation;
+}
+
 /// Build and drive a future that is not `Send` (it holds a `std::sync` guard across `.await`) on the
 /// runtime's blocking pool, whose threads share the workers' stack size. A panic resumes here.
 ///
@@ -57,12 +63,20 @@ where
         turns.push(alef_turn(key).lock_owned().await);
     }
     let runtime = tokio::runtime::Handle::current();
+    let cancellation = ALEF_CANCEL.try_with(Clone::clone).ok();
     let task = tokio::task::spawn_blocking(move || {
         let _turns = turns;
-        runtime.block_on(make())
+        runtime.block_on(async move {
+            match cancellation {
+                Some(cancellation) => cancellation.guard(make()).await,
+                None => Some(make().await),
+            }
+        })
     });
     match task.await {
-        Ok(output) => output,
+        Ok(Some(output)) => output,
+        // Cancelled: the export's own guard sees the same flag and drops this future. ~keep
+        Ok(None) => std::future::pending().await,
         Err(error) => std::panic::resume_unwind(error.into_panic()),
     }
 }

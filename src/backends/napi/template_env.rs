@@ -308,6 +308,7 @@ static TEMPLATES: &[(&str, &str)] = &[
         "async_runtime_init.rs.jinja",
         include_str!("templates/async_runtime_init.rs.jinja"),
     ),
+    ("cancellation.rs.jinja", include_str!("templates/cancellation.rs.jinja")),
     (
         "run_local_helper.rs.jinja",
         include_str!("templates/run_local_helper.rs.jinja"),

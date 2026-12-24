@@ -1,0 +1,55 @@
+/// Cancels the one call it is passed to. `binding.cjs` creates one for each call given an `AbortSignal`. ~keep
+#[napi(js_name = "__alefCancellation")]
+#[derive(Clone, Default)]
+pub struct AlefCancellation {
+    state: std::sync::Arc<std::sync::Mutex<(bool, Vec<std::task::Waker>)>>,
+}
+
+#[napi]
+impl AlefCancellation {
+    #[napi(constructor)]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    #[napi]
+    pub fn cancel(&self) {
+        let wakers = {
+            let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            state.0 = true;
+            std::mem::take(&mut state.1)
+        };
+        wakers.into_iter().for_each(std::task::Waker::wake);
+    }
+
+    /// The output of `work`, or `None` once cancelled. `work` is dropped either way. ~keep
+    async fn guard<F: std::future::Future>(&self, work: F) -> Option<F::Output> {
+        let mut work = std::pin::pin!(work);
+        std::future::poll_fn(|context| {
+            {
+                let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                if state.0 {
+                    return std::task::Poll::Ready(None);
+                }
+                if !state.1.iter().any(|waker| waker.will_wake(context.waker())) {
+                    state.1.push(context.waker().clone());
+                }
+            }
+            std::future::Future::poll(work.as_mut(), context).map(Some)
+        })
+        .await
+    }
+}
+
+async fn alef_cancellable<T>(
+    cancellation: AlefCancellation,
+    work: impl std::future::Future<Output = napi::Result<T>>,
+) -> napi::Result<T> {
+{% if run_local %}
+    let work = ALEF_CANCEL.scope(cancellation.clone(), work);
+{% endif %}
+    cancellation
+        .guard(work)
+        .await
+        .unwrap_or_else(|| Err(napi::Error::new(napi::Status::Cancelled, "alef:cancelled")))
+}

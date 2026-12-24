@@ -1,0 +1,61 @@
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
+
+static FINISHED: AtomicU32 = AtomicU32::new(0);
+static ABANDONED: AtomicU32 = AtomicU32::new(0);
+
+struct Running(bool);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let counter = if self.0 { &FINISHED } else { &ABANDONED };
+        counter.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+async fn run(millis: u32) -> u32 {
+    let mut running = Running(false);
+    tokio::time::sleep(Duration::from_millis(u64::from(millis))).await;
+    running.0 = true;
+    millis
+}
+
+pub async fn nap(millis: u32) -> u32 {
+    run(millis).await
+}
+
+pub fn finished() -> u32 {
+    FINISHED.load(Ordering::SeqCst)
+}
+
+pub fn abandoned() -> u32 {
+    ABANDONED.load(Ordering::SeqCst)
+}
+
+pub struct Napper {
+    naps: u32,
+}
+
+impl Napper {
+    pub fn new() -> Self {
+        Self { naps: 0 }
+    }
+
+    pub async fn rest(millis: u32) -> u32 {
+        run(millis).await
+    }
+
+    pub async fn nap_once(&self, millis: u32) -> u32 {
+        run(millis).await
+    }
+
+    pub async fn nap_counted(&mut self, millis: u32) -> u32 {
+        run(millis).await;
+        self.naps += 1;
+        self.naps
+    }
+
+    pub fn naps(&self) -> u32 {
+        self.naps
+    }
+}

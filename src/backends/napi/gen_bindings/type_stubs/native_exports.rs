@@ -1,3 +1,4 @@
+use crate::backends::napi::gen_bindings::cancellation::HIDDEN_PREFIX;
 use anyhow::Context;
 use syn::{Attribute, Expr, Item, Lit, Meta, Token, punctuated::Punctuated};
 
@@ -23,6 +24,9 @@ pub(super) fn runtime_export_names(source: &str) -> anyhow::Result<Vec<String>> 
             names.push(namespace);
             continue;
         }
+        if string_option(&options, "js_name").is_some_and(|name| name.starts_with(HIDDEN_PREFIX)) {
+            continue;
+        }
         let default_name = if function {
             crate::codegen::naming::to_node_name(&rust_name)
         } else {
@@ -40,7 +44,9 @@ pub(super) fn runtime_export_names(source: &str) -> anyhow::Result<Vec<String>> 
     Ok(names)
 }
 
-fn napi_options(attributes: &[Attribute]) -> anyhow::Result<Option<Punctuated<Meta, Token![,]>>> {
+pub(in crate::backends::napi::gen_bindings) fn napi_options(
+    attributes: &[Attribute],
+) -> anyhow::Result<Option<Punctuated<Meta, Token![,]>>> {
     let Some(attribute) = attributes.iter().find(|attribute| {
         attribute
             .path()
@@ -59,7 +65,10 @@ fn napi_options(attributes: &[Attribute]) -> anyhow::Result<Option<Punctuated<Me
     }
 }
 
-fn string_option(options: &Punctuated<Meta, Token![,]>, key: &str) -> Option<String> {
+pub(in crate::backends::napi::gen_bindings) fn string_option(
+    options: &Punctuated<Meta, Token![,]>,
+    key: &str,
+) -> Option<String> {
     options.iter().find_map(|option| {
         let Meta::NameValue(option) = option else { return None };
         if !option.path.is_ident(key) {

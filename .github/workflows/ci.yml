@@ -350,6 +350,8 @@ jobs:
         run: mise run test:run -- --test napi_capsule_native -- --ignored --exact generated_tagged_capsule_builds_and_loads_in_node --nocapture
       - name: u64 results and arguments in Node
         run: mise run test:run -- --test napi_u64_native -- --ignored --test-threads=1 --nocapture
+      - name: AbortSignal cancellation in Node
+        run: mise run test:run -- --test napi_cancel_native -- --ignored --nocapture
       # The tests are #[ignore]d, so "Run tests" runs none of them. The task fails unless every one
       # selected for this OS executed; `tests/locked_handle_native.rs` holds this step in place. ~keep
       - name: Verify locked handles from Node, wasm and Ruby

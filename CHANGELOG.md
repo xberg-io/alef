@@ -53,6 +53,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Node: exported async functions and opaque-type methods take an optional `AbortSignal` after their own
+  parameters. Aborting it drops the Rust future and the promise rejects with `signal.reason` (an `AbortError` by
+  default). Calls without a signal behave as before. Streaming calls, the `*Async` variants of synchronous
+  functions and service entry points take none. Regenerate `lib.rs`, `binding.cjs` and `index.d.ts` together
+  (part of #1244).
 - Java: blocking calls into async functions and opaque-type methods gain an overload taking a
   `NativeCancellationToken`. `cancel()` from another thread aborts the Rust future and the call throws
   `OperationCancelledException`. Signatures without a token are unchanged. Cancelling the `CompletableFuture` of an

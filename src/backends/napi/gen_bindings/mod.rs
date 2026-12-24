@@ -1,6 +1,7 @@
 //! NAPI-RS (Node.js) backend: orchestration and `Backend` trait implementation.
 
 mod async_variants;
+mod cancellation;
 pub mod capsule;
 #[cfg(test)]
 mod cfg_variant_e2e_tests;
@@ -928,6 +929,7 @@ impl Backend for NapiBackend {
         }
 
         crate::backends::napi::exact_checks::append_impls(&mut content, api, &active_trait_bridges)?;
+        cancellation::append_exports(&mut content, &config.adapters)?;
         let output_dir = resolve_output_dir(config.output_paths.get("node"), &config.name, "crates/{name}-node/src/");
         Ok(vec![GeneratedFile {
             path: PathBuf::from(&output_dir).join("lib.rs"),

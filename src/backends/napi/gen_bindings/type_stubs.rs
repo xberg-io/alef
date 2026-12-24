@@ -1,5 +1,5 @@
 mod esm;
-mod native_exports;
+pub(super) mod native_exports;
 
 use crate::backends::napi::gen_bindings::errors;
 use crate::core::backend::{Backend, GeneratedFile};
@@ -81,7 +81,13 @@ pub(super) fn generate(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow
     } else {
         "./index-wrapper.cjs"
     };
-    let names = collect_runtime_exports(api, config, &content)?;
+    let bindings = super::NapiBackend.generate_bindings(api, config)?;
+    let mut cancellable = super::cancellation::Exports::default();
+    for binding in &bindings {
+        cancellable.collect(&binding.content)?;
+    }
+    let content = cancellable.declare_signals(&content);
+    let names = collect_runtime_exports(&bindings, &content)?;
     let esm_wrapper = gen_esm_wrapper(&names, entrypoint);
 
     Ok(vec![
@@ -94,7 +100,7 @@ pub(super) fn generate(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow
         // carry no provenance marker, so the comment is the only ownership signal on the file.
         GeneratedFile {
             path: crate_root.join("binding.cjs"),
-            content: BINDING_SHIM.to_string(),
+            content: cancellable.shim(BINDING_SHIM)?,
             generated_header: false,
         },
         GeneratedFile {
@@ -105,13 +111,9 @@ pub(super) fn generate(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow
     ])
 }
 
-fn collect_runtime_exports(
-    api: &ApiSurface,
-    config: &ResolvedCrateConfig,
-    content: &str,
-) -> anyhow::Result<Vec<String>> {
+fn collect_runtime_exports(bindings: &[GeneratedFile], content: &str) -> anyhow::Result<Vec<String>> {
     let mut names = runtime_export_names(content);
-    for binding in super::NapiBackend.generate_bindings(api, config)? {
+    for binding in bindings {
         names.extend(native_exports::runtime_export_names(&binding.content)?);
     }
     names.sort();

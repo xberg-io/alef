@@ -278,6 +278,8 @@ A hand-written plugin host sets the vtable's `struct_size` to `sizeof` the struc
 Cancelling an async call aborts the Rust future:
 
 - Python: cancel the `asyncio` task or future; no token or option is needed.
+- Node: pass an `AbortSignal` as the last argument of an async function or method, after `undefined` for any omitted
+  optional parameter; the promise rejects with `signal.reason`.
 - Go: pass a cancelled `context.Context`.
 - C#: the overload of an async method taking a `CancellationToken` throws `OperationCanceledException`.
 - Java: pass a `NativeCancellationToken` and call `cancel()` from another thread; the call throws

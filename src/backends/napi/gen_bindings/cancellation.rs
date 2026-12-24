@@ -1,0 +1,315 @@
+//! `AbortSignal` cancellation of async exports.
+//!
+//! napi's own `AbortSignal` is not `Send`, so an `async fn` export cannot take it, and it only
+//! cancels `AsyncTask` work that has not started. Instead every async export gets a hidden sibling
+//! that takes an `AlefCancellation` after the same parameters and drops the export's future when
+//! `cancel()` is called. `binding.cjs` calls the sibling when the caller passes a signal, so the
+//! export itself, and every call without a signal, stays as it was.
+
+use super::type_stubs::native_exports::{napi_options, string_option};
+use crate::codegen::naming::to_node_name;
+use crate::core::config::{AdapterConfig, AdapterPattern};
+use anyhow::Context;
+use quote::ToTokens;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use syn::{Attribute, FnArg, ImplItem, Item, Meta, Pat, ReturnType, Signature, Type, Visibility};
+
+/// Native names starting with this are plumbing for `binding.cjs`, never part of the public API.
+pub(super) const HIDDEN_PREFIX: &str = "__alef";
+const SIBLING_PREFIX: &str = "__alefCancellable_";
+const SIGNAL_PARAM: &str = "signal?: AbortSignal | undefined | null";
+const SHIM_TABLE: &str = "const CANCELLABLE = {};";
+
+/// Append a cancellable sibling for every exported `async fn` of the generated bindings.
+///
+/// Streaming adapters only start a stream and `dispose` releases a bridge, so neither gets one.
+pub(super) fn append_exports(source: &mut String, adapters: &[AdapterConfig]) -> anyhow::Result<()> {
+    let run_local = source.contains("async fn alef_run_local");
+    if !source.contains("async fn") {
+        return Ok(());
+    }
+    let skipped: HashSet<&str> = adapters
+        .iter()
+        .filter(|adapter| matches!(adapter.pattern, AdapterPattern::Streaming))
+        .map(|adapter| adapter.name.as_str())
+        .chain(["dispose"])
+        .collect();
+    let module = syn::parse_file(source).context("parsing generated NAPI bindings for cancellable exports")?;
+    let mut siblings = Vec::new();
+    for item in &module.items {
+        match item {
+            Item::Fn(function) => {
+                if let Some(sibling) = sibling(&function.attrs, &function.vis, &function.sig, None, &skipped)? {
+                    siblings.push(sibling);
+                }
+            }
+            Item::Impl(block) if napi_options(&block.attrs)?.is_some() => {
+                let owner = tokens(&block.self_ty);
+                let mut methods = Vec::new();
+                for item in &block.items {
+                    let ImplItem::Fn(method) = item else { continue };
+                    methods.extend(sibling(
+                        &method.attrs,
+                        &method.vis,
+                        &method.sig,
+                        Some(&owner),
+                        &skipped,
+                    )?);
+                }
+                if !methods.is_empty() {
+                    let cfg = cfg_attributes(&block.attrs);
+                    siblings.push(format!("{cfg}#[napi]\nimpl {owner} {{\n{}}}\n", methods.join("\n")));
+                }
+            }
+            _ => {}
+        }
+    }
+    if siblings.is_empty() && !run_local {
+        return Ok(());
+    }
+    let support = crate::backends::napi::template_env::render(
+        "cancellation.rs.jinja",
+        crate::alef_context! { run_local => run_local },
+    );
+    for item in std::iter::once(support).chain(siblings) {
+        source.push('\n');
+        source.push_str(&item);
+    }
+    Ok(())
+}
+
+/// The sibling of one item, or `None` when the item is not a cancellable export.
+fn sibling(
+    attributes: &[Attribute],
+    visibility: &Visibility,
+    signature: &Signature,
+    owner: Option<&str>,
+    skipped: &HashSet<&str>,
+) -> anyhow::Result<Option<String>> {
+    let Some(options) = napi_options(attributes)? else {
+        return Ok(None);
+    };
+    let name = signature.ident.to_string();
+    let special = options.iter().any(|option| {
+        matches!(option, Meta::Path(path) if ["constructor", "getter", "setter", "factory"]
+            .iter()
+            .any(|kind| path.is_ident(kind)))
+    });
+    if signature.asyncness.is_none()
+        || !matches!(visibility, Visibility::Public(_))
+        || special
+        || skipped.contains(name.as_str())
+        || string_option(&options, "namespace").is_some()
+    {
+        return Ok(None);
+    }
+    let js_name = string_option(&options, "js_name").unwrap_or_else(|| to_node_name(&name));
+    let mut params = Vec::new();
+    let mut arguments = Vec::new();
+    let mut receiver = None;
+    for input in &signature.inputs {
+        match input {
+            FnArg::Receiver(this) => receiver = Some(tokens(this)),
+            FnArg::Typed(param) => {
+                let Pat::Ident(pattern) = param.pat.as_ref() else {
+                    anyhow::bail!("async NAPI export `{name}` has a parameter without a plain name");
+                };
+                let argument = pattern.ident.to_string();
+                params.push(format!("{argument}: {}", tokens(&param.ty)));
+                arguments.push(argument);
+            }
+        }
+    }
+    let arguments = arguments.join(", ");
+    let mut call = match (&receiver, owner) {
+        (Some(_), _) => format!("self.{name}({arguments})"),
+        (None, Some(_)) => format!("Self::{name}({arguments})"),
+        (None, None) => format!("{name}({arguments})"),
+    };
+    let unsafety = tokens(&signature.safety);
+    if !unsafety.is_empty() {
+        call = format!("unsafe {{ {call} }}");
+    }
+    let (return_type, work) = match &signature.output {
+        ReturnType::Type(_, ty) if is_result(ty) => (tokens(ty), format!("{call}.await")),
+        ReturnType::Type(_, ty) => (format!("napi::Result<{}>", tokens(ty)), format!("Ok({call}.await)")),
+        ReturnType::Default => ("napi::Result<()>".to_string(), format!("{call}.await;\nOk(())")),
+    };
+    params.push("alef_cancellation: &AlefCancellation".to_string());
+    if let Some(receiver) = receiver {
+        params.insert(0, receiver);
+    }
+    let cfg = cfg_attributes(attributes);
+    let unsafety = if unsafety.is_empty() {
+        unsafety
+    } else {
+        format!("{unsafety} ")
+    };
+    Ok(Some(format!(
+        "{cfg}#[allow(clippy::missing_errors_doc)]\n#[napi(js_name = \"{SIBLING_PREFIX}{js_name}\")]\n\
+         pub async {unsafety}fn __alef_cancellable_{name}({}) -> {return_type} {{\n\
+         alef_cancellable(alef_cancellation.clone(), async move {{ {work} }}).await\n}}\n",
+        params.join(", ")
+    )))
+}
+
+fn is_result(ty: &Type) -> bool {
+    let Type::Path(path) = ty else { return false };
+    path.path
+        .segments
+        .last()
+        .is_some_and(|segment| segment.ident == "Result")
+}
+
+fn cfg_attributes(attributes: &[Attribute]) -> String {
+    attributes
+        .iter()
+        .filter(|attribute| attribute.path().is_ident("cfg"))
+        .map(|attribute| format!("{}\n", tokens(attribute)))
+        .collect()
+}
+
+/// Source text of a syntax node without the spaces `TokenStream` puts around punctuation.
+fn tokens(node: &impl ToTokens) -> String {
+    let mut text = node.to_token_stream().to_string();
+    for (spaced, joined) in [
+        (" :: ", "::"),
+        (":: ", "::"),
+        (" < ", "<"),
+        ("< ", "<"),
+        (" >", ">"),
+        (" ,", ","),
+        ("& ", "&"),
+        ("# [", "#["),
+        (" (", "("),
+        ("( ", "("),
+        (" )", ")"),
+    ] {
+        text = text.replace(spaced, joined);
+    }
+    text
+}
+
+#[derive(Debug, Default, serde::Serialize)]
+struct Members {
+    statics: BTreeMap<String, usize>,
+    methods: BTreeMap<String, usize>,
+}
+
+/// The cancellable exports of the generated bindings, by JavaScript name, with the number of
+/// parameters each takes before its signal.
+#[derive(Debug, Default, serde::Serialize)]
+pub(super) struct Exports {
+    functions: BTreeMap<String, usize>,
+    classes: BTreeMap<String, Members>,
+}
+
+impl Exports {
+    /// Read the siblings [`append_exports`] wrote into `source`.
+    pub(super) fn collect(&mut self, source: &str) -> anyhow::Result<()> {
+        if !source.contains(SIBLING_PREFIX) {
+            return Ok(());
+        }
+        let module = syn::parse_file(source).context("parsing generated NAPI bindings for cancellable exports")?;
+        let mut class_names = HashMap::new();
+        for item in &module.items {
+            if let Item::Struct(item) = item
+                && let Some(options) = napi_options(&item.attrs)?
+                && let Some(js_name) = string_option(&options, "js_name")
+            {
+                class_names.insert(item.ident.to_string(), js_name);
+            }
+        }
+        for item in &module.items {
+            match item {
+                Item::Fn(function) => {
+                    if let Some(name) = target_name(&function.attrs)? {
+                        self.functions.insert(name, function.sig.inputs.len() - 1);
+                    }
+                }
+                Item::Impl(block) => {
+                    let ident = tokens(&block.self_ty);
+                    for item in &block.items {
+                        let ImplItem::Fn(method) = item else { continue };
+                        let Some(name) = target_name(&method.attrs)? else {
+                            continue;
+                        };
+                        let class = class_names.get(&ident).unwrap_or(&ident).clone();
+                        let members = self.classes.entry(class).or_default();
+                        let has_receiver = method.sig.receiver().is_some();
+                        let arity = method.sig.inputs.len() - 1 - usize::from(has_receiver);
+                        if has_receiver {
+                            members.methods.insert(name, arity);
+                        } else {
+                            members.statics.insert(name, arity);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// `binding.cjs` with the table of cancellable exports filled in.
+    pub(super) fn shim(&self, template: &str) -> anyhow::Result<String> {
+        if self.functions.is_empty() && self.classes.is_empty() {
+            return Ok(template.to_string());
+        }
+        anyhow::ensure!(template.contains(SHIM_TABLE), "binding.cjs lost its cancellation table");
+        let table = serde_json::to_string(self).context("serializing the cancellation table")?;
+        Ok(template.replace(SHIM_TABLE, &format!("const CANCELLABLE = {table};")))
+    }
+
+    /// Add the optional signal to the declaration of every cancellable export in `index.d.ts`.
+    pub(super) fn declare_signals(&self, dts: &str) -> String {
+        let mut class: Option<&str> = None;
+        let mut declarations = String::with_capacity(dts.len());
+        for line in dts.split_inclusive('\n') {
+            let text = line.trim_end();
+            if let Some(rest) = text.strip_prefix("export declare class ") {
+                class = rest.split(|c: char| !c.is_alphanumeric() && c != '_').next();
+            } else if text == "}" {
+                class = None;
+            }
+            if self.is_cancellable_declaration(text, class)
+                && let Some(end) = line.rfind("): Promise<")
+            {
+                let head = &line[..end];
+                let separator = if head.ends_with('(') { "" } else { ", " };
+                declarations.push_str(&format!("{head}{separator}{SIGNAL_PARAM}{}", &line[end..]));
+            } else {
+                declarations.push_str(line);
+            }
+        }
+        declarations
+    }
+
+    fn is_cancellable_declaration(&self, line: &str, class: Option<&str>) -> bool {
+        let name_of = |declaration: &str| declaration.split_once('(').map(|(name, _)| name.to_string());
+        if let Some(declaration) = line.strip_prefix("export declare function ") {
+            return name_of(declaration).is_some_and(|name| self.functions.contains_key(&name));
+        }
+        let Some(members) = class.and_then(|class| self.classes.get(class)) else {
+            return false;
+        };
+        let Some(member) = line.strip_prefix("  ") else {
+            return false;
+        };
+        let (table, member) = match member.strip_prefix("static ") {
+            Some(member) => (&members.statics, member),
+            None => (&members.methods, member),
+        };
+        name_of(member).is_some_and(|name| table.contains_key(&name))
+    }
+}
+
+/// The export a sibling stands in for, read from its `js_name`.
+fn target_name(attributes: &[Attribute]) -> anyhow::Result<Option<String>> {
+    Ok(napi_options(attributes)?
+        .and_then(|options| string_option(&options, "js_name"))
+        .and_then(|name| name.strip_prefix(SIBLING_PREFIX).map(str::to_string)))
+}
+
+#[cfg(test)]
+mod tests;
