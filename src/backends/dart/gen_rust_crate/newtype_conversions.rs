@@ -60,16 +60,16 @@ fn convert_struct_field(expr: &str, field: &FieldDef, direction: Direction) -> O
         let after_outer = advance_matching(&paths, NewtypeContainer::Optional);
         if let TypeRef::Optional(inner) = &field.ty {
             let after_inner = advance_matching(&after_outer, NewtypeContainer::Optional);
-            let converted = convert("value", inner, &after_inner, direction);
+            let converted = convert("value", inner, &after_inner, direction, &field.name);
             return Some(match direction {
                 Direction::FromCore => format!("({expr}).flatten().map(|value| {converted})"),
                 Direction::ToCore => format!("({expr}).map(|value| {converted}).map(Some)"),
             });
         }
-        let converted = convert("value", &field.ty, &after_outer, direction);
+        let converted = convert("value", &field.ty, &after_outer, direction, &field.name);
         Some(format!("({expr}).map(|value| {converted})"))
     } else {
-        Some(convert(expr, &field.ty, &paths, direction))
+        Some(convert(expr, &field.ty, &paths, direction, &field.name))
     }
 }
 
@@ -79,9 +79,10 @@ enum Direction {
     ToCore,
 }
 
-fn convert(expr: &str, ty: &TypeRef, paths: &[NewtypeWrapperMetadata], direction: Direction) -> String {
+/// `name` is the field or parameter a range check names.
+fn convert(expr: &str, ty: &TypeRef, paths: &[NewtypeWrapperMetadata], direction: Direction, name: &str) -> String {
     if paths.is_empty() {
-        return fallback(expr, ty, direction);
+        return fallback(expr, ty, direction, name);
     }
     if let [path] = paths
         && path.containers.is_empty()
@@ -91,19 +92,19 @@ fn convert(expr: &str, ty: &TypeRef, paths: &[NewtypeWrapperMetadata], direction
     match ty {
         TypeRef::Optional(inner) => {
             let nested = advance_matching(paths, NewtypeContainer::Optional);
-            let converted = convert("value", inner, &nested, direction);
+            let converted = convert("value", inner, &nested, direction, name);
             format!("({expr}).map(|value| {converted})")
         }
         TypeRef::Vec(inner) => {
             let nested = advance_matching(paths, NewtypeContainer::Vec);
-            let converted = convert("value", inner, &nested, direction);
+            let converted = convert("value", inner, &nested, direction, name);
             format!("({expr}).into_iter().map(|value| {converted}).collect::<Vec<_>>()")
         }
         TypeRef::Map(key, value) => {
             let key_paths = advance_matching(paths, NewtypeContainer::MapKey);
             let value_paths = advance_matching(paths, NewtypeContainer::MapValue);
-            let key = convert("key", key, &key_paths, direction);
-            let value = convert("value", value, &value_paths, direction);
+            let key = convert("key", key, &key_paths, direction, name);
+            let value = convert("value", value, &value_paths, direction, name);
             format!("({expr}).into_iter().map(|(key, value)| ({key}, {value})).collect()")
         }
         _ => unreachable!("validated explicit newtype paths must end at their wrapped leaf"),
@@ -137,27 +138,27 @@ fn convert_wrapper(expr: &str, metadata: &NewtypeWrapperMetadata, direction: Dir
     }
 }
 
-pub(super) fn to_core_value(expr: &str, ty: &TypeRef) -> String {
-    fallback(expr, ty, Direction::ToCore)
+pub(super) fn to_core_value(expr: &str, ty: &TypeRef, name: &str) -> String {
+    fallback(expr, ty, Direction::ToCore, name)
 }
 
 pub(super) fn from_core_value(expr: &str, ty: &TypeRef) -> String {
-    fallback(expr, ty, Direction::FromCore)
+    fallback(expr, ty, Direction::FromCore, "")
 }
 
-fn fallback(expr: &str, ty: &TypeRef, direction: Direction) -> String {
+fn fallback(expr: &str, ty: &TypeRef, direction: Direction, name: &str) -> String {
     match (direction, ty) {
         (_, TypeRef::Optional(inner)) => {
-            let converted = fallback("value", inner, direction);
+            let converted = fallback("value", inner, direction, name);
             format!("({expr}).map(|value| {converted})")
         }
         (_, TypeRef::Vec(inner)) => {
-            let converted = fallback("value", inner, direction);
+            let converted = fallback("value", inner, direction, name);
             format!("({expr}).into_iter().map(|value| {converted}).collect::<Vec<_>>()")
         }
         (_, TypeRef::Map(key, value)) => {
-            let key = fallback("key", key, direction);
-            let value = fallback("value", value, direction);
+            let key = fallback("key", key, direction, name);
+            let value = fallback("value", value, direction, name);
             format!("({expr}).into_iter().map(|(key, value)| ({key}, {value})).collect()")
         }
         (Direction::FromCore, TypeRef::Named(name)) => format!("{name}::from({expr})"),
@@ -169,7 +170,10 @@ fn fallback(expr: &str, ty: &TypeRef, direction: Direction) -> String {
         (Direction::FromCore, TypeRef::Path) => format!("({expr}).to_string_lossy().into_owned()"),
         (Direction::ToCore, TypeRef::Path) => format!("std::path::PathBuf::from({expr})"),
         (Direction::FromCore, TypeRef::Duration) => format!("({expr}).as_millis() as i64"),
-        (Direction::ToCore, TypeRef::Duration) => format!("std::time::Duration::from_millis(({expr}) as u64)"),
+        (Direction::ToCore, TypeRef::Duration) => crate::codegen::checked_int::checked_millis_expr(expr, name),
+        (Direction::ToCore, TypeRef::Primitive(primitive)) if super::conversions::frb_narrows_integer(primitive) => {
+            super::conversions::from_frb_cast(expr, primitive, name, "_")
+        }
         (_, TypeRef::Primitive(_)) => format!("({expr}) as _"),
         (_, TypeRef::Bytes) => format!("({expr}).into()"),
         (_, TypeRef::String) => expr.to_string(),

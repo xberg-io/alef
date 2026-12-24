@@ -92,8 +92,8 @@ fn mirror_error_introspection_uses_safe_from_conversion_not_transmute() {
         "unsafe raw-pointer transmute must NOT appear in mirror error impl: {lib}"
     );
     assert!(
-        lib.contains("status: *f_status as u16"),
-        "u16 field must be cast from i64 with `as u16` in From impl: {lib}"
+        lib.contains("status: u16::try_from(*f_status).unwrap_or_else("),
+        "u16 field must be range-checked from i64 in the From impl: {lib}"
     );
 }
 
@@ -230,7 +230,7 @@ fn mirror_error_from_impl_handles_optional_string_duration_and_sanitized_fields(
         "an optional clone must not go through as_ref().map(), which fails clippy::useless_asref: {lib}"
     );
     assert!(
-        lib.contains("retry_after: f_retry_after.as_ref().map(|v| std::time::Duration::from_millis(*v as u64))"),
+        lib.contains("retry_after: f_retry_after.as_ref().map(|v| std::time::Duration::from_millis(u64::try_from(*v)"),
         "optional Duration field must map through the option in From impl: {lib}"
     );
     assert!(

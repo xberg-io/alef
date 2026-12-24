@@ -90,6 +90,24 @@ pub(crate) fn frb_widens_primitive(prim: &PrimitiveType) -> bool {
     primitive_name(prim) != frb_rust_type_inner(&TypeRef::Primitive(prim.clone()))
 }
 
+/// `value`, an integer as FRB carries it from Dart, converted for the core type `prim`.
+///
+/// An integer FRB widens to `i64` is range-checked: a value `prim` cannot hold, such as `-1` for an
+/// unsigned type, panics with `name`, and FRB throws that in Dart. Any other type is cast to
+/// `cast`, which is `_` where the target is inferred.
+pub(crate) fn from_frb_cast(value: &str, prim: &PrimitiveType, name: &str, cast: &str) -> String {
+    if frb_narrows_integer(prim) {
+        crate::codegen::checked_int::checked_int_expr(value, primitive_name(prim), name)
+    } else {
+        format!("{value} as {cast}")
+    }
+}
+
+/// Whether FRB carries the integer `prim` as a wider type that can hold values `prim` cannot.
+pub(crate) fn frb_narrows_integer(prim: &PrimitiveType) -> bool {
+    frb_widens_primitive(prim) && !matches!(prim, PrimitiveType::F32)
+}
+
 pub(crate) fn primitive_name(prim: &PrimitiveType) -> &'static str {
     match prim {
         PrimitiveType::Bool => "bool",
@@ -227,12 +245,13 @@ pub(crate) fn dart_call_arg_checked(p: &ParamDef, checked: bool) -> String {
                 );
             }
             if p.optional {
-                return format!("{name}.map(|v| v as {target})");
+                return format!("{name}.map(|v| {})", from_frb_cast("v", prim, name, target));
             }
-            return if p.is_ref {
-                format!("&({name} as {target})")
-            } else {
-                format!("{name} as {target}")
+            let cast = from_frb_cast(name, prim, name, target);
+            return match (p.is_ref, frb_narrows_integer(prim)) {
+                (true, true) => format!("&{cast}"),
+                (true, false) => format!("&({cast})"),
+                (false, _) => cast,
             };
         }
     }
@@ -242,18 +261,20 @@ pub(crate) fn dart_call_arg_checked(p: &ParamDef, checked: bool) -> String {
     {
         let target = primitive_name(prim);
         if frb_widens_primitive(prim) {
+            let owned = from_frb_cast("x", prim, name, target);
+            let borrowed = from_frb_cast("*x", prim, name, target);
             if p.optional {
                 if p.is_ref {
                     return format!(
-                        "{name}.as_ref().map(|v| v.iter().map(|x| *x as {target}).collect::<Vec<_>>()).as_deref()"
+                        "{name}.as_ref().map(|v| v.iter().map(|x| {borrowed}).collect::<Vec<_>>()).as_deref()"
                     );
                 }
-                return format!("{name}.map(|v| v.into_iter().map(|x| x as {target}).collect::<Vec<_>>())");
+                return format!("{name}.map(|v| v.into_iter().map(|x| {owned}).collect::<Vec<_>>())");
             }
             if p.is_ref {
-                return format!("{name}.iter().map(|x| *x as {target}).collect::<Vec<_>>().as_slice()");
+                return format!("{name}.iter().map(|x| {borrowed}).collect::<Vec<_>>().as_slice()");
             }
-            return format!("{name}.into_iter().map(|x| x as {target}).collect::<Vec<_>>()");
+            return format!("{name}.into_iter().map(|x| {owned}).collect::<Vec<_>>()");
         }
     }
 

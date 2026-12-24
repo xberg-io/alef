@@ -46,5 +46,8 @@ fn optional_data_variant_field_stays_optional_through_the_mirror() {
     let mut to_core = String::new();
     emit_from_mirror_to_core_enum(&mut to_core, &en, "mylib", None);
     assert!(!to_core.contains("is_empty()"), "got:\n{to_core}");
-    assert!(to_core.contains("count.map(|value| value as _)"), "got:\n{to_core}");
+    assert!(
+        to_core.contains("count.map(|value| u32::try_from(value).unwrap_or_else("),
+        "got:\n{to_core}"
+    );
 }

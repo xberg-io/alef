@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
-use super::conversions::{frb_widens_primitive, primitive_name};
+use super::conversions::{frb_widens_primitive, from_frb_cast, primitive_name};
+use crate::codegen::checked_int::checked_millis_expr;
 use crate::codegen::shared::binding_fields;
 use crate::core::ir::{ApiSurface, CoreWrapper, EnumDef, FieldDef, TypeDef, TypeRef};
 
@@ -643,14 +644,14 @@ fn field_from_expr_to_core(field: &FieldDef, _source_crate_name: &str) -> String
                 TypeRef::Vec(inner_inner) => match inner_inner.as_ref() {
                     TypeRef::Primitive(prim) if !frb_widens_primitive(prim) => format!("v.{name}"),
                     TypeRef::Primitive(prim) => {
-                        let target = primitive_name(prim);
+                        let element = from_frb_cast("x", prim, name, primitive_name(prim));
                         if field.optional {
                             format!(
-                                "v.{name}.map(|vv| vv.into_iter().map(|inner| inner.into_iter().map(|x| x as {target}).collect::<Vec<_>>()).collect::<Vec<_>>())"
+                                "v.{name}.map(|vv| vv.into_iter().map(|inner| inner.into_iter().map(|x| {element}).collect::<Vec<_>>()).collect::<Vec<_>>())"
                             )
                         } else {
                             format!(
-                                "v.{name}.into_iter().map(|inner| inner.into_iter().map(|x| x as {target}).collect::<Vec<_>>()).collect::<Vec<_>>()"
+                                "v.{name}.into_iter().map(|inner| inner.into_iter().map(|x| {element}).collect::<Vec<_>>()).collect::<Vec<_>>()"
                             )
                         }
                     }
@@ -678,11 +679,11 @@ fn field_from_expr_to_core(field: &FieldDef, _source_crate_name: &str) -> String
                     format!("v.{name}")
                 }
                 TypeRef::Primitive(prim) => {
-                    let target = primitive_name(prim);
+                    let element = from_frb_cast("x", prim, name, primitive_name(prim));
                     let elem_conv = if let Some(nw) = &field.newtype_wrapper {
-                        format!("|x| {nw}(x as {target})")
+                        format!("|x| {nw}({element})")
                     } else {
-                        format!("|x| x as {target}")
+                        format!("|x| {element}")
                     };
                     if field.optional {
                         format!("v.{name}.map(|vec| vec.into_iter().map({elem_conv}).collect::<Vec<_>>())")
@@ -706,37 +707,39 @@ fn field_from_expr_to_core(field: &FieldDef, _source_crate_name: &str) -> String
                 TypeRef::Named(_) => format!("v.{name}.map(Into::into){wrap_some}"),
                 TypeRef::String | TypeRef::Char => format!("v.{name}.map(Into::into){wrap_some}"),
                 TypeRef::Path => format!("v.{name}.map(std::path::PathBuf::from){wrap_some}"),
-                TypeRef::Primitive(_) => format!("v.{name}.map(|x| x as _){wrap_some}"),
+                TypeRef::Primitive(prim) => {
+                    format!("v.{name}.map(|x| {}){wrap_some}", from_frb_cast("x", prim, name, "_"))
+                }
                 _ => format!("v.{name}{wrap_some}"),
             }
         }
-        TypeRef::Primitive(_) => {
+        TypeRef::Primitive(prim) => {
             if let Some(nw) = &field.newtype_wrapper {
                 if field.optional {
-                    format!("v.{name}.map(|x| {nw}(x as _))")
+                    format!("v.{name}.map(|x| {nw}({}))", from_frb_cast("x", prim, name, "_"))
                 } else {
-                    format!("{nw}(v.{name} as _)")
+                    format!("{nw}({})", from_frb_cast(&format!("v.{name}"), prim, name, "_"))
                 }
             } else if field.optional {
-                format!("v.{name}.map(|x| x as _)")
+                format!("v.{name}.map(|x| {})", from_frb_cast("x", prim, name, "_"))
             } else {
-                format!("v.{name} as _")
+                from_frb_cast(&format!("v.{name}"), prim, name, "_")
             }
         }
         TypeRef::Duration => {
             if field.optional {
-                format!("v.{name}.map(|ms| std::time::Duration::from_millis(ms as u64))")
+                format!("v.{name}.map(|ms| {})", checked_millis_expr("ms", name))
             } else {
-                format!("std::time::Duration::from_millis(v.{name} as u64)")
+                checked_millis_expr(&format!("v.{name}"), name)
             }
         }
         TypeRef::Map(_, v_ty) => {
             // the type level. Crate-level `#[allow(clippy::useless_conversion)]` absorbs
             let val_conv = match v_ty.as_ref() {
-                TypeRef::Primitive(_) => "v as _",
-                TypeRef::Duration => "std::time::Duration::from_millis(v as u64)",
-                TypeRef::Path => "std::path::PathBuf::from(v)",
-                _ => "v.into()",
+                TypeRef::Primitive(prim) => from_frb_cast("v", prim, name, "_"),
+                TypeRef::Duration => checked_millis_expr("v", name),
+                TypeRef::Path => "std::path::PathBuf::from(v)".to_string(),
+                _ => "v.into()".to_string(),
             };
             if field.optional {
                 format!("v.{name}.map(|m| m.into_iter().map(|(k, v)| (k.into(), {val_conv})).collect())")

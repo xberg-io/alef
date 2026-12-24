@@ -765,10 +765,11 @@ mod tests {
             "model: Option<String>,",
             "message: String,",
             "status: i64,",
-            "retry_after: f_retry_after.as_ref().map(|v| std::time::Duration::from_millis(*v as u64))",
+            "retry_after: f_retry_after.as_ref().map(|v| std::time::Duration::from_millis(u64::try_from(*v)\
+             .unwrap_or_else(|_| panic!(\"`retry_after` is outside the valid u64 range\"))))",
             "model: f_model.clone()",
             "message: f_message.clone()",
-            "status: *f_status as u16",
+            "status: u16::try_from(*f_status).unwrap_or_else(|_| panic!(\"`status` is outside the valid u16 range\"))",
         ] {
             assert!(generated.contains(expected), "missing `{expected}`: {generated}");
         }

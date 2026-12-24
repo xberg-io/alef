@@ -1,3 +1,5 @@
+use super::conversions::from_frb_cast;
+use crate::codegen::checked_int::checked_millis_expr;
 use crate::core::ir::{CoreWrapper, FieldDef, PrimitiveType, TypeRef};
 
 pub(super) fn enum_variant_field_conv_to_core(binding: &str, field: &FieldDef) -> String {
@@ -26,12 +28,12 @@ pub(super) fn enum_variant_field_conv_to_core(binding: &str, field: &FieldDef) -
         TypeRef::String => binding.to_string(),
         TypeRef::Char => format!("{binding}.chars().next().unwrap_or_default()"),
         TypeRef::Path => format!("std::path::PathBuf::from({binding})"),
-        TypeRef::Duration => format!("std::time::Duration::from_millis({binding} as u64)"),
+        TypeRef::Duration => checked_millis_expr(binding, &field.name),
         TypeRef::Map(_, value) if matches!(value.as_ref(), TypeRef::Duration | TypeRef::Path) => {
             let value = if matches!(value.as_ref(), TypeRef::Path) {
-                "std::path::PathBuf::from(v)"
+                "std::path::PathBuf::from(v)".to_string()
             } else {
-                "std::time::Duration::from_millis(v as u64)"
+                checked_millis_expr("v", &field.name)
             };
             format!("{binding}.into_iter().map(|(k, v)| (k.into(), {value})).collect()")
         }
@@ -59,15 +61,23 @@ pub(super) fn enum_variant_field_conv_to_core(binding: &str, field: &FieldDef) -
             }
             TypeRef::Path => format!("{binding}.into_iter().map(std::path::PathBuf::from).collect()"),
             TypeRef::Duration => {
-                format!("{binding}.into_iter().map(|x| std::time::Duration::from_millis(x as u64)).collect()")
+                let element = checked_millis_expr("x", &field.name);
+                format!("{binding}.into_iter().map(|x| {element}).collect()")
+            }
+            TypeRef::Primitive(prim) => {
+                let element = from_frb_cast("x", prim, &field.name, "_");
+                format!("{binding}.into_iter().map(|x| {element}).collect::<Vec<_>>()")
             }
             _ => format!("{binding}.into_iter().map(|x| x as _).collect::<Vec<_>>()"),
         },
         TypeRef::Primitive(PrimitiveType::Bool) => binding.to_string(),
-        TypeRef::Primitive(_) => match &field.newtype_wrapper {
-            Some(wrapper) => format!("{wrapper}({binding} as _)"),
-            None => format!("{binding} as _"),
-        },
+        TypeRef::Primitive(prim) => {
+            let value = from_frb_cast(binding, prim, &field.name, "_");
+            match &field.newtype_wrapper {
+                Some(wrapper) => format!("{wrapper}({value})"),
+                None => value,
+            }
+        }
         _ => format!("{binding}.into()"),
     }
 }

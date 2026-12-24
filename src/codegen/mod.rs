@@ -7,6 +7,7 @@ pub(crate) mod binding_projection;
 pub mod builder;
 pub mod c_consumer;
 pub mod cfg;
+pub(crate) mod checked_int;
 pub mod component;
 pub mod component_go;
 pub mod component_host;

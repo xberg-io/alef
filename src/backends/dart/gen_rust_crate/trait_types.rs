@@ -1,6 +1,6 @@
 use crate::core::ir::{CoreWrapper, MethodDef, ParamDef, TypeRef};
 
-use super::conversions::{frb_rust_type_inner, primitive_name};
+use super::conversions::{frb_narrows_integer, frb_rust_type_inner, from_frb_cast, primitive_name};
 
 /// Build the owned (non-ref) Rust type using original widths (not FRB-widened).
 pub(super) fn owned_ty(ty: &TypeRef, src: &str, tp: &std::collections::HashMap<String, String>) -> String {
@@ -226,7 +226,13 @@ pub(super) fn trait_impl_return_conversion(method: &MethodDef, _source_crate_nam
         TypeRef::Primitive(prim) => {
             let orig = primitive_name(prim);
             let widened = frb_rust_type_inner(ty);
-            if orig != widened {
+            if frb_narrows_integer(prim) {
+                let name = &method.name;
+                format!(
+                    ".try_into().unwrap_or_else(|_: std::num::TryFromIntError| \
+                     panic!(\"`{name}` is outside the valid {orig} range\"))"
+                )
+            } else if orig != widened {
                 format!(" as {orig}")
             } else {
                 String::new()
@@ -239,8 +245,9 @@ pub(super) fn trait_impl_return_conversion(method: &MethodDef, _source_crate_nam
                     let orig = primitive_name(prim);
                     let widened = frb_rust_type_inner(inner2);
                     if orig != widened {
+                        let element = from_frb_cast("x", prim, &method.name, orig);
                         return format!(
-                            ".into_iter().map(|v| v.into_iter().map(|x| x as {orig}).collect()).collect::<Vec<_>>()"
+                            ".into_iter().map(|v| v.into_iter().map(|x| {element}).collect()).collect::<Vec<_>>()"
                         );
                     }
                 }
@@ -250,7 +257,8 @@ pub(super) fn trait_impl_return_conversion(method: &MethodDef, _source_crate_nam
                 let orig = primitive_name(prim);
                 let widened = frb_rust_type_inner(inner);
                 if orig != widened {
-                    return format!(".into_iter().map(|x| x as {orig}).collect::<Vec<_>>()");
+                    let element = from_frb_cast("x", prim, &method.name, orig);
+                    return format!(".into_iter().map(|x| {element}).collect::<Vec<_>>()");
                 }
             }
             String::new()

@@ -439,9 +439,9 @@ fn emit_static_opaque_method_body(
                     if native == frb_ty {
                         param_name.clone()
                     } else if p.optional {
-                        format!("{param_name}.map(|v| v as {native})")
+                        format!("{param_name}.map(|v| {})", conversions::from_frb_cast("v", prim, param_name, native))
                     } else {
-                        format!("{param_name} as {native}")
+                        conversions::from_frb_cast(param_name, prim, param_name, native)
                     }
                 }
                 TypeRef::String => {
@@ -636,9 +636,9 @@ fn emit_opaque_method_body(
                     if native == frb_ty {
                         param_name.clone()
                     } else if p.optional {
-                        format!("{param_name}.map(|v| v as {native})")
+                        format!("{param_name}.map(|v| {})", conversions::from_frb_cast("v", prim, param_name, native))
                     } else {
-                        format!("{param_name} as {native}")
+                        conversions::from_frb_cast(param_name, prim, param_name, native)
                     }
                 }
                 TypeRef::String => {

@@ -11,10 +11,12 @@ mod unsigned_checks;
 use unsigned_checks::{append_unsigned_field_checks, dto_parameter_shape, unsigned_primitive};
 
 use crate::codegen::mut_writeback;
-use crate::core::ir::{FunctionDef, ParamDef, PrimitiveType, TypeDef, TypeRef};
+#[cfg(test)]
+use crate::core::ir::PrimitiveType;
+use crate::core::ir::{FunctionDef, ParamDef, TypeDef, TypeRef};
 
 use super::conversions::{
-    dart_call_arg, dart_call_arg_checked, frb_rust_type_inner, frb_widens_primitive, primitive_name,
+    dart_call_arg, dart_call_arg_checked, frb_rust_type_inner, frb_widens_primitive, from_frb_cast, primitive_name,
 };
 use super::helpers::emit_cleaned_dartdoc;
 use crate::backends::dart::trait_methods::{boxed_trait_handle_type, boxed_trait_param_name};
@@ -378,30 +380,10 @@ fn dart_call_arg_with_mirror_transmute(
         return format!("std::path::PathBuf::from({name})");
     }
 
-    if let TypeRef::Primitive(prim) = &p.ty {
-        let target = primitive_name(prim);
-        if frb_widens_primitive(prim) {
-            if checked
-                && matches!(
-                    prim,
-                    PrimitiveType::U8
-                        | PrimitiveType::U16
-                        | PrimitiveType::U32
-                        | PrimitiveType::U64
-                        | PrimitiveType::Usize
-                )
-            {
-                return dart_call_arg_checked(p, true);
-            }
-            if p.optional {
-                return format!("{name}.map(|v| v as {target})");
-            }
-            return if p.is_ref {
-                format!("&({name} as {target})")
-            } else {
-                format!("{name} as {target}")
-            };
-        }
+    if let TypeRef::Primitive(prim) = &p.ty
+        && frb_widens_primitive(prim)
+    {
+        return dart_call_arg_checked(p, checked);
     }
 
     if let TypeRef::Vec(inner) = &p.ty
@@ -409,18 +391,20 @@ fn dart_call_arg_with_mirror_transmute(
     {
         let target = primitive_name(prim);
         if frb_widens_primitive(prim) {
+            let owned = from_frb_cast("x", prim, name, target);
+            let borrowed = from_frb_cast("*x", prim, name, target);
             if p.optional {
                 if p.is_ref {
                     return format!(
-                        "{name}.as_ref().map(|v| v.iter().map(|x| *x as {target}).collect::<Vec<_>>()).as_deref()"
+                        "{name}.as_ref().map(|v| v.iter().map(|x| {borrowed}).collect::<Vec<_>>()).as_deref()"
                     );
                 }
-                return format!("{name}.map(|v| v.into_iter().map(|x| x as {target}).collect::<Vec<_>>())");
+                return format!("{name}.map(|v| v.into_iter().map(|x| {owned}).collect::<Vec<_>>())");
             }
             if p.is_ref {
-                return format!("{name}.iter().map(|x| *x as {target}).collect::<Vec<_>>().as_slice()");
+                return format!("{name}.iter().map(|x| {borrowed}).collect::<Vec<_>>().as_slice()");
             }
-            return format!("{name}.into_iter().map(|x| x as {target}).collect::<Vec<_>>()");
+            return format!("{name}.into_iter().map(|x| {owned}).collect::<Vec<_>>()");
         }
     }
 

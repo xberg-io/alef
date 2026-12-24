@@ -188,10 +188,13 @@ fn leaf(expr: &str, ty: &TypeRef, path: Option<&NewtypeWrapperMetadata>, mode: M
             primitive.is_ref = false;
             primitive.is_mut = false;
             primitive.newtype_wrapper = None;
-            let value = if matches!(ty, TypeRef::Primitive(_)) {
-                super::super::conversions::dart_call_arg_checked(&primitive, false)
-            } else {
-                super::super::newtype_conversions::to_core_value(expr, ty)
+            let value = match ty {
+                // The range check names the parameter, not the closure variable `expr` may be.
+                TypeRef::Primitive(prim) if super::super::conversions::frb_narrows_integer(prim) => {
+                    super::super::conversions::from_frb_cast(expr, prim, &param.name, "_")
+                }
+                TypeRef::Primitive(_) => super::super::conversions::dart_call_arg_checked(&primitive, false),
+                _ => super::super::newtype_conversions::to_core_value(expr, ty, &param.name),
             };
             path.map_or(value.clone(), |path| {
                 helpers::apply_field_newtype_to_core(

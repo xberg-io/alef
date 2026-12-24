@@ -49,11 +49,14 @@ fn u64_param_passes_through_without_a_self_cast() {
 #[test]
 fn widened_integer_params_keep_their_narrowing_cast() {
     let (type_paths, needs_from, opaque) = no_sets();
+    let checked = |target: &str| {
+        format!("{target}::try_from(count).unwrap_or_else(|_| panic!(\"`count` is outside the valid {target} range\"))")
+    };
     let cases = [
-        (PrimitiveType::U32, "count as u32"),
-        (PrimitiveType::I32, "count as i32"),
-        (PrimitiveType::Usize, "count as usize"),
-        (PrimitiveType::F32, "count as f32"),
+        (PrimitiveType::U32, checked("u32")),
+        (PrimitiveType::I32, checked("i32")),
+        (PrimitiveType::Usize, checked("usize")),
+        (PrimitiveType::F32, "count as f32".to_string()),
     ];
     for (prim, expected) in cases {
         let p = make_param("count", TypeRef::Primitive(prim), false, false, false);

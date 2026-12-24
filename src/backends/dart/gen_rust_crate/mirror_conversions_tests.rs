@@ -435,8 +435,11 @@ fn mirror_to_core_vec_of_unwidened_primitives_moves_without_element_cast() {
     assert!(out.contains("scores: v.scores,"), "got:\n{out}");
     assert!(out.contains("grid: v.grid,"), "got:\n{out}");
     assert!(
-        out.contains("counts: v.counts.into_iter().map(|x| x as u32).collect::<Vec<_>>(),"),
-        "widened u32 elements must keep their narrowing cast; got:\n{out}"
+        out.contains(
+            "counts: v.counts.into_iter().map(|x| u32::try_from(x).unwrap_or_else(|_| \
+             panic!(\"`counts` is outside the valid u32 range\"))).collect::<Vec<_>>(),"
+        ),
+        "widened u32 elements must be range-checked; got:\n{out}"
     );
     for same in ["as u64", "as f64", "as i64"] {
         assert!(!out.contains(same), "no-op `{same}` cast emitted; got:\n{out}");

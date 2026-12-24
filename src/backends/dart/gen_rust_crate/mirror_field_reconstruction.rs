@@ -1,4 +1,5 @@
-use super::super::conversions::primitive_name;
+use super::super::conversions::{from_frb_cast, primitive_name};
+use crate::codegen::checked_int::checked_millis_expr;
 use crate::core::ir::{CoreWrapper, FieldDef, PrimitiveType, TypeRef};
 
 struct FieldExpression {
@@ -81,8 +82,13 @@ fn prepare(field: &FieldDef, variable: &str) -> FieldExpression {
 fn scalar(field: &FieldDef, variable: &str) -> String {
     match &field.ty {
         TypeRef::Primitive(PrimitiveType::I64 | PrimitiveType::F64 | PrimitiveType::Bool) => format!("*{variable}"),
-        TypeRef::Primitive(primitive) => format!("*{variable} as {}", primitive_name(primitive)),
-        TypeRef::Duration => format!("std::time::Duration::from_millis(*{variable} as u64)"),
+        TypeRef::Primitive(primitive) => from_frb_cast(
+            &format!("*{variable}"),
+            primitive,
+            &field.name,
+            primitive_name(primitive),
+        ),
+        TypeRef::Duration => checked_millis_expr(&format!("*{variable}"), &field.name),
         TypeRef::String if field.core_wrapper == CoreWrapper::Cow => {
             format!("std::borrow::Cow::Owned({variable}.clone())")
         }
