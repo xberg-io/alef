@@ -210,6 +210,30 @@ fn should_reject_an_extension_default_dart_has_no_constant_for() {
 }
 
 #[test]
+fn should_render_an_explicit_none_extension_default_as_null() {
+    for (ty, style) in [
+        ("Option<Vec<u8>>", "frb"),
+        ("Option<Vec<u32>>", "frb"),
+        ("Option<std::time::Duration>", "ffi"),
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        let api = extract(
+            directory.path(),
+            &format!(
+                "#[derive(Clone, serde::Serialize, serde::Deserialize)]\n\
+                 #[alef(legacy_constructor_fields = [\"url\"])]\n\
+                 pub struct Response {{ pub url: String, pub added: {ty} }}\n\
+                 impl Default for Response {{\n\
+                     fn default() -> Self {{ Self {{ url: String::new(), added: None }} }}\n\
+                 }}\n"
+            ),
+        );
+        let rendered = render_dart(&api, &format!("style = \"{style}\""));
+        assert!(rendered.is_ok(), "{ty} {style}: {:?}", rendered.err());
+    }
+}
+
+#[test]
 fn should_construct_frb_classes_with_the_rust_defaults_when_opted_in() {
     let mirror = dart("constructor_defaults = true");
     // The shape flutter_rust_bridge generates. It has no `Unreached` class: the bridge never

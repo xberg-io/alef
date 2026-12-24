@@ -7,7 +7,7 @@ use crate::core::ir::{DefaultValue, FieldDef, PrimitiveType, TypeRef};
 /// has none: `BigInt`, `Uint8List` and FRB's typed lists have no constant constructor.
 pub(super) fn literal(field: &FieldDef, surface: Surface) -> Option<String> {
     let value = field.typed_default.as_ref()?;
-    if field.optional && matches!(value, DefaultValue::Empty) {
+    if field.optional && matches!(value, DefaultValue::Empty | DefaultValue::None) {
         return Some("null".into());
     }
     render(&field.ty, value, surface)
