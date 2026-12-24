@@ -112,6 +112,7 @@ module = "github.com/test/test-lib"
 
 fn make_api_with_type(trait_type: TypeDef) -> ApiSurface {
     ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "1.0.0".to_string(),
@@ -142,6 +143,7 @@ fn test_options_field_visitor_wrapper_uses_bridge_config_not_convert_names() {
     config.go.as_mut().unwrap().functional_options = vec![];
 
     let mut api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "1.0.0".to_string(),

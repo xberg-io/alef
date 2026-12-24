@@ -60,6 +60,7 @@ fn test_count_md_table_cells_treats_escaped_pipes_as_literal() {
 fn test_generate_docs_typescript_optional_field_emits_consistent_table_cells() {
     use crate::core::ir::{CoreWrapper, FieldDef};
     let api = ApiSurface {
+        docs_only: Default::default(),
         crate_name: "mylib".into(),
         version: "0.1.0".into(),
         types: vec![TypeDef {
@@ -187,6 +188,7 @@ fn test_generate_docs_typescript_optional_field_emits_consistent_table_cells() {
 #[test]
 fn test_generate_docs_post_processing_wraps_bare_urls() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         crate_name: "mylib".to_string(),
         version: "0.1.0".to_string(),
         types: vec![],

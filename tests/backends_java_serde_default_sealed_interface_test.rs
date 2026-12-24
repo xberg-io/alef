@@ -231,6 +231,7 @@ fn test_java_serde_default_sealed_interface_with_fields_uses_null() {
     let config_type = make_type("EmbeddingConfig", vec![model_field]);
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".to_string(),
         version: "1.0.0".to_string(),
@@ -341,6 +342,7 @@ fn test_java_serde_default_all_unit_enum_uses_plain_enum_constant() {
     let config_type = make_type("StatusConfig", vec![status_field]);
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".to_string(),
         version: "1.0.0".to_string(),

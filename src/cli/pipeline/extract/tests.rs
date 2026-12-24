@@ -86,6 +86,7 @@ fn make_funcdef(name: &str, return_type: TypeRef, param_types: Vec<TypeRef>) -> 
 
 fn surface_with(types: Vec<crate::core::ir::TypeDef>, functions: Vec<crate::core::ir::FunctionDef>) -> ApiSurface {
     ApiSurface {
+        docs_only: Default::default(),
         crate_name: "my_crate".into(),
         version: "0.1.0".into(),
         types,
@@ -102,6 +103,7 @@ fn surface_with(types: Vec<crate::core::ir::TypeDef>, functions: Vec<crate::core
 }
 
 mod config_entry_matching;
+mod docs_only;
 mod external_type_roots;
 mod fixed_size_arrays;
 mod ir_cache_version_salt;

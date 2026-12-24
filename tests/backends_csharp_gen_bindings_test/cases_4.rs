@@ -6,6 +6,7 @@ fn test_nullable_field_does_not_emit_required() {
     let backend = CsharpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),
@@ -102,6 +103,7 @@ fn test_collection_field_does_not_emit_required() {
     let backend = CsharpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),
@@ -198,6 +200,7 @@ fn test_field_with_default_does_not_emit_required() {
     let backend = CsharpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),
@@ -295,6 +298,7 @@ fn test_opaque_handle_wrapper_has_internal_handle() {
     let config = minimal_csharp_config("test");
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),
@@ -415,6 +419,7 @@ type = "ChatRequest"
     let cfg: alef::core::config::NewAlefConfig = toml::from_str(toml_str).unwrap();
     let config = cfg.resolve().unwrap().remove(0);
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),
@@ -538,6 +543,7 @@ fn test_required_config_param_stays_required() {
     let backend = CsharpBackend;
     let config = minimal_csharp_config("test");
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),
@@ -654,6 +660,7 @@ fn test_bytes_field_default_uses_collection_expression() {
     let backend = CsharpBackend;
     let config = minimal_csharp_config("test");
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),

@@ -3,6 +3,7 @@ use super::*;
 #[test]
 fn struct_emits_zig_struct() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -38,6 +39,7 @@ fn struct_emits_zig_struct() {
 #[test]
 fn trait_bridge_complex_return_passes_through_as_cstring() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -113,6 +115,7 @@ fn trait_bridge_complex_return_passes_through_as_cstring() {
 #[test]
 fn string_param_allocates_z_string_and_frees() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -172,6 +175,7 @@ fn string_param_allocates_z_string_and_frees() {
 #[test]
 fn bytes_param_passes_ptr_and_len() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -223,6 +227,7 @@ fn bytes_param_passes_ptr_and_len() {
 #[test]
 fn vec_param_takes_json_slice() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -278,6 +283,7 @@ fn vec_param_takes_json_slice() {
 #[test]
 fn result_function_checks_last_error_code() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -357,6 +363,7 @@ fn result_function_checks_last_error_code() {
 #[test]
 fn async_function_is_emitted_as_sync() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -407,6 +414,7 @@ fn async_function_is_emitted_as_sync() {
 #[test]
 fn helpers_are_always_emitted() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -445,6 +453,7 @@ fn helpers_are_always_emitted() {
 #[test]
 fn enum_emits_zig_enum_or_union() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -523,6 +532,7 @@ fn enum_emits_zig_enum_or_union() {
 #[test]
 fn optional_field_uses_zig_optional_syntax() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -551,6 +561,7 @@ fn optional_field_uses_zig_optional_syntax() {
 #[test]
 fn error_set_emits_zig_error_with_pascal_case_tags() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -668,6 +679,7 @@ fn opaque_handle_with_no_methods_is_emitted() {
         version: Default::default(),
     };
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -738,6 +750,7 @@ fn opaque_handle_with_no_methods_is_emitted() {
 #[test]
 fn bool_return_emits_not_zero_conversion() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),

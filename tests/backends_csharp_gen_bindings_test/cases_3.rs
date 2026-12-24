@@ -10,6 +10,7 @@ fn wrapper_optional_bytes_param_emits_null_safe_length() {
     let backend = CsharpBackend;
     let config = minimal_csharp_config("test");
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),
@@ -77,6 +78,7 @@ fn test_duration_field_emits_required_ulong_not_double_nullable() {
     let backend = CsharpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),
@@ -181,6 +183,7 @@ fn test_duration_millis_converter_file_omitted_without_duration_field() {
     let backend = CsharpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),
@@ -268,6 +271,7 @@ fn test_optional_ulong_field_emits_single_nullable() {
     let backend = CsharpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),
@@ -369,6 +373,7 @@ fn test_plain_enum_without_field_default_stays_required() {
     let backend = CsharpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),
@@ -507,6 +512,7 @@ fn test_bytes_result_func_emits_out_param_pinvoke_and_wrapper() {
     let backend = CsharpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "sample_crate".to_string(),
         version: "0.1.0".to_string(),
@@ -635,6 +641,7 @@ fn test_non_nullable_string_field_emits_required() {
     let backend = CsharpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),

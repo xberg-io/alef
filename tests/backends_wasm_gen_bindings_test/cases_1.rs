@@ -5,6 +5,7 @@ fn test_basic_generation() {
     let backend = WasmBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -182,6 +183,7 @@ fn test_type_mapping() {
     let backend = WasmBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -256,6 +258,7 @@ fn test_enum_generation() {
     let backend = WasmBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -364,6 +367,7 @@ fn test_generated_header() {
     let backend = WasmBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -442,6 +446,7 @@ fn test_async_function() {
     let backend = WasmBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -507,6 +512,7 @@ fn test_async_function_with_error() {
     let backend = WasmBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -572,6 +578,7 @@ fn test_methods_generation() {
     let backend = WasmBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -678,6 +685,7 @@ fn test_async_methods() {
     let backend = WasmBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),

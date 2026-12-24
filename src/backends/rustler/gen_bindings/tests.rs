@@ -32,6 +32,7 @@ app_name = "my_lib"
 
 fn test_api() -> ApiSurface {
     ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "0.1.0".to_string(),

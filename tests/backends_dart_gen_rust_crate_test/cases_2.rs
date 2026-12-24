@@ -46,6 +46,7 @@ fn lib_rs_trait_bridge_supports_defaulted_methods_of_every_receiver_and_shape() 
         ],
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -131,6 +132,7 @@ fn lib_rs_type_alias_and_plugin_bridges_support_defaulted_optional_callbacks() {
     trait_def.super_traits = vec!["Plugin".to_string()];
     let plugin_def = make_trait("Plugin", "demo_crate::plugins::Plugin", vec![]);
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -202,6 +204,7 @@ fn lib_rs_trait_bridge_waits_on_callbacks_runtime_safely() {
         )],
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -265,6 +268,7 @@ fn lib_rs_emits_frb_trait_bridge_for_async_method_trait() {
         )],
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -339,6 +343,7 @@ fn lib_rs_trait_bridge_preserves_excluded_named_type_contract_via_json_bridge() 
         "demo_crate::types::hidden::HiddenDocument".to_string(),
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -435,6 +440,7 @@ fn lib_rs_skips_ordinary_lifecycle_functions_when_trait_bridge_manages_them() {
         version: Default::default(),
     };
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -507,6 +513,7 @@ fn lib_rs_does_not_emit_register_forwarder_without_register_fn() {
         )],
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -548,6 +555,7 @@ fn lib_rs_register_forwarder_appends_register_extra_args() {
         )],
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -606,6 +614,7 @@ fn lib_rs_emits_clear_forwarder_when_clear_fn_configured() {
         )],
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -670,6 +679,7 @@ fn lib_rs_does_not_emit_clear_forwarder_without_clear_fn() {
         )],
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -710,6 +720,7 @@ fn cargo_toml_has_license_field() {
     });
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -736,6 +747,7 @@ fn cargo_toml_has_license_field() {
 #[test]
 fn cargo_toml_license_defaults_to_mit_when_scaffold_absent() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -762,6 +774,7 @@ fn cargo_toml_license_defaults_to_mit_when_scaffold_absent() {
 #[test]
 fn cargo_toml_does_not_include_anyhow_without_trait_bridges() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),

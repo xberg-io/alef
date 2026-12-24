@@ -217,6 +217,7 @@ fn test_wasm_async_method_body_uses_box_pin() {
 fn test_generate_bindings_cargo_toml_includes_js_sys() {
     let backend = WasmBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "1.2.3".to_string(),
@@ -284,6 +285,7 @@ fn test_generate_bindings_cargo_toml_js_sys_with_trait_bridge() {
 
     let backend = WasmBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.5.0".to_string(),
@@ -393,6 +395,7 @@ fn test_vec_string_is_ref_without_inner_ref_passes_the_vec_directly() {
     let backend = WasmBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -478,6 +481,7 @@ fn test_static_from_update_returns_binding_wrapper_not_core_type() {
     let backend = WasmBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -619,6 +623,7 @@ fn test_static_from_update_returns_binding_wrapper_not_core_type() {
 fn test_wasm_core_crate_override_and_exclude_extra_dependencies() {
     let backend = WasmBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "mylib".to_string(),
         version: "0.1.0".to_string(),

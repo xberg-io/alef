@@ -11,6 +11,7 @@ fn extract_from_source(source: &str) -> ApiSurface {
     let file = syn::parse_str::<syn::File>(source).expect("failed to parse test source");
     result_hints::collect_inline_items(&file.items).expect("collect Result aliases");
     let mut surface = ApiSurface {
+        docs_only: Default::default(),
         crate_name: "test_crate".into(),
         version: "0.1.0".into(),
         types: vec![],

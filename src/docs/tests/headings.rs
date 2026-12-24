@@ -5,6 +5,7 @@ fn test_render_type_with_multiple_methods_have_same_heading_level() {
     use crate::core::ir::PrimitiveType;
     use crate::docs::test_helpers::make_method;
     let api = ApiSurface {
+        docs_only: Default::default(),
         crate_name: "mylib".to_string(),
         version: "0.1.0".to_string(),
         types: vec![TypeDef {
@@ -111,6 +112,7 @@ fn test_generated_docs_have_monotonic_heading_increments() {
     use crate::docs::doc_cleaning::check_monotonic_headings;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         crate_name: "mylib".to_string(),
         version: "0.1.0".to_string(),
         types: vec![TypeDef {
@@ -183,6 +185,7 @@ fn test_function_doc_with_internal_headings_are_demoted() {
             .to_string();
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         crate_name: "mylib".to_string(),
         version: "0.1.0".to_string(),
         types: vec![],

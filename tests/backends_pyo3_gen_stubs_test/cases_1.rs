@@ -5,6 +5,7 @@ fn test_basic_stubs() {
     let backend = Pyo3Backend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -195,6 +196,7 @@ fn test_optional_field_stubs() {
     let backend = Pyo3Backend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -284,6 +286,7 @@ fn test_enum_stubs() {
     let backend = Pyo3Backend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -402,6 +405,7 @@ fn test_exception_stubs() {
     let backend = Pyo3Backend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -481,6 +485,7 @@ fn test_stubs_with_no_stubs_config() {
     let backend = Pyo3Backend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -510,6 +515,7 @@ fn test_type_stubs_with_vec_fields() {
     let backend = Pyo3Backend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -587,6 +593,7 @@ fn test_function_stubs_with_multiple_params() {
     let backend = Pyo3Backend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),

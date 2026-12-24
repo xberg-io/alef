@@ -242,6 +242,7 @@ fn make_visit_result_wasm() -> EnumDef {
 
 fn make_api_wasm() -> ApiSurface {
     ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),
@@ -314,6 +315,7 @@ fn test_static_default_returns_binding_wrapper_not_core_type() {
     let backend = WasmBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -420,6 +422,7 @@ fn test_default_factory_emitted_for_required_args_struct() {
     let backend = WasmBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -730,6 +733,7 @@ fn test_vec_of_tagged_data_enum_field_uses_js_value() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),

@@ -35,6 +35,7 @@ type = "ChatRequest"
 "#,
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),
@@ -348,6 +349,7 @@ type = "*const std::ffi::c_char"
 "#,
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),

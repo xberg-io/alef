@@ -60,6 +60,7 @@ pub(super) fn generate_configuration_doc(
     let referenced_enums: Vec<&EnumDef> = api
         .enums
         .iter()
+        .filter(|en| !is_doc_hidden(&en.binding_exclusion_reason))
         .filter(|en| {
             config_types
                 .iter()
@@ -124,7 +125,12 @@ pub(super) fn generate_types_doc(
 
     append_type_groups(&mut out, &types_to_doc, config, api);
 
-    append_enums(&mut out, api.enums.iter().collect(), Language::Rust, api);
+    let enums = api
+        .enums
+        .iter()
+        .filter(|en| !is_doc_hidden(&en.binding_exclusion_reason))
+        .collect();
+    append_enums(&mut out, enums, Language::Rust, api);
 
     Ok(GeneratedFile {
         path: PathBuf::from(format!("{output_dir}/types.md")),
@@ -222,7 +228,11 @@ pub(super) fn generate_errors_doc(api: &ApiSurface, output_dir: &str) -> anyhow:
     out.push_str("## Error Reference\n\n");
     out.push_str("All error types thrown by the library across all languages.\n\n");
 
-    for err in &api.errors {
+    for err in api
+        .errors
+        .iter()
+        .filter(|err| !is_doc_hidden(&err.binding_exclusion_reason))
+    {
         append_error_type(&mut out, err, api);
     }
 

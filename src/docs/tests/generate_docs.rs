@@ -3,6 +3,7 @@ use super::*;
 #[test]
 fn test_generate_docs_empty_api() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),
         types: vec![],

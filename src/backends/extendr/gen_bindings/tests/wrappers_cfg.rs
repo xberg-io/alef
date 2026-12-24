@@ -187,6 +187,7 @@ fn r_public_api_omits_from_json_for_unregistered_dto_roots() {
     let backend = ExtendrBackend;
     let config = make_config();
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -329,6 +330,7 @@ fn extendr_json_bridged_function_with_named_return_and_optional_named_params() {
     let backend = ExtendrBackend;
     let config = make_config();
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),

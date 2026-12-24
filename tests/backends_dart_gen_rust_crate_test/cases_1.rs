@@ -3,6 +3,7 @@ use super::*;
 #[test]
 fn cargo_toml_uses_dart_specific_extra_dependencies() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -42,6 +43,7 @@ shared-crate = { path = "../../../crates/shared-crate" }
 #[test]
 fn lib_rs_converts_named_map_values_from_core_to_mirror() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -106,6 +108,7 @@ fn opaque_methods_convert_optional_ref_string_json_params_and_returns() {
     graphql.error_type = Some("SnapshotError".to_string());
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -142,6 +145,7 @@ fn opaque_methods_convert_optional_ref_string_json_params_and_returns() {
 #[test]
 fn cargo_toml_contains_frb_version() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -179,6 +183,7 @@ fn cargo_toml_contains_frb_version() {
 #[test]
 fn lib_rs_emits_mirror_struct_per_ir_type() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -216,6 +221,7 @@ fn lib_rs_emits_mirror_struct_per_ir_type() {
 #[test]
 fn lib_rs_emits_bridge_fn_per_ir_function() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -268,6 +274,7 @@ fn lib_rs_emits_bridge_fn_per_ir_function() {
 #[test]
 fn lib_rs_async_fn_uses_async_fn_keyword() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -313,6 +320,7 @@ fn lib_rs_async_fn_uses_async_fn_keyword() {
 #[test]
 fn lib_rs_result_fn_uses_map_err_to_string() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -362,6 +370,7 @@ fn lib_rs_result_fn_uses_map_err_to_string() {
 #[test]
 fn lib_rs_emits_mirror_enum_per_ir_enum() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -445,6 +454,7 @@ fn lib_rs_emits_mirror_enum_per_ir_enum() {
 #[test]
 fn build_rs_is_emitted() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -472,6 +482,7 @@ fn build_rs_is_emitted() {
 #[test]
 fn build_rs_loader_searches_for_the_dart_bridge_cdylib_stem() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -502,6 +513,7 @@ fn build_rs_loader_searches_for_the_dart_bridge_cdylib_stem() {
 #[test]
 fn frb_yaml_is_emitted_with_module_name() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -535,6 +547,7 @@ fn frb_yaml_is_emitted_with_module_name() {
 #[test]
 fn generate_bindings_returns_dart_file_plus_rust_crate_files() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -587,6 +600,7 @@ fn lib_rs_emits_frb_trait_bridge_for_sync_method_trait() {
         )],
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -652,6 +666,7 @@ fn lib_rs_trait_bridge_makes_defaulted_method_optional_and_delegates_to_default(
     );
     let trait_def = make_trait("Renderer", "demo_crate::Renderer", vec![render_result, capabilities]);
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -750,6 +765,7 @@ fn lib_rs_default_delegate_forwards_mut_owned_and_static_required_methods_safely
         ],
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),

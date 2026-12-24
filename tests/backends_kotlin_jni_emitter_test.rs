@@ -153,6 +153,7 @@ fn make_jni_api_with_client_and_function() -> ApiSurface {
         version: Default::default(),
     };
     ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -190,6 +191,7 @@ fn make_simple_api() -> ApiSurface {
         version: Default::default(),
     };
     ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -229,6 +231,7 @@ fn make_top_level_bytes_api() -> ApiSurface {
         version: Default::default(),
     };
     ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -459,6 +462,7 @@ target = "jvm"
         version: Default::default(),
     };
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -579,6 +583,7 @@ fn make_api_with_chat_and_embeddings() -> ApiSurface {
         version: Default::default(),
     };
     ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -722,6 +727,7 @@ fn make_api_with_speech_method() -> ApiSurface {
         version: Default::default(),
     };
     ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -841,6 +847,7 @@ fn jni_optional_byte_array_method_uses_nullable_facade_and_empty_array_sentinel(
         version: Default::default(),
     };
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -944,6 +951,7 @@ fn make_api_with_unit_return_method() -> ApiSurface {
         version: Default::default(),
     };
     ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -1147,6 +1155,7 @@ fn make_opaque_client_api() -> ApiSurface {
     };
 
     ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),

@@ -74,6 +74,7 @@ fn field_with_doc(name: &str, ty: TypeRef, doc: &str) -> FieldDef {
 fn record_components_omit_field_javadoc_in_multi_line_emit() {
     let backend = JavaBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -168,6 +169,7 @@ fn record_components_omit_field_javadoc_in_multi_line_emit() {
 fn opaque_handle_instance_method_emits_javadoc_above_signature() {
     let backend = JavaBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -264,6 +266,7 @@ fn opaque_handle_instance_method_emits_javadoc_above_signature() {
 fn free_function_javadoc_uses_generated_exception_name() {
     let backend = JavaBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -323,6 +326,7 @@ fn free_function_javadoc_uses_generated_exception_name() {
 fn plain_enum_variants_carry_summary_javadoc() {
     let backend = JavaBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -409,6 +413,7 @@ fn plain_enum_variants_carry_summary_javadoc() {
 fn plain_enum_variant_multiline_summary_preserves_every_line() {
     let backend = JavaBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -474,6 +479,7 @@ fn plain_enum_variant_multiline_summary_preserves_every_line() {
 fn sealed_interface_variant_multiline_summary_preserves_every_line() {
     let backend = JavaBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -543,6 +549,7 @@ fn sealed_interface_variant_multiline_summary_preserves_every_line() {
 fn free_function_facade_emits_javadoc_above_static_method() {
     let backend = JavaBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -608,6 +615,7 @@ fn free_function_facade_emits_javadoc_above_static_method() {
 fn deprecated_optional_parameter_overload_carries_the_marker_too() {
     let backend = JavaBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),

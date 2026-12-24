@@ -88,6 +88,7 @@ fn test_tagged_enum_different_named_types_per_variant_uses_into_not_serde_json()
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),

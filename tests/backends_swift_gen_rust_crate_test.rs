@@ -272,6 +272,7 @@ fn config_with_full_bridge(
 fn make_minimal_trait_api(trait_name: &str) -> ApiSurface {
     let trait_def = make_trait_type(trait_name, &format!("demo::{trait_name}"), vec![]);
     ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -329,6 +330,7 @@ type = "ChatCompletionRequest"
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo_lib".into(),
         version: "0.1.0".into(),

@@ -263,6 +263,7 @@ fn make_visit_result_php() -> EnumDef {
 
 fn make_api_php() -> ApiSurface {
     ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),

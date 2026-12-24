@@ -5,6 +5,7 @@ fn json_util_centralizes_from_json_deserialization() {
     let backend = JavaBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),
@@ -108,6 +109,7 @@ fn javadoc_sanitizes_rust_syntax() {
     let backend = JavaBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),
@@ -196,6 +198,7 @@ fn test_trait_bridge_clear_fn_generates_correct_error_handling() {
     let backend = JavaBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -414,6 +417,7 @@ fn options_field_visitor_uses_trait_bridge_config_not_convert_literals() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),

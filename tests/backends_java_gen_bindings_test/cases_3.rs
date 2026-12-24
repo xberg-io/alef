@@ -37,6 +37,7 @@ fn test_serde_default_boxed_boolean_true_restored_in_compact_ctor() {
     }];
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -100,6 +101,7 @@ fn test_tagged_union_newtype_variants_produce_valid_java() {
     let backend = JavaBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -321,6 +323,7 @@ type = "ChatCompletionRequest"
     );
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -511,6 +514,7 @@ fn test_bytes_parameter_expansion_in_ffi_descriptor_and_invoke() {
     let backend = JavaBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -628,6 +632,7 @@ fn test_dto_emits_as_record_with_fields_only() {
     let backend = JavaBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),

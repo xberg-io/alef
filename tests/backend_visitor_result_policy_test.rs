@@ -154,6 +154,7 @@ fn result_enum() -> EnumDef {
 
 fn api() -> ApiSurface {
     ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),
@@ -382,6 +383,7 @@ fn assert_filtered_callback_surface(code: &str, bridge_name: &str) {
 
 fn syntax_api() -> ApiSurface {
     ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),

@@ -46,6 +46,7 @@ fn make_config_type() -> TypeDef {
 /// test's own setup, extracted only to stay under the per-function line cap. ~keep
 fn api_for_configuration_link_test() -> ApiSurface {
     ApiSurface {
+        docs_only: Default::default(),
         crate_name: "mylib".into(),
         version: "0.1.0".into(),
         types: vec![make_config_type()],
@@ -176,6 +177,7 @@ fn table_model_enum() -> EnumDef {
 /// ~keep
 fn api_with_table_model_enum() -> ApiSurface {
     ApiSurface {
+        docs_only: Default::default(),
         crate_name: "test".into(),
         version: "0.1.0".into(),
         types: vec![],
@@ -489,6 +491,7 @@ fn unrelated_enum() -> EnumDef {
 /// line cap. ~keep
 fn api_with_image_config_and_enums() -> ApiSurface {
     ApiSurface {
+        docs_only: Default::default(),
         crate_name: "mylib".into(),
         version: "0.1.0".into(),
         types: vec![image_config_type()],

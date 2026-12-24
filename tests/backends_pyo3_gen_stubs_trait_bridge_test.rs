@@ -44,6 +44,7 @@ fn test_pyi_includes_trait_bridge_registry_functions() {
         ..Default::default()
     }]);
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),

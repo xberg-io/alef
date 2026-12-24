@@ -5,6 +5,7 @@ fn test_opaque_type_stubs() {
     let backend = Pyo3Backend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -109,6 +110,7 @@ fn test_stubs_generated_header_flag() {
     let backend = Pyo3Backend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -148,6 +150,7 @@ fn test_python_keyword_escaping_function_name() {
     let backend = Pyo3Backend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -200,6 +203,7 @@ fn test_static_method_stubs() {
     let backend = Pyo3Backend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -314,6 +318,7 @@ fn test_multiple_types_and_functions() {
     let backend = Pyo3Backend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -577,6 +582,7 @@ fn test_builtin_shadowing_params_get_noqa_comment() {
     let backend = Pyo3Backend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -645,6 +651,7 @@ fn test_builtin_shadowing_params_get_noqa_comment() {
 fn test_async_function_stub_uses_async_def() {
     let backend = Pyo3Backend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -709,6 +716,7 @@ fn test_async_function_stub_uses_async_def() {
 fn test_async_method_stub_uses_async_def() {
     let backend = Pyo3Backend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),

@@ -154,6 +154,7 @@ fn test_trait_bridge_clear_method_uses_clear_fn_name_not_trait_name() {
     ]);
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),

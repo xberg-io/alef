@@ -79,6 +79,7 @@ fn trait_bridge_sync_infallible_primitive_uses_direct_value_convention() {
         version: Default::default(),
     };
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),

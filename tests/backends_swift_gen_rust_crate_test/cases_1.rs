@@ -3,6 +3,7 @@ use super::*;
 #[test]
 fn cargo_toml_contains_swift_bridge_version() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".into(),
         version: "1.2.3".into(),
@@ -106,6 +107,7 @@ exclude = ["tests/**", "benches/**"]
 #[test]
 fn cargo_toml_contains_crate_name_and_version() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".into(),
         version: "0.5.1".into(),
@@ -138,6 +140,7 @@ fn cargo_toml_contains_crate_name_and_version() {
 #[test]
 fn cargo_toml_has_cdylib_and_staticlib() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -170,6 +173,7 @@ fn cargo_toml_has_cdylib_and_staticlib() {
 #[test]
 fn cargo_toml_contains_swift_extra_dependencies() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -222,6 +226,7 @@ demo-http = { path = "../../../crates/demo-http", features = ["server"] }
 #[test]
 fn lib_rs_contains_bridge_module() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -254,6 +259,7 @@ fn lib_rs_contains_bridge_module() {
 #[test]
 fn lib_rs_has_extern_rust_block_per_type() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -300,6 +306,7 @@ fn lib_rs_has_extern_rust_block_per_type() {
 #[test]
 fn lib_rs_type_has_constructor_and_getters() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -348,6 +355,7 @@ fn lib_rs_type_has_constructor_and_getters() {
 #[test]
 fn lib_rs_has_free_function_shim() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -400,6 +408,7 @@ fn lib_rs_has_free_function_shim() {
 fn lib_rs_async_function_spawns_on_shared_tokio_runtime() {
     // (the build script's parser rejects `#[swift_bridge(async)]`). Async
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -473,6 +482,7 @@ fn lib_rs_async_function_spawns_on_shared_tokio_runtime() {
 #[test]
 fn lib_rs_result_function_has_map_err_chain() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -525,6 +535,7 @@ fn lib_rs_result_function_has_map_err_chain() {
 #[test]
 fn build_rs_calls_parse_bridges() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -557,6 +568,7 @@ fn build_rs_calls_parse_bridges() {
 #[test]
 fn emit_returns_three_files() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -595,6 +607,7 @@ fn emit_returns_three_files() {
 #[test]
 fn lib_rs_has_generated_header_comment() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -622,6 +635,7 @@ fn lib_rs_has_generated_header_comment() {
 #[test]
 fn lib_rs_has_wrapper_newtype_for_type() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -660,6 +674,7 @@ fn lib_rs_has_wrapper_newtype_for_type() {
 #[test]
 fn lib_rs_enum_extern_block_and_wrapper() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -697,6 +712,7 @@ fn lib_rs_enum_extern_block_and_wrapper() {
 #[test]
 fn lib_rs_struct_with_enum_field_returns_string() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),

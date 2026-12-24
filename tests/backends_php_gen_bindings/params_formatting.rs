@@ -12,6 +12,7 @@ fn test_php_option_param_emits_nullable_with_default() {
     let backend = PhpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -94,6 +95,7 @@ fn test_php_required_str_param_not_nullable_with_optional_tail() {
     let backend = PhpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -177,6 +179,7 @@ fn test_php_source_files_have_blank_line_after_opening_tag() {
     let backend = PhpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -322,6 +325,7 @@ fn test_php_source_files_have_blank_line_after_opening_tag() {
 fn facade_emits_nullable_marker_for_non_tail_optional_param() {
     let backend = PhpBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -419,6 +423,7 @@ fn module_entry_uses_explicit_extension_name_not_cargo_pkg_name() {
     // install to error with "already loaded". The root cause was #[php_module]
     let backend = PhpBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "1.2.3".to_string(),

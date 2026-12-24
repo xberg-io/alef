@@ -317,6 +317,11 @@ pub(super) fn strip_binding_excluded(api: &mut ApiSurface) -> anyhow::Result<()>
         if !excluded_methods.is_empty() {
             info!("Stripping excluded methods: {}", excluded_methods.join(", "));
         }
+        for method in &typ.methods {
+            if method.binding_exclusion_reason.as_deref() == Some("alef(skip)") {
+                api.docs_only.add_rust_method(&typ.name, method.clone());
+            }
+        }
         typ.methods.retain(|m| !m.binding_excluded);
     }
 

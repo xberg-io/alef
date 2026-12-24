@@ -128,6 +128,7 @@ pub(crate) fn make_field(name: &str, ty: TypeRef, optional: bool, typed_default:
 
 pub(crate) fn empty_api() -> ApiSurface {
     ApiSurface {
+        docs_only: Default::default(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),
         types: vec![],
@@ -160,6 +161,7 @@ sources = ["src/lib.rs"]
 
 pub(crate) fn make_minimal_api(version: &str) -> ApiSurface {
     ApiSurface {
+        docs_only: Default::default(),
         crate_name: "mylib".to_string(),
         version: version.to_string(),
         types: vec![],

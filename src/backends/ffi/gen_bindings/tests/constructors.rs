@@ -10,6 +10,7 @@ use crate::core::ir::*;
 /// Build an ApiSurface with an opaque type that has a static `new` constructor.
 fn opaque_with_constructor_api() -> ApiSurface {
     ApiSurface {
+        docs_only: Default::default(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),
         types: vec![
@@ -460,6 +461,7 @@ fn test_opaque_constructor_only_for_opaque_types() {
 /// `Result<Self, E>`).  This mirrors a real crate's `MetaSchema::compile`.
 fn opaque_with_named_constructor_api() -> ApiSurface {
     ApiSurface {
+        docs_only: Default::default(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),
         types: vec![TypeDef {

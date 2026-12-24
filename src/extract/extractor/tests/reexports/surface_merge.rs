@@ -197,6 +197,7 @@ fn test_merge_surface_extendr_registration_fails_closed_for_inherited_module_cfg
 #[test]
 fn test_merge_surface_no_duplicates() {
     let mut dst = ApiSurface {
+        docs_only: Default::default(),
         crate_name: "test".into(),
         version: "0.1.0".into(),
         types: vec![TypeDef {
@@ -240,6 +241,7 @@ fn test_merge_surface_no_duplicates() {
     };
 
     let src = ApiSurface {
+        docs_only: Default::default(),
         crate_name: "test".into(),
         version: "0.1.0".into(),
         types: vec![
@@ -322,6 +324,7 @@ fn test_merge_surface_no_duplicates() {
 #[test]
 fn test_merge_surface_filtered() {
     let mut dst = ApiSurface {
+        docs_only: Default::default(),
         crate_name: "test".into(),
         version: "0.1.0".into(),
         types: vec![],
@@ -337,6 +340,7 @@ fn test_merge_surface_filtered() {
     };
 
     let src = ApiSurface {
+        docs_only: Default::default(),
         crate_name: "test".into(),
         version: "0.1.0".into(),
         types: vec![
@@ -418,6 +422,7 @@ fn test_merge_surface_filtered() {
 #[test]
 fn test_merge_surface_includes_functions_and_enums() {
     let mut dst = ApiSurface {
+        docs_only: Default::default(),
         crate_name: "dst".into(),
         version: "0.1.0".into(),
         types: vec![],
@@ -433,6 +438,7 @@ fn test_merge_surface_includes_functions_and_enums() {
     };
 
     let src = ApiSurface {
+        docs_only: Default::default(),
         crate_name: "src".into(),
         version: "0.1.0".into(),
         types: vec![],
@@ -498,6 +504,7 @@ fn test_merge_surface_includes_functions_and_enums() {
 #[test]
 fn test_merge_surface_filtered_includes_functions_and_enums() {
     let mut dst = ApiSurface {
+        docs_only: Default::default(),
         crate_name: "dst".into(),
         version: "0.1.0".into(),
         types: vec![],
@@ -513,6 +520,7 @@ fn test_merge_surface_filtered_includes_functions_and_enums() {
     };
 
     let src = ApiSurface {
+        docs_only: Default::default(),
         crate_name: "src".into(),
         version: "0.1.0".into(),
         types: vec![],

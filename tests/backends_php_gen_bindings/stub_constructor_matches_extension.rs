@@ -36,6 +36,7 @@ fn json_field_is_excluded_from_constructor_but_reachable_via_getter() {
     let backend = PhpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -142,6 +143,7 @@ fn bytes_field_is_a_plain_constructor_param_without_a_promoted_property() {
     let backend = PhpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -228,6 +230,7 @@ fn optional_json_field_is_a_plain_constructor_param_and_reachable_via_getter() {
     let backend = PhpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),

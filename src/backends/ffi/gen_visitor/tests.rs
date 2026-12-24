@@ -54,6 +54,7 @@ fn bridge_config(
 
 fn protocol_api(context_name: &str, result_name: &str, default_variant: &str) -> ApiSurface {
     ApiSurface {
+        docs_only: Default::default(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),
         types: vec![TypeDef {
@@ -235,6 +236,7 @@ fn visitor_bindings_use_derived_default_result_variant() {
         Some("RenderDecision"),
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),
         types: vec![TypeDef {

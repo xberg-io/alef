@@ -10,6 +10,7 @@ fn test_error_types() {
     let backend = GoBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -83,6 +84,7 @@ fn coded_error_keeps_the_native_message_and_still_matches_its_sentinel() {
     let backend = GoBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -157,6 +159,7 @@ fn test_async_function() {
     let backend = GoBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),

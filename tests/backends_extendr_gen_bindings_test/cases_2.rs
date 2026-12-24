@@ -5,6 +5,7 @@ fn test_generated_header() {
     let backend = ExtendrBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),
@@ -85,6 +86,7 @@ fn test_generated_header() {
 fn r_method_wrappers_bind_self_without_mutating_method_environment() {
     let backend = ExtendrBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -236,6 +238,7 @@ fn test_opaque_type_generates_inner_field_and_delegates() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -395,6 +398,7 @@ fn extendr_param_non_mut_emits_let_immut() {
 #[test]
 fn extendr_underscore_prefix_stripped_from_r_params() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -535,6 +539,7 @@ fn test_emits_reference_for_named_non_opaque_struct_params() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -646,6 +651,7 @@ fn methods_with_vec_struct_params_are_excluded_from_extendr_impl() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),

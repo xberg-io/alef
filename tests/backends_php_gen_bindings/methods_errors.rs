@@ -5,6 +5,7 @@ fn test_methods_generation() {
     let backend = PhpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -150,6 +151,7 @@ fn test_error_types() {
     let backend = PhpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -248,6 +250,7 @@ fn test_async_function() {
     let backend = PhpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -357,6 +360,7 @@ fn test_cfg_gated_async_function() {
     let backend = PhpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -470,6 +474,7 @@ fn test_opaque_type() {
     let backend = PhpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -564,6 +569,7 @@ fn test_default_config() {
     let backend = PhpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),

@@ -244,6 +244,7 @@ mod tests {
 
     fn empty_surface() -> ApiSurface {
         ApiSurface {
+            docs_only: Default::default(),
             crate_name: "my_crate".into(),
             version: "0.1.0".into(),
             types: vec![],

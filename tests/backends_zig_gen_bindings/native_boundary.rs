@@ -32,6 +32,7 @@ fn from_json_params_check_null_and_defer_handle_cleanup() {
         version: Default::default(),
     };
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -113,6 +114,7 @@ type = "*const std::ffi::c_char"
     let config = cfg.resolve().expect("test config must resolve").remove(0);
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),

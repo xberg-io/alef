@@ -143,6 +143,7 @@ fn test_generate_public_api_creates_all_files() {
     let backend = RustlerBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),
@@ -336,6 +337,7 @@ fn test_native_ex_has_all_nif_stubs() {
     let backend = RustlerBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),
@@ -476,6 +478,7 @@ fn test_struct_module_has_defstruct() {
     let backend = RustlerBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),
@@ -636,6 +639,7 @@ fn test_main_module_has_method_wrappers() {
     let backend = RustlerBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),
@@ -707,6 +711,7 @@ fn test_opaque_types_not_get_struct_module() {
     let backend = RustlerBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),
@@ -778,6 +783,7 @@ fn test_simple_enum_module_has_type_and_accessors() {
     let backend = RustlerBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),
@@ -890,6 +896,7 @@ fn test_generate_bindings_nif_init_uses_native_module() {
     let backend = RustlerBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),
@@ -961,6 +968,7 @@ fn test_builtin_type_function_variant_uses_safe_type_name() {
     let backend = RustlerBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),
@@ -1060,6 +1068,7 @@ fn test_native_ex_emits_force_build_guard() {
     let backend = RustlerBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),
@@ -1103,6 +1112,7 @@ fn test_reserved_attr_doc_variant_uses_safe_name() {
     let backend = RustlerBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),
@@ -1230,6 +1240,7 @@ fn test_trailing_optional_params_emit_keyword_opts_function() {
     }
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),
@@ -1314,6 +1325,7 @@ fn test_defstruct_string_fields_default_to_nil() {
     let backend = RustlerBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),
@@ -1416,6 +1428,7 @@ fn make_function_with_doc(name: &str, doc: &str) -> FunctionDef {
 fn render_native_ex(functions: Vec<FunctionDef>) -> String {
     let backend = RustlerBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),
@@ -1531,6 +1544,7 @@ fn test_wrapper_module_doc_uses_full_first_paragraph_summary() {
     let backend = RustlerBackend;
     let doc = "Convert markup conversion, returning\na ConversionResult.\n\n# Arguments\n\n* `html` - Input.";
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),
@@ -1674,6 +1688,7 @@ fn make_error_with_methods() -> ErrorDef {
 fn error_methods_emit_nif_shims_in_lib_rs() {
     let backend = RustlerBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -1712,6 +1727,7 @@ fn error_methods_emit_nif_shims_in_lib_rs() {
 fn error_methods_emit_elixir_spec_and_def_wrappers() {
     let backend = RustlerBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -1766,6 +1782,7 @@ fn error_methods_emit_elixir_spec_and_def_wrappers() {
 fn error_methods_emit_matching_native_ex_stubs() {
     let backend = RustlerBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -1892,6 +1909,7 @@ fn opaque_static_constructor_wraps_return_in_struct() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -2033,6 +2051,7 @@ mod trait_bridge;
 #[test]
 fn async_nifs_share_one_process_wide_runtime() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),
@@ -2163,6 +2182,7 @@ fn streaming_adapter_emits_the_shared_nif_runtime() {
 #[test]
 fn bytes_fields_and_returns_cross_as_erlang_binaries() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),
@@ -2243,6 +2263,7 @@ fn bytes_fields_and_returns_cross_as_erlang_binaries() {
 #[test]
 fn numeric_vec_u8_fields_stay_lists() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),

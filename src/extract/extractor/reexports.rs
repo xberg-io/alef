@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::core::ir::ApiSurface;
+use crate::core::ir::{ApiSurface, DocsOnly};
 use anyhow::Result;
 use syn;
 
@@ -201,10 +201,19 @@ pub(crate) fn combine_cfg(item_cfg: Option<String>, outer_cfg: &Option<String>) 
     }
 }
 
+/// Moves the docs-only methods of a merged type along with it. A sibling's hidden modules are not
+/// carried: naming an item in a `pub use` publishes it. ~keep
+fn carry_rust_methods(dst: &mut ApiSurface, src: &mut DocsOnly, type_name: &str) {
+    for method in src.rust_methods.remove(type_name).unwrap_or_default() {
+        dst.docs_only.add_rust_method(type_name, method);
+    }
+}
+
 /// Merge all items from `src` into `dst`, skipping duplicates.
-pub(crate) fn merge_surface(dst: &mut ApiSurface, src: ApiSurface, cfg: Option<String>) {
+pub(crate) fn merge_surface(dst: &mut ApiSurface, mut src: ApiSurface, cfg: Option<String>) {
     for mut ty in src.types {
         if !dst.types.iter().any(|t| t.name == ty.name) {
+            carry_rust_methods(dst, &mut src.docs_only, &ty.name);
             ty.cfg = combine_cfg(ty.cfg, &cfg);
             dst.types.push(ty);
         }
@@ -224,9 +233,10 @@ pub(crate) fn merge_surface(dst: &mut ApiSurface, src: ApiSurface, cfg: Option<S
 }
 
 /// Merge only items whose name is in `names` from `src` into `dst`.
-pub(crate) fn merge_surface_filtered(dst: &mut ApiSurface, src: ApiSurface, names: &[String], cfg: Option<String>) {
+pub(crate) fn merge_surface_filtered(dst: &mut ApiSurface, mut src: ApiSurface, names: &[String], cfg: Option<String>) {
     for mut ty in src.types {
         if names.contains(&ty.name) && !dst.types.iter().any(|t| t.name == ty.name) {
+            carry_rust_methods(dst, &mut src.docs_only, &ty.name);
             ty.cfg = combine_cfg(ty.cfg, &cfg);
             dst.types.push(ty);
         }
@@ -358,6 +368,15 @@ fn apply_named_reexports(
     }
 }
 
+fn is_doc_hidden(attrs: &[syn::Attribute]) -> bool {
+    super::helpers::extract_binding_exclusion_reason(attrs).as_deref() == Some("doc(hidden)")
+}
+
+fn record_hidden_module(surface: &mut ApiSurface, crate_name: &str, module_path: &str) {
+    let prefix = super::helpers::build_rust_path(crate_name, module_path, "");
+    surface.docs_only.hidden_module_prefixes.insert(prefix);
+}
+
 /// Extract a `mod` declaration and recursively process its contents.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn extract_module(
@@ -410,6 +429,11 @@ pub(crate) fn extract_module(
         (0, 0, 0, 0)
     };
 
+    // A glob re-export flattens the module into its parent, which publishes everything in it. ~keep
+    if !has_glob_reexport && is_doc_hidden(&item_mod.attrs) {
+        record_hidden_module(surface, crate_name, &new_module_path);
+    }
+
     let mut rwa = ahash::AHashSet::new();
     if let Some((_, items)) = &item_mod.content {
         let _result_context = super::helpers::ResultModuleContextGuard::enter_child(items, &mod_name);
@@ -456,6 +480,9 @@ pub(crate) fn extract_module(
                     .with_context(|| format!("Failed to read module file: {}", candidate.display()))?;
                 let file = syn::parse_file(&content)
                     .with_context(|| format!("Failed to parse module file: {}", candidate.display()))?;
+                if !has_glob_reexport && is_doc_hidden(&file.attrs) {
+                    record_hidden_module(surface, crate_name, &new_module_path);
+                }
                 let mut rwa2 = ahash::AHashSet::new();
                 let _result_context = super::helpers::ResultModuleContextGuard::enter_child(&file.items, &mod_name);
                 super::extract_items(

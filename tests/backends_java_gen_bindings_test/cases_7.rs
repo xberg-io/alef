@@ -67,6 +67,7 @@ fn options_field_visitor_context_type_with_lifetime_params_is_still_bound() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -344,6 +345,7 @@ fn test_facade_no_java_lang_imports() {
     let backend = JavaBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -478,6 +480,7 @@ type = "CrawlRequest"
     );
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "crawl_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -629,6 +632,7 @@ fn java_untagged_wrapper_without_text_types_does_not_emit_text_method() {
     let config = make_test_config("dev.test");
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -668,6 +672,7 @@ fn java_untagged_wrapper_with_text_types_emits_text_method() {
     let config = resolved_with_text_types(&["AssistantContent"]);
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),

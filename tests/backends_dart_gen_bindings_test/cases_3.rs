@@ -23,6 +23,7 @@ fn multiple_trait_bridges_emit_multiple_abstract_classes() {
         )],
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -117,6 +118,7 @@ fn excluded_trait_bridge_emits_empty_traits_dart_stub() {
         )],
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -179,6 +181,7 @@ fn traits_dart_includes_typed_data_import_for_bytes_param() {
         )],
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -221,6 +224,7 @@ fn traits_dart_doc_comment_shows_registration_pattern() {
         )],
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -276,6 +280,7 @@ fn dart_traits_preserve_excluded_named_type_as_explicit_bridge_type() {
         "demo_crate::types::hidden::HiddenDocument".to_string(),
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -330,6 +335,7 @@ fn dart_bridge_class_emits_register_unregister_clear_wrappers_when_all_configure
         )],
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -389,6 +395,7 @@ fn dart_bridge_class_does_not_emit_unregister_or_clear_when_not_configured() {
         )],
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -420,6 +427,7 @@ fn dart_bridge_class_does_not_emit_unregister_or_clear_when_not_configured() {
 #[ignore = "FRB style: types/enums/errors are emitted by flutter_rust_bridge, not alef"]
 fn enum_variant_named_default_is_escaped() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -503,6 +511,7 @@ fn enum_variant_named_default_is_escaped() {
 #[ignore = "FRB style: types/enums/errors are emitted by flutter_rust_bridge, not alef"]
 fn tuple_variant_with_numeric_field_name_is_escaped() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -573,6 +582,7 @@ fn tuple_variant_with_numeric_field_name_is_escaped() {
 #[ignore = "FRB style: types/enums/errors are emitted by flutter_rust_bridge, not alef"]
 fn error_message_template_strips_placeholders_and_escapes_special_chars() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),

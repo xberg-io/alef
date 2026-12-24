@@ -132,6 +132,7 @@ namespace = "dev.sample_crate"
             ..Default::default()
         };
         let api = crate::core::ir::ApiSurface {
+            docs_only: Default::default(),
             unresolved_modules: Vec::new(),
             crate_name: "demo".into(),
             version: "0.1.0".into(),
@@ -160,6 +161,7 @@ namespace = "dev.sample_crate"
             ..Default::default()
         };
         crate::core::ir::ApiSurface {
+            docs_only: Default::default(),
             unresolved_modules: Vec::new(),
             crate_name: "demo".into(),
             version: "0.1.0".into(),
@@ -310,6 +312,7 @@ exclude_types = ["Loader"]
             ..Default::default()
         };
         let api = crate::core::ir::ApiSurface {
+            docs_only: Default::default(),
             unresolved_modules: Vec::new(),
             crate_name: "demo".into(),
             version: "0.1.0".into(),
@@ -634,6 +637,7 @@ register_fn = "register_backend"
 
     fn api_with_types(types: Vec<crate::core::ir::TypeDef>) -> crate::core::ir::ApiSurface {
         crate::core::ir::ApiSurface {
+            docs_only: Default::default(),
             unresolved_modules: Vec::new(),
             crate_name: "demo".into(),
             version: "0.1.0".into(),

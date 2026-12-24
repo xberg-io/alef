@@ -65,6 +65,7 @@ fn test_basic_generation() {
     let backend = GoBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -256,6 +257,7 @@ fn test_basic_generation() {
 #[test]
 fn bytes_params_are_pinned_before_c_calls() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -430,6 +432,7 @@ module = "github.com/test/test-lib"
         version: Default::default(),
     };
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -477,6 +480,7 @@ fn test_type_mapping() {
     let backend = GoBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -563,6 +567,7 @@ fn test_enum_generation() {
     let backend = GoBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -676,6 +681,7 @@ fn test_generated_header() {
     let backend = GoBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -713,6 +719,7 @@ fn test_methods_generation() {
     let backend = GoBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),

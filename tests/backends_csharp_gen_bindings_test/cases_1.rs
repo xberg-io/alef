@@ -5,6 +5,7 @@ fn test_basic_generation() {
     let backend = CsharpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "sample_crate".to_string(),
         version: "0.1.0".to_string(),
@@ -384,6 +385,7 @@ fn test_ffi_excluded_types_are_not_generated_for_pinvoke() {
         version: Default::default(),
     };
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -432,6 +434,7 @@ fn test_opaque_method_return_wraps_handle_without_to_json() {
     let backend = CsharpBackend;
     let config = minimal_csharp_config("test");
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),
@@ -529,6 +532,7 @@ fn bool_param_call_site_matches_the_c_int_pinvoke_declaration() {
     let backend = CsharpBackend;
     let config = minimal_csharp_config("test");
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),
@@ -649,6 +653,7 @@ fn test_fallible_unit_opaque_method_checks_last_error_code() {
     let backend = CsharpBackend;
     let config = minimal_csharp_config("test");
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),

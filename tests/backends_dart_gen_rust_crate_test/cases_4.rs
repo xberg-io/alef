@@ -16,6 +16,7 @@ fn trait_callbacks_share_one_process_wide_runtime() {
         )],
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),

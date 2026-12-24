@@ -4,6 +4,7 @@ use super::*;
 #[test]
 fn cargo_toml_multi_line_features_is_valid_toml() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "sample-language-pack".into(),
         version: "0.1.0".into(),
@@ -57,6 +58,7 @@ fn function_with_vec_tagged_enum_param_uses_json_deserial() {
     );
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -150,6 +152,7 @@ fn serde_struct_primitive_and_vec_primitive_getters_avoid_the_json_round_trip() 
     );
     ty.has_serde = true;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),

@@ -5,6 +5,7 @@ fn test_type_with_methods_and_fields() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -156,6 +157,7 @@ fn test_multiline_doc_comment_is_valid_rbs() {
     let multiline_doc = "First line of the doc.\n\nSecond paragraph here.\nThird line.".to_string();
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -280,6 +282,7 @@ fn test_module_naming_from_crate_name() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my_awesome_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -332,6 +335,7 @@ output = "packages/ruby/sig/"
 fn test_rbs_uses_original_public_name_for_suffixed_async_helper() {
     let backend = MagnusBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),

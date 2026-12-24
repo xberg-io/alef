@@ -110,6 +110,7 @@ fn type_with_field(name: &str, field: FieldDef) -> TypeDef {
 
 fn api_with_types(types: Vec<TypeDef>) -> ApiSurface {
     ApiSurface {
+        docs_only: Default::default(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
         types,

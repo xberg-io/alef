@@ -236,6 +236,7 @@ mod unimplemented_body_matches_signature_tests {
 
     fn empty_api() -> ApiSurface {
         ApiSurface {
+            docs_only: Default::default(),
             crate_name: "test_lib".to_string(),
             version: "0.1.0".to_string(),
             types: vec![],

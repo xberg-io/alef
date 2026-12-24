@@ -64,6 +64,7 @@ fn mirror_error_introspection_uses_safe_from_conversion_not_transmute() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -209,6 +210,7 @@ fn mirror_error_from_impl_handles_optional_string_duration_and_sanitized_fields(
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -406,6 +408,7 @@ fn mirror_error_from_impl_uses_tuple_syntax_for_tuple_variants() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),

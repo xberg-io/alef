@@ -99,6 +99,7 @@ package = "dev.example"
         version: Default::default(),
     };
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -159,6 +160,7 @@ fn test_duplicate_error_variant_exception_classes_are_emitted_once() {
         doc: "Depth limit exceeded.".to_string(),
     };
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -226,6 +228,7 @@ fn test_package_default_when_unconfigured() {
     let backend = JavaBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my_lib".to_string(),
         version: "1.0.0".to_string(),
@@ -268,6 +271,7 @@ fn test_optional_field_defaults_in_builder() {
     let backend = JavaBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -655,6 +659,7 @@ fn test_no_standalone_builder_java_file_emitted() {
     }
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),

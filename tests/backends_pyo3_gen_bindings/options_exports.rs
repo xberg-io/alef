@@ -76,6 +76,7 @@ fn test_return_type_exported_from_native_module_not_options() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my_lib".to_string(),
         version: "1.0.0".to_string(),
@@ -332,6 +333,7 @@ fn test_api_py_imports_config_dto_with_self_returning_method_from_options() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my_lib".to_string(),
         version: "1.0.0".to_string(),
@@ -520,6 +522,7 @@ fn test_typeddict_style_reexports_only_listed_results_as_native() {
 
     let backend = Pyo3Backend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my_lib".to_string(),
         version: "1.0.0".to_string(),

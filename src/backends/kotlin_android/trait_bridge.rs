@@ -292,6 +292,7 @@ pub fn gen_trait_bridge_object(
     use crate::core::ir::ApiSurface;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         crate_name: "test_crate".to_string(),
         version: "0.0.0".to_string(),
         types: vec![],

@@ -140,6 +140,7 @@ fn make_async_method_napi(name: &str, return_type: TypeRef) -> MethodDef {
 
 fn make_api_napi() -> ApiSurface {
     ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),
@@ -419,6 +420,7 @@ fn test_capsule_types_dts_generation() {
     );
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "sample_pack".to_string(),
         version: "1.0.0".to_string(),
@@ -558,6 +560,7 @@ fn test_capsule_types_method_on_opaque_dts() {
     );
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "sample_pack".to_string(),
         version: "1.0.0".to_string(),

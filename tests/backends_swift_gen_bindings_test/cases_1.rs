@@ -10,6 +10,7 @@ fn struct_with_primitive_fields_emits_public_struct() {
         ],
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -72,6 +73,7 @@ fn rust_bridge_constructor_omits_binding_excluded_fields() {
     ty.has_stripped_cfg_fields = true;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -135,6 +137,7 @@ fn swift_codegen_includes_cfg_default_features_in_field_filtering() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -186,6 +189,7 @@ fn swift_codegen_includes_cfg_default_features_in_field_filtering() {
 #[test]
 fn struct_with_optional_array_and_dict_fields() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -233,6 +237,7 @@ fn struct_with_serde_derives_codable() {
     ty.has_default = true;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -274,6 +279,7 @@ fn primitive_only_serde_struct_without_default_emits_direct_bulk_constructor() {
     ty.has_default = false;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -312,6 +318,7 @@ fn primitive_only_serde_struct_without_default_emits_direct_bulk_constructor() {
 #[test]
 fn empty_struct_emits_single_line() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -338,6 +345,7 @@ fn empty_struct_emits_single_line() {
 #[test]
 fn unit_only_enum_emits_lower_camel_cases() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -418,6 +426,7 @@ fn unit_only_enum_emits_lower_camel_cases() {
 #[test]
 fn data_bearing_enum_emits_associated_values() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -498,6 +507,7 @@ fn data_bearing_enum_emits_associated_values() {
 #[test]
 fn unit_enum_escapes_swift_keyword_variants_with_backticks() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -612,6 +622,7 @@ fn unit_enum_escapes_swift_keyword_variants_with_backticks() {
 #[test]
 fn data_variant_serde_enum_with_bridge_safe_fields_emits_codable() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -701,6 +712,7 @@ fn data_variant_serde_enum_with_bridge_safe_fields_emits_codable() {
 #[test]
 fn sync_function_emits_public_static_func() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -750,6 +762,7 @@ fn sync_function_emits_public_static_func() {
 #[test]
 fn async_function_emits_async_keyword() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),

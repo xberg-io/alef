@@ -13,6 +13,7 @@ fn cargo_toml_does_not_include_anyhow_with_trait_bridges() {
         )],
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -47,6 +48,7 @@ fn cargo_toml_does_not_include_anyhow_with_trait_bridges() {
 #[test]
 fn cargo_toml_does_not_include_serde_json() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -91,6 +93,7 @@ stub_methods = ["process_bytes_batch"]
     let config = cfg.resolve().expect("test config must resolve").remove(0);
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -182,6 +185,7 @@ fn opaque_method_named_param_with_is_ref_passes_by_reference() {
     process.error_type = Some("Error".to_string());
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -277,6 +281,7 @@ fn sanitized_string_cow_field_roundtrips_in_from_mirror_to_core_impl() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -317,6 +322,7 @@ fn opaque_method_vec_string_param_with_is_ref_bridges_to_str_slice() {
     ensure_with_error.error_type = Some("Error".to_string());
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -407,6 +413,7 @@ fn sanitized_string_non_cow_field_falls_back_to_default_in_from_mirror_to_core_i
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -452,6 +459,7 @@ fn mirror_struct_field_with_rustdoc_emits_triple_slash_above_field() {
     ty.doc = String::new();
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -481,6 +489,7 @@ fn mirror_struct_with_rustdoc_emits_triple_slash_above_attribute() {
     ty.doc = "Top-level news article.\nUsed by the article extractor.".to_string();
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -509,6 +518,7 @@ fn mirror_struct_without_rustdoc_omits_doc_comments() {
     let ty = make_type("Plain", vec![make_field("value", TypeRef::String, false)]);
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -538,6 +548,7 @@ fn mirror_struct_without_rustdoc_omits_doc_comments() {
 #[test]
 fn mirror_enum_unit_variants_emit_rustdoc_per_variant() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -625,6 +636,7 @@ fn mirror_enum_unit_variants_emit_rustdoc_per_variant() {
 #[test]
 fn mirror_enum_data_variant_field_emits_rustdoc() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -699,6 +711,7 @@ fn mirror_multi_line_rustdoc_emits_one_triple_slash_per_line() {
     ty.doc = "First line.\n\nSecond line after a blank.".to_string();
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -738,6 +751,7 @@ fn opaque_wrapper_cfg_widens_to_include_android_x86_64() {
     );
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),

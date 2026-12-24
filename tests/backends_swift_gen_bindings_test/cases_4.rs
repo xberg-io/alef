@@ -3,6 +3,7 @@ use super::*;
 #[test]
 fn swift_string_param_not_wrapped() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "syn".into(),
         version: "0.1.0".into(),
@@ -134,6 +135,7 @@ fn first_class_struct_emits_instance_methods() {
 
     let cfg = make_config();
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -238,6 +240,7 @@ fn opaque_type_returned_from_free_function_emits_forwarder() {
         .insert("Language".to_string(), "external_runtime::Language".to_string());
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -362,6 +365,7 @@ fn every_public_type_is_reachable_from_xberg_module() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -442,6 +446,7 @@ fn swift_drops_a_cfg_gated_method_from_the_rust_bridge_and_the_swift_facade_toge
     ];
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),

@@ -5,6 +5,7 @@ fn test_error_types() {
     let backend = WasmBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -73,6 +74,7 @@ fn test_opaque_type() {
     let backend = WasmBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -131,6 +133,7 @@ fn test_opaque_type_configured_in_config() {
     let backend = WasmBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -242,6 +245,7 @@ fn test_opaque_type_filter_simple_newtype_not_excluded() {
     let backend = WasmBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -325,6 +329,7 @@ fn test_opaque_type_filter_generic_path_excluded() {
     let backend = WasmBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -390,6 +395,7 @@ fn test_exclude_functions() {
     let backend = WasmBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -469,6 +475,7 @@ fn test_exclude_types() {
     let backend = WasmBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -616,6 +623,7 @@ fn async_typed_config_omits_unused_input_dto_without_hiding_public_wrapper() {
 fn test_exclude_fields_removes_wasm_struct_field() {
     let backend = WasmBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),

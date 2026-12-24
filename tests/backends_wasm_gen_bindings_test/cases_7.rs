@@ -11,6 +11,7 @@ fn has_default_non_convertible_type_derives_default_not_delegating_impl() {
     let backend = WasmBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -157,6 +158,7 @@ fn test_wasm_owned_bytes_field_conversion_moves_instead_of_copying() {
         ..FunctionDef::default()
     };
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -218,6 +220,7 @@ fn test_wasm_map_of_bytes_field_walks_js_object_without_serde() {
         ..FunctionDef::default()
     };
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),

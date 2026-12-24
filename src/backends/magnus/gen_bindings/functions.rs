@@ -82,6 +82,7 @@ gem_name = "test_lib"
         let func = simple_func("process", false);
         let mapper = crate::backends::magnus::type_map::MagnusMapper;
         let api = crate::core::ir::ApiSurface {
+            docs_only: Default::default(),
             crate_name: "test_lib".to_string(),
             version: "0.1.0".to_string(),
             types: vec![],
@@ -112,6 +113,7 @@ gem_name = "test_lib"
         let func = simple_func("process", true);
         let mapper = crate::backends::magnus::type_map::MagnusMapper;
         let api = crate::core::ir::ApiSurface {
+            docs_only: Default::default(),
             crate_name: "test_lib".to_string(),
             version: "0.1.0".to_string(),
             types: vec![],
@@ -216,6 +218,7 @@ gem_name = "test_lib"
     fn gen_module_init_emits_magnus_init_attr() {
         let config = make_config();
         let api = crate::core::ir::ApiSurface {
+            docs_only: Default::default(),
             crate_name: "test_lib".to_string(),
             version: "0.1.0".to_string(),
             types: vec![],
@@ -264,6 +267,7 @@ gem_name = "test_lib"
         let config = make_config();
         let gated = zero_arg_func("count_tokens", Some(r#"feature = "tokenizer""#));
         let api = crate::core::ir::ApiSurface {
+            docs_only: Default::default(),
             crate_name: "test_lib".to_string(),
             version: "0.1.0".to_string(),
             types: vec![],
@@ -307,6 +311,7 @@ gem_name = "test_lib"
         let config = make_config();
         let ungated = zero_arg_func("completion_cost", None);
         let api = crate::core::ir::ApiSurface {
+            docs_only: Default::default(),
             crate_name: "test_lib".to_string(),
             version: "0.1.0".to_string(),
             types: vec![],

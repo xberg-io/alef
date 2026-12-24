@@ -208,6 +208,7 @@ mod trait_bridge {
 
     fn make_api() -> ApiSurface {
         ApiSurface {
+            docs_only: Default::default(),
             unresolved_modules: Vec::new(),
             crate_name: "my-lib".to_string(),
             version: "1.0.0".to_string(),
@@ -674,6 +675,7 @@ mod trait_bridge {
         let backend = ExtendrBackend;
 
         let api = ApiSurface {
+            docs_only: Default::default(),
             unresolved_modules: Vec::new(),
             crate_name: "test_lib".to_string(),
             version: "0.1.0".to_string(),

@@ -25,6 +25,7 @@ fn test_basic_generation() {
     let backend = NapiBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -225,6 +226,7 @@ fn test_bytes_struct_fields_use_jsbytes_and_modern_ts_types() {
     let backend = NapiBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -302,6 +304,7 @@ fn test_bytes_struct_fields_use_jsbytes_and_modern_ts_types() {
 fn dts_preserves_native_argument_order_for_defaultable_config_param() {
     let backend = NapiBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -438,6 +441,7 @@ fn test_type_mapping() {
     let backend = NapiBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -517,6 +521,7 @@ fn test_enum_generation() {
     let backend = NapiBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -628,6 +633,7 @@ fn test_binding_excluded_field_is_hidden_from_napi_api() {
     hidden.binding_exclusion_reason = Some("marked with #[alef(skip)]".to_string());
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -735,6 +741,7 @@ fn test_generated_header() {
     let backend = NapiBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),

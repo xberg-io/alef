@@ -210,6 +210,7 @@ fn make_plain_enum_variant(name: &str, serde_rename: Option<&str>) -> EnumVarian
 fn generate_plain_enum_content(serde_rename_all: Option<&str>, serde_rename: Option<&str>) -> String {
     let backend = JavaBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),

@@ -74,6 +74,7 @@ fn render(api: ApiSurface) -> String {
 #[test]
 fn struct_fields_emit_zig_doc_comments_above_declaration() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -149,6 +150,7 @@ fn struct_fields_emit_zig_doc_comments_above_declaration() {
 #[test]
 fn unit_enum_variants_emit_zig_doc_comments_above_tag() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -226,6 +228,7 @@ fn unit_enum_variants_emit_zig_doc_comments_above_tag() {
 #[test]
 fn tagged_enum_variants_emit_zig_doc_comments() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),

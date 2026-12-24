@@ -63,6 +63,7 @@ fn make_param(name: &str, ty: TypeRef) -> ParamDef {
 
 fn make_basic_api() -> ApiSurface {
     ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),

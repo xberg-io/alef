@@ -9,6 +9,7 @@ fn test_pyi_annotates_json_fields_as_str_not_dict() {
     let backend = Pyo3Backend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),

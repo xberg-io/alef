@@ -26,6 +26,7 @@ fn type_has_default_lookup_returns_correct_value() {
     use crate::core::ir::ApiSurface;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "1.0.0".to_string(),

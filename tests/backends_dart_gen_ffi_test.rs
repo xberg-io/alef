@@ -50,6 +50,7 @@ fn make_function(name: &str, params: Vec<ParamDef>, return_type: TypeRef, error_
 
 fn make_empty_api() -> ApiSurface {
     ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),

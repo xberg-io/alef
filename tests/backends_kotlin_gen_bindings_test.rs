@@ -140,6 +140,7 @@ fn make_type(name: &str, fields: Vec<FieldDef>) -> TypeDef {
 #[test]
 fn struct_emits_data_class() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -176,6 +177,7 @@ fn struct_emits_data_class() {
 #[test]
 fn function_emits_object_member() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -225,6 +227,7 @@ fn function_emits_object_member() {
 #[test]
 fn unit_enum_emits_enum_class() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -304,6 +307,7 @@ fn unit_enum_emits_enum_class() {
 #[test]
 fn optional_field_uses_kotlin_nullable() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -332,6 +336,7 @@ fn optional_field_uses_kotlin_nullable() {
 #[test]
 fn async_function_emits_suspend() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -381,6 +386,7 @@ fn async_function_emits_suspend() {
 #[test]
 fn unit_error_variant_emits_sealed_class() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -442,6 +448,7 @@ fn unit_error_variant_emits_sealed_class() {
 #[test]
 fn error_variant_with_fields_emits_data_class() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -491,6 +498,7 @@ fn error_sealed_class_with_methods_emits_abstract_properties() {
     use alef::core::ir::ReceiverKind;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -612,6 +620,7 @@ fn error_sealed_class_with_methods_emits_abstract_properties() {
 #[test]
 fn function_imports_native_facade() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -743,6 +752,7 @@ type = "ChatCompletionRequest"
         version: Default::default(),
     };
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -885,6 +895,7 @@ type = "ChatCompletionRequest"
         version: Default::default(),
     };
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -1006,6 +1017,7 @@ target = "jvm"
         version: Default::default(),
     };
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -1138,6 +1150,7 @@ target = "jvm"
     let graphql_config = opaque_with_method("GraphQLRouteConfig", "playground_enabled");
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -1295,6 +1308,7 @@ target = "jvm"
     }
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -1700,6 +1714,7 @@ fn dto_with_instance_methods_emits_member_functions() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),

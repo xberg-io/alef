@@ -29,6 +29,7 @@ fn test_enum_doc_summary_emits_separate_lines_for_class_and_variants() {
     let backend = CsharpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "testlib".to_string(),
         version: "0.1.0".to_string(),
@@ -171,6 +172,7 @@ fn test_duplicate_variant_names_across_error_enums_do_not_corrupt_files() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "sample_router".to_string(),
         version: "0.1.0".to_string(),
@@ -325,6 +327,7 @@ fn test_duration_millis_converter_file_emitted_when_duration_field_exists() {
     let backend = CsharpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),
@@ -416,6 +419,7 @@ fn test_duration_millis_converter_file_emitted_when_duration_field_exists() {
 fn test_file_scoped_namespace_emitted() {
     let backend = CsharpBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),

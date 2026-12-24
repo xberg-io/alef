@@ -267,6 +267,7 @@ mod tests {
         use crate::core::ir::ApiSurface;
 
         ApiSurface {
+            docs_only: Default::default(),
             unresolved_modules: Vec::new(),
             crate_name: "sample-core".to_string(),
             version: "0.1.0".to_string(),

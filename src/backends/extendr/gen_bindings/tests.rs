@@ -60,6 +60,7 @@ fn make_field(name: &str, ty: TypeRef, optional: bool) -> FieldDef {
 
 fn make_api_surface() -> ApiSurface {
     ApiSurface {
+        docs_only: Default::default(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
         types: vec![TypeDef {

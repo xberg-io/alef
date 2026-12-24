@@ -12,6 +12,7 @@ fn resolved_one(toml: &str) -> ResolvedCrateConfig {
 
 fn make_empty_api() -> ApiSurface {
     ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "mylib".to_string(),
         version: "0.1.0".to_string(),
@@ -161,6 +162,7 @@ fn make_bridge_cfg(trait_name: &str) -> TraitBridgeConfig {
 
 fn make_api() -> ApiSurface {
     ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),
@@ -202,6 +204,7 @@ ffi = "crates/mylib-ffi/src/"
 
     // triggered clippy::manual_unwrap_or in sample-llm-ffi.
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "mylib".to_string(),
         version: "0.1.0".to_string(),

@@ -434,6 +434,7 @@ mod tests {
 
     fn api() -> ApiSurface {
         ApiSurface {
+            docs_only: Default::default(),
             crate_name: "sample".to_string(),
             version: "0.1.0".to_string(),
             types: vec![

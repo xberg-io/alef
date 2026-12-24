@@ -172,6 +172,9 @@ pub fn extract(
 
     paths::validate_no_private_path_leaks(&surface, crate_name, &private_module_paths)?;
 
+    // After every re-export has moved its items to their public paths. ~keep
+    paths::record_hidden_names(&mut surface);
+
     crate::core::ir::validate_constructor_history(&surface)?;
     crate::codegen::error_gen::validate_exception_hierarchy(&surface)?;
     Ok(surface)

@@ -46,8 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and Zig bridges and C snippets set it; hand-written hosts must too (#1236).
 - **Breaking** (C ABI): plugin registration takes ownership of `user_data` only when it succeeds. On any non-zero return (or a 0 handle
   from `*_bridge_new`) `free_user_data` is no longer called and the caller keeps ownership (#1236).
-- **Breaking** (Rust library API): `ErrorVariant` has a new `doc_hidden` field, so code that builds it without
-  `..Default::default()` must set it (#1243).
+- **Breaking** (Rust library API): `ErrorVariant` has a new `doc_hidden` field and `ApiSurface` a new `docs_only`
+  field, so code that builds either without `..Default::default()` must set it (#1243).
 
 ### Added
 
@@ -100,6 +100,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Docs: `#[doc(hidden)]` error variants were still listed on every page. A hidden field also named in
   `[crates.exclude].fields` came back on the Rust page, and hidden enum variants could appear in Rust samples and
   field defaults. Bindings are unchanged (#1243).
+- Docs: the Rust reference page left out `alef(skip)` methods, including those of skipped impl blocks and skipped
+  types, and items of a `#[doc(hidden)]` module were listed on every page. Bindings are unchanged (#1243).
 - Go, C#, Java: a byte field marked `#[serde(with = "…base64…")]` is sent as a Base64 string. URL-safe
   and unpadded codecs, and unmarked `Vec<u8>` fields, keep the integer array (#1242).
 - Java, C#, Kotlin Android: a `#[serde(flatten)]` map of `serde_json::Value` was written as a nested

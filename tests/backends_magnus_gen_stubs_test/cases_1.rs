@@ -5,6 +5,7 @@ fn test_basic_rbs_stubs() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -217,6 +218,7 @@ fn test_tagged_enum_stubs_mirror_module_and_variants() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -378,6 +380,7 @@ fn test_type_mapping_in_stubs() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -480,6 +483,7 @@ fn test_enum_stubs() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -602,6 +606,7 @@ fn test_opaque_type_stubs() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -760,6 +765,7 @@ fn test_rbs_stubs_without_config() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),

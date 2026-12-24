@@ -46,6 +46,7 @@ type = "CompletionRequest"
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo_lib".into(),
         version: "0.1.0".into(),
@@ -176,6 +177,7 @@ fn opaque_type_refmut_method_emits_mut_receiver_in_extern_and_shim() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -241,6 +243,7 @@ fn opaque_type_refmut_method_emits_mut_receiver_in_extern_and_shim() {
 #[test]
 fn no_streaming_adapters_emits_no_extra_blocks() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -298,6 +301,7 @@ fn option_named_return_on_method_uses_map_not_serde_json() {
     );
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -368,6 +372,7 @@ fn bytes_ref_param_on_method_passes_borrowed_slice() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -426,6 +431,7 @@ fn path_param_on_method_converts_to_pathbuf() {
     );
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -463,6 +469,7 @@ fn path_ref_param_on_method_converts_to_path_ref() {
     let extend_method = make_simple_method("extend_from_dir", vec![dir_param], TypeRef::Unit);
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -509,6 +516,7 @@ fn named_method_returns_wrap_optional_refs_and_vectors() {
     );
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -597,6 +605,7 @@ fn named_ref_param_on_method_passes_borrow_of_inner() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -662,6 +671,7 @@ fn vec_string_ref_param_on_method_converts_to_str_slice() {
     m.error_type = Some("Error".to_string());
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -696,6 +706,7 @@ fn vec_string_ref_param_on_method_converts_to_str_slice() {
 #[test]
 fn cargo_toml_two_features_stay_single_line() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".into(),
         version: "0.1.0".into(),
@@ -742,6 +753,7 @@ features = ["serde", "config"]
 #[test]
 fn cargo_toml_three_features_use_multi_line() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".into(),
         version: "0.1.0".into(),

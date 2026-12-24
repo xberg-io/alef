@@ -160,6 +160,7 @@ fn make_trait_type(name: &str, methods: Vec<MethodDef>) -> TypeDef {
 #[test]
 fn error_set_includes_out_of_memory_and_return_type_is_single_error_set() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -241,6 +242,7 @@ fn demo_api_with_error_codes(codes: Option<(u32, u32)>) -> ApiSurface {
         None => (None, None),
     };
     ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),

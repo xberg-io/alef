@@ -4,6 +4,7 @@ use super::*;
 #[ignore = "FRB style: types/enums/errors are emitted by flutter_rust_bridge, not alef"]
 fn struct_with_primitive_fields_emits_class() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -52,6 +53,7 @@ fn struct_with_primitive_fields_emits_class() {
 #[ignore = "FRB style: types/enums/errors are emitted by flutter_rust_bridge, not alef"]
 fn struct_with_optional_vec_map_fields() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -100,6 +102,7 @@ fn struct_with_optional_vec_map_fields() {
 #[ignore = "FRB style: types/enums/errors are emitted by flutter_rust_bridge, not alef"]
 fn empty_struct_emits_empty_class() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -123,6 +126,7 @@ fn empty_struct_emits_empty_class() {
 #[ignore = "FRB style: types/enums/errors are emitted by flutter_rust_bridge, not alef"]
 fn unit_enum_emits_dart_enum() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -206,6 +210,7 @@ fn unit_enum_emits_dart_enum() {
 #[ignore = "FRB style: types/enums/errors are emitted by flutter_rust_bridge, not alef"]
 fn data_bearing_enum_emits_sealed_class() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -297,6 +302,7 @@ fn data_bearing_enum_emits_sealed_class() {
 #[test]
 fn simple_sync_function_emits_static_method() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -366,6 +372,7 @@ fn simple_sync_function_emits_static_method() {
 #[test]
 fn module_file_omits_traits_import_when_no_trait_is_referenced() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -410,6 +417,7 @@ fn module_file_omits_traits_import_when_no_trait_is_referenced() {
 #[test]
 fn module_file_imports_traits_dart_when_a_trait_is_referenced() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -459,6 +467,7 @@ fn module_file_imports_traits_dart_when_a_trait_is_referenced() {
 #[test]
 fn module_file_omits_typed_data_import_when_no_typed_list_type_is_used() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -521,6 +530,7 @@ fn module_file_omits_typed_data_import_when_no_typed_list_type_is_used() {
 #[test]
 fn module_file_routes_bare_typed_list_return_through_frb_import_not_typed_data() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -587,6 +597,7 @@ fn module_file_routes_bare_typed_list_return_through_frb_import_not_typed_data()
 #[test]
 fn download_libs_dart_uses_package_qualified_native_loader_import() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -631,6 +642,7 @@ fn download_libs_dart_uses_package_qualified_native_loader_import() {
 #[test]
 fn download_libs_dart_checks_bundled_lib_before_cache() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -674,6 +686,7 @@ fn default_config_param_uses_default_constructor_for_empty_default_type() {
     let mut pack_config = make_type("PackConfig", vec![]);
     pack_config.has_default = true;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -733,6 +746,7 @@ fn default_config_param_falls_back_to_from_json_for_function_call_defaults() {
     sink_config.has_serde = true;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),

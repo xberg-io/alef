@@ -36,6 +36,7 @@ fn php_rust_output_uses_ext_php_rs_016_apis() {
 fn php_native_and_facade_allow_null_default_config_param() {
     let backend = PhpBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -315,6 +316,7 @@ fn test_basic_generation() {
     let backend = PhpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -505,6 +507,7 @@ fn test_basic_generation() {
 fn type_stubs_honor_php_excludes_and_enum_wire_values() {
     let backend = PhpBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -626,6 +629,7 @@ fn test_type_mapping() {
     let backend = PhpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -704,6 +708,7 @@ fn test_enum_generation() {
     let backend = PhpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -809,6 +814,7 @@ fn test_generated_header() {
     let backend = PhpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),

@@ -7,6 +7,7 @@ use super::*;
 fn enum_and_variant_docs_emitted_as_rustdoc() {
     let backend = NapiBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -98,6 +99,7 @@ fn enum_and_variant_docs_emitted_as_rustdoc() {
 fn function_doc_emitted_as_rustdoc_single_and_multiline() {
     let backend = NapiBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -180,6 +182,7 @@ fn test_vec_vec_string_field_conversion_emits_no_trailing_angle_bracket() {
     let backend = NapiBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -259,6 +262,7 @@ fn test_trait_bridge_function_uses_alias_rust_path_outside_visitor_module() {
         ..Default::default()
     }]);
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -519,6 +523,7 @@ fn napi_constructor_mutex_wraps_when_type_has_mut_methods() {
         ..Default::default()
     };
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),

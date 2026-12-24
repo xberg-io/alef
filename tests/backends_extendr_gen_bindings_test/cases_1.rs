@@ -5,6 +5,7 @@ fn test_basic_generation() {
     let backend = ExtendrBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -191,6 +192,7 @@ fn test_basic_generation() {
 fn options_decoder_uses_configured_type_and_ir_shapes() {
     let backend = ExtendrBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -278,6 +280,7 @@ fn test_type_mapping() {
     let backend = ExtendrBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),
@@ -349,6 +352,7 @@ fn test_enum_generation() {
     let backend = ExtendrBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),
@@ -454,6 +458,7 @@ fn test_emits_binding_to_core_from_impls_for_input_types() {
     let backend = ExtendrBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -605,6 +610,7 @@ fn test_emits_binding_to_core_from_impls_for_input_types() {
 fn test_emits_lossy_from_impls_for_data_variant_enums() {
     let backend = ExtendrBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),

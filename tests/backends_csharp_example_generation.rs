@@ -27,6 +27,7 @@ fn test_generated_code_example() {
     let backend = CsharpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "sample_crate".to_string(),
         version: "0.1.0".to_string(),

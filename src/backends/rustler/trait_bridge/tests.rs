@@ -62,6 +62,7 @@ fn visitor_context_helper_builds_pairs_as_a_vec_literal_not_init_then_push() {
 
 fn render_visitor_api() -> ApiSurface {
     ApiSurface {
+        docs_only: Default::default(),
         crate_name: "sample".to_string(),
         version: "1.0.0".to_string(),
         types: vec![],

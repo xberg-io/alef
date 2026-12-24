@@ -201,6 +201,9 @@ pub(super) fn apply_filters(mut api: ApiSurface, config: &ResolvedCrateConfig) -
                 !exclude.methods.contains(&key)
             });
         }
+        for (type_name, methods) in &mut api.docs_only.rust_methods {
+            methods.retain(|m| !exclude.methods.contains(&format!("{type_name}.{}", m.name)));
+        }
         for service in &mut api.services {
             service.configurators.retain(|m| {
                 let key = format!("{}.{}", service.name, m.name);

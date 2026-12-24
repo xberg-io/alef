@@ -374,6 +374,7 @@ mod gen_magnus_unimplemented_body_tests {
             ..FunctionDef::default()
         };
         let api = ApiSurface {
+            docs_only: Default::default(),
             crate_name: "test_lib".to_string(),
             version: "0.1.0".to_string(),
             types: vec![TypeDef {

@@ -32,6 +32,7 @@ fn test_opaque_handle_returning_method_does_not_free_result() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -71,6 +72,7 @@ fn test_opaque_handle_type_remains_class() {
     let backend = JavaBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -136,6 +138,7 @@ fn test_sum_type_sealed_interface_with_record_variants() {
     let backend = JavaBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -341,6 +344,7 @@ type = "EventRequest"
     );
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "stream_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -510,6 +514,7 @@ fn test_tagged_enum_emits_sealed_interface_with_record_variants() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -620,6 +625,7 @@ fn test_plain_dto_emits_as_record_not_sealed_class() {
     let backend = JavaBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),

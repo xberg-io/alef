@@ -11,6 +11,7 @@ mod visitor_accessor_tests;
 
 fn empty_api() -> ApiSurface {
     ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -49,6 +50,7 @@ fn wasm_backend_name_is_wasm() {
 #[test]
 fn generate_bindings_empty_api_produces_files() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -86,6 +88,7 @@ serde = { version = "1", features = ["derive", "rc"] }
     .unwrap();
     let config = cfg.resolve().unwrap().remove(0);
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -171,6 +174,7 @@ fn cargo_toml_emits_passthrough_features_for_type_cfg_attrs() {
     use crate::core::ir::TypeDef;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -207,6 +211,7 @@ fn cargo_toml_emits_passthrough_features_for_type_cfg_attrs() {
 #[test]
 fn cargo_toml_omits_features_block_when_no_cfg_attrs() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -245,6 +250,7 @@ extra_features = ["sceptre-wasm", "", "sceptre-wasm", "telemetry"]
     .unwrap();
     let config = cfg.resolve().unwrap().remove(0);
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -296,6 +302,7 @@ features = ["wasm-target"]
     .unwrap();
     let config = cfg.resolve().unwrap().remove(0);
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -392,6 +399,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
     .unwrap();
     let config = cfg.resolve().unwrap().remove(0);
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -454,6 +462,7 @@ wasm-bindgen-test = "0.3"
     .unwrap();
     let config = cfg.resolve().unwrap().remove(0);
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),

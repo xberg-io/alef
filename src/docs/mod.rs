@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 mod context;
 mod descriptions;
 pub mod doc_cleaning;
+mod docs_only;
 pub(crate) mod enum_payload_fields;
 mod enum_variant_ref;
 mod examples;
@@ -126,13 +127,17 @@ fn generate_docs_impl(
 ) -> anyhow::Result<Vec<GeneratedFile>> {
     let mut files = Vec::new();
     let ffi_prefix = &config.ffi_prefix().to_pascal_case();
+    let marked = docs_only::mark_hidden_modules(api);
+    let api = marked.as_ref();
+    let rust_api = docs_only::with_rust_methods(api);
     let binding_api = crate::codegen::binding_projection::project(api);
-    let non_python_api = non_python_api.map(crate::codegen::binding_projection::project);
+    let non_python_api = non_python_api
+        .map(|surface| crate::codegen::binding_projection::project(&docs_only::mark_hidden_modules(surface)));
 
     for lang in reference_languages(languages) {
         // The optional Python hook is absent from the public protocol. ~keep
         let language_api = match lang {
-            Language::Rust => api,
+            Language::Rust => rust_api.as_ref(),
             _ => non_python_api.as_ref().unwrap_or(&binding_api),
         };
         files.push(language_pages::generate_lang_doc(

@@ -262,6 +262,7 @@ fn lib_rs_emits_register_forwarder_when_register_fn_configured() {
         )],
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -338,6 +339,7 @@ fn trait_bridge_return_type_does_not_emit_from_impl_for_trait() {
     let visitor_trait = make_trait("MyVisitor", "demo_crate::MyVisitor", vec![]);
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -425,6 +427,7 @@ fn sanitized_vec_vec_string_enum_field_uses_tuple_pair_conversion() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),

@@ -8,6 +8,7 @@ fn test_using_directives_each_on_own_line() {
     let backend = CsharpBackend;
     let config = minimal_csharp_config("test");
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),
@@ -118,6 +119,7 @@ type = "*const std::ffi::c_char"
     let config = cfg.resolve().unwrap().remove(0);
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),
@@ -204,6 +206,7 @@ fn record_method_bool_param_crosses_as_the_c_int_the_header_declares() {
     let config = minimal_csharp_config("test");
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),
@@ -313,6 +316,7 @@ fn test_receiver_selfhandle_freed_on_named_param_failure() {
     let config = minimal_csharp_config("test");
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),
@@ -491,6 +495,7 @@ fn test_record_static_factory_named_param_emits_handle_marshaling() {
     let config = minimal_csharp_config("test");
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),
@@ -647,6 +652,7 @@ fn test_bool_param_record_method_compiles_with_dotnet() {
     let config = minimal_csharp_config("test");
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),

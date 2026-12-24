@@ -3,6 +3,7 @@ use super::*;
 #[test]
 fn error_throwing_function_emits_throws() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -48,6 +49,7 @@ fn error_throwing_function_emits_throws() {
 #[test]
 fn async_throws_function_emits_both_qualifiers() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -93,6 +95,7 @@ fn async_throws_function_emits_both_qualifiers() {
 #[test]
 fn error_enum_conforms_to_error_protocol() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -157,6 +160,7 @@ fn error_enum_conforms_to_error_protocol() {
 #[test]
 fn error_enum_named_error_is_renamed_to_module_error() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -212,6 +216,7 @@ fn error_enum_with_methods_emits_extension_properties() {
     use alef::core::ir::{MethodDef, ReceiverKind};
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -351,6 +356,7 @@ fn error_enum_with_methods_emits_extension_properties() {
 #[test]
 fn bytes_first_param_skips_overload_when_name_shadows_bridge() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -397,6 +403,7 @@ fn bytes_first_param_skips_overload_when_name_shadows_bridge() {
 #[test]
 fn bytes_overload_with_string_return_appends_to_string_for_throws() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -432,6 +439,7 @@ fn bytes_overload_with_string_return_appends_to_string_for_throws() {
 #[test]
 fn bytes_sync_suffix_stripped_in_wrapper_name() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -473,6 +481,7 @@ fn bytes_sync_suffix_stripped_in_wrapper_name() {
 #[test]
 fn path_first_param_emits_string_path_overload() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -515,6 +524,7 @@ fn path_first_param_emits_string_path_overload() {
 #[test]
 fn no_bytes_or_path_functions_emits_no_wrapper_section() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -573,6 +583,7 @@ fn async_bytes_function_emits_async_forwarder() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -613,6 +624,7 @@ fn async_bytes_function_emits_async_forwarder() {
 #[test]
 fn output_path_uses_pascal_case_module_name() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),

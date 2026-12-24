@@ -101,6 +101,7 @@ fn test_capsule_types_end_to_end() {
     );
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "sample_pack".to_string(),
         version: "1.0.0".to_string(),
@@ -185,6 +186,7 @@ fn test_capsule_types_method_on_opaque_rust_shim() {
     );
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "sample_pack".to_string(),
         version: "1.0.0".to_string(),
@@ -259,6 +261,7 @@ fn test_napi_js_name_on_non_opaque_struct() {
     let backend = NapiBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -324,6 +327,7 @@ fn test_napi_js_name_on_opaque_struct() {
     let backend = NapiBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -389,6 +393,7 @@ fn test_napi_js_name_on_string_enum() {
     let backend = NapiBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -478,6 +483,7 @@ fn test_dts_dto_fields_are_readonly() {
     let backend = NapiBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -561,6 +567,7 @@ fn test_optional_return_types_emit_null_not_undefined() {
     let backend = NapiBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -654,6 +661,7 @@ fn test_optional_return_types_emit_null_not_undefined() {
 fn struct_doc_and_field_docs_emitted_as_rustdoc() {
     let backend = NapiBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),

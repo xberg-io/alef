@@ -5,6 +5,7 @@ use super::*;
 #[test]
 fn bool_return_in_error_union_emits_not_zero_conversion() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -82,6 +83,7 @@ fn bool_return_in_error_union_emits_not_zero_conversion() {
 #[test]
 fn string_param_infallible_defers_free_after_c_call() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -243,6 +245,7 @@ fn snake_case_error_variant_is_pascal_cased_identically_in_the_set_and_the_dispa
 #[test]
 fn string_param_fallible_defers_free_after_c_call() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -324,6 +327,7 @@ fn string_param_fallible_defers_free_after_c_call() {
 #[test]
 fn string_return_uses_len_companion_and_pointer_slice() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -385,6 +389,7 @@ fn string_return_uses_len_companion_and_pointer_slice() {
 #[test]
 fn optional_string_return_uses_len_companion_with_null_guard() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -522,6 +527,7 @@ type = "CrawlStreamRequest"
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -733,6 +739,7 @@ type = "CrawlStreamRequest"
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),

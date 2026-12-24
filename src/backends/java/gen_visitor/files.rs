@@ -656,6 +656,7 @@ pub(super) mod tests {
 
     pub(crate) fn visitor_api(trait_name: &str, context_type: &str, result_type: &str) -> ApiSurface {
         ApiSurface {
+            docs_only: Default::default(),
             crate_name: "demo".to_string(),
             version: "0.1.0".to_string(),
             types: vec![

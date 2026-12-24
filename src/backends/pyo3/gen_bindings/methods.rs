@@ -221,6 +221,7 @@ module_name = "_test_lib"
     #[test]
     fn gen_module_init_empty_api_produces_ok() {
         let api = ApiSurface {
+            docs_only: Default::default(),
             unresolved_modules: Vec::new(),
             crate_name: "test-lib".to_string(),
             version: "0.1.0".to_string(),
@@ -244,6 +245,7 @@ module_name = "_test_lib"
     #[test]
     fn gen_module_init_keeps_the_default_async_runtime_unmanaged() {
         let api = ApiSurface {
+            docs_only: Default::default(),
             unresolved_modules: Vec::new(),
             crate_name: "test-lib".to_string(),
             version: "0.1.0".to_string(),

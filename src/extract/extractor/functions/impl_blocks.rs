@@ -46,6 +46,55 @@ fn record_unsupported_generic_impl_methods(
     }
 }
 
+fn type_index_of<'a>(item: &syn::ItemImpl, type_index: &'a AHashMap<String, usize>) -> Option<&'a usize> {
+    let syn::Type::Path(path) = &*item.self_ty else {
+        return None;
+    };
+    type_index.get(&path.path.segments.last()?.ident.to_string())
+}
+
+/// Records the public methods of an inherent block that no binding gets, for the Rust reference page.
+fn record_rust_only_methods(
+    item: &syn::ItemImpl,
+    crate_name: &str,
+    surface: &mut ApiSurface,
+    result_wrapping_aliases: &ahash::AHashSet<String>,
+) {
+    let syn::Type::Path(path) = &*item.self_ty else {
+        return;
+    };
+    let Some(segment) = path.path.segments.last() else {
+        return;
+    };
+    let type_name = segment.ident.to_string();
+    if has_non_lifetime_generics(&item.generics) {
+        return;
+    }
+    let impl_cfg = extract_cfg_condition(&item.attrs);
+    for impl_item in &item.items {
+        let syn::ImplItem::Fn(method) = impl_item else {
+            continue;
+        };
+        if !super::super::helpers::is_pub(&method.vis)
+            || is_test_gated(&method.attrs)
+            || !method.sig.generics.params.is_empty()
+            || method.sig.ident.to_string().starts_with('_')
+            || extract_binding_exclusion_reason(&method.attrs).as_deref() == Some("doc(hidden)")
+        {
+            continue;
+        }
+        let extracted = extract_method(
+            method,
+            crate_name,
+            &type_name,
+            None,
+            result_wrapping_aliases,
+            impl_cfg.as_deref(),
+        );
+        surface.docs_only.add_rust_method(&type_name, extracted);
+    }
+}
+
 /// Extract methods from an `impl` block and attach them to the corresponding `TypeDef`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn extract_impl_block(
@@ -61,7 +110,33 @@ pub(crate) fn extract_impl_block(
     free_functions: &FreeFunctionIndex<'_>,
 ) {
     // Honor `#[cfg_attr(alef, alef(skip))]` (or bare `#[alef(skip)]`) on the impl block
-    if extract_binding_exclusion_reason(&item.attrs).is_some() {
+    if let Some(reason) = extract_binding_exclusion_reason(&item.attrs) {
+        if reason == "alef(skip)" {
+            if item.trait_.is_none() {
+                record_rust_only_methods(item, crate_name, surface, result_wrapping_aliases);
+            } else if let Some(&idx) = type_index_of(item, type_index) {
+                // Extracted into a copy, so the real surface never sees the skipped block. ~keep
+                let mut scratch = surface.clone();
+                let known = scratch.types[idx].methods.len();
+                extract_trait_impl_methods(
+                    item,
+                    crate_name,
+                    &mut scratch,
+                    type_index,
+                    result_wrapping_aliases,
+                    literal_consts,
+                    extract_cfg_condition(&item.attrs).as_deref(),
+                    constructors,
+                    free_functions,
+                );
+                let type_name = scratch.types[idx].name.clone();
+                for method in scratch.types[idx].methods.split_off(known) {
+                    if method.binding_exclusion_reason.as_deref() != Some("doc(hidden)") {
+                        surface.docs_only.add_rust_method(&type_name, method);
+                    }
+                }
+            }
+        }
         return;
     }
 
@@ -98,6 +173,8 @@ pub(crate) fn extract_impl_block(
                 .get(&type_name)
                 .is_some_and(|&idx| surface.types[idx].binding_excluded))
     {
+        // The type is still public Rust, so the Rust reference page lists its methods. ~keep
+        record_rust_only_methods(item, crate_name, surface, result_wrapping_aliases);
         return;
     }
 

@@ -124,6 +124,7 @@ fn async_vec_named_params_convert_to_core_vec() {
         TypeRef::Vec(Box::new(TypeRef::Named("PageAction".to_string()))),
     )]);
     let api = crate::core::ir::ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "sample_fixture".to_string(),
         version: "0.1.0".to_string(),

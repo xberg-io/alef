@@ -11,6 +11,7 @@ fn trait_bridge_emits_all_three_fns_when_fully_configured() {
     );
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -49,6 +50,7 @@ fn non_trait_type_with_methods_emits_opaque_resource_only_once() {
     client.methods = vec![make_method("chat")];
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),

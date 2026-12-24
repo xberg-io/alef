@@ -40,6 +40,7 @@ fn lib_rs_struct_with_tagged_enum_field_serializes_to_json() {
         ..Default::default()
     };
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -102,6 +103,7 @@ fn optional_vec_of_serde_struct_getter_on_opaque_parent_uses_json_bridge() {
         t
     };
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -149,6 +151,7 @@ fn trait_bridge_sync_unit_methods_emits_box_type_and_trampolines() {
         ],
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -215,6 +218,7 @@ fn trait_bridge_async_method_emits_block_on() {
         )],
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -278,6 +282,7 @@ fn sync_inbound_methods_and_plugin_hooks_run_off_the_async_worker() {
         ],
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -331,6 +336,7 @@ fn async_inbound_methods_run_the_swift_shim_on_the_blocking_pool() {
         )],
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -377,6 +383,7 @@ fn async_inbound_methods_run_the_swift_shim_on_the_blocking_pool() {
 #[test]
 fn inbound_plugin_impl_uses_qualified_super_trait_config_path() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -466,6 +473,7 @@ fn swift_trait_bridge_error_constructor_receives_callback_trait_name() {
 #[test]
 fn inbound_plugin_impl_omits_unresolved_simple_super_trait_with_diagnostic() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -514,6 +522,7 @@ fn cargo_toml_has_license_field() {
     });
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".into(),
         version: "0.1.0".into(),
@@ -541,6 +550,7 @@ fn cargo_toml_has_license_field() {
 #[test]
 fn cargo_toml_license_defaults_to_mit_when_scaffold_absent() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".into(),
         version: "0.1.0".into(),
@@ -568,6 +578,7 @@ fn cargo_toml_license_defaults_to_mit_when_scaffold_absent() {
 #[test]
 fn cargo_toml_includes_serde_json_dep() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".into(),
         version: "0.1.0".into(),
@@ -651,6 +662,7 @@ fn cargo_toml_serde_json_dep_present_when_has_serde_type_with_vec_field() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".into(),
         version: "0.1.0".into(),

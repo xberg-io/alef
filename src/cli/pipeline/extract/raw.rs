@@ -46,6 +46,7 @@ pub(super) fn extract_raw(config: &ResolvedCrateConfig, _config_path: &Path) -> 
         merged.errors.extend(api.errors);
         merged.excluded_type_paths.extend(api.excluded_type_paths);
         merged.excluded_trait_names.extend(api.excluded_trait_names);
+        merged.docs_only.merge(api.docs_only);
         merged.unsupported_public_items.extend(api.unsupported_public_items);
         // `sources` is the only thing here that knows which `sources` entries backed this
         // extraction group -- `extract_module` itself has no visibility into `alef.toml`, so

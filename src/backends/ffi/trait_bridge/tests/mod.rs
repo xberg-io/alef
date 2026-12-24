@@ -63,6 +63,7 @@ fn make_method(name: &str, return_type: TypeRef, has_error: bool, has_default: b
 
 fn sample_api() -> ApiSurface {
     ApiSurface {
+        docs_only: Default::default(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),
         types: vec![],

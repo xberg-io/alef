@@ -31,6 +31,7 @@ fn api_with_cfg_paired_function() -> ApiSurface {
     };
 
     ApiSurface {
+        docs_only: Default::default(),
         crate_name: "mylib".to_string(),
         version: "0.1.0".to_string(),
         types: vec![],

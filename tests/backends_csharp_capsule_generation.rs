@@ -65,6 +65,7 @@ fn test_csharp_capsule_function_generation() {
     let backend = CsharpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "tree_sitter".to_string(),
         version: "0.25.0".to_string(),
@@ -135,6 +136,7 @@ fn test_csharp_capsule_requires_construct_expr() {
     let backend = CsharpBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "tree_sitter".to_string(),
         version: "0.25.0".to_string(),

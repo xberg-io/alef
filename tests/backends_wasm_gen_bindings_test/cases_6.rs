@@ -5,6 +5,7 @@ fn test_has_default_struct_delegates_wasm_default_to_core_default() {
     let backend = WasmBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -108,6 +109,7 @@ fn test_has_default_struct_delegates_wasm_default_to_core_default() {
 fn test_has_default_constructor_preserves_optional_core_default() {
     let backend = WasmBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -190,6 +192,7 @@ fn test_constructor_camel_case_param_sync_with_snake_case_field_init() {
     let backend = WasmBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -259,6 +262,7 @@ fn test_constructor_camel_case_required_multi_word_field() {
     let backend = WasmBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -326,6 +330,7 @@ fn test_from_impl_uses_snake_case_field_names() {
     let backend = WasmBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -672,6 +677,7 @@ fn test_wasm_plugin_bridge_clear_fn_not_duplicated() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "1.0.0".to_string(),

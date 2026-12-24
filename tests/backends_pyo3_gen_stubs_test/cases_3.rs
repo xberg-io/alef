@@ -5,6 +5,7 @@ use super::*;
 fn test_pyi_stub_emits_upper_snake_case_enum_variants() {
     let backend = Pyo3Backend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -57,6 +58,7 @@ fn test_pyi_stub_emits_upper_snake_case_enum_variants() {
 fn test_pyi_stub_escapes_python_keyword_variant_names() {
     let backend = Pyo3Backend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -177,6 +179,7 @@ fn test_opaque_type_with_constructor_emits_init_stub() {
     let backend = Pyo3Backend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -296,6 +299,7 @@ fn test_opaque_type_without_constructor_omits_init_stub() {
     let backend = Pyo3Backend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -353,6 +357,7 @@ fn test_opaque_type_without_constructor_omits_init_stub() {
 fn test_data_enum_typed_dict_literals_use_serde_wire_names() {
     let backend = Pyo3Backend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),

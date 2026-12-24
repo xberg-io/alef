@@ -88,6 +88,7 @@ fn make_opaque_type(name: &str, methods: Vec<MethodDef>) -> TypeDef {
 
 fn surface_for_type(typ: TypeDef) -> ApiSurface {
     ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -227,6 +228,7 @@ fn godoc_on_free_function_emits_arguments_bullets_and_errors() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),
@@ -363,6 +365,7 @@ fn option_string_return_null_checks_and_boxes_value() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "0.1.0".to_string(),

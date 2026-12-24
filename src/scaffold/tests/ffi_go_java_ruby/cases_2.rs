@@ -249,6 +249,7 @@ gem_name = "test_lib"
     );
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         crate_name: "test-lib".to_string(),
         version: "1.0.0".to_string(),
         types: vec![],

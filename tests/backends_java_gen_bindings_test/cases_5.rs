@@ -5,6 +5,7 @@ fn test_option_params_and_returns_emit_nullable_annotations() {
     let backend = JavaBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -300,6 +301,7 @@ type = "EventRequest"
     );
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "stream_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -433,6 +435,7 @@ type = "EventRequest"
 fn facade_unwraps_optional_string_return_via_or_else_null() {
     let backend = JavaBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -506,6 +509,7 @@ fn facade_unwraps_optional_string_return_via_or_else_null() {
 fn optional_named_method_body_wraps_via_optional_of() {
     let backend = JavaBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -633,6 +637,7 @@ fn builder_optional_fields_use_nullable_not_optional_in_setters() {
     let backend = JavaBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test".to_string(),
         version: "0.1.0".to_string(),

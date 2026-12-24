@@ -52,6 +52,7 @@ fn trait_bridge_string_return_is_not_json_quoted() {
         version: Default::default(),
     };
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -138,6 +139,7 @@ fn trait_bridge_register_downcall_passes_vtable_address() {
         version: Default::default(),
     };
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -187,6 +189,7 @@ fn trait_bridge_register_downcall_passes_vtable_address() {
 #[test]
 fn bool_function_uses_widened_long_ffi_layout_and_boolean_wrapper_result() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -271,6 +274,7 @@ fn bool_function_uses_widened_long_ffi_layout_and_boolean_wrapper_result() {
 #[test]
 fn string_return_uses_len_companion_and_bounded_decode() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -416,6 +420,7 @@ fn named_param_from_json_is_checked_before_primary_call() {
         version: Default::default(),
     };
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -494,6 +499,7 @@ fn test_basic_generation() {
     let backend = JavaBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),

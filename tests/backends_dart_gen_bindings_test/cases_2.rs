@@ -12,6 +12,7 @@ fn default_config_param_stays_required_without_a_from_json_helper() {
     sink_config.has_serde = false;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -70,6 +71,7 @@ fn default_config_param_synthesizes_expression_from_type_metadata() {
     example_config.has_default = true;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -159,6 +161,7 @@ fn default_config_param_synthesizes_expression_from_type_metadata() {
 #[test]
 fn async_function_emits_future_return_and_async_keyword() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -216,6 +219,7 @@ fn async_function_emits_future_return_and_async_keyword() {
 #[test]
 fn error_returning_function_emits_doc_comment() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -274,6 +278,7 @@ fn error_returning_function_emits_doc_comment() {
 #[ignore = "FRB style: types/enums/errors are emitted by flutter_rust_bridge, not alef"]
 fn error_type_emits_sealed_class_hierarchy() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -349,6 +354,7 @@ fn error_type_emits_sealed_class_hierarchy() {
 #[ignore = "FRB style: types/enums/errors are emitted by flutter_rust_bridge, not alef"]
 fn bytes_field_adds_typed_data_import() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -378,6 +384,7 @@ fn bytes_field_adds_typed_data_import() {
 #[test]
 fn output_path_uses_module_name() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".into(),
         version: "0.1.0".into(),
@@ -404,6 +411,7 @@ fn output_path_uses_module_name() {
 #[test]
 fn no_trait_bridges_emit_empty_traits_dart_stub() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -443,6 +451,7 @@ fn single_trait_bridge_emits_traits_dart_with_abstract_class() {
         )],
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -497,6 +506,7 @@ fn traits_dart_declares_defaulted_method_as_concrete_override() {
     );
     let trait_def = make_trait("Renderer", "demo_crate::Renderer", vec![required, defaulted]);
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -560,6 +570,7 @@ fn traits_dart_extending_host_compiles_without_overriding_defaulted_method() {
     );
     let trait_def = make_trait("Renderer", "demo_crate::Renderer", vec![required, defaulted]);
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -676,6 +687,7 @@ fn traits_dart_offers_mutating_defaults_as_optional_and_omits_unbridgeable_ones(
         ],
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -727,6 +739,7 @@ fn traits_dart_method_docs_clean_intradoc_links_to_dart_member_names() {
     .to_string();
     let trait_def = make_trait("Renderer", "demo_crate::Renderer", vec![method]);
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -769,6 +782,7 @@ fn traits_dart_path_is_under_lib_src() {
         )],
     );
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),

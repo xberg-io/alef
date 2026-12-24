@@ -23,6 +23,27 @@ impl SurfaceOffsets {
     }
 }
 
+/// Names the items whose public path runs through a `#[doc(hidden)]` module. A name that is also
+/// public elsewhere stays visible. The items themselves are left as they are, so bindings keep them. ~keep
+pub(super) fn record_hidden_names(surface: &mut ApiSurface) {
+    let prefixes = std::mem::take(&mut surface.docs_only.hidden_module_prefixes);
+    if prefixes.is_empty() {
+        return;
+    }
+    let items = (surface.types.iter().map(|ty| (&ty.name, &ty.rust_path)))
+        .chain(surface.enums.iter().map(|en| (&en.name, &en.rust_path)))
+        .chain(surface.errors.iter().map(|error| (&error.name, &error.rust_path)))
+        .chain(surface.functions.iter().map(|func| (&func.name, &func.rust_path)));
+    let (hidden, visible): (Vec<_>, Vec<_>) =
+        items.partition(|(_, path)| prefixes.iter().any(|prefix| path.starts_with(prefix.as_str())));
+    let visible: std::collections::HashSet<&String> = visible.into_iter().map(|(name, _)| name).collect();
+    surface.docs_only.hidden_names = hidden
+        .into_iter()
+        .filter(|(name, _)| !visible.contains(name))
+        .map(|(name, _)| name.clone())
+        .collect();
+}
+
 /// Resolve the directory that owns a module file's *children* -- the files backing any
 /// `mod x;` declarations with no inline body found inside it.
 ///

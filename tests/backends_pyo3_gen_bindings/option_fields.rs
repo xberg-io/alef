@@ -10,6 +10,7 @@ fn test_option_fields_in_constructor_signature() {
     let backend = Pyo3Backend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -110,6 +111,7 @@ fn test_option_fields_on_has_default_type() {
     let backend = Pyo3Backend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -192,6 +194,7 @@ fn test_has_default_struct_delegates_binding_default_to_core_default() {
     let backend = Pyo3Backend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -304,6 +307,7 @@ fn test_option_fields_with_serde_rename_on_has_default() {
     timeout_field.serde_rename = Some("timeout_ms".to_string());
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -379,6 +383,7 @@ fn test_has_default_struct_with_nested_struct_field_accepts_none() {
     let backend = Pyo3Backend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -497,6 +502,7 @@ fn test_options_field_bridge_field_not_duplicated_when_cfg_force_restored() {
     visitor_field.cfg = Some("feature = \"visitor\"".to_string());
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),

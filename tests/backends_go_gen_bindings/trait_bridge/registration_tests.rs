@@ -230,6 +230,7 @@ fn test_generate_bindings_with_trait_bridge_emits_trait_bridges_go_file() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib".to_string(),
         version: "1.0.0".to_string(),

@@ -106,6 +106,7 @@ fn test_basic_generation() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -309,6 +310,7 @@ fn test_type_mapping() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -382,6 +384,7 @@ fn test_enum_generation() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -501,6 +504,7 @@ fn test_enum_generation() {
 fn test_internally_tagged_enum_constructor_wraps_bare_string() {
     let backend = MagnusBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -593,6 +597,7 @@ fn test_generated_header() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -660,6 +665,7 @@ fn test_methods_generation() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -797,6 +803,7 @@ fn test_error_types() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -907,6 +914,7 @@ fn test_async_function() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -1075,6 +1083,7 @@ fn async_free_function_and_async_method_share_one_runtime_helper() {
 fn test_async_helper_registers_under_original_public_name() {
     let backend = MagnusBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -1124,6 +1133,7 @@ fn test_opaque_type() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -1241,6 +1251,7 @@ fn test_opaque_ref_mut_bytes_param_binds_and_decodes_string() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -1353,6 +1364,7 @@ fn test_default_config() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -1432,6 +1444,7 @@ fn test_named_option_param_emits_magnus_value_with_to_json() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -1566,6 +1579,7 @@ mod trait_bridge {
 
     fn make_api() -> ApiSurface {
         ApiSurface {
+            docs_only: Default::default(),
             unresolved_modules: Vec::new(),
             crate_name: "my-lib".to_string(),
             version: "1.0.0".to_string(),
@@ -2266,6 +2280,7 @@ fn test_tagged_union_enum_vec_field_serde_marshalling() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -2470,6 +2485,7 @@ fn test_tuple_variant_vec_primitive_stays_as_vec() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -2573,6 +2589,7 @@ fn test_tuple_variant_bytes_stays_as_vec() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -2646,6 +2663,7 @@ fn test_optional_ref_string_method_returns_owned_option() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -2747,6 +2765,7 @@ fn test_opaque_owned_builder_return_rewraps_arc() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -2850,6 +2869,7 @@ fn test_tuple_variant_vec_named_stays_as_vec_and_uses_into() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -2987,6 +3007,7 @@ fn test_field_accessor_no_double_option_when_ty_is_optional() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -3170,6 +3191,7 @@ fn test_visitor_bridge_debug_not_duplicated() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "sample_markdown_rs".to_string(),
         version: "1.0.0".to_string(),
@@ -3299,6 +3321,7 @@ fn test_module_init_requires_json_stdlib() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -3337,6 +3360,7 @@ fn test_trait_bridge_options_field_error_propagation_in_generated_code() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -3407,6 +3431,7 @@ fn tagged_enum_public_api_does_not_emit_method_missing() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -3548,6 +3573,7 @@ fn tagged_enum_public_api_emits_sorbet_sig_blocks() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -3651,6 +3677,7 @@ fn tagged_enum_dispatcher_emits_rubocop_clean_ruby() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -3774,6 +3801,7 @@ fn tagged_enum_dispatcher_emits_rubocop_clean_ruby() {
 fn tagged_enum_dispatcher_uses_serde_wire_names() {
     let backend = MagnusBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -3868,6 +3896,7 @@ fn tagged_enum_public_api_emits_class_hierarchy() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -4041,6 +4070,7 @@ fn test_enum_yard_doc_emission() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -4170,6 +4200,7 @@ fn test_enum_variant_method_yard_docs() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -4370,6 +4401,7 @@ fn test_explicit_re_export_list_filters_internal_types() {
     ];
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test-lib-rs".to_string(),
         version: "0.1.0".to_string(),
@@ -4540,6 +4572,7 @@ fn test_registration_variant_styles_emit_unified_block_form() {
         };
 
         ApiSurface {
+            docs_only: Default::default(),
             unresolved_modules: Vec::new(),
             crate_name: "test_lib".to_string(),
             version: "0.1.0".to_string(),
@@ -4624,6 +4657,7 @@ fn test_async_function_with_vec_named_params() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -4806,6 +4840,7 @@ fn test_opaque_async_method_with_vec_named_ref_param() {
     let backend = MagnusBackend;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -5043,6 +5078,7 @@ fn free_fn(name: &str, cfg: Option<&str>) -> FunctionDef {
 fn same_named_free_functions_with_ungated_variant_dedup_to_one() {
     let backend = MagnusBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),
@@ -5096,6 +5132,7 @@ fn same_named_free_functions_with_ungated_variant_dedup_to_one() {
 fn test_internally_tagged_unit_variant_wraps_bare_string() {
     let backend = MagnusBackend;
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "test_lib".to_string(),
         version: "0.1.0".to_string(),

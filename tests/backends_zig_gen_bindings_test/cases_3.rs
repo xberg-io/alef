@@ -129,6 +129,7 @@ type = "BatchCrawlStreamRequest"
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -255,6 +256,7 @@ fn named_json_return_guards_against_null_to_json_pointer() {
         version: Default::default(),
     };
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -316,6 +318,7 @@ fn generated_bindings_expose_the_status_and_retry_delay_of_the_last_error() {
         ..MethodDef::default()
     };
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),

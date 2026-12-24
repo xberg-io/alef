@@ -8,6 +8,7 @@ fn opaque_class_method_emits_doc_comment_above_signature() {
     use alef::core::ir::{MethodDef, ReceiverKind};
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -180,6 +181,7 @@ fn method_with_first_class_dto_param_calls_into_rust_at_call_site() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -293,6 +295,7 @@ fn method_with_dto_param_only_adds_throws_even_without_error_type() {
     };
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -351,6 +354,7 @@ fn first_class_struct_field_emits_doc_comment_above_let() {
     ty.has_default = true;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -404,6 +408,7 @@ fn complex_dto_with_vec_named_field_emits_first_class_struct() {
     request_type.has_serde = true;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -478,6 +483,7 @@ fn complex_dto_with_optional_vec_named_field_emits_first_class_struct() {
     request_type.has_serde = true;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -534,6 +540,7 @@ fn complex_dto_with_optional_vec_named_field_emits_first_class_struct() {
 #[test]
 fn forwarder_optional_string_return_emits_json_decode_body() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -605,6 +612,7 @@ fn forwarder_optional_string_return_emits_json_decode_body() {
 #[test]
 fn forwarder_optional_named_dto_param_uses_optional_chained_into_rust() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -666,6 +674,7 @@ fn forwarder_optional_named_dto_param_uses_optional_chained_into_rust() {
 #[test]
 fn async_function_with_result_and_opaque_param_emits_forwarder() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "sample_crawler".into(),
         version: "0.1.0".into(),
@@ -743,6 +752,7 @@ fn legacy_extraction_type_names_do_not_emit_e2e_wrappers() {
     );
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),

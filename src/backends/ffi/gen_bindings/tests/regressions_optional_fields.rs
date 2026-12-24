@@ -10,6 +10,7 @@ use crate::core::ir::*;
 /// `map_is_ahash=true` and `map_key_is_cow=true` on the param.
 fn ahashmap_cow_api() -> ApiSurface {
     ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),
@@ -121,6 +122,7 @@ fn test_optional_ahashmap_cow_key_uses_as_ref_not_as_deref() {
 #[test]
 fn test_optional_vec_still_uses_as_deref() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),
@@ -759,6 +761,7 @@ fn optional_bytes_present_arm_never_writes_null_so_empty_is_not_absent() {
 
 fn optional_bytes_api(return_type: TypeRef, error_type: Option<String>) -> ApiSurface {
     ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "my-lib".to_string(),
         version: "1.0.0".to_string(),

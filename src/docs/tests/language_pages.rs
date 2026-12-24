@@ -202,6 +202,7 @@ fn cfg_gated_enum_variant_and_function_respect_feature_set() {
 #[test]
 fn test_generate_docs_with_function_renders_signature_and_params() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         crate_name: "mylib".to_string(),
         version: "0.1.0".to_string(),
         types: vec![],
@@ -250,6 +251,7 @@ fn test_generate_docs_with_function_renders_signature_and_params() {
 fn test_generate_docs_with_enum_renders_python_screaming_case_variants() {
     use crate::core::ir::EnumVariant;
     let api = ApiSurface {
+        docs_only: Default::default(),
         crate_name: "mylib".to_string(),
         version: "0.1.0".to_string(),
         types: vec![],
@@ -334,6 +336,7 @@ fn test_generate_docs_with_enum_renders_python_screaming_case_variants() {
 fn test_generate_docs_with_type_renders_fields_and_doc() {
     use crate::core::ir::{CoreWrapper, FieldDef};
     let api = ApiSurface {
+        docs_only: Default::default(),
         crate_name: "mylib".to_string(),
         version: "0.1.0".to_string(),
         types: vec![TypeDef {
@@ -416,6 +419,7 @@ fn test_generate_docs_with_type_renders_fields_and_doc() {
 #[test]
 fn test_generate_docs_with_error_appears_in_lang_page_and_errors_md() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         crate_name: "mylib".to_string(),
         version: "0.1.0".to_string(),
         types: vec![],
@@ -486,6 +490,7 @@ fn test_generate_docs_with_error_appears_in_lang_page_and_errors_md() {
 #[test]
 fn test_function_with_since_renders_version_badge() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         crate_name: "mylib".to_string(),
         version: "1.0.0".to_string(),
         functions: vec![FunctionDef {
@@ -539,6 +544,7 @@ fn test_function_with_since_renders_version_badge() {
 #[test]
 fn test_function_deprecated_renders_warning_admonition() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         crate_name: "mylib".to_string(),
         version: "2.0.0".to_string(),
         functions: vec![FunctionDef {
@@ -608,6 +614,7 @@ fn test_function_deprecated_renders_warning_admonition() {
 fn test_enum_variant_with_since_renders_inline_in_table() {
     use crate::core::ir::{EnumVariant, VersionAnnotation};
     let api = ApiSurface {
+        docs_only: Default::default(),
         crate_name: "mylib".to_string(),
         version: "1.0.0".to_string(),
         functions: vec![],

@@ -114,6 +114,7 @@ sources = ["src/lib.rs"]
 #[test]
 fn data_variant_serde_enum_with_opaque_field_falls_back_to_rust_bridge_from_json() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -211,6 +212,7 @@ fn data_variant_serde_enum_with_opaque_field_falls_back_to_rust_bridge_from_json
 #[test]
 fn nullary_free_function_returning_named_dto_wraps_bridge_call_in_converter() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -377,6 +379,7 @@ client_constructor_body.DefaultClient = "Self { inner: ::demo_crate::DefaultClie
 fn make_streaming_api() -> ApiSurface {
     use alef::core::ir::{MethodDef, ReceiverKind};
     ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -478,6 +481,7 @@ fn streaming_chunk_type_with_serde_and_fields_emits_codable_struct() {
     use alef::core::ir::{MethodDef, ReceiverKind};
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo-crate".into(),
         version: "0.1.0".into(),
@@ -652,6 +656,7 @@ fn complex_dto_with_named_struct_field_emits_first_class_struct() {
     response_type.has_serde = true;
 
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),
@@ -699,6 +704,7 @@ fn complex_dto_with_named_struct_field_emits_first_class_struct() {
 #[test]
 fn forwarder_named_dto_param_calls_into_rust_before_bridge_call() {
     let api = ApiSurface {
+        docs_only: Default::default(),
         unresolved_modules: Vec::new(),
         crate_name: "demo".into(),
         version: "0.1.0".into(),

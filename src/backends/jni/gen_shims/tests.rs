@@ -93,6 +93,7 @@ namespace = "dev.sample_crate"
 
     pub(super) fn api_with_functions(functions: Vec<crate::core::ir::FunctionDef>) -> crate::core::ir::ApiSurface {
         crate::core::ir::ApiSurface {
+            docs_only: Default::default(),
             unresolved_modules: Vec::new(),
             crate_name: "demo".into(),
             version: "0.1.0".into(),
@@ -527,6 +528,7 @@ namespace = "dev.sample_crate"
         .unwrap();
         let config = raw.resolve().unwrap().remove(0);
         let api = crate::core::ir::ApiSurface {
+            docs_only: Default::default(),
             unresolved_modules: Vec::new(),
             crate_name: "demo".into(),
             version: "0.1.0".into(),
