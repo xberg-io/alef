@@ -1,4 +1,4 @@
-//! Generated Node bindings for `u64`/`usize`, built and called from Node (#1232).
+//! Generated Node bindings for `u64`/`usize`, built and called from Node (#1232, #1228).
 
 #[path = "support/mise_task.rs"]
 mod mise_task;
@@ -17,7 +17,7 @@ fn write(root: &Path, relative: &Path, content: &str) {
     std::fs::write(path, content).expect("fixture file");
 }
 
-fn prepare(root: &Path) {
+fn prepare(root: &Path, u64_as_bigint: bool) {
     write(root, Path::new("crates/sample-core/src/lib.rs"), CORE);
     write(
         root,
@@ -26,7 +26,7 @@ fn prepare(root: &Path) {
          [dependencies]\nserde={version='1',features=['derive']}\nserde_json='1'\n\
          thiserror='2'\nasync-trait='0.1'\n",
     );
-    let raw: NewAlefConfig = toml::from_str(
+    let raw: NewAlefConfig = toml::from_str(&format!(
         r#"
 [workspace]
 languages = ["node"]
@@ -40,8 +40,11 @@ error_type = "SampleCoreError"
 trait_name = "Scorer"
 register_fn = "register_scorer"
 registry_getter = "sample_core::registry"
-"#,
-    )
+
+[crates.node]
+u64_as_bigint = {u64_as_bigint}
+"#
+    ))
     .expect("configuration");
     let mut config = raw.resolve().expect("resolved configuration").remove(0);
     config.workspace_root = Some(root.to_path_buf());
@@ -87,9 +90,9 @@ fn assert_success(output: &Output) {
     );
 }
 
-fn build_and_probe(probe: &str, expected: &str) {
+fn build_and_probe(u64_as_bigint: bool, probe: &str, expected: &str) {
     let directory = tempfile::tempdir().expect("native fixture");
-    prepare(directory.path());
+    prepare(directory.path(), u64_as_bigint);
     let binding = directory.path().join("crates/sample-core-node");
     let built = mise_task::mise_run_without_lock(&binding, "build")
         .env_remove("CARGO_TARGET_DIR")
@@ -115,7 +118,18 @@ fn build_and_probe(probe: &str, expected: &str) {
 #[ignore = "requires cached Cargo NAPI dependencies, Node and mise"]
 fn unsigned_results_are_exact_numbers_or_errors_in_node() {
     build_and_probe(
+        false,
         include_str!("fixtures/napi_u64/numbers.cjs"),
         "u64 numbers: 33 checks passed\n",
+    );
+}
+
+#[test]
+#[ignore = "requires cached Cargo NAPI dependencies, Node and mise"]
+fn opted_in_u64_round_trips_as_bigint_in_node() {
+    build_and_probe(
+        true,
+        include_str!("fixtures/napi_u64/bigint.cjs"),
+        "u64 bigint: 34 checks passed\n",
     );
 }

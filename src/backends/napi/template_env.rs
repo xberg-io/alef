@@ -14,6 +14,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/integer_uint64_number.rs.jinja"),
     ),
     (
+        "integer_uint64_bigint.rs.jinja",
+        include_str!("templates/integer_uint64_bigint.rs.jinja"),
+    ),
+    (
         "integer_usize.rs.jinja",
         include_str!("templates/integer_usize.rs.jinja"),
     ),

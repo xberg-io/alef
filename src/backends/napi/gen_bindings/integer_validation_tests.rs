@@ -11,17 +11,19 @@ use crate::core::backend::Backend;
 use crate::core::ir::{ApiSurface, FieldDef, FunctionDef, ParamDef, PrimitiveType, TypeDef, TypeRef};
 
 fn node_config() -> crate::core::config::ResolvedCrateConfig {
-    let cfg: crate::core::config::new_config::NewAlefConfig = toml::from_str(
-        r#"
+    node_config_with("")
+}
+
+fn node_config_with(crate_tables: &str) -> crate::core::config::ResolvedCrateConfig {
+    let base = r#"
 [workspace]
 languages = ["node"]
 
 [[crates]]
 name = "test-lib"
 sources = ["src/lib.rs"]
-"#,
-    )
-    .unwrap();
+"#;
+    let cfg: crate::core::config::new_config::NewAlefConfig = toml::from_str(&format!("{base}{crate_tables}")).unwrap();
     cfg.resolve().unwrap().remove(0)
 }
 
@@ -277,6 +279,10 @@ fn output_api() -> ApiSurface {
     }
 }
 
+fn bigint_config() -> crate::core::config::ResolvedCrateConfig {
+    node_config_with("\n[crates.node]\nu64_as_bigint = true\n")
+}
+
 /// A return-only API needs the wrappers too, and no result may be cast to `i64` (issue #1232).
 #[test]
 fn unsigned_results_are_wrapped_instead_of_cast() {
@@ -299,4 +305,44 @@ fn unsigned_results_are_wrapped_instead_of_cast() {
     ] {
         assert!(lib.contains(signature), "missing `{signature}`:\n{lib}");
     }
+}
+
+/// `u64_as_bigint` changes the `u64` declarations and nothing else (issue #1228).
+#[test]
+fn bigint_opt_in_changes_only_the_u64_declarations() {
+    let default = NapiBackend
+        .generate_type_stubs(&output_api(), &node_config())
+        .expect("stubs generate");
+    let opted_in = NapiBackend
+        .generate_type_stubs(&output_api(), &bigint_config())
+        .expect("stubs generate");
+
+    let default = &default[0].content;
+    let opted_in = &opted_in[0].content;
+    assert!(!default.contains("bigint"), "{default}");
+    for declaration in [
+        "total(): bigint",
+        "maybe(): bigint | null",
+        "rows(): Array<Array<bigint>>",
+        "byName(): Record<string, bigint>",
+        "width(): number",
+    ] {
+        assert!(opted_in.contains(declaration), "missing `{declaration}`:\n{opted_in}");
+    }
+}
+
+/// `bigint` crosses through napi's `napi6` surface, which only an opted-in crate enables.
+#[test]
+fn bigint_opt_in_enables_napi6_in_the_scaffold() {
+    let manifest = |config: &crate::core::config::ResolvedCrateConfig| {
+        crate::scaffold::scaffold(&output_api(), config, &[crate::core::config::Language::Node])
+            .expect("scaffold")
+            .into_iter()
+            .find(|file| file.path.ends_with("test-lib-node/Cargo.toml"))
+            .expect("the node manifest")
+            .content
+    };
+
+    assert!(!manifest(&node_config()).contains("napi6"));
+    assert!(manifest(&bigint_config()).contains("\"napi6\""));
 }

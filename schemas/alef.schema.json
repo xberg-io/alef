@@ -4720,6 +4720,11 @@
             "null"
           ]
         },
+        "u64_as_bigint": {
+          "default": false,
+          "description": "Expose Rust `u64` (including `Option<u64>` and containers of `u64`) as TypeScript\n`bigint` instead of `number`. Outputs are always `bigint`; inputs accept a `bigint` or a\nsafe-integer `number` and reject negative, overflowing and unsafe values. The generated\ncrate enables napi's `napi6` feature. Defaults to `false`.",
+          "type": "boolean"
+        },
         "visitor_context_accessors": {
           "additionalProperties": {
             "type": "string"

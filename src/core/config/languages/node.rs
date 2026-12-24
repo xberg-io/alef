@@ -152,4 +152,10 @@ pub struct NodeConfig {
     /// `RubyConfig::excluded_default_features` makes for the Magnus crate. ~keep
     #[serde(default)]
     pub excluded_default_features: Vec<String>,
+    /// Expose Rust `u64` (including `Option<u64>` and containers of `u64`) as TypeScript
+    /// `bigint` instead of `number`. Outputs are always `bigint`; inputs accept a `bigint` or a
+    /// safe-integer `number` and reject negative, overflowing and unsafe values. The generated
+    /// crate enables napi's `napi6` feature. Defaults to `false`.
+    #[serde(default)]
+    pub u64_as_bigint: bool,
 }

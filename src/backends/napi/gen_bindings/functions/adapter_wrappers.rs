@@ -215,6 +215,7 @@ fn adapter_params(
 pub(in crate::backends::napi::gen_bindings) fn gen_adapter_declarations(
     adapters: &[crate::core::config::AdapterConfig],
     types: &[crate::core::ir::TypeDef],
+    bigint: bool,
 ) -> String {
     adapters
         .iter()
@@ -227,7 +228,7 @@ pub(in crate::backends::napi::gen_bindings) fn gen_adapter_declarations(
             let params: Vec<String> = params
                 .iter()
                 .filter_map(|param| param.split_once(": "))
-                .map(|(name, ty)| format!("{}: {}", to_node_name(name), declared_type(ty)))
+                .map(|(name, ty)| format!("{}: {}", to_node_name(name), declared_type(ty, bigint)))
                 .collect();
             format!(
                 "\nexport declare function {}({}): Promise<{}Iterator>;\n",
@@ -240,15 +241,17 @@ pub(in crate::backends::napi::gen_bindings) fn gen_adapter_declarations(
 }
 
 /// The TypeScript spelling of a Rust wrapper parameter type chosen by [`adapter_params`].
-fn declared_type(rust: &str) -> String {
+fn declared_type(rust: &str, bigint: bool) -> String {
     if let Some(item) = rust.strip_prefix("Vec<").and_then(|inner| inner.strip_suffix('>')) {
-        return format!("Array<{}>", declared_type(item));
+        return format!("Array<{}>", declared_type(item, bigint));
     }
     match rust.trim_start_matches('&') {
         "String" => "string".to_string(),
         "bool" => "boolean".to_string(),
         "JsBytes" => "Uint8Array".to_string(),
-        "i32" | "u8" | "u32" | "f64" | "AlefNapiInt64" | "AlefNapiUint64" | "AlefNapiUsize" => "number".to_string(),
+        "i32" | "u8" | "u32" | "f64" | "AlefNapiInt64" | "AlefNapiUsize" => "number".to_string(),
+        "AlefNapiUint64" if bigint => "bigint".to_string(),
+        "AlefNapiUint64" => "number".to_string(),
         named => node_type_name(named.strip_prefix("Js").unwrap_or(named)).to_string(),
     }
 }

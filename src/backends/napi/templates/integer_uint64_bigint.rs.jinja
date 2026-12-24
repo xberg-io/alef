@@ -1,0 +1,82 @@
+
+/// A JS `bigint`, or a safe-integer `number`, validated as an exact `u64`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[repr(transparent)]
+pub struct AlefNapiUint64(pub u64);
+
+impl napi::bindgen_prelude::TypeName for AlefNapiUint64 {
+    fn type_name() -> &'static str {
+        "bigint"
+    }
+
+    fn value_type() -> napi::ValueType {
+        napi::ValueType::Unknown
+    }
+}
+
+impl napi::bindgen_prelude::FromNapiValue for AlefNapiUint64 {
+    unsafe fn from_napi_value(env: napi::sys::napi_env, napi_val: napi::sys::napi_value) -> napi::Result<Self> {
+        let unknown = unsafe {
+            <napi::bindgen_prelude::Unknown<'_> as napi::bindgen_prelude::FromNapiValue>::from_napi_value(env, napi_val)
+        }?;
+        match unknown.get_type()? {
+            napi::ValueType::BigInt => {
+                let big = unsafe {
+                    <napi::bindgen_prelude::BigInt as napi::bindgen_prelude::FromNapiValue>::from_napi_value(
+                        env, napi_val,
+                    )
+                }?;
+                let (negative, value, lossless) = big.get_u64();
+                if negative {
+                    Err(alef_napi_integer_error("u64", "a negative bigint"))
+                } else if !lossless {
+                    Err(alef_napi_integer_error("u64", "a bigint outside the u64 range"))
+                } else {
+                    Ok(Self(value))
+                }
+            }
+            napi::ValueType::Number => {
+                let value: f64 = unsafe { unknown.cast() }?;
+                if !value.is_finite() || value.fract() != 0.0 {
+                    return Err(alef_napi_integer_error("u64", "a fractional or non-finite number"));
+                }
+                if value < 0.0 {
+                    return Err(alef_napi_integer_error("u64", "a negative number"));
+                }
+                if value > 9_007_199_254_740_991.0 {
+                    return Err(alef_napi_integer_error(
+                        "u64",
+                        "a number above the safe integer range; pass a bigint",
+                    ));
+                }
+                Ok(Self(value as u64))
+            }
+            _ => Err(alef_napi_integer_error("u64", "a value that is not a bigint or an integer number")),
+        }
+    }
+}
+
+impl napi::bindgen_prelude::ValidateNapiValue for AlefNapiUint64 {
+    unsafe fn validate(env: napi::sys::napi_env, napi_val: napi::sys::napi_value) -> napi::Result<napi::sys::napi_value> {
+        let _ = unsafe { <Self as napi::bindgen_prelude::FromNapiValue>::from_napi_value(env, napi_val) }?;
+        Ok(std::ptr::null_mut())
+    }
+}
+
+impl AlefNapiUint64 {
+    /// Whether the value can be handed to JavaScript. A `bigint` holds every `u64`.
+    pub fn check(self) -> napi::Result<()> {
+        Ok(())
+    }
+}
+
+impl napi::bindgen_prelude::ToNapiValue for AlefNapiUint64 {
+    unsafe fn to_napi_value(env: napi::sys::napi_env, val: Self) -> napi::Result<napi::sys::napi_value> {
+        unsafe {
+            <napi::bindgen_prelude::BigInt as napi::bindgen_prelude::ToNapiValue>::to_napi_value(
+                env,
+                napi::bindgen_prelude::BigInt::from(val.0),
+            )
+        }
+    }
+}

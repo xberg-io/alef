@@ -253,6 +253,10 @@ pub(crate) fn scaffold_node_cargo(
     {
         napi_features.push("napi8");
     }
+    // `BigInt`, which the opt-in `u64` mapping crosses as, is gated on `napi6`. ~keep
+    if config.node.as_ref().is_some_and(|node| node.u64_as_bigint) {
+        napi_features.push("napi6");
+    }
     // `AlefJsReply<T>`'s fallback decode path (for any bridged-method payload/return shape
     // without a cheaper native `ToNapiValue`/`FromNapiValue`) goes through `serde_json::Value`,
     // which napi-rs's "serde-json" feature is what implements `ToNapiValue`/`FromNapiValue` for

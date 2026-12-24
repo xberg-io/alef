@@ -43,7 +43,7 @@ impl napi::bindgen_prelude::ValidateNapiValue for AlefNapiUint64 {
 
 impl AlefNapiUint64 {
     fn number(self) -> napi::Result<f64> {
-        alef_napi_exact(self.0, "")
+        alef_napi_exact(self.0, "; set `[crates.node] u64_as_bigint` to receive it as a bigint")
     }
 
     /// Whether the value can be handed to JavaScript.

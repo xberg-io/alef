@@ -46,8 +46,10 @@ pub(super) fn generate(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow
     let core_import = config.core_import_name();
     let enabled_features = crate::codegen::cfg::enabled_features_for_language(config, Language::Node);
     let configured_features: std::collections::HashSet<&str> = enabled_features.iter().map(String::as_str).collect();
+    let bigint = crate::backends::napi::wide_ints::u64_as_bigint(config);
+    let declared = bigint.then(|| crate::backends::napi::wide_ints::bigint_declaration_surface(api));
     let mut content = errors::gen_dts(
-        api,
+        declared.as_ref().unwrap_or(api),
         &prefix,
         &exclude_functions,
         &config.trait_bridges_for(Language::Node).cloned().collect::<Vec<_>>(),
@@ -61,6 +63,7 @@ pub(super) fn generate(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow
     content.push_str(&super::functions::gen_adapter_declarations(
         &config.adapters,
         &api.types,
+        bigint,
     ));
     if !config.components.is_empty() {
         if !content.ends_with('\n') {

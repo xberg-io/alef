@@ -145,6 +145,22 @@ Use `include` for small curated APIs. Use `exclude` for large APIs where most
 public items should bind except known internal, generic, trait, or unsupported
 items.
 
+### Node 64-bit integers
+
+A Node binding declares Rust `u64` and `usize` as `number`. A result a JavaScript number cannot hold exactly
+(above 2^53 and not representable) throws instead of being rounded or wrapped; a host callback is not called with
+such an argument.
+
+```toml
+[crates.node]
+u64_as_bigint = true
+```
+
+With this key `u64`, `Option<u64>` and containers of `u64` are `bigint` in `index.d.ts`. Results are always
+`bigint`. Inputs accept a `bigint` or a safe-integer `number` and reject negative, overflowing and unsafe values.
+The generated `Cargo.toml` enables napi's `napi6` feature, so regenerate the scaffold too. `usize`, `i64` and
+durations stay `number`. `u64` inside an untagged enum crosses as serde JSON and keeps napi's own conversion.
+
 ## Generated Docs, llms.txt, and Skills
 
 Alef can generate docs in this order:

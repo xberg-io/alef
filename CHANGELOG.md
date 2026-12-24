@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `[crates.node] u64_as_bigint`: opt-in `bigint` mapping for Rust `u64`, `Option<u64>` and containers of `u64`.
+  Results are `bigint`; inputs accept a `bigint` or a safe-integer `number` and reject negative, overflowing and
+  unsafe values. The generated crate enables napi's `napi6` feature. Without the key the TypeScript declarations
+  are unchanged (#1228).
+
 ### Fixed
 
 - Node: a `u64` or `usize` result above `i64::MAX` was returned as a negative number, and one above 2^53 could be
