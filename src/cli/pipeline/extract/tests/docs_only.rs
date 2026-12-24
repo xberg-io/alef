@@ -166,6 +166,14 @@ pub mod internals {
     pub struct ThroughSelf;
     pub struct Renamed;
     pub struct StillHidden;
+
+    pub mod api {
+        pub struct InPublishedModule;
+    }
+
+    pub mod globbed_api {
+        pub struct InGlobbedModule;
+    }
 }
 
 #[doc(hidden)]
@@ -176,6 +184,8 @@ pub mod globbed {
 pub use crate::internals::ThroughCrate;
 pub use self::internals::ThroughSelf;
 pub use internals::Renamed as PublicName;
+pub use internals::api;
+pub use internals::globbed_api::*;
 
 pub mod prelude {
     pub use super::globbed::*;

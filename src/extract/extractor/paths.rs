@@ -71,9 +71,17 @@ fn record_hidden_names(surface: &mut ApiSurface) {
         .chain(surface.enums.iter().map(|en| (&en.name, &en.rust_path)))
         .chain(surface.errors.iter().map(|error| (&error.name, &error.rust_path)))
         .chain(surface.functions.iter().map(|func| (&func.name, &func.rust_path)));
-    let (hidden, visible): (Vec<_>, Vec<_>) = items.partition(|(_, path)| {
-        carried.contains(*path) || prefixes.iter().any(|prefix| path.starts_with(prefix.as_str()))
-    });
+    // A module re-exported out of a hidden one publishes what it holds. The hidden module's own
+    // name is part of the prefix, so it never counts. ~keep
+    let is_published =
+        |module: &str| docs_only.published_names.contains(module) || docs_only.published_modules.contains(module);
+    let is_hidden_by = |prefix: &String, path: &str| {
+        // The last segment is the item itself. ~keep
+        path.strip_prefix(prefix.as_str())
+            .is_some_and(|rest| !rest.rsplit("::").skip(1).any(is_published))
+    };
+    let (hidden, visible): (Vec<_>, Vec<_>) = items
+        .partition(|(_, path)| carried.contains(*path) || prefixes.iter().any(|prefix| is_hidden_by(prefix, path)));
     let visible: std::collections::HashSet<&String> = visible.into_iter().map(|(name, _)| name).collect();
     let names: Vec<String> = hidden
         .into_iter()
