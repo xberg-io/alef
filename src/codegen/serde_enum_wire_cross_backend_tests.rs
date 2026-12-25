@@ -102,7 +102,7 @@ fn fixture_enum() -> EnumDef {
                 name: "Replace".to_string(),
                 is_tuple: true,
                 fields: vec![FieldDef {
-                    name: "0".to_string(),
+                    name: "_0".to_string(),
                     ty: TypeRef::String,
                     ..FieldDef::default()
                 }],
@@ -179,11 +179,15 @@ fn joined_content(files: &[GeneratedFile]) -> String {
     files.iter().map(|f| f.content.as_str()).collect::<Vec<_>>().join("\n")
 }
 
-fn generate(backend: &dyn Backend, api: &ApiSurface, config: &ResolvedCrateConfig) -> String {
+fn try_generate(backend: &dyn Backend, api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<String> {
     backend
         .generate_bindings(api, config)
         .map(|files| joined_content(&files))
-        .unwrap_or_default()
+}
+
+/// A generation error must not read as "this backend never mentions the tag key".
+fn generate(backend: &dyn Backend, api: &ApiSurface, config: &ResolvedCrateConfig) -> String {
+    try_generate(backend, api, config).unwrap_or_else(|error| panic!("{} failed: {error:#}", backend.name()))
 }
 
 fn swift_bridged_output() -> String {
@@ -385,14 +389,31 @@ fn all_backends() -> Vec<(&'static str, Box<dyn Backend>)> {
     ]
 }
 
+/// Backends that deliberately refuse the trait-bridged fixture, each with its reason. Any other
+/// generation error fails the test.
+const BRIDGE_REFUSALS: &[(&str, &str)] = &[
+    ("php", "PHP trait bridge `SampleVisitor` is disabled"),
+    (
+        "ffi",
+        "cannot generate owned FFI field accessor `SampleOptions.visitor`",
+    ),
+];
+
 /// Everything a backend generated for the fixture, across both the plain and the trait-bridged
 /// surfaces, since some backends only reach the enum through one of them.
-fn backend_output(backend: &dyn Backend) -> String {
-    format!(
-        "{}\n{}",
-        generate(backend, &plain_api(), &ResolvedCrateConfig::default()),
-        generate(backend, &bridged_api(), &bridged_config())
-    )
+fn backend_output(name: &str, backend: &dyn Backend) -> String {
+    let plain = generate(backend, &plain_api(), &ResolvedCrateConfig::default());
+    let Some((_, reason)) = BRIDGE_REFUSALS.iter().find(|(refusing, _)| *refusing == name) else {
+        return format!("{plain}\n{}", generate(backend, &bridged_api(), &bridged_config()));
+    };
+    let error = try_generate(backend, &bridged_api(), &bridged_config())
+        .err()
+        .unwrap_or_else(|| panic!("{name} now generates the bridged fixture; drop it from BRIDGE_REFUSALS"));
+    assert!(
+        format!("{error:#}").contains(reason),
+        "{name} failed for an unexpected reason: {error:#}"
+    );
+    plain
 }
 
 /// Isolate the body of the Swift trait-bridge result encoder so the assertion cannot be satisfied
@@ -477,7 +498,7 @@ fn go_adjacent_struct_uses_serdes_tag_and_content_keys() {
 fn the_set_of_backends_reading_the_serde_tag_is_unchanged() {
     let observed: Vec<&str> = all_backends()
         .iter()
-        .filter(|(_, backend)| backend_output(backend.as_ref()).contains(TAG_KEY))
+        .filter(|(name, backend)| backend_output(name, backend.as_ref()).contains(TAG_KEY))
         .map(|(name, _)| *name)
         .collect();
     assert_eq!(
@@ -497,7 +518,7 @@ fn support_table_matches_what_each_backend_actually_emits() {
             .find(|(candidate, _)| candidate == name)
             .map(|(_, backend)| backend.as_ref())
             .unwrap_or_else(|| panic!("ADJACENT_TAGGING_SUPPORT names an unknown backend: {name}"));
-        let output = backend_output(backend);
+        let output = backend_output(name, backend);
         assert!(
             output.contains(TAG_KEY),
             "{name} is listed in ADJACENT_TAGGING_SUPPORT but never emits the serde tag key; drop \
