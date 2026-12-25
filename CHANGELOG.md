@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
+## [1.1.0] - 2026-12-25
+
+### Changed (BREAKING)
 
 - **Breaking** (Elixir): an enum with both unit and data variants now decodes from the generated struct, the atom or
   wire string of a unit variant, or serde's JSON form, in struct fields (including lists and maps) and in
