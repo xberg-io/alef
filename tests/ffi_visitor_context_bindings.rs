@@ -210,31 +210,136 @@ fn should_reject_a_visitor_trait_with_no_callback_over_the_context() {
     );
 }
 
+fn returning_u32() -> String {
+    replaced(
+        "pub fn describe(options: Option<RunOptions>) -> Result<String, String> {\n    run(options).map(|report| report.outcome)",
+        "pub fn describe(options: Option<RunOptions>) -> Result<u32, String> {\n    run(options).map(|_| 1)",
+    )
+}
+
+fn unsupported_return_message(function: &str, language: &str) -> String {
+    format!(
+        "function `{function}` takes `RunOptions`, which carries the `Walker` visitor, but the {language} binding \
+         can only run a visitor for a function returning a struct or String; exclude the function for {language} \
+         or change its return type"
+    )
+}
+
+const HOSTS: [(&str, &dyn Backend); 3] = [("go", &GoBackend), ("java", &JavaBackend), ("csharp", &CsharpBackend)];
+
 #[test]
-fn should_reject_a_visitor_function_whose_return_the_host_wrappers_cannot_decode() {
+fn should_reject_a_visitor_function_whose_return_java_and_csharp_cannot_decode() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let fixture = Fixture::new(directory.path(), &returning_u32(), DEPENDENCIES, ALEF_TOML);
+    for (language, backend) in &HOSTS[1..] {
+        let Err(error) = backend.generate_bindings(&fixture.api, &fixture.config) else {
+            panic!("{language} generation must fail");
+        };
+        assert_eq!(format!("{error:#}"), unsupported_return_message("describe", language));
+    }
+}
+
+#[test]
+fn should_reject_go_when_no_function_can_run_the_visitor() {
     let core = replaced(
+        "pub fn run(options: Option<RunOptions>) -> Result<Report, String> {",
+        "#[cfg(any())]\npub fn unused() {}\n\nfn run(options: Option<RunOptions>) -> Result<Report, String> {",
+    )
+    .replace(
         "pub fn describe(options: Option<RunOptions>) -> Result<String, String> {\n    run(options).map(|report| report.outcome)",
         "pub fn describe(options: Option<RunOptions>) -> Result<u32, String> {\n    run(options).map(|_| 1)",
     );
     let directory = tempfile::tempdir().expect("tempdir");
     let fixture = Fixture::new(directory.path(), &core, DEPENDENCIES, ALEF_TOML);
-    for (language, backend) in [
-        ("go", &GoBackend as &dyn Backend),
-        ("java", &JavaBackend),
-        ("csharp", &CsharpBackend),
-    ] {
-        let Err(error) = backend.generate_bindings(&fixture.api, &fixture.config) else {
-            panic!("{language} generation must fail");
-        };
-        assert_eq!(
-            format!("{error:#}"),
-            format!(
-                "function `describe` takes `RunOptions`, which carries the `Walker` visitor, but the {language} \
-                 binding can only run a visitor for a function returning a struct or String; exclude the function \
-                 for {language} or change its return type"
-            )
-        );
+    let Err(error) = GoBackend.generate_bindings(&fixture.api, &fixture.config) else {
+        panic!("go generation must fail");
+    };
+    assert_eq!(format!("{error:#}"), unsupported_return_message("describe", "go"));
+}
+
+#[test]
+fn should_ignore_an_unsupported_function_the_ffi_or_the_host_excludes() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let excluded = |section: &str| {
+        let toml = ALEF_TOML.replace(section, &format!("{section}\nexclude_functions = [\"describe\"]"));
+        assert_ne!(toml, ALEF_TOML);
+        Fixture::new(directory.path(), &returning_u32(), DEPENDENCIES, &toml)
+    };
+    let from_ffi = excluded("[crates.ffi]");
+    for (language, backend) in HOSTS {
+        backend
+            .generate_bindings(&from_ffi.api, &from_ffi.config)
+            .unwrap_or_else(|error| panic!("{language}: {error:#}"));
     }
+    for (section, backend) in [
+        ("[crates.java]", &JavaBackend as &dyn Backend),
+        ("[crates.csharp]", &CsharpBackend),
+    ] {
+        let fixture = excluded(section);
+        backend
+            .generate_bindings(&fixture.api, &fixture.config)
+            .unwrap_or_else(|error| panic!("{section}: {error:#}"));
+    }
+}
+
+/// A function-parameter visitor bridge: nothing outside the visitor itself names its types.
+const PARAMETER_CORE: &str = r#"
+use std::sync::{Arc, Mutex};
+
+pub struct NodeInfo {
+    pub tag: String,
+}
+
+#[derive(Default)]
+pub enum Outcome {
+    #[default]
+    Continue,
+    Skip,
+}
+
+pub trait Walker: Send {
+    fn visit_node(&mut self, context: &NodeInfo) -> Outcome {
+        let _ = context;
+        Outcome::Continue
+    }
+}
+
+pub type WalkerHandle = Arc<Mutex<dyn Walker + Send>>;
+
+#[derive(Clone, Default)]
+pub struct RunOptions {
+    pub retries: u32,
+}
+
+pub fn convert(html: &str, options: Option<RunOptions>, walker: Option<WalkerHandle>) -> Result<String, String> {
+    let _ = (options, walker);
+    Ok(html.to_string())
+}
+"#;
+
+fn parameter_bridge_ffi(core: &str) -> String {
+    let toml = ALEF_TOML.replace("bind_via = \"options_field\"", "bind_via = \"function_param\"");
+    let toml = toml.replace("options_field = \"walker\"\n", "");
+    let directory = tempfile::tempdir().expect("tempdir");
+    let fixture = Fixture::new(directory.path(), core, DEPENDENCIES, &toml);
+    let files = FfiBackend
+        .generate_bindings(&fixture.api, &fixture.config)
+        .unwrap_or_else(|error| panic!("{error:#}"));
+    files.into_iter().map(|file| file.content).collect()
+}
+
+#[test]
+fn should_skip_not_fail_an_unusable_visitor_on_a_function_parameter_bridge() {
+    let usable = parameter_bridge_ffi(PARAMETER_CORE);
+    assert!(usable.contains("demo_kit_visitor_create"), "{usable}");
+
+    let core = PARAMETER_CORE.replace(
+        "#[derive(Default)]\npub enum Outcome {\n    #[default]\n",
+        "pub enum Outcome {\n",
+    );
+    assert_ne!(core, PARAMETER_CORE);
+    let skipped = parameter_bridge_ffi(&core);
+    assert!(!skipped.contains("demo_kit_visitor_create"), "{skipped}");
 }
 
 /// What every host visitor must receive for the node `run` visits, and what `run` makes of `Skip`.
@@ -253,18 +358,20 @@ struct NativeLibrary {
     header: String,
 }
 
+fn build_native_library(core: &str, probe: &str) -> NativeLibrary {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let fixture = Fixture::new(directory.path(), core, DEPENDENCIES, ALEF_TOML);
+    fixture.generate(Language::Ffi, &FfiBackend);
+    let library_dir = fixture.build_ffi(probe);
+    NativeLibrary {
+        library: std::fs::read(library_dir.join(library_file_name())).expect("built library"),
+        header: std::fs::read_to_string(fixture.header_path()).expect("generated header"),
+    }
+}
+
 fn native_library() -> &'static NativeLibrary {
     static LIBRARY: OnceLock<NativeLibrary> = OnceLock::new();
-    LIBRARY.get_or_init(|| {
-        let directory = tempfile::tempdir().expect("tempdir");
-        let fixture = Fixture::new(directory.path(), CORE, DEPENDENCIES, ALEF_TOML);
-        fixture.generate(Language::Ffi, &FfiBackend);
-        let library_dir = fixture.build_ffi("ffi-visitor-context-probe");
-        NativeLibrary {
-            library: std::fs::read(library_dir.join(library_file_name())).expect("built library"),
-            header: std::fs::read_to_string(fixture.header_path()).expect("generated header"),
-        }
-    })
+    LIBRARY.get_or_init(|| build_native_library(CORE, "ffi-visitor-context-probe"))
 }
 
 /// Generate `language` under `root` and put the built library in `root/native`.
@@ -554,4 +661,105 @@ fn should_pass_string_context_fields_to_a_zig_visitor() {
     run(Command::new("zig")
         .args(["build", "test", "--summary", "all"])
         .current_dir(probe));
+}
+
+/// Functions beside `run` that Go has always wrapped without the visitor.
+const PLAIN_FUNCTIONS: &str = r#"
+pub fn reset(options: Option<RunOptions>) {
+    let _ = options;
+}
+
+pub fn count(options: Option<RunOptions>) -> u32 {
+    options.map_or(0, |options| options.retries)
+}
+
+pub fn names(options: Option<RunOptions>) -> Vec<String> {
+    let _ = options;
+    Vec::new()
+}
+
+pub fn label(options: RunOptions) -> String {
+    options.retries.to_string()
+}
+"#;
+
+#[test]
+fn should_keep_plain_go_wrappers_for_functions_the_visitor_path_cannot_take() {
+    let core = format!("{CORE}{PLAIN_FUNCTIONS}");
+    let native = build_native_library(&core, "ffi-visitor-plain-probe");
+    let directory = tempfile::tempdir().expect("tempdir");
+    let files = Fixture::new(directory.path(), &core, DEPENDENCIES, ALEF_TOML).generate(Language::Go, &GoBackend);
+    let package_dir = directory_of(&files, "visitor.go");
+    write(&package_dir.join("include/demo_kit.h"), &native.header);
+    let library_dir = directory.path().join("native");
+    std::fs::create_dir_all(&library_dir).expect("library directory");
+    std::fs::write(library_dir.join(library_file_name()), &native.library).expect("library copy");
+    let source = std::fs::read_to_string(package_dir.join("visitor.go")).expect("visitor.go");
+    let package = source
+        .lines()
+        .find_map(|line| line.strip_prefix("package "))
+        .expect("package clause");
+    write(
+        &package_dir.join("probe_test.go"),
+        &format!(
+            "package {package}\n\nimport \"testing\"\n\nfunc TestProbe(t *testing.T) {{\n\
+             \tif err := Reset(&RunOptions{{Retries: 1}}); err != nil {{\n\t\tt.Fatal(err)\n\t}}\n\
+             \tlabel, err := Label(RunOptions{{Retries: 3}})\n\tif err != nil {{\n\t\tt.Fatal(err)\n\t}}\n\
+             \tif label != \"3\" {{\n\t\tt.Fatal(label)\n\t}}\n}}\n"
+        ),
+    );
+    let printed = run(Command::new("go")
+        .args(["test", "-count=1", "-v", "-mod=mod", "."])
+        .current_dir(&package_dir)
+        .env("GOWORK", "off")
+        .env("CGO_LDFLAGS", format!("-L{}", library_dir.display()))
+        .env("DYLD_LIBRARY_PATH", &library_dir)
+        .env("LD_LIBRARY_PATH", &library_dir));
+    assert!(printed.contains("--- PASS: TestProbe"), "{printed}");
+}
+
+#[test]
+fn should_keep_the_csharp_visitor_signature_for_an_optional_string_and_compile_a_unit_function() {
+    let core = replaced(
+        "fn visit_node(&mut self, context: &NodeInfo) -> Outcome {\n        let _ = context;",
+        "fn visit_text(&mut self, context: &NodeInfo, text: &str, title: Option<&str>) -> Outcome {\n        \
+         let _ = (context, text, title);\n        Outcome::Continue\n    }\n\n    \
+         fn visit_node(&mut self, context: &NodeInfo) -> Outcome {\n        let _ = context;",
+    ) + "\npub fn reset(options: Option<RunOptions>) {\n    let _ = options;\n}\n";
+    let directory = tempfile::tempdir().expect("tempdir");
+    let files =
+        Fixture::new(directory.path(), &core, DEPENDENCIES, ALEF_TOML).generate(Language::Csharp, &CsharpBackend);
+    let sources = directory_of(&files, "TraitBridges.cs");
+    let bridges = std::fs::read_to_string(sources.join("TraitBridges.cs")).expect("TraitBridges.cs");
+    assert!(
+        bridges.contains("    Outcome VisitText(NodeInfo Context, string Text, string Title);\n"),
+        "{bridges}"
+    );
+    assert!(bridges.contains("Str(text), Str(title)));"), "{bridges}");
+
+    let library = directory.path().join("library.stub");
+    write(&library, "");
+    let project = directory.path().join("probe/Probe.csproj");
+    write(
+        &project,
+        &CSHARP_PROJECT
+            .replace("SOURCES", &sources.display().to_string())
+            .replace("LIBRARY", &library.display().to_string()),
+    );
+    write(
+        &directory.path().join("probe/Probe.cs"),
+        r#"
+Sample.SampleCoreConverter.Reset(null);
+
+sealed class Recorder : Sample.IWalker
+{
+    public Sample.Outcome VisitText(Sample.NodeInfo node, string text, string title) => new Sample.Outcome.Skip();
+    public Sample.Outcome VisitNode(Sample.NodeInfo node) => new Sample.Outcome.Skip();
+}
+"#,
+    );
+    run(Command::new("dotnet")
+        .args(["build", "-warnaserror:CS8767"])
+        .arg(&project)
+        .current_dir(directory.path().join("probe")));
 }

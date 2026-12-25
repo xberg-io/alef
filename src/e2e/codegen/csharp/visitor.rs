@@ -277,8 +277,25 @@ fn snake_case_template_to_camel(template: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::ir::ParamDef;
     use crate::e2e::fixture::VisitorSpec;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn should_declare_an_optional_string_parameter_as_string_like_the_binding_interface() {
+        let param = |name: &str, optional| ParamDef {
+            name: name.to_string(),
+            ty: TypeRef::String,
+            optional,
+            ..ParamDef::default()
+        };
+        let method = MethodDef {
+            params: vec![param("text", false), param("title", true)],
+            ..MethodDef::default()
+        };
+
+        assert_eq!(csharp_visitor_params(&method), "string text, string title");
+    }
 
     /// Regression test for CS1527: a visitor class declared with an explicit
     /// `private` modifier is illegal when emitted at file/namespace scope

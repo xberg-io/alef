@@ -1,6 +1,7 @@
 use crate::codegen::cfg::is_host_owned_rust_path;
+use crate::codegen::generators::trait_bridge::is_trait_bridge_managed_fn;
 use crate::core::config::{BridgeBinding, Language, ResolvedCrateConfig, TraitBridgeConfig};
-use crate::core::ir::{ApiSurface, EnumDef, TypeRef};
+use crate::core::ir::{ApiSurface, EnumDef, FunctionDef, TypeRef};
 
 #[derive(Debug, Clone)]
 pub(crate) struct VisitorResultVariant {
@@ -43,13 +44,19 @@ pub(crate) fn visitor_return(ty: &TypeRef) -> Option<VisitorReturn> {
     }
 }
 
-/// Fails generation for a function that would take a visitor the host wrapper cannot run.
+/// Checks every function that takes a visitor against what the host's visitor wrapper can run.
+///
+/// Java and C# fail on the first one it cannot: their packages would not compile. Go wraps such a
+/// function without the visitor, which compiles as long as some other function declares the
+/// visitor types, so it warns and fails only when none does.
 pub(crate) fn ensure_visitor_returns_supported(
     api: &ApiSurface,
     config: &ResolvedCrateConfig,
     language: Language,
-    excluded_functions: &[String],
+    host_excluded_functions: &[String],
+    runs_visitor: &dyn Fn(&FunctionDef, &str) -> bool,
 ) -> anyhow::Result<()> {
+    let ffi_excluded_functions = config.ffi.as_ref().map_or(&[][..], |ffi| &ffi.exclude_functions);
     for bridge in config.trait_bridges_for(language) {
         if bridge.bind_via != BridgeBinding::OptionsField
             || bridge.context_type.is_none()
@@ -60,20 +67,36 @@ pub(crate) fn ensure_visitor_returns_supported(
         let Some(options_type) = bridge.options_type.as_deref() else {
             continue;
         };
-        let unsupported = api.functions.iter().find(|func| {
-            !func.is_async
-                && !func.binding_excluded
-                && !excluded_functions.contains(&func.name)
-                && func.params.iter().any(|param| match &param.ty {
-                    TypeRef::Named(name) => name == options_type,
-                    TypeRef::Optional(inner) => matches!(inner.as_ref(), TypeRef::Named(name) if name == options_type),
-                    _ => false,
-                })
-                && visitor_return(&func.return_type).is_none()
-                // The C# wrapper has nothing to decode for a unit return, so it runs the visitor.
-                && !(language == Language::Csharp && func.return_type == TypeRef::Unit)
-        });
-        if let Some(func) = unsupported {
+        let takes_options: Vec<&FunctionDef> = api
+            .functions
+            .iter()
+            .filter(|func| {
+                !func.is_async
+                    && !func.binding_excluded
+                    && !host_excluded_functions.contains(&func.name)
+                    && !ffi_excluded_functions.contains(&func.name)
+                    && !is_trait_bridge_managed_fn(&func.name, &config.trait_bridges)
+                    && func.params.iter().any(|param| match &param.ty {
+                        TypeRef::Named(name) => name == options_type,
+                        TypeRef::Optional(inner) => {
+                            matches!(inner.as_ref(), TypeRef::Named(name) if name == options_type)
+                        }
+                        _ => false,
+                    })
+            })
+            .collect();
+        let visitor_types_declared =
+            language == Language::Go && takes_options.iter().any(|func| runs_visitor(func, options_type));
+        for func in takes_options.iter().filter(|func| !runs_visitor(func, options_type)) {
+            if visitor_types_declared {
+                tracing::warn!(
+                    "function `{}` takes `{options_type}`, but the go binding cannot run the `{}` visitor for it \
+                     and wraps it without one",
+                    func.name,
+                    bridge.trait_name
+                );
+                continue;
+            }
             anyhow::bail!(
                 "function `{}` takes `{options_type}`, which carries the `{}` visitor, but the {language} binding \
                  can only run a visitor for a function returning a struct or String; exclude the function for \

@@ -38,10 +38,7 @@ struct ParamSpec {
 fn param_spec(param: &ParamDef, camel: &str) -> ParamSpec {
     let cs_type = csharp_type_for_dto_field(&param.ty).to_string();
     match &param.ty {
-        TypeRef::String if param.optional => ParamSpec {
-            delegate_decl: format!("IntPtr {camel}"),
-            call_arg: format!("{camel} == IntPtr.Zero ? null : Str({camel})"),
-        },
+        // An absent `Option<&str>` arrives as "", so the signature stays `string`. ~keep
         TypeRef::String => ParamSpec {
             delegate_decl: format!("IntPtr {camel}"),
             call_arg: format!("Str({camel})"),
@@ -94,10 +91,7 @@ fn emit_interface(
             .params
             .iter()
             .map(|p| {
-                let mut ty = crate::backends::csharp::trait_bridge::csharp_type_visible_pub(&p.ty, visible).to_string();
-                if p.optional && !ty.ends_with('?') {
-                    ty.push('?');
-                }
+                let ty = crate::backends::csharp::trait_bridge::csharp_type_visible_pub(&p.ty, visible);
                 format!("{} {}", ty, to_csharp_name(&p.name))
             })
             .collect::<Vec<_>>()

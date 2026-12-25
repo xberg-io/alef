@@ -1,4 +1,5 @@
 use super::named_type_name;
+use crate::codegen::visitor_result::VisitorReturn;
 use crate::core::ir::{FunctionDef, TypeRef};
 
 pub(super) fn helper_params(func: &FunctionDef) -> String {
@@ -72,7 +73,19 @@ pub(super) fn helper_call_args(func: &FunctionDef, options_type: &str) -> String
 pub(crate) fn supports_options_visitor_function(func: &FunctionDef, options_type: &str) -> bool {
     !func.is_async
         && !func.binding_excluded
-        && crate::codegen::visitor_result::visitor_return(&func.return_type).is_some()
+        && match crate::codegen::visitor_result::visitor_return(&func.return_type) {
+            Some(VisitorReturn::Record) => true,
+            // These had a plain wrapper before the visitor path took `String`, and keep it
+            // unless that path marshals every parameter. ~keep
+            Some(VisitorReturn::Text) => func.params.iter().all(|param| {
+                if named_type_name(&param.ty) == Some(options_type) {
+                    param.optional || matches!(param.ty, TypeRef::Optional(_))
+                } else {
+                    !param.optional && matches!(param.ty, TypeRef::String | TypeRef::Path | TypeRef::Primitive(_))
+                }
+            }),
+            None => false,
+        }
         && func
             .params
             .iter()

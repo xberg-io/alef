@@ -86,12 +86,6 @@ impl Backend for GoBackend {
     fn generate_bindings(&self, api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
         // Order the IR once, before anything reads it: every emission loop below concatenates
         // api.types/enums/functions/errors into a single generated file in Vec order. ~keep
-        crate::codegen::visitor_result::ensure_visitor_returns_supported(
-            api,
-            config,
-            Language::Go,
-            config.go.as_ref().map_or(&[], |lang| &lang.exclude_functions),
-        )?;
         let sorted_api = crate::backends::ir_order::with_sorted_items(api);
         let api = &sorted_api;
         if let Some(go) = config.go.as_ref() {
@@ -120,6 +114,13 @@ impl Backend for GoBackend {
         // Android, JNI already apply the same filter before their own codegen). ~keep
         let filtered_api = deduped_api.with_cfg_filtered_deep(&enabled_features);
         let api = &filtered_api;
+        crate::codegen::visitor_result::ensure_visitor_returns_supported(
+            api,
+            config,
+            Language::Go,
+            config.go.as_ref().map_or(&[], |lang| &lang.exclude_functions),
+            &crate::backends::go::gen_visitor::supports_options_visitor_function,
+        )?;
         let pkg_name = config.go_package_name();
         let ffi_prefix = config.ffi_prefix();
 

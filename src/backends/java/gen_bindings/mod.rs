@@ -192,12 +192,6 @@ impl Backend for JavaBackend {
         // init, so binding a symbol the FFI cdylib does not export fails the whole class, not the
         // one call. Drop whatever this binding's feature set does not satisfy — cfg-gated methods
         // included — before anything reads the surface. Mirrors `filtered_jni_api`. ~keep
-        crate::codegen::visitor_result::ensure_visitor_returns_supported(
-            api,
-            config,
-            Language::Java,
-            config.java.as_ref().map_or(&[], |lang| &lang.exclude_functions),
-        )?;
         crate::codegen::cfg::warn_on_ffi_feature_drift(api, config, Language::Java);
         let expanded_java_features = crate::codegen::cfg::enabled_features_for_language(config, Language::Java);
         let java_features: HashSet<&str> = expanded_java_features.iter().map(String::as_str).collect();
@@ -224,6 +218,13 @@ impl Backend for JavaBackend {
         } else {
             api
         };
+        crate::codegen::visitor_result::ensure_visitor_returns_supported(
+            api,
+            config,
+            Language::Java,
+            config.java.as_ref().map_or(&[], |lang| &lang.exclude_functions),
+            &|func, _| crate::codegen::visitor_result::visitor_return(&func.return_type).is_some(),
+        )?;
         let java_excluded: HashSet<String> = config
             .java
             .as_ref()

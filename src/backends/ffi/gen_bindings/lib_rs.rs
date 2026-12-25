@@ -841,7 +841,10 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
         if let Some((bridge_cfg, visitor_function)) = configured_bridge {
             let visitor_trait_def = api.types.iter().find(|t| t.is_trait && t.name == bridge_cfg.trait_name);
             if let Some(vtd) = visitor_trait_def {
-                crate::backends::ffi::gen_visitor::validate_visitor_config(api, bridge_cfg)?;
+                // No setter names the visitor here, so a skipped one still compiles. ~keep
+                if let Err(error) = crate::backends::ffi::gen_visitor::validate_visitor_config(api, bridge_cfg) {
+                    tracing::warn!("gen_visitor_bindings(ffi): skipping visitor callbacks: {error:#}");
+                }
                 builder.add_item(&crate::backends::ffi::gen_visitor::gen_convert_no_visitor(
                     prefix,
                     &core_import,

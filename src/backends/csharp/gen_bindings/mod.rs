@@ -231,12 +231,6 @@ impl Backend for CsharpBackend {
     fn generate_bindings(&self, api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
         // The surface as the FFI backend sees it, kept alongside the C#-filtered one so the
         // trait-bridge block can prove C#'s vtable matches the Rust vtable struct. ~keep
-        crate::codegen::visitor_result::ensure_visitor_returns_supported(
-            api,
-            config,
-            Language::Csharp,
-            config.csharp.as_ref().map_or(&[], |lang| &lang.exclude_functions),
-        )?;
         let source_api = &crate::backends::ir_order::with_sorted_items(api);
         let exclude_types = effective_exclude_types(source_api, config);
         let filtered_api;
@@ -260,6 +254,16 @@ impl Backend for CsharpBackend {
         // Swift, Kotlin Android, and JNI. ~keep
         let cfg_filtered_api = deduped_api.with_cfg_filtered_deep(&enabled_features);
         let api = &cfg_filtered_api;
+        crate::codegen::visitor_result::ensure_visitor_returns_supported(
+            api,
+            config,
+            Language::Csharp,
+            config.csharp.as_ref().map_or(&[], |lang| &lang.exclude_functions),
+            &|func, _| {
+                func.return_type == TypeRef::Unit
+                    || crate::codegen::visitor_result::visitor_return(&func.return_type).is_some()
+            },
+        )?;
         // Types that carry a `Bytes`/`Vec<Bytes>` field transitively are built from the FFI
         // per-field accessors instead of the whole-result `_to_json` payload.
         let native_decode_plan = native_decode::plan(api);

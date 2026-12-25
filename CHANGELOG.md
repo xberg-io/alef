@@ -20,9 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Go, Java, C#: a function returning `String` now runs the visitor. Go skipped it, and Java and C# did not compile.
 - FFI: field accessors and visitor contexts compile for a tuple newtype over `String` or a scalar that does not
   implement `Display`, and for one that implements only `AsRef<str>` or only `Deref`.
-- A visitor configuration that cannot work now fails generation with the reason, instead of emitting the options
-  setter and no visitor: a result enum with no default, a context with no field that crosses the C ABI, a trait with
-  no usable callback, and (Go, Java, C#) a visitor function returning something the wrapper cannot decode.
+- An options-field visitor configuration that cannot compile now fails generation with the reason, instead of
+  emitting the options setter and no visitor: a result enum with no default, a context with no field that crosses the
+  C ABI, a trait with no usable callback, and (Go, Java, C#) a function returning something the wrapper cannot decode.
+  Go keeps its plain wrapper for such a function, with a warning, when another function runs the visitor.
 
 ## [1.1.0] - 2026-12-25
 
