@@ -156,6 +156,16 @@ pub(crate) fn insert_initializers(source: String, initializers: &str) -> String 
     let Some(close) = matching_brace(&source, literal) else {
         return source;
     };
+    // Nothing may follow a struct update base, so the initializers go in front of one.
+    let body = source[..close].trim_end();
+    if let Some(fields) = body.strip_suffix("..Default::default()") {
+        let spread = fields.len();
+        return format!(
+            "{}{initializers},\n            {}",
+            &source[..spread],
+            &source[spread..]
+        );
+    }
     let previous = source[..close].chars().last();
     let mut out = String::with_capacity(source.len() + initializers.len() + 16);
     out.push_str(&source[..close]);
@@ -273,4 +283,19 @@ fn cache_for_field(
         cache_field: cache_field(&field.name),
         optional,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::insert_initializers;
+
+    #[test]
+    fn should_insert_the_cache_initializers_before_a_struct_update_base() {
+        let source = "Self {\n    name,\n    ..Default::default()\n}".to_string();
+
+        assert_eq!(
+            insert_initializers(source, "cache: ::core::default::Default::default()"),
+            "Self {\n    name,\n    cache: ::core::default::Default::default(),\n            ..Default::default()\n}"
+        );
+    }
 }
