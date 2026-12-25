@@ -158,6 +158,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   were not `abstract` as freezed 3 requires.
 - Dart (`style = "ffi"`): classes with a `Vec<u8>` field did not compile; `dart:typed_data` was not imported and
   json_serializable had no converter for `Uint8List`.
+- Dart: the generated bridge crate did not compile for functions or handle methods returning an `Option` of an
+  integer, or taking or returning maps, vectors of optionals or nested vectors holding integers FRB widens (`u32`,
+  `usize`, ...), nor for returned slices of them.
 - Dart: flutter_rust_bridge packages did not compile for the web. The native library loader imported `dart:io` and
   `dart:ffi` into `frb_generated.dart`; it now lives in `lib/src/library_resolver_io.dart`, with a web stub picked by
   conditional import, and an already patched file is upgraded. The facade passed `int` and `Duration` milliseconds

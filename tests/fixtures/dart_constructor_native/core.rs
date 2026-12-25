@@ -271,14 +271,60 @@ pub fn count_of(values: Vec<String>) -> u32 {
     values.len() as u32
 }
 
-pub fn next_count(count: Option<i64>) -> Option<i64> {
+pub fn next_count(count: Option<usize>) -> Option<usize> {
     count.map(|count| count + 1)
 }
 
-pub fn echo_tallies(tallies: std::collections::HashMap<String, i64>) -> std::collections::HashMap<String, i64> {
+pub fn echo_tallies(tallies: std::collections::HashMap<String, u32>) -> std::collections::HashMap<String, u32> {
     tallies
 }
 
-pub fn echo_gaps(gaps: Vec<Option<i64>>) -> Vec<Option<i64>> {
+pub fn echo_gaps(gaps: Vec<Option<u32>>) -> Vec<Option<u32>> {
     gaps
+}
+
+pub fn sorted_tallies(tallies: &std::collections::BTreeMap<String, u32>) -> std::collections::BTreeMap<String, u32> {
+    tallies.clone()
+}
+
+pub fn maybe_tallies(
+    tallies: Option<std::collections::HashMap<u32, Vec<usize>>>,
+) -> Option<std::collections::HashMap<u32, Vec<usize>>> {
+    tallies
+}
+
+pub fn borrowed_gaps(gaps: &[Option<u32>]) -> Vec<Option<u32>> {
+    gaps.to_vec()
+}
+
+pub fn echo_rows(rows: Vec<Vec<u32>>) -> Vec<Vec<u32>> {
+    rows
+}
+
+pub fn checked_gaps(gaps: Option<Vec<Option<i32>>>) -> Result<Option<Vec<Option<i32>>>, String> {
+    Ok(gaps)
+}
+
+pub struct Counter {
+    seen: Vec<u32>,
+}
+
+impl Counter {
+    pub fn seen(&self) -> &[u32] {
+        &self.seen
+    }
+    pub fn last(&self) -> Option<usize> {
+        self.seen.len().checked_sub(1)
+    }
+    pub fn add(&self, gaps: Vec<Option<u32>>) -> std::collections::HashMap<String, u32> {
+        let total = gaps.into_iter().flatten().sum();
+        std::collections::HashMap::from([("total".to_string(), total)])
+    }
+    pub fn merge(tallies: std::collections::HashMap<String, u32>) -> Vec<Option<u32>> {
+        tallies.into_values().map(Some).collect()
+    }
+}
+
+pub fn open_counter() -> Counter {
+    Counter { seen: vec![7] }
 }

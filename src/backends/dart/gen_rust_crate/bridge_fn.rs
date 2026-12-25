@@ -178,6 +178,7 @@ pub(crate) fn emit_bridge_fn(
             }
             if let TypeRef::Map(_, _) = &p.ty
                 && p.newtype_wrapper.is_none()
+                && super::conversions::nested_call_arg(p).is_none()
             {
                 if p.map_is_ahash && p.map_key_is_cow {
                     let bound_name = format!("__{}_ahash", p.name);
@@ -378,6 +379,10 @@ fn dart_call_arg_with_mirror_transmute(
             return format!("&std::path::PathBuf::from({name})");
         }
         return format!("std::path::PathBuf::from({name})");
+    }
+
+    if let Some(converted) = super::conversions::nested_call_arg(p) {
+        return converted;
     }
 
     if let TypeRef::Primitive(prim) = &p.ty
@@ -743,6 +748,9 @@ fn sanitized_return_body(ty: &TypeRef, fn_name: &str, has_error: bool, params: &
 /// Build primitive/string result cast (suffix after the raw value).
 /// Skips the cast if source and target types are identical (e.g., bool -> bool).
 fn build_primitive_result_cast(ty: &TypeRef, returns_ref: bool) -> String {
+    if let Some(suffix) = super::conversions::nested_return_suffix(ty, returns_ref) {
+        return suffix;
+    }
     match ty {
         TypeRef::Primitive(prim) => {
             let source = primitive_name(prim);

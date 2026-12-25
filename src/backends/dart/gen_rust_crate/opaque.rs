@@ -366,7 +366,7 @@ fn emit_static_opaque_method_body(
         .params
         .iter()
         .map(|p| {
-            if let Some(argument) = conversions::duration_call_arg(p) {
+            if let Some(argument) = conversions::duration_call_arg(p).or_else(|| conversions::nested_call_arg(p)) {
                 return argument;
             }
             let param_name = &p.name;
@@ -545,7 +545,7 @@ fn emit_opaque_method_body(
         .params
         .iter()
         .map(|p| {
-            if let Some(argument) = conversions::duration_call_arg(p) {
+            if let Some(argument) = conversions::duration_call_arg(p).or_else(|| conversions::nested_call_arg(p)) {
                 return argument;
             }
             let param_name = &p.name;
@@ -706,6 +706,9 @@ fn emit_opaque_method_body(
 /// or `&[&str]` need conversion to the owned mirror types (`String`, `Vec<String>`).
 fn build_opaque_return_wrap(ty: &TypeRef, returns_ref: bool) -> String {
     use crate::core::ir::PrimitiveType;
+    if let Some(suffix) = conversions::nested_return_suffix(ty, returns_ref) {
+        return format!("|v| v{suffix}");
+    }
     match ty {
         TypeRef::Named(mirror_name) => {
             if returns_ref {

@@ -202,6 +202,143 @@ pub(super) fn duration_call_arg(p: &ParamDef) -> Option<String> {
     }
 }
 
+/// Whether FRB carries any part of `ty` as a different Rust type than the core uses.
+fn needs_widening(ty: &TypeRef) -> bool {
+    match ty {
+        TypeRef::Primitive(prim) => frb_widens_primitive(prim),
+        TypeRef::Duration => true,
+        TypeRef::Optional(inner) | TypeRef::Vec(inner) => needs_widening(inner),
+        TypeRef::Map(key, value) => needs_widening(key) || needs_widening(value),
+        _ => false,
+    }
+}
+
+/// A parameter holding widened numbers inside a map, or inside a vector of containers, converted
+/// element by element. `None` for every shape the callers convert directly.
+pub(super) fn nested_call_arg(p: &ParamDef) -> Option<String> {
+    let (ty, optional) = match &p.ty {
+        TypeRef::Optional(inner) => (inner.as_ref(), true),
+        ty => (ty, p.optional),
+    };
+    let nested = match ty {
+        TypeRef::Map(_, _) => true,
+        TypeRef::Vec(element) => matches!(
+            element.as_ref(),
+            TypeRef::Optional(_) | TypeRef::Vec(_) | TypeRef::Map(_, _)
+        ),
+        _ => false,
+    };
+    if !nested || !needs_widening(ty) {
+        return None;
+    }
+    let name = &p.name;
+    Some(match (optional, p.is_ref) {
+        (false, false) => to_core(ty, name, name),
+        (false, true) => format!("&{}", to_core(ty, name, name)),
+        (true, is_ref) => {
+            let borrow = match (is_ref, ty) {
+                (false, _) => "",
+                (true, TypeRef::Vec(_)) => ".as_deref()",
+                (true, _) => ".as_ref()",
+            };
+            format!("{name}.map(|v| {}){borrow}", to_core(ty, "v", name))
+        }
+    })
+}
+
+/// `value`, owned and as FRB carries it, converted to the core type of `ty`.
+fn to_core(ty: &TypeRef, value: &str, name: &str) -> String {
+    if !needs_widening(ty) {
+        return value.to_string();
+    }
+    match ty {
+        TypeRef::Primitive(prim) => from_frb_cast(value, prim, name, primitive_name(prim)),
+        TypeRef::Duration => crate::codegen::checked_int::checked_millis_expr(value, name),
+        TypeRef::Optional(inner) => format!("{value}.map(|x| {})", to_core(inner, "x", name)),
+        TypeRef::Vec(element) => format!(
+            "{value}.into_iter().map(|x| {}).collect::<Vec<_>>()",
+            to_core(element, "x", name)
+        ),
+        TypeRef::Map(key, item) => format!(
+            "{value}.into_iter().map(|(k, v)| ({}, {})).collect()",
+            to_core(key, "k", name),
+            to_core(item, "v", name)
+        ),
+        _ => value.to_string(),
+    }
+}
+
+/// How a core value is held while it is converted for FRB.
+#[derive(Clone, Copy)]
+enum Held {
+    Owned,
+    /// A `&T`.
+    Borrowed,
+    /// What a function returning by reference hands back: `Option<&T>`, `&[T]` or `&HashMap`.
+    BorrowedReturn,
+}
+
+/// The suffix converting a returned container of widened numbers, or `None` for every shape the
+/// callers convert directly.
+pub(super) fn nested_return_suffix(ty: &TypeRef, returns_ref: bool) -> Option<String> {
+    let nested = match ty {
+        TypeRef::Map(_, _) => true,
+        TypeRef::Vec(element) => match element.as_ref() {
+            TypeRef::Duration => false,
+            TypeRef::Primitive(_) => returns_ref,
+            TypeRef::Vec(row) => returns_ref || !matches!(row.as_ref(), TypeRef::Primitive(_)),
+            _ => true,
+        },
+        TypeRef::Optional(inner) => match inner.as_ref() {
+            TypeRef::Duration => false,
+            TypeRef::Vec(element) => !matches!(element.as_ref(), TypeRef::Duration),
+            _ => true,
+        },
+        _ => false,
+    };
+    let held = if returns_ref { Held::BorrowedReturn } else { Held::Owned };
+    (nested && needs_widening(ty)).then(|| to_frb(ty, "", held))
+}
+
+/// `value`, a core value of type `ty`, converted to the type FRB carries.
+fn to_frb(ty: &TypeRef, value: &str, held: Held) -> String {
+    let owned = matches!(held, Held::Owned);
+    if !needs_widening(ty) {
+        return if owned {
+            value.to_string()
+        } else {
+            format!("{value}.to_owned()")
+        };
+    }
+    let inner_held = if owned { Held::Owned } else { Held::Borrowed };
+    let iterate = if owned { "into_iter" } else { "iter" };
+    match ty {
+        TypeRef::Primitive(_) => {
+            let deref = if owned { "" } else { "*" };
+            format!("{deref}{value} as {}", frb_rust_type_inner(ty))
+        }
+        TypeRef::Duration => format!("{value}.as_millis() as i64"),
+        TypeRef::Optional(inner) => {
+            let borrow = if matches!(held, Held::Borrowed) {
+                ".as_ref()"
+            } else {
+                ""
+            };
+            format!("{value}{borrow}.map(|x| {})", to_frb(inner, "x", inner_held))
+        }
+        TypeRef::Vec(element) => format!(
+            "{value}.{iterate}().map(|x| {}).collect::<Vec<_>>()",
+            to_frb(element, "x", inner_held)
+        ),
+        TypeRef::Map(key, item) => format!(
+            "{value}.{iterate}().map(|(k, v)| ({}, {})).collect::<std::collections::HashMap<_, _>>()",
+            to_frb(key, "k", inner_held),
+            to_frb(item, "v", inner_held)
+        ),
+        _ => value.to_string(),
+    }
+}
+
 /// Build the call-site expression for a single parameter. The IR's
 /// `original_type` field carries the Rust type the source function expects;
 /// when present, we cast/convert the FRB-widened parameter to match.
@@ -250,7 +387,7 @@ pub(crate) fn dart_call_arg_checked(p: &ParamDef, checked: bool) -> String {
         return format!("std::path::PathBuf::from({name})");
     }
 
-    if let Some(converted) = duration_call_arg(p) {
+    if let Some(converted) = duration_call_arg(p).or_else(|| nested_call_arg(p)) {
         return converted;
     }
 
