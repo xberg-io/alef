@@ -123,6 +123,8 @@ fn data_carrying_enum_via_method_api() -> ApiSurface {
         ],
         doc: "Outcome of a review.".to_string(),
         is_copy: false,
+        // Passed by value, so the C ABI copies it out of its handle.
+        is_clone: true,
         has_serde: true,
         ..Default::default()
     };
