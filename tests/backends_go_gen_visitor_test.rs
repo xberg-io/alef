@@ -104,6 +104,10 @@ fn test_visitor_file_emits_prefixed_struct() {
         "expected callback factory in output"
     );
     assert!(
+        output.contains("static HtmVisitorCallbacks makeVisitorCallbacks("),
+        "the callback factory must return the unprefixed callback struct"
+    );
+    assert!(
         !output.contains("HTMHtm") && !output.contains("HTMAlef"),
         "generator-declared C types must not carry the export prefix"
     );
