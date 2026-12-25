@@ -21,8 +21,8 @@ usage = 'arg "[paths]" var=#true'
 run = [
   'eval "set -- ${usage_paths:-}"; poly fmt --fix "$@" || true',
   'eval "set -- ${usage_paths:-}"; poly fmt "$@"',
-  'eval "set -- ${usage_paths:-}"; poly lint --fix --no-cache --no-workspace "$@" || true',
-  'eval "set -- ${usage_paths:-}"; poly lint --no-cache --no-workspace "$@"',
+  'eval "set -- ${usage_paths:-}"; poly lint --fix --no-cache --workspace never "$@" || true',
+  'eval "set -- ${usage_paths:-}"; poly lint --no-cache --workspace never "$@"',
 ]
 
 [tasks.constructor-control]

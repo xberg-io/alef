@@ -240,7 +240,7 @@ fn canonical_frb_u64_raw_and_callback_writers_enforce_bounds() {
     dart_sdk::assert_pinned_sdk(&parent_sdk, "canonical_parent");
     successful(&root, "setup", &[], 600);
     let canonical = DartBackend.build_config_for(&config).unwrap();
-    assert_eq!(canonical.post_build.len(), 15, "full canonical FRB pipeline");
+    assert_eq!(canonical.post_build.len(), 17, "full canonical FRB pipeline");
     assert_eq!(
         canonical
             .post_build

@@ -63,7 +63,7 @@ fn actual_emitted_u64_callers_roundtrip_through_frb() {
     dart_sdk::assert_pinned_sdk(&successful(&root, "sdk", &[], 30), "caller_fixture");
     successful(&root, "setup", &[], 600);
     let build = DartBackend.build_config_for(&config).unwrap();
-    assert_eq!(build.post_build.len(), 15, "full canonical FRB pipeline");
+    assert_eq!(build.post_build.len(), 17, "full canonical FRB pipeline");
     let outcome = run_post_build(
         crate::core::config::Language::Dart,
         &build,
