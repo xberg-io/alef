@@ -95,7 +95,7 @@ fn fixture_enum() -> EnumDef {
                 name: "Bare".to_string(),
                 is_tuple: true,
                 fields: vec![FieldDef {
-                    name: "0".to_string(),
+                    name: "_0".to_string(),
                     ty: TypeRef::String,
                     ..FieldDef::default()
                 }],
@@ -138,7 +138,7 @@ fn napi_declaration(enum_def: EnumDef) -> String {
     NapiBackend
         .generate_type_stubs(&api_with(enum_def), &ResolvedCrateConfig::default())
         .map(|files| joined_content(&files))
-        .unwrap_or_default()
+        .unwrap_or_else(|error| panic!("napi failed: {error:#}"))
 }
 
 /// wasm emits its structural union as a `typescript_custom_section` inside the generated Rust,
@@ -147,7 +147,7 @@ fn wasm_declaration(enum_def: EnumDef) -> String {
     WasmBackend
         .generate_bindings(&api_with(enum_def), &ResolvedCrateConfig::default())
         .map(|files| joined_content(&files))
-        .unwrap_or_default()
+        .unwrap_or_else(|error| panic!("wasm failed: {error:#}"))
 }
 
 /// Both Node-family backends must declare the key serde actually writes, and neither may declare
