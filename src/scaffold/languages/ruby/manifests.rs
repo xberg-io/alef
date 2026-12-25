@@ -135,6 +135,7 @@ end
 pub(super) fn ruby_gemfile_content(versions: &ManagedVersions<'_>) -> String {
     format!(
         r#"# frozen_string_literal: true
+
 {version_notice}
 source "https://rubygems.org"
 

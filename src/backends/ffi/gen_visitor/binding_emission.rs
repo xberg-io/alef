@@ -238,6 +238,8 @@ unsafe fn decode_visit_result(
     custom_len: usize,
     free_string: Option<unsafe extern "C" fn(*mut std::ffi::c_char)>,
 ) -> {result_path} {{
+    // A result enum without a string variant reads none of these.
+    let _ = (custom_ptr, custom_len, free_string);
     use {result_path} as VisitorResult;
     match code {{
 {result_decode_arms}

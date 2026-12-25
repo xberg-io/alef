@@ -37,7 +37,7 @@ pub(crate) fn prepare(root: &Path, extra: &str) -> (ApiSurface, ResolvedCrateCon
 /// [`prepare`] with more configuration for the one crate.
 pub(crate) fn prepare_with(root: &Path, extra: &str, extra_config: &str) -> (ApiSurface, ResolvedCrateConfig) {
     let source = root.join("crates/sample-core/src/lib.rs");
-    write(&source, &format!("use std::path::PathBuf;\n{CORE}{extra}"));
+    write(&source, &format!("#[allow(unused_imports)]\nuse std::path::PathBuf;\n{CORE}{extra}"));
     write(
         &root.join("crates/sample-core/Cargo.toml"),
         "[package]\nname = \"sample-core\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\

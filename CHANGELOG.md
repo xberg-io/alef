@@ -70,6 +70,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Ruby: the scaffolded `Gemfile` has the blank line rbcop requires after its magic comment, so `poly fmt --check`
+  accepts a freshly generated repo.
+- C ABI: the visitor result decoder compiles without warnings when no result variant carries a string.
+
 - Docs: the Node reference shows the optional `signal?: AbortSignal` parameter of every async call, in the signature
   and in the parameter table.
 
