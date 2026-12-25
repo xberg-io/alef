@@ -8,7 +8,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/ci/run-swift-owned-vector-inputs.sh"
-CASES = ("unique", "moving-unique", "clone-reuse", "clone-async-reuse", "moving-state")
+ADDED_CASES = ("clone-single-reuse", "panic-throws", "default-initializer")
+CASES = ("unique", "moving-unique", "clone-reuse", *ADDED_CASES, "clone-async-reuse", "moving-state")
 SUMMARY = "test result: ok. 1 passed; 0 failed; 0 ignored; 42 filtered out; finished in 1s"
 
 
@@ -25,8 +26,15 @@ class SwiftOwnedVectorGate(unittest.TestCase):
                 ["bash", str(SCRIPT), "--check-log", str(path)], capture_output=True, text=True, check=False
             )
 
-    def test_accepts_one_executed_test_and_all_five_runtime_cases(self):
+    def test_accepts_one_executed_test_and_all_eight_runtime_cases(self):
         assert self.check_log(healthy_log()).returncode == 0
+
+    def test_rejects_a_log_without_the_added_cases(self):
+        log = healthy_log()
+        for case in ADDED_CASES:
+            log = log.replace(f"owned_vector_verified={case}\n", "")
+        assert log.count("owned_vector_verified=") == 5
+        assert self.check_log(log).returncode != 0
 
     def test_rejects_missing_or_ignored_executed_test(self):
         for summary in [
