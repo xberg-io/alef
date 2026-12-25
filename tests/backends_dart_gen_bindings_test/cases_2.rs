@@ -149,7 +149,7 @@ fn default_config_param_synthesizes_expression_from_type_metadata() {
         "config should be optional: {content}"
     );
     assert!(
-        content.contains("config: config ?? ExampleConfig(enabled: true, retryCount: 2, strategy: Strategy.balanced)"),
+        content.contains("config: config ?? ExampleConfig(enabled: true, retryCount: PlatformInt64Util.from(2), strategy: Strategy.balanced)"),
         "config should use metadata-derived defaults: {content}"
     );
     assert!(

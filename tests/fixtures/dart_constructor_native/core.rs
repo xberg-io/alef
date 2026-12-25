@@ -232,3 +232,45 @@ pub fn open_stopwatch() -> Stopwatch {
         lap: Duration::from_millis(5),
     }
 }
+
+/// Numbers the facade converts at the bridge boundary, in every position it has.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct TallyConfig {
+    pub start: u32,
+    pub offset: i64,
+    pub step: Duration,
+    pub marks: Vec<u32>,
+    pub wide_marks: Vec<u64>,
+}
+
+impl Default for TallyConfig {
+    fn default() -> Self {
+        Self {
+            start: 1,
+            offset: -2,
+            step: Duration::from_millis(3),
+            marks: vec![4],
+            wide_marks: vec![5],
+        }
+    }
+}
+
+pub fn describe_tally(config: TallyConfig) -> String {
+    format!("{config:?}")
+}
+
+pub fn count_of(values: Vec<String>) -> u32 {
+    values.len() as u32
+}
+
+pub fn next_count(count: Option<i64>) -> Option<i64> {
+    count.map(|count| count + 1)
+}
+
+pub fn echo_tallies(tallies: std::collections::HashMap<String, i64>) -> std::collections::HashMap<String, i64> {
+    tallies
+}
+
+pub fn echo_gaps(gaps: Vec<Option<i64>>) -> Vec<Option<i64>> {
+    gaps
+}

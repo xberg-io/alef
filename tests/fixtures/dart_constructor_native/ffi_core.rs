@@ -4,6 +4,7 @@ use std::time::Duration;
 pub struct Blobs {
     pub limit: u64,
     pub name: String,
+    pub magic: Vec<u8>,
 }
 
 impl Default for Blobs {
@@ -11,6 +12,7 @@ impl Default for Blobs {
         Self {
             limit: 10,
             name: "b".to_string(),
+            magic: vec![1, 2],
         }
     }
 }
@@ -34,4 +36,17 @@ impl Default for Plain {
             timeout: Duration::from_millis(250),
         }
     }
+}
+
+/// Bytes in a class with no default, in every position one can take.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Parcel {
+    pub payload: Vec<u8>,
+    pub extra: Option<Vec<u8>>,
+    pub chunks: Vec<Vec<u8>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Sealed {
+    pub seal: Vec<u8>,
 }

@@ -8,6 +8,8 @@ use crate::codegen::naming::{PublicIdentifierKind, public_host_identifier};
 use crate::core::config::Language;
 
 use super::render_type::{format_param, render_type};
+use super::web_values::{self, Direction};
+use crate::backends::dart::field_defaults::{MAX_WEB_INTEGER, typed_list_item, typed_list_name};
 
 /// Single source of truth for the Dart call shape of a `config` parameter.
 ///
@@ -164,24 +166,18 @@ fn effective_return_type(f: &FunctionDef, type_defs: &[TypeDef]) -> TypeRef {
         .unwrap_or_else(|| f.return_type.clone())
 }
 
-/// The facade's `return` expression for the bridge `call`, converting the bridge's milliseconds back
-/// into `Duration`. The first element is the call to bind to `alefMillis` when it may be null.
+/// The facade's `return` expression for the bridge `call`, converting the bridge's types back. The
+/// first element is the call to bind to `alefValue` when the conversion names it more than once.
 fn returned_value(ty: &TypeRef, call: String) -> (Option<String>, String) {
-    let is_duration_list =
-        |ty: &TypeRef| matches!(ty, TypeRef::Vec(element) if matches!(element.as_ref(), TypeRef::Duration));
-    let list = |value: &str| format!("[for (final ms in {value}) Duration(milliseconds: ms.toInt())]");
     match ty {
-        TypeRef::Duration => (None, format!("Duration(milliseconds: {call})")),
-        ty if is_duration_list(ty) => (None, list(&call)),
-        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Duration) => (
-            Some(call),
-            "alefMillis == null ? null : Duration(milliseconds: alefMillis)".to_string(),
-        ),
-        TypeRef::Optional(inner) if is_duration_list(inner) => (
-            Some(call),
-            format!("alefMillis == null ? null : {}", list("alefMillis")),
-        ),
-        _ => (None, call),
+        ty if web_values::is_platform_int64(ty) => {
+            let converted = web_values::convert(ty, &format!("({call})"), Direction::FromBridge);
+            (None, converted.unwrap_or(call))
+        }
+        ty => match web_values::convert(ty, "alefValue", Direction::FromBridge) {
+            Some(converted) => (Some(call), converted),
+            None => (None, call),
+        },
     }
 }
 
@@ -261,29 +257,17 @@ fn function_call_args(
     }
 }
 
-/// The argument the facade forwards to the FRB function for `p`, under the same name.
-///
-/// The facade takes a `Duration`, but FRB's function takes the signed milliseconds the bridge
-/// crate declares.
+/// The argument the facade forwards to the FRB function for `p`, under the same name, converted to
+/// the type flutter_rust_bridge declares.
 fn forwarded_arg(p: &crate::core::ir::ParamDef) -> String {
     let ident = dart_safe_ident(&p.name.to_lower_camel_case());
-    let (ty, optional) = match &p.ty {
-        TypeRef::Optional(inner) => (inner.as_ref(), true),
-        ty => (ty, p.optional),
+    let ty = match &p.ty {
+        TypeRef::Optional(_) => p.ty.clone(),
+        ty if p.optional => TypeRef::Optional(Box::new(ty.clone())),
+        ty => ty.clone(),
     };
-    let access = if optional { "?." } else { "." };
-    match ty {
-        TypeRef::Duration => format!("{ident}: {ident}{access}inMilliseconds"),
-        TypeRef::Vec(element) if matches!(element.as_ref(), TypeRef::Duration) => {
-            let list = format!("Int64List.fromList([for (final d in {ident}) d.inMilliseconds])");
-            if optional {
-                format!("{ident}: {ident} == null ? null : {list}")
-            } else {
-                format!("{ident}: {list}")
-            }
-        }
-        _ => format!("{ident}: {ident}"),
-    }
+    let value = web_values::convert(&ty, &ident, Direction::ToBridge).unwrap_or_else(|| ident.clone());
+    format!("{ident}: {value}")
 }
 
 fn default_expression_for_named_type(name: &str, type_defs: &[TypeDef], enums: &[EnumDef]) -> Option<String> {
@@ -343,11 +327,15 @@ fn render_default_value(
     match default {
         DefaultValue::BoolLiteral(value) => Some(value.to_string()),
         DefaultValue::StringLiteral(value) => Some(format!("'{}'", escape_dart_string(value))),
-        DefaultValue::IntLiteral(value) => Some(if matches!(ty, TypeRef::Primitive(PrimitiveType::U64)) {
-            format!("BigInt.parse('{value}')")
-        } else {
-            value.to_string()
-        }),
+        DefaultValue::IntLiteral(value) if matches!(ty, TypeRef::Primitive(PrimitiveType::U64)) => {
+            Some(format!("BigInt.parse('{value}')"))
+        }
+        // No literal above the web's integer range compiles there, so such a type takes the serde
+        // round-trip instead.
+        DefaultValue::IntLiteral(value) if web_values::is_platform_int64(ty) => {
+            (value.unsigned_abs() <= MAX_WEB_INTEGER).then(|| format!("PlatformInt64Util.from({value})"))
+        }
+        DefaultValue::IntLiteral(value) => Some(value.to_string()),
         // `{f}` on a non-finite `f64` prints `NaN`/`inf`, neither of which names anything in Dart
         // (`double.nan`, `double.infinity`), so the emitted default would not parse. Returning
         // `None` propagates all the way up and routes the whole type through the serde round-trip
@@ -360,26 +348,24 @@ fn render_default_value(
                 TypeRef::Vec(inner) => inner.as_ref(),
                 other => other,
             };
+            // A numeric vector is a typed list, whose `fromList` takes plain numbers.
+            if let Some(typed) = typed_list_name(element_ty) {
+                let values = items.iter().map(typed_list_item).collect::<Option<Vec<_>>>()?;
+                return Some(format!("{typed}.fromList([{}])", values.join(", ")));
+            }
             let rendered: Option<Vec<String>> = items
                 .iter()
                 .map(|item| render_default_value(element_ty, item, type_defs, enums))
                 .collect();
-            // An element this renderer cannot express falls back to the empty collection rather
-            // than a partial list, matching the extractor's all-or-nothing rule. ~keep
-            match rendered {
-                Some(values) if matches!(element_ty, TypeRef::Primitive(PrimitiveType::U64)) => {
-                    Some(format!("Uint64List.fromList([{}])", values.join(", ")))
-                }
-                Some(values) => {
-                    let prefix = if !items.iter().any(|item| default_needs_runtime(element_ty, item)) {
-                        "const "
-                    } else {
-                        ""
-                    };
-                    Some(format!("{prefix}[{}]", values.join(", ")))
-                }
-                None => zero_value_for_type(ty, type_defs, enums),
-            }
+            // An element this renderer cannot express leaves the whole default to the serde
+            // round-trip rather than a partial or empty list. ~keep
+            let values = rendered?;
+            let prefix = if !items.iter().any(|item| default_needs_runtime(element_ty, item)) {
+                "const "
+            } else {
+                ""
+            };
+            Some(format!("{prefix}[{}]", values.join(", ")))
         }
         DefaultValue::Empty => zero_value_for_type(ty, type_defs, enums),
         // `Unresolved`: alef could not read the real default out of `impl Default`.
@@ -398,20 +384,22 @@ fn render_default_value(
     }
 }
 
-// A const list also constrains nested BigInt and typed-list constructor calls. ~keep
+// A const list also constrains nested BigInt, PlatformInt64 and typed-list constructor calls. ~keep
 fn default_needs_runtime(ty: &TypeRef, default: &DefaultValue) -> bool {
     match default {
-        DefaultValue::IntLiteral(_) => matches!(ty, TypeRef::Primitive(PrimitiveType::U64)),
+        DefaultValue::IntLiteral(_) => {
+            matches!(ty, TypeRef::Primitive(PrimitiveType::U64)) || web_values::is_platform_int64(ty)
+        }
         DefaultValue::ListLiteral(items) => {
             let element = match ty {
                 TypeRef::Vec(inner) => inner.as_ref(),
                 other => other,
             };
-            matches!(element, TypeRef::Primitive(PrimitiveType::U64))
-                || items.iter().any(|item| default_needs_runtime(element, item))
+            typed_list_name(element).is_some() || items.iter().any(|item| default_needs_runtime(element, item))
         }
         DefaultValue::Empty => match ty {
-            TypeRef::Primitive(PrimitiveType::U64) | TypeRef::Bytes => true,
+            TypeRef::Primitive(PrimitiveType::Bool | PrimitiveType::F32 | PrimitiveType::F64) => false,
+            TypeRef::Primitive(_) | TypeRef::Duration | TypeRef::Bytes => true,
             TypeRef::Vec(inner) => empty_vec_literal(inner) != "[]",
             _ => false,
         },
@@ -424,13 +412,12 @@ fn zero_value_for_type(ty: &TypeRef, type_defs: &[TypeDef], enums: &[EnumDef]) -
         TypeRef::Primitive(PrimitiveType::Bool) => Some("false".to_string()),
         TypeRef::Primitive(PrimitiveType::U64) => Some("BigInt.zero".to_string()),
         TypeRef::Primitive(PrimitiveType::F32 | PrimitiveType::F64) => Some("0.0".to_string()),
-        TypeRef::Primitive(_) => Some("0".to_string()),
+        TypeRef::Primitive(_) | TypeRef::Duration => Some("PlatformInt64Util.from(0)".to_string()),
         TypeRef::String | TypeRef::Char | TypeRef::Path => Some("''".to_string()),
         TypeRef::Bytes => Some("Uint8List(0)".to_string()),
         TypeRef::Vec(inner) => Some(empty_vec_literal(inner)),
         TypeRef::Map(_, _) | TypeRef::Json => Some("{}".to_string()),
         TypeRef::Optional(_) | TypeRef::Unit => Some("null".to_string()),
-        TypeRef::Duration => Some("Duration.zero".to_string()),
         TypeRef::Named(name) => {
             if let Some(default) = default_enum_variant(name, enums) {
                 render_enum_variant_default(ty, default, enums)

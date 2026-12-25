@@ -15,13 +15,7 @@ use super::build_rs::emit_build_rs;
 use syn::{Expr, Stmt};
 
 fn generated_build_rs() -> String {
-    emit_build_rs(
-        "packages/dart/rust",
-        "sample_router",
-        "sample_router",
-        "sample_router_dart",
-    )
-    .content
+    emit_build_rs("packages/dart/rust", "sample_router", "sample_router").content
 }
 
 /// Index of the top-level `if !frb_regeneration_opted_in() { ... return; }` guard in `main`.

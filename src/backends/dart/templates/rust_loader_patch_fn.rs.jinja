@@ -1,6 +1,6 @@
 const FRB_GENERATED_DART: &str = "../lib/src/{{ module_name }}_bridge_generated/frb_generated.dart";
 const FRB_HANDLER_EXECUTOR_MARKER: &str = "handler.executeSync(";
-const LOADER_MARKER: &str = "_alefResolveExternalLibrary";
+const LOADER_MARKER: &str = "alefResolveExternalLibrary";
 const FRB_INIT_PROLOGUE: &str = "  /// Initialize flutter_rust_bridge\n  static Future<void> init({\n    RustLibApi? api,\n    BaseHandler? handler,\n    ExternalLibrary? externalLibrary,\n    bool forceSameCodegenVersion = true,\n  }) async {\n";
 const FRB_INIT_REPLACEMENT: &str = r#"{{ dart_replacement }}"#;
 
@@ -23,24 +23,10 @@ fn patch_published_loader() {
 
     let mut patched = source.replacen(FRB_INIT_PROLOGUE, FRB_INIT_REPLACEMENT, 1);
 
-    // Ensure the helper's `File`/`Isolate`/`Abi` dependencies, and the cache-aware
-    // `native_loader.dart` helpers (`nativeCachedLibPath`, `nativeDownloadAndCacheLibrary`,
-    // `nativeLibDirEnv`), are imported.
-    for (probe, line) in [
-        ("import 'dart:io';", "import 'dart:io';\n"),
-        ("import 'dart:isolate';", "import 'dart:isolate';\n"),
-        ("import 'dart:ffi';", "import 'dart:ffi';\n"),
-        ("import '../native_loader.dart';", "import '../native_loader.dart';\n"),
-    ] {
-        if patched.contains(probe) {
-            continue;
-        }
-        if let Some(pos) = patched.find("\nimport ") {
-            patched.insert_str(pos + 1, line);
-        } else {
-            patched.insert_str(0, line);
-        }
-    }
+    // The resolver lives in its own file, chosen by platform, so this one stays web-compatible.
+    let import = "import 'package:{{ package_name }}/src/library_resolver_io.dart'\n    if (dart.library.js_interop) 'package:{{ package_name }}/src/library_resolver_web.dart';\n";
+    let anchor = patched.find("\nimport ").map_or(0, |position| position + 1);
+    patched.insert_str(anchor, import);
 
     if patched != source {
         if let Err(err) = std::fs::write(path, &patched) {

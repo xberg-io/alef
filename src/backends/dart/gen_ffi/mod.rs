@@ -56,6 +56,7 @@ pub(crate) fn emit(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Re
     }
 
     emit_declarations(api, config, &prefix, &free_symbol, &error_code_symbol, &mut content);
+    support_bytes(&mut content);
 
     let dir = resolve_output_dir(None, &config.name, "packages/dart/lib/src");
     let ffi_path = PathBuf::from(format!("{dir}/{module_name}_ffi.dart"));
@@ -105,6 +106,21 @@ fn ffi_file_header(config: &ResolvedCrateConfig, module_name: &str) -> String {
         header = header.replacen("import 'dart:ffi';", "import 'dart:convert';\nimport 'dart:ffi';", 1);
     }
     header
+}
+
+/// Import `Uint8List` where a declaration names it, and define the converter the data classes
+/// holding one are annotated with.
+fn support_bytes(content: &mut String) {
+    if !content.contains(types::BYTES_TYPE) {
+        return;
+    }
+    *content = content.replacen("import 'dart:io';", "import 'dart:io';\nimport 'dart:typed_data';", 1);
+    if content.contains("@_BytesConverter()") {
+        content.push_str(&crate::backends::dart::template_env::render(
+            "dart_ffi_bytes_converter.jinja",
+            crate::alef_context! {},
+        ));
+    }
 }
 
 fn emit_declarations(

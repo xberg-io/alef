@@ -7,6 +7,9 @@ use super::type_map::dart_type;
 use crate::backends::dart::field_defaults::{FieldDefault, FieldDefaults, Surface};
 use crate::backends::dart::template_env;
 
+/// The Dart type of `Vec<u8>`.
+pub(super) const BYTES_TYPE: &str = "Uint8List";
+
 /// Emit a Dart class for a struct-style type.
 ///
 /// For types with no fields (opaque handles), the class wraps an opaque
@@ -48,12 +51,16 @@ pub(super) fn emit_type(
     };
     let defaults: Vec<_> = visible_fields.iter().map(|field| default_of(field)).collect();
 
+    let holds_bytes = visible_fields
+        .iter()
+        .any(|field| dart_type(&field.ty, field.optional).contains(BYTES_TYPE));
+
     // A redirecting `const factory` cannot evaluate a fallback, so such a class is written out.
     if defaults
         .iter()
         .any(|default| matches!(default, Some(FieldDefault::Dart(_))))
     {
-        emit_fallback_class(ty, &visible_fields, &defaults, config, out);
+        emit_fallback_class(ty, &visible_fields, &defaults, holds_bytes, config, out);
     } else if visible_fields.len() == 1 && !ty.is_constructor_extension(visible_fields[0]) && defaults[0].is_none() {
         // The single-field template is the `required` shape; a defaulted field takes the general one.
         let field = visible_fields[0];
@@ -65,6 +72,7 @@ pub(super) fn emit_type(
                 name => ty.name.as_str(),
                 param_name => name.as_str(),
                 ty_str => ty_str,
+                holds_bytes => holds_bytes,
             },
         ));
     } else {
@@ -72,6 +80,7 @@ pub(super) fn emit_type(
             "freezed_class_open.jinja",
             crate::alef_context! {
                 name => ty.name.as_str(),
+                holds_bytes => holds_bytes,
             },
         ));
         for (field, default) in visible_fields.iter().zip(defaults) {
@@ -120,6 +129,7 @@ fn emit_fallback_class(
     ty: &TypeDef,
     fields: &[&FieldDef],
     defaults: &[Option<FieldDefault>],
+    holds_bytes: bool,
     config: &ResolvedCrateConfig,
     out: &mut String,
 ) {
@@ -147,6 +157,7 @@ fn emit_fallback_class(
             parameters => parameters,
             initializers => initializers,
             declarations => declarations,
+            holds_bytes => holds_bytes,
         },
     ));
 }

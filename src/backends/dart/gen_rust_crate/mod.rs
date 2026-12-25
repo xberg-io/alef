@@ -134,16 +134,7 @@ pub fn emit(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Ve
     Ok(vec![
         emit_cargo_toml(&rust_dir, api, config, &source_crate_name),
         lib_rs,
-        // ~keep The stem is the emitted bridge crate's cdylib name (`<source>_dart`), not the
-        // source crate's. `frb_rewrite` reads the real stem out of the FRB source; this path has
-        // to derive it, and passing `source_crate_name` made build.rs's embedded loader search for
-        // a `libhtml_to_markdown_rs.dylib` that is never built.
-        emit_build_rs(
-            &rust_dir,
-            &config.dart_pubspec_name(),
-            &module_name,
-            &format!("{source_crate_name}_dart"),
-        ),
+        emit_build_rs(&rust_dir, &config.dart_pubspec_name(), &module_name),
         emit_frb_yaml(&rust_dir, &module_name),
     ])
 }

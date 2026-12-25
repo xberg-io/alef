@@ -1,5 +1,8 @@
 @freezed
 abstract class {{ name }} with _${{ name }} {
+{% if holds_bytes %}
+  @_BytesConverter()
+{% endif %}
   const factory {{ name }}({
     required {{ ty_str }} {{ param_name }},
   }) = _{{ name }};

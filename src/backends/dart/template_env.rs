@@ -987,6 +987,18 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/bin_download_libs.jinja"),
     ),
     (
+        "dart_ffi_bytes_converter.jinja",
+        include_str!("templates/dart_ffi_bytes_converter.jinja"),
+    ),
+    (
+        "dart_library_resolver_io.jinja",
+        include_str!("templates/dart_library_resolver_io.jinja"),
+    ),
+    (
+        "dart_library_resolver_web.jinja",
+        include_str!("templates/dart_library_resolver_web.jinja"),
+    ),
+    (
         "dart_native_loader_helper.jinja",
         include_str!("templates/dart_native_loader_helper.jinja"),
     ),

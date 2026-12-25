@@ -6,6 +6,7 @@ pub(super) mod service_api;
 mod trait_bridge;
 mod types;
 mod unsigned;
+mod web_values;
 mod wire_value;
 
 use crate::backends::dart::naming::{dart_frb_version, dart_style};
@@ -169,6 +170,7 @@ impl Backend for DartBackend {
             || body.contains("Uint64List")
             || body.contains("Uint8List")
             || body.contains("Float64List")
+            || body.contains("PlatformInt64Util")
         {
             imports.insert("import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';".to_string());
             imports.remove("import 'dart:typed_data';");
@@ -285,7 +287,24 @@ impl Backend for DartBackend {
             module_name => module_name.as_str(),
         };
 
+        let library_stem = format!("{lib_stem}_dart");
+        let resolver_ctx = crate::alef_context! {
+            package_name => package_name.as_str(),
+            module_name => module_name.as_str(),
+            stem => library_stem.as_str(),
+        };
+
         let helper_dir = resolve_output_dir(None, &config.name, "packages/dart/lib/src");
+        for (file, template) in [
+            ("library_resolver_io.dart", "dart_library_resolver_io.jinja"),
+            ("library_resolver_web.dart", "dart_library_resolver_web.jinja"),
+        ] {
+            files.push(GeneratedFile {
+                path: PathBuf::from(format!("{helper_dir}/{file}")),
+                content: crate::backends::dart::template_env::render(template, resolver_ctx.clone()),
+                generated_header: false,
+            });
+        }
         let helper_path = PathBuf::from(format!("{helper_dir}/native_loader.dart"));
         let helper_content =
             crate::backends::dart::template_env::render("dart_native_loader_helper.jinja", native_loader_ctx.clone());

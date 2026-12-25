@@ -1,0 +1,11 @@
+/// serde writes `Vec<u8>` as a JSON array of numbers, which json_serializable cannot read into a
+/// `Uint8List` by itself.
+class _BytesConverter implements JsonConverter<Uint8List, List<dynamic>> {
+  const _BytesConverter();
+
+  @override
+  Uint8List fromJson(List<dynamic> json) => Uint8List.fromList(json.cast<int>());
+
+  @override
+  List<int> toJson(Uint8List object) => object;
+}

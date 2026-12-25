@@ -1,4 +1,11 @@
-void main() {
+import 'dart:typed_data';
+
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'package:range_sample/range_sample.dart';
+
+void main() async {
+  // Never true: it keeps the loader in the compiled program without running it.
+  if (const bool.fromEnvironment('load')) await RustLib.init();
   final settings = Settings();
   check(settings.retries == BigInt.from(3) && settings.timeout == BigInt.from(250), 'integers');
   check(settings.name == 'x' && settings.inner.size == BigInt.from(2), 'constants and nested');
@@ -13,5 +20,3 @@ void main() {
 void check(bool passed, String name) {
   if (!passed) throw StateError(name);
 }
-
-Never alefDefaultComputed() => throw StateError('Rust is not loaded');

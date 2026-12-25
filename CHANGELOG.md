@@ -146,8 +146,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   computed values, and nullable arguments without a constant default, required (#1241).
 - Dart (`style = "ffi"`): data classes did not compile; the file did not import `freezed_annotation`, and the classes
   were not `abstract` as freezed 3 requires.
-- Dart: with `constructor_defaults`, the integer defaults of flutter_rust_bridge data classes did not compile for
-  the web (#1241).
+- Dart (`style = "ffi"`): classes with a `Vec<u8>` field did not compile; `dart:typed_data` was not imported and
+  json_serializable had no converter for `Uint8List`.
+- Dart: flutter_rust_bridge packages did not compile for the web. The native library loader imported `dart:io` and
+  `dart:ffi` into `frb_generated.dart`; it now lives in `lib/src/library_resolver_io.dart`, with a web stub picked by
+  conditional import, and an already patched file is upgraded. The facade passed `int` and `Duration` milliseconds
+  where web expects `PlatformInt64`, and its default `config` literals (also non-empty numeric lists) had the wrong
+  types. Its public signatures are unchanged.
 - PHP: a type with a cached view field whose constructor keeps `..Default::default()` did not compile without serde.
 - Dart: functions and handle methods returning `Duration`, `Option<Duration>` or `Vec<Duration>`, and handle
   methods taking them, did not compile. The facade returns `Duration`; flutter_rust_bridge handle methods

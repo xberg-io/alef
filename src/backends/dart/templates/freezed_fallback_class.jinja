@@ -1,5 +1,8 @@
 @freezed
 @JsonSerializable()
+{% if holds_bytes %}
+@_BytesConverter()
+{% endif %}
 class {{ name }} with _${{ name }} {
   {{ name }}({
 {% for parameter in parameters %}

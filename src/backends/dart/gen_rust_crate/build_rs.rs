@@ -4,8 +4,8 @@ use crate::backends::dart::template_env;
 use crate::core::backend::GeneratedFile;
 use std::path::PathBuf;
 
-pub(crate) fn emit_build_rs(rust_dir: &str, package_name: &str, module_name: &str, stem: &str) -> GeneratedFile {
-    let loader_patch = render_loader_patch_fn(package_name, module_name, stem);
+pub(crate) fn emit_build_rs(rust_dir: &str, package_name: &str, module_name: &str) -> GeneratedFile {
+    let loader_patch = render_loader_patch_fn(package_name, module_name);
     let cfg_gates_fn = render_cfg_gates_fn();
     let content = template_env::render(
         "rust_build_rs.rs.jinja",
@@ -26,43 +26,18 @@ pub(crate) fn emit_build_rs(rust_dir: &str, package_name: &str, module_name: &st
 /// Render the `patch_published_loader` Rust function embedded in the generated
 /// dart bridge crate's `build.rs`.
 ///
-/// flutter_rust_bridge's default loader uses a build-tree-relative `ioDirectory`
-/// (e.g. `rust/target/release/`) resolved against the *consumer's* current
-/// working directory — a path that is not shipped in the published pub tarball.
-/// Consuming the package from pub.dev therefore fails to find the library and
-/// falls back to opening a relative framework path (rejected by hardened
-/// runtimes). This patcher injects a loader that resolves the prebuilt library
-/// from the package's own installed location (`lib/src/<module>_bridge_generated/`,
-/// resolved via `Isolate.resolvePackageUri`) as an absolute path, falling back
-/// to flutter_rust_bridge's default loader when that library is absent (e.g.
-/// local development builds). The patch is idempotent (keyed off a marker) and a
-/// no-op when the FRB entrypoint signature is absent.
-fn render_loader_patch_fn(package_name: &str, module_name: &str, stem: &str) -> String {
-    let dart_replacement = dart_init_prologue_replacement(package_name, module_name, stem);
+/// flutter_rust_bridge's default loader uses a build-tree-relative `ioDirectory`, which is not
+/// shipped in the published pub tarball. The patch makes `RustLib.init` call the resolver in
+/// `lib/src/library_resolver_io.dart` (see `frb_rewrite::external_library_loader`). It is
+/// idempotent and a no-op when the FRB entrypoint signature is absent.
+fn render_loader_patch_fn(package_name: &str, module_name: &str) -> String {
+    let dart_replacement = template_env::render("dart_init_prologue_replacement.jinja", crate::alef_context! {});
     template_env::render(
         "rust_loader_patch_fn.rs.jinja",
         crate::alef_context! {
             module_name => module_name,
-            dart_replacement => dart_replacement.as_str(),
-        },
-    )
-}
-
-/// Build the patched `RustLib.init` prologue Dart source: the loader helper
-/// method followed by the original `init` signature with a resolution line that
-/// prefers the package-relative library.
-///
-/// Kept in sync with the FRB 2.x `RustLib.init` signature. Published pub.dev
-/// packages stage natives under `lib/src/native/<rid>/` (e.g. `macos-arm64`,
-/// `linux-x64`). For local FRB-dev builds the dylib is emitted into
-/// `lib/src/{module}_bridge_generated/` and is searched as a fallback.
-fn dart_init_prologue_replacement(package_name: &str, module_name: &str, stem: &str) -> String {
-    template_env::render(
-        "dart_init_prologue_replacement.jinja",
-        crate::alef_context! {
             package_name => package_name,
-            module_name => module_name,
-            stem => stem,
+            dart_replacement => dart_replacement.as_str(),
         },
     )
 }
@@ -107,12 +82,7 @@ mod tests {
 
     #[test]
     fn emitted_build_rs_is_valid_rust() {
-        let file = emit_build_rs(
-            "packages/dart/rust",
-            "sample_router",
-            "sample_router",
-            "sample_router_dart",
-        );
+        let file = emit_build_rs("packages/dart/rust", "sample_router", "sample_router");
         syn::parse_file(&file.content).expect("generated build.rs must be valid Rust");
     }
 
@@ -125,12 +95,7 @@ mod tests {
     /// already committed and correct as of the last `alef generate`.
     #[test]
     fn emitted_build_rs_does_not_regenerate_frb_by_default() {
-        let file = emit_build_rs(
-            "packages/dart/rust",
-            "sample_router",
-            "sample_router",
-            "sample_router_dart",
-        );
+        let file = emit_build_rs("packages/dart/rust", "sample_router", "sample_router");
         assert!(
             file.content.contains("ALEF_FRB_REGENERATE_ON_BUILD"),
             "build.rs must gate FRB regeneration behind an explicit opt-in env var; got:\n{}",
@@ -161,12 +126,7 @@ mod tests {
     /// regeneration opt-in as every other post-codegen rewrite.
     #[test]
     fn emitted_build_rs_does_not_mutate_sources_before_opt_in_gate() {
-        let file = emit_build_rs(
-            "packages/dart/rust",
-            "sample_router",
-            "sample_router",
-            "sample_router_dart",
-        );
+        let file = emit_build_rs("packages/dart/rust", "sample_router", "sample_router");
         let opt_in_gate = file
             .content
             .find("if !frb_regeneration_opted_in()")
@@ -191,12 +151,7 @@ mod tests {
 
     #[test]
     fn emitted_build_rs_patches_published_loader_after_codegen() {
-        let file = emit_build_rs(
-            "packages/dart/rust",
-            "sample_router",
-            "sample_router",
-            "sample_router_dart",
-        );
+        let file = emit_build_rs("packages/dart/rust", "sample_router", "sample_router");
         assert!(
             file.content.contains("patch_published_loader();"),
             "build.rs must invoke the loader patch after codegen"
@@ -212,59 +167,19 @@ mod tests {
         );
         assert!(
             file.content
-                .contains("Isolate.resolvePackageUri(Uri.parse('package:sample_router/sample_router.dart'))"),
-            "build.rs replacement must resolve the package URI"
+                .contains("if (dart.library.js_interop) 'package:sample_router/src/library_resolver_web.dart';"),
+            "build.rs must import the resolver by platform"
         );
         assert!(
             file.content
-                .contains("externalLibrary ??= await _alefResolveExternalLibrary();"),
+                .contains("externalLibrary ??= await alefResolveExternalLibrary();"),
             "build.rs replacement must prefer the package-relative library"
-        );
-    }
-
-    /// The build.rs loader patch and the in-process `frb_init_prologue_replacement`
-    /// (`frb_rewrite::external_library_loader`) both render `dart_init_prologue_replacement.jinja`
-    /// — assert the embedded copy also reaches `nativeDownloadAndCacheLibrary()` on a cache
-    /// miss, so the two call sites cannot silently diverge again.
-    #[test]
-    fn emitted_build_rs_downloads_and_caches_library_on_cache_miss() {
-        let file = emit_build_rs(
-            "packages/dart/rust",
-            "sample_router",
-            "sample_router",
-            "sample_router_dart",
-        );
-        assert!(
-            file.content.contains("await nativeDownloadAndCacheLibrary()"),
-            "build.rs replacement must call nativeDownloadAndCacheLibrary() on a cache miss, got:\n{}",
-            file.content
-        );
-    }
-
-    #[test]
-    fn emitted_build_rs_runs_dart_format_after_patch() {
-        let file = emit_build_rs(
-            "packages/dart/rust",
-            "sample_router",
-            "sample_router",
-            "sample_router_dart",
-        );
-        assert!(
-            file.content.contains("Command::new(\"dart\")")
-                && file.content.contains("\"format\"")
-                && file.content.contains("FRB_GENERATED_DART"),
-            "build.rs must run `dart format` on the patched frb_generated.dart"
         );
     }
 
     #[test]
     fn emitted_build_rs_handles_loader_patch_write_error() {
-        let file = emit_build_rs(
-            "packages/dart/rust",
-            "sample_router",
-            "sample_router",
-            "sample_router_dart",
-        );
+        let file = emit_build_rs("packages/dart/rust", "sample_router", "sample_router");
         assert!(
             file.content
                 .contains("if let Err(err) = std::fs::write(path, &patched)")
@@ -283,12 +198,7 @@ mod tests {
     /// every `#[cfg(...)]` gate alef injected during `alef generate`.
     #[test]
     fn emitted_build_rs_carries_frb_cfg_gates_after_codegen() {
-        let file = emit_build_rs(
-            "packages/dart/rust",
-            "sample_router",
-            "sample_router",
-            "sample_router_dart",
-        );
+        let file = emit_build_rs("packages/dart/rust", "sample_router", "sample_router");
         assert!(
             file.content.contains("carry_frb_cfg_gates();"),
             "build.rs must invoke carry_frb_cfg_gates() after FRB codegen"

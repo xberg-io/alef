@@ -39,7 +39,7 @@ impl Surface {
 }
 
 /// The largest integer magnitude a JavaScript number, and so a web Dart literal, holds exactly.
-const MAX_WEB_INTEGER: u64 = 1 << 53;
+pub(super) const MAX_WEB_INTEGER: u64 = 1 << 53;
 
 /// Where the value of a defaulted constructor argument comes from.
 #[derive(Debug, PartialEq, Eq)]
@@ -295,7 +295,7 @@ fn typed_list(name: &str, items: &[DefaultValue]) -> Option<FieldDefault> {
 }
 
 /// An element of a typed list literal, when Dart can write it on every platform.
-fn typed_list_item(item: &DefaultValue) -> Option<String> {
+pub(super) fn typed_list_item(item: &DefaultValue) -> Option<String> {
     match item {
         DefaultValue::IntLiteral(value) if value.unsigned_abs() <= MAX_WEB_INTEGER => Some(value.to_string()),
         DefaultValue::FloatLiteral(value) => crate::codegen::shared::float_literal_digits(*value),
@@ -304,7 +304,7 @@ fn typed_list_item(item: &DefaultValue) -> Option<String> {
 }
 
 /// The typed list flutter_rust_bridge declares for a vector of `element`.
-fn typed_list_name(element: &TypeRef) -> Option<&'static str> {
+pub(super) fn typed_list_name(element: &TypeRef) -> Option<&'static str> {
     match element {
         TypeRef::Primitive(PrimitiveType::F32 | PrimitiveType::F64) => Some("Float64List"),
         TypeRef::Primitive(PrimitiveType::U64) => Some("Uint64List"),

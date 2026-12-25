@@ -356,7 +356,7 @@ fn simple_sync_function_emits_static_method() {
         "missing async wrapper signature: {content}"
     );
     assert!(
-        content.contains("return await rust_bridge.greetUser(userName: userName);"),
+        content.contains("return (await rust_bridge.greetUser(userName: userName)).toInt();"),
         "missing awaited bridge call with named param: {content}"
     );
     assert!(

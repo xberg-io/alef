@@ -498,15 +498,16 @@ fn build_rs_loader_searches_for_the_dart_bridge_cdylib_stem() {
     };
 
     let files = DartBackend.generate_bindings(&api, &make_config()).unwrap();
-    let build = find_file(&files, "packages/dart/rust/build.rs").expect("build.rs not found");
+    let resolver =
+        find_file(&files, "packages/dart/lib/src/library_resolver_io.dart").expect("library resolver not found");
 
     assert!(
-        build.contains("'libdemo_crate_dart.dylib'"),
-        "build.rs loader must search the _dart-suffixed cdylib: {build}"
+        resolver.contains("'libdemo_crate_dart.dylib'"),
+        "the loader must search the _dart-suffixed cdylib: {resolver}"
     );
     assert!(
-        !build.contains("'libdemo_crate.dylib'"),
-        "build.rs loader must not search the source crate stem: {build}"
+        !resolver.contains("'libdemo_crate.dylib'"),
+        "the loader must not search the source crate stem: {resolver}"
     );
 }
 
@@ -564,7 +565,7 @@ fn generate_bindings_returns_dart_file_plus_rust_crate_files() {
 
     let files = DartBackend.generate_bindings(&api, &make_config()).unwrap();
 
-    assert_eq!(files.len(), 9, "expected 9 generated files, got {}", files.len());
+    assert_eq!(files.len(), 11, "expected 11 generated files, got {}", files.len());
 
     let has_dart = files.iter().any(|f| {
         let p = f.path.to_string_lossy().replace('\\', "/");

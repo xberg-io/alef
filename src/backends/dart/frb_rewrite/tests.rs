@@ -1,6 +1,18 @@
 use super::external_library_loader::{frb_init_prologue_replacement, rewrite_frb_external_library_loader};
 use super::*;
 
+/// The `dart:io` resolver the backend emits beside the bridge.
+fn resolver_io(package_name: &str, module_name: &str, stem: &str) -> String {
+    crate::backends::dart::template_env::render(
+        "dart_library_resolver_io.jinja",
+        crate::alef_context! {
+            package_name => package_name,
+            module_name => module_name,
+            stem => stem,
+        },
+    )
+}
+
 #[test]
 fn dart_strip_trailing_whitespace_cleans_freezed_blank_lines() {
     let input = "class AuthConfig_Basic {\n  const AuthConfig_Basic();\n  \n}\n";
@@ -217,130 +229,100 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 
 #[test]
 fn loader_rewrite_injecsample_package_relative_resolution() {
-    let out = rewrite_frb_external_library_loader(
-        frb_generated_fixture(),
-        "sample_router",
-        "sample_router",
-        "sample_router_dart",
-    );
+    let out = rewrite_frb_external_library_loader(frb_generated_fixture(), "sample_router");
     assert!(
-        out.contains("externalLibrary ??= await _alefResolveExternalLibrary();"),
+        out.contains("externalLibrary ??= await alefResolveExternalLibrary();"),
         "init must resolve the package-relative library, got:\n{out}"
     );
     assert!(
-        out.contains("Isolate.resolvePackageUri(_DartCore.Uri.parse('package:sample_router/sample_router.dart'))"),
-        "loader must resolve the package URI, got:\n{out}"
+        out.contains(
+            "import 'package:sample_router/src/library_resolver_io.dart'\n    \
+             if (dart.library.js_interop) 'package:sample_router/src/library_resolver_web.dart';"
+        ),
+        "the resolver import must be conditional on the platform, got:\n{out}"
     );
-    assert!(
-        out.contains("src/sample_router_bridge_generated/"),
-        "loader must target the bridge-generated dir, got:\n{out}"
-    );
-    assert!(
-        out.contains("'sample_router_dart.framework'"),
-        "missing macOS framework candidate, got:\n{out}"
-    );
-    assert!(
-        out.contains("Directory(libPath).existsSync()"),
-        "framework bundle candidates must use directory-aware existence checks, got:\n{out}"
-    );
-    assert!(
-        out.contains("'libsample_router_dart.dylib'"),
-        "missing macOS dylib candidate, got:\n{out}"
-    );
-    assert!(
-        out.contains("'libsample_router_dart.so'"),
-        "missing linux candidate, got:\n{out}"
-    );
-    assert!(
-        out.contains("'sample_router_dart.dll'"),
-        "missing windows candidate, got:\n{out}"
-    );
-    assert!(out.contains("import 'dart:io';"), "must import dart:io, got:\n{out}");
-    assert!(
-        out.contains("import 'dart:isolate';"),
-        "must import dart:isolate, got:\n{out}"
-    );
-    assert!(
-        out.contains("import 'dart:ffi';"),
-        "must import dart:ffi for Abi, got:\n{out}"
-    );
+    for library in ["dart:io", "dart:ffi", "dart:isolate", "native_loader.dart"] {
+        assert!(!out.contains(library), "web cannot import {library}, got:\n{out}");
+    }
+
+    let resolver = resolver_io("sample_router", "sample_router", "sample_router_dart");
+    for expected in [
+        "Isolate.resolvePackageUri(Uri.parse('package:sample_router/sample_router.dart'))",
+        "src/sample_router_bridge_generated/",
+        "'sample_router_dart.framework'",
+        "Directory(libPath).existsSync()",
+        "'libsample_router_dart.dylib'",
+        "'libsample_router_dart.so'",
+        "'sample_router_dart.dll'",
+        "import 'dart:io';",
+        "import 'dart:isolate';",
+        "import 'dart:ffi' show Abi;",
+        "import 'native_loader.dart';",
+    ] {
+        assert!(resolver.contains(expected), "missing `{expected}`:\n{resolver}");
+    }
 }
 
 #[test]
 fn loader_rewrite_is_idempotent() {
-    let once = rewrite_frb_external_library_loader(
-        frb_generated_fixture(),
-        "sample_router",
-        "sample_router",
-        "sample_router_dart",
-    );
-    let twice = rewrite_frb_external_library_loader(&once, "sample_router", "sample_router", "sample_router_dart");
+    let once = rewrite_frb_external_library_loader(frb_generated_fixture(), "sample_router");
+    let twice = rewrite_frb_external_library_loader(&once, "sample_router");
     assert_eq!(once, twice, "loader rewrite must be idempotent");
     assert_eq!(
-        twice.matches("import 'dart:io';").count(),
+        twice.matches("library_resolver_io.dart").count(),
         1,
         "imports must not duplicate"
-    );
-    assert_eq!(
-        twice.matches("_alefResolveExternalLibrary() async").count(),
-        1,
-        "helper must not be injected twice"
     );
 }
 
 #[test]
 fn loader_rewrite_is_noop_without_init_prologue() {
     let input = "// just some dart\nFuture<int> foo() async => 1;\n";
-    assert_eq!(
-        rewrite_frb_external_library_loader(input, "sample_router", "sample_router", "sample_router_dart"),
-        input
-    );
+    assert_eq!(rewrite_frb_external_library_loader(input, "sample_router"), input);
 }
 
 #[test]
 fn sealed_variant_rewrite_also_applies_loader_fix_via_stem() {
     let out = rewrite_frb_sealed_variants(frb_generated_fixture(), "sample_router");
     assert!(
-        out.contains("externalLibrary ??= await _alefResolveExternalLibrary();"),
+        out.contains("externalLibrary ??= await alefResolveExternalLibrary();"),
         "sealed-variant pass must also inject the loader, got:\n{out}"
     );
     assert!(
-        out.contains("Isolate.resolvePackageUri(_DartCore.Uri.parse('package:sample_router/sample_router.dart'))"),
+        out.contains("package:sample_router/src/library_resolver_io.dart"),
         "package URI must use the supplied pubspec name, got:\n{out}"
     );
 }
 
 /// A `[dart] pubspec_name` that differs from the crate name (and therefore from the
-/// FRB library stem) must drive every generated `package:` URI. Deriving the package
-/// from the stem emitted `package:sample_router/src/native_loader.dart` into a package
-/// actually published as `router`, so the import resolved nowhere and every bridge
-/// symbol it provides (`nativeCachedLibPath`, `nativeComputeRid`, `nativeCacheDir`,
-/// `nativeAssetUrlBase`) came back as "method not found".
+/// FRB library stem) must drive every generated `package:` URI: one derived from the stem
+/// resolves nowhere in the published package.
 #[test]
 fn loader_uses_pubspec_name_not_stem_derived_crate_name() {
     let out = rewrite_frb_sealed_variants(frb_generated_fixture(), "router");
 
     assert!(
-        out.contains("import 'package:router/src/native_loader.dart';"),
-        "native_loader import must use the pubspec name, got:\n{out}"
+        out.contains("import 'package:router/src/library_resolver_io.dart'"),
+        "the resolver import must use the pubspec name, got:\n{out}"
     );
     assert!(
         !out.contains("package:sample_router/"),
         "no `package:` URI may fall back to the stem-derived crate name, got:\n{out}"
     );
+    let resolver = resolver_io("router", "sample_router", "sample_router_dart");
     assert!(
-        out.contains("Isolate.resolvePackageUri(_DartCore.Uri.parse('package:router/router.dart'))"),
-        "package root resolution must use the pubspec name, got:\n{out}"
+        resolver.contains("Isolate.resolvePackageUri(Uri.parse('package:router/router.dart'))"),
+        "package root resolution must use the pubspec name, got:\n{resolver}"
     );
     assert!(
-        out.contains("dart run router:download_libs"),
-        "the download hint must name the pubspec package, got:\n{out}"
+        resolver.contains("dart run router:download_libs"),
+        "the download hint must name the pubspec package, got:\n{resolver}"
     );
     // ~keep The bridge module directory is still derived from the stem — it is the Rust
     // crate's bridge output dir, not the pub package name, so it must NOT be renamed.
     assert!(
-        out.contains("src/sample_router_bridge_generated/"),
-        "bridge module dir must stay stem-derived, got:\n{out}"
+        resolver.contains("src/sample_router_bridge_generated/"),
+        "bridge module dir must stay stem-derived, got:\n{resolver}"
     );
 }
 
@@ -360,12 +342,7 @@ Future<int> extractBytes({required List<int> content}) =>
 
 #[test]
 fn loader_rewrite_includes_rid_aware_path() {
-    let out = rewrite_frb_external_library_loader(
-        frb_generated_fixture(),
-        "sample_router",
-        "sample_router",
-        "sample_router_dart",
-    );
+    let out = resolver_io("sample_router", "sample_router", "sample_router_dart");
     assert!(
         out.contains("src/native/"),
         "loader must check RID-aware path (src/native/<rid>/), got:\n{out}"
@@ -480,34 +457,13 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 
 #[test]
 fn loader_rewrite_upgrades_stale_injected_loader() {
-    let out = rewrite_frb_external_library_loader(
-        stale_injected_fixture(),
-        "sample_router",
-        "sample_router",
-        "sample_router_dart",
-    );
-    // The upgraded loader gains the versioned-cache resolution step.
-    assert!(
-        out.contains("nativeCachedLibPath()"),
-        "stale loader must be upgraded to the cache-aware template, got:\n{out}"
-    );
-    // Obsolete sibling helpers from the old injection are removed.
-    assert!(
-        !out.contains("_alefHostRid"),
-        "obsolete `_alefHostRid` helper must be dropped, got:\n{out}"
-    );
-    assert!(
-        !out.contains("_alefHostLibNames"),
-        "obsolete `_alefHostLibNames` helper must be dropped, got:\n{out}"
-    );
-    // The single resolver helper and the init injection survive exactly once.
+    let out = rewrite_frb_external_library_loader(stale_injected_fixture(), "sample_router");
+    // The inline helper and its obsolete siblings leave `RustLib`.
+    for obsolete in ["_alefResolveExternalLibrary", "_alefHostRid", "_alefHostLibNames"] {
+        assert!(!out.contains(obsolete), "`{obsolete}` must be dropped, got:\n{out}");
+    }
     assert_eq!(
-        out.matches("_alefResolveExternalLibrary() async").count(),
-        1,
-        "resolver helper must appear exactly once after upgrade, got:\n{out}"
-    );
-    assert_eq!(
-        out.matches("externalLibrary ??= await _alefResolveExternalLibrary();")
+        out.matches("externalLibrary ??= await alefResolveExternalLibrary();")
             .count(),
         1,
         "init injection must appear exactly once after upgrade, got:\n{out}"
@@ -517,13 +473,12 @@ fn loader_rewrite_upgrades_stale_injected_loader() {
         out.contains("await instance.initImpl("),
         "init body must be preserved after upgrade, got:\n{out}"
     );
-    // The native_loader import is added for the cache helpers.
     assert!(
-        out.contains("import 'package:sample_router/src/native_loader.dart';"),
-        "native_loader import must be present after upgrade, got:\n{out}"
+        out.contains("package:sample_router/src/library_resolver_io.dart"),
+        "the resolver import must be present after upgrade, got:\n{out}"
     );
     // The upgrade is now stable: a second pass is a no-op.
-    let twice = rewrite_frb_external_library_loader(&out, "sample_router", "sample_router", "sample_router_dart");
+    let twice = rewrite_frb_external_library_loader(&out, "sample_router");
     assert_eq!(out, twice, "upgraded loader must be idempotent");
 }
 
@@ -802,36 +757,17 @@ fn default_field_rewriter_is_identity_without_ir_metadata() {
 }
 
 #[test]
-fn prologue_replacement_helper_closes_before_init_opens() {
-    let replacement = frb_init_prologue_replacement("test_pkg", "test_mod", "test_stem");
+fn prologue_replacement_only_calls_the_resolver() {
+    let replacement = frb_init_prologue_replacement();
 
-    let escaped_open = replacement.matches("{{").count();
-    let escaped_close = replacement.matches("}}").count();
-    assert_eq!(
-        escaped_open, escaped_close,
-        "escaped brace mismatch (must be in pairs for format escaping): {} {{ vs {} }}",
-        escaped_open, escaped_close
-    );
-
-    assert!(
-        replacement.contains("static Future<ExternalLibrary?> _alefResolveExternalLibrary()"),
-        "helper method signature must exist"
-    );
-    assert!(
-        replacement.contains("static Future<void> init({"),
-        "init method signature must exist"
-    );
-
-    let helper_ret_null = replacement.find("return null;").expect("helper must have return null");
-    let init_sig = replacement
-        .find("static Future<void> init({")
-        .expect("init sig must exist");
-    assert!(helper_ret_null < init_sig, "helper return must precede init signature");
+    assert!(replacement.contains("static Future<void> init({"));
+    assert!(replacement.contains("externalLibrary ??= await alefResolveExternalLibrary();"));
+    assert!(!replacement.contains("Platform."), "got:\n{replacement}");
 }
 
 #[test]
 fn prologue_replacement_uses_abi_current_for_arch_detection() {
-    let replacement = frb_init_prologue_replacement("test_pkg", "test_mod", "test_stem");
+    let replacement = resolver_io("test_pkg", "test_mod", "test_stem");
 
     assert!(
         replacement.contains("final abi = Abi.current();"),
@@ -944,7 +880,7 @@ fn fix_handler_executor_strips_orphaned_paren_async_task() {
 /// instead of throwing.
 #[test]
 fn loader_replacement_downloads_and_caches_library_on_cache_miss() {
-    let out = frb_init_prologue_replacement("test_pkg", "test_mod", "test_stem");
+    let out = resolver_io("test_pkg", "test_mod", "test_stem");
 
     assert!(
         out.contains("await nativeDownloadAndCacheLibrary()"),
@@ -977,7 +913,7 @@ fn loader_replacement_downloads_and_caches_library_on_cache_miss() {
 
 #[test]
 fn loader_replacement_uses_real_string_interpolation_for_cache_dir_and_url() {
-    let out = frb_init_prologue_replacement("test_pkg", "test_mod", "test_stem");
+    let out = resolver_io("test_pkg", "test_mod", "test_stem");
     assert!(
         out.contains("(${nativeCacheDir() ?? '<unresolved cache dir>'})"),
         "expected real interpolation for nativeCacheDir(), got:\n{out}"

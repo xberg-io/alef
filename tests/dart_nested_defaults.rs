@@ -43,7 +43,7 @@ fn controls() -> Vec<(TypeRef, DefaultValue, &'static str)> {
         (
             TypeRef::Vec(Box::new(u64_type.clone())),
             DefaultValue::ListLiteral(vec![number.clone()]),
-            "Uint64List.fromList([BigInt.parse('1')])",
+            "Uint64List.fromList([1])",
         ),
         (
             TypeRef::Vec(Box::new(TypeRef::String)),
@@ -74,7 +74,7 @@ fn controls() -> Vec<(TypeRef, DefaultValue, &'static str)> {
             DefaultValue::ListLiteral(vec![DefaultValue::ListLiteral(vec![DefaultValue::ListLiteral(vec![
                 number,
             ])])]),
-            "[[Uint64List.fromList([BigInt.parse('1')])]]",
+            "[[Uint64List.fromList([1])]]",
         ),
         (
             TypeRef::Vec(Box::new(u64_type.clone())),
@@ -117,7 +117,7 @@ fn nested_typed_list_defaults_preserve_values_without_invalid_const_context() {
     if let Some(path) = std::env::var_os("ALEF_DART_NESTED_DEFAULT_ARTIFACT") {
         std::fs::write(path, &facade).unwrap();
     }
-    let expected = "NestedConfig(rows: [Uint64List.fromList([BigInt.parse('1')])])";
+    let expected = "NestedConfig(rows: [Uint64List.fromList([1])])";
     assert!(
         facade.contains(expected),
         "nested runtime default must remain non-const: expected {expected}\n{facade}"

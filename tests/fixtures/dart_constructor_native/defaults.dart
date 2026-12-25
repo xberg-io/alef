@@ -35,5 +35,22 @@ Future<void> main(List<String> args) async {
     throw StateError('a changed BigInt still compares equal');
   }
   checked++;
+  final tally = await RangeSampleBridge.describeTally();
+  if (tally != 'TallyConfig { start: 1, offset: -2, step: 3ms, marks: [4], wide_marks: [5] }') {
+    throw StateError('the default config differs from the Rust default: $tally');
+  }
+  checked++;
+  final int counted = await RangeSampleBridge.countOf(['a', 'b']);
+  final int? next = await RangeSampleBridge.nextCount(count: counted.toInt());
+  if (next != 3 || await RangeSampleBridge.nextCount() != null) {
+    throw StateError('a number changed at the boundary: $counted $next');
+  }
+  checked++;
+  final Map<String, int> tallies = await RangeSampleBridge.echoTallies({'a': 1});
+  final List<int?> gaps = await RangeSampleBridge.echoGaps([1, null]);
+  if (tallies['a'] != 1 || gaps.length != 2 || gaps[0] != 1 || gaps[1] != null) {
+    throw StateError('a collection changed at the boundary: $tallies $gaps');
+  }
+  checked++;
   print('default_cases=$checked');
 }
