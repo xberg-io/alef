@@ -151,6 +151,7 @@ pub async fn load_dialect(ticket: &Ticket, choice: Choice, millis: u32) -> Resul
 
 /// Nothing but factories, one of them async.
 pub struct Forge {
+    #[allow(dead_code)]
     heat: u32,
 }
 
