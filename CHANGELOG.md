@@ -134,6 +134,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `nativeInterop` object that nothing defined.
 ### Fixed
 
+- PHP: a type with a cached view field whose constructor keeps `..Default::default()` did not compile without serde.
+- Dart: functions and handle methods returning `Duration`, `Option<Duration>` or `Vec<Duration>`, and handle
+  methods taking them, did not compile. The facade returns `Duration`; flutter_rust_bridge handle methods
+  count in milliseconds.
+- Python, Node, Ruby, PHP and WASM: synchronous functions and methods borrowing (`&T`, `Option<&T>`) a handle
+  whose type has `&mut self` methods did not compile. They now lock it for the call, once when the same object
+  is passed twice.
+- Trait bridge functions taking `Option<&T>` of an opaque handle passed the `Arc` instead of the value.
+- Dart: a raw flutter_rust_bridge call with an out-of-range `u64` now names the argument or field.
 - Dart: a bridge function taking a `Duration` directly (also `&Duration`, `Option<Duration>`, `Vec<Duration>` or
   `&[Duration]`) did not compile, because the milliseconds FRB carries were passed on unconverted. They are now
   converted, and a negative value fails with the parameter name. The Dart facade, which takes a `Duration`, did not
