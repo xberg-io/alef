@@ -1,0 +1,74 @@
+//! Generated Java bindings cancel a running call through a `NativeCancellationToken` (#1244).
+
+#[path = "support/ffi_cancel.rs"]
+mod ffi_cancel;
+
+use alef::backends::java::JavaBackend;
+use alef::core::backend::Backend;
+use ffi_cancel::{run, write};
+
+const PROBE: &str = include_str!("fixtures/ffi_cancel/Probe.java");
+
+const POM: &str = r#"<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>sample</groupId>
+  <artifactId>cancel-probe</artifactId>
+  <version>1.0.0</version>
+  <properties>
+    <maven.compiler.release>25</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+  </properties>
+  <dependencies>
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+      <version>2.23.1</version>
+    </dependency>
+    <dependency>
+      <groupId>com.fasterxml.jackson.datatype</groupId>
+      <artifactId>jackson-datatype-jdk8</artifactId>
+      <version>2.23.1</version>
+    </dependency>
+  </dependencies>
+  <build>
+    <sourceDirectory>src</sourceDirectory>
+  </build>
+</project>
+"#;
+
+#[test]
+#[ignore = "requires Cargo FFI dependencies, a JDK 25 and Maven"]
+fn native_cancellation_token_cancels_running_calls_in_java() {
+    let directory = tempfile::tempdir().expect("native fixture");
+    let root = directory.path();
+    let (api, config) = ffi_cancel::prepare(root);
+    let library = ffi_cancel::build_library(root, &api, &config);
+
+    let project = root.join("probe");
+    let mut files = JavaBackend.generate_bindings(&api, &config).expect("bindings");
+    files.extend(JavaBackend.generate_public_api(&api, &config).expect("facade"));
+    for file in files {
+        let name = file.path.file_name().expect("Java file name");
+        write(&project.join("src/sample").join(name), &file.content);
+    }
+    write(&project.join("src/Probe.java"), PROBE);
+    write(&project.join("pom.xml"), POM);
+    run(alef::core::tool_command("mvn")
+        .args(["--batch-mode", "--quiet", "compile", "dependency:build-classpath"])
+        .arg("-Dmdep.outputFile=classpath.txt")
+        .current_dir(&project));
+
+    let dependencies = std::fs::read_to_string(project.join("classpath.txt")).expect("classpath");
+    let classpath = std::env::join_paths(
+        std::iter::once(project.join("target/classes")).chain(std::env::split_paths(dependencies.trim())),
+    )
+    .expect("classpath entries");
+    // The probe starts calls that run for a minute unless cancellation works, and gives up sooner.
+    let output = run(alef::core::tool_command("java")
+        .arg("--enable-native-access=ALL-UNNAMED")
+        .arg(format!("-Dsample_ffi.library.path={}", library.display()))
+        .arg("-cp")
+        .arg(classpath)
+        .arg("Probe"));
+    assert_eq!(output.trim_end(), "cancellation: 49 checks passed");
+}

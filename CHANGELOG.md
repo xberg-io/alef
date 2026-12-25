@@ -42,6 +42,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   emitting the options setter and no visitor: a result enum with no default, a context with no field that crosses the
   C ABI, a trait with no usable callback, and (Go, Java, C#) a function returning something the wrapper cannot decode.
   Go keeps its plain wrapper for such a function, with a warning, when another function runs the visitor.
+### Fixed
+
+- Java: a static method on an opaque type that returns something other than that type was generated as a factory. It
+  was declared to return the type and failed when called. It now returns its own type, and a fallible async one gains
+  the `NativeCancellationToken` overload (part of #1244).
 
 ## [1.1.0] - 2026-12-25
 

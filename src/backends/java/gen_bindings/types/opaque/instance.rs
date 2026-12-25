@@ -12,6 +12,7 @@ struct InstanceMethodSymbols {
     is_bytes_result: bool,
     is_optional_return: bool,
     owned_receiver: bool,
+    is_static: bool,
     /// The companion `MethodHandle` that answers whether this method's `Option` return was
     /// `Some`, or `None` when the FFI crate exports no companion for this return type and
     /// receiver. Resolved once, here, from the real `MethodDef` — the emitters downstream keep
@@ -51,6 +52,7 @@ fn instance_method_symbols(
         is_bytes_result,
         is_optional_return,
         owned_receiver: method.receiver == Some(ReceiverKind::Owned),
+        is_static: method.receiver.is_none(),
         presence_handle,
         prefix_upper,
         cancel_arg: String::new(),
@@ -86,7 +88,11 @@ fn instance_return_type(method: &MethodDef, is_bytes_result: bool, is_optional_r
 
 fn emit_instance_method_header(out: &mut String, method: &MethodDef, symbols: &InstanceMethodSymbols) -> bool {
     emit_javadoc_for_item(out, &method.doc, &method.version, "    ", "Exception");
-    out.push_str("    public ");
+    out.push_str(if symbols.is_static {
+        "    public static "
+    } else {
+        "    public "
+    });
     out.push_str(&symbols.return_type_java);
     out.push(' ');
     out.push_str(&symbols.method_name);
@@ -327,8 +333,11 @@ fn emit_unsupported_param(out: &mut String, param_name: &str, context: &ParamMar
     None
 }
 
-fn receiver_call_args(out: &mut String, owned_receiver: bool, call_args: Vec<String>) -> String {
-    let receiver_arg = if owned_receiver {
+fn receiver_call_args(out: &mut String, symbols: &InstanceMethodSymbols, call_args: Vec<String>) -> String {
+    if symbols.is_static {
+        return call_args.join(", ");
+    }
+    let receiver_arg = if symbols.owned_receiver {
         "handleTransfer.handle()"
     } else {
         out.push_str("            try (HandleLease handleLease = borrowHandle()) {\n");
@@ -570,7 +579,7 @@ fn emit_instance_method_cleanup(
     enum_names: &AHashSet<String>,
     opaque_type_names: &AHashSet<String>,
 ) {
-    if !symbols.owned_receiver {
+    if !symbols.owned_receiver && !symbols.is_static {
         out.push_str("            }\n");
     }
     out.push_str("            } catch (Throwable failure) {\n");
@@ -658,10 +667,14 @@ fn gen_instance_method_variant(out: &mut String, params: InstanceMethodParams, c
     let Some(call_args) = marshal_instance_params(out, method, &marshalling) else {
         return;
     };
-    let mut args_joined = receiver_call_args(out, symbols.owned_receiver, call_args);
+    let mut args_joined = receiver_call_args(out, &symbols, call_args);
     // The bytes call places the token itself, after its out-parameters.
     if !symbols.is_bytes_result {
         args_joined.push_str(&symbols.cancel_arg);
+        // A static method without parameters has nothing before the token. ~keep
+        if let Some(token_only) = args_joined.strip_prefix(", ") {
+            args_joined = token_only.to_owned();
+        }
     }
     emit_instance_result(
         out,

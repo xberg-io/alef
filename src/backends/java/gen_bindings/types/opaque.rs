@@ -24,6 +24,7 @@ struct OpaqueClassMethods<'a> {
     streaming_adapters: Vec<&'a AdapterConfig>,
     instance_methods: Vec<&'a MethodDef>,
     static_factory_methods: Vec<&'a MethodDef>,
+    static_methods: Vec<&'a MethodDef>,
 }
 
 /// The three per-class naming values threaded through method-emission helpers together.
@@ -60,17 +61,19 @@ fn select_opaque_class_methods<'a>(typ: &'a TypeDef, adapters: &'a [AdapterConfi
         .iter()
         .filter(|method| !method.is_static && !streaming_names.contains(&method.name.to_snake_case()))
         .collect();
-    let static_factory_methods = typ
+    // Only a method returning its owner is a factory: the others return a value like any method. ~keep
+    let (static_factory_methods, static_methods) = typ
         .methods
         .iter()
         .filter(|method| method.receiver.is_none())
         .filter(|method| !matches!(method.name.as_str(), "default" | "to_json" | "from_json"))
         .filter(|method| !method.returns_ref_to_owner(&typ.name))
-        .collect();
+        .partition(|method| named_type_name(&method.return_type) == Some(typ.name.as_str()));
     OpaqueClassMethods {
         streaming_adapters,
         instance_methods,
         static_factory_methods,
+        static_methods,
     }
 }
 
@@ -91,7 +94,7 @@ fn emit_opaque_class_methods(
             type_names.to_json_type_names,
         );
     }
-    for method in &methods.instance_methods {
+    for method in methods.instance_methods.iter().chain(&methods.static_methods) {
         let params = || InstanceMethodParams {
             method,
             prefix: naming.prefix,
@@ -158,7 +161,9 @@ fn render_opaque_class_body(
     let type_snake = typ.name.to_snake_case();
     let methods = select_opaque_class_methods(typ, adapters);
     let has_static_factories = !methods.static_factory_methods.is_empty();
-    let needs_helpers = !methods.streaming_adapters.is_empty() || !methods.instance_methods.is_empty();
+    let needs_helpers = !methods.streaming_adapters.is_empty()
+        || !methods.instance_methods.is_empty()
+        || !methods.static_methods.is_empty();
     let mut body = String::new();
     emit_javadoc_for_item(&mut body, &typ.doc, &typ.version, "", "Exception");
     body.push_str(&crate::backends::java::template_env::render(

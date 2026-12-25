@@ -1,0 +1,91 @@
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
+
+static STARTED: AtomicU32 = AtomicU32::new(0);
+static FINISHED: AtomicU32 = AtomicU32::new(0);
+static ABANDONED: AtomicU32 = AtomicU32::new(0);
+
+#[derive(Debug, thiserror::Error)]
+pub enum NapError {
+    #[error("nap failed")]
+    Failed,
+}
+
+struct Running(bool);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        if self.0 {
+            FINISHED.fetch_add(1, Ordering::SeqCst);
+            return;
+        }
+        // A slow cleanup: a call that threw before the future was gone would be seen.
+        std::thread::sleep(Duration::from_millis(200));
+        ABANDONED.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+async fn run(millis: u32) -> u32 {
+    STARTED.fetch_add(1, Ordering::SeqCst);
+    let mut running = Running(false);
+    tokio::time::sleep(Duration::from_millis(u64::from(millis))).await;
+    running.0 = true;
+    millis
+}
+
+pub async fn nap(millis: u32) -> Result<u32, NapError> {
+    Ok(run(millis).await)
+}
+
+pub async fn describe(millis: u32) -> Result<String, NapError> {
+    Ok(format!("napped {}", run(millis).await))
+}
+
+pub fn started() -> u32 {
+    STARTED.load(Ordering::SeqCst)
+}
+
+pub fn finished() -> u32 {
+    FINISHED.load(Ordering::SeqCst)
+}
+
+pub fn abandoned() -> u32 {
+    ABANDONED.load(Ordering::SeqCst)
+}
+
+pub struct Napper {
+    naps: u32,
+}
+
+impl Napper {
+    pub fn new() -> Self {
+        Self { naps: 0 }
+    }
+
+    pub async fn rest(millis: u32) -> Result<u32, NapError> {
+        Ok(run(millis).await)
+    }
+
+    /// Static and without parameters, so a token is its only argument.
+    pub async fn blink() -> Result<u32, NapError> {
+        Ok(7)
+    }
+
+    pub async fn stamp() -> Result<Vec<u8>, NapError> {
+        Ok(vec![1, 2])
+    }
+
+    pub async fn nap_once(&self, millis: u32) -> Result<u32, NapError> {
+        Ok(run(millis).await)
+    }
+
+    pub async fn nap_counted(&mut self, millis: u32) -> Result<u32, NapError> {
+        run(millis).await;
+        self.naps += 1;
+        Ok(self.naps)
+    }
+
+    pub fn naps(&self) -> u32 {
+        self.naps
+    }
+}

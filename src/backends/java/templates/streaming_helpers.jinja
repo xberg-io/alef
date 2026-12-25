@@ -15,7 +15,7 @@
     }
 {%- if needs_read_bytes_result %}
 
-    private byte[] readBytesResult(int rc, MemorySegment outPtrHolder, MemorySegment outLenHolder, MemorySegment outCapHolder) throws {{ exception_class }} {
+    private static byte[] readBytesResult(int rc, MemorySegment outPtrHolder, MemorySegment outLenHolder, MemorySegment outCapHolder) throws {{ exception_class }} {
         if (rc != 0) {
             checkLastFfiError();
             return null;
