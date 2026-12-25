@@ -37,8 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `XBERGAlefFfiErrorCode` is `XbergErrorCode`, its members `XbergAlefNone`, `XbergAlefConversion`, ... are
   `XbergErrorCodeNone`, `XbergErrorCodeConversion`, ..., and `XBERGXbergOcrBackendVTable` is
   `XbergOcrBackendVTable` (likewise the visitor context and callback structs). Your own types keep the prefix.
-  The `*_alef_take_factory_bytes` exports are no longer declared in the header. Regenerate the header and every
-  binding together, and rename these types in hand-written C (#1237).
+  The `*_alef_take_factory_bytes` exports are no longer declared in the header. Regenerate the header, every binding
+  and the e2e suites together, and rename these types in hand-written C (#1237).
 - **Breaking** (FFI): a call no longer holds a handle's lock while it runs if the handle is a `Clone` type passed by shared
   reference (receiver or parameter) or by value; the call works on a copy. Calls on one handle now run
   concurrently. A change the call makes through interior mutability held by value stays in the copy, and freeing
@@ -51,8 +51,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and Zig bridges and C snippets set it; hand-written hosts must too (#1236).
 - **Breaking** (C ABI): plugin registration takes ownership of `user_data` only when it succeeds. On any non-zero return (or a 0 handle
   from `*_bridge_new`) `free_user_data` is no longer called and the caller keeps ownership (#1236).
-- **Breaking** (Rust library API): `ErrorVariant` has a new `doc_hidden` field and `ApiSurface` a new `docs_only`
-  field, so code that builds either without `..Default::default()` must set it (#1243).
+- **Breaking** (Node): a `u64` or `usize` value that a JavaScript number cannot hold exactly now throws (or
+  rejects) instead of being returned as a negative or rounded number, and a host callback is not called with such
+  an argument. This covers results, fields, getters, async calls, nested `Vec`, `Option` and map values, visitor
+  contexts and callback arguments. Code that read a `u64::MAX` or `usize::MAX` default now gets an error instead
+  of `-1`. `[crates.node] u64_as_bigint` returns `u64` values as `bigint` instead (#1232).
+- **Breaking** (Rust library API): public structs gained fields, so a literal without `..Default::default()` must
+  set them: `ErrorVariant::doc_hidden`, `ApiSurface::docs_only` (#1243), `ResolvedCrateConfig::wasm32_unavailable`
+  (#1235), `ConversionConfig::checked_unsigned_casts` (#1241), `DartConfig::constructor_defaults` and
+  `SwiftConfig::initializer_defaults`. `FfiConfig::abi_version`, `NodeConfig::u64_as_bigint`,
+  `PhpConfig::constructor_defaults`, `PythonConfig::kw_only_options` and `WasmConfig::options_constructors` are
+  also new, and those structs have no `Default`. `backends::wasm::trait_bridge::gen_bridge_function` and
+  `gen_options_field_bridge_function` now take the crate-private `WasmMapper` instead of `&dyn TypeMapper`, so
+  code outside alef can no longer call them.
 
 ### Added
 
@@ -148,7 +159,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Marshal.FreeCoTaskMem`, and a native handle is freed when decoding its record throws (#1236).
 - WASM: a method of an opaque type that takes or returns an excluded type is no longer wrapped; the
   wrapper named a type the generated crate does not declare. The opaque type itself is still wrapped
-  (part of #1235).
+  unless it is excluded or unavailable on `wasm32` (part of #1235).
 - WASM: a type or function that the core sources provide only behind a gate that is false on `wasm32`, on a
   module or a `pub use` as much as on the item, is no longer wrapped (spikard's `TestClient`). It no longer needs
   an `exclude_types` entry. Items are matched by name, and one ungated or `target_arch = "wasm32"` definition
@@ -159,11 +170,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`HashMap<String, Value>`, `BTreeMap`, or an `Option` of one). It is now a `[String: JSONValue]`
   property that collects the sibling keys no other field names and writes them back at the top level
   (#1234).
-- Node: a `u64` or `usize` result above `i64::MAX` was returned as a negative number, and one above 2^53 could be
-  rounded. A value a JavaScript number holds exactly is now returned as it is, and any other value throws (or
-  rejects); a host callback is not called with such an argument. This covers results, fields, getters, async calls,
-  nested `Vec`, `Option` and map values, visitor contexts and callback arguments. Code that read a `u64::MAX` or
-  `usize::MAX` default now gets an error instead of `-1` (#1232).
 - Node: methods returning `Option<u64>` or `Vec<u64>` and functions returning a map of `u64` produced a binding
   that did not compile (#1232).
 - Node: a struct field holding a tuple of 64-bit integers, such as `(usize, usize)` or `Option<(u64, u64)>`,
