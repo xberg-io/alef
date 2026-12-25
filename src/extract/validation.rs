@@ -1,6 +1,8 @@
 //! Validation for extracted API surfaces before code generation.
 
-use crate::core::ir::{ApiSurface, FieldDef, FunctionDef, MethodDef, ParamDef, TypeRef, UnresolvedModuleDeclaration};
+use crate::core::ir::{
+    ApiSurface, ErrorDef, FieldDef, FunctionDef, MethodDef, ParamDef, TypeRef, UnresolvedModuleDeclaration,
+};
 use anyhow::bail;
 
 const SUGGESTED_FIX: &str = "Expose a binding-safe DTO/newtype for this Rust type, include the referenced type in \
@@ -76,7 +78,12 @@ pub fn sanitized_public_api_diagnostics(api: &ApiSurface) -> Vec<SanitizedPublic
         }
         for field in &typ.fields {
             if !field.binding_excluded {
-                collect_field_diagnostic(&format!("{}.{}", typ.name, field.name), field, &mut diagnostics);
+                collect_field_diagnostic(
+                    &format!("{}.{}", typ.name, field.name),
+                    field,
+                    &api.errors,
+                    &mut diagnostics,
+                );
             }
         }
         for method in &typ.methods {
@@ -99,6 +106,7 @@ pub fn sanitized_public_api_diagnostics(api: &ApiSurface) -> Vec<SanitizedPublic
                     collect_field_diagnostic(
                         &format!("{}::{}.{}", enum_def.name, variant.name, field.name),
                         field,
+                        &api.errors,
                         &mut diagnostics,
                     );
                 }
@@ -116,6 +124,7 @@ pub fn sanitized_public_api_diagnostics(api: &ApiSurface) -> Vec<SanitizedPublic
                     collect_field_diagnostic(
                         &format!("{}::{}.{}", error_def.name, variant.name, field.name),
                         field,
+                        &api.errors,
                         &mut diagnostics,
                     );
                 }
@@ -215,13 +224,40 @@ fn collect_method_diagnostics(path: &str, method: &MethodDef, diagnostics: &mut 
     }
 }
 
-fn collect_field_diagnostic(path: &str, field: &FieldDef, diagnostics: &mut Vec<SanitizedPublicApiDiagnostic>) {
-    if field.type_was_rewritten() {
-        diagnostics.push(diagnostic(
-            format!("field {path}"),
-            sanitized_type_reason("field type", field.original_type.as_deref(), &field.ty),
-        ));
+fn collect_field_diagnostic(
+    path: &str,
+    field: &FieldDef,
+    errors: &[ErrorDef],
+    diagnostics: &mut Vec<SanitizedPublicApiDiagnostic>,
+) {
+    if !field.type_was_rewritten() {
+        return;
     }
+    let mut entry = diagnostic(
+        format!("field {path}"),
+        sanitized_type_reason("field type", field.original_type.as_deref(), &field.ty),
+    );
+    if let Some(error) = field.original_type.as_deref().and_then(|ty| named_error(ty, errors)) {
+        entry.reason.push_str(&format!(
+            ": `{error}` derives `thiserror::Error`, so alef binds it as an exception, not a value"
+        ));
+        entry.suggested_fix = format!(
+            "Remove the `thiserror::Error` derive from `{error}` if it is only data, or mark the field or variant \
+             with #[cfg_attr(alef, alef(skip))]. A skipped field of an error variant keeps the error message."
+        );
+    }
+    diagnostics.push(entry);
+}
+
+/// The declared error enum that the Rust type `ty` names, at any depth of its generic arguments.
+fn named_error<'a>(ty: &str, errors: &'a [ErrorDef]) -> Option<&'a str> {
+    ty.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':'))
+        .find_map(|token| {
+            errors
+                .iter()
+                .find(|error| token == error.name || token == error.rust_path.replace('-', "_"))
+        })
+        .map(|error| error.name.as_str())
 }
 
 fn collect_param_diagnostic(path: &str, param: &ParamDef, diagnostics: &mut Vec<SanitizedPublicApiDiagnostic>) {
@@ -688,5 +724,76 @@ mod tests {
             diagnostics.is_empty(),
             "binding-excluded variant must not produce diagnostics; got: {diagnostics:?}"
         );
+    }
+
+    fn sanitized_surface(source: &str) -> ApiSurface {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("lib.rs");
+        std::fs::write(&path, source).expect("write source");
+        let mut api = crate::extract::extractor::extract(&[path.as_path()], "sample", "0.1.0", None).expect("extract");
+        crate::cli::pipeline::sanitize_binding_projection(&mut api);
+        api
+    }
+
+    #[test]
+    fn should_explain_a_thiserror_enum_used_as_a_payload() {
+        let api = sanitized_surface(
+            "#[derive(Debug, thiserror::Error)] pub enum ConfigError { #[error(\"bad\")] Invalid }\n\
+             #[derive(Debug)] pub enum BuildError { Config(ConfigError) }\n\
+             #[derive(Debug, thiserror::Error)] pub enum RunError { #[error(transparent)] Config(#[from] ConfigError) }\n\
+             pub struct Report { pub failures: Vec<ConfigError> }",
+        );
+
+        let diagnostics = sanitized_public_api_diagnostics(&api);
+
+        let paths: Vec<_> = diagnostics.iter().map(|entry| entry.item_path.as_str()).collect();
+        assert_eq!(
+            paths,
+            [
+                "field Report.failures",
+                "field BuildError::Config._0",
+                "field RunError::Config._0"
+            ]
+        );
+        for entry in &diagnostics {
+            assert!(
+                entry.reason.ends_with(
+                    "`ConfigError` derives `thiserror::Error`, so alef binds it as an exception, not a value"
+                ),
+                "{}",
+                entry.reason
+            );
+            assert!(
+                entry.suggested_fix.starts_with("Remove the `thiserror::Error` derive"),
+                "{}",
+                entry.suggested_fix
+            );
+        }
+    }
+
+    #[test]
+    fn should_keep_the_generic_fix_for_a_payload_that_is_not_an_error_enum() {
+        let api = sanitized_surface("pub struct Report { pub failure: Unknown }");
+
+        let diagnostics = sanitized_public_api_diagnostics(&api);
+
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].suggested_fix, SUGGESTED_FIX);
+        assert!(
+            !diagnostics[0].reason.contains("thiserror"),
+            "{}",
+            diagnostics[0].reason
+        );
+    }
+
+    #[test]
+    fn should_accept_a_skipped_error_payload_in_an_error_variant() {
+        let api = sanitized_surface(
+            "#[derive(Debug, thiserror::Error)] pub enum ConfigError { #[error(\"bad\")] Invalid }\n\
+             #[derive(Debug, thiserror::Error)] pub enum RunError { #[error(transparent)] \
+             Config(#[from] #[cfg_attr(alef, alef(skip))] ConfigError) }",
+        );
+
+        assert_eq!(sanitized_public_api_diagnostics(&api), []);
     }
 }

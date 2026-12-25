@@ -174,6 +174,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Swift: a DTO with `#[serde(skip)]` fields no longer fails generation because of private fields serde never reads
   (every one `#[serde(skip)]` and `alef(skip)`, no container `into`). A `deny_unknown_fields` type with private
   fields keeps its `RustBridge` typealias, as in 1.1.0 (#1248).
+- Extraction: `lossy_sanitized_surface` on a field holding a `thiserror` enum now says that alef binds that enum as an
+  exception, not a value, and how to resolve it. Such a payload is still not preserved (#1247).
 
 ## [1.1.0] - 2026-12-25
 
