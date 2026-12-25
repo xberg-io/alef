@@ -123,7 +123,7 @@ fn snippet_path_types_the_omitted_client_method_args() {
     };
     let type_defs = client_type_defs();
 
-    let rendered = render_c_snippet(&fixture, &e2e, &config, &type_defs, &[]).expect("snippet renders");
+    let rendered = render_c_snippet(&fixture, &e2e, &config, &type_defs, &[], &[]).expect("snippet renders");
 
     assert!(
         rendered.contains("sample_default_client_list_files(client, 0, NULL)"),

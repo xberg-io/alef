@@ -180,7 +180,7 @@ mod tests {
             ..ResolvedCrateConfig::default()
         };
 
-        let rendered = super::super::render_c_snippet(&fixture, &e2e, &config, &[], &functions)
+        let rendered = super::super::render_c_snippet(&fixture, &e2e, &config, &[], &[], &functions)
             .expect("a fallible returns_void call must still render");
 
         assert!(

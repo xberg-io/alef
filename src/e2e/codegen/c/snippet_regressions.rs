@@ -65,7 +65,7 @@ fn whole_input_typed_file_snippet_constructs_and_owns_the_public_handle() {
         name: "sample".into(),
         ..ResolvedCrateConfig::default()
     };
-    let rendered = render_c_snippet(&fixture, &e2e, &config, &[], &[]).expect("typed file snippet renders");
+    let rendered = render_c_snippet(&fixture, &e2e, &config, &[], &[], &[]).expect("typed file snippet renders");
 
     assert!(
         rendered.contains("sample_document_input_from_json(input_json_0)"),
@@ -136,7 +136,7 @@ fn multiple_typed_args_and_ir_return_shape_match_the_public_abi() {
         name: "sample".into(),
         ..ResolvedCrateConfig::default()
     };
-    let rendered = render_c_snippet(&fixture, &e2e, &config, &[], &functions).expect("multi-arg snippet renders");
+    let rendered = render_c_snippet(&fixture, &e2e, &config, &[], &[], &functions).expect("multi-arg snippet renders");
 
     assert!(rendered.contains("sample_source_input_from_json"), "{rendered}");
     assert!(rendered.contains("sample_convert_settings_from_json"), "{rendered}");
@@ -227,7 +227,8 @@ fn absent_optional_json_object_arg_uses_the_handle_sentinel_not_null() {
         name: "sample".into(),
         ..ResolvedCrateConfig::default()
     };
-    let rendered = render_c_snippet(&fixture, &e2e, &config, &[], &functions).expect("optional-arg snippet renders");
+    let rendered =
+        render_c_snippet(&fixture, &e2e, &config, &[], &[], &functions).expect("optional-arg snippet renders");
 
     // The absent `options` handle must be `0`, never `NULL`.
     assert!(
@@ -296,7 +297,8 @@ fn absent_optional_string_arg_still_uses_null_pointer_sentinel() {
         name: "sample".into(),
         ..ResolvedCrateConfig::default()
     };
-    let rendered = render_c_snippet(&fixture, &e2e, &config, &[], &functions).expect("optional-string snippet renders");
+    let rendered =
+        render_c_snippet(&fixture, &e2e, &config, &[], &[], &functions).expect("optional-string snippet renders");
 
     assert!(
         rendered.contains("sample_convert(\"<p>hi</p>\", NULL)"),
@@ -343,7 +345,7 @@ fn list_return_uses_owned_json_string_abi() {
         name: "sample".into(),
         ..ResolvedCrateConfig::default()
     };
-    let rendered = render_c_snippet(&fixture, &e2e, &config, &[], &functions).expect("list snippet renders");
+    let rendered = render_c_snippet(&fixture, &e2e, &config, &[], &[], &functions).expect("list snippet renders");
 
     assert!(rendered.contains("char* result = sample_list_items();"), "{rendered}");
     assert!(rendered.contains("sample_free_string(result);"), "{rendered}");
@@ -398,7 +400,7 @@ fn env_gated_snippet_defines_the_skip_macro_it_uses() {
         name: "sample".into(),
         ..ResolvedCrateConfig::default()
     };
-    let rendered = render_c_snippet(&fixture, &e2e, &config, &[], &functions).expect("env-gated snippet renders");
+    let rendered = render_c_snippet(&fixture, &e2e, &config, &[], &[], &functions).expect("env-gated snippet renders");
 
     let macro_use = "ALEF_TEST_SKIP(\"SAMPLE_API_KEY not set\")";
     let macro_definition = "#define ALEF_TEST_SKIP(reason)";
@@ -463,7 +465,7 @@ fn client_snippet_keeps_adapter_identity_bare() {
         ..ResolvedCrateConfig::default()
     };
 
-    let rendered = render_c_snippet(&fixture, &e2e, &config, &[], &[]).expect("client snippet renders");
+    let rendered = render_c_snippet(&fixture, &e2e, &config, &[], &[], &[]).expect("client snippet renders");
 
     assert!(rendered.contains("sample_default_client_convert(client)"), "{rendered}");
     assert!(!rendered.contains("sample_default_client_sample_convert"), "{rendered}");
@@ -581,6 +583,7 @@ fn client_factory_snippet_never_points_the_reader_at_the_mock_server() {
         &streaming_client_config(),
         &[],
         &[],
+        &[],
     )
     .expect("streaming snippet renders");
 
@@ -595,8 +598,8 @@ fn client_factory_snippet_never_points_the_reader_at_the_mock_server() {
     );
 
     let bytes = mock_backed_fixture("speech_basic");
-    let rendered =
-        render_c_snippet(&bytes, &bytes_client_e2e(), &bytes_client_config(), &[], &[]).expect("bytes snippet renders");
+    let rendered = render_c_snippet(&bytes, &bytes_client_e2e(), &bytes_client_config(), &[], &[], &[])
+        .expect("bytes snippet renders");
 
     assert_no_mock_harness(&rendered, "speech_basic");
     assert!(
@@ -639,6 +642,7 @@ fn e2e_test_functions_still_point_the_client_at_the_mock_server() {
         Some(true),
         &[],
         &streaming_client_config(),
+        &[],
         &[],
         &[],
         false,
@@ -687,6 +691,7 @@ fn e2e_test_functions_still_point_the_client_at_the_mock_server() {
         &bytes_client_config(),
         &[],
         &[],
+        &[],
         false,
         &FieldConfigSources {
             result_fields: EffectiveConfigSource::Global,
@@ -728,7 +733,7 @@ fn client_snippet_without_owner_metadata_is_rejected() {
         ..ResolvedCrateConfig::default()
     };
 
-    let error = render_c_snippet(&fixture, &e2e, &config, &[], &[]).expect_err("missing owner must fail");
+    let error = render_c_snippet(&fixture, &e2e, &config, &[], &[], &[]).expect_err("missing owner must fail");
 
     assert!(
         error.to_string().contains("could not resolve the client owner type"),
@@ -806,7 +811,7 @@ fn string_literal_configured_against_a_handle_parameter_is_refused_not_emitted()
         ..ResolvedCrateConfig::default()
     };
 
-    let error = match render_c_snippet(&fixture, &e2e, &config, &type_defs, &functions) {
+    let error = match render_c_snippet(&fixture, &e2e, &config, &type_defs, &[], &functions) {
         Ok(rendered) => panic!(
             "a JSON object must never be lowered into a handle parameter, but the emitter published:\n{rendered}"
         ),
@@ -877,8 +882,8 @@ fn correctly_typed_string_argument_still_emits_against_a_string_parameter() {
         ..ResolvedCrateConfig::default()
     };
 
-    let rendered =
-        render_c_snippet(&fixture, &e2e, &config, &type_defs, &functions).expect("string-parameter snippet renders");
+    let rendered = render_c_snippet(&fixture, &e2e, &config, &type_defs, &[], &functions)
+        .expect("string-parameter snippet renders");
 
     assert!(
         rendered.contains("sample_configure(\"/tmp/sample_cache\");"),
@@ -942,7 +947,7 @@ fn json_object_argument_still_constructs_a_handle_for_the_same_parameter() {
     };
 
     let rendered =
-        render_c_snippet(&fixture, &e2e, &config, &type_defs, &functions).expect("json_object snippet renders");
+        render_c_snippet(&fixture, &e2e, &config, &type_defs, &[], &functions).expect("json_object snippet renders");
 
     assert!(
         rendered.contains("sample_sample_config_from_json"),
@@ -1014,7 +1019,7 @@ fn returns_void_call_constructs_a_handle_for_a_json_object_arg_onto_a_handle_par
         ..ResolvedCrateConfig::default()
     };
 
-    let rendered = render_c_snippet(&fixture, &e2e, &config, &type_defs, &functions)
+    let rendered = render_c_snippet(&fixture, &e2e, &config, &type_defs, &[], &functions)
         .expect("a json_object arg onto a handle parameter must render, not refuse");
 
     assert!(
@@ -1081,7 +1086,7 @@ fn bytes_result_client_method_still_constructs_a_handle_for_a_json_object_arg() 
     };
 
     let rendered =
-        render_c_snippet(&fixture, &e2e, &config, &type_defs, &[]).expect("bytes-result client snippet renders");
+        render_c_snippet(&fixture, &e2e, &config, &type_defs, &[], &[]).expect("bytes-result client snippet renders");
 
     assert!(
         rendered.contains("sample_sample_transcribe_request_from_json"),

@@ -62,7 +62,7 @@ fn render_pdf_page_count_snippet(input: serde_json::Value) -> String {
         name: "sample".into(),
         ..ResolvedCrateConfig::default()
     };
-    render_c_snippet(&fixture, &e2e, &config, &[], &[]).expect("snippet renders")
+    render_c_snippet(&fixture, &e2e, &config, &[], &[], &[]).expect("snippet renders")
 }
 
 /// The reproducer: a bare file-path string used to render as a single `const char *` argument,

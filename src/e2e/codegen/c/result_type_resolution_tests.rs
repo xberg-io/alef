@@ -417,7 +417,7 @@ fn trait_bridge_clear_snippet_binds_an_int32_status_and_frees_nothing() {
         ..crate::core::ir::FunctionDef::default()
     }];
 
-    let rendered = render_c_snippet(&fixture, &e2e, &config, &[], &functions)
+    let rendered = render_c_snippet(&fixture, &e2e, &config, &[], &[], &functions)
         .expect("a trait-bridge clear call absent from the IR must still render");
 
     // Matched up to the opening paren, not through the argument list: this fixture names

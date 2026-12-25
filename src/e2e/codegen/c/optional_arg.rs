@@ -29,7 +29,7 @@
 //! lives here so it is answered from the same fact ([`handle_param_type_name`]) rather than from
 //! a second, drifting rule.
 
-use crate::core::ir::TypeRef;
+use crate::core::ir::{EnumDef, PrimitiveType, TypeRef};
 use crate::e2e::codegen::call_ir::TargetParams;
 
 #[cfg(test)]
@@ -90,6 +90,40 @@ pub(super) fn ir_declares_a_json_string_param(target_params: TargetParams<'_>, a
         .is_some_and(|param| handle_param_type_name(&param.ty).is_none())
 }
 
+/// The literal the FFI crate reads as `None` for a parameter it takes by value, or `None` when the
+/// declared type crosses some other way.
+fn by_value_sentinel(ty: &TypeRef, enums: &[EnumDef]) -> Option<&'static str> {
+    let ty = match ty {
+        TypeRef::Optional(inner) => inner.as_ref(),
+        ty => ty,
+    };
+    Some(match ty {
+        TypeRef::Duration => "UINT64_MAX",
+        TypeRef::Primitive(primitive) => match primitive {
+            PrimitiveType::Bool => "-1",
+            PrimitiveType::U8 => "UINT8_MAX",
+            PrimitiveType::U16 => "UINT16_MAX",
+            PrimitiveType::U32 => "UINT32_MAX",
+            PrimitiveType::U64 => "UINT64_MAX",
+            PrimitiveType::Usize => "UINTPTR_MAX",
+            PrimitiveType::I8 => "INT8_MAX",
+            PrimitiveType::I16 => "INT16_MAX",
+            PrimitiveType::I32 => "INT32_MAX",
+            PrimitiveType::I64 => "INT64_MAX",
+            PrimitiveType::Isize => "INTPTR_MAX",
+            PrimitiveType::F32 | PrimitiveType::F64 => "(0.0 / 0.0)",
+        },
+        TypeRef::Named(name)
+            if enums.iter().any(|candidate| {
+                &candidate.name == name && candidate.variants.iter().all(|variant| variant.fields.is_empty())
+            }) =>
+        {
+            "-1"
+        }
+        _ => return None,
+    })
+}
+
 /// Resolve the "none" sentinel for an omitted optional argument, preferring the IR's declared
 /// parameter type over the fixture's configured `arg_type` label whenever a signature is
 /// available.
@@ -103,14 +137,19 @@ pub(super) fn ir_declares_a_json_string_param(target_params: TargetParams<'_>, a
 /// behavior for callers with no signature to check.
 pub(super) fn resolve_optional_sentinel(
     target_params: TargetParams<'_>,
+    enums: &[EnumDef],
     arg_name: &str,
     index: usize,
     arg_type: &str,
 ) -> &'static str {
-    if let Some(param) = target_params.param_for(arg_name, index)
-        && handle_param_type_name(&param.ty).is_some()
-    {
-        return "0";
+    if let Some(param) = target_params.param_for(arg_name, index) {
+        let absent_is_possible = param.optional || matches!(param.ty, TypeRef::Optional(_));
+        if let Some(sentinel) = by_value_sentinel(&param.ty, enums).filter(|_| absent_is_possible) {
+            return sentinel;
+        }
+        if handle_param_type_name(&param.ty).is_some() {
+            return "0";
+        }
     }
     c_optional_sentinel(arg_type)
 }
@@ -150,7 +189,7 @@ mod tests {
         )];
         let target_params = TargetParams::Known(&params);
         assert_eq!(
-            resolve_optional_sentinel(target_params, "cursor", 0, "string"),
+            resolve_optional_sentinel(target_params, &[], "cursor", 0, "string"),
             "0",
             "an IR-declared handle parameter must use `0` even when `arg_type` defaulted to \"string\""
         );
@@ -160,17 +199,20 @@ mod tests {
     fn ir_declared_string_param_keeps_null() {
         let params = [param("after", TypeRef::Optional(Box::new(TypeRef::String)), true)];
         let target_params = TargetParams::Known(&params);
-        assert_eq!(resolve_optional_sentinel(target_params, "after", 0, "string"), "NULL");
+        assert_eq!(
+            resolve_optional_sentinel(target_params, &[], "after", 0, "string"),
+            "NULL"
+        );
     }
 
     #[test]
     fn ir_absent_falls_back_to_config_label() {
         assert_eq!(
-            resolve_optional_sentinel(TargetParams::IrAbsent, "cursor", 0, "handle"),
+            resolve_optional_sentinel(TargetParams::IrAbsent, &[], "cursor", 0, "handle"),
             "0"
         );
         assert_eq!(
-            resolve_optional_sentinel(TargetParams::IrAbsent, "cursor", 0, "string"),
+            resolve_optional_sentinel(TargetParams::IrAbsent, &[], "cursor", 0, "string"),
             "NULL"
         );
     }
@@ -178,8 +220,44 @@ mod tests {
     #[test]
     fn unresolvable_target_falls_back_to_config_label() {
         assert_eq!(
-            resolve_optional_sentinel(TargetParams::Unresolvable, "cursor", 0, "handle"),
+            resolve_optional_sentinel(TargetParams::Unresolvable, &[], "cursor", 0, "handle"),
             "0"
         );
+    }
+
+    fn enum_def(name: &str, data: bool) -> EnumDef {
+        let fields = if data {
+            vec![crate::core::ir::FieldDef::default()]
+        } else {
+            Vec::new()
+        };
+        EnumDef {
+            name: name.to_string(),
+            variants: vec![crate::core::ir::EnumVariant {
+                name: "One".to_string(),
+                fields,
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn should_render_the_by_value_none_of_an_omitted_optional_argument() {
+        let enums = [enum_def("Mode", false), enum_def("Choice", true)];
+        for (ty, expected) in [
+            (TypeRef::Named("Mode".into()), "-1"),
+            (TypeRef::Named("Choice".into()), "0"),
+            (TypeRef::Duration, "UINT64_MAX"),
+            (TypeRef::Primitive(PrimitiveType::Bool), "-1"),
+            (TypeRef::Primitive(PrimitiveType::U32), "UINT32_MAX"),
+        ] {
+            let params = [param("value", ty.clone(), true)];
+            assert_eq!(
+                resolve_optional_sentinel(TargetParams::Known(&params), &enums, "value", 0, "string"),
+                expected,
+                "{ty:?}"
+            );
+        }
     }
 }

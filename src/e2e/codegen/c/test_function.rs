@@ -263,6 +263,7 @@ pub(super) struct SnippetContext<'a> {
     pub field_resolver: &'a FieldResolver,
     pub config: &'a ResolvedCrateConfig,
     pub type_defs: &'a [crate::core::ir::TypeDef],
+    pub enums: &'a [crate::core::ir::EnumDef],
     /// The core IR the visitor arm re-resolves its own call info from. It cannot reuse
     /// `info`: `render_visitor_snippet` renders a whole file and resolves per-fixture. ~keep
     pub ir: super::CallIr<'a>,
@@ -278,6 +279,7 @@ pub(super) fn render_snippet_body(context: SnippetContext<'_>) -> anyhow::Result
         field_resolver,
         config,
         type_defs,
+        enums,
         ir,
     } = context;
     let call = e2e_config.resolve_call_for_fixture(
@@ -366,6 +368,7 @@ pub(super) fn render_snippet_body(context: SnippetContext<'_>) -> anyhow::Result
                 &typed_arg_handles,
                 config,
                 type_defs,
+                enums,
                 fixture,
                 &info.function_name,
                 target_params,
@@ -455,6 +458,7 @@ pub(super) fn render_snippet_body(context: SnippetContext<'_>) -> anyhow::Result
         &info.extra_args,
         config,
         type_defs,
+        enums,
         &[],
         true,
         &config_sources,
@@ -515,6 +519,7 @@ pub(super) fn render_test_function_impl(
     extra_args: &[String],
     config: &ResolvedCrateConfig,
     type_defs: &[crate::core::ir::TypeDef],
+    enums: &[crate::core::ir::EnumDef],
     errors: &[crate::core::ir::ErrorDef],
     documentation_snippet: bool,
     config_sources: &FieldConfigSources,
@@ -647,6 +652,7 @@ pub(super) fn render_test_function_impl(
                 &typed_arg_handles,
                 config,
                 type_defs,
+                enums,
                 fixture,
                 function_name,
                 target_params,
@@ -783,7 +789,7 @@ pub(super) fn render_test_function_impl(
         let mut inline_method_args: Vec<String> = Vec::new();
         // ~keep IR-checked, not just `arg_type` -- see `c::optional_arg`'s module doc.
         let sentinel_for = |arg: &crate::e2e::config::ArgMapping, index: usize| {
-            resolve_optional_sentinel(target_params, &arg.name, index, &arg.arg_type).to_string()
+            resolve_optional_sentinel(target_params, enums, &arg.name, index, &arg.arg_type).to_string()
         };
 
         for (index, arg) in args.iter().enumerate() {
@@ -1124,7 +1130,7 @@ pub(super) fn render_test_function_impl(
             String::new()
         } else {
             let optional_sentinel = |index: usize, arg: &crate::e2e::config::ArgMapping| {
-                resolve_optional_sentinel(target_params, &arg.name, index, &arg.arg_type).to_string()
+                resolve_optional_sentinel(target_params, enums, &arg.name, index, &arg.arg_type).to_string()
             };
             let mut parts: Vec<String> = Vec::new();
             for (index, arg) in args.iter().enumerate() {
@@ -1402,6 +1408,7 @@ pub(super) fn render_test_function_impl(
         &typed_arg_handles,
         config,
         type_defs,
+        enums,
         fixture,
         function_name,
         target_params,

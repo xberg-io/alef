@@ -363,9 +363,9 @@ impl E2eCodegen for CCodegen {
         e2e_config: &E2eConfig,
         config: &ResolvedCrateConfig,
         type_defs: &[crate::core::ir::TypeDef],
-        _enums: &[crate::core::ir::EnumDef],
+        enums: &[crate::core::ir::EnumDef],
     ) -> Result<String> {
-        render_c_snippet(fixture, e2e_config, config, type_defs, &[])
+        render_c_snippet(fixture, e2e_config, config, type_defs, enums, &[])
     }
 
     fn render_snippet_body_with_functions(
@@ -374,11 +374,11 @@ impl E2eCodegen for CCodegen {
         e2e_config: &E2eConfig,
         config: &ResolvedCrateConfig,
         type_defs: &[crate::core::ir::TypeDef],
-        _enums: &[crate::core::ir::EnumDef],
+        enums: &[crate::core::ir::EnumDef],
         functions: &[crate::core::ir::FunctionDef],
         _errors: &[crate::core::ir::ErrorDef],
     ) -> Result<String> {
-        render_c_snippet(fixture, e2e_config, config, type_defs, functions)
+        render_c_snippet(fixture, e2e_config, config, type_defs, enums, functions)
     }
 
     fn renders_client_config(&self) -> bool {
@@ -395,6 +395,7 @@ fn render_c_snippet(
     e2e_config: &E2eConfig,
     config: &ResolvedCrateConfig,
     type_defs: &[crate::core::ir::TypeDef],
+    enums: &[crate::core::ir::EnumDef],
     functions: &[crate::core::ir::FunctionDef],
 ) -> Result<String> {
     let ir = CallIr { functions, type_defs };
@@ -437,6 +438,7 @@ fn render_c_snippet(
         field_resolver: &resolver,
         config,
         type_defs,
+        enums,
         ir,
     })
 }
@@ -1254,6 +1256,7 @@ fn render_test_file(
             &call_info.extra_args,
             config,
             type_defs,
+            enums,
             errors,
             false,
             &config_sources,
@@ -1450,7 +1453,7 @@ mod snippet_tests {
             ..ResolvedCrateConfig::default()
         };
 
-        let error = render_c_snippet(&fixture, &e2e, &config, &[], &unrelated_ir())
+        let error = render_c_snippet(&fixture, &e2e, &config, &[], &[], &unrelated_ir())
             .expect_err("a result type nothing real names must fail generation, not emit a snippet");
 
         let message = format!("{error:#}");
@@ -1493,8 +1496,8 @@ mod snippet_tests {
             ..crate::core::ir::FunctionDef::default()
         }];
 
-        let rendered =
-            render_c_snippet(&fixture, &e2e, &config, &[], &functions).expect("a call the IR names must still render");
+        let rendered = render_c_snippet(&fixture, &e2e, &config, &[], &[], &functions)
+            .expect("a call the IR names must still render");
 
         assert!(rendered.contains("sample_list_backends("), "{rendered}");
         assert!(
@@ -1542,7 +1545,7 @@ mod snippet_tests {
             ..ResolvedCrateConfig::default()
         };
 
-        let rendered = render_c_snippet(&fixture, &e2e, &config, &[], &[]).expect("C snippet renders");
+        let rendered = render_c_snippet(&fixture, &e2e, &config, &[], &[], &[]).expect("C snippet renders");
 
         assert!(rendered.contains("sample_clear_sample_backend(NULL)"), "{rendered}");
         assert!(!rendered.contains("sample_clear_sample_backends("), "{rendered}");
@@ -1595,7 +1598,7 @@ mod snippet_tests {
             ..ResolvedCrateConfig::default()
         };
 
-        let rendered = render_c_snippet(&fixture, &e2e, &config, &[], &[]).expect("C snippet renders");
+        let rendered = render_c_snippet(&fixture, &e2e, &config, &[], &[], &[]).expect("C snippet renders");
 
         assert!(
             rendered.contains("sample_unregister_sample_backend(\"nonexistent-backend\", NULL)"),
@@ -1946,7 +1949,7 @@ mod snippet_tests {
         ];
 
         for (label, fixture, e2e, config) in cases {
-            let rendered = render_c_snippet(&fixture, &e2e, &config, &[], &[]).expect("snippet renders");
+            let rendered = render_c_snippet(&fixture, &e2e, &config, &[], &[], &[]).expect("snippet renders");
             let violations = guard_uses_before_declaration(&rendered);
             assert!(
                 violations.is_empty(),
@@ -2039,6 +2042,7 @@ mod snippet_tests {
                 &config,
                 &[],
                 &[],
+                &[],
                 false,
                 &FieldConfigSources {
                     result_fields: EffectiveConfigSource::Global,
@@ -2111,6 +2115,7 @@ mod snippet_tests {
                 &config,
                 &[],
                 &[],
+                &[],
                 false,
                 &FieldConfigSources {
                     result_fields: EffectiveConfigSource::Global,
@@ -2175,6 +2180,7 @@ mod snippet_tests {
             None,
             &[],
             &config,
+            &[],
             &[],
             &[],
             false,

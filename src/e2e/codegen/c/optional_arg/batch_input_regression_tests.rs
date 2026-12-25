@@ -81,7 +81,8 @@ fn a_batch_input_declared_const_char_is_passed_as_the_json_string_not_a_handle()
         return_type: TypeRef::Named("BatchReport".into()),
         ..FunctionDef::default()
     }];
-    let rendered = render_c_snippet(&fixture, &e2e, &sample_config(), &[], &functions).expect("batch snippet renders");
+    let rendered =
+        render_c_snippet(&fixture, &e2e, &sample_config(), &[], &[], &functions).expect("batch snippet renders");
 
     assert!(
         rendered.contains(r#"sample_process_batch("[{\"text\":\"a\"},{\"text\":\"b\"}]")"#),
@@ -134,7 +135,7 @@ fn a_json_object_arg_declared_a_named_type_still_constructs_a_handle() {
         ..FunctionDef::default()
     }];
     let rendered =
-        render_c_snippet(&fixture, &e2e, &sample_config(), &[], &functions).expect("named-arg snippet renders");
+        render_c_snippet(&fixture, &e2e, &sample_config(), &[], &[], &functions).expect("named-arg snippet renders");
 
     assert!(
         rendered.contains(r#"SampleHandle source_handle = sample_source_input_from_json("{\"text\":\"a\"}")"#),
@@ -190,7 +191,7 @@ fn a_free_form_json_parameter_is_passed_as_the_json_string() {
         ..FunctionDef::default()
     }];
     let rendered =
-        render_c_snippet(&fixture, &e2e, &sample_config(), &[], &functions).expect("json-param snippet renders");
+        render_c_snippet(&fixture, &e2e, &sample_config(), &[], &[], &functions).expect("json-param snippet renders");
 
     assert!(
         rendered.contains(r#"sample_annotate("{\"text\":\"a\"}")"#),

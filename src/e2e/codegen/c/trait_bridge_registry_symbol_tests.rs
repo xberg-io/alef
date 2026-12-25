@@ -85,7 +85,7 @@ fn rendered_snippet_calls_the_derived_clear_symbol_with_its_out_param() {
         .insert("clear_sample_backends".into(), clear_call("clear_sample_backends"));
 
     let rendered =
-        render_c_snippet(&clear_fixture(), &e2e, &clear_backends_config(), &[], &[]).expect("C snippet renders");
+        render_c_snippet(&clear_fixture(), &e2e, &clear_backends_config(), &[], &[], &[]).expect("C snippet renders");
 
     assert!(rendered.contains("sample_clear_sample_backend(NULL)"), "{rendered}");
     assert!(!rendered.contains("sample_clear_sample_backends("), "{rendered}");
@@ -126,7 +126,8 @@ fn configured_base_function_does_not_shadow_the_unregister_out_error_out_param()
         },
     );
 
-    let rendered = render_c_snippet(&fixture, &e2e, &clear_backends_config(), &[], &[]).expect("C snippet renders");
+    let rendered =
+        render_c_snippet(&fixture, &e2e, &clear_backends_config(), &[], &[], &[]).expect("C snippet renders");
 
     assert!(
         rendered.contains("sample_unregister_sample_backend(\"nonexistent-backend\", NULL)"),
@@ -221,7 +222,8 @@ fn rendered_snippet_calls_the_derived_symbol_despite_a_fixture_level_skip() {
         reason: Some("the register-shaped call sharing this trait cannot cross the C ABI".into()),
     });
 
-    let rendered = render_c_snippet(&fixture, &e2e, &clear_backends_config(), &[], &[]).expect("C snippet renders");
+    let rendered =
+        render_c_snippet(&fixture, &e2e, &clear_backends_config(), &[], &[], &[]).expect("C snippet renders");
 
     assert!(rendered.contains("sample_clear_sample_backend(NULL)"), "{rendered}");
     assert!(!rendered.contains("sample_clear_sample_backends("), "{rendered}");

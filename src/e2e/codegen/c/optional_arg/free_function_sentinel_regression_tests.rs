@@ -79,7 +79,7 @@ fn an_omitted_optional_handle_param_with_unconfigured_arg_type_renders_zero() {
         ..FunctionDef::default()
     }];
     let rendered =
-        render_c_snippet(&fixture, &e2e, &sample_config(), &[], &functions).expect("list_batches snippet renders");
+        render_c_snippet(&fixture, &e2e, &sample_config(), &[], &[], &functions).expect("list_batches snippet renders");
 
     assert!(
         rendered.contains("sample_list_batches(0)"),
@@ -128,7 +128,7 @@ fn an_omitted_optional_string_param_still_renders_null() {
         ..FunctionDef::default()
     }];
     let rendered =
-        render_c_snippet(&fixture, &e2e, &sample_config(), &[], &functions).expect("list_named snippet renders");
+        render_c_snippet(&fixture, &e2e, &sample_config(), &[], &[], &functions).expect("list_named snippet renders");
 
     assert!(
         rendered.contains("sample_list_named(NULL)"),

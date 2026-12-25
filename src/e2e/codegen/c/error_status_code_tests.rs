@@ -43,6 +43,7 @@ fn render_status_fixture(errors: &[crate::core::ir::ErrorDef]) -> String {
         &[],
         &config,
         &[],
+        &[],
         errors,
         false,
         &FieldConfigSources {

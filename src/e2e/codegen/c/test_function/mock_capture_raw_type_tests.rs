@@ -75,6 +75,7 @@ fn a_mock_assertion_on_a_raw_result_type_call_renders_the_real_comparison_not_a_
         &config,
         &[],
         &[],
+        &[],
         false,
         &FieldConfigSources {
             result_fields: EffectiveConfigSource::Global,

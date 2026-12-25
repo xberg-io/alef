@@ -40,7 +40,7 @@ fn render_prefetch_snippet(element_type: &str) -> String {
         name: "sample".into(),
         ..ResolvedCrateConfig::default()
     };
-    render_c_snippet(&fixture, &e2e, &config, &[], &[]).expect("snippet renders")
+    render_c_snippet(&fixture, &e2e, &config, &[], &[], &[]).expect("snippet renders")
 }
 
 /// A `Vec<String>` argument used to be materialised through

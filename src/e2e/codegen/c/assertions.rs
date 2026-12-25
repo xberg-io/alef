@@ -1520,6 +1520,7 @@ pub(super) fn build_args_string_c(
     typed_arg_handles: &HashMap<String, String>,
     config: &ResolvedCrateConfig,
     type_defs: &[crate::core::ir::TypeDef],
+    enums: &[crate::core::ir::EnumDef],
     fixture: &Fixture,
     function_name: &str,
     target_params: TargetParams<'_>,
@@ -1568,6 +1569,7 @@ pub(super) fn build_args_string_c(
                 fixture,
                 function_name,
                 target_params,
+                enums,
             },
         )?;
     }
@@ -1642,6 +1644,7 @@ struct RegularArgArgs<'a> {
     fixture: &'a Fixture,
     function_name: &'a str,
     target_params: TargetParams<'a>,
+    enums: &'a [crate::core::ir::EnumDef],
 }
 
 /// Build (and, via [`ensure_arg_matches_param_type`], validate) the C argument expression for
@@ -1659,13 +1662,14 @@ fn push_regular_arg_expr(parts: &mut Vec<String>, args: RegularArgArgs<'_>) -> a
         fixture,
         function_name,
         target_params,
+        enums,
     } = args;
     let val = fixture.resolve_field(&arg.field);
     match val {
         // ~keep Explicit null on optional arg → pass the type-appropriate "none"
         // sentinel: `0` for a scalar `AlefHandle` arg, `NULL` for a real pointer.
         v if v.is_null() && arg.optional => {
-            parts.push(resolve_optional_sentinel(target_params, &arg.name, index, &arg.arg_type).to_string())
+            parts.push(resolve_optional_sentinel(target_params, enums, &arg.name, index, &arg.arg_type).to_string())
         }
         // Missing required fields resolve to null; skip them so malformed
         // fixture configuration does not crash generation.
