@@ -107,6 +107,125 @@ echo "defaults passed\n";
     assert_eq!(String::from_utf8_lossy(&output.stdout), "defaults passed\n");
 }
 
+#[test]
+#[ignore = "requires PHP development headers and PHP"]
+fn should_reject_out_of_range_numbers_from_php_naming_the_field() {
+    let fixture = tempfile::tempdir().unwrap();
+    let core = format!("{}\n{}", core_source(), RANGE_CORE);
+    let generated = generate(
+        fixture.path(),
+        &core,
+        true,
+        "[crates.php]\nconstructor_defaults = true\n",
+    );
+    let library = build_extension(
+        fixture.path(),
+        &format!(
+            "{generated}\npub mod fixture {{ pub mod core {{ {} }} }}",
+            core.replace("#[alef(legacy_constructor_fields = [\"url\"])]", "")
+        ),
+    );
+    let output = Command::new("php")
+        .arg("-d")
+        .arg(format!("extension={}", library.display()))
+        .arg("-r")
+        .arg(RANGE_PROBE)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "17 range cases passed\n");
+}
+
+const RANGE_CORE: &str = r#"
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Limits {
+    pub max_bytes: u64,
+    pub max_items: usize,
+    pub max_depth: Option<u64>,
+    pub shards: Vec<u64>,
+    pub timeout: std::time::Duration,
+    pub narrow: u32,
+}
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Job { pub limits: Limits }
+pub fn describe_limits(limits: Limits) -> String {
+    format!(
+        "{} {} {:?} {:?} {} {}",
+        limits.max_bytes,
+        limits.max_items,
+        limits.max_depth,
+        limits.shards,
+        limits.timeout.as_millis(),
+        limits.narrow
+    )
+}
+pub fn describe_job(job: Job) -> String { describe_limits(job.limits) }
+pub fn echo_count(count: u64) -> String { count.to_string() }
+pub fn echo_narrow(narrow: u32) -> String { narrow.to_string() }
+"#;
+
+const RANGE_PROBE: &str = r#"
+$checked = 0;
+$failures = [];
+function limits(array $changed = []): Fixture\Limits {
+    return new Fixture\Limits(...array_merge(
+        ['maxBytes' => 1, 'maxItems' => 2, 'maxDepth' => 3, 'shards' => [4], 'timeout' => 5, 'narrow' => 6],
+        $changed,
+    ));
+}
+function accepts(string $case, Closure $call, string $expected): void {
+    global $checked, $failures;
+    $checked++;
+    try {
+        $actual = $call();
+        if ($actual !== $expected) { $failures[] = "$case: expected '$expected', got '$actual'"; }
+    } catch (Throwable $e) {
+        $failures[] = "$case: a valid value failed: {$e->getMessage()}";
+    }
+}
+function rejects(string $case, Closure $call, string $expected): void {
+    global $checked, $failures;
+    $checked++;
+    try {
+        $actual = $call();
+        $failures[] = "$case: accepted as " . var_export($actual, true);
+    } catch (Throwable $e) {
+        if (!str_contains($e->getMessage(), $expected)) { $failures[] = "$case: wrong failure: {$e->getMessage()}"; }
+    }
+}
+function range_error(string $name, string $type): string { return "`$name` is outside the valid $type range"; }
+$api = Fixture\FixtureApi::class;
+$valid = '1 2 Some(3) [4] 5 6';
+accepts('struct', fn() => $api::describeLimits(limits()), $valid);
+accepts('nested struct', fn() => $api::describeJob(new Fixture\Job(limits: limits())), $valid);
+accepts('zero', fn() => $api::echoCount(0), '0');
+accepts('largest PHP integer', fn() => $api::echoCount(PHP_INT_MAX), (string) PHP_INT_MAX);
+accepts('largest u32', fn() => $api::echoNarrow(4294967295), '4294967295');
+
+rejects('u64 field', fn() => $api::describeLimits(limits(['maxBytes' => -1])), range_error('max_bytes', 'u64'));
+rejects('usize field', fn() => $api::describeLimits(limits(['maxItems' => -1])), range_error('max_items', 'usize'));
+rejects('optional field', fn() => $api::describeLimits(limits(['maxDepth' => -1])), range_error('max_depth', 'u64'));
+rejects('list field', fn() => $api::describeLimits(limits(['shards' => [1, -1]])), range_error('shards', 'u64'));
+rejects('duration field', fn() => $api::describeLimits(limits(['timeout' => -1])), range_error('timeout', 'u64'));
+rejects('nested field', fn() => $api::describeJob(new Fixture\Job(limits: limits(['maxBytes' => -1]))), range_error('max_bytes', 'u64'));
+rejects('u64 argument', fn() => $api::echoCount(-1), range_error('count', 'u64'));
+// ext-php-rs itself refuses what a u32 cannot hold.
+rejects('negative u32 field', fn() => limits(['narrow' => -1]), 'narrow');
+rejects('large u32 field', fn() => limits(['narrow' => 4294967296]), 'narrow');
+rejects('negative u32 argument', fn() => $api::echoNarrow(-1), 'narrow');
+rejects('large u32 argument', fn() => $api::echoNarrow(4294967296), 'narrow');
+// The process survived every rejection.
+accepts('after rejections', fn() => $api::describeLimits(limits()), $valid);
+
+if ($failures) { fwrite(STDOUT, implode("\n", $failures) . "\n"); exit(1); }
+echo "$checked range cases passed\n";
+"#;
+
 fn run_constructor_probe(serde: bool) {
     let fixture = tempfile::tempdir().unwrap();
     let generated = generate(fixture.path(), core_source(), serde, "");
