@@ -4,6 +4,10 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
         include_str!("../templates/flat_enum_derive.jinja"),
     ),
     (
+        "flat_enum_decoder.rs.jinja",
+        include_str!("../templates/flat_enum_decoder.rs.jinja"),
+    ),
+    (
         "flat_enum_struct_header.jinja",
         include_str!("../templates/flat_enum_struct_header.jinja"),
     ),

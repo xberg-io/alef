@@ -1,0 +1,96 @@
+impl {{ name }} {
+    /// Decode the generated struct, the atom or wire string of a unit variant, or serde's form.
+    pub fn from_term(value: ::rustler::Term<'_>) -> Result<Self, String> {
+{% if reads_serde %}
+{{ json_helper }}        let from_serde = |value: ::rustler::Term<'_>| -> Result<Self, String> {
+            let json = alef_json_value(value).ok_or_else(|| format!("expected one of: {}", {{ accepted }}))?;
+            let parsed = serde_json::from_value::<{{ core_path }}>(json)
+                .map_err(|error| format!("{error}; expected one of: {}", {{ accepted }}))?;
+            let decoded = Self::from(parsed);
+            if decoded.{{ discriminator }}.is_empty() {
+                return Err(format!("variant is not available, expected one of: {}", {{ accepted }}));
+            }
+            Ok(decoded)
+        };
+{% endif %}
+        let env = value.get_env();
+        let atom = |name: &str| {
+            ::rustler::types::atom::Atom::from_str(env, name)
+                .map_err(|error| format!("could not intern atom `{name}`: {error:?}"))
+        };
+        if let Ok(module) = value.map_get(atom("__struct__")?) {
+            if !module.atom_to_string().is_ok_and(|module| module == {{ module }}) {
+                return Err("expected a %{{ module_name }}{{ '{}' }} struct".to_string());
+            }
+            let field = |name: &str| {
+                atom(name).and_then(|key| {
+                    value
+                        .map_get(key)
+                        .map_err(|_| format!("missing struct key `{name}`"))
+                })
+            };
+            let decoded = Self {
+                {{ discriminator }}: field("{{ discriminator_key }}")?
+                    .decode()
+                    .map_err(|_| "{{ discriminator_key }}: expected a string".to_string())?,
+{% for payload in payloads %}
+                {{ payload.name }}: field("{{ payload.name }}")?
+                    .decode()
+                    .map_err(|_| "{{ payload.name }}: expected {{ payload.ty }}".to_string())?,
+{% endfor %}
+            };
+            // The empty discriminator is the `Default` value the NIF itself can hand out. ~keep
+            return match decoded.{{ discriminator }}.as_str() {
+                ""{% for wire in wires %} | {{ wire }}{% endfor %} => Ok(decoded),
+                other => Err(format!("unknown variant `{other}`, expected one of: {}", {{ accepted }})),
+            };
+        }
+{% if arms %}
+        if let Ok(name) = value.atom_to_string() {
+            return match name.as_str() {
+{% for arm in arms %}
+{% if arm.cfg %}
+                #[cfg({{ arm.cfg }})]
+{% endif %}
+                {{ arm.wire }}{% if arm.alias %} | {{ arm.alias }}{% endif %} => Ok(Self {
+                    {{ discriminator }}: {{ arm.wire }}.to_string(),
+                    ..Default::default()
+                }),
+{% endfor %}
+                other => Err(format!("unknown variant `{other}`, expected one of: {}", {{ accepted }})),
+            };
+        }
+{% endif %}
+{% if match_strings %}
+        if let Ok(wire) = value.decode::<String>() {
+            return match wire.as_str() {
+{% for arm in arms %}
+{% if arm.cfg %}
+                #[cfg({{ arm.cfg }})]
+{% endif %}
+                {{ arm.wire }} => Ok(Self {
+                    {{ discriminator }}: {{ arm.wire }}.to_string(),
+                    ..Default::default()
+                }),
+{% endfor %}
+{% if strings_reach_serde %}
+                _ => from_serde(value),
+{% else %}
+                other => Err(format!("unknown variant `{other}`, expected one of: {}", {{ accepted }})),
+{% endif %}
+            };
+        }
+{% endif %}
+{% if reads_serde %}
+        from_serde(value)
+{% else %}
+        Err(format!("expected a %{{ module_name }}{{ '{{}}' }} struct or one of: {}", {{ accepted }}))
+{% endif %}
+    }
+}
+
+impl<'a> ::rustler::Decoder<'a> for {{ name }} {
+    fn decode(term: ::rustler::Term<'a>) -> ::rustler::NifResult<Self> {
+        Self::from_term(term).map_err(|error| ::rustler::Error::RaiseTerm(Box::new(error)))
+    }
+}

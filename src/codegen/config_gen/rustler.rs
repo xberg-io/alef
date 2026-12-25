@@ -153,7 +153,7 @@ pub fn gen_rustler_term_decoder_with_markers(
     term_decoded_types: &AHashSet<String>,
     core_default: Option<&str>,
     default_marker_fields: &AHashSet<String>,
-    unit_enums: &AHashSet<String>,
+    from_term_enums: &AHashSet<String>,
 ) -> String {
     let has_marker_field = constructor_fields(typ)
         .filter(|f| !exclude_fields.contains(&f.name))
@@ -167,7 +167,7 @@ pub fn gen_rustler_term_decoder_with_markers(
                 key => field.name.to_snake_case(),
                 optional => field_is_optional(field),
                 uses_default_marker => default_marker_fields.contains(&field.name),
-                decode => term_field_decode(field, &expected, term_decoded_types, unit_enums),
+                decode => term_field_decode(field, &expected, term_decoded_types, from_term_enums),
                 fallback => field_fallback(field, typ, core_default),
             }
         })
@@ -257,7 +257,7 @@ fn term_field_decode(
     field: &FieldDef,
     expected: &str,
     term_decoded_types: &AHashSet<String>,
-    unit_enums: &AHashSet<String>,
+    from_term_enums: &AHashSet<String>,
 ) -> String {
     let key = field.name.to_snake_case();
     if let Some(nested) = nested_default_type(&field.ty, term_decoded_types) {
@@ -268,8 +268,8 @@ fn term_field_decode(
             decoded
         };
     }
-    if let Some(unit_enum) = unit_enum_type(&field.ty, unit_enums) {
-        let decoded = format!("{unit_enum}::from_term(value).map_err(|error| format!(\"{key}: {{error}}\"))?");
+    if let Some(from_term_enum) = from_term_enum_type(&field.ty, from_term_enums) {
+        let decoded = format!("{from_term_enum}::from_term(value).map_err(|error| format!(\"{key}: {{error}}\"))?");
         return if field_is_optional(field) {
             format!("Some({decoded})")
         } else {
@@ -294,13 +294,14 @@ fn term_field_decode(
                 decoded
             };
         }
-        // Bare elements only, for the same reason: `unit_enum_type` would see through `Option`.
-        if let TypeRef::Named(unit_enum) = inner.as_ref()
-            && unit_enums.contains(unit_enum)
+        // Bare elements only, for the same reason: `from_term_enum_type` would see through `Option`.
+        if let TypeRef::Named(from_term_enum) = inner.as_ref()
+            && from_term_enums.contains(from_term_enum)
         {
             let decoded = format!(
-                "value.decode::<rustler::ListIterator>().map_err(|_| \"{key}: expected a list of {unit_enum}\".to_string())?\
-                 .map({unit_enum}::from_term).collect::<Result<Vec<{unit_enum}>, String>>()?"
+                "value.decode::<rustler::ListIterator>().map_err(|_| \"{key}: expected a list of {from_term_enum}\".to_string())?\
+                 .map(|item| {from_term_enum}::from_term(item).map_err(|error| format!(\"{key}: {{error}}\")))\
+                 .collect::<Result<Vec<{from_term_enum}>, String>>()?"
             );
             return if field.optional {
                 format!("Some({decoded})")
@@ -312,10 +313,10 @@ fn term_field_decode(
     format!("value.decode::<{expected}>().map_err(|_| \"{key}: expected {expected}\".to_string())?")
 }
 
-fn unit_enum_type<'a>(ty: &'a TypeRef, unit_enums: &AHashSet<String>) -> Option<&'a str> {
+fn from_term_enum_type<'a>(ty: &'a TypeRef, from_term_enums: &AHashSet<String>) -> Option<&'a str> {
     match ty {
-        TypeRef::Named(name) if unit_enums.contains(name) => Some(name.as_str()),
-        TypeRef::Optional(inner) => unit_enum_type(inner, unit_enums),
+        TypeRef::Named(name) if from_term_enums.contains(name) => Some(name.as_str()),
+        TypeRef::Optional(inner) => from_term_enum_type(inner, from_term_enums),
         _ => None,
     }
 }

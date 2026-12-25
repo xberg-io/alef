@@ -3,7 +3,7 @@ use crate::backends::rustler::gen_bindings::functions::{
     regate_ungated_same_name_functions,
 };
 use crate::backends::rustler::gen_bindings::helpers::{
-    collect_types_for_nif_derives, elixir_default_marker_field_names, get_module_info,
+    collect_types_for_nif_derives, elixir_default_marker_field_names, get_module_info, is_flat_data_enum,
 };
 use crate::backends::rustler::gen_bindings::rust_items::{
     gen_from_json_nif, gen_nif_init, patch_streaming_default_param, rustler_default_for_type,
@@ -298,10 +298,13 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
         builder.add_item(ALEF_TERM_MAP_FIELD_HELPER);
     }
 
-    let unit_enums: AHashSet<String> = api
+    // Enums with a generated `from_term`: unit enums and flat data enums. ~keep
+    let from_term_enums: AHashSet<String> = api
         .enums
         .iter()
-        .filter(|enum_def| !enum_def.variants.iter().any(|variant| !variant.fields.is_empty()))
+        .filter(|enum_def| {
+            is_flat_data_enum(enum_def) || enum_def.variants.iter().all(|variant| variant.fields.is_empty())
+        })
         .map(|enum_def| enum_def.name.clone())
         .collect();
     let empty_set: AHashSet<String> = AHashSet::new();
@@ -350,7 +353,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
                     &term_decoded_types,
                     core_default.as_deref(),
                     &default_marker_fields,
-                    &unit_enums,
+                    &from_term_enums,
                 );
                 builder.add_item(&config_impl);
             }

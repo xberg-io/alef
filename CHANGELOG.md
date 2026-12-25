@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking** (Elixir): an enum with both unit and data variants now decodes from the generated struct, the atom or
+  wire string of a unit variant, or serde's JSON form, in struct fields (including lists and maps) and in
+  single-value parameters, so `"markdown"` in a list of config structs is no longer rejected. A struct naming an
+  unknown variant is now an error instead of becoming the Rust default, and a failing element of a list of unit
+  enums is reported under its field name (#1246).
 - **Breaking** (WASM): an exported function or method no longer consumes a class argument. A required one is
   `&Wasm{Type}`; an optional one is copied, so an export that could not fail before now returns `Result` in Rust.
   The `.d.ts` call shape is unchanged. Code that relied on the handle being released by the call must call

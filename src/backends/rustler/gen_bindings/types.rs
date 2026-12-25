@@ -10,6 +10,7 @@ use ahash::AHashSet;
 use field_types::field_type_for_rustler;
 
 mod field_types;
+mod flat_enum;
 mod manual_codec;
 mod tagged_codec;
 mod unit_enum;
@@ -228,7 +229,7 @@ pub(super) fn gen_rustler_config_impl(
     term_decoded_types: &AHashSet<String>,
     core_default: Option<&str>,
     default_marker_fields: &AHashSet<String>,
-    unit_enums: &AHashSet<String>,
+    from_term_enums: &AHashSet<String>,
 ) -> String {
     let mut out = String::with_capacity(512);
 
@@ -252,7 +253,7 @@ pub(super) fn gen_rustler_config_impl(
         term_decoded_types,
         core_default,
         default_marker_fields,
-        unit_enums,
+        from_term_enums,
     );
     out.push_str(term_decoder.trim_start());
 
@@ -289,7 +290,12 @@ fn variant_wire_name(variant: &crate::core::ir::EnumVariant, enum_def: &EnumDef)
 /// NIF and it would silently decode as a value the real conversion (`rustler_flat_variant_kept`
 /// in this file's `From` impls) never produces, the same declaration/conversion mismatch the
 /// unit/tagged branches had. ~keep
-fn gen_rustler_flat_data_enum(enum_def: &EnumDef, module_prefix: &str, declared_variants: &[&EnumVariant]) -> String {
+fn gen_rustler_flat_data_enum(
+    enum_def: &EnumDef,
+    module_prefix: &str,
+    core_import: &str,
+    declared_variants: &[&EnumVariant],
+) -> String {
     let name = &enum_def.name;
     let mut out = String::with_capacity(1024);
 
@@ -363,6 +369,12 @@ fn gen_rustler_flat_data_enum(enum_def: &EnumDef, module_prefix: &str, declared_
         crate::alef_context! {},
     ));
     out.push_str(&crate::codegen::generators::gen_redacted_enum_debug_impl(enum_def));
+    out.push_str(&flat_enum::gen_from_term(
+        enum_def,
+        module_prefix,
+        core_import,
+        declared_variants,
+    ));
 
     out
 }
@@ -688,7 +700,7 @@ pub(super) fn gen_enum(
     let use_flat_struct = super::helpers::is_flat_data_enum(enum_def);
 
     if use_flat_struct {
-        return gen_rustler_flat_data_enum(enum_def, module_prefix, &declared_variants);
+        return gen_rustler_flat_data_enum(enum_def, module_prefix, core_import, &declared_variants);
     }
 
     if has_data {

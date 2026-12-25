@@ -10,6 +10,7 @@ mod config_marshalling_fixtures;
 mod config_marshalling_tests;
 mod determinism;
 mod dto_term_decoding_tests;
+mod flat_enum_decoding_tests;
 mod scheduler;
 mod tagged_enum_values;
 mod trait_object_items;

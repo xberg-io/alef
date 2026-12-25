@@ -19,9 +19,9 @@ pub(super) fn gen_tagged_codec(enum_def: &EnumDef, variants: &[&EnumVariant]) ->
     let tag_arms = tag_arms(variants, enum_def);
     let decode_arms: String = variants.iter().map(|variant| decode_arm(variant, enum_def)).collect();
     let json_helper = if variants.iter().any(|variant| variant.fields.iter().any(is_json_field)) {
-        JSON_TEXT_HELPER
+        format!("{JSON_VALUE_HELPER}{JSON_TEXT_HELPER}")
     } else {
-        ""
+        String::new()
     };
     format!(
         "
@@ -153,7 +153,7 @@ fn is_json_field(field: &FieldDef) -> bool {
 
 /// A returned enum carries a `Json` field as the decoded value, so the decoder has to turn a map,
 /// list or scalar back into JSON text; a binary is already that text.
-const JSON_TEXT_HELPER: &str = r#"        fn alef_json_value(term: ::rustler::Term<'_>) -> Option<serde_json::Value> {
+pub(super) const JSON_VALUE_HELPER: &str = r#"        fn alef_json_value(term: ::rustler::Term<'_>) -> Option<serde_json::Value> {
     use serde_json::Value;
     match term.get_type() {
         ::rustler::TermType::Atom => Some(match term.atom_to_string().ok()?.as_str() {
@@ -191,7 +191,9 @@ const JSON_TEXT_HELPER: &str = r#"        fn alef_json_value(term: ::rustler::Te
         _ => None,
     }
 }
+"#;
 
+const JSON_TEXT_HELPER: &str = r#"
 fn alef_json_text(term: ::rustler::Term<'_>) -> ::rustler::NifResult<String> {
     if let Ok(text) = term.decode::<String>() {
         return Ok(text);
