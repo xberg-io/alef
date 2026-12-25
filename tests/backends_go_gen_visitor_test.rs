@@ -103,7 +103,10 @@ fn test_visitor_file_emits_prefixed_struct() {
         output.contains("makeVisitorCallbacks"),
         "expected callback factory in output"
     );
-    assert!(output.contains("HTM"), "expected upper-case prefix HTM in output");
+    assert!(
+        !output.contains("HTMHtm") && !output.contains("HTMAlef"),
+        "generator-declared C types must not carry the export prefix"
+    );
 }
 
 #[test]

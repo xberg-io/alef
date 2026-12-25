@@ -86,8 +86,8 @@ fn generated_dispatch_preserves_shared_variant_native_codes_and_legacy_construct
     }
     assert_eq!(
         sources.len(),
-        11,
-        "eight emitted exceptions, two family interfaces and the actual dispatch"
+        13,
+        "ten emitted exceptions, two family interfaces and the actual dispatch"
     );
     let probe = package.join("CodeProbe.java");
     std::fs::write(&probe, include_str!("fixtures/java_native_error_code_probe.java")).unwrap();

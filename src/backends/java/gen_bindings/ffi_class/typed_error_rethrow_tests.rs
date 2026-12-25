@@ -23,9 +23,10 @@ const THROWABLE_CATCH: &str = "catch (Throwable e) {";
 const PLACEHOLDER_WRAP: &str = "new SampleException(\"FFI call failed\"";
 
 /// One per emitting path that closes a body with the placeholder wrap: three regular sync methods
-/// (`returns.rs`), one capsule-returning sync method (`sync_functions.rs`), and the visitor
+/// and one cancellable overload (`returns.rs`), one capsule-returning sync method
+/// (`sync_functions.rs`), and the visitor
 /// internal method's inner operation chain plus its outer chain (`conversion_internals.rs`).
-const EXPECTED_WRAPPING_CLAUSES: usize = 6;
+const EXPECTED_WRAPPING_CLAUSES: usize = 7;
 
 /// The two shapes the shared helper emits: the plain method chain and the visitor operation chain
 /// that also records the escaping exception for the `finally` cleanup block.
@@ -65,7 +66,7 @@ fn every_ffi_catch_chain_rethrows_typed_exceptions_before_wrapping() {
     assert_eq!(
         wrapping_clauses, EXPECTED_WRAPPING_CLAUSES,
         "sanity: the fixture must still exercise every path that closes a body with the \
-         placeholder wrap -- sync, capsule, visitor operation and visitor outer\n{generated}"
+         placeholder wrap -- sync, cancellable, capsule, visitor operation and visitor outer\n{generated}"
     );
 }
 

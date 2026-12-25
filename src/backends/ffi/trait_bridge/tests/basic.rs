@@ -44,6 +44,50 @@ fn test_vtable_struct_is_repr_c() {
     );
 }
 
+/// The C#, Java, Go and Zig bridges lay out their vtables from `vtable_slot_names`, so it must
+/// list the fields of the emitted Rust struct in order.
+#[test]
+fn vtable_struct_fields_match_the_shared_slot_names() {
+    let trait_def = make_trait_def(
+        "OcrBackend",
+        vec![
+            make_method("process", TypeRef::String, true, false),
+            make_method("status", TypeRef::Primitive(PrimitiveType::I32), false, true),
+        ],
+    );
+    let mut bridge_cfg = sample_bridge_cfg("OcrBackend");
+    bridge_cfg.super_trait = Some("Plugin".to_string());
+
+    let code = gen_trait_bridge(
+        &trait_def,
+        &bridge_cfg,
+        "ml",
+        "my_lib",
+        "MyError",
+        "MyError::from({msg})",
+        None,
+        &sample_api(),
+    );
+
+    let fields: Vec<&str> = code
+        .split_once("pub struct MlOcrBackendVTable {")
+        .and_then(|(_, rest)| rest.split_once("\n}"))
+        .expect("vtable struct")
+        .0
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("pub "))
+        .filter_map(|field| field.split_once(':'))
+        .map(|(name, _)| name)
+        .collect();
+    let mut expected = vec!["struct_size".to_string()];
+    expected.extend(crate::codegen::generators::trait_bridge::vtable_slot_names(
+        &trait_def,
+        true,
+        &[],
+    ));
+    assert_eq!(fields, expected);
+}
+
 #[test]
 fn test_vtable_has_method_fn_ptrs() {
     let trait_def = make_trait_def(

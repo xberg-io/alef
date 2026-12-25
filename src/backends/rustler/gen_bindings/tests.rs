@@ -553,7 +553,7 @@ fn struct_returns_are_specced_with_the_struct_module_type() {
         "@spec get_shelf() :: MyLib.Shelf.t()",
         "@spec find_book() :: MyLib.Book.t() | nil",
         "@spec list_books(String.t() | nil) :: [MyLib.Book.t()]",
-        "@spec all_books(String.t() | nil) :: {:ok, [MyLib.Book.t()]} | {:error, String.t() | Exception.t()}",
+        "@spec all_books(String.t() | nil) ::\n          {:ok, [MyLib.Book.t()]} | {:error, String.t() | Exception.t()}",
         // A struct with no generated module has no `t()` to name.
         "@spec get_empty() :: map()",
         "@spec get_hidden() :: map()",

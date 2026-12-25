@@ -180,7 +180,8 @@ fn trait_bridge_register_downcall_passes_vtable_address() {
     );
     assert!(
         bridge.contains(
-            "NativeLib.TEST_REGISTER_RENDERER.invoke(nameCs, bridge.vtableSegment(), bridge.userDataSegment(), outErr)"
+            "NativeLib.TEST_REGISTER_RENDERER.invoke(\n                    nameCs,\n                    bridge.vtableSegment(),\n                    \
+             bridge.userDataSegment(),\n                    outErr\n                );"
         ),
         "register helper should pass the vtable MemorySegment value, got:\n{bridge}"
     );

@@ -188,9 +188,9 @@ fn dart_converts_durations_inside_map_values_and_enum_payloads() {
     let source = emit(DartBackend, "dart", &api);
     for expected in [
         "v.as_millis()asi64",
-        "std::time::Duration::from_millis(vasu64)",
+        "std::time::Duration::from_millis(u64::try_from(v).unwrap_or_else(",
         "wait.as_millis()asi64",
-        "std::time::Duration::from_millis(waitasu64)",
+        "std::time::Duration::from_millis(u64::try_from(wait).unwrap_or_else(",
     ] {
         assert!(source.contains(expected), "missing `{expected}`: {source}");
     }

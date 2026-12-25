@@ -1295,7 +1295,7 @@ fn defaulted_trait_method_is_optional_and_skipped_in_vtable_until_overridden() {
     );
     assert_eq!(
         files.vtable_slot_names,
-        vec!["render", "capabilities", "free_string", "free_user_data"],
+        vec!["free_string", "free_user_data", "render", "capabilities"],
         "optional methods must keep their vtable slot even when their pointer is left null"
     );
 }

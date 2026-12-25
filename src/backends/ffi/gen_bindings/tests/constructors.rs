@@ -397,6 +397,7 @@ fn opaque_constructor_enum_failure_uses_scalar_handle_sentinel_and_compiles() {
         r#"
 type AlefHandle = u64;
 fn method_from_i32_rs(value: i32) -> Option<i32> {{ (value == 0).then_some(value) }}
+const ALEF_FFI_INVALID_ARGUMENT_ERROR: i32 = 6;
 fn set_last_error(_: i32, _: &str) {{}}
 fn convert(method: i32) -> AlefHandle {{
 {}

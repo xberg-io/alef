@@ -329,7 +329,7 @@ fn vtable_slot_check_rejects_a_reordered_slot() {
         ..ApiSurface::default()
     };
     let mut reordered = crate::codegen::generators::trait_bridge::vtable_slot_names(&trait_def, true, &[]);
-    reordered.swap(5, 6);
+    reordered.swap(7, 8);
 
     let error = assert_vtable_matches_rust_struct(&api, &trait_def, true, &[], &reordered)
         .expect_err("a bridge with the right slot count in the wrong order must fail generation");

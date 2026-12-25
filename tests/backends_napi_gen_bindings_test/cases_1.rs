@@ -422,7 +422,8 @@ fn dts_preserves_native_argument_order_for_defaultable_config_param() {
         .clone();
     assert!(
         dts.contains(
-            "processDocument(path: string, mimeType?: string | undefined | null, config?: Config | undefined | null)"
+            "processDocument(path: string, mimeType?: string | undefined | null, config?: Config | undefined | null, \
+             signal?: AbortSignal | undefined | null)"
         ),
         "processDocument declaration must preserve native order from IR-derived defaultability:\n{dts}"
     );

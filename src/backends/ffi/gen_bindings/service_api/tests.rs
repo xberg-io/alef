@@ -352,7 +352,8 @@ struct ServiceOpaque {{ inner: Option<Owner> }}
 struct Handler;
 fn set_handle_error(_: &HandleError) {{}}
 static LAST_ERROR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-fn set_last_error(_: i32, message: &str) {{
+fn set_last_error_from(error: &dyn std::any::Any, message: &str) {{
+    assert!(error.is::<DomainError>(), "the domain error must reach the last-error channel");
     *LAST_ERROR.lock().unwrap() = Some(message.to_owned());
 }}
 fn with_handle_mut<T, R>(_: u64, body: impl FnOnce(&mut T) -> R) -> Result<R, HandleError> {{
@@ -382,11 +383,16 @@ fn main() {{
         .output()
         .expect("run rustc");
     assert!(compile.status.success(), "{}", String::from_utf8_lossy(&compile.stderr));
+    let run = std::process::Command::new(&binary_path)
+        .current_dir(directory.path())
+        .output()
+        .expect("run compiled harness");
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
 }
 
 /// Regression: a fallible entrypoint returning a plain status code used to discard the
 /// domain error entirely (`Err(_) => 1`), so the caller's `_last_error_code`/`_message`
-/// channel never learned why the call failed. The error must now reach `set_last_error`. ~keep
+/// channel never learned why the call failed. The error must now reach `set_last_error_from`. ~keep
 #[test]
 fn entrypoint_result_status_reports_domain_error_and_compiles() {
     let return_body = render(
@@ -406,7 +412,8 @@ fn call() -> Result<(), DomainError> {{
     Err(DomainError)
 }}
 static LAST_ERROR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-fn set_last_error(_: i32, message: &str) {{
+fn set_last_error_from(error: &dyn std::any::Any, message: &str) {{
+    assert!(error.is::<DomainError>(), "the domain error must reach the last-error channel");
     *LAST_ERROR.lock().unwrap() = Some(message.to_owned());
 }}
 fn run() -> i32 {{
@@ -465,7 +472,8 @@ fn insert_handle<T>(_value: T) -> Result<u64, HandleError> {{
 }}
 fn set_handle_error(_: &HandleError) {{}}
 static LAST_ERROR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-fn set_last_error(_: i32, message: &str) {{
+fn set_last_error_from(error: &dyn std::any::Any, message: &str) {{
+    assert!(error.is::<DomainError>(), "the domain error must reach the last-error channel");
     *LAST_ERROR.lock().unwrap() = Some(message.to_owned());
 }}
 fn run() -> u64 {{

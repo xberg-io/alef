@@ -551,6 +551,8 @@ fn vtable_slots_follow_rust_vtable_field_order() {
         vec![(
             "OcrBackend".to_string(),
             vec![
+                "free_string".to_string(),
+                "free_user_data".to_string(),
                 "name_fn".to_string(),
                 "version_fn".to_string(),
                 "initialize_fn".to_string(),
@@ -558,8 +560,6 @@ fn vtable_slots_follow_rust_vtable_field_order() {
                 "supports_language".to_string(),
                 "backend_type".to_string(),
                 "supported_languages".to_string(),
-                "free_string".to_string(),
-                "free_user_data".to_string(),
             ]
         )],
         "C# must claim one slot per Rust vtable field, in Rust declaration order"
