@@ -226,9 +226,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - PHP: a function taking an enum whose core type has no `Default` compiles. The argument is read as a variant name,
   then as a JSON document, and anything else throws. An enum that also lacks serde now fails generation, naming the
   function.
-- C ABI: a function taking an enum without `Clone` by value now fails generation, naming the function, instead of
-  emitting a wrapper that does not compile.
-- Python and PHP: an exception class whose name a type already holds is prefixed with its error's name
+- C ABI: a function taking an enum or struct without `Clone` by value now fails generation, naming the function,
+  instead of emitting a wrapper that does not compile.
+- Extraction: a hand-written `impl Clone` on a struct is now recognized, as it already was on an enum.
+- PHP: an optional enum argument passed as a JSON document is decoded instead of arriving as `None`, and text that
+  is neither a variant name nor such a document now throws.
+- Python, PHP and Ruby: an exception class whose name a type already holds is prefixed with its error's name
   (`RunConfigError`), so the two no longer collide. Other exception names are unchanged.
 - Zig: a parameter named after a keyword, such as `error`, is escaped (`error_`).
 - Swift: a DTO with `#[serde(skip)]` fields no longer fails generation because of private fields serde never reads

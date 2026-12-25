@@ -44,9 +44,12 @@ pub(crate) fn guard_panics(
     }
     let converts = converts_receiver
         || body.contains("::try_from(")
-        || params
-            .iter()
-            .any(|param| converts_binding_value(&param.ty, opaque_types, enum_names));
+        || params.iter().any(|param| {
+            // An optional enum argument is decoded, and throws when it is not one.
+            let optional_enum =
+                param.optional && matches!(&param.ty, TypeRef::Named(name) if enum_names.contains(name));
+            optional_enum || converts_binding_value(&param.ty, opaque_types, enum_names)
+        });
     if !converts {
         return (body, return_annotation);
     }

@@ -521,6 +521,14 @@ fn extract_trait_impl_methods(
 
     let type_def = &mut surface.types[idx];
 
+    if item
+        .trait_
+        .as_ref()
+        .is_some_and(|(path, _)| path.segments.last().is_some_and(|segment| segment.ident == "Clone"))
+    {
+        type_def.is_clone = true;
+    }
+
     let is_default_trait_impl = item
         .trait_
         .as_ref()

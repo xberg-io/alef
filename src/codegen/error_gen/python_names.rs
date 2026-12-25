@@ -1,4 +1,4 @@
-//! Class names a Python or PHP binding already gives to types, which an exception class cannot reuse.
+//! Class names a Python, PHP or Ruby binding already gives to types, which an exception class cannot reuse.
 
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::{EnumDef, TypeDef};
@@ -27,11 +27,12 @@ pub(crate) fn reserve_python_class_names(
     enums: &[EnumDef],
 ) -> ReservedClassNames {
     let python = config.python.as_ref();
-    reserve(types, enums, |name| {
+    let absent = |name: &str| {
         python.is_some_and(|python| {
             python.exclude_types.iter().any(|excluded| excluded == name) || python.capsule_types.contains_key(name)
         })
-    })
+    };
+    reserve_class_names(types, enums, absent, |item| !absent(&item.name))
 }
 
 /// The PHP counterpart: ext-php-rs refuses to load a module that registers one class twice, and
@@ -42,23 +43,28 @@ pub(crate) fn reserve_php_class_names(
     enums: &[EnumDef],
 ) -> ReservedClassNames {
     let php = config.php.as_ref();
-    reserve(types, enums, |name| {
-        php.is_some_and(|php| php.exclude_types.iter().any(|excluded| excluded == name))
-    })
+    let absent = |name: &str| php.is_some_and(|php| php.exclude_types.iter().any(|excluded| excluded == name));
+    reserve_class_names(types, enums, absent, |_| true)
 }
 
-fn reserve(types: &[TypeDef], enums: &[EnumDef], absent: impl Fn(&str) -> bool) -> ReservedClassNames {
+/// Reserve the classes of the types the binding keeps and of the enums `declares_class` says it
+/// gives a class.
+pub(crate) fn reserve_class_names(
+    types: &[TypeDef],
+    enums: &[EnumDef],
+    absent_type: impl Fn(&str) -> bool,
+    declares_class: impl Fn(&EnumDef) -> bool,
+) -> ReservedClassNames {
     let taken = types
         .iter()
-        .filter(|typ| !typ.is_trait && !typ.binding_excluded && typ.cfg.is_none())
+        .filter(|typ| !typ.is_trait && !typ.binding_excluded && typ.cfg.is_none() && !absent_type(&typ.name))
         .map(|typ| &typ.name)
         .chain(
             enums
                 .iter()
-                .filter(|item| !item.binding_excluded && item.cfg.is_none())
+                .filter(|item| !item.binding_excluded && item.cfg.is_none() && declares_class(item))
                 .map(|item| &item.name),
         )
-        .filter(|name| !absent(name))
         .cloned()
         .collect();
     ReservedClassNames(TAKEN.replace(taken))

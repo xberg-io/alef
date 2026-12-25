@@ -117,6 +117,66 @@ fn should_move_a_php_exception_off_the_name_of_a_type() {
 }
 
 #[test]
+fn should_refuse_a_c_parameter_that_moves_a_struct_without_clone() {
+    let source = "pub struct Job { pub id: u32 }\npub fn run(job: Job) -> u32 { job.id }\n";
+
+    let error = generate(&crate::backends::ffi::FfiBackend, source).expect_err("the handle cannot be copied");
+
+    assert!(
+        error.to_string().contains("cannot pass `Job` by value to `run`"),
+        "{error}"
+    );
+}
+
+#[test]
+fn should_move_a_c_parameter_that_implements_clone_by_hand() {
+    let source = "pub struct Job { pub id: u32 }\n\
+         impl Clone for Job { fn clone(&self) -> Self { Job { id: self.id } } }\n\
+         pub fn run(job: Job) -> u32 { job.id }\n";
+
+    let generated = generate(&crate::backends::ffi::FfiBackend, source).expect("a hand-written Clone counts");
+
+    assert!(generated.contains(".clone()"), "{generated}");
+}
+
+#[test]
+fn should_throw_on_an_optional_php_enum_argument_that_is_not_one() {
+    let source = "#[derive(Clone, serde::Serialize, serde::Deserialize)] pub enum Kind { Fast }\n\
+         #[derive(Clone, serde::Serialize, serde::Deserialize)] pub enum Build { Config(Kind) }\n\
+         pub fn describe(failure: Option<Build>) -> String { String::new() }\n";
+
+    let generated = generate(&crate::backends::php::PhpBackend, source).expect("PHP generates");
+
+    assert!(
+        generated.contains(".or_else(|_| serde_json::from_str(s))"),
+        "{generated}"
+    );
+    assert!(generated.contains("panic!(\"invalid `failure`: {e}\")"), "{generated}");
+    assert!(generated.contains("__alef_catch_panic(|| Ok("), "{generated}");
+}
+
+const RUBY_ERRORS: &str = "#[derive(Debug, thiserror::Error)] pub enum RunError { #[error(\"bad\")] Config }\n\
+     pub fn run() -> Result<(), RunError> { Ok(()) }\n";
+
+#[test]
+fn should_move_a_ruby_exception_off_the_name_of_a_class() {
+    let source = format!("pub struct ConfigError {{ pub reason: String }}\n{RUBY_ERRORS}");
+
+    let generated = generate(&crate::backends::magnus::MagnusBackend, &source).expect("Ruby generates");
+
+    assert!(generated.contains("define_error(\"RunConfigError\""), "{generated}");
+}
+
+#[test]
+fn should_keep_the_ruby_exception_name_beside_an_enum_without_a_class() {
+    let source = format!("pub enum ConfigError {{ Missing }}\n{RUBY_ERRORS}");
+
+    let generated = generate(&crate::backends::magnus::MagnusBackend, &source).expect("Ruby generates");
+
+    assert!(generated.contains("define_error(\"ConfigError\""), "{generated}");
+}
+
+#[test]
 fn should_escape_a_zig_parameter_named_after_a_keyword() {
     let source = "pub fn describe(error: String) -> String { error }\n";
 

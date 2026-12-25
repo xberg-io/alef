@@ -29,6 +29,7 @@ impl E2eCodegen for RubyCodegen {
         functions: &[crate::core::ir::FunctionDef],
         errors: &[crate::core::ir::ErrorDef],
     ) -> Result<Vec<GeneratedFile>> {
+        let _class_names = crate::backends::magnus::gen_bindings::reserve_ruby_class_names(config, type_defs, enums);
         let lang = self.language_name();
         let output_base = PathBuf::from(e2e_config.effective_output()).join(lang);
 

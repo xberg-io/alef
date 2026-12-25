@@ -32,6 +32,7 @@ fn payload_type(name: &str, field: &str) -> TypeDef {
     TypeDef {
         name: name.to_string(),
         rust_path: format!("test_lib::{name}"),
+        is_clone: true,
         fields: vec![FieldDef {
             name: field.to_string(),
             ty: TypeRef::Primitive(PrimitiveType::U32),

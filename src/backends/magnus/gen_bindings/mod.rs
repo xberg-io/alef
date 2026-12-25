@@ -1,5 +1,6 @@
 //! Magnus (Ruby) backend for alef: orchestrates struct, enum, and function code generation.
 
+mod class_names;
 mod classes;
 pub(crate) use classes::is_native_payload_enum;
 mod cached_getters;
@@ -23,6 +24,7 @@ use ahash::{AHashMap, AHashSet};
 use std::path::PathBuf;
 
 use crate::backends::magnus::type_map::MagnusMapper;
+pub(crate) use class_names::reserve_ruby_class_names;
 use tagged_enums::{gen_tagged_enum_ruby_classes, magnus_variant_wrapper_constructor};
 
 /// Names that conflict with magnus imports or generated code.
@@ -106,6 +108,7 @@ impl Backend for MagnusBackend {
     }
 
     fn generate_bindings(&self, api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _class_names = reserve_ruby_class_names(config, &api.types, &api.enums);
         crate::codegen::config_gen::validate_rust_default_functions(api)?;
         // `#[cfg(feature = "X")]`, its `#[cfg(not(...))]` stub, AND an unconditional stub from a
         // separate `#[cfg(not(...))]` parent module whose gate did not propagate into the IR),
@@ -819,6 +822,7 @@ impl Backend for MagnusBackend {
         api: &ApiSurface,
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _class_names = reserve_ruby_class_names(config, &api.types, &api.enums);
         let mut deduped_api = crate::backends::ir_order::with_sorted_items(api)
             .with_deduped_functions()
             .with_private_accessor_fields();
@@ -896,6 +900,7 @@ impl Backend for MagnusBackend {
         api: &ApiSurface,
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _class_names = reserve_ruby_class_names(config, &api.types, &api.enums);
         let deduped_api = crate::backends::ir_order::with_sorted_items(api)
             .with_deduped_functions()
             .with_private_accessor_fields();
