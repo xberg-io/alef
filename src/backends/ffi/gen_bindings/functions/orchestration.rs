@@ -1177,6 +1177,8 @@ fn gen_free_function_impl(
         "return -1;".to_string()
     } else if is_void_return(&func.return_type) {
         "return;".to_string()
+    } else if capsule_cfg.is_some() {
+        "return std::ptr::null();".to_string()
     } else {
         format!("return {};", null_return_value(&func.return_type))
     };

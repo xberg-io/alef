@@ -1169,7 +1169,7 @@ pub(super) fn gen_opaque_static_constructor(
                     },
                 ));
             }
-            TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool) => {
+            TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool) if !p.optional => {
                 out.push_str(&crate::backends::ffi::template_env::render(
                     "ffi_opaque_constructor_bool_param.jinja",
                     crate::alef_context! { name => p.name.clone() },
