@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use crate::backends::zig::trait_bridge::emit_trait_bridge;
 
+mod abi_guard;
 mod components;
 mod constructor_defaults;
 mod errors;
@@ -433,6 +434,10 @@ impl Backend for ZigBackend {
         // the backend body, so the marker is part of the content `finalize_hashes` hashes
         // afterwards; `inject_stamp_line` claims the marker-adjacent slot, so stamping after
         // `inject_hash_line` would displace the hash line and hide it from verify. ~keep
+        let content = match config.ffi_abi_version() {
+            Some(version) => abi_guard::guard_entry_points(&content, &prefix, version),
+            None => content,
+        };
         let content = crate::core::hash::inject_stamp_line(
             &content,
             crate::core::hash::HANDLE_ABI_STAMP_KEY,

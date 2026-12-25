@@ -1,0 +1,10 @@
+var _abi_checked = std.atomic.Value(bool).init(false);
+
+/// Zig has no library load hook, so every entry point calls this. A mismatch panics rather than
+/// adding an error to each public error set; call `checkAbiVersion` first to handle it instead.
+fn _require_abi_version() void {
+    if (_abi_checked.load(.acquire)) return;
+    const loaded = c.{{ prefix }}_abi_version();
+    if (loaded != {{ version }}) std.debug.panic("native library ABI version {d}, bindings expect {{ version }}", .{loaded});
+    _abi_checked.store(true, .release);
+}

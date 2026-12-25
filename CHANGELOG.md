@@ -7,8 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (BREAKING)
+
+- **Breaking** (Rust library API): `backends::csharp::gen_visitor_bridge::gen_visitor_bridge` takes the bridge
+  configuration and the API surface instead of the trait name, and
+  `backends::csharp::trait_bridge::gen_trait_bridges_file_with_opaque` takes the API surface. `gen_trait_bridges_file`
+  keeps its signature but has no surface to read, so it skips visitor bridges with a warning. Generated bindings are
+  unaffected.
+
 ### Fixed
 
+- Zig: with `[crates.ffi] abi_version` set, every function that calls into the library now checks the loaded
+  library's version and panics on a mismatch. Only an explicit `checkAbiVersion()` call did; it still returns
+  `error.AbiVersionMismatch`, and no public error set changed.
 - FFI: a visitor context with a `String` field now compiles. The generated `ctx.{field}.as_ref()` was ambiguous for
   `String`; only types such as `Cow<str>` built.
 - Java: a failure while loading the native library, such as an ABI version mismatch or missing symbols, is now the

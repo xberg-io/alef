@@ -156,6 +156,7 @@ fn should_emit_the_abi_version_surface_only_when_it_is_configured() {
             &[
                 "if (c.DEMO_KIT_ABI_VERSION != 7) {",
                 "if (c.demo_kit_abi_version() != 7) return error.AbiVersionMismatch;",
+                "    _require_abi_version();\n",
             ],
         ),
     ];
@@ -444,6 +445,25 @@ fn should_not_compile_zig_bindings_against_a_header_of_another_abi_version() {
     ));
     assert!(
         printed.contains("the C header and these bindings were generated for different ABI versions"),
+        "{printed}"
+    );
+}
+
+/// Zig has no load hook, so the generated entry points check the version themselves.
+const ZIG_CALL: &str = "try std.testing.expectEqual(@as(u32, 42), bindings.double(21));";
+
+#[test]
+fn should_check_the_abi_version_on_a_zig_call_and_accept_the_matching_library() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    run(&mut zig_probe(directory.path(), BUILT_FOR, BUILT_FOR, ZIG_CALL));
+}
+
+#[test]
+fn should_panic_on_a_zig_call_into_a_library_of_another_abi_version() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let printed = failure_text(&mut zig_probe(directory.path(), OTHER, OTHER, ZIG_CALL));
+    assert!(
+        printed.contains("native library ABI version 7, bindings expect 8"),
         "{printed}"
     );
 }

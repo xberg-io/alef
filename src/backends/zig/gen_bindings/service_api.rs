@@ -290,7 +290,10 @@ pub fn generate(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
     }
 
     let module_name = config.name.replace('-', "_");
-    let zig_code = gen_service_zig(api, config);
+    let mut zig_code = gen_service_zig(api, config);
+    if let Some(version) = config.ffi_abi_version() {
+        zig_code = super::abi_guard::guard_entry_points(&zig_code, &config.ffi_prefix(), version);
+    }
 
     let dir = crate::core::config::resolve_output_dir(None, &config.name, "packages/zig/src");
     let path = PathBuf::from(dir).join(format!("{}_service.zig", module_name));

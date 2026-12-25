@@ -4,7 +4,8 @@ comptime {
     }
 }
 
-/// Zig has no library load hook: call this once before using the library.
+/// Every call into the library checks this and panics on a mismatch. Call it first to handle a
+/// mismatch as an error.
 pub fn checkAbiVersion() error{AbiVersionMismatch}!void {
     if (c.{{ prefix }}_abi_version() != {{ version }}) return error.AbiVersionMismatch;
 }

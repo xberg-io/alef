@@ -136,6 +136,7 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/return_owned_bytes_block.jinja"),
     ),
     ("c_import.jinja", include_str!("templates/c_import.jinja")),
+    ("abi_guard.jinja", include_str!("templates/abi_guard.jinja")),
     ("abi_version.jinja", include_str!("templates/abi_version.jinja")),
     (
         "helper_free_string_doc1.jinja",
