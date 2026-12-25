@@ -14,8 +14,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `backends::csharp::trait_bridge::gen_trait_bridges_file_with_opaque` takes the API surface. `gen_trait_bridges_file`
   keeps its signature but has no surface to read, so it skips visitor bridges with a warning. Generated bindings are
   unaffected.
+- **Breaking** (Dart, only with `[crates.dart] constructor_defaults`): a constructor with a defaulted argument Dart
+  has no constant for is no longer `const`, so `const Settings()` becomes `Settings()`. With flutter_rust_bridge that
+  is every class with a defaulted integer or `Duration`, whose `PlatformInt64` is a `BigInt` on web; in both styles
+  it is `BigInt` and `Uint8List` defaults and structs nesting such a class (#1241).
+- **Breaking** (generated repos): the generated `poly.toml` requires poly 0.40.0 and formats and lints Ruby with its
+  in-process rbcop (`[engines.rbcop] formatter = "rbcop"`). rbcop offences are errors.
+- **Breaking** (Ruby): the generated `Gemfile`s no longer depend on `rubocop`, `rubocop-performance` or
+  `rubocop-rspec`, and the `gem:rubocop*` version overrides are gone. The default `alef lint` commands for Ruby are
+  `poly lint` and `poly fmt --fix`. `packages/ruby/Gemfile` is written only once, so an existing repo removes those
+  gems itself and runs `bundle install`.
+- The generated `.rubocop.yml` no longer disables `Layout`, and the e2e and test-app configs are named
+  `.rubocop.yml`, the only name rbcop and RuboCop read.
+
 ### Added
 
+- Java: async static factories and async functions returning a capsule type gain the `NativeCancellationToken`
+  overload (#1244).
+- C#: async functions returning `byte[]` or a capsule type, and async static `new` constructors, gain a
+  `CancellationToken` overload (#1244).
+- Java and C#: cancellable overloads for infallible async functions and methods, async methods that consume
+  their receiver (the handle counts as consumed once the call is made, cancelled or not), async functions
+  returning an optional scalar, and split-byte `_owned` and batch wrappers (#1244). The C ABI gains
+  `_owned_cancellable` and `_cancellable_has_result` symbols.
+  Still without one: Node streaming calls and service entry points; the Node `*Async` variants of synchronous
+  functions, whose Rust call cannot be stopped once it runs; and Java and C# options-field-bridge and
+  trait-bridge wrappers.
 - Kotlin/Native: free functions that take or return a struct or a data enum are now generated. Values cross the C ABI as
   serde JSON through codecs written into the bindings, with no new dependency. A type whose JSON shape the generator
   cannot reproduce (`serde(flatten)`, `serde(with)`, `serde(skip)`, untagged enums, container conversions, private or
@@ -25,6 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hold their handle and are `AutoCloseable`; they no longer have a public no-argument constructor. A method on a struct
   runs on a copy of the value, so a `&mut self` method on one is left out, as is a method named like a class member or
   a field.
+- Python: a runtime test that cancelling an asyncio task drops the Rust future, for functions, methods and streams on
+  both async runtimes. The bridge already did so (#1244).
 
 ### Fixed
 
@@ -53,23 +79,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   emitting the options setter and no visitor: a result enum with no default, a context with no field that crosses the
   C ABI, a trait with no usable callback, and (Go, Java, C#) a function returning something the wrapper cannot decode.
   Go keeps its plain wrapper for such a function, with a warning, when another function runs the visitor.
-### Fixed
-### Added
-
-- Java: async static factories and async functions returning a capsule type gain the `NativeCancellationToken`
-  overload (#1244).
-- C#: async functions returning `byte[]` or a capsule type, and async static `new` constructors, gain a
-  `CancellationToken` overload (#1244).
-- Java and C#: cancellable overloads for infallible async functions and methods, async methods that consume
-  their receiver (the handle counts as consumed once the call is made, cancelled or not), async functions
-  returning an optional scalar, and split-byte `_owned` and batch wrappers (#1244). The C ABI gains
-  `_owned_cancellable` and `_cancellable_has_result` symbols.
-  Still without one: Node streaming calls and service entry points; the Node `*Async` variants of synchronous
-  functions, whose Rust call cannot be stopped once it runs; and Java and C# options-field-bridge and
-  trait-bridge wrappers.
-
-### Fixed
-
 - **Breaking** (Go): a method that returns no `error` now panics on an unknown optional enum string. It used to
   send the value as absent.
 - Java: a class with only static factories, one of them async, did not compile.
@@ -93,15 +102,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - C#: an async function returning `byte[]` ran on the calling thread.
 - C e2e: an omitted optional enum, number, `bool` or `Duration` argument was rendered as a value or `NULL` instead of
   the C ABI's `None`.
-
-- Kotlin Multiplatform: the generated project did not compile. The `actual` declarations now carry their modifiers and
-  `suspend` like the `expect` ones, the JVM source set calls the `...Rs` facade class and converts enums, common types
-  no longer use Jackson annotations, and the Gradle build declares the facade sources and its dependencies. A function
-  one target cannot express (lists, maps, paths and struct parameters or returns) is left out of every source set and
-  named in a comment. The scaffolded `build.gradle.kts` is the same file, so hyphenated crate names work.
-- Kotlin/Native: an enum excluded through `[crates.kotlin] exclude_types` was still converted.
-- FFI: a free function named like a field accessor or other type symbol (`settings_level` and `Settings.level`) generated a
-  crate that did not compile. Generation now fails and names the symbol.
 - Java: a static method on an opaque type that returns something other than that type was generated as a factory. It
   was declared to return the type and failed when called. It now returns its own type, and a fallible async one gains
   the `NativeCancellationToken` overload (part of #1244).
@@ -123,6 +123,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   parameter.
 - Zig: the module did not compile for a `Duration` or `Option<Duration>` parameter or return.
 - Kotlin/Native: a `Duration` or `Option<Duration>` argument was passed to the C function without conversion.
+- Kotlin Multiplatform: the generated project did not compile. The `actual` declarations now carry their modifiers and
+  `suspend` like the `expect` ones, the JVM source set calls the `...Rs` facade class and converts enums, common types
+  no longer use Jackson annotations, and the Gradle build declares the facade sources and its dependencies. A function
+  one target cannot express (lists, maps, paths and struct parameters or returns) is left out of every source set and
+  named in a comment. The scaffolded `build.gradle.kts` is the same file, so hyphenated crate names work.
+- Kotlin/Native: an enum excluded through `[crates.kotlin] exclude_types` was still converted.
+- FFI: a free function named like a field accessor or other type symbol (`settings_level` and `Settings.level`) generated a
+  crate that did not compile. Generation now fails and names the symbol.
 - Kotlin/Native: the generated bindings did not compile. The `.def` file filtered out every declaration and the
   Gradle build declared no repository, header directory or usable library path. The source imported an invalid
   package, lacked the cinterop opt-ins, and joined each doc comment to the declaration after it.
@@ -132,13 +140,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Kotlin/Native: a function with a struct, data-enum or other unsupported parameter or return is now omitted, with a
   comment in the generated source naming the reason. Instance methods are no longer emitted: they called a
   `nativeInterop` object that nothing defined.
-- **Breaking** (Dart, only with `[crates.dart] constructor_defaults`): a constructor with a defaulted argument Dart
-  has no constant for is no longer `const`, so `const Settings()` becomes `Settings()`. With flutter_rust_bridge that
-  is every class with a defaulted integer or `Duration`, whose `PlatformInt64` is a `BigInt` on web; in both styles
-  it is `BigInt` and `Uint8List` defaults and structs nesting such a class (#1241).
-
-### Fixed
-
 - Dart: `constructor_defaults` now also covers `BigInt` and, with flutter_rust_bridge, `Uint8List`, typed numeric
   lists and values only Rust computes, which stayed required. An omitted argument takes the Rust default; an explicit
   `null` stays `null`. A computed value is read from Rust, so `RustLib.init()` must have run. The `ffi` style keeps
@@ -164,13 +165,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - WASM and PHP: a function taking an optional borrowed opaque handle (`Option<&T>`) generated a call that did not
   compile. The fix is in the call-argument helper other backends share; a parameter spelled `Option<&Arc<T>>` still
   receives the `Arc` (#1239).
-
-### Added
-
-- Python: a runtime test that cancelling an asyncio task drops the Rust future, for functions, methods and streams on
-  both async runtimes. The bridge already did so (#1244).
-### Fixed
-
 - Swift: a DTO with `#[serde(skip)]` fields no longer fails generation because of private fields serde never reads
   (every one `#[serde(skip)]` and `alef(skip)`, no container `into`). A `deny_unknown_fields` type with private
   fields keeps its `RustBridge` typealias, as in 1.1.0 (#1248).
@@ -179,17 +173,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Elixir: a struct field holding an enum with both unit and data variants now reaches Rust. The NIF decoded it and
   then replaced it with the type's default, so an `output_format` given in a config struct, or in a list of them,
   was silently ignored. Fields typed as such an enum directly or in an `Option` were affected (#1246).
-- **Breaking** (generated repos): the generated `poly.toml` requires poly 0.40.0 and formats and lints Ruby with its
-  in-process rbcop (`[engines.rbcop] formatter = "rbcop"`). rbcop offences are errors.
-- **Breaking** (Ruby): the generated `Gemfile`s no longer depend on `rubocop`, `rubocop-performance` or
-  `rubocop-rspec`, and the `gem:rubocop*` version overrides are gone. The default `alef lint` commands for Ruby are
-  `poly lint` and `poly fmt --fix`. `packages/ruby/Gemfile` is written only once, so an existing repo removes those
-  gems itself and runs `bundle install`.
-- The generated `.rubocop.yml` no longer disables `Layout`, and the e2e and test-app configs are named
-  `.rubocop.yml`, the only name rbcop and RuboCop read.
-
-### Fixed
-
 - `alef generate` and `alef migrate` remove `[engines.rumdl.lang.markdown.format]`, which made poly warn and skip code
   fences and front matter, and `[tools.rubocop]` from an existing `poly.toml`.
 
