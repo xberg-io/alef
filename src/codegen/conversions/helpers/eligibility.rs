@@ -509,6 +509,27 @@ pub fn has_sanitized_fields(typ: &TypeDef) -> bool {
     binding_fields(&typ.fields).any(|f| f.sanitized)
 }
 
+/// A stand-in value for each unit enum that is not `Default`, keyed by enum name: the core path of
+/// its first variant. A tagged enum's binding-to-core conversion needs one for a payload its tag
+/// does not carry. ~keep
+pub(crate) fn unit_enum_stand_ins(enums: &[EnumDef], core_import: &str) -> AHashMap<String, String> {
+    enums
+        .iter()
+        .filter(|enum_def| !enum_def.has_default)
+        .filter_map(|enum_def| {
+            let first = enum_def.variants.first()?;
+            let fieldless = enum_def
+                .variants
+                .iter()
+                .all(|v| v.fields.is_empty() && !v.originally_had_data_fields);
+            (fieldless && first.cfg.is_none() && !first.binding_excluded).then(|| {
+                let path = crate::codegen::conversions::core_enum_path(enum_def, core_import);
+                (enum_def.name.clone(), format!("{path}::{}", first.name))
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -675,6 +675,7 @@ fn every_variant_getter_is_declared_on_the_wrapper_class() {
     let def = EnumDef {
         name: "UserContent".into(),
         serde_untagged: true,
+        has_serde: true,
         variants: vec![
             EnumVariant {
                 name: "Text".into(),

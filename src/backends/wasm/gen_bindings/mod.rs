@@ -794,6 +794,7 @@ impl Backend for WasmBackend {
                             &prefix,
                             &source_remaps_borrowed,
                             &wasm_type_paths,
+                            &crate::codegen::conversions::unit_enum_stand_ins(&api.enums, &core_import),
                         ));
                     }
                     builder.add_item(&enums::gen_tagged_enum_core_to_binding_with_remaps(

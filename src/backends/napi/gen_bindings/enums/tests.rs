@@ -594,6 +594,7 @@ fn data_enum_with_a_bytes_payload_emits_a_compilable_buffer_round_trip() {
         &struct_names,
         &[],
         None,
+        &Default::default(),
     );
     assert!(
         binding_to_core.contains("val.binary.map(|b| b.to_vec()).unwrap_or_default()"),

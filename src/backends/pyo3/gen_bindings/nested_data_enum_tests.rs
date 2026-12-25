@@ -56,6 +56,7 @@ fn api_surface() -> ApiSurface {
             name: "Policy".into(),
             rust_path: "test_lib::Policy".into(),
             has_serde: true,
+            is_clone: true,
             has_default: true,
             variants: vec![
                 EnumVariant {

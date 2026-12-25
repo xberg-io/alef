@@ -35,7 +35,26 @@ pub(in crate::backends::wasm::gen_bindings) fn gen_tagged_enum_binding_to_core(
     core_import: &str,
     prefix: &str,
 ) -> String {
-    gen_tagged_enum_binding_to_core_with_paths(enum_def, core_import, prefix, &[], &ahash::AHashMap::new())
+    gen_tagged_enum_binding_to_core_with_paths(
+        enum_def,
+        core_import,
+        prefix,
+        &[],
+        &ahash::AHashMap::new(),
+        &ahash::AHashMap::new(),
+    )
+}
+
+/// The fallback arm's payload: `Default`, or a stand-in variant for a core enum without one.
+fn fallback_value(field: &crate::core::ir::FieldDef, stand_ins: &ahash::AHashMap<String, String>) -> String {
+    match &field.ty {
+        TypeRef::Named(name) if !field.optional => match stand_ins.get(name) {
+            Some(stand_in) if field.is_boxed => format!("Box::new({stand_in})"),
+            Some(stand_in) => stand_in.clone(),
+            None => "Default::default()".to_string(),
+        },
+        _ => "Default::default()".to_string(),
+    }
 }
 
 pub(in crate::backends::wasm::gen_bindings) fn gen_tagged_enum_binding_to_core_with_paths(
@@ -44,6 +63,7 @@ pub(in crate::backends::wasm::gen_bindings) fn gen_tagged_enum_binding_to_core_w
     prefix: &str,
     source_crate_remaps: &[(&str, &str)],
     type_paths: &ahash::AHashMap<String, String>,
+    stand_ins: &ahash::AHashMap<String, String>,
 ) -> String {
     let core_path = crate::codegen::conversions::core_enum_path_remapped(enum_def, core_import, source_crate_remaps);
     let binding_name = format!("{prefix}{}", enum_def.name);
@@ -153,13 +173,13 @@ pub(in crate::backends::wasm::gen_bindings) fn gen_tagged_enum_binding_to_core_w
         } else if first.fields.is_empty() {
             lines.push(format!("            _ => Self::{},", first.name));
         } else if first.is_tuple {
-            let args: Vec<String> = first.fields.iter().map(|_| "Default::default()".to_string()).collect();
+            let args: Vec<String> = first.fields.iter().map(|f| fallback_value(f, stand_ins)).collect();
             lines.push(format!("            _ => Self::{}({}),", first.name, args.join(", ")));
         } else {
             let defaults: Vec<String> = first
                 .fields
                 .iter()
-                .map(|f| format!("{}: Default::default()", f.name))
+                .map(|f| format!("{}: {}", f.name, fallback_value(f, stand_ins)))
                 .collect();
             lines.push(format!(
                 "            _ => Self::{} {{ {} }},",

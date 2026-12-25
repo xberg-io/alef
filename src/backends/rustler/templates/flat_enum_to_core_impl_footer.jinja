@@ -1,4 +1,4 @@
-            _ => Default::default(),
+            _ => {% if stand_in %}{{ stand_in }}{% else %}Default::default(){% endif %},
         }
     }
 }

@@ -643,9 +643,32 @@ pub(super) fn gen_rustler_flat_data_enum_to_core(enum_def: &EnumDef, core_import
         }
     }
 
+    // A core enum without `Default` falls back to its first variant, built from the payload the
+    // struct carries. ~keep
+    let stand_in = enum_def
+        .variants
+        .first()
+        .filter(|first| !enum_def.has_default && first.cfg.is_none() && !first.binding_excluded)
+        .and_then(|first| {
+            if first.fields.is_empty() {
+                Some(format!("{core_path}::{}", first.name))
+            } else {
+                let field = first
+                    .fields
+                    .first()
+                    .filter(|_| first.is_tuple && first.fields.len() == 1)?;
+                let field_name = crate::codegen::naming::pascal_to_snake(&first.name);
+                if field.sanitized || field.is_boxed || !matches!(field.ty, TypeRef::Named(_)) {
+                    return None;
+                }
+                let payload = flat_enum_to_core_payload_expr(field, &field_name)
+                    .unwrap_or_else(|| format!("val.{field_name}.unwrap_or_default().into()"));
+                Some(format!("{core_path}::{}({payload})", first.name))
+            }
+        });
     out.push_str(&template_env::render(
         "flat_enum_to_core_impl_footer.jinja",
-        crate::alef_context! {},
+        crate::alef_context! { stand_in => stand_in },
     ));
     out
 }

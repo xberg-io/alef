@@ -308,7 +308,15 @@ pub(super) fn sanitized_field_test_enum(ty: TypeRef, optional: bool) -> EnumDef 
 pub(super) fn sanitized_field_conversions(enum_def: &EnumDef) -> (String, String) {
     let struct_names = AHashSet::new();
     (
-        gen_tagged_enum_binding_to_core(enum_def, "fixture_core", "Js", &struct_names, &[], None),
+        gen_tagged_enum_binding_to_core(
+            enum_def,
+            "fixture_core",
+            "Js",
+            &struct_names,
+            &[],
+            None,
+            &Default::default(),
+        ),
         gen_tagged_enum_core_to_binding(enum_def, "fixture_core", "Js", &struct_names, None, (&[], None)),
     )
 }

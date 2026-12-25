@@ -73,7 +73,8 @@ fn tagged_enum_transparent_string_fields_convert_without_wrapper_default() {
     };
     let struct_names = ahash::AHashSet::new();
 
-    let binding_to_core = gen_tagged_enum_binding_to_core(&en, "test_core", "Js", &struct_names, &[], None);
+    let binding_to_core =
+        gen_tagged_enum_binding_to_core(&en, "test_core", "Js", &struct_names, &[], None, &Default::default());
     assert!(
         binding_to_core.contains("test_core::SecretString::from"),
         "binding payloads must construct the wrapper:\n{binding_to_core}"

@@ -84,6 +84,7 @@ fn data_enum_emits_variant_constructors_through_pyo3_mapper() {
         serde_content: None,
         serde_tag: Some("type".to_string()),
         has_serde: true,
+        is_clone: true,
         variants: vec![
             EnumVariant {
                 name: "Preset".to_string(),

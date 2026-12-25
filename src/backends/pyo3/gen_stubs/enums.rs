@@ -172,14 +172,16 @@ fn gen_data_enum_class_stub(
     gen_data_enum_variant_constructor_stubs(lines, enum_def, coercible_dtos, is_host_enum);
     // The runtime wrapper exposes a `#[new]` accepting a tag string, a `{"type": ...}` dict, or
     // serde-based `#[new]` is omitted and the type is return-only. Mirror that here so a converter
-    if !crate::codegen::generators::enum_has_sanitized_fields(enum_def) {
+    if !crate::codegen::generators::enum_has_sanitized_fields(enum_def) && enum_def.has_serde {
         lines.push(
             "    def __init__(self, value: dict[str, Any] | str | None = None, **kwargs: Any) -> None: ...".to_string(),
         );
     }
     lines.push("    def __str__(self) -> str: ...".to_string());
     lines.push("    def __repr__(self) -> str: ...".to_string());
-    lines.push("    def to_json(self) -> str: ...".to_string());
+    if enum_def.has_serde {
+        lines.push("    def to_json(self) -> str: ...".to_string());
+    }
 }
 
 /// Generate the native enum class and wire-shape helpers for explicitly tagged variants.
@@ -285,6 +287,9 @@ fn gen_data_enum_variant_accessor_stubs(lines: &mut Vec<String>, enum_def: &Enum
                 name,
                 python_type(&TypeRef::Named(accessor.inner_type_name.to_string()))
             ));
+            continue;
+        }
+        if !enum_def.has_serde {
             continue;
         }
         // The dict-shaped getter is real at runtime for every remaining variant, so a caller

@@ -1,0 +1,10 @@
+
+    fn __str__(&self) -> String {
+        match &self.inner {
+{{ arms }}        }
+        .to_string()
+    }
+
+    fn __repr__(&self) -> String {
+        self.__str__()
+    }

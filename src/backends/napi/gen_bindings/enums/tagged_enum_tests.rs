@@ -93,6 +93,7 @@ fn default_tagged_data_enum_preserves_custom_string_variant_payload_round_trip()
         &struct_names,
         &[],
         None,
+        &Default::default(),
     );
     assert!(
         binding_to_core.contains(r#""Custom" => Self::Custom(val.custom.unwrap_or_default())"#),

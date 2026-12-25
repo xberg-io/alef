@@ -407,6 +407,7 @@ fn pyo3_enums_expose_to_json_wire_serializer() {
         name: "ConfidenceSemantics".to_string(),
         rust_path: "my_lib::ConfidenceSemantics".to_string(),
         has_serde: true,
+        is_clone: true,
         serde_tag: Some("type".to_string()),
         variants: vec![
             EnumVariant {

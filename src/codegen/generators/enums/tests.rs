@@ -73,7 +73,7 @@ fn enum_def(name: &str, variants: Vec<EnumVariant>) -> EnumDef {
         binding_exclusion_reason: None,
         excluded_variants: vec![],
         version: Default::default(),
-        is_clone: false,
+        is_clone: true,
     }
 }
 
@@ -482,7 +482,8 @@ fn variant_constructors_coerce_dataclass_backed_dto_field() {
     );
     let coercible: AHashSet<&str> = ["LlmConfig"].into_iter().collect();
 
-    let generated = gen_pyo3_data_enum_with_coercion(&def, "core", Some(&IdentityMapper), &coercible);
+    let generated =
+        gen_pyo3_data_enum_with_coercion(&def, "core", Some(&IdentityMapper), &coercible, &Default::default());
 
     assert!(
         generated
@@ -519,7 +520,8 @@ fn variant_constructors_coerce_only_dto_leaving_primitive_typed() {
     );
     let coercible: AHashSet<&str> = ["RunConfig"].into_iter().collect();
 
-    let generated = gen_pyo3_data_enum_with_coercion(&def, "core", Some(&IdentityMapper), &coercible);
+    let generated =
+        gen_pyo3_data_enum_with_coercion(&def, "core", Some(&IdentityMapper), &coercible, &Default::default());
 
     assert!(
         generated.contains(
@@ -567,7 +569,7 @@ fn variant_constructors_skip_coercion_for_non_dataclass_named_field() {
     );
     let empty: AHashSet<&str> = AHashSet::new();
 
-    let generated = gen_pyo3_data_enum_with_coercion(&def, "core", Some(&IdentityMapper), &empty);
+    let generated = gen_pyo3_data_enum_with_coercion(&def, "core", Some(&IdentityMapper), &empty, &Default::default());
 
     assert!(
         generated.contains("pub fn _factory_llm(llm: LlmConfig) -> Self"),
@@ -629,7 +631,8 @@ fn variant_constructors_coerce_vec_and_map_of_dto_payloads() {
     );
     let coercible: AHashSet<&str> = ["StageConfig"].into_iter().collect();
 
-    let generated = gen_pyo3_data_enum_with_coercion(&def, "core", Some(&IdentityMapper), &coercible);
+    let generated =
+        gen_pyo3_data_enum_with_coercion(&def, "core", Some(&IdentityMapper), &coercible, &Default::default());
 
     assert!(
         generated.contains("stages: __alef_coerce_dto_seq(py, stages, __ALEF_WIRE_STAGE_CONFIG)?"),

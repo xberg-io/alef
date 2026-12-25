@@ -438,6 +438,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/generators/enums/enum_definition.jinja"),
     ),
     (
+        "generators/enums/variant_name_string_methods.jinja",
+        include_str!("templates/generators/enums/variant_name_string_methods.jinja"),
+    ),
+    (
         "generators/enums/enum_string_methods.jinja",
         include_str!("templates/generators/enums/enum_string_methods.jinja"),
     ),

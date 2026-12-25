@@ -59,7 +59,7 @@ pub fn gen_pyo3_data_enum_with_mapper(
     core_import: &str,
     mapper: Option<&dyn TypeMapper>,
 ) -> String {
-    gen_pyo3_data_enum_with_coercion(enum_def, core_import, mapper, &AHashSet::new())
+    gen_pyo3_data_enum_with_coercion(enum_def, core_import, mapper, &AHashSet::new(), &AHashSet::new())
 }
 
 /// Like [`gen_pyo3_data_enum_with_mapper`] but also threads the set of dataclass-backed config-DTO
@@ -73,6 +73,7 @@ pub fn gen_pyo3_data_enum_with_coercion(
     core_import: &str,
     mapper: Option<&dyn TypeMapper>,
     coercible_dto_names: &AHashSet<&str>,
+    borrowed_payload_enums: &AHashSet<&str>,
 ) -> String {
     let name = &enum_def.name;
     let core_path = crate::codegen::conversions::core_enum_path(enum_def, core_import);
@@ -82,20 +83,36 @@ pub fn gen_pyo3_data_enum_with_coercion(
     //    `#[derive(Default)]`, surfaced in the IR as `EnumVariant::is_default`.
     //    `impl Default for Enum` (no `#[default]` variant). Data enums with
     let has_default = enum_def.has_default || enum_def.variants.iter().any(|v| v.is_default);
-    let string_methods_content = crate::codegen::template_env::render(
-        "generators/enums/enum_string_methods.jinja",
-        crate::alef_context! {
-            name => name,
-            value_expr => "&self.inner",
-            redact => crate::codegen::generators::enum_has_sensitive_representation(enum_def),
-        },
-    );
+    // A core enum without `Clone` is shared, so the wrapper itself stays cloneable; one without
+    // serde has no wire form, so everything that goes through JSON is left out. ~keep
+    let shared = !enum_def.is_clone;
+    let has_serde = enum_def.has_serde;
+    let string_methods_content = if has_serde {
+        crate::codegen::template_env::render(
+            "generators/enums/enum_string_methods.jinja",
+            crate::alef_context! {
+                name => name,
+                value_expr => "&self.inner",
+                redact => crate::codegen::generators::enum_has_sensitive_representation(enum_def),
+            },
+        )
+    } else {
+        variant_name_string_methods(enum_def, &core_path, is_host_enum)
+    };
 
     let mut variant_accessors = String::new();
-    write_pyo3_variant_accessors(&mut variant_accessors, enum_def, &core_path, is_host_enum);
+    write_pyo3_variant_accessors(
+        &mut variant_accessors,
+        enum_def,
+        &core_path,
+        is_host_enum,
+        borrowed_payload_enums,
+    );
 
     let mut serde_tag_content = String::new();
-    if let Some(tag_field) = &enum_def.serde_tag {
+    if let Some(tag_field) = &enum_def.serde_tag
+        && has_serde
+    {
         write_pyo3_serde_tag_getter(&mut serde_tag_content, tag_field);
     }
 
@@ -106,6 +123,18 @@ pub fn gen_pyo3_data_enum_with_coercion(
         None => String::new(),
     };
 
+    // Patterns and `Serialize` bounds do not see through `Arc`, so borrow the core value itself.
+    let through_arc = |content: String| {
+        if shared {
+            content.replace("&self.inner", "&*self.inner")
+        } else {
+            content
+        }
+    };
+    let string_methods_content = through_arc(string_methods_content);
+    let variant_accessors = through_arc(variant_accessors);
+    let serde_tag_content = through_arc(serde_tag_content);
+
     crate::codegen::template_env::render(
         "generators/enums/pyo3_data_enum.jinja",
         crate::alef_context! {
@@ -113,6 +142,8 @@ pub fn gen_pyo3_data_enum_with_coercion(
             core_path => core_path,
             has_sanitized => has_sanitized,
             has_default => has_default,
+            has_serde => has_serde,
+            shared => shared,
             string_methods_content => string_methods_content,
             variant_accessors_content => variant_accessors,
             serde_tag_content => serde_tag_content,
@@ -446,6 +477,7 @@ fn gen_pyo3_enum_variant_constructors_content(
                     variant_name => ctor.variant_name,
                     field_inits => field_inits,
                     is_tuple => ctor.is_tuple,
+                    shared => !enum_def.is_clone,
                 },
             )
             .trim_end()
@@ -702,7 +734,13 @@ pub(crate) fn variant_accessor(variant: &EnumVariant) -> Option<VariantAccessor<
 /// Generate variant accessor properties for a data enum.
 /// For single-tuple variants with a Named inner type, returns the typed binding struct directly.
 /// For all other variants, returns the variant data as a Python dict, or None if not active.
-pub(crate) fn write_pyo3_variant_accessors(out: &mut String, enum_def: &EnumDef, core_path: &str, is_host_enum: bool) {
+pub(crate) fn write_pyo3_variant_accessors(
+    out: &mut String,
+    enum_def: &EnumDef,
+    core_path: &str,
+    is_host_enum: bool,
+    borrowed_payload_enums: &AHashSet<&str>,
+) {
     for variant in &enum_def.variants {
         let variant_name_lower = dict_getter_py_name(enum_def, variant);
         let fn_name = pyo3_getter_fn_name(&variant_name_lower);
@@ -710,11 +748,14 @@ pub(crate) fn write_pyo3_variant_accessors(out: &mut String, enum_def: &EnumDef,
         if let Some(accessor) = variant_accessor(variant) {
             let inner_type_name = accessor.inner_type_name;
             let variant_pascal = accessor.variant_pascal;
-            let clone_expr = if accessor.is_boxed {
-                "(**data).clone().into()".to_string()
-            } else {
-                "data.clone().into()".to_string()
-            };
+            let borrowed = borrowed_payload_enums.contains(inner_type_name);
+            let clone_expr = match (accessor.is_boxed, borrowed) {
+                (true, false) => "(**data).clone().into()",
+                (false, false) => "data.clone().into()",
+                (true, true) => "(&**data).into()",
+                (false, true) => "data.into()",
+            }
+            .to_string();
             out.push('\n');
             out.push_str("    #[getter]\n");
             out.push_str(&crate::codegen::template_env::render(
@@ -783,12 +824,20 @@ pub(crate) fn write_pyo3_variant_accessors(out: &mut String, enum_def: &EnumDef,
             crate::codegen::serde_enum_repr::serde_enum_repr(enum_def),
             crate::codegen::serde_enum_repr::SerdeEnumRepr::Untagged
         );
-        if (variant.serde_untagged || whole_enum_untagged) && variant.is_tuple && variant.fields.len() == 1 {
+        if enum_def.has_serde
+            && (variant.serde_untagged || whole_enum_untagged)
+            && variant.is_tuple
+            && variant.fields.len() == 1
+        {
             write_pyo3_untagged_variant_accessor(out, enum_def, variant, core_path, is_host_enum, &fn_name, false);
             continue;
         }
-        if variant.serde_untagged || whole_enum_untagged {
+        if enum_def.has_serde && (variant.serde_untagged || whole_enum_untagged) {
             write_pyo3_untagged_variant_accessor(out, enum_def, variant, core_path, is_host_enum, &fn_name, true);
+            continue;
+        }
+
+        if !enum_def.has_serde {
             continue;
         }
 
@@ -913,6 +962,31 @@ fn write_pyo3_untagged_variant_accessor(
     out.push_str("            _ => Ok(None),\n");
     out.push_str("        }\n");
     out.push_str("    }\n");
+}
+
+/// `__str__`/`__repr__` for a data enum with no wire form: the name of the variant held.
+fn variant_name_string_methods(enum_def: &EnumDef, core_path: &str, is_host_enum: bool) -> String {
+    let mut arms = String::new();
+    let mut open = !enum_def.excluded_variants.is_empty();
+    for variant in &enum_def.variants {
+        if variant.binding_excluded || (variant.cfg.is_some() && !is_host_enum) {
+            open = true;
+            continue;
+        }
+        if let Some(cfg) = &variant.cfg {
+            arms.push_str(&format!("            #[cfg({cfg})]\n"));
+        }
+        let name = &variant.name;
+        arms.push_str(&format!("            {core_path}::{name} {{ .. }} => \"{name}\",\n"));
+    }
+    if open || enum_def.is_non_exhaustive {
+        let name = &enum_def.name;
+        arms.push_str(&format!("            _ => \"{name}\",\n"));
+    }
+    crate::codegen::template_env::render(
+        "generators/enums/variant_name_string_methods.jinja",
+        crate::alef_context! { arms => arms },
+    )
 }
 
 pub(crate) fn write_pyo3_serde_tag_getter(out: &mut String, tag_field: &str) {

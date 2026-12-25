@@ -1,7 +1,7 @@
 #[derive(Clone)]
 #[pyclass(frozen, from_py_object)]
 pub struct {{ name }} {
-    pub(crate) inner: {{ core_path }},
+    pub(crate) inner: {% if shared %}std::sync::Arc<{{ core_path }}>{% else %}{{ core_path }}{% endif %},
 }
 
 #[pymethods]
@@ -10,7 +10,7 @@ impl {{ name }} {
 {{ string_methods_content }}
 {{ variant_accessors_content }}
 {{ serde_tag_content }}
-{%- else %}
+{%- elif has_serde %}
     #[new]
     #[pyo3(signature = (value=None, **kwargs))]
     fn new(
@@ -48,40 +48,47 @@ impl {{ name }} {
         };
         let inner: {{ core_path }} = serde_json::from_str(&json_str)
             .map_err(|e| pyo3::exceptions::PyValueError::new_err(format!("Invalid {{ name }}: {e}")))?;
-        Ok(Self { inner })
+        Ok(Self {% if shared %}{ inner: std::sync::Arc::new(inner) }{% else %}{ inner }{% endif %})
     }
 {{ string_methods_content }}
 {{ variant_accessors_content }}
 {{ serde_tag_content }}
+{%- else %}
+{{ string_methods_content }}
+{{ variant_accessors_content }}
 {%- endif %}
 {%- if variant_constructors_content %}
 {{ variant_constructors_content }}
 {%- endif %}
 }
 
-impl From<{{ name }}> for {{ core_path }} {
+{% if not shared %}impl From<{{ name }}> for {{ core_path }} {
     fn from(val: {{ name }}) -> Self { val.inner }
 }
 
-impl From<{{ core_path }}> for {{ name }} {
-    fn from(val: {{ core_path }}) -> Self { Self { inner: val } }
+{% endif %}impl From<{{ core_path }}> for {{ name }} {
+    fn from(val: {{ core_path }}) -> Self { Self { inner: {% if shared %}std::sync::Arc::new(val){% else %}val{% endif %} } }
 }
+{%- if has_serde %}
 
 impl serde::Serialize for {{ name }} {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         self.inner.serialize(serializer)
     }
 }
+{%- endif %}
 
 {%- if has_default %}
 impl Default for {{ name }} {
     fn default() -> Self { Self { inner: Default::default() } }
 }
 {%- endif %}
+{%- if has_serde %}
 
 impl<'de> serde::Deserialize<'de> for {{ name }} {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let inner = {{ core_path }}::deserialize(deserializer)?;
-        Ok(Self { inner })
+        Ok(Self {% if shared %}{ inner: std::sync::Arc::new(inner) }{% else %}{ inner }{% endif %})
     }
 }
+{%- endif %}

@@ -261,6 +261,39 @@ fn binding_to_core_field_expr(
 }
 
 /// Generate `From<JsTaggedEnum> for core::TaggedEnum` for a flattened struct representation.
+/// The stand-in for a required payload whose core enum has no `Default`.
+fn stand_in_for<'a>(field: &FieldDef, stand_ins: &'a ahash::AHashMap<String, String>) -> Option<&'a String> {
+    match &field.ty {
+        TypeRef::Named(name) if !field.optional && field.newtype_wrapper.is_none() => stand_ins.get(name),
+        _ => None,
+    }
+}
+
+fn boxed_if(field: &FieldDef, expr: String) -> String {
+    if field.is_boxed {
+        format!("Box::new({expr})")
+    } else {
+        expr
+    }
+}
+
+fn stand_in_field_expr(
+    binding_field_name: &str,
+    field: &FieldDef,
+    stand_ins: &ahash::AHashMap<String, String>,
+) -> Option<String> {
+    let stand_in = stand_in_for(field, stand_ins)?;
+    let expr = format!("val.{binding_field_name}.map(|v| v.into()).unwrap_or({stand_in})");
+    Some(wrap_core_wrapper_expr(boxed_if(field, expr), field))
+}
+
+fn fallback_value(field: &FieldDef, stand_ins: &ahash::AHashMap<String, String>) -> String {
+    match stand_in_for(field, stand_ins) {
+        Some(stand_in) => wrap_core_wrapper_expr(boxed_if(field, stand_in.clone()), field),
+        None => super::transparent_newtypes::default_to_core(field),
+    }
+}
+
 pub(super) fn gen_tagged_enum_binding_to_core(
     enum_def: &EnumDef,
     core_import: &str,
@@ -268,6 +301,7 @@ pub(super) fn gen_tagged_enum_binding_to_core(
     struct_names: &ahash::AHashSet<String>,
     types: &[TypeDef],
     inputs: Option<&super::containers::ContainerContext>,
+    stand_ins: &ahash::AHashMap<String, String>,
 ) -> String {
     let core_path = crate::codegen::conversions::core_enum_path(enum_def, core_import);
     let binding_name = format!("{prefix}{}", enum_def.name);
@@ -344,7 +378,16 @@ pub(super) fn gen_tagged_enum_binding_to_core(
                             && tagged_enum_field_is_tuple(f)
                             && matches!(&f.ty, TypeRef::Named(_));
                         let is_mixed = !is_single_tuple_named && mixed_named_fields.contains(&f.name);
-                        binding_to_core_field_expr(&binding_field_name, f, has_binding, is_mixed, core_import, inputs)
+                        stand_in_field_expr(&binding_field_name, f, stand_ins).unwrap_or_else(|| {
+                            binding_to_core_field_expr(
+                                &binding_field_name,
+                                f,
+                                has_binding,
+                                is_mixed,
+                                core_import,
+                                inputs,
+                            )
+                        })
                     })
                     .collect();
 
@@ -389,11 +432,7 @@ pub(super) fn gen_tagged_enum_binding_to_core(
                     is_tuple => false,
                 }
             } else if is_tuple {
-                let defaults: Vec<String> = first
-                    .fields
-                    .iter()
-                    .map(super::transparent_newtypes::default_to_core)
-                    .collect();
+                let defaults: Vec<String> = first.fields.iter().map(|f| fallback_value(f, stand_ins)).collect();
                 crate::alef_context! {
                     name => first.name.clone(),
                     is_empty => false,
@@ -404,7 +443,7 @@ pub(super) fn gen_tagged_enum_binding_to_core(
                 let default_fields: Vec<String> = first
                     .fields
                     .iter()
-                    .map(|f| format!("{}: {}", f.name, super::transparent_newtypes::default_to_core(f)))
+                    .map(|f| format!("{}: {}", f.name, fallback_value(f, stand_ins)))
                     .collect();
                 crate::alef_context! {
                     name => first.name.clone(),
@@ -808,7 +847,8 @@ mod tests {
         );
         let struct_names = ahash::AHashSet::new();
 
-        let binding_to_core = gen_tagged_enum_binding_to_core(&en, "mylib", "Js", &struct_names, &[], None);
+        let binding_to_core =
+            gen_tagged_enum_binding_to_core(&en, "mylib", "Js", &struct_names, &[], None, &Default::default());
         assert!(
             binding_to_core.contains("Self::Thumbnail"),
             "the host-owned variant's arm must still be emitted, got:\n{binding_to_core}"
@@ -851,7 +891,8 @@ mod tests {
         );
         let struct_names = ahash::AHashSet::new();
 
-        let binding_to_core = gen_tagged_enum_binding_to_core(&en, "mylib", "Js", &struct_names, &[], None);
+        let binding_to_core =
+            gen_tagged_enum_binding_to_core(&en, "mylib", "Js", &struct_names, &[], None, &Default::default());
         assert!(
             !binding_to_core.contains("#[cfg(feature = \"testkit\")]"),
             "no invalid #[cfg] naming an undeclared feature may be emitted, got:\n{binding_to_core}"
@@ -885,7 +926,8 @@ mod tests {
         );
         let struct_names = ahash::AHashSet::new();
 
-        let binding_to_core = gen_tagged_enum_binding_to_core(&en, "mylib", "Js", &struct_names, &[], None);
+        let binding_to_core =
+            gen_tagged_enum_binding_to_core(&en, "mylib", "Js", &struct_names, &[], None, &Default::default());
         assert!(
             !binding_to_core.contains("#[cfg("),
             "ungated enum must not emit #[cfg(...)], got:\n{binding_to_core}"
@@ -911,7 +953,8 @@ mod tests {
         );
         let struct_names = ahash::AHashSet::new();
 
-        let binding_to_core = gen_tagged_enum_binding_to_core(&en, "mylib", "Js", &struct_names, &[], None);
+        let binding_to_core =
+            gen_tagged_enum_binding_to_core(&en, "mylib", "Js", &struct_names, &[], None, &Default::default());
         assert!(
             binding_to_core.contains("_ => Self::Continue,"),
             "the unconditional default must fall back to the ungated variant, got:\n{binding_to_core}"
@@ -970,7 +1013,8 @@ mod tests {
         let types = [excel_metadata_type_def()];
         let struct_names = ahash::AHashSet::new();
 
-        let binding_to_core = gen_tagged_enum_binding_to_core(&en, "test_core", "Js", &struct_names, &types, None);
+        let binding_to_core =
+            gen_tagged_enum_binding_to_core(&en, "test_core", "Js", &struct_names, &types, None, &Default::default());
         assert!(
             binding_to_core.contains("Self::Excel(test_core::ExcelMetadata { sheet_count:")
                 && binding_to_core.contains("sheet_names:"),
@@ -1024,7 +1068,8 @@ mod tests {
         let en = format_metadata_like_enum();
         let struct_names = ahash::AHashSet::new();
 
-        let binding_to_core = gen_tagged_enum_binding_to_core(&en, "test_core", "Js", &struct_names, &[], None);
+        let binding_to_core =
+            gen_tagged_enum_binding_to_core(&en, "test_core", "Js", &struct_names, &[], None, &Default::default());
         assert!(
             binding_to_core.contains("Self::Excel(val.excel"),
             "an unresolvable wrapped type must fall back to reading the nested field, got:\n{binding_to_core}"

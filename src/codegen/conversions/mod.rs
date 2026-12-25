@@ -24,7 +24,6 @@ pub use enums::{
     enum_variant_declaration, enum_variant_declaration_without_cfg_attribute, gen_enum_from_binding_to_core,
     gen_enum_from_binding_to_core_cfg, gen_enum_from_core_to_binding, gen_enum_from_core_to_binding_cfg,
 };
-pub(crate) use helpers::private_state_is_unserialized;
 pub use helpers::{
     apply_crate_remaps, build_type_path_map, can_generate_conversion, can_generate_enum_conversion,
     can_generate_enum_conversion_from_core, close_over_field_types, convertible_types, core_enum_path,
@@ -32,6 +31,7 @@ pub use helpers::{
     core_type_path_remapped, field_references_excluded_type, has_sanitized_fields, input_type_names, is_tuple_variant,
     pyo3_from_json_eligible, pyo3_to_json_type_names, resolve_named_path,
 };
+pub(crate) use helpers::{private_state_is_unserialized, unit_enum_stand_ins};
 
 #[cfg(test)]
 mod enum_cfg_gate_tests;

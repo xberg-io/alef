@@ -2,6 +2,32 @@
 
 mod async_thread_bound;
 pub(crate) mod binding_exclusions;
+/// A unit enum without `Clone` or any variant the binding cannot name.
+fn is_borrowed_payload_enum(enum_def: &crate::core::ir::EnumDef) -> bool {
+    !enum_def.is_clone
+        && !enum_def.binding_excluded
+        && enum_def.excluded_variants.is_empty()
+        && !enum_def.is_non_exhaustive
+        && enum_def
+            .variants
+            .iter()
+            .all(|v| v.fields.is_empty() && !v.originally_had_data_fields && !v.binding_excluded && v.cfg.is_none())
+}
+
+fn gen_enum_from_core_reference(enum_def: &crate::core::ir::EnumDef, core_import: &str) -> String {
+    let name = &enum_def.name;
+    let core_path = crate::codegen::conversions::core_enum_path(enum_def, core_import);
+    let arms: String = enum_def
+        .variants
+        .iter()
+        .map(|v| format!("            {core_path}::{v} => Self::{v},\n", v = v.name))
+        .collect();
+    format!(
+        "impl From<&{core_path}> for {name} {{\n    fn from(val: &{core_path}) -> Self {{\n        \
+         match val {{\n{arms}        }}\n    }}\n}}"
+    )
+}
+
 #[cfg(test)]
 mod bytes_tests;
 pub mod capsule;
@@ -729,6 +755,14 @@ impl Backend for ConfiguredPyo3Backend {
 
         // `@dataclass`/`dict`, not the compiled `#[pyclass]`) so enum-variant payloads of those
         let coercible_dto_names = wire_schema::coercible_dto_names(api, config);
+        // A data-enum getter borrows its payload, so a unit enum that is not `Clone` needs a
+        // conversion from a reference. ~keep
+        let borrowed_payload_enums: AHashSet<&str> = api
+            .enums
+            .iter()
+            .filter(|e| is_borrowed_payload_enum(e))
+            .map(|e| e.name.as_str())
+            .collect();
         let trait_return_dtos: AHashSet<String> = if has_serde {
             active_trait_bridges
                 .iter()
@@ -757,8 +791,13 @@ impl Backend for ConfiguredPyo3Backend {
             if generators::enum_has_data_variants(e) {
                 // Emit a `#[staticmethod]` constructor for each data-carrying struct variant
                 // magic `type="..."` string. The `#[new]` dict/kwargs/string constructor stays as-is
-                let data_enum_code =
-                    generators::gen_pyo3_data_enum_with_coercion(e, &core_import, Some(&mapper), &coercible_dto_names);
+                let data_enum_code = generators::gen_pyo3_data_enum_with_coercion(
+                    e,
+                    &core_import,
+                    Some(&mapper),
+                    &coercible_dto_names,
+                    &borrowed_payload_enums,
+                );
                 let is_host_enum = crate::codegen::cfg::is_host_owned_rust_path(&core_import, &e.rust_path);
                 let data_enum_code =
                     transparent_strings::rewrite_data_enum_root_optional_fields(data_enum_code, e, is_host_enum);
@@ -1056,6 +1095,9 @@ impl Backend for ConfiguredPyo3Backend {
                     &core_import,
                     &pyo3_conversion_cfg,
                 ));
+            }
+            if is_borrowed_payload_enum(e) {
+                builder.add_item(&gen_enum_from_core_reference(e, &core_import));
             }
         }
 

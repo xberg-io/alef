@@ -437,6 +437,12 @@ fn extract_trait_impl_methods(
 
     let Some(&idx) = type_index.get(&type_name) else {
         if let Some((path, _)) = &item.trait_
+            && path.segments.last().is_some_and(|s| s.ident == "Clone")
+            && let Some(enum_def) = surface.enums.iter_mut().find(|e| e.name == type_name)
+        {
+            enum_def.is_clone = true;
+        }
+        if let Some((path, _)) = &item.trait_
             && path.segments.last().is_some_and(|s| s.ident == "Default")
             && let Some(enum_def) = surface.enums.iter_mut().find(|e| e.name == type_name)
         {

@@ -703,6 +703,7 @@ impl Backend for NapiBackend {
                     &struct_names,
                     &api.types,
                     Some(&containers),
+                    &crate::codegen::conversions::unit_enum_stand_ins(&api.enums, &core_import),
                 ));
                 builder.add_item(&methods::gen_tagged_enum_core_to_binding(
                     e,
