@@ -376,7 +376,7 @@ pub(super) fn native_call_arg(
                     };
                     format!("{param_name} ?? {sentinel}")
                 } else if matches!(ty, TypeRef::Duration) {
-                    format!("{param_name}.GetValueOrDefault()")
+                    format!("{param_name} ?? ulong.MaxValue")
                 } else {
                     format!("{param_name}!")
                 }

@@ -1,0 +1,35 @@
+
+/// Absent optional arguments, for the hosts that cannot compile the whole of `shapes.rs.txt`.
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+pub enum Pace {
+    Slow,
+    Fast,
+}
+
+pub async fn free_span(span: Option<Duration>) -> Result<Option<Duration>, NapError> {
+    Ok(span)
+}
+
+pub async fn free_length(span: Duration) -> Result<u64, NapError> {
+    Ok(span.as_millis() as u64)
+}
+
+pub async fn free_pace(pace: Option<Pace>) -> Result<u32, NapError> {
+    Ok(match pace {
+        None => 0,
+        Some(Pace::Slow) => 1,
+        Some(Pace::Fast) => 2,
+    })
+}
+
+pub struct Timer;
+
+impl Timer {
+    pub fn new() -> Self {
+        Self
+    }
+
+    pub async fn span(&self, span: Option<Duration>) -> Result<Option<Duration>, NapError> {
+        Ok(span)
+    }
+}

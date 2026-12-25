@@ -3,7 +3,7 @@ use heck::AsSnakeCase;
 use std::collections::HashSet;
 
 use super::render;
-use crate::backends::zig::gen_bindings::functions::{bool_c_arg, optional_int_sentinel};
+use crate::backends::zig::gen_bindings::functions::{bool_c_arg, duration_c_arg, optional_int_sentinel};
 
 pub(super) fn method_param_needs_alloc(p: &ParamDef) -> bool {
     let inner = match &p.ty {
@@ -246,7 +246,7 @@ pub(super) fn static_method_c_arg_names(
         return vec![format!("{}.ptr", p.name), format!("{}.len", p.name)];
     }
 
-    if let Some(arg) = bool_c_arg(p) {
+    if let Some(arg) = bool_c_arg(p).or_else(|| duration_c_arg(p)) {
         return vec![arg];
     }
 
@@ -464,7 +464,7 @@ pub(super) fn method_c_arg_names(
         return vec![format!("if ({0}_z) |z| z.ptr else null", p.name)];
     }
 
-    if let Some(arg) = bool_c_arg(p) {
+    if let Some(arg) = bool_c_arg(p).or_else(|| duration_c_arg(p)) {
         return vec![arg];
     }
 

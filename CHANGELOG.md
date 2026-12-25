@@ -60,6 +60,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "unsupported return shape".
 - FFI and Java: a static method returning its own type did not compile for an optional enum, optional number,
   `Duration` or `PathBuf` parameter.
+- C#: an absent `Option<Duration>` argument reached Rust as zero instead of `None`.
+- Go: the package did not compile for a `Duration` or `Option<Duration>` parameter, or for an optional enum
+  parameter.
+- Zig: the module did not compile for a `Duration` or `Option<Duration>` parameter or return.
+- Kotlin/Native: a `Duration` or `Option<Duration>` argument was passed to the C function without conversion.
 
 ## [1.1.0] - 2026-12-25
 

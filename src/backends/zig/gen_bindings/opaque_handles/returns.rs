@@ -12,6 +12,8 @@ pub(super) fn method_unwrap_return_expr(
 ) -> String {
     match ty {
         TypeRef::Primitive(PrimitiveType::Bool) => format!("{raw} != 0"),
+        TypeRef::Duration => format!("@intCast({raw})"),
+        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Duration) => format!("@intCast({raw})"),
         TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Json | TypeRef::Vec(_) | TypeRef::Map(_, _) => {
             format!(
                 "blk: {{\n            const value = {raw} orelse return error.OutOfMemory;\n            defer c.{prefix}_free_string(value);\n            const slice = std.mem.span(value);\n            const owned = try std.heap.c_allocator.dupe(u8, slice);\n            break :blk owned;\n        }}"

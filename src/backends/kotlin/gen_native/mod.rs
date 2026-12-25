@@ -367,8 +367,16 @@ fn native_c_arg(p: &ParamDef) -> String {
             format!("{name}C")
         }
         TypeRef::Bytes => format!("{name}Pin.addressOf(0), {name}.size"),
+        TypeRef::Duration if p.optional => duration_c_arg(&name),
+        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Duration) => duration_c_arg(&name),
+        TypeRef::Duration => format!("{name}.toULong()"),
         _ => name,
     }
+}
+
+/// The C ABI takes an optional `Duration` as `uint64_t` milliseconds, with the maximum meaning `None`.
+fn duration_c_arg(name: &str) -> String {
+    format!("{name}?.toULong() ?: ULong.MAX_VALUE")
 }
 
 /// Produce the Kotlin expression that converts a raw C return value to the
@@ -513,5 +521,33 @@ mod typed_error_tests {
             output.contains("if (_code == 5) throw kotlin.coroutines.cancellation.CancellationException(_msg)"),
             "FFI cancellation must not surface as the generic RuntimeException:\n{output}"
         );
+    }
+}
+
+#[cfg(test)]
+mod duration_argument_tests {
+    use super::native_c_arg;
+    use crate::core::ir::{ParamDef, TypeRef};
+
+    fn duration(optional: bool) -> ParamDef {
+        ParamDef {
+            name: "retry_after".to_owned(),
+            ty: TypeRef::Duration,
+            optional,
+            ..ParamDef::default()
+        }
+    }
+
+    #[test]
+    fn should_send_the_maximum_when_an_optional_duration_is_absent() {
+        assert_eq!(
+            native_c_arg(&duration(true)),
+            "retryAfter?.toULong() ?: ULong.MAX_VALUE"
+        );
+    }
+
+    #[test]
+    fn should_convert_a_required_duration_to_the_unsigned_c_type() {
+        assert_eq!(native_c_arg(&duration(false)), "retryAfter.toULong()");
     }
 }

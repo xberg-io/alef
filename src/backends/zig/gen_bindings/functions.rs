@@ -619,6 +619,24 @@ pub(super) fn bool_c_arg(p: &ParamDef) -> Option<String> {
     Some(format!("if ({}) |v| @as(i32, @intFromBool(v)) else -1", p.name))
 }
 
+/// The C argument for a `Duration` or optional `Duration` parameter, or `None` for any other type.
+///
+/// The wrapper takes `i64` milliseconds and the C ABI takes `uint64_t`, where `UINT64_MAX` is
+/// `None`.
+pub(super) fn duration_c_arg(p: &ParamDef) -> Option<String> {
+    let name = &p.name;
+    let optional = match &p.ty {
+        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Duration) => true,
+        TypeRef::Duration => p.optional,
+        _ => return None,
+    };
+    Some(if optional {
+        format!("if ({name}) |v| @as(u64, @intCast(v)) else std.math.maxInt(u64)")
+    } else {
+        format!("@as(u64, @intCast({name}))")
+    })
+}
+
 /// Emit the deallocation lines for allocations made in `emit_param_conversion`.
 ///
 /// These are emitted after the C call (and after the error check) so the
@@ -683,7 +701,7 @@ fn c_arg_names(
     if is_optional_string && matches!(unwrap_optional(&p.ty), TypeRef::String | TypeRef::Path) {
         return vec![format!("if ({0}_z) |z| z.ptr else null", p.name)];
     }
-    if let Some(arg) = bool_c_arg(p) {
+    if let Some(arg) = bool_c_arg(p).or_else(|| duration_c_arg(p)) {
         return vec![arg];
     }
     {
@@ -736,6 +754,8 @@ fn unwrap_return_expr(
 ) -> String {
     match ty {
         TypeRef::Primitive(PrimitiveType::Bool) => format!("{raw} != 0"),
+        TypeRef::Duration => format!("@intCast({raw})"),
+        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Duration) => format!("@intCast({raw})"),
         TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Json | TypeRef::Vec(_) | TypeRef::Map(_, _) => {
             crate::backends::zig::template_env::render(
                 "return_owned_bytes_block.jinja",

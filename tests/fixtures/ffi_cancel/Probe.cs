@@ -114,6 +114,21 @@ using (var napper = Napper.New())
     }
 }
 
+// An absent `Duration` must reach Rust as absent, not as zero.
+{
+    using var shapes = Shapes.New();
+    Check(await SampleCoreConverter.FreeSpanAsync(null), null);
+    Check(await SampleCoreConverter.FreeSpanAsync(0), 0ul);
+    Check(await Shapes.StaticSpanAsync(null), null);
+    Check(await Shapes.StaticSpanAsync(0), 0ul);
+    Check(await shapes.SpanAsync(null), null);
+    Check(await shapes.SpanAsync(0), 0ul);
+    using var absent = Shapes.Placed("abc", Mode.Slow, null);
+    Check(absent.Base(), 319u);
+    using var present = Shapes.Placed("abc", Mode.Fast, 0);
+    Check(present.Base(), 320u);
+}
+
 Console.WriteLine($"cancellation: {checks} checks passed");
 
 void Check<T>(T actual, T expected)

@@ -80,7 +80,9 @@ pub(crate) fn build_library(root: &Path, api: &ApiSurface, config: &ResolvedCrat
         .current_dir(&crate_dir)
         .env("CARGO_TARGET_DIR", &target)
         .env("CARGO_INCREMENTAL", "0")
-        .env("RUSTC_WRAPPER", ""));
+        .env("RUSTC_WRAPPER", "")
+        // Writes `include/sample.h` for the hosts that compile against the header.
+        .env("ALEF_EXPORT_GENERATED_HEADERS", "1"));
     target.join("debug").join(format!(
         "{}sample_core_ffi{}",
         std::env::consts::DLL_PREFIX,

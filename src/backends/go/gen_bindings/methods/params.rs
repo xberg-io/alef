@@ -78,7 +78,7 @@ fn marshal_err_action(ctx: &GoParamCtx<'_>) -> String {
     }
 }
 
-fn emit_named_param(out: &mut String, name: &str, c_name: &str, go_param: &str, ctx: &GoParamCtx<'_>) {
+fn emit_named_param(out: &mut String, name: &str, optional: bool, c_name: &str, go_param: &str, ctx: &GoParamCtx<'_>) {
     if ctx.opaque_names.contains(name) {
         // `param_opaque_cast.jinja` emits `{{ c_name }} := {{ go_param }}.ptr` with no
         // cast — the wrapper struct's `.ptr` field is already declared as the exact C
@@ -90,9 +90,15 @@ fn emit_named_param(out: &mut String, name: &str, c_name: &str, go_param: &str, 
         );
     } else if ctx.ffi_param_enum_names.contains(name) {
         let enum_snake = c_symbols::type_component(name);
+        // An absent enum crosses as `-1`; the Go parameter is a pointer.
+        let template = if optional {
+            "param_optional_enum_to_i32.jinja"
+        } else {
+            "param_enum_to_i32.jinja"
+        };
         emit(
             out,
-            "param_enum_to_i32.jinja",
+            template,
             crate::alef_context! {
                 c_name => c_name,
                 go_param => go_param,
@@ -137,6 +143,8 @@ fn emit_optional_param(out: &mut String, inner: &TypeRef, c_name: &str, go_param
                 crate::alef_context! { c_name => c_name, c_type => &c_type, go_param => go_param },
             );
         }
+        // The C ABI takes a `Duration` as `uint64_t` milliseconds, with the maximum meaning `None`.
+        TypeRef::Duration => emit_primitive_param(out, &PrimitiveType::U64, true, c_name, go_param),
         TypeRef::Named(_) => emit(
             out,
             "param_optional_named_inline.jinja",
@@ -205,7 +213,7 @@ pub(in crate::backends::go::gen_bindings) fn gen_param_to_c(param: &ParamDef, ct
             "bytes_to_c_pointer.jinja",
             crate::alef_context! { c_name => &c_name, go_param => &go_param },
         ),
-        TypeRef::Named(name) => emit_named_param(&mut out, name, &c_name, &go_param, ctx),
+        TypeRef::Named(name) => emit_named_param(&mut out, name, param.optional, &c_name, &go_param, ctx),
         TypeRef::Vec(_) | TypeRef::Map(_, _) | TypeRef::Json => emit(
             &mut out,
             "param_vec_or_map.jinja",
@@ -218,6 +226,7 @@ pub(in crate::backends::go::gen_bindings) fn gen_param_to_c(param: &ParamDef, ct
         ),
         TypeRef::Optional(inner) => emit_optional_param(&mut out, inner, &c_name, &go_param, ctx),
         TypeRef::Primitive(prim) => emit_primitive_param(&mut out, prim, param.optional, &c_name, &go_param),
+        TypeRef::Duration => emit_primitive_param(&mut out, &PrimitiveType::U64, param.optional, &c_name, &go_param),
         _ => {}
     }
 

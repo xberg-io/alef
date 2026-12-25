@@ -753,6 +753,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/param_optional_named_inline.jinja"),
     ),
     (
+        "param_optional_enum_to_i32.jinja",
+        include_str!("templates/param_optional_enum_to_i32.jinja"),
+    ),
+    (
         "param_optional_decl.jinja",
         include_str!("templates/param_optional_decl.jinja"),
     ),

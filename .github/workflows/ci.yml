@@ -356,6 +356,9 @@ jobs:
         run: mise run test:run -- --test java_cancel_native -- --ignored --nocapture
       - name: CancellationToken cancellation in C#
         run: mise run test:run -- --test csharp_cancel_native -- --ignored --nocapture
+      - name: Absent optional arguments from Go and Zig
+        if: runner.os != 'Windows'
+        run: mise run test:run -- --test absent_argument_native -- --ignored --test-threads=1 --nocapture
       # The tests are #[ignore]d, so "Run tests" runs none of them. The task fails unless every one
       # selected for this OS executed; `tests/locked_handle_native.rs` holds this step in place. ~keep
       - name: Verify locked handles from Node, wasm and Ruby
