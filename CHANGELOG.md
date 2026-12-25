@@ -28,17 +28,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `.rubocop.yml`, the only name rbcop and RuboCop read.
 
 ### Added
-### Changed
-
-- **Breaking** — Swift: a `#[serde(deny_unknown_fields)]` DTO whose private fields serde never reads (every one
-  `#[serde(skip)]` and `alef(skip)`) is now a first-class `Codable` struct instead of a `RustBridge` typealias.
-  Its strict key check is enforced by the generated decoder. Code using the opaque type's methods or passing it
-  where the `RustBridge` type is named must be updated (#1248).
-- **Breaking** — a `thiserror` enum that is only stored as data (a field, variant payload, parameter or return
-  value, never the error type of a function) is now bound as a value enum, exactly as without the derive. It is no
-  longer emitted as an exception or error type (#1247).
-
-### Fixed
 
 - Java: async static factories and async functions returning a capsule type gain the `NativeCancellationToken`
   overload (#1244).
@@ -62,6 +51,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a field.
 - Python: a runtime test that cancelling an asyncio task drops the Rust future, for functions, methods and streams on
   both async runtimes. The bridge already did so (#1244).
+
+### Changed
+
+- **Breaking** — Swift: a `#[serde(deny_unknown_fields)]` DTO whose private fields serde never reads (every one
+  `#[serde(skip)]` and `alef(skip)`) is now a first-class `Codable` struct instead of a `RustBridge` typealias.
+  Its strict key check is enforced by the generated decoder. Code using the opaque type's methods or passing it
+  where the `RustBridge` type is named must be updated (#1248).
+- **Breaking** — a `thiserror` enum that is only stored as data (a field, variant payload, parameter or return
+  value, never the error type of a function) is now bound as a value enum, exactly as without the derive. It is no
+  longer emitted as an exception or error type (#1247).
 
 ### Fixed
 
@@ -168,6 +167,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dart: functions and handle methods returning `Duration`, `Option<Duration>` or `Vec<Duration>`, and handle
   methods taking them, did not compile. The facade returns `Duration`; flutter_rust_bridge handle methods
   count in milliseconds.
+- Python, Node, Ruby, PHP and WASM: synchronous functions and methods borrowing (`&T`, `Option<&T>`) a handle
+  whose type has `&mut self` methods did not compile. They now lock it for the call, once when the same object
+  is passed twice.
+- Trait bridge functions taking `Option<&T>` of an opaque handle passed the `Arc` instead of the value.
+- Dart: a raw flutter_rust_bridge call with an out-of-range `u64` now names the argument or field.
+- Dart: a bridge function taking a `Duration` directly (also `&Duration`, `Option<Duration>`, `Vec<Duration>` or
+  `&[Duration]`) did not compile, because the milliseconds FRB carries were passed on unconverted. They are now
+  converted, and a negative value fails with the parameter name. The Dart facade, which takes a `Duration`, did not
+  compile either and now passes milliseconds (#1241).
+- Dart: the `RangeError` for a `u64` outside its range now names the field or parameter (#1241).
+- WASM and PHP: a function taking an optional borrowed opaque handle (`Option<&T>`) generated a call that did not
+  compile. The fix is in the call-argument helper other backends share; a parameter spelled `Option<&Arc<T>>` still
+  receives the `Arc` (#1239).
 - R: functions and handle methods taking an opaque handle did not compile, because the handle was declared by
   value. It is now taken by reference (`Nullable` when optional). A free function returning a handle whose type
   has `&mut self` methods did not compile either.
@@ -187,18 +199,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the host cannot convert, Node also defined each such function twice, and Elixir declared handles by value in
   its `_with_visitor` functions. An `async` trait bridge function borrowing a locked handle is not supported and
   fails generation. PHP does not emit these functions.
-- Trait bridge functions taking `Option<&T>` of an opaque handle passed the `Arc` instead of the value.
 - Dart: a raw flutter_rust_bridge call with an out-of-range `u64` now names the argument or field, including
   `Option<u64>` and `Vec<Option<u64>>`. A `Vec<u64>` is a `Uint64List` that flutter_rust_bridge fills before
   the binding sees it, so it is not checked.
-- Dart: a bridge function taking a `Duration` directly (also `&Duration`, `Option<Duration>`, `Vec<Duration>` or
-  `&[Duration]`) did not compile, because the milliseconds FRB carries were passed on unconverted. They are now
-  converted, and a negative value fails with the parameter name. The Dart facade, which takes a `Duration`, did not
-  compile either and now passes milliseconds (#1241).
-- Dart: the `RangeError` for a `u64` outside its range now names the field or parameter (#1241).
-- WASM and PHP: a function taking an optional borrowed opaque handle (`Option<&T>`) generated a call that did not
-  compile. The fix is in the call-argument helper other backends share; a parameter spelled `Option<&Arc<T>>` still
-  receives the `Arc` (#1239).
 - Swift: a DTO with `#[serde(skip)]` fields no longer fails generation because of private fields serde never reads
   (every one `#[serde(skip)]` and `alef(skip)`, no container `into`) (#1248).
 - Extraction: a field holding a `thiserror` enum no longer fails with `lossy_sanitized_surface`. Where another
