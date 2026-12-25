@@ -5,11 +5,14 @@ mod field_ownership;
 mod functions;
 mod helpers;
 mod last_error;
+mod legacy_params;
 mod lib_rs;
 mod lib_setup;
 mod rust_literal;
 pub(crate) mod service_api;
 mod types;
+
+pub(crate) use legacy_params::{LegacyParamEnv, legacy_param_marshalling};
 
 use crate::core::backend::{
     Backend, BuildConfig, BuildDependency, Capabilities, GeneratedFile, TraitBridgeRegistrationSurface,

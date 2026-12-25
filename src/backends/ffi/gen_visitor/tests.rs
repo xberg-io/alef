@@ -132,16 +132,7 @@ fn visitor_bindings_use_trait_name_and_callback_count_from_ir() {
         Some("VisitResult"),
     );
     let api = protocol_api("NodeContext", "VisitResult", "Continue");
-    let code = gen_visitor_bindings_with_api(
-        "md",
-        "my_lib",
-        false,
-        &trait_def,
-        Some(&bridge_cfg),
-        None,
-        Some(&api),
-        true,
-    );
+    let code = gen_visitor_bindings_with_api("md", "my_lib", &trait_def, Some(&bridge_cfg), None, Some(&api), true);
 
     assert!(code.contains("// Visitor / callback FFI — 1 MarkdownVisitor methods"));
     assert!(code.contains("dyn MarkdownVisitor + Send"));
@@ -174,7 +165,7 @@ fn visitor_bindings_skip_traits_without_node_context_visit_result_protocol() {
     );
 
     let bridge_cfg = bridge_config("PlainVisitor", "PlainOptions", None, None);
-    let code = gen_visitor_bindings("pln", "my_lib", false, &trait_def, Some(&bridge_cfg), None);
+    let code = gen_visitor_bindings("pln", "my_lib", &trait_def, Some(&bridge_cfg));
 
     assert!(code.is_empty());
 }
@@ -200,16 +191,7 @@ fn visitor_bindings_use_configured_context_and_result_type_names() {
     );
     let api = protocol_api("RenderContext", "RenderDecision", "Continue");
 
-    let code = gen_visitor_bindings_with_api(
-        "doc",
-        "my_lib",
-        false,
-        &trait_def,
-        Some(&bridge_cfg),
-        None,
-        Some(&api),
-        true,
-    );
+    let code = gen_visitor_bindings_with_api("doc", "my_lib", &trait_def, Some(&bridge_cfg), None, Some(&api), true);
 
     assert!(code.contains("ctx: &my_lib::visitor::RenderContext"));
     assert!(code.contains(") -> my_lib::visitor::RenderDecision"));
@@ -281,16 +263,7 @@ fn visitor_bindings_use_derived_default_result_variant() {
         unresolved_modules: Vec::new(),
     };
 
-    let code = gen_visitor_bindings_with_api(
-        "doc",
-        "my_lib",
-        false,
-        &trait_def,
-        Some(&bridge_cfg),
-        None,
-        Some(&api),
-        true,
-    );
+    let code = gen_visitor_bindings_with_api("doc", "my_lib", &trait_def, Some(&bridge_cfg), None, Some(&api), true);
 
     assert!(code.contains("return my_lib::visitor::RenderDecision::Proceed"));
     assert!(code.contains("_ => my_lib::visitor::RenderDecision::Proceed"));

@@ -1,24 +1,20 @@
 
 /// Run conversion using a callback-based visitor.
 ///
-/// Returns a heap-allocated result on success, or null on failure.
-/// Check `{{ prefix }}_last_error_code` / `{{ prefix }}_last_error_context` for error details.
-/// The returned pointer must be freed with the matching result free function.
+/// Returns null or zero on failure; check `{{ prefix }}_last_error_code` / `{{ prefix }}_last_error_context`.
 ///
 /// # Safety
 ///
-/// `html` must be a valid, non-null, null-terminated UTF-8 string.
-/// `options` must be a valid pointer or null.
-/// `visitor` must have been created with `{{ prefix }}_visitor_create`, or be null.
-/// Returned pointer must be freed with the matching result free function.
+/// Every string pointer must be null or a null-terminated UTF-8 string. `visitor` must have been
+/// created with `{{ prefix }}_visitor_create`, or be zero. The result is owned by the caller.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn {{ with_visitor_fn_name }}(
 {% for param in params %}
     {{ param }},
 {% endfor %}
     visitor: AlefHandle,
-) -> AlefHandle {
-    catch_ffi_panic(0, || {
+) -> {{ return_type }} {
+    catch_ffi_panic({{ fail_value }}, || {
     clear_last_error();
 
 {{ param_conversions }}    struct VisitorRef(AlefHandle);
@@ -36,13 +32,10 @@ pub unsafe extern "C" fn {{ with_visitor_fn_name }}(
     };
 
 {{ call }}
-        Ok(result) => match insert_handle(result) {
-            Ok(handle) => handle,
-            Err(error) => { set_handle_error(&error); 0 }
-        },
+        Ok(result) => {{ ok_value }},
         Err(e) => {
             set_last_error_from(&e, &e.to_string());
-            0
+            {{ fail_value }}
         }
     }
     })

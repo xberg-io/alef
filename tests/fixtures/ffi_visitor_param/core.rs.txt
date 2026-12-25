@@ -1,0 +1,43 @@
+#[derive(Debug, thiserror::Error)]
+pub enum RenderError {
+    #[error("rejected")]
+    Rejected,
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct NodeContext {
+    pub name: String,
+    pub depth: usize,
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub enum VisitResult {
+    #[default]
+    Continue,
+    Skip,
+}
+
+pub trait Visitor: std::fmt::Debug + Send {
+    fn visit_node(&mut self, context: &NodeContext) -> VisitResult {
+        let _ = context;
+        VisitResult::Continue
+    }
+}
+
+pub type VisitorHandle = std::sync::Arc<std::sync::Mutex<dyn Visitor + Send>>;
+
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct RenderOptions {
+    pub width: u32,
+    #[serde(skip)]
+    pub visitor: Option<VisitorHandle>,
+}
+
+pub fn render(
+    text: &str,
+    options: Option<RenderOptions>,
+    visitor: Option<VisitorHandle>,
+) -> Result<String, RenderError> {
+    let width = options.map_or(0, |options| options.width);
+    Ok(format!("{text}:{width}:{}", visitor.is_some()))
+}

@@ -70,6 +70,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- C ABI: the wrappers of a function taking its visitor as a parameter (`visitor_callbacks`) compile. A `String`
+  result is returned as a C string instead of being typed `*mut ()`, a named result and every struct parameter
+  are handles like on every other export, and a visitor passed by handle can be called. Any other return type, or
+  an async function, now fails generation.
+
 - PHP: a required enum argument whose enum has `Default` is read as a variant name or a JSON document and otherwise
   throws, instead of being replaced by the default. An enum outside the crate root is named by its full path.
 

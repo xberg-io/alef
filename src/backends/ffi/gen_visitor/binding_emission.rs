@@ -1,5 +1,6 @@
 use heck::ToPascalCase;
 
+use crate::backends::ffi::gen_bindings::LegacyParamEnv;
 use crate::backends::ffi::gen_visitor::callback_specs::{callback_specs_from_trait, gen_struct_fields};
 use crate::backends::ffi::gen_visitor::context::{
     context_field_specs, gen_context_inits, gen_context_setup, gen_context_struct_fields, gen_result_constants,
@@ -40,31 +41,19 @@ pub(crate) fn validate_visitor_config(
 pub fn gen_visitor_bindings(
     prefix: &str,
     core_import: &str,
-    embed_visitor_in_options: bool,
     trait_def: &crate::core::ir::TypeDef,
     bridge_cfg: Option<&TraitBridgeConfig>,
-    function: Option<&FunctionDef>,
 ) -> String {
-    gen_visitor_bindings_with_api(
-        prefix,
-        core_import,
-        embed_visitor_in_options,
-        trait_def,
-        bridge_cfg,
-        function,
-        None,
-        true,
-    )
+    gen_visitor_bindings_with_api(prefix, core_import, trait_def, bridge_cfg, None, None, true)
 }
 
 #[allow(clippy::too_many_arguments)]
 pub fn gen_visitor_bindings_with_api(
     prefix: &str,
     core_import: &str,
-    embed_visitor_in_options: bool,
     trait_def: &crate::core::ir::TypeDef,
     bridge_cfg: Option<&TraitBridgeConfig>,
-    function: Option<&FunctionDef>,
+    function: Option<(&FunctionDef, &LegacyParamEnv<'_>)>,
     api: Option<&crate::core::ir::ApiSurface>,
     emit_legacy_options_setter: bool,
 ) -> String {
@@ -106,7 +95,7 @@ pub fn gen_visitor_bindings_with_api(
     let trait_path = trait_def.rust_path.replace('-', "_");
     let trait_name = &trait_def.name;
     let options_type = function
-        .and_then(|func| visitor_options_param(func, Some(bridge_cfg)))
+        .and_then(|(func, _)| visitor_options_param(func, Some(bridge_cfg)))
         .and_then(|param| named_type_ref(&param.ty))
         .or(bridge_cfg.options_type.as_deref());
     let Some(options_type) = options_type else {
@@ -146,16 +135,8 @@ pub fn gen_visitor_bindings_with_api(
         String::new()
     };
 
-    let visitor_function = function.and_then(|func| {
-        visitor_function_spec(
-            prefix,
-            func,
-            core_import,
-            Some(bridge_cfg),
-            embed_visitor_in_options,
-            options_field,
-        )
-    });
+    let visitor_function =
+        function.map(|(func, env)| visitor_function_spec(prefix, func, core_import, Some(bridge_cfg), env));
     let context_path = protocol.context_path.clone();
     let result_path = protocol.result_path.clone();
 
@@ -399,6 +380,8 @@ pub unsafe extern "C" fn {prefix}_visitor_free(visitor: AlefHandle) {{
                 params => visitor_function.ffi_params,
                 param_conversions => visitor_function.param_conversions,
                 return_type => visitor_function.return_type,
+                fail_value => visitor_function.fail_value,
+                ok_value => visitor_function.ok_value,
                 call => visitor_function.call,
             },
         ));

@@ -1,3 +1,4 @@
+use super::legacy_params::LegacyParamEnv;
 use crate::adapters::AdapterBodies;
 use crate::backends::ffi::gen_bindings::functions::{
     gen_cancellable_free_function, gen_cancellable_method_wrapper, gen_free_function, gen_free_function_len_companion,
@@ -891,7 +892,6 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
                 let visitor = crate::backends::ffi::gen_visitor::gen_visitor_bindings_with_api(
                     prefix,
                     &core_import,
-                    true,
                     vtd,
                     Some(bridge_cfg),
                     None,
@@ -922,19 +922,34 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
                 if let Err(error) = crate::backends::ffi::gen_visitor::validate_visitor_config(api, bridge_cfg) {
                     tracing::warn!("gen_visitor_bindings(ffi): skipping visitor callbacks: {error:#}");
                 }
+                anyhow::ensure!(
+                    matches!(
+                        visitor_function.return_type,
+                        crate::core::ir::TypeRef::String | crate::core::ir::TypeRef::Named(_)
+                    ) && visitor_function.error_type.is_some()
+                        && !visitor_function.is_async,
+                    "the C ABI wraps a visitor function only when it is synchronous and returns \
+                     `Result<String, _>` or a `Result` of a named type: add `{}` to `[crates.ffi] exclude_functions`",
+                    visitor_function.name
+                );
+                let env = LegacyParamEnv {
+                    path_map,
+                    enum_names: ffi_param_enums,
+                    clone_types: releasable_names,
+                };
                 builder.add_item(&crate::backends::ffi::gen_visitor::gen_convert_no_visitor(
                     prefix,
                     &core_import,
                     Some(bridge_cfg),
                     Some(visitor_function),
+                    &env,
                 ));
                 builder.add_item(&crate::backends::ffi::gen_visitor::gen_visitor_bindings_with_api(
                     prefix,
                     &core_import,
-                    false,
                     vtd,
                     Some(bridge_cfg),
-                    Some(visitor_function),
+                    Some((visitor_function, &env)),
                     Some(api),
                     true,
                 ));

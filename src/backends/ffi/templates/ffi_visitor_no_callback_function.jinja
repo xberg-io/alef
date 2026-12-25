@@ -1,34 +1,26 @@
 /// Run conversion.
 ///
-/// Returns a heap-allocated result on success, or null on failure.
-/// Check `{{ prefix }}_last_error_code` / `{{ prefix }}_last_error_context` for error details.
-/// The returned pointer must be freed with the matching result free function.
-///
-/// # Arguments
-///
-/// - `html`: null-terminated, UTF-8 HTML input. Must not be null.
-/// - `options`: optional function options; pass null for defaults.
+/// Returns null or zero on failure; check `{{ prefix }}_last_error_code` / `{{ prefix }}_last_error_context`.
 ///
 /// # Safety
 ///
-/// `html` must be a valid, non-null, null-terminated UTF-8 string.
-/// `options` must be a valid pointer or null.
-/// Returned pointer must be freed with the matching result free function.
+/// Every string pointer must be null or a null-terminated UTF-8 string. The result is owned by the
+/// caller.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn {{ fn_name }}(
 {% for param in params %}
     {{ param }}{% if not loop.last %},{% endif %}
 {% endfor %}
-) -> *mut {{ return_type }} {
-    catch_ffi_panic(std::ptr::null_mut(), || {
+) -> {{ return_type }} {
+    catch_ffi_panic({{ fail_value }}, || {
     clear_last_error();
 
 {{ param_conversions }}
 {{ call }}
-        Ok(result) => Box::into_raw(Box::new(result)),
+        Ok(result) => {{ ok_value }},
         Err(e) => {
             set_last_error_from(&e, &e.to_string());
-            std::ptr::null_mut()
+            {{ fail_value }}
         }
     }
     })

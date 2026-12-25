@@ -571,8 +571,10 @@ result_type = "VisitResult"
     );
     assert!(lib.content.contains("fn doc_render_document("));
     assert!(lib.content.contains("fn doc_render_document_with_visitor("));
-    assert!(lib.content.contains("settings: *const my_lib::RenderSettings"));
-    assert!(lib.content.contains(") -> *mut my_lib::RenderedDocument"));
+    // Parameters and results are handles, as on every other export.
+    assert!(lib.content.contains("settings: AlefHandle"));
+    assert!(!lib.content.contains("*const my_lib::RenderSettings"));
+    assert!(!lib.content.contains("*mut my_lib::RenderedDocument"));
     assert!(
         lib.content
             .contains("match my_lib::render_document(source_rs, settings_rs, None)")
