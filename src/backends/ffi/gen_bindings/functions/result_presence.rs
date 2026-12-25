@@ -30,8 +30,7 @@ use crate::codegen::conversions::core_type_path;
 use crate::core::ir::{CoreWrapper, FunctionDef, MethodDef, ParamDef, ReceiverKind, TypeDef, TypeRef};
 
 use super::orchestration::{
-    cancellable_block_on, cancellable_doc, named_handle_type, named_type_path, released_params, releases_receiver,
-    render_handle_release,
+    cancellable_block_on, cancellable_doc, handle_requests, released_params, releases_receiver, render_handle_release,
 };
 use super::params::{
     ParamConversionContext, gen_param_conversion_with_enums, optional_borrowed_param_call_arg,
@@ -55,7 +54,7 @@ const PRESENCE_PANIC_RETURN: &str = "-1";
 /// never applies here because [`gen_method_result_presence_wrapper`] refuses to generate a
 /// companion for an owned receiver in the first place -- see the module doc. That reduces the
 /// method and free-function cases to the exact same match, so this one helper serves both. ~keep
-fn presence_call_arg(p: &ParamDef) -> String {
+pub(in crate::backends::ffi::gen_bindings) fn presence_call_arg(p: &ParamDef) -> String {
     let rs = format!("{}_rs", p.name);
     match &p.ty {
         TypeRef::Path if !p.optional => {
@@ -100,13 +99,6 @@ fn presence_call_arg(p: &ParamDef) -> String {
         TypeRef::Path if p.optional => {
             if p.is_ref {
                 format!("{rs}.as_ref().map(|s| std::path::Path::new(s.as_str()))")
-            } else {
-                rs
-            }
-        }
-        TypeRef::Named(_) if p.optional => {
-            if p.is_ref {
-                format!("{rs}.as_ref()")
             } else {
                 rs
             }
@@ -304,27 +296,7 @@ fn render_handle_acquisition(
     cancellable: bool,
 ) {
     let mut requests: Vec<String> = self_request.into_iter().collect();
-    for parameter in params {
-        let Some(type_name) = named_handle_type(&parameter.ty) else {
-            continue;
-        };
-        if enum_names.contains(type_name) {
-            continue;
-        }
-        let request = format!(
-            "HandleRequest {{ handle: {}, expected_type: std::any::TypeId::of::<{}>() }}",
-            parameter.name,
-            named_type_path(type_name, core_import, path_map)
-        );
-        if parameter.optional {
-            requests.push(format!(
-                "if {} != 0 {{ Some({request}) }} else {{ None }}",
-                parameter.name
-            ));
-        } else {
-            requests.push(format!("Some({request})"));
-        }
-    }
+    requests.extend(handle_requests(params, core_import, path_map, enum_names));
     if requests.is_empty() {
         return;
     }

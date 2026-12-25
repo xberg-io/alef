@@ -1,0 +1,115 @@
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub enum Mode {
+    #[default]
+    Slow,
+    Fast,
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct Job {
+    pub id: u32,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum JobError {
+    #[error("rejected")]
+    Rejected,
+}
+
+pub fn rank(mode: Option<Mode>) -> u32 {
+    mode.map_or(0, |mode| mode as u32 + 1)
+}
+
+pub fn rank_ref(mode: Option<&Mode>) -> u32 {
+    rank(mode.copied())
+}
+
+pub fn must_rank(mode: &Mode) -> u32 {
+    rank(Some(*mode))
+}
+
+pub fn try_rank(mode: Option<Mode>) -> Result<u32, JobError> {
+    Ok(rank(mode))
+}
+
+pub async fn later_rank(mode: Option<Mode>) -> Result<u32, JobError> {
+    Ok(rank(mode))
+}
+
+pub fn id_of(job: Option<&Job>) -> u32 {
+    job.map_or(0, |job| job.id)
+}
+
+pub fn try_id_of(job: Option<&Job>) -> Result<u32, JobError> {
+    Ok(id_of(job))
+}
+
+pub async fn later_id_of(job: Option<&Job>) -> Result<u32, JobError> {
+    Ok(id_of(job))
+}
+
+pub fn label_of(name: Option<&str>) -> usize {
+    name.map_or(0, str::len)
+}
+
+/// Not `Clone`, so a borrow of it stays behind its lock for the call.
+pub struct Token {
+    pub id: u32,
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub enum Shape {
+    Empty,
+    Sized { width: u32 },
+}
+
+pub fn number_of(token: Option<&Token>) -> u32 {
+    token.map_or(0, |token| token.id)
+}
+
+pub fn shape_width(shape: Option<&Shape>) -> u32 {
+    match shape {
+        Some(Shape::Sized { width }) => *width,
+        _ => 0,
+    }
+}
+
+pub fn bump(job: Option<&mut Job>) {
+    if let Some(job) = job {
+        job.id += 1;
+    }
+}
+
+pub struct Board {
+    base: u32,
+}
+
+impl Board {
+    pub fn new() -> Self {
+        Self { base: 10 }
+    }
+
+    pub fn joined(job: &Job, other: Job, token: Option<&Token>, shape: Option<&Shape>) -> Self {
+        Self { base: job.id + other.id + number_of(token) + shape_width(shape) }
+    }
+
+    pub fn seeded(mode: Option<Mode>, job: Option<&Job>) -> Self {
+        Self { base: rank(mode) + id_of(job) }
+    }
+
+    pub fn add(&self, mode: Option<Mode>, job: Option<&Job>) -> u32 {
+        self.base + rank(mode) + id_of(job)
+    }
+
+    pub fn add_ref(&self, mode: Option<&Mode>) -> u32 {
+        self.base + rank_ref(mode)
+    }
+
+    pub async fn later_add(&self, mode: Option<Mode>, job: Option<&Job>) -> Result<u32, JobError> {
+        Ok(self.add(mode, job))
+    }
+
+    pub fn combine(mode: Option<Mode>, job: Option<&Job>) -> u32 {
+        rank(mode) + id_of(job)
+    }
+}

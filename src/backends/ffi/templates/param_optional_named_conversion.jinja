@@ -1,4 +1,4 @@
-let {{ rs_name }} = if {{ name }} == 0 {
+let {{ rs_name }}{% if is_ref and release %}_owned{% endif %} = if {{ name }} == 0 {
         None
     } else {
         let value = match locked_handle_ptr::<{{ qualified }}>(&mut __alef_guards, {{ name }}) {
@@ -6,5 +6,8 @@ let {{ rs_name }} = if {{ name }} == 0 {
             Err(error) => { set_handle_error(&error); {{ fail_ret }} }
         };
         // SAFETY: the registry entry guard remains held for the duration of this call.
-        Some({% if is_ref and not release %}unsafe { &*value }{% else %}unsafe { &*value }.clone(){% endif %})
+        Some({% if is_mut %}unsafe { &mut *value }{% elif is_ref and not release %}unsafe { &*value }{% else %}unsafe { &*value }.clone(){% endif %})
     };
+{%- if is_ref and release %}
+    let {{ rs_name }} = {{ rs_name }}_owned.as_ref();
+{%- endif %}

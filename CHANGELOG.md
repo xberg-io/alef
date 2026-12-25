@@ -70,6 +70,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- C ABI: functions, methods and constructors taking an optional borrowed handle or enum (`Option<&T>`,
+  `Option<&mut T>`) now compile, and so do constructors taking any handle.
+
 - C#: with more than one declared error type, a native failure with code 2 (unknown) now throws the crate's base
   exception. It threw the first declared type's exception, whichever type had failed. A crate with one error type is
   unaffected. Code catching the first type's exception for unknown failures, or reading its error properties, must

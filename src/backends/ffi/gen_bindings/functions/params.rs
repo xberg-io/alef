@@ -252,6 +252,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
                         enum_snake => enum_snake,
                         name => name.clone(),
                         error_message => format!("invalid enum discriminant for {type_name}"),
+                        is_ref => param.is_ref,
                         fail_ret => fail_ret,
                     },
                 ));
@@ -263,6 +264,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
                         rs_name => rs_name.clone(),
                         name => name.clone(),
                         is_ref => param.is_ref,
+                        is_mut => param.is_mut,
                         release => releases_handle(param, clone_types),
                         qualified => path_map.get(type_name).filter(|path| !path.is_empty()).cloned().unwrap_or_else(|| format!("{core_import}::{type_name}")),
                         fail_ret => fail_ret.to_string(),
@@ -279,6 +281,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
                         rs_name => rs_name.clone(),
                         name => name.clone(),
                         is_ref => param.is_ref,
+                        is_mut => param.is_mut,
                         release => releases_handle(param, clone_types),
                         qualified => path_map.get(type_name).filter(|path| !path.is_empty()).cloned().unwrap_or_else(|| format!("{core_import}::{type_name}")),
                         fail_ret => fail_ret.to_string(),

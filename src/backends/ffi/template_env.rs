@@ -519,10 +519,6 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/ffi_opaque_constructor_header.jinja"),
     ),
     (
-        "ffi_opaque_constructor_named_param.jinja",
-        include_str!("templates/ffi_opaque_constructor_named_param.jinja"),
-    ),
-    (
         "ffi_opaque_constructor_passthrough_param.jinja",
         include_str!("templates/ffi_opaque_constructor_passthrough_param.jinja"),
     ),

@@ -38,6 +38,31 @@ pub(super) fn named_type_path(type_name: &str, core_import: &str, path_map: &AHa
         .unwrap_or_else(|| format!("{core_import}::{type_name}"))
 }
 
+/// One `Option<HandleRequest>` array element for each handle parameter.
+pub(in crate::backends::ffi::gen_bindings) fn handle_requests(
+    params: &[ParamDef],
+    core_import: &str,
+    path_map: &AHashMap<String, String>,
+    enum_names: &AHashSet<String>,
+) -> Vec<String> {
+    params
+        .iter()
+        .filter_map(|parameter| {
+            let type_name = named_handle_type(&parameter.ty).filter(|name| !enum_names.contains(*name))?;
+            let request = format!(
+                "HandleRequest {{ handle: {}, expected_type: std::any::TypeId::of::<{}>() }}",
+                parameter.name,
+                named_type_path(type_name, core_import, path_map)
+            );
+            Some(if parameter.optional {
+                format!("if {} != 0 {{ Some({request}) }} else {{ None }}", parameter.name)
+            } else {
+                format!("Some({request})")
+            })
+        })
+        .collect()
+}
+
 /// Whether a `&self` receiver is copied out under its lock, so the call runs without it. A
 /// `Clone` receiver is cloned; a lifetime type is already deserialized from its snapshot. ~keep
 pub(super) fn releases_receiver(typ: &TypeDef, receiver: Option<&ReceiverKind>) -> bool {
@@ -52,7 +77,7 @@ pub(super) fn releases_handle(param: &ParamDef, clone_types: &AHashSet<String>) 
 }
 
 /// The handle parameters whose locks can be released before the call.
-pub(super) fn released_params<'a>(
+pub(in crate::backends::ffi::gen_bindings) fn released_params<'a>(
     params: &'a [ParamDef],
     enum_names: &'a AHashSet<String>,
     clone_types: &'a AHashSet<String>,
@@ -66,7 +91,7 @@ pub(super) fn released_params<'a>(
 
 /// Unlock `released` handles once their values are copied out, so a second call on the same
 /// handle does not wait for this one.
-pub(super) fn render_handle_release(out: &mut String, released: &[&str]) {
+pub(in crate::backends::ffi::gen_bindings) fn render_handle_release(out: &mut String, released: &[&str]) {
     if released.is_empty() {
         return;
     }
@@ -394,27 +419,11 @@ fn gen_method_wrapper_impl(
             "        Some(HandleRequest {{ handle: this, expected_type: std::any::TypeId::of::<{handle_qualified}>() }})"
         ));
     }
-    for parameter in &method.params {
-        let Some(type_name) = named_handle_type(&parameter.ty) else {
-            continue;
-        };
-        if enum_names.contains(type_name) {
-            continue;
-        }
-        let request = format!(
-            "HandleRequest {{ handle: {}, expected_type: std::any::TypeId::of::<{}>() }}",
-            parameter.name,
-            named_type_path(type_name, core_import, path_map)
-        );
-        if parameter.optional {
-            handle_requests.push(format!(
-                "        if {} != 0 {{ Some({request}) }} else {{ None }}",
-                parameter.name
-            ));
-        } else {
-            handle_requests.push(format!("        Some({request})"));
-        }
-    }
+    handle_requests.extend(
+        self::handle_requests(&method.params, core_import, path_map, enum_names)
+            .into_iter()
+            .map(|request| format!("        {request}")),
+    );
     if !handle_requests.is_empty() || method.receiver.as_ref() == Some(&ReceiverKind::Owned) {
         out.push_str(&crate::backends::ffi::template_env::render(
             "handle_acquisition.rs.jinja",
@@ -569,13 +578,6 @@ fn gen_method_wrapper_impl(
                 TypeRef::Path if p.optional => {
                     if p.is_ref {
                         format!("{rs}.as_ref().map(|s| std::path::Path::new(s.as_str()))")
-                    } else {
-                        rs
-                    }
-                }
-                TypeRef::Named(_) if p.optional => {
-                    if p.is_ref {
-                        format!("{rs}.as_ref()")
                     } else {
                         rs
                     }
@@ -1361,13 +1363,6 @@ fn gen_free_function_impl(
                 TypeRef::Path if p.optional => {
                     if p.is_ref {
                         format!("{rs}.as_ref().map(|s| std::path::Path::new(s.as_str()))")
-                    } else {
-                        rs
-                    }
-                }
-                TypeRef::Named(_) if p.optional => {
-                    if p.is_ref {
-                        format!("{rs}.as_ref()")
                     } else {
                         rs
                     }

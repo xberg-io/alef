@@ -1,4 +1,4 @@
-    let {{ rs_name }} = match {{ name }} {
+    let {{ rs_name }}{% if is_ref %}_owned{% endif %} = match {{ name }} {
         -1 => None,
         discriminant => match {{ enum_snake }}_from_i32_rs(discriminant) {
             Some(v) => Some(v),
@@ -8,3 +8,6 @@
             },
         },
     };
+{%- if is_ref %}
+    let {{ rs_name }} = {{ rs_name }}_owned.as_ref();
+{%- endif %}
