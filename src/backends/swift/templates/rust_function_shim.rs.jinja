@@ -1,8 +1,10 @@
 {{ cfg_prefix }}pub {% if is_async %}async {% endif %}fn {{ fn_name }}({{ params }}){{ return_annotation }} {
-    {% if catch_panic %}alef_catch_panic(|| {
+{% if catch_panic %}
+    alef_catch_panic(|| {
     {{ bindings }}{{ body }}
     })
-{% else %}{{ bindings }}{% if is_async %}let __alef_task = {{ runtime }}.spawn(async move { {{ body }} });
+{% else %}
+    {{ bindings }}{% if is_async %}let __alef_task = {{ runtime }}.spawn(async move { {{ body }} });
     __alef_task.await.unwrap_or_else(|__alef_join_error| {
         Err(AlefBridgeError::from(format!("alef: spawned async task failed: {__alef_join_error}")))
     })

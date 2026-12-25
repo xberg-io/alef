@@ -263,6 +263,7 @@ pub fn process(input: String, count: u32) -> Result<String, AlefBridgeError> {
     })
 }
 
+
 fn alef_catch_panic<T>(call: impl FnOnce() -> Result<T, AlefBridgeError>) -> Result<T, AlefBridgeError> {
     ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(call)).unwrap_or_else(|payload| {
         let message = payload
