@@ -1,0 +1,62 @@
+import asyncio
+import gc
+
+checks = 0
+
+
+async def until(condition, what):
+    for _ in range(500):
+        if condition():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError(what)
+
+
+async def cancels(name, start):
+    """Cancel a running call and see its Rust future dropped."""
+    global checks
+    started, abandoned = native.started(), native.abandoned()
+    task = asyncio.ensure_future(start())
+    # Let the task reach its await: one cancelled before it starts never awaits anything.
+    await asyncio.sleep(0)
+    await until(lambda: native.started() == started + 1, f"{name}: never started")
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+    else:
+        raise AssertionError(f"{name}: not cancelled")
+    # A cancelled stream is dropped once nothing holds its iterator, not even the task's traceback.
+    del task
+    gc.collect()
+    await until(lambda: native.abandoned() == abandoned + 1, f"{name}: the Rust future is still alive")
+    checks += 1
+
+
+async def consume(feed):
+    async for _ in feed.items():
+        pass
+
+
+async def main():
+    global checks
+    # A call that is left alone finishes and is not counted as dropped.
+    assert await native.nap(1) == 1
+    assert (native.finished(), native.abandoned()) == (1, 0)
+    checks += 1
+
+    await cancels("function", lambda: native.nap(60_000))
+    napper = native.Napper.new()
+    await cancels("method", lambda: napper.nap_once(60_000))
+    await cancels("mutable method", lambda: napper.nap_counted(60_000))
+    # The dropped call released the lock and did not count.
+    assert await asyncio.wait_for(napper.nap_counted(1), 5) == 1
+    checks += 1
+    await cancels("timeout", lambda: asyncio.wait_for(native.nap(60_000), 60))
+    await cancels("stream", lambda: consume(native.Feed.new()))
+    assert native.finished() == 2, native.finished()
+
+
+asyncio.run(main())
+print(f"cancellation: {checks} checks passed", flush=True)

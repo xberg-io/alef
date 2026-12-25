@@ -4,7 +4,7 @@ use crate::core::config::{Language, ResolvedCrateConfig};
 use crate::core::ir::{EnumDef, FieldDef, TypeDef};
 
 use super::type_map::dart_type;
-use crate::backends::dart::field_defaults::{FieldDefaults, Surface};
+use crate::backends::dart::field_defaults::{FieldDefault, FieldDefaults, Surface};
 use crate::backends::dart::template_env;
 
 /// Emit a Dart class for a struct-style type.
@@ -39,18 +39,23 @@ pub(super) fn emit_type(
 
     let default_of = |field: &FieldDef| {
         field_defaults
-            .and_then(|defaults| defaults.literal(ty, field))
+            .and_then(|defaults| defaults.default_for(ty, field))
             .or_else(|| {
                 ty.constructor_extension_value(field)
                     .and_then(|_| super::super::constructor_defaults::literal(field, Surface::Ffi))
+                    .map(FieldDefault::Const)
             })
     };
+    let defaults: Vec<_> = visible_fields.iter().map(|field| default_of(field)).collect();
 
-    // The single-field template is the `required` shape; a defaulted field takes the general one.
-    if visible_fields.len() == 1
-        && !ty.is_constructor_extension(visible_fields[0])
-        && default_of(visible_fields[0]).is_none()
+    // A redirecting `const factory` cannot evaluate a fallback, so such a class is written out.
+    if defaults
+        .iter()
+        .any(|default| matches!(default, Some(FieldDefault::Dart(_))))
     {
+        emit_fallback_class(ty, &visible_fields, &defaults, config, out);
+    } else if visible_fields.len() == 1 && !ty.is_constructor_extension(visible_fields[0]) && defaults[0].is_none() {
+        // The single-field template is the `required` shape; a defaulted field takes the general one.
         let field = visible_fields[0];
         let ty_str = dart_type(&field.ty, field.optional);
         let name = dart_field_identifier(ty, field, config);
@@ -69,20 +74,14 @@ pub(super) fn emit_type(
                 name => ty.name.as_str(),
             },
         ));
-        for field in &visible_fields {
+        for (field, default) in visible_fields.iter().zip(defaults) {
             let ty_str = dart_type(&field.ty, field.optional);
             let name = dart_field_identifier(ty, field, config);
-            if !field.doc.is_empty() {
-                let doc_lines: Vec<String> = field.doc.lines().map(ToString::to_string).collect();
-                out.push_str(&template_env::render(
-                    "doc_comment.jinja",
-                    crate::alef_context! {
-                        indent => "    ",
-                        lines => doc_lines,
-                    },
-                ));
-            }
-            let default_value = default_of(field);
+            emit_field_doc(field, out);
+            let default_value = match default {
+                Some(FieldDefault::Const(value)) => Some(value),
+                _ => None,
+            };
             out.push_str(&template_env::render(
                 "freezed_required_param.jinja",
                 crate::alef_context! {
@@ -99,6 +98,57 @@ pub(super) fn emit_type(
             },
         ));
     }
+}
+
+fn emit_field_doc(field: &FieldDef, out: &mut String) {
+    if field.doc.is_empty() {
+        return;
+    }
+    let doc_lines: Vec<String> = field.doc.lines().map(ToString::to_string).collect();
+    out.push_str(&template_env::render(
+        "doc_comment.jinja",
+        crate::alef_context! {
+            indent => "    ",
+            lines => doc_lines,
+        },
+    ));
+}
+
+/// Emit a `@freezed` class with a written-out constructor, so an omitted argument can take a value
+/// Dart has no constant for.
+fn emit_fallback_class(
+    ty: &TypeDef,
+    fields: &[&FieldDef],
+    defaults: &[Option<FieldDefault>],
+    config: &ResolvedCrateConfig,
+    out: &mut String,
+) {
+    let mut parameters = Vec::new();
+    let mut initializers = Vec::new();
+    let mut declarations = String::new();
+    for (field, default) in fields.iter().zip(defaults) {
+        let ty_str = dart_type(&field.ty, field.optional);
+        let name = dart_field_identifier(ty, field, config);
+        parameters.push(match default {
+            Some(FieldDefault::Const(value)) => format!("this.{name} = {value}"),
+            Some(FieldDefault::Dart(value)) => {
+                initializers.push(format!("{name} = {name} ?? {value}"));
+                format!("{ty_str}? {name}")
+            }
+            Some(FieldDefault::Rust) | None => format!("required this.{name}"),
+        });
+        emit_field_doc(field, &mut declarations);
+        declarations.push_str(&format!("  @override\n  final {ty_str} {name};\n"));
+    }
+    out.push_str(&template_env::render(
+        "freezed_fallback_class.jinja",
+        crate::alef_context! {
+            name => ty.name.as_str(),
+            parameters => parameters,
+            initializers => initializers,
+            declarations => declarations,
+        },
+    ));
 }
 
 /// Emit the opaque-handle class shape: a `Pointer<Void>`-wrapping Dart class with a

@@ -74,6 +74,67 @@ pub struct Job {
     pub limits: Limits,
 }
 
+/// Not a literal the extractor can read, so only Rust knows the value.
+fn host_name() -> String {
+    "ho".repeat(2)
+}
+
+/// No field has a Dart constant every platform accepts, or only Rust knows the value.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Computed {
+    pub limit: u64,
+    pub huge: u64,
+    pub wide: i64,
+    pub maybe: Option<u64>,
+    pub depth: Option<u32>,
+    pub magic: Vec<u8>,
+    pub blank: Vec<u8>,
+    pub ids: Vec<u32>,
+    pub spare: Vec<u32>,
+    pub weights: Vec<f64>,
+    pub host: String,
+    pub label: Option<String>,
+    pub nested: Inner,
+}
+
+impl Default for Computed {
+    fn default() -> Self {
+        Self {
+            limit: 10,
+            huge: 9_007_199_254_740_995,
+            wide: 9_007_199_254_740_995,
+            maybe: Some(7),
+            depth: Some(5),
+            magic: vec![1, 2],
+            blank: Vec::new(),
+            ids: vec![3, 4],
+            spare: Vec::new(),
+            weights: vec![0.5],
+            host: host_name(),
+            label: Some(host_name()),
+            nested: Inner::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Wrapper {
+    pub computed: Computed,
+    pub settings: Settings,
+}
+
+pub fn is_default_computed(computed: Computed) -> bool {
+    computed == Computed::default()
+}
+
+pub fn is_default_wrapper(wrapper: Wrapper) -> bool {
+    wrapper == Wrapper::default()
+}
+
+pub fn describe_optionals(computed: Computed) -> String {
+    format!("{:?} {:?} {:?}", computed.maybe, computed.depth, computed.label)
+}
+
 pub fn is_default_settings(settings: Settings) -> bool {
     settings == Settings::default()
 }

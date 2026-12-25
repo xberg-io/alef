@@ -143,14 +143,16 @@ fn should_default_dart_ffi_factory_arguments_that_have_a_constant() {
     let source = dart("style = \"ffi\"\nconstructor_defaults = true");
 
     for expected in [
-        "@Default(3) int retries",
-        "@Default(\"x\") String name",
-        "@Default(Mode.fast) Mode mode",
-        "@Default(const Inner()) Inner inner",
+        // `limit` has no constant, so `Settings` is written out with the other defaults on it.
+        "this.retries = 3,",
+        "this.name = \"x\",",
+        "this.mode = Mode.fast,",
+        "this.inner = const Inner(),",
+        "this.weights = const [],",
+        "BigInt? limit,",
+        "}) : limit = limit ?? BigInt.from(10);",
         // `Inner` has one field, and `const Inner()` needs it defaulted.
         "@Default(\"\") String label",
-        "@Default(const []) List<int> weights",
-        "required BigInt limit",
     ] {
         assert!(source.contains(expected), "missing `{expected}`:\n{source}");
     }
@@ -240,6 +242,9 @@ fn should_construct_frb_classes_with_the_rust_defaults_when_opted_in() {
     // reaches that type.
     let generated = r#"
 import 'dart:typed_data';
+class PlatformInt64Util {
+  static int from(int value) => value;
+}
 enum Mode { slow, fast }
 class Inner {
   final String label;
@@ -266,7 +271,10 @@ class Settings {
   });
 }
 void main() {
-  final settings = Settings(limit: BigInt.from(10), weights: Int64List(0));
+  final settings = Settings();
+  if (settings.limit != BigInt.from(10) || settings.weights.isNotEmpty) {
+    throw StateError('values without a constant');
+  }
   if (settings.retries != 3 || settings.name != 'x' || settings.mode != Mode.fast) {
     throw StateError('scalar defaults');
   }
@@ -279,8 +287,10 @@ void main() {
     let rewritten = alef::backends::dart::apply_constructor_defaults(generated, &mirror).unwrap();
 
     assert!(rewritten.contains("this.inner = const Inner(),"), "{rewritten}");
-    assert!(rewritten.contains("required this.limit,"), "{rewritten}");
-    assert!(rewritten.contains("required this.weights,"), "{rewritten}");
+    assert!(rewritten.contains("limit = limit ?? BigInt.from(10)"), "{rewritten}");
+    assert!(rewritten.contains("weights = weights ?? Int64List(0)"), "{rewritten}");
+    let again = alef::backends::dart::apply_constructor_defaults(&rewritten, &mirror).unwrap();
+    assert_eq!(again, rewritten);
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("probe.dart");
     std::fs::write(&path, rewritten).unwrap();

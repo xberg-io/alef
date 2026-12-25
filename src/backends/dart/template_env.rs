@@ -121,6 +121,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/constructor_required_param.jinja"),
     ),
     (
+        "freezed_fallback_class.jinja",
+        include_str!("templates/freezed_fallback_class.jinja"),
+    ),
+    (
         "constructor_default_param.jinja",
         include_str!("templates/constructor_default_param.jinja"),
     ),

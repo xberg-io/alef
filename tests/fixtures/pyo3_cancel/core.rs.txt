@@ -1,0 +1,87 @@
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
+
+pub use std::string::String;
+
+static STARTED: AtomicU32 = AtomicU32::new(0);
+static FINISHED: AtomicU32 = AtomicU32::new(0);
+static ABANDONED: AtomicU32 = AtomicU32::new(0);
+
+/// Counts a future that was dropped before it finished.
+struct Running(bool);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        if !self.0 {
+            ABANDONED.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+}
+
+async fn run(millis: u32) -> u32 {
+    let mut running = Running(false);
+    STARTED.fetch_add(1, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(u64::from(millis))).await;
+    running.0 = true;
+    FINISHED.fetch_add(1, Ordering::SeqCst);
+    millis
+}
+
+pub async fn nap(millis: u32) -> u32 {
+    run(millis).await
+}
+
+pub fn started() -> u32 {
+    STARTED.load(Ordering::SeqCst)
+}
+
+pub fn finished() -> u32 {
+    FINISHED.load(Ordering::SeqCst)
+}
+
+pub fn abandoned() -> u32 {
+    ABANDONED.load(Ordering::SeqCst)
+}
+
+pub struct Napper {
+    naps: u32,
+}
+
+impl Napper {
+    pub fn new() -> Self {
+        Self { naps: 0 }
+    }
+
+    pub async fn nap_once(&self, millis: u32) -> u32 {
+        run(millis).await
+    }
+
+    pub async fn nap_counted(&mut self, millis: u32) -> u32 {
+        run(millis).await;
+        self.naps += 1;
+        self.naps
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum CoreError {
+    #[error("stream failed")]
+    Failed,
+}
+
+#[derive(Clone)]
+pub struct Feed;
+
+impl Feed {
+    pub fn new() -> Self {
+        Self
+    }
+
+    /// A stream whose first item takes a minute.
+    pub async fn items(&self) -> Result<impl futures::Stream<Item = Result<String, CoreError>> + Unpin, CoreError> {
+        Ok(Box::pin(futures::stream::once(async {
+            run(60_000).await;
+            Ok(String::new())
+        })))
+    }
+}

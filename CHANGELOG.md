@@ -132,8 +132,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Kotlin/Native: a function with a struct, data-enum or other unsupported parameter or return is now omitted, with a
   comment in the generated source naming the reason. Instance methods are no longer emitted: they called a
   `nativeInterop` object that nothing defined.
+- **Breaking** (Dart, only with `[crates.dart] constructor_defaults`): a constructor with a defaulted argument Dart
+  has no constant for is no longer `const`, so `const Settings()` becomes `Settings()`. With flutter_rust_bridge that
+  is every class with a defaulted integer or `Duration`, whose `PlatformInt64` is a `BigInt` on web; in both styles
+  it is `BigInt` and `Uint8List` defaults and structs nesting such a class (#1241).
+
 ### Fixed
 
+- Dart: `constructor_defaults` now also covers `BigInt` and, with flutter_rust_bridge, `Uint8List`, typed numeric
+  lists and values only Rust computes, which stayed required. An omitted argument takes the Rust default; an explicit
+  `null` stays `null`. A computed value is read from Rust, so `RustLib.init()` must have run. The `ffi` style keeps
+  computed values, and nullable arguments without a constant default, required (#1241).
+- Dart (`style = "ffi"`): data classes did not compile; the file did not import `freezed_annotation`, and the classes
+  were not `abstract` as freezed 3 requires.
+- Dart: with `constructor_defaults`, the integer defaults of flutter_rust_bridge data classes did not compile for
+  the web (#1241).
 - PHP: a type with a cached view field whose constructor keeps `..Default::default()` did not compile without serde.
 - Dart: functions and handle methods returning `Duration`, `Option<Duration>` or `Vec<Duration>`, and handle
   methods taking them, did not compile. The facade returns `Duration`; flutter_rust_bridge handle methods
@@ -151,6 +164,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - WASM and PHP: a function taking an optional borrowed opaque handle (`Option<&T>`) generated a call that did not
   compile. The fix is in the call-argument helper other backends share; a parameter spelled `Option<&Arc<T>>` still
   receives the `Arc` (#1239).
+
+### Added
+
+- Python: a runtime test that cancelling an asyncio task drops the Rust future, for functions, methods and streams on
+  both async runtimes. The bridge already did so (#1244).
 
 ## [1.1.0] - 2026-12-25
 

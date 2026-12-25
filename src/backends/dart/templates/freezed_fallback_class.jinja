@@ -1,0 +1,14 @@
+@freezed
+@JsonSerializable()
+class {{ name }} with _${{ name }} {
+  {{ name }}({
+{% for parameter in parameters %}
+    {{ parameter }},
+{% endfor %}
+  }) : {{ initializers | join(",\n       ") }};
+
+  factory {{ name }}.fromJson(Map<String, dynamic> json) => _${{ name }}FromJson(json);
+
+{{ declarations }}
+  Map<String, dynamic> toJson() => _${{ name }}ToJson(this);
+}

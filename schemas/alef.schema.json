@@ -1774,7 +1774,7 @@
         },
         "constructor_defaults": {
           "default": false,
-          "description": "Constructor arguments of a type with a Rust `Default` default to the Rust default, when it\nis a Dart constant. `BigInt`, `Uint8List`, numeric lists (FRB style) and defaults computed\nby a Rust function stay required. On web, FRB's 64-bit integer type does not accept these\ninteger literals. Defaults to `false`.",
+          "description": "Constructor arguments of a type with a Rust `Default` default to the Rust default. A\nconstructor with an argument Dart has no constant for (`BigInt`, `Uint8List`, FRB integers\nand numeric lists, values computed in Rust) is not `const`; computed values need\n`RustLib.init()` first. The `ffi` style keeps computed values required. Defaults to `false`.",
           "type": "boolean"
         },
         "core_crate_override": {

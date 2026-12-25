@@ -189,11 +189,12 @@ initializer_defaults = true    # FooType() and FooType(oneField: x); arguments d
 constructor_defaults = true    # new FooType() and new FooType(oneField: $x); needs serde
 
 [crates.dart]
-constructor_defaults = true    # FooType(oneField: x); constant Rust defaults only
+constructor_defaults = true    # FooType(oneField: x); not `const` when a default has no Dart constant
 ```
 
-All apply to types with a Rust `Default`. A Swift or Dart argument whose default is computed by a Rust function
-stays required; so does a Dart `BigInt`, `Uint8List` or (FRB style) numeric list.
+All apply to types with a Rust `Default`. A Swift argument whose default is computed by a Rust function stays
+required. Dart (FRB style) reads such a default from Rust, so `RustLib.init()` must have run; the `ffi` style keeps
+it required.
 
 ## Generated Docs, llms.txt, and Skills
 

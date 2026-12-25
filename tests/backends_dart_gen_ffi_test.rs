@@ -552,9 +552,10 @@ fn ffi_file_includes_part_of_directives_for_freezed() {
     );
 }
 
-/// FFI generated files import json_annotation for @freezed DTO support.
+/// FFI generated files import freezed_annotation, which declares `@freezed` and re-exports
+/// json_annotation.
 #[test]
-fn ffi_file_imports_json_annotation() {
+fn ffi_file_imports_freezed_annotation() {
     let api = make_empty_api();
     let config = make_config_ffi();
 
@@ -567,8 +568,8 @@ fn ffi_file_imports_json_annotation() {
     assert!(
         ffi_file
             .content
-            .contains("import 'package:json_annotation/json_annotation.dart'"),
-        "FFI file must import json_annotation for @freezed support"
+            .contains("import 'package:freezed_annotation/freezed_annotation.dart'"),
+        "FFI file must import freezed_annotation for @freezed support"
     );
 }
 

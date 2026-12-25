@@ -1,10 +1,12 @@
 //! `[crates.dart] constructor_defaults`: every constructor argument of a type with a Rust `Default`
-//! whose value is a Dart constant defaults to it.
+//! defaults to the Rust default.
 //!
-//! A Dart default must be `const`. `BigInt`, `Uint8List` and the typed lists flutter_rust_bridge
-//! uses for numeric vectors have no constant form, and neither does a value only Rust can compute;
-//! those arguments stay required. A nested struct default is `const Name()`, which is only valid
-//! when every argument of `Name` itself has a default.
+//! A value with a Dart constant that every platform accepts is a `const` default. The others
+//! (`BigInt`, `Uint8List`, typed lists, and FRB's `PlatformInt64`, which is a `BigInt` on web) make
+//! the argument nullable with a fallback, so the constructor cannot be `const`. With
+//! flutter_rust_bridge, a value only Rust can compute comes from a synchronous call into the crate;
+//! the `dart:ffi` style has no such call and keeps that argument required. A nested struct default
+//! is `Name()`, which is only valid when every argument of `Name` itself has a default.
 
 use std::collections::HashSet;
 
@@ -13,7 +15,7 @@ use crate::codegen::naming::{dart_value_identifier, pascal_to_camel, public_fiel
 use crate::codegen::shared::binding_fields;
 use crate::core::config::Language;
 use crate::core::ir::{ApiSurface, DefaultValue, FieldDef, PrimitiveType, TypeDef, TypeRef};
-use heck::ToLowerCamelCase;
+use heck::{ToLowerCamelCase, ToSnakeCase};
 
 /// Which Dart classes the defaults are written into; they differ in numeric and duration types.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -36,11 +38,37 @@ impl Surface {
     }
 }
 
+/// The largest integer magnitude a JavaScript number, and so a web Dart literal, holds exactly.
+const MAX_WEB_INTEGER: u64 = 1 << 53;
+
+/// Where the value of a defaulted constructor argument comes from.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum FieldDefault {
+    /// A Dart constant, written as the parameter default.
+    Const(String),
+    /// A Dart expression evaluated when the argument is omitted.
+    Dart(String),
+    /// The field of the value the Rust `Default` builds (flutter_rust_bridge only).
+    Rust,
+}
+
+impl FieldDefault {
+    fn new(constant: bool, expression: String) -> Self {
+        if constant {
+            Self::Const(expression)
+        } else {
+            Self::Dart(expression)
+        }
+    }
+}
+
 pub(super) struct FieldDefaults<'a> {
     api: &'a ApiSurface,
     surface: Surface,
     /// Types whose constructor accepts no arguments.
     constructible: HashSet<&'a str>,
+    /// The constructible types whose constructor stays `const`.
+    const_constructible: HashSet<&'a str>,
 }
 
 impl<'a> FieldDefaults<'a> {
@@ -49,28 +77,41 @@ impl<'a> FieldDefaults<'a> {
             api,
             surface,
             constructible: HashSet::new(),
+            const_constructible: HashSet::new(),
         };
-        // A nested default depends on other members, so the set grows until it is stable.
+        // A nested default depends on other members, so the sets grow until they are stable.
         loop {
-            let added: Vec<&str> = api
-                .types
-                .iter()
-                .filter(|ty| has_constructor_defaults(ty) && !exclude_types.contains(ty.name.as_str()))
-                // The FFI style emits a field-less type as an opaque handle class, which needs a pointer.
-                .filter(|ty| surface == Surface::Frb || binding_fields(&ty.fields).next().is_some())
-                .filter(|ty| !defaults.constructible.contains(ty.name.as_str()))
-                .filter(|ty| binding_fields(&ty.fields).all(|field| defaults.literal(ty, field).is_some()))
-                .map(|ty| ty.name.as_str())
-                .collect();
-            if added.is_empty() {
+            let mut changed = false;
+            for ty in &api.types {
+                if !defaults.may_be_constructible(ty, exclude_types) {
+                    continue;
+                }
+                let values: Option<Vec<_>> = binding_fields(&ty.fields)
+                    .map(|field| defaults.default_for(ty, field))
+                    .collect();
+                let Some(values) = values else {
+                    continue;
+                };
+                changed |= defaults.constructible.insert(&ty.name);
+                if values.iter().all(|value| matches!(value, FieldDefault::Const(_))) {
+                    changed |= defaults.const_constructible.insert(&ty.name);
+                }
+            }
+            if !changed {
                 return defaults;
             }
-            defaults.constructible.extend(added);
         }
     }
 
-    /// The Dart constant for the argument of `field`, or `None` when it must stay required.
-    pub(super) fn literal(&self, owner: &TypeDef, field: &FieldDef) -> Option<String> {
+    fn may_be_constructible(&self, ty: &TypeDef, exclude_types: &HashSet<&str>) -> bool {
+        // The FFI style emits a field-less type as an opaque handle class, which needs a pointer.
+        has_constructor_defaults(ty)
+            && !exclude_types.contains(ty.name.as_str())
+            && (self.surface == Surface::Frb || binding_fields(&ty.fields).next().is_some())
+    }
+
+    /// The default of the argument of `field`, or `None` when it must stay required.
+    pub(super) fn default_for(&self, owner: &TypeDef, field: &FieldDef) -> Option<FieldDefault> {
         if !has_constructor_defaults(owner) || field.sanitized || field.cfg.is_some() || field.name.starts_with('_') {
             return None;
         }
@@ -80,60 +121,106 @@ impl<'a> FieldDefaults<'a> {
             ty => (ty, field.optional),
         };
         if optional && matches!(value, DefaultValue::None | DefaultValue::Empty) {
-            return Some("null".into());
+            return Some(FieldDefault::Const("null".into()));
         }
-        self.render(ty, value)
+        match self.render(ty, value) {
+            // A `dart:ffi` factory cannot tell an omitted nullable argument from `null`. ~keep
+            Some(FieldDefault::Dart(_)) if optional && self.surface == Surface::Ffi => None,
+            None if self.surface == Surface::Frb => Some(FieldDefault::Rust),
+            default => default,
+        }
     }
 
-    fn render(&self, ty: &TypeRef, value: &DefaultValue) -> Option<String> {
+    fn render(&self, ty: &TypeRef, value: &DefaultValue) -> Option<FieldDefault> {
         match (value, ty) {
-            (DefaultValue::BoolLiteral(value), TypeRef::Primitive(PrimitiveType::Bool)) => Some(value.to_string()),
-            (DefaultValue::StringLiteral(_), TypeRef::String | TypeRef::Path | TypeRef::Char) => {
-                super::constructor_defaults::string_literal(value)
+            (DefaultValue::BoolLiteral(value), TypeRef::Primitive(PrimitiveType::Bool)) => {
+                Some(FieldDefault::Const(value.to_string()))
             }
-            (DefaultValue::IntLiteral(value), TypeRef::Primitive(primitive))
-                if *primitive != PrimitiveType::Bool && !dart_primitive_is_bigint(primitive) =>
-            {
-                Some(value.to_string())
+            (DefaultValue::StringLiteral(_), TypeRef::String | TypeRef::Path | TypeRef::Char) => {
+                super::constructor_defaults::string_literal(value).map(FieldDefault::Const)
+            }
+            (DefaultValue::IntLiteral(value), TypeRef::Primitive(primitive)) if *primitive != PrimitiveType::Bool => {
+                if dart_primitive_is_bigint(primitive) {
+                    Some(FieldDefault::Dart(big_int(*value)))
+                } else {
+                    self.integer(*value)
+                }
             }
             // Extraction folds `Duration` defaults to milliseconds, which is what FRB carries. ~keep
-            (DefaultValue::IntLiteral(value), TypeRef::Duration) => Some(match self.surface {
-                Surface::Frb => value.to_string(),
-                Surface::Ffi => format!("const Duration(milliseconds: {value})"),
-            }),
+            (DefaultValue::IntLiteral(value), TypeRef::Duration) => match self.surface {
+                Surface::Frb => self.integer(*value),
+                Surface::Ffi => Some(FieldDefault::Const(format!("const Duration(milliseconds: {value})"))),
+            },
             (DefaultValue::FloatLiteral(value), TypeRef::Primitive(PrimitiveType::F32 | PrimitiveType::F64)) => {
-                crate::codegen::shared::float_literal_digits(*value)
+                crate::codegen::shared::float_literal_digits(*value).map(FieldDefault::Const)
             }
-            (DefaultValue::EnumVariant(variant), TypeRef::Named(name)) => self.unit_variant(name, Some(variant)),
-            (DefaultValue::ListLiteral(items), TypeRef::Vec(element)) if self.surface.is_plain_list(element) => {
-                let values = items
-                    .iter()
-                    .map(|item| self.render(element, item))
-                    .collect::<Option<Vec<_>>>()?;
-                Some(format!("const [{}]", values.join(", ")))
+            (DefaultValue::EnumVariant(variant), TypeRef::Named(name)) => {
+                self.unit_variant(name, Some(variant)).map(FieldDefault::Const)
             }
+            (DefaultValue::ListLiteral(items), TypeRef::Vec(element)) => self.list(element, items),
+            (DefaultValue::ListLiteral(items), TypeRef::Bytes) => typed_list("Uint8List", items),
             (DefaultValue::Empty, ty) => self.zero(ty),
             _ => None,
         }
     }
 
-    fn zero(&self, ty: &TypeRef) -> Option<String> {
+    fn integer(&self, value: i64) -> Option<FieldDefault> {
+        match self.surface {
+            Surface::Ffi => Some(FieldDefault::Const(value.to_string())),
+            Surface::Frb if value.unsigned_abs() <= MAX_WEB_INTEGER => {
+                Some(FieldDefault::Dart(format!("PlatformInt64Util.from({value})")))
+            }
+            Surface::Frb => None,
+        }
+    }
+
+    fn list(&self, element: &TypeRef, items: &[DefaultValue]) -> Option<FieldDefault> {
+        if !self.surface.is_plain_list(element) {
+            return typed_list(typed_list_name(element)?, items);
+        }
+        let mut constant = true;
+        let mut values = Vec::with_capacity(items.len());
+        for item in items {
+            match self.render(element, item)? {
+                FieldDefault::Const(value) => values.push(value),
+                FieldDefault::Dart(value) => {
+                    constant = false;
+                    values.push(value);
+                }
+                FieldDefault::Rust => return None,
+            }
+        }
+        let prefix = if constant { "const " } else { "" };
+        Some(FieldDefault::new(constant, format!("{prefix}[{}]", values.join(", "))))
+    }
+
+    fn zero(&self, ty: &TypeRef) -> Option<FieldDefault> {
         let literal = match ty {
             TypeRef::Primitive(PrimitiveType::Bool) => "false",
             TypeRef::Primitive(PrimitiveType::F32 | PrimitiveType::F64) => "0.0",
-            TypeRef::Primitive(primitive) if !dart_primitive_is_bigint(primitive) => "0",
+            TypeRef::Primitive(primitive) if dart_primitive_is_bigint(primitive) => {
+                return Some(FieldDefault::Dart("BigInt.zero".into()));
+            }
+            TypeRef::Primitive(_) => return self.integer(0),
             TypeRef::String | TypeRef::Path => "\"\"",
+            TypeRef::Bytes => return Some(FieldDefault::Dart("Uint8List(0)".into())),
             TypeRef::Vec(element) if self.surface.is_plain_list(element) => "const []",
+            TypeRef::Vec(element) => {
+                return Some(FieldDefault::Dart(format!("{}(0)", typed_list_name(element)?)));
+            }
             TypeRef::Map(_, _) => "const {}",
             TypeRef::Duration if self.surface == Surface::Ffi => "Duration.zero",
-            TypeRef::Duration => "0",
-            TypeRef::Named(name) if self.constructible.contains(name.as_str()) => {
-                return Some(format!("const {name}()"));
+            TypeRef::Duration => return self.integer(0),
+            TypeRef::Named(name) if self.const_constructible.contains(name.as_str()) => {
+                return Some(FieldDefault::Const(format!("const {name}()")));
             }
-            TypeRef::Named(name) => return self.unit_variant(name, None),
+            TypeRef::Named(name) if self.constructible.contains(name.as_str()) => {
+                return Some(FieldDefault::Dart(format!("{name}()")));
+            }
+            TypeRef::Named(name) => return self.unit_variant(name, None).map(FieldDefault::Const),
             _ => return None,
         };
-        Some(literal.into())
+        Some(FieldDefault::Const(literal.into()))
     }
 
     /// `Name.variant` for an enum without payloads: the given variant, or else the default one.
@@ -153,37 +240,104 @@ impl<'a> FieldDefaults<'a> {
     }
 
     /// The comment lines [`super::apply_constructor_defaults`] reads back from the mirror crate
-    /// to rewrite the constructors flutter_rust_bridge generated.
-    pub(super) fn frb_markers(&self, exclude_types: &HashSet<&str>) -> String {
-        let mut markers = String::new();
+    /// to rewrite the constructors flutter_rust_bridge generated, and the functions those
+    /// constructors call for the values only Rust can compute.
+    pub(super) fn frb_items(&self, exclude_types: &HashSet<&str>, source_crate_name: &str) -> String {
+        let mut items = String::new();
         for ty in self
             .api
             .types
             .iter()
             .filter(|ty| has_constructor_defaults(ty) && !exclude_types.contains(ty.name.as_str()))
         {
+            let mut calls_rust = false;
             for field in binding_fields(&ty.fields) {
-                if let Some(value) = self.literal(ty, field) {
-                    let name = public_field_name(Language::Dart, &field.name, None);
-                    push_marker(&mut markers, &ty.name, &name, &value);
-                }
+                let Some(default) = self.default_for(ty, field) else {
+                    continue;
+                };
+                let name = public_field_name(Language::Dart, &field.name, None);
+                let (kind, value) = match default {
+                    FieldDefault::Const(value) => ("default", value),
+                    FieldDefault::Dart(value) => ("fallback", value),
+                    FieldDefault::Rust => {
+                        calls_rust = true;
+                        ("fallback", format!("alefDefault{}().{name}", ty.name))
+                    }
+                };
+                push_marker(&mut items, kind, &ty.name, &name, &value);
             }
             // A carried field is nullable, and `null` means "built in Dart".
             for field in crate::codegen::skipped_fields::carried_skipped_fields(ty) {
                 let storage = crate::codegen::skipped_fields::carried_field_name(&field.name);
                 let name = storage.trim_start_matches('_').to_lower_camel_case();
-                push_marker(&mut markers, &ty.name, &name, "null");
+                push_marker(&mut items, "default", &ty.name, &name, "null");
+            }
+            if calls_rust {
+                push_default_function(&mut items, ty, source_crate_name);
             }
         }
-        markers
+        items
     }
+}
+
+/// `BigInt` has no constant form; a value past the web's exact integers is parsed from text.
+fn big_int(value: i64) -> String {
+    if value.unsigned_abs() <= MAX_WEB_INTEGER {
+        format!("BigInt.from({value})")
+    } else {
+        format!("BigInt.parse(\"{value}\")")
+    }
+}
+
+fn typed_list(name: &str, items: &[DefaultValue]) -> Option<FieldDefault> {
+    let values = items.iter().map(typed_list_item).collect::<Option<Vec<_>>>()?;
+    Some(FieldDefault::Dart(format!("{name}.fromList([{}])", values.join(", "))))
+}
+
+/// An element of a typed list literal, when Dart can write it on every platform.
+fn typed_list_item(item: &DefaultValue) -> Option<String> {
+    match item {
+        DefaultValue::IntLiteral(value) if value.unsigned_abs() <= MAX_WEB_INTEGER => Some(value.to_string()),
+        DefaultValue::FloatLiteral(value) => crate::codegen::shared::float_literal_digits(*value),
+        _ => None,
+    }
+}
+
+/// The typed list flutter_rust_bridge declares for a vector of `element`.
+fn typed_list_name(element: &TypeRef) -> Option<&'static str> {
+    match element {
+        TypeRef::Primitive(PrimitiveType::F32 | PrimitiveType::F64) => Some("Float64List"),
+        TypeRef::Primitive(PrimitiveType::U64) => Some("Uint64List"),
+        TypeRef::Primitive(PrimitiveType::Bool) => None,
+        TypeRef::Primitive(_) | TypeRef::Duration => Some("Int64List"),
+        _ => None,
+    }
+}
+
+fn push_default_function(items: &mut String, ty: &TypeDef, source_crate_name: &str) {
+    let name = &ty.name;
+    let core_ty = if ty.rust_path.is_empty() {
+        format!("{source_crate_name}::{name}")
+    } else {
+        ty.rust_path.replace('-', "_")
+    };
+    let cfg = ty
+        .cfg
+        .as_ref()
+        .map(|cfg| format!("#[cfg({cfg})]\n"))
+        .unwrap_or_default();
+    let function = name.to_snake_case();
+    items.push_str(&format!(
+        "\n{cfg}#[frb(sync, name = \"alefDefault{name}\")]\npub fn alef_default_{function}() -> {name} {{\n    \
+         {name}::from(<{core_ty} as ::core::default::Default>::default())\n}}\n"
+    ));
 }
 
 fn has_constructor_defaults(ty: &TypeDef) -> bool {
     ty.has_default && !ty.is_opaque && !ty.is_trait && !ty.binding_excluded
 }
 
-fn push_marker(markers: &mut String, owner: &str, field: &str, value: &str) {
+fn push_marker(markers: &mut String, kind: &str, owner: &str, field: &str, value: &str) {
     let metadata = serde_json::json!([owner, field, value]);
-    markers.push_str(&format!("// ~keep alef-field-default: {metadata}\n"));
+    markers.push_str(&format!("// ~keep alef-field-{kind}: {metadata}\n"));
 }

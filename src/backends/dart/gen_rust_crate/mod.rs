@@ -330,7 +330,7 @@ fn emit_lib_rs(
     if config.dart.as_ref().is_some_and(|dart| dart.constructor_defaults) {
         let excluded = exclude_types.iter().map(String::as_str).collect();
         let defaults = super::field_defaults::FieldDefaults::new(api, super::field_defaults::Surface::Frb, &excluded);
-        content.push_str(&defaults.frb_markers(&excluded));
+        content.push_str(&defaults.frb_items(&excluded, source_crate_name));
     }
 
     let mirrored = api
