@@ -68,12 +68,15 @@ fn apply_param_newtype_argument(expr: &str, param: &ParamDef, promoted: bool) ->
     }
 }
 
-/// The argument for an optional opaque handle, which the binding holds as `inner: Arc<T>`.
+/// The argument for the optional opaque handle `name`, which the binding holds as `inner: Arc<T>`.
 ///
-/// A borrowing callee takes `Option<&T>`, and no deref coercion reaches inside an `Option`.
-fn opaque_optional_arg(p: &ParamDef) -> String {
-    let inner = if p.is_ref { "&*v.inner" } else { "&v.inner" };
-    format!("{}.as_ref().map(|v| {inner})", p.name)
+/// A callee borrowing the value takes `Option<&T>`, and no deref coercion reaches inside an
+/// `Option`, so the `Arc` is reborrowed. A callee borrowing the `Arc` itself, which `original_type`
+/// records, takes `inner` as it is.
+pub(crate) fn opaque_optional_arg(name: &str, p: &ParamDef) -> String {
+    let borrows_value = p.is_ref && !p.original_type.as_deref().is_some_and(|ty| ty.contains("Arc<"));
+    let inner = if borrows_value { "&*v.inner" } else { "&v.inner" };
+    format!("{name}.as_ref().map(|v| {inner})")
 }
 
 /// Per-parameter call-argument expressions, before joining. Use this when callers must pair each
@@ -107,7 +110,7 @@ fn gen_call_args_vec_inner(params: &[ParamDef], opaque_types: &AHashSet<String>,
             match &p.ty {
                 TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
                     if p.optional {
-                        opaque_optional_arg(p)
+                        opaque_optional_arg(&p.name, p)
                     } else if promoted {
                         format!("{}{}.inner.as_ref()", p.name, unwrap_suffix)
                     } else {
@@ -425,7 +428,7 @@ fn gen_call_args_with_let_bindings_inner(
             match &p.ty {
                 TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
                     if p.optional {
-                        opaque_optional_arg(p)
+                        opaque_optional_arg(&p.name, p)
                     } else if promoted {
                         format!("{}{}.inner.as_ref()", p.name, unwrap_suffix)
                     } else {

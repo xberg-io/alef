@@ -569,3 +569,49 @@ fn test_gen_named_let_bindings_vec_string_is_ref_optional() {
         "should generate Vec<&str> intermediate for optional Vec<String> is_ref=true, vec_inner_is_ref=true"
     );
 }
+
+/// The call arguments for `run(handle: <spelling>)`, extracted from real source, from both
+/// generators that pass an opaque handle.
+fn opaque_call_args(spelling: &str) -> [String; 2] {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("lib.rs");
+    std::fs::write(&path, format!("pub fn run(handle: {spelling}) {{}}\n")).unwrap();
+    let api = alef::extract::extractor::extract(&[path.as_path()], "fixture", "1.0.0", None).unwrap();
+    let params = &api.functions[0].params;
+    let TypeRef::Named(name) = &params[0].ty else {
+        panic!("{spelling} must resolve to a named type, got {:?}", params[0].ty);
+    };
+    let opaque_types = AHashSet::from_iter([name.clone()]);
+    [
+        binding_helpers::gen_call_args(params, &opaque_types),
+        binding_helpers::gen_call_args_with_let_bindings(params, &opaque_types),
+    ]
+}
+
+#[test]
+fn should_reborrow_through_the_arc_when_an_optional_opaque_param_borrows_the_value() {
+    for spelling in ["Option<&Foo>", "Option<&core::Foo>"] {
+        assert_eq!(
+            opaque_call_args(spelling),
+            ["handle.as_ref().map(|v| &*v.inner)"; 2],
+            "{spelling}"
+        );
+    }
+}
+
+#[test]
+fn should_pass_the_arc_itself_when_an_optional_opaque_param_borrows_an_arc() {
+    for spelling in [
+        "Option<&Arc<Foo>>",
+        "Option<&std::sync::Arc<Foo>>",
+        "Option<&Arc<dyn Foo>>",
+        "Option<&Arc<Mutex<Foo>>>",
+        "Option<&Arc<Mutex<dyn Foo>>>",
+    ] {
+        assert_eq!(
+            opaque_call_args(spelling),
+            ["handle.as_ref().map(|v| &v.inner)"; 2],
+            "{spelling}"
+        );
+    }
+}

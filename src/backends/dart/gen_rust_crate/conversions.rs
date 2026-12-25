@@ -172,9 +172,6 @@ pub(crate) fn frb_rust_type_inner_with_source(
     }
 }
 
-/// Build the call-site expression for a single parameter. The IR's
-/// `original_type` field carries the Rust type the source function expects;
-/// when present, we cast/convert the FRB-widened parameter to match.
 /// A `Duration` parameter, or a vector of them, arrives as signed milliseconds. `None` for any
 /// other parameter.
 fn duration_call_arg(p: &ParamDef) -> Option<String> {
@@ -205,6 +202,9 @@ fn duration_call_arg(p: &ParamDef) -> Option<String> {
     }
 }
 
+/// Build the call-site expression for a single parameter. The IR's
+/// `original_type` field carries the Rust type the source function expects;
+/// when present, we cast/convert the FRB-widened parameter to match.
 pub(crate) fn dart_call_arg(p: &ParamDef) -> String {
     dart_call_arg_checked(p, false)
 }

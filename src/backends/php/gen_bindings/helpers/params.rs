@@ -1,4 +1,5 @@
 use crate::backends::php::type_map::PhpMapper;
+use crate::codegen::generators::binding_helpers::opaque_optional_arg;
 use crate::codegen::generators::core_bytes_from_owned;
 use crate::codegen::naming::to_php_name;
 use crate::codegen::shared::binding_fields;
@@ -260,7 +261,7 @@ pub(crate) fn gen_php_call_args_vec(
                 }
                 TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
                     if p.optional {
-                        format!("{php_name}.as_ref().map(|v| &v.inner)")
+                        opaque_optional_arg(&php_name, p)
                     } else {
                         format!("&{php_name}.inner")
                     }
@@ -555,7 +556,7 @@ pub(crate) fn gen_php_call_args_with_let_bindings_vec(
                         if p.is_mut && is_mutex {
                             format!("{php_name}.as_ref().map(|v| &mut *v.inner.lock().unwrap())")
                         } else {
-                            format!("{php_name}.as_ref().map(|v| &v.inner)")
+                            opaque_optional_arg(&php_name, p)
                         }
                     } else if p.is_mut && is_mutex {
                         format!("&mut *{php_name}.inner.lock().unwrap()")
@@ -704,4 +705,43 @@ pub(crate) fn gen_php_call_args_with_let_bindings_vec(
             }
         })
         .collect::<Vec<_>>()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn optional_handle(original_type: Option<&str>) -> Vec<ParamDef> {
+        vec![ParamDef {
+            name: "handle".to_string(),
+            ty: TypeRef::Named("Foo".to_string()),
+            optional: true,
+            is_ref: true,
+            original_type: original_type.map(str::to_string),
+            ..ParamDef::default()
+        }]
+    }
+
+    fn call_args(params: &[ParamDef]) -> [String; 2] {
+        let empty = AHashSet::new();
+        let opaque = AHashSet::from_iter(["Foo".to_string()]);
+        [
+            gen_php_call_args(params, &opaque, &empty),
+            gen_php_call_args_with_let_bindings(params, &opaque, &empty),
+        ]
+    }
+
+    #[test]
+    fn should_reborrow_through_the_arc_for_an_optional_borrowed_handle() {
+        assert_eq!(
+            call_args(&optional_handle(None)),
+            ["handle.as_ref().map(|v| &*v.inner)"; 2]
+        );
+    }
+
+    #[test]
+    fn should_pass_the_arc_itself_for_an_optional_borrowed_arc() {
+        let params = optional_handle(Some("Option<&Arc<Foo>>"));
+        assert_eq!(call_args(&params), ["handle.as_ref().map(|v| &v.inner)"; 2]);
+    }
 }
