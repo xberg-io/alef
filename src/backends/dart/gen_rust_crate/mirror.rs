@@ -4,7 +4,7 @@ use crate::codegen::shared::binding_fields;
 use crate::core::ir::{CoreWrapper, EnumDef, ErrorDef, FieldDef, TypeDef, TypeRef};
 use heck::ToLowerCamelCase;
 
-use super::conversions::{frb_rust_type, frb_rust_type_inner, primitive_name};
+use super::conversions::{frb_rust_type, frb_rust_type_inner, widened_return_suffix};
 
 /// Emit rustdoc `///` lines above the next item.
 ///
@@ -599,25 +599,10 @@ pub(crate) fn emit_mirror_error(out: &mut String, error: &ErrorDef, source_crate
                 ret_ty => ret_ty.as_str(),
             },
         ));
-        let call_suffix: String = if method.returns_ref
-            && matches!(method.return_type, crate::core::ir::TypeRef::String)
-        {
+        let call_suffix = if method.returns_ref && matches!(method.return_type, TypeRef::String) {
             ".to_string()".to_string()
-        } else if matches!(method.return_type, crate::core::ir::TypeRef::Duration) {
-            ".as_millis() as i64".to_string()
-        } else if matches!(&method.return_type, crate::core::ir::TypeRef::Optional(inner) if matches!(inner.as_ref(), crate::core::ir::TypeRef::Duration))
-        {
-            ".map(|d| d.as_millis() as i64)".to_string()
-        } else if let crate::core::ir::TypeRef::Primitive(ref prim) = method.return_type {
-            let native = primitive_name(prim);
-            let frb_ty = frb_rust_type_inner(&method.return_type);
-            if native != frb_ty.as_str() {
-                format!(" as {frb_ty}")
-            } else {
-                String::new()
-            }
         } else {
-            String::new()
+            widened_return_suffix(&method.return_type, method.returns_ref).unwrap_or_default()
         };
         out.push_str(&crate::backends::dart::template_env::render(
             "rust_error_method_body.rs.jinja",
@@ -634,11 +619,15 @@ pub(crate) fn emit_mirror_error(out: &mut String, error: &ErrorDef, source_crate
 }
 
 #[cfg(test)]
-mod tests {
+#[path = "mirror_error_compile_tests.rs"]
+mod error_compile_tests;
+
+#[cfg(test)]
+pub(super) mod tests {
     use super::{emit_mirror_error, emit_mirror_struct};
     use crate::core::ir::{ErrorDef, MethodDef, ReceiverKind, TypeDef, TypeRef};
 
-    fn duration_error(return_type: TypeRef) -> ErrorDef {
+    pub(super) fn duration_error(return_type: TypeRef) -> ErrorDef {
         ErrorDef {
             exception_base: None,
             name: "ApiError".to_string(),
@@ -686,7 +675,7 @@ mod tests {
         );
         assert!(out.contains("-> Option<i64>"), "{out}");
         assert!(
-            out.contains("real.retry_after().map(|d| d.as_millis() as i64)"),
+            out.contains("real.retry_after().map(|x| x.as_millis() as i64)"),
             "{out}"
         );
 
@@ -725,7 +714,7 @@ mod tests {
                 generated.contains(&format!("pub fn {expected}(&self)")),
                 "{fields:?}: {generated}"
             );
-            assert!(generated.contains("real.retry_after().map(|d| d.as_millis() as i64)"));
+            assert!(generated.contains("real.retry_after().map(|x| x.as_millis() as i64)"));
             for field in fields {
                 assert!(
                     generated.contains(&format!("{field}: i64")),

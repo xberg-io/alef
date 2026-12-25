@@ -300,6 +300,19 @@ pub(super) fn nested_return_suffix(ty: &TypeRef, returns_ref: bool) -> Option<St
     (nested && needs_widening(ty)).then(|| to_frb(ty, "", held))
 }
 
+/// The suffix converting any returned value holding widened numbers, or `None` when FRB carries the
+/// core type unchanged.
+pub(super) fn widened_return_suffix(ty: &TypeRef, returns_ref: bool) -> Option<String> {
+    if !needs_widening(ty) {
+        return None;
+    }
+    Some(match ty {
+        TypeRef::Primitive(_) if returns_ref => format!(".to_owned() as {}", frb_rust_type_inner(ty)),
+        _ if returns_ref => to_frb(ty, "", Held::BorrowedReturn),
+        _ => to_frb(ty, "", Held::Owned),
+    })
+}
+
 /// `value`, a core value of type `ty`, converted to the type FRB carries.
 fn to_frb(ty: &TypeRef, value: &str, held: Held) -> String {
     let owned = matches!(held, Held::Owned);

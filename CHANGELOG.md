@@ -219,6 +219,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was silently ignored. Fields typed as such an enum directly or in an `Option` were affected (#1246).
 - `alef generate` and `alef migrate` remove `[engines.rumdl.lang.markdown.format]`, which made poly warn and skip code
   fences and front matter, and `[tools.rubocop]` from an existing `poly.toml`.
+- Dart: an error type with a method returning a number FRB widens, inside an `Option`, a list or a map (such as
+  `Option<usize>`), did not compile.
+- FFI: a `function_param` visitor bridge on a function whose bridge parameter is a type alias defined
+  `{prefix}_{function}` twice.
 
 ## [1.1.0] - 2026-12-25
 
