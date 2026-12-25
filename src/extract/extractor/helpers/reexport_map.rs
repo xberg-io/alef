@@ -11,9 +11,12 @@ pub(crate) enum ReexportKind {
     Glob,
     /// `pub use module::{A, B}` — re-export specific names
     Names(HashSet<String>),
-    /// `pub use module::child::*` — a glob below the module, which flattens `module` itself only
-    /// when it is private. Holds the names also re-exported directly from `module`.
-    NestedGlob(HashSet<String>),
+    /// `pub use module::child::*` — a glob below the module. `globs` holds the globbed paths below
+    /// `module`, `names` the items also re-exported by name from it.
+    NestedGlob {
+        names: HashSet<String>,
+        globs: HashSet<String>,
+    },
 }
 
 /// Collect pub use re-exports at the current module level, grouped by source module.
@@ -44,7 +47,7 @@ fn collect_reexport_from_tree(tree: &syn::UseTree, map: &mut AHashMap<String, Re
         if root_ident == "super" || root_ident == "crate" {
             return;
         }
-        collect_reexport_leaves(&root_ident, &use_path.tree, false, map);
+        collect_reexport_leaves(&root_ident, &use_path.tree, "", map);
     } else if let syn::UseTree::Group(group) = tree {
         for item in &group.items {
             collect_reexport_from_tree(item, map);
@@ -53,28 +56,40 @@ fn collect_reexport_from_tree(tree: &syn::UseTree, map: &mut AHashMap<String, Re
 }
 
 /// Collect leaves from a use subtree rooted at a known module name.
-fn collect_reexport_leaves(module: &str, tree: &syn::UseTree, nested: bool, map: &mut AHashMap<String, ReexportKind>) {
+fn collect_reexport_leaves(module: &str, tree: &syn::UseTree, below: &str, map: &mut AHashMap<String, ReexportKind>) {
     match tree {
         syn::UseTree::Glob(_) => {
-            if !nested {
+            if below.is_empty() {
                 map.insert(module.to_string(), ReexportKind::Glob);
                 return;
             }
             let kind = map
                 .entry(module.to_string())
-                .or_insert_with(|| ReexportKind::NestedGlob(HashSet::new()));
+                .or_insert_with(|| ReexportKind::Names(HashSet::new()));
             if let ReexportKind::Names(names) = kind {
-                *kind = ReexportKind::NestedGlob(std::mem::take(names));
+                *kind = ReexportKind::NestedGlob {
+                    names: std::mem::take(names),
+                    globs: HashSet::new(),
+                };
+            }
+            if let ReexportKind::NestedGlob { globs, .. } = kind {
+                globs.insert(below.to_string());
             }
         }
         syn::UseTree::Name(use_name) => add_name(module, use_name.ident.to_string(), map),
         syn::UseTree::Rename(use_rename) => add_name(module, use_rename.rename.to_string(), map),
         syn::UseTree::Path(use_path) => {
-            collect_reexport_leaves(module, &use_path.tree, true, map);
+            let ident = use_path.ident.to_string();
+            let below = if below.is_empty() {
+                ident
+            } else {
+                format!("{below}::{ident}")
+            };
+            collect_reexport_leaves(module, &use_path.tree, &below, map);
         }
         syn::UseTree::Group(group) => {
             for item in &group.items {
-                collect_reexport_leaves(module, item, nested, map);
+                collect_reexport_leaves(module, item, below, map);
             }
         }
     }
@@ -86,7 +101,7 @@ fn add_name(module: &str, name: String, map: &mut AHashMap<String, ReexportKind>
         .or_insert_with(|| ReexportKind::Names(HashSet::new()))
     {
         ReexportKind::Glob => {}
-        ReexportKind::Names(names) | ReexportKind::NestedGlob(names) => {
+        ReexportKind::Names(names) | ReexportKind::NestedGlob { names, .. } => {
             names.insert(name);
         }
     }

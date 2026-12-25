@@ -174,10 +174,17 @@ pub(super) fn apply_parent_reexport_shortening(
     }
 
     let reexport_map = collect_reexport_map(&parent_file.items);
+    // `pub use module::child::*` publishes `child`, not `module`: a public `module` keeps its path. ~keep
+    let keeps_path = matches!(reexport_map.get(mod_name), Some(ReexportKind::NestedGlob { .. }))
+        && parent_file
+            .items
+            .iter()
+            .any(|item| matches!(item, syn::Item::Mod(m) if m.ident == mod_name && is_pub(&m.vis)));
 
     let mut reexported_names = std::collections::HashSet::new();
     for item in &parent_file.items {
-        if let syn::Item::Use(item_use) = item
+        if !keeps_path
+            && let syn::Item::Use(item_use) = item
             && is_pub(&item_use.vis)
             && let syn::UseTree::Path(use_path) = &item_use.tree
             && use_path.ident == mod_name
@@ -211,12 +218,18 @@ pub(super) fn apply_parent_reexport_shortening(
         }
     }
 
+    let flattens = match reexport_map.get(mod_name) {
+        Some(ReexportKind::Glob) => true,
+        Some(ReexportKind::NestedGlob { .. }) => !keeps_path,
+        _ => false,
+    };
     if let Some(ReexportKind::Names(names)) = reexport_map.get(mod_name) {
         reexported_names.extend(names.iter().cloned());
-    } else if matches!(
-        reexport_map.get(mod_name),
-        Some(ReexportKind::Glob | ReexportKind::NestedGlob(_))
-    ) {
+    } else if let Some(ReexportKind::NestedGlob { names, .. }) = reexport_map.get(mod_name)
+        && keeps_path
+    {
+        reexported_names.extend(names.iter().cloned());
+    } else if flattens {
         let parent_module_path = module_path.rsplit_once("::").map(|(p, _)| p).unwrap_or("");
         let parent_prefix = if parent_module_path.is_empty() {
             crate_name.to_string()

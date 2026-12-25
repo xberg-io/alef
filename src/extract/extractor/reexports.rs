@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use crate::core::ir::{ApiSurface, DocsOnly, TypeDef};
@@ -381,7 +382,7 @@ struct SurfaceMarks {
 /// when the module itself is private, drop every other item the walk added.
 fn apply_named_reexports(
     surface: &mut ApiSurface,
-    names: &std::collections::HashSet<String>,
+    names: &HashSet<String>,
     marks: &SurfaceMarks,
     parent_prefix: &str,
     module_is_pub: bool,
@@ -433,6 +434,126 @@ fn apply_named_reexports(
     }
 }
 
+/// The globbed children and re-exported names of a private module under `pub use module::child::*`,
+/// when the walk can keep them apart from the rest of the module: every glob names a `pub mod` the
+/// module declares and does not re-export itself. ~keep
+fn narrowable_child_globs<'a>(
+    item_mod: &syn::ItemMod,
+    kind: Option<&'a ReexportKind>,
+    source_path: &Path,
+    source_is_crate_root: bool,
+) -> Option<(&'a HashSet<String>, &'a HashSet<String>)> {
+    let Some(ReexportKind::NestedGlob { names, globs }) = kind else {
+        return None;
+    };
+    if super::helpers::is_pub(&item_mod.vis) {
+        return None;
+    }
+    let file_items;
+    let items = if let Some((_, items)) = &item_mod.content {
+        items
+    } else {
+        let name = item_mod.ident.to_string();
+        let name = name.strip_prefix("r#").unwrap_or(&name);
+        let dir = super::paths::module_children_dir(source_path, source_is_crate_root);
+        let file = [dir.join(format!("{name}.rs")), dir.join(name).join("mod.rs")]
+            .into_iter()
+            .find(|candidate| candidate.exists())?;
+        file_items = syn::parse_file(&std::fs::read_to_string(file).ok()?).ok()?.items;
+        &file_items
+    };
+    let own_reexports = super::helpers::collect_reexport_map(items);
+    let keeps_its_path = |child: &String| {
+        !own_reexports.contains_key(child)
+            && items.iter().any(
+                |item| matches!(item, syn::Item::Mod(m) if m.ident == child.as_str() && super::helpers::is_pub(&m.vis)),
+            )
+    };
+    globs.iter().all(keeps_its_path).then_some((globs, names))
+}
+
+/// Where a private module's globbed children and named items move to.
+struct ChildGlob<'a> {
+    module_prefix: String,
+    prefixes: Vec<String>,
+    parent_prefix: String,
+    names: &'a HashSet<String>,
+}
+
+impl ChildGlob<'_> {
+    /// The public path of an item the walk added, or `None` when nothing re-exports it. A path
+    /// outside the module came from another crate and stays. ~keep
+    fn public_path(&self, name: &str, path: &str) -> Option<String> {
+        if let Some(rest) = self
+            .prefixes
+            .iter()
+            .find_map(|prefix| path.strip_prefix(prefix.as_str()))
+        {
+            Some(format!("{}::{rest}", self.parent_prefix))
+        } else if self.names.contains(name) {
+            Some(format!("{}::{name}", self.parent_prefix))
+        } else {
+            (!path.starts_with(&self.module_prefix)).then(|| path.to_string())
+        }
+    }
+}
+
+/// Re-path what `pub use module::child::*` publishes from a private module and drop the rest.
+fn apply_child_globs(surface: &mut ApiSurface, glob: &ChildGlob<'_>, marks: &SurfaceMarks) {
+    for mut ty in surface.types.split_off(marks.types) {
+        if let Some(path) = glob.public_path(&ty.name, &ty.rust_path) {
+            surface.docs_only.move_owner(&ty.rust_path, &path);
+            ty.rust_path = path;
+            surface.types.push(ty);
+        }
+    }
+    for mut en in surface.enums.split_off(marks.enums) {
+        if let Some(path) = glob.public_path(&en.name, &en.rust_path) {
+            en.rust_path = path;
+            surface.enums.push(en);
+        }
+    }
+    for mut error in surface.errors.split_off(marks.errors) {
+        if let Some(path) = glob.public_path(&error.name, &error.rust_path) {
+            error.rust_path = path;
+            surface.errors.push(error);
+        }
+    }
+    for mut func in surface.functions.split_off(marks.functions) {
+        if let Some(path) = glob.public_path(&func.name, &func.rust_path) {
+            func.rust_path = path;
+            surface.functions.push(func);
+        }
+    }
+    // Hidden modules below a globbed child move with it. The child and the module themselves are
+    // published by the glob. ~keep
+    let hidden = std::mem::take(&mut surface.docs_only.hidden_module_prefixes);
+    surface.docs_only.hidden_module_prefixes = hidden
+        .into_iter()
+        .filter_map(|hidden| {
+            if !hidden.starts_with(&glob.module_prefix) {
+                return Some(hidden);
+            }
+            let rest = glob
+                .prefixes
+                .iter()
+                .find_map(|prefix| hidden.strip_prefix(prefix.as_str()))?;
+            (!rest.is_empty()).then(|| format!("{}::{rest}", glob.parent_prefix))
+        })
+        .collect();
+}
+
+/// Whether the module's items take the re-exporting module's path. `pub use module::child::*`
+/// publishes `child`, not `module`: a public `module` keeps its path, and a private one is flattened
+/// only when its globbed children cannot be told apart from the rest. ~keep
+fn flattens_module(item_mod: &syn::ItemMod, kind: Option<&ReexportKind>, narrowed: bool) -> bool {
+    match kind {
+        Some(ReexportKind::Glob) => true,
+        Some(ReexportKind::NestedGlob { .. }) => !super::helpers::is_pub(&item_mod.vis) && !narrowed,
+        _ => false,
+    }
+}
+
 fn is_doc_hidden(attrs: &[syn::Attribute]) -> bool {
     super::helpers::extract_binding_exclusion_reason(attrs).as_deref() == Some("doc(hidden)")
 }
@@ -460,12 +581,8 @@ pub(crate) fn extract_module(
     let mod_name = item_mod.ident.to_string();
 
     let reexport_kind = reexport_map.get(&mod_name);
-    // `pub use module::child::*` publishes `child`, not `module`: a public `module` keeps its path. ~keep
-    let has_glob_reexport = match reexport_kind {
-        Some(ReexportKind::Glob) => true,
-        Some(ReexportKind::NestedGlob(_)) => !super::helpers::is_pub(&item_mod.vis),
-        _ => false,
-    };
+    let child_globs = narrowable_child_globs(item_mod, reexport_kind, source_path, source_is_crate_root);
+    let has_glob_reexport = flattens_module(item_mod, reexport_kind, child_globs.is_some());
 
     let new_module_path = if has_glob_reexport {
         module_path.to_string()
@@ -486,10 +603,11 @@ pub(crate) fn extract_module(
 
     let named_reexports = match reexport_kind {
         Some(ReexportKind::Names(names)) => Some(names),
-        Some(ReexportKind::NestedGlob(names)) if !has_glob_reexport => Some(names),
+        Some(ReexportKind::NestedGlob { names, .. }) if super::helpers::is_pub(&item_mod.vis) => Some(names),
         _ => None,
     };
-    let (types_before, enums_before, errors_before, fns_before) = if named_reexports.is_some() {
+    let (types_before, enums_before, errors_before, fns_before) = if named_reexports.is_some() || child_globs.is_some()
+    {
         (
             surface.types.len(),
             surface.enums.len(),
@@ -580,18 +698,27 @@ pub(crate) fn extract_module(
         }
     }
 
-    if let Some(names) = named_reexports {
-        let parent_prefix = if module_path.is_empty() {
-            crate_name.to_string()
-        } else {
-            format!("{crate_name}::{module_path}")
+    let parent_prefix = if module_path.is_empty() {
+        crate_name.to_string()
+    } else {
+        format!("{crate_name}::{module_path}")
+    };
+    let marks = SurfaceMarks {
+        types: types_before,
+        enums: enums_before,
+        errors: errors_before,
+        functions: fns_before,
+    };
+    if let Some((globs, names)) = child_globs {
+        let module_prefix = format!("{parent_prefix}::{mod_name}::");
+        let glob = ChildGlob {
+            prefixes: globs.iter().map(|child| format!("{module_prefix}{child}::")).collect(),
+            module_prefix,
+            parent_prefix,
+            names,
         };
-        let marks = SurfaceMarks {
-            types: types_before,
-            enums: enums_before,
-            errors: errors_before,
-            functions: fns_before,
-        };
+        apply_child_globs(surface, &glob, &marks);
+    } else if let Some(names) = named_reexports {
         apply_named_reexports(
             surface,
             names,
