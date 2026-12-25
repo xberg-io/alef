@@ -71,6 +71,7 @@ fn capsule_method_emits_configured_host_type_and_construct_expr() {
             config: &cfg,
             split_bytes: &SplitBytesTypes::default(),
             scalar_enums: &AHashSet::new(),
+            cancellable: false,
         },
     );
     assert!(
@@ -106,6 +107,7 @@ fn capsule_method_registers_named_temporary_before_invocation() {
             config: &cfg,
             split_bytes: &SplitBytesTypes::default(),
             scalar_enums: &AHashSet::new(),
+            cancellable: false,
         },
     );
 
@@ -136,6 +138,7 @@ fn capsule_method_errors_when_host_type_empty() {
             config: &cfg,
             split_bytes: &SplitBytesTypes::default(),
             scalar_enums: &AHashSet::new(),
+            cancellable: false,
         },
     );
     assert!(
@@ -165,6 +168,7 @@ fn capsule_method_errors_when_construct_expr_empty() {
             config: &cfg,
             split_bytes: &SplitBytesTypes::default(),
             scalar_enums: &AHashSet::new(),
+            cancellable: false,
         },
     );
     assert!(

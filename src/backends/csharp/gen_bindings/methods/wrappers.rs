@@ -97,6 +97,7 @@ pub(super) fn gen_capsule_function_wrapper(
     exception_name: &str,
     _prefix: &str,
     cfg: &HostCapsuleTypeConfig,
+    cancellable: bool,
 ) -> String {
     let mut out = String::with_capacity(1024);
 
@@ -122,17 +123,32 @@ pub(super) fn gen_capsule_function_wrapper(
             format!("{param_type} {param_name}")
         })
         .collect();
+    let mut param_strs = param_strs;
+    if cancellable {
+        param_strs.push(cancellation::PARAMETER.to_string());
+    }
     out.push_str(&param_strs.join(", "));
     out.push_str(")\n        {\n");
 
     let cs_native_name = to_csharp_name(&func.name);
     let c_params: Vec<String> = func.params.iter().map(|p| p.name.to_lower_camel_case()).collect();
 
+    let mut c_params = c_params;
+    if cancellable {
+        out.push_str(&cancellation::scope_statement("            "));
+        c_params.push(cancellation::TOKEN_ARGUMENT.to_string());
+    }
     out.push_str("            var nativeResult = NativeMethods.");
     out.push_str(&cs_native_name);
+    if cancellable {
+        out.push_str(cancellation::NATIVE_SUFFIX);
+    }
     out.push('(');
     out.push_str(&c_params.join(", "));
     out.push_str(");\n");
+    if cancellable {
+        out.push_str(&cancellation::check_statement("            "));
+    }
 
     let zero = zero_sentinel_for_pinvoke_type(CAPSULE_PINVOKE_RETURN_TYPE);
     out.push_str(&format!("            if (nativeResult == {zero})\n"));
@@ -357,14 +373,25 @@ pub(super) fn gen_wrapper_function_variant(
             true_opaque_types,
             enum_names,
         );
+        if func.is_async {
+            out.push_str("        return await Task.Run(() =>\n        {\n");
+        }
+        if cancellable {
+            out.push_str(&cancellation::scope_statement("        "));
+        }
+        let native_suffix = if cancellable { cancellation::NATIVE_SUFFIX } else { "" };
         out.push_str(&render(
             "bytes_result_call.jinja",
             crate::alef_context! {
-                native_method_name => &cs_native_name,
+                cancellable,
+                native_method_name => format!("{cs_native_name}{native_suffix}"),
                 args_block => &args_block,
                 cleanup_block => &cleanup_block,
             },
         ));
+        if func.is_async {
+            out.push_str("        });\n");
+        }
         out.push_str("    }\n\n");
         return out;
     }
@@ -843,7 +870,7 @@ mod tests {
             ..Default::default()
         };
 
-        let code = gen_capsule_function_wrapper(&func, "TestException", "sample_ffi", &cfg);
+        let code = gen_capsule_function_wrapper(&func, "TestException", "sample_ffi", &cfg, false);
 
         assert!(
             code.contains("NativeMethods.GetLanguage(name)"),
@@ -1034,7 +1061,7 @@ mod tests {
             "without capsule config the same `Named` return must still be the `ulong` AlefHandle"
         );
 
-        let body = gen_capsule_function_wrapper(&func, "TestException", "sample_ffi", &cfg);
+        let body = gen_capsule_function_wrapper(&func, "TestException", "sample_ffi", &cfg, false);
         assert!(
             body.contains("if (nativeResult == IntPtr.Zero)"),
             "the capsule wrapper must null-check against the sentinel its `IntPtr` declaration \

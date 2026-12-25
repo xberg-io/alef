@@ -166,6 +166,28 @@ fn api_without_java_excluded_functions(api: &ApiSurface, excluded: &HashSet<Stri
     filtered
 }
 
+/// The surface without the capsule types the FFI crate exports no handle functions for: a capsule
+/// is the host's own pointer, unless a method also returns it as a handle.
+fn without_capsule_handles(
+    api: &ApiSurface,
+    capsule_types: &std::collections::HashMap<String, crate::core::config::HostCapsuleTypeConfig>,
+) -> ApiSurface {
+    let returned_by_method: HashSet<&str> = api
+        .types
+        .iter()
+        .flat_map(|typ| typ.methods.iter())
+        .filter_map(|method| match &method.return_type {
+            crate::core::ir::TypeRef::Named(name) => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    let mut bound = api.clone();
+    bound
+        .types
+        .retain(|typ| !capsule_types.contains_key(&typ.name) || returned_by_method.contains(typ.name.as_str()));
+    bound
+}
+
 impl Backend for JavaBackend {
     fn name(&self) -> &str {
         "java"
@@ -288,6 +310,7 @@ impl Backend for JavaBackend {
             config.java.as_ref().is_some_and(|java| java.shares_native_runtime),
             "java",
         )?;
+        let api = &without_capsule_handles(api, &java_capsule_types);
 
         let bridge_param_names: HashSet<String> =
             java_trait_bridges.iter().filter_map(|b| b.param_name.clone()).collect();
@@ -484,7 +507,7 @@ impl Backend for JavaBackend {
             generated_header: true,
         });
 
-        let enum_names: AHashSet<String> = api.enums.iter().map(|e| e.name.clone()).collect();
+        let enum_names = marshal::scalar_param_enums(api);
         let opaque_type_names: AHashSet<String> = api
             .types
             .iter()

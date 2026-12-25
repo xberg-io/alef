@@ -2,12 +2,14 @@ import java.nio.file.Path;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import sample.Choice;
 import sample.Mode;
 import sample.NativeCancellationToken;
 import sample.Napper;
 import sample.OperationCancelledException;
 import sample.SampleCoreRs;
 import sample.Shapes;
+import sample.Timed;
 
 public final class Probe {
     private static final int LONG = 60_000;
@@ -177,11 +179,66 @@ public final class Probe {
         try (var shapes = Shapes.placed(path, Mode.FAST, 0L)) {
             check(shapes.base(), 320);
         }
+        try (var absent = Shapes.flagged(null);
+                var off = Shapes.flagged(false);
+                var on = Shapes.flagged(true)) {
+            check(absent.base(), 9);
+            check(off.base(), 0);
+            check(on.base(), 1);
+        }
         try (var absent = Shapes.open(null);
                 var present = Shapes.open(4L)) {
             check(absent.base(), 9);
             check(present.base(), 4);
         }
+        dataEnums();
+        wrappers();
+    }
+
+    /** A data-carrying enum is passed and returned as a value, like a record. */
+    private static void dataEnums() throws Exception {
+        var sized = new Choice.Sized(5);
+        var empty = new Choice.Empty();
+        try (var shapes = Shapes.create();
+                var token = new NativeCancellationToken()) {
+            check(SampleCoreRs.freeChoice(sized), 105);
+            check(SampleCoreRs.freeChoice(empty, token), 1);
+            check(SampleCoreRs.freeOptionalChoice(null), 0);
+            check(SampleCoreRs.freeOptionalChoice(sized), 105);
+            check(SampleCoreRs.freeOptionalChoice(null, token), 0);
+            check(SampleCoreRs.freeEchoChoice(sized), sized);
+            check(SampleCoreRs.freeEchoChoice(empty, token), empty);
+            check(Shapes.staticChoice(sized), sized);
+            check(Shapes.staticChoice(empty, token), empty);
+            check(shapes.choose(sized), 105);
+            check(shapes.choose(empty, token), 1);
+            check(shapes.optionalChoose(null), 0);
+            check(shapes.optionalChoose(empty), 1);
+            check(shapes.optionalChoose(sized, token), 105);
+            check(shapes.choice(7), new Choice.Sized(7));
+        }
+    }
+
+    /** Factories, capsule pointers and byte results take a token too. */
+    private static void wrappers() throws Exception {
+        abandons((millis, token) -> Timed.after(millis, token));
+        abandons((millis, token) -> Timed.create(millis, token));
+        abandons((millis, token) -> SampleCoreRs.loadGrammar(millis, token));
+        abandons((millis, token) -> SampleCoreRs.snooze(millis, token));
+        try (var token = new NativeCancellationToken();
+                var after = Timed.after(1);
+                var built = Timed.create(2, token)) {
+            check(after.millis(), 1);
+            check(built.millis(), 2);
+            check(grammarAbi(SampleCoreRs.loadGrammar(1)), 14);
+            check(grammarAbi(SampleCoreRs.loadGrammar(1, token)), 14);
+            check(java.util.Arrays.toString(SampleCoreRs.snooze(1)), "[1, 1]");
+            check(java.util.Arrays.toString(SampleCoreRs.snooze(2, token)), "[2, 2]");
+        }
+    }
+
+    private static int grammarAbi(java.lang.foreign.MemorySegment grammar) {
+        return grammar.reinterpret(4).get(java.lang.foreign.ValueLayout.JAVA_INT, 0);
     }
 
     /** Start a call that would run for a minute, cancel it and require the Rust future to be dropped. */

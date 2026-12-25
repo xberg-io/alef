@@ -10,6 +10,8 @@ use ffi_cancel::{run, write};
 const PROBE: &str = include_str!("fixtures/ffi_cancel/Probe.java");
 /// Parameter and return types the static and instance emitters marshal each in their own way.
 const SHAPES: &str = include_str!("fixtures/ffi_cancel/shapes.rs.txt");
+/// Factories, capsule pointers and byte results, which only these hosts give a token.
+const WRAPPERS: &str = include_str!("fixtures/ffi_cancel/wrappers.rs.txt");
 
 const POM: &str = r#"<project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
@@ -48,7 +50,7 @@ const POM: &str = r#"<project xmlns="http://maven.apache.org/POM/4.0.0">
 fn native_cancellation_token_cancels_running_calls_in_java() {
     let directory = tempfile::tempdir().expect("native fixture");
     let root = directory.path();
-    let (api, config) = ffi_cancel::prepare(root, SHAPES);
+    let (api, config) = ffi_cancel::prepare(root, &format!("{SHAPES}{WRAPPERS}"));
     let library = ffi_cancel::build_library(root, &api, &config);
 
     let project = root.join("probe");
@@ -77,5 +79,5 @@ fn native_cancellation_token_cancels_running_calls_in_java() {
         .arg("-cp")
         .arg(classpath)
         .arg("Probe"));
-    assert_eq!(output.trim_end(), "cancellation: 108 checks passed");
+    assert_eq!(output.trim_end(), "cancellation: 144 checks passed");
 }

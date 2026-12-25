@@ -22,6 +22,38 @@ pub async fn free_pace(pace: Option<Pace>) -> Result<u32, NapError> {
     })
 }
 
+/// Carries data, so it crosses as a handle built from JSON.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Figure {
+    Dot,
+    Line { length: u32 },
+}
+
+fn size(figure: Option<Figure>) -> u32 {
+    match figure {
+        None => 0,
+        Some(Figure::Dot) => 1,
+        Some(Figure::Line { length }) => 100 + length,
+    }
+}
+
+pub async fn free_measure(figure: Option<Figure>) -> Result<u32, NapError> {
+    Ok(size(figure))
+}
+
+pub async fn free_echo(figure: Figure) -> Result<Figure, NapError> {
+    Ok(figure)
+}
+
+pub async fn free_keep(pace: Option<Pace>) -> Result<Option<Pace>, NapError> {
+    Ok(pace)
+}
+
+pub async fn free_flag(flag: Option<bool>) -> Result<u32, NapError> {
+    Ok(flag.map_or(9, u32::from))
+}
+
 pub struct Timer;
 
 impl Timer {
@@ -31,5 +63,27 @@ impl Timer {
 
     pub async fn span(&self, span: Option<Duration>) -> Result<Option<Duration>, NapError> {
         Ok(span)
+    }
+
+    pub async fn measure(&self, figure: Figure) -> Result<u32, NapError> {
+        Ok(size(Some(figure)))
+    }
+
+    /// Its parameter has the method's own name.
+    pub async fn pace(&self, pace: Pace) -> Result<Pace, NapError> {
+        Ok(pace)
+    }
+
+    /// Static methods that do not return `Self` are not factories.
+    pub async fn preset(pace: Pace) -> Result<Pace, NapError> {
+        Ok(pace)
+    }
+
+    pub async fn rate(pace: Option<Pace>) -> Result<u32, NapError> {
+        Ok(match pace {
+            None => 0,
+            Some(Pace::Slow) => 1,
+            Some(Pace::Fast) => 2,
+        })
     }
 }

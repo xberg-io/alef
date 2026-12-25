@@ -1,6 +1,6 @@
 use crate::core::config::{HostCapsuleTypeConfig, ResolvedCrateConfig};
 use crate::core::hash::{self, CommentStyle};
-use crate::core::ir::{ApiSurface, FunctionDef};
+use crate::core::ir::{ApiSurface, FunctionDef, TypeRef};
 use ahash::{AHashMap, AHashSet};
 use heck::ToSnakeCase;
 use std::collections::{HashMap, HashSet};
@@ -31,8 +31,16 @@ pub(crate) fn gen_async_wrapper_method(
     bridge_param_names: &HashSet<String>,
     bridge_type_aliases: &HashSet<String>,
     opaque_types: &AHashSet<String>,
+    host_return_type: Option<&str>,
 ) {
-    async_wrappers::gen_async_wrapper_method(out, func, bridge_param_names, bridge_type_aliases, opaque_types);
+    async_wrappers::gen_async_wrapper_method(
+        out,
+        func,
+        bridge_param_names,
+        bridge_type_aliases,
+        opaque_types,
+        host_return_type,
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -156,7 +164,18 @@ pub(crate) fn gen_main_class(
 
         let generate_config = config.generate_overrides.get("java").unwrap_or(&config.generate);
         if func.is_async && generate_config.async_wrappers {
-            gen_async_wrapper_method(&mut body, func, bridge_param_names, bridge_type_aliases, &opaque_types);
+            let host_return_type = match &func.return_type {
+                TypeRef::Named(name) => capsule_types.get(name).map(|capsule| capsule.host_type.as_str()),
+                _ => None,
+            };
+            gen_async_wrapper_method(
+                &mut body,
+                func,
+                bridge_param_names,
+                bridge_type_aliases,
+                &opaque_types,
+                host_return_type,
+            );
             body.push('\n');
         }
     }

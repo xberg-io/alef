@@ -82,12 +82,14 @@ pub(super) fn gen_opaque_static_constructor(
     types: &[TypeDef],
     enum_names: &HashSet<String>,
     true_opaque_types: &HashSet<String>,
+    cancellable: bool,
 ) -> String {
+    use super::super::cancellation;
     use crate::backends::csharp::template_env::render;
 
     let mut out = String::new();
 
-    let param_parts: Vec<String> = method
+    let mut param_parts: Vec<String> = method
         .params
         .iter()
         .map(|p| {
@@ -96,6 +98,9 @@ pub(super) fn gen_opaque_static_constructor(
             format!("{param_type} {param_name}")
         })
         .collect();
+    if cancellable {
+        param_parts.push(cancellation::PARAMETER.to_string());
+    }
     let param_list = param_parts.join(", ");
 
     out.push_str(&render(
@@ -118,19 +123,30 @@ pub(super) fn gen_opaque_static_constructor(
         enum_names,
     );
 
-    let native_args: Vec<String> = method
+    if cancellable {
+        out.push_str(&cancellation::scope_statement("        "));
+    }
+
+    let mut native_args: Vec<String> = method
         .params
         .iter()
         .map(|p| super::super::native_call_arg(&p.ty, &p.name.to_lower_camel_case(), p.optional, true_opaque_types))
         .collect();
+    let mut ffi_method_name = format!("{}New", class_name);
+    if cancellable {
+        native_args.push(cancellation::TOKEN_ARGUMENT.to_string());
+        ffi_method_name.push_str(cancellation::NATIVE_SUFFIX);
+    }
     let native_args_str = native_args.join(", ");
-
-    let ffi_method_name = format!("{}New", class_name);
 
     out.push_str(&render(
         "opaque_static_constructor_handle.jinja",
         crate::alef_context! { ffi_method_name, native_args_str },
     ));
+
+    if cancellable {
+        out.push_str(&cancellation::check_statement("        "));
+    }
 
     out.push_str(&render(
         "opaque_static_constructor_error_check.jinja",

@@ -50,7 +50,7 @@ fn bridge_scalar_arguments_use_native_marshalling_in_both_paths() {
     for optional in [false, true] {
         let code = wrapper(optional);
         let expected = if optional {
-            "NativeMethods.ApplyPolicy(((enabled ?? false) ? 1 : 0), limit ?? uint.MaxValue, optionsHandle)"
+            "NativeMethods.ApplyPolicy((enabled == null ? -1 : (enabled == true ? 1 : 0)), limit ?? uint.MaxValue, optionsHandle)"
         } else {
             "NativeMethods.ApplyPolicy((enabled ? 1 : 0), limit, optionsHandle)"
         };

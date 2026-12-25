@@ -51,16 +51,14 @@ pub(super) fn method_is_cancellable(method: &MethodDef) -> bool {
     method_has_sibling(method) && name_is_free(&method.params)
 }
 
-/// Whether a free function gets an overload, in the FFI class and in the facade alike. Capsule,
-/// options-field-bridge and owned-batch wrappers are built on other call paths and get none.
+/// Whether a free function gets an overload, in the FFI class and in the facade alike.
+/// Options-field-bridge and owned-batch wrappers are built on other call paths and get none.
 pub(super) fn function_is_cancellable(
     func: &FunctionDef,
     api: &ApiSurface,
     config: &ResolvedCrateConfig,
     prefix: &str,
 ) -> bool {
-    let is_capsule = matches!(&func.return_type, TypeRef::Named(name)
-        if config.java.as_ref().is_some_and(|java| java.capsule_types.contains_key(name.as_str())));
     let ffi_excluded = config
         .ffi
         .as_ref()
@@ -79,7 +77,6 @@ pub(super) fn function_is_cancellable(
     function_has_sibling(func)
         && name_is_free(&func.params)
         && !func.sanitized
-        && !is_capsule
         && !ffi_excluded
         && !takes_bridge_options
         && find_bridge_field(func, &api.types, &bridges).is_none()

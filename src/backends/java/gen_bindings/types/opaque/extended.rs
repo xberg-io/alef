@@ -274,6 +274,7 @@ struct StaticFactoryReturnParams<'a> {
     call_args: Vec<String>,
     enum_names: &'a AHashSet<String>,
     opaque_type_names: &'a AHashSet<String>,
+    cancellable: bool,
 }
 
 fn emit_static_factory_return(out: &mut String, params: StaticFactoryReturnParams) {
@@ -284,6 +285,7 @@ fn emit_static_factory_return(out: &mut String, params: StaticFactoryReturnParam
         call_args,
         enum_names,
         opaque_type_names,
+        cancellable,
     } = params;
     let cleanup = render_java_resource_cleanup(
         method,
@@ -301,6 +303,7 @@ fn emit_static_factory_return(out: &mut String, params: StaticFactoryReturnParam
             exception_class => symbols.exception_class,
             method_name => symbols.method_name,
             class_name,
+            cancellable,
         },
     ));
 }
@@ -316,6 +319,15 @@ pub(super) struct StaticFactoryMethodParams<'a> {
 }
 
 pub(super) fn gen_static_factory_method(out: &mut String, params: StaticFactoryMethodParams) {
+    gen_static_factory_variant(out, params, false);
+}
+
+/// The overload taking a `NativeCancellationToken`, for a factory with a cancellable sibling.
+pub(super) fn gen_cancellable_static_factory_method(out: &mut String, params: StaticFactoryMethodParams) {
+    gen_static_factory_variant(out, params, true);
+}
+
+fn gen_static_factory_variant(out: &mut String, params: StaticFactoryMethodParams, cancellable: bool) {
     let StaticFactoryMethodParams {
         method,
         class_name,
@@ -325,7 +337,14 @@ pub(super) fn gen_static_factory_method(out: &mut String, params: StaticFactoryM
         enum_names,
         opaque_type_names,
     } = params;
-    let symbols = static_factory_symbols(method, prefix, owner_snake, main_class);
+    let mut symbols = static_factory_symbols(method, prefix, owner_snake, main_class);
+    if cancellable {
+        symbols.ffi_handle.push_str(cancellation::HANDLE_SUFFIX);
+        if !symbols.params_signature.is_empty() {
+            symbols.params_signature.push_str(", ");
+        }
+        symbols.params_signature.push_str(cancellation::PARAMETER);
+    }
     if !emit_static_factory_header(out, method, class_name, &symbols) {
         return;
     }
@@ -335,9 +354,12 @@ pub(super) fn gen_static_factory_method(out: &mut String, params: StaticFactoryM
         enum_names,
         opaque_type_names,
     };
-    let Some(call_args) = marshal_factory_params(out, method, &marshalling) else {
+    let Some(mut call_args) = marshal_factory_params(out, method, &marshalling) else {
         return;
     };
+    if cancellable {
+        call_args.push(cancellation::ARGUMENT.to_string());
+    }
     emit_static_factory_return(
         out,
         StaticFactoryReturnParams {
@@ -347,6 +369,7 @@ pub(super) fn gen_static_factory_method(out: &mut String, params: StaticFactoryM
             call_args,
             enum_names,
             opaque_type_names,
+            cancellable,
         },
     );
 }

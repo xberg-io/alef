@@ -1,11 +1,14 @@
         var rc = NativeMethods.{{ native_method_name }}(
 {{ args_block }}            out var outPtr,
             out var outLen,
-            out var outCap
+            out var outCap{% if cancellable %},
+            cancelScope.Token{% endif %}
+
         );
         try
         {
-            if (rc != 0)
+{% if cancellable %}            cancelScope.ThrowIfCancelled();
+{% endif %}            if (rc != 0)
             {
                 throw GetLastError();
             }

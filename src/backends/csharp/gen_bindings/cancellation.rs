@@ -12,10 +12,10 @@ use super::super::template_env::render;
 use super::files::csharp_file_header;
 use crate::codegen::c_consumer;
 use crate::codegen::generators::trait_bridge::{find_bridge_field, is_trait_bridge_managed_fn};
-use crate::core::config::{HostCapsuleTypeConfig, TraitBridgeConfig};
+use crate::core::config::TraitBridgeConfig;
 use crate::core::ir::{ApiSurface, FunctionDef, MethodDef, ParamDef};
 use heck::ToLowerCamelCase;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 /// The P/Invoke name suffix of a cancellable sibling.
 pub(super) const NATIVE_SUFFIX: &str = "Cancellable";
@@ -55,20 +55,16 @@ pub(super) fn method_is_cancellable(method: &MethodDef) -> bool {
     ) && names_are_free(&method.params)
 }
 
-/// Capsule, bytes, owned-buffer and options-field-bridge wrappers are built on other call paths
-/// and get no overload.
+/// Owned-buffer and options-field-bridge wrappers are built on other call paths and get no overload.
 pub(super) fn function_is_cancellable(
     func: &FunctionDef,
     api: &ApiSurface,
     prefix: &str,
     trait_bridges: &[TraitBridgeConfig],
-    capsule_types: &HashMap<String, HostCapsuleTypeConfig>,
 ) -> bool {
     c_consumer::has_cancellable_variant(func.is_async, func.error_type.is_some(), &func.return_type, None)
         && names_are_free(&func.params)
         && !func.sanitized
-        && !func.return_type.returns_bytes_out_params()
-        && !super::is_capsule_return(&func.return_type, capsule_types)
         && !is_trait_bridge_managed_fn(&func.name, trait_bridges)
         && find_bridge_field(func, &api.types, trait_bridges).is_none()
         && crate::codegen::shared::split_bytes_owned_param(func, api, prefix).is_none()
@@ -79,13 +75,11 @@ pub(super) fn has_cancellable_calls(
     api: &ApiSurface,
     prefix: &str,
     trait_bridges: &[TraitBridgeConfig],
-    capsule_types: &HashMap<String, HostCapsuleTypeConfig>,
     streaming_methods: &HashSet<String>,
     exclude_functions: &HashSet<String>,
 ) -> bool {
     api.functions.iter().any(|func| {
-        !exclude_functions.contains(&func.name)
-            && function_is_cancellable(func, api, prefix, trait_bridges, capsule_types)
+        !exclude_functions.contains(&func.name) && function_is_cancellable(func, api, prefix, trait_bridges)
     }) || api
         .types
         .iter()

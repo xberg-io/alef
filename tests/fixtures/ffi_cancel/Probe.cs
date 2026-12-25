@@ -127,6 +127,75 @@ using (var napper = Napper.New())
     Check(absent.Base(), 319u);
     using var present = Shapes.Placed("abc", Mode.Fast, 0);
     Check(present.Base(), 320u);
+    using var unflagged = Shapes.Flagged(null);
+    using var off = Shapes.Flagged(false);
+    using var on = Shapes.Flagged(true);
+    Check(unflagged.Base(), 9u);
+    Check(off.Base(), 0u);
+    Check(on.Base(), 1u);
+}
+
+// A data-carrying enum is passed and returned as a value, and a fieldless one comes back as itself.
+{
+    using var shapes = Shapes.New();
+    using var source = new CancellationTokenSource();
+    var token = source.Token;
+    var sized = new Choice.Sized(5);
+    var empty = new Choice.Empty();
+    Check(await SampleCoreConverter.FreeChoiceAsync(sized), 105u);
+    Check(await SampleCoreConverter.FreeChoiceAsync(empty, token), 1u);
+    Check(await SampleCoreConverter.FreeOptionalChoiceAsync(null), 0u);
+    Check(await SampleCoreConverter.FreeOptionalChoiceAsync(sized, token), 105u);
+    Check<Choice>(await SampleCoreConverter.FreeEchoChoiceAsync(sized), sized);
+    Check<Choice>(await SampleCoreConverter.FreeEchoChoiceAsync(empty, token), empty);
+    Check<Choice>(await Shapes.StaticChoiceAsync(sized), sized);
+    Check(await shapes.ChooseAsync(sized), 105u);
+    Check(await shapes.OptionalChooseAsync(null), 0u);
+    Check(await shapes.OptionalChooseAsync(empty, token), 1u);
+    Check<Choice>(await shapes.ChoiceAsync(7), new Choice.Sized(7));
+
+    Check(await SampleCoreConverter.FreeCurrentAsync(Mode.Fast), Mode.Fast);
+    Check(await SampleCoreConverter.FreeCurrentAsync(Mode.Slow, token), Mode.Slow);
+    Check(await SampleCoreConverter.FreeMaybeAsync(null), null);
+    Check(await SampleCoreConverter.FreeMaybeAsync(Mode.Slow), Mode.Slow);
+    Check(await Shapes.StaticCurrentAsync(Mode.Fast), Mode.Fast);
+    Check(await Shapes.StaticMaybeAsync(null, token), null);
+    Check(await Shapes.StaticMaybeAsync(Mode.Fast), Mode.Fast);
+    Check(await shapes.CurrentAsync(Mode.Fast, token), Mode.Fast);
+    Check(await shapes.MaybeAsync(null), null);
+    Check(await shapes.MaybeAsync(Mode.Slow), Mode.Slow);
+    Check(shapes.Kind(), Mode.Fast);
+}
+
+// Factories, constructors, capsule pointers and byte results take a token too.
+{
+    Func<CancellationToken, Task<object>>[] slow =
+    {
+        async token => await Timed.AfterAsync(Long, token),
+        token => Task.Run<object>(() => new Timed(Long, token)),
+        token => Task.Run<object>(() => SampleCoreConverter.LoadGrammar(Long, token)),
+        async token => await SampleCoreConverter.SnoozeAsync(Long, token),
+    };
+    foreach (var call in slow)
+    {
+        var started = SampleCoreConverter.Started();
+        var abandoned = SampleCoreConverter.Abandoned();
+        using var source = new CancellationTokenSource();
+        var running = call(source.Token);
+        await AwaitStarted(started + 1);
+        source.Cancel();
+        await Cancelled(running, source.Token);
+        Check(SampleCoreConverter.Abandoned(), abandoned + 1);
+    }
+    using var live = new CancellationTokenSource();
+    using var after = await Timed.AfterAsync(1);
+    using var built = new Timed(2, live.Token);
+    Check(after.Millis(), 1u);
+    Check(built.Millis(), 2u);
+    Check(Marshal.ReadInt32(SampleCoreConverter.LoadGrammar(1)), 14);
+    Check(Marshal.ReadInt32(SampleCoreConverter.LoadGrammar(1, live.Token)), 14);
+    Check(string.Join(",", await SampleCoreConverter.SnoozeAsync(1)), "1,1");
+    Check(string.Join(",", await SampleCoreConverter.SnoozeAsync(2, live.Token)), "2,2");
 }
 
 Console.WriteLine($"cancellation: {checks} checks passed");

@@ -43,6 +43,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   C ABI, a trait with no usable callback, and (Go, Java, C#) a function returning something the wrapper cannot decode.
   Go keeps its plain wrapper for such a function, with a warning, when another function runs the visitor.
 ### Fixed
+### Added
+
+- Java: async static factories and async functions returning a capsule type gain the `NativeCancellationToken`
+  overload (#1244).
+- C#: async functions returning `byte[]` or a capsule type, and async static `new` constructors, gain a
+  `CancellationToken` overload (#1244).
+
+### Fixed
+
+- Java, C#: a data-carrying enum parameter did not compile, or failed when called. It is now passed like a record.
+- Go: functions and methods taking or returning a serde data-carrying enum were silently left out of the package, and
+  so were static methods returning a unit-variant enum.
+- Zig: the module did not compile for an enum parameter on a free function or an optional or static one, an enum
+  return, a data-carrying enum, or a parameter named like a method or local. A static method that does not return its
+  own type was generated as a factory.
+- Java, C#, Go: an absent optional `bool` argument reached Rust as `false` (Java, C#) or `true` (Go) instead of `None`.
+- Go: an unknown value of an optional enum was silently treated as absent. It is now an error.
+- FFI: the generated crate did not compile for an async function returning a capsule type, or for an optional `bool`
+  parameter of a static method returning its own type.
+- Java: a capsule type made every native call fail, looking for a `_free` symbol the FFI crate does not export, and
+  the `*Async` wrapper of a function returning one did not compile.
+- C#: an async function returning `byte[]` ran on the calling thread.
+- C e2e: an omitted optional enum, number, `bool` or `Duration` argument was rendered as a value or `NULL` instead of
+  the C ABI's `None`.
 
 - Java: a static method on an opaque type that returns something other than that type was generated as a factory. It
   was declared to return the type and failed when called. It now returns its own type, and a fallible async one gains

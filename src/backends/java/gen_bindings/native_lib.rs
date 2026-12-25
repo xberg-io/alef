@@ -148,7 +148,7 @@ pub(crate) fn gen_native_lib(
         .map(|c| c.exclude_functions.iter().cloned().collect())
         .unwrap_or_default();
 
-    let enum_names: AHashSet<String> = api.enums.iter().map(|e| e.name.clone()).collect();
+    let enum_names = scalar_param_enums(api);
 
     let mut function_handles = Vec::new();
     let mut optional_symbols = BTreeSet::new();
@@ -352,6 +352,13 @@ pub(crate) fn gen_native_lib(
         .iter()
         .filter(|t| should_emit_from_json_handle(t))
         .map(|t| t.name.clone())
+        // A data-carrying enum crosses as a handle built from JSON, like a record. ~keep
+        .chain(
+            api.enums
+                .iter()
+                .filter(|e| e.has_serde && !enum_names.contains(&e.name))
+                .map(|e| e.name.clone()),
+        )
         .collect();
 
     let mut accessor_handles = Vec::new();
@@ -406,7 +413,13 @@ pub(crate) fn gen_native_lib(
             }
             _ => None,
         };
-        if let Some(name) = inner_named {
+        // A capsule return is the host's own pointer: there is no handle to read or free. ~keep
+        if let Some(name) = inner_named
+            && !config
+                .java
+                .as_ref()
+                .is_some_and(|java| java.capsule_types.contains_key(name.as_str()))
+        {
             let type_snake = name.to_snake_case();
             let type_upper = type_snake.to_uppercase();
 

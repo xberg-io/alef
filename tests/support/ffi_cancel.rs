@@ -50,11 +50,29 @@ sources = ["crates/sample-core/src/lib.rs"]
 [crates.ffi]
 prefix = "sample"
 
+[crates.ffi.capsule_types.Grammar]
+into_raw_type = "sample_core::RawGrammar"
+c_return_type = "SAMPLERawGrammar"
+
 [crates.java]
 package = "sample"
 
+[crates.java.capsule_types.Grammar]
+host_type = "java.lang.foreign.MemorySegment"
+construct_expr = "{ptr}"
+pointer_ownership = "borrowed_static"
+host_destructor = "none"
+abi_compatible = true
+
 [crates.csharp]
 namespace = "Sample"
+
+[crates.csharp.capsule_types.Grammar]
+host_type = "IntPtr"
+construct_expr = "{ptr}"
+pointer_ownership = "borrowed_static"
+host_destructor = "none"
+abi_compatible = true
 "#,
     )
     .expect("configuration");

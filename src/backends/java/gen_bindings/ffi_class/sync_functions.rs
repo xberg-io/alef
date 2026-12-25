@@ -415,6 +415,7 @@ pub(super) fn gen_sync_function_method_with_visitor(out: &mut String, params: Sy
                 config: capsule_config,
                 split_bytes,
                 scalar_enums,
+                cancellable: false,
             },
         );
     }
@@ -441,8 +442,25 @@ pub(super) fn gen_sync_function_method_with_visitor(out: &mut String, params: Sy
 }
 
 /// The overload taking a `NativeCancellationToken`, for a function the caller has already
-/// established is eligible, so it is neither a capsule, a visitor nor a batch function.
+/// established is eligible, so it is neither a visitor nor a batch function.
 pub(super) fn gen_cancellable_sync_function_method(out: &mut String, params: SyncFunctionMethodWithVisitorParams<'_>) {
+    if let Some(config) = capsule_return_config(params.func, params.capsule_types) {
+        return gen_capsule_function_method(
+            out,
+            CapsuleFunctionMethodParams {
+                func: params.func,
+                prefix: params.prefix,
+                class_name: params.class_name,
+                opaque_types: params.opaque_types,
+                bridge_param_names: params.bridge_param_names,
+                bridge_type_aliases: params.bridge_type_aliases,
+                config,
+                split_bytes: params.split_bytes,
+                scalar_enums: params.scalar_enums,
+                cancellable: true,
+            },
+        );
+    }
     emit_regular_sync_method(
         out,
         RegularSyncMethodParams {
@@ -573,6 +591,7 @@ pub(super) struct CapsuleFunctionMethodParams<'a> {
     pub(super) config: &'a HostCapsuleTypeConfig,
     pub(super) split_bytes: &'a SplitBytesTypes,
     pub(super) scalar_enums: &'a AHashSet<String>,
+    pub(super) cancellable: bool,
 }
 
 /// Generate a Java wrapper for a function returning a host-native capsule (Language) type.
@@ -591,17 +610,18 @@ pub(super) fn gen_capsule_function_method(out: &mut String, params: CapsuleFunct
         config,
         split_bytes,
         scalar_enums,
+        cancellable,
     } = params;
     let Some(return_type) = required_capsule_return_type(out, config) else {
         return;
     };
-    emit_method_header(
-        out,
-        func,
-        class_name,
-        &return_type,
-        &public_params(func, bridge_param_names, bridge_type_aliases),
-    );
+    emit_method_header(out, func, class_name, &return_type, &{
+        let mut signature = public_params(func, bridge_param_names, bridge_type_aliases);
+        if cancellable {
+            signature.push(cancellation::PARAMETER.to_string());
+        }
+        signature
+    });
     emit_try_and_marshalling(
         out,
         func,
@@ -613,8 +633,11 @@ pub(super) fn gen_capsule_function_method(out: &mut String, params: CapsuleFunct
         scalar_enums,
         None,
     );
-    let call_args = ffi_call_args(func, opaque_types, bridge_param_names, bridge_type_aliases, None);
-    emit_capsule_result_call(out, func, prefix, &call_args);
+    let mut call_args = ffi_call_args(func, opaque_types, bridge_param_names, bridge_type_aliases, None);
+    if cancellable {
+        call_args.push(cancellation::ARGUMENT.to_string());
+    }
+    emit_capsule_result_call(out, func, prefix, cancellable, &call_args);
     emit_capsule_construct(out, config, class_name);
 }
 
@@ -634,8 +657,19 @@ fn required_capsule_return_type(out: &mut String, config: &HostCapsuleTypeConfig
     }
 }
 
-fn emit_capsule_result_call(out: &mut String, func: &FunctionDef, prefix: &str, call_args: &[String]) {
-    let ffi_handle = format!("NativeLib.{}_{}", prefix.to_uppercase(), func.name.to_uppercase());
+fn emit_capsule_result_call(
+    out: &mut String,
+    func: &FunctionDef,
+    prefix: &str,
+    cancellable: bool,
+    call_args: &[String],
+) {
+    let suffix = if cancellable { cancellation::HANDLE_SUFFIX } else { "" };
+    let ffi_handle = format!(
+        "NativeLib.{}_{}{suffix}",
+        prefix.to_uppercase(),
+        func.name.to_uppercase()
+    );
     out.push_str(&crate::backends::java::template_env::render(
         "ffi_result_ptr_call.jinja",
         crate::alef_context! {
@@ -746,6 +780,7 @@ mod capsule_tests {
                 config: &cfg,
                 split_bytes: &SplitBytesTypes::default(),
                 scalar_enums: &AHashSet::new(),
+                cancellable: false,
             },
         );
         assert!(
@@ -775,6 +810,7 @@ mod capsule_tests {
                 config: &cfg,
                 split_bytes: &SplitBytesTypes::default(),
                 scalar_enums: &AHashSet::new(),
+                cancellable: false,
             },
         );
         assert!(
@@ -804,6 +840,7 @@ mod capsule_tests {
                 config: &cfg,
                 split_bytes: &SplitBytesTypes::default(),
                 scalar_enums: &AHashSet::new(),
+                cancellable: false,
             },
         );
         assert!(

@@ -34,6 +34,30 @@ func number[T any](value T, err error) string {
 	return fmt.Sprint(value)
 }
 
+func figure(value *sample.Figure, err error) string {
+	if err != nil {
+		return err.Error()
+	}
+	switch shape := (*value).(type) {
+	case sample.FigureDot:
+		return "dot"
+	case sample.FigureLine:
+		return fmt.Sprintf("line %d", shape.Length)
+	default:
+		return fmt.Sprintf("unexpected %T", shape)
+	}
+}
+
+func pace(value *sample.Pace, err error) string {
+	if err != nil {
+		return err.Error()
+	}
+	if value == nil {
+		return "none"
+	}
+	return string(*value)
+}
+
 func main() {
 	zero, five := uint64(0), uint64(5)
 	check(show(sample.FreeSpan(nil)), "none")
@@ -47,5 +71,25 @@ func main() {
 	fast := sample.PaceFast
 	check(number(sample.FreePace(nil)), "0")
 	check(number(sample.FreePace(&fast)), "2")
+	unknown := sample.Pace("medium")
+	check(number(sample.FreePace(&unknown)), `invalid Pace "medium"`)
+
+	on, off := true, false
+	check(number(sample.FreeFlag(nil)), "9")
+	check(number(sample.FreeFlag(&off)), "0")
+	check(number(sample.FreeFlag(&on)), "1")
+
+	var line sample.Figure = sample.FigureLine{Length: 5}
+	check(number(sample.FreeMeasure(nil)), "0")
+	check(number(sample.FreeMeasure(&line)), "105")
+	check(figure(sample.FreeEcho(line)), "line 5")
+	check(figure(sample.FreeEcho(sample.FigureDot{})), "dot")
+	check(number(timer.Measure(line)), "105")
+	check(pace(sample.FreeKeep(nil)), "none")
+	check(pace(sample.FreeKeep(&fast)), "Fast")
+	check(pace(timer.Pace(sample.PaceSlow)), "Slow")
+	check(pace(sample.TimerPreset(sample.PaceFast)), "Fast")
+	check(number(sample.TimerRate(nil)), "0")
+	check(number(sample.TimerRate(&fast)), "2")
 	fmt.Printf("absent arguments: %d checks passed\n", checks)
 }

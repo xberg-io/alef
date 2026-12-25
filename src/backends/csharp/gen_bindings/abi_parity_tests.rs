@@ -339,7 +339,7 @@ fn should_pass_a_bool_argument_as_the_c_int_the_declaration_expects() {
         super::marshalling::native_call_arg(&optional_bool.ty, "verbose", optional_bool.optional, &HashSet::new());
 
     assert_eq!(required, "(verbose ? 1 : 0)");
-    assert_eq!(optional, "((verbose ?? false) ? 1 : 0)");
+    assert_eq!(optional, "(verbose == null ? -1 : (verbose == true ? 1 : 0))");
 }
 
 /// Return-position parity for `Optional<T>`.

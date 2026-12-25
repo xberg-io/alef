@@ -38,6 +38,17 @@ pub(super) fn is_handle_type(ty: &TypeRef) -> bool {
 /// return-position boxing, but the excluded-fieldless filter here routed its C# wrapper straight
 /// to `Marshal.PtrToStringUTF8(nativeResult)` on the raw `ulong` handle — the CS1503
 /// `ulong`-to-`nint` defect that broke that consumer's v1.17.3 C# NuGet build. ~keep
+/// The enums a parameter passes by value, as their `int` discriminant. Every other enum parameter is
+/// a handle built from JSON, like a record.
+pub(super) fn value_enum_names(api: &ApiSurface) -> HashSet<String> {
+    let scalar = crate::backends::ffi::type_map::scalar_c_abi_param_named_types(api);
+    api.enums
+        .iter()
+        .filter(|e| scalar.contains(&e.name))
+        .map(|e| csharp_type_name(&e.name))
+        .collect()
+}
+
 pub(super) fn enum_names_with_data_variants(api: &ApiSurface) -> HashSet<String> {
     api.enums
         .iter()
@@ -352,7 +363,7 @@ pub(super) fn native_call_arg(
         }
         TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool) => {
             if optional {
-                format!("(({param_name} ?? false) ? 1 : 0)")
+                format!("({param_name} == null ? -1 : ({param_name} == true ? 1 : 0))")
             } else {
                 format!("({param_name} ? 1 : 0)")
             }

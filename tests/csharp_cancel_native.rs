@@ -8,6 +8,8 @@ use alef::core::backend::Backend;
 use ffi_cancel::{run, write};
 
 const SHAPES: &str = include_str!("fixtures/ffi_cancel/shapes.rs.txt");
+/// Factories, capsule pointers and byte results, which only these hosts give a token.
+const WRAPPERS: &str = include_str!("fixtures/ffi_cancel/wrappers.rs.txt");
 const PROBE: &str = include_str!("fixtures/ffi_cancel/Probe.cs");
 
 const CSPROJ: &str = r#"<Project Sdk="Microsoft.NET.Sdk">
@@ -25,7 +27,7 @@ const CSPROJ: &str = r#"<Project Sdk="Microsoft.NET.Sdk">
 fn cancellation_token_cancels_running_calls_in_csharp() {
     let directory = tempfile::tempdir().expect("native fixture");
     let root = directory.path();
-    let (api, config) = ffi_cancel::prepare(root, SHAPES);
+    let (api, config) = ffi_cancel::prepare(root, &format!("{SHAPES}{WRAPPERS}"));
     let library = ffi_cancel::build_library(root, &api, &config);
 
     let project = root.join("probe");
@@ -43,5 +45,5 @@ fn cancellation_token_cancels_running_calls_in_csharp() {
         .arg("run")
         .env("SAMPLE_FFI_LIBRARY", &library)
         .current_dir(&project));
-    assert_eq!(output.trim_end(), "cancellation: 53 checks passed");
+    assert_eq!(output.trim_end(), "cancellation: 92 checks passed");
 }

@@ -82,7 +82,7 @@ pub(in crate::backends::csharp::gen_bindings) fn gen_wrapper_class(
     );
     out.push('\n');
 
-    let enum_names: HashSet<String> = api.enums.iter().map(|e| csharp_type_name(&e.name)).collect();
+    let enum_names = super::super::marshalling::value_enum_names(api);
 
     let true_opaque_types: HashSet<String> = api
         .types
@@ -111,12 +111,13 @@ pub(in crate::backends::csharp::gen_bindings) fn gen_wrapper_class(
             ));
         } else if is_capsule_function(func, capsule_types) {
             if let Some(cfg) = get_capsule_config(func, capsule_types) {
-                out.push_str(&super::wrappers::gen_capsule_function_wrapper(
-                    func,
-                    exception_name,
-                    prefix,
-                    cfg,
-                ));
+                let capsule = |cancellable| {
+                    super::wrappers::gen_capsule_function_wrapper(func, exception_name, prefix, cfg, cancellable)
+                };
+                out.push_str(&capsule(false));
+                if super::super::cancellation::function_is_cancellable(func, api, prefix, trait_bridges) {
+                    out.push_str(&capsule(true));
+                }
             }
         } else {
             out.push_str(&gen_wrapper_function(
@@ -134,7 +135,7 @@ pub(in crate::backends::csharp::gen_bindings) fn gen_wrapper_class(
                 crate::codegen::shared::split_bytes_owned_param(func, api, prefix),
                 native_decode_plan,
             ));
-            if super::super::cancellation::function_is_cancellable(func, api, prefix, trait_bridges, capsule_types) {
+            if super::super::cancellation::function_is_cancellable(func, api, prefix, trait_bridges) {
                 out.push_str(&gen_wrapper_function_variant(
                     func,
                     exception_name,

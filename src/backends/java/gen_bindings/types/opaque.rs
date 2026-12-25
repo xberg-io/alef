@@ -14,8 +14,8 @@ use crate::backends::java::gen_bindings::marshal::{
 
 mod extended;
 use extended::{
-    StaticFactoryMethodParams, gen_static_factory_method, gen_streaming_helpers, gen_streaming_method,
-    param_needs_null_check,
+    StaticFactoryMethodParams, gen_cancellable_static_factory_method, gen_static_factory_method, gen_streaming_helpers,
+    gen_streaming_method, param_needs_null_check,
 };
 mod instance;
 #[cfg(test)]
@@ -115,18 +115,19 @@ fn emit_opaque_class_methods(
         }
     }
     for method in &methods.static_factory_methods {
-        gen_static_factory_method(
-            body,
-            StaticFactoryMethodParams {
-                method,
-                class_name: &typ.name,
-                prefix: naming.prefix,
-                owner_snake: naming.type_snake,
-                main_class: naming.main_class,
-                enum_names: type_names.enum_names,
-                opaque_type_names: type_names.opaque_type_names,
-            },
-        );
+        let params = || StaticFactoryMethodParams {
+            method,
+            class_name: &typ.name,
+            prefix: naming.prefix,
+            owner_snake: naming.type_snake,
+            main_class: naming.main_class,
+            enum_names: type_names.enum_names,
+            opaque_type_names: type_names.opaque_type_names,
+        };
+        gen_static_factory_method(body, params());
+        if cancellation::method_is_cancellable(method) {
+            gen_cancellable_static_factory_method(body, params());
+        }
     }
 }
 

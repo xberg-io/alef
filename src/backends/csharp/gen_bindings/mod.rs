@@ -354,7 +354,6 @@ impl Backend for CsharpBackend {
             api,
             &prefix,
             &csharp_trait_bridges,
-            &capsule_types,
             &streaming_methods,
             &exclude_functions,
         ) {
@@ -616,6 +615,7 @@ impl Backend for CsharpBackend {
 
         let enum_names: HashSet<String> = api.enums.iter().map(|e| csharp_type_name(&e.name)).collect();
         let enum_data_variant_names = enum_names_with_data_variants(api);
+        let value_enum_names = marshalling::value_enum_names(api);
 
         for typ in api.types.iter().filter(|typ| !typ.is_trait) {
             if typ.is_opaque {
@@ -628,7 +628,7 @@ impl Backend for CsharpBackend {
                         &api.types,
                         &namespace,
                         &exception_class_name,
-                        &enum_names,
+                        &value_enum_names,
                         &streaming_methods,
                         &streaming_methods_meta,
                         &all_opaque_type_names,
@@ -702,6 +702,7 @@ impl Backend for CsharpBackend {
                         &namespace,
                         &prefix,
                         &enum_names,
+                        &value_enum_names,
                         &complex_enums,
                         &custom_converter_enums,
                         &lang_rename_all,

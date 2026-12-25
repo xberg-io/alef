@@ -407,7 +407,7 @@ pub(super) fn gen_native_methods_with_dto_constructors(
                     Some(&param.name),
                 ));
             }
-            if super::cancellation::function_is_cancellable(func, api, prefix, trait_bridges, capsule_types) {
+            if super::cancellation::function_is_cancellable(func, api, prefix, trait_bridges) {
                 let mut cancellable = func.clone();
                 cancellable.name.push_str("_cancellable");
                 out.push_str(&super::cancellation::with_token_parameter(&gen_pinvoke_for_func(
@@ -718,14 +718,7 @@ pub(super) fn gen_native_methods_with_dto_constructors(
 
     super::native_decode::append_native_methods(&mut out, &mut emitted, api, native_decode_plan, prefix);
 
-    if super::cancellation::has_cancellable_calls(
-        api,
-        prefix,
-        trait_bridges,
-        capsule_types,
-        streaming_methods,
-        exclude_functions,
-    ) {
+    if super::cancellation::has_cancellable_calls(api, prefix, trait_bridges, streaming_methods, exclude_functions) {
         out.push_str(&super::pinvoke::cancel_token_declarations(prefix));
     }
 

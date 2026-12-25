@@ -272,7 +272,7 @@ fn optional_primitive_carrier(primitive: &PrimitiveType) -> (&'static str, &'sta
         PrimitiveType::I8 => ("byte", "Byte.MAX_VALUE"),
         PrimitiveType::F32 => ("float", "Float.NaN"),
         PrimitiveType::F64 => ("double", "Double.NaN"),
-        PrimitiveType::Bool => ("int", "0"),
+        PrimitiveType::Bool => ("int", "-1"),
     }
 }
 

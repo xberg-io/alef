@@ -13,6 +13,8 @@ pub(super) fn gen_async_wrapper_method(
     bridge_param_names: &HashSet<String>,
     bridge_type_aliases: &HashSet<String>,
     opaque_types: &AHashSet<String>,
+    // The host type a capsule function returns, in place of the IR's return type.
+    host_return_type: Option<&str>,
 ) {
     let params: Vec<String> = func
         .params
@@ -33,6 +35,7 @@ pub(super) fn gen_async_wrapper_method(
     let writeback = mut_writeback::writeback_param(&func.params, &func.return_type, opaque_types);
     let return_type = match writeback {
         Some(wb) => java_boxed_type(&wb.ty).to_string(),
+        None if host_return_type.is_some() => host_return_type.unwrap_or_default().to_string(),
         None => match &func.return_type {
             TypeRef::Unit => "Void".to_string(),
             other => java_boxed_type(other).to_string(),
@@ -105,7 +108,14 @@ mod tests {
         let mut out = String::new();
         let bridge_param_names = HashSet::new();
         let bridge_type_aliases = HashSet::new();
-        gen_async_wrapper_method(&mut out, func, &bridge_param_names, &bridge_type_aliases, opaque_types);
+        gen_async_wrapper_method(
+            &mut out,
+            func,
+            &bridge_param_names,
+            &bridge_type_aliases,
+            opaque_types,
+            None,
+        );
         out
     }
 

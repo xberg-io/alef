@@ -84,14 +84,22 @@ pub(in crate::backends::csharp::gen_bindings) fn gen_opaque_handle(
         }
         if is_static_constructor(method, &typ.name) {
             out.push('\n');
-            out.push_str(&gen_opaque_static_constructor(
-                method,
-                &class_name,
-                exception_name,
-                types,
-                enum_names,
-                true_opaque_types,
-            ));
+            let constructor = |cancellable| {
+                gen_opaque_static_constructor(
+                    method,
+                    &class_name,
+                    exception_name,
+                    types,
+                    enum_names,
+                    true_opaque_types,
+                    cancellable,
+                )
+            };
+            out.push_str(&constructor(false));
+            if super::super::cancellation::method_is_cancellable(method) {
+                out.push('\n');
+                out.push_str(&constructor(true));
+            }
             continue;
         }
         out.push('\n');
