@@ -2,8 +2,11 @@
 
 use std::collections::HashSet;
 
+use super::CsharpBackend;
 use super::native_decode::*;
-use crate::core::ir::{ApiSurface, EnumDef, FieldDef, PrimitiveType, TypeDef, TypeRef};
+use crate::core::backend::Backend;
+use crate::core::config::NewAlefConfig;
+use crate::core::ir::{ApiSurface, EnumDef, FieldDef, MethodDef, PrimitiveType, ReceiverKind, TypeDef, TypeRef};
 
 fn field(name: &str, ty: TypeRef) -> FieldDef {
     FieldDef {
@@ -229,4 +232,69 @@ fn native_methods_declare_every_accessor_the_decoder_calls() {
         out.contains("internal static extern IntPtr MetadataToJson(ulong ptr);"),
         "the JSON fallback needs the per-type ToJson companion:\n{out}"
     );
+}
+
+/// Decoding can throw, so every method returning a decoded record frees the native handle in a
+/// `finally`; a plain call after the decode would leak it on the throwing path.
+#[test]
+fn a_record_returned_by_handle_is_freed_even_when_decoding_throws() {
+    let mut api = extraction_api();
+    let image = api
+        .types
+        .iter_mut()
+        .find(|typ| typ.name == "ExtractedImage")
+        .expect("fixture record");
+    let returns_self = |name: &str| MethodDef {
+        name: name.to_string(),
+        return_type: TypeRef::Named("ExtractedImage".to_string()),
+        ..MethodDef::default()
+    };
+    image.methods = vec![
+        MethodDef {
+            is_static: true,
+            ..returns_self("blank")
+        },
+        MethodDef {
+            receiver: Some(ReceiverKind::Ref),
+            error_type: Some("Error".to_string()),
+            ..returns_self("normalized")
+        },
+    ];
+    let config: NewAlefConfig = toml::from_str(
+        "[workspace]\nlanguages = [\"ffi\", \"csharp\"]\n[[crates]]\nname = \"demo\"\nsources = [\"src/lib.rs\"]\n",
+    )
+    .expect("fixture config");
+    let config = config.resolve().expect("fixture config resolves").remove(0);
+    let files = CsharpBackend
+        .generate_bindings(&api, &config)
+        .expect("C# bindings generate");
+    let record_file = files
+        .iter()
+        .find(|file| file.path.ends_with("ExtractedImage.cs"))
+        .expect("record file");
+
+    let guarded_return = |indent: &str| {
+        [
+            "try",
+            "{",
+            "    return NativeDecoders.ExtractedImageFromHandle(nativeResult);",
+            "}",
+            "finally",
+            "{",
+            "    NativeMethods.ExtractedImageFree(nativeResult);",
+            "}",
+        ]
+        .map(|line| format!("{indent}{line}\n"))
+        .concat()
+    };
+    let code = &record_file.content;
+    // Infallible static method, then the instance method nested in its receiver-handle `try`.
+    assert_eq!(code.matches(&guarded_return("        ")).count(), 1, "{code}");
+    assert_eq!(code.matches(&guarded_return("            ")).count(), 1, "{code}");
+    assert_eq!(
+        code.matches("ExtractedImageFromHandle(nativeResult)").count(),
+        2,
+        "{code}"
+    );
+    assert_eq!(code.matches("ExtractedImageFree(nativeResult)").count(), 2, "{code}");
 }
