@@ -223,7 +223,7 @@ mod variant_constructor_tests {
             ..Default::default()
         };
         let code = run(&def, &m);
-        assert!(code.contains("pub fn _factory_fill(color: String) -> Self"), "{code}");
+        assert!(code.contains("pub fn _factory_fill(color: String) -> PhpResult<Self>"), "{code}");
         assert!(
             code.contains("let color_core"),
             "must use the shared _core let binding: {code}"
