@@ -199,7 +199,7 @@ fn marshal_instance_params(
 }
 
 /// The IR marks an optional parameter on the field, not in the type. ~keep
-fn effective_param_type(param: &crate::core::ir::ParamDef) -> TypeRef {
+pub(super) fn effective_param_type(param: &crate::core::ir::ParamDef) -> TypeRef {
     match &param.ty {
         ty if param.optional && !matches!(ty, TypeRef::Optional(_)) => TypeRef::Optional(Box::new(ty.clone())),
         ty => ty.clone(),
@@ -245,35 +245,25 @@ fn marshal_instance_param(
 
 /// Declare the carrier of a parameter the C ABI takes by value: an enum's ordinal, or an optional
 /// scalar with its `None` sentinel. Returns the carrier's name, or `None` for any other type.
-fn marshal_scalar_param(
+pub(super) fn marshal_scalar_param(
     out: &mut String,
     ty: &TypeRef,
     param_name: &str,
     c_name: &str,
     enum_names: &AHashSet<String>,
 ) -> Option<String> {
-    let (inner, optional) = match ty {
-        TypeRef::Optional(inner) => (inner.as_ref(), true),
-        other => (other, false),
-    };
-    match inner {
-        TypeRef::Named(name) if enum_names.contains(name) => {
-            out.push_str(&crate::backends::java::template_env::render(
-                "stream_method_enum_param.jinja",
-                crate::alef_context! { c_name, enum_expr => enum_carrier(param_name, optional) },
-            ));
-        }
-        TypeRef::Primitive(primitive) if optional => {
-            marshal_optional_primitive(out, param_name, primitive);
-            return Some(format!("c{param_name}"));
-        }
-        TypeRef::Duration if optional => {
-            marshal_optional_primitive(out, param_name, &PrimitiveType::U64);
-            return Some(format!("c{param_name}"));
-        }
+    if marshal_enum_ordinal(out, ty, param_name, c_name, enum_names) {
+        return Some(c_name.to_owned());
+    }
+    match ty {
+        TypeRef::Optional(inner) => match inner.as_ref() {
+            TypeRef::Primitive(primitive) => marshal_optional_primitive(out, param_name, primitive),
+            TypeRef::Duration => marshal_optional_primitive(out, param_name, &PrimitiveType::U64),
+            _ => return None,
+        },
         _ => return None,
     }
-    Some(c_name.to_owned())
+    Some(format!("c{param_name}"))
 }
 
 fn emit_string_param(out: &mut String, template: &str, c_name: &str, param_name: &str) {
@@ -650,14 +640,6 @@ fn emit_instance_catch(out: &mut String, method: &MethodDef, symbols: &InstanceM
             method_name => symbols.method_name,
         },
     ));
-}
-
-fn enum_carrier(param_name: &str, optional: bool) -> String {
-    if optional {
-        format!("{param_name} != null ? {param_name}.ordinal() : -1")
-    } else {
-        format!("{param_name}.ordinal()")
-    }
 }
 
 pub(super) struct InstanceMethodParams<'a> {

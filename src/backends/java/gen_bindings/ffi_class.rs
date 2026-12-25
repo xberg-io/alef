@@ -5,7 +5,7 @@ use ahash::{AHashMap, AHashSet};
 use heck::ToSnakeCase;
 use std::collections::{HashMap, HashSet};
 
-use super::marshal::{gen_helper_methods, split_bytes_types};
+use super::marshal::{gen_helper_methods, scalar_param_enums, split_bytes_types};
 
 mod async_wrappers;
 mod conversion_internals;
@@ -86,6 +86,7 @@ pub(crate) fn gen_main_class(
         .collect();
 
     let split_bytes = split_bytes_types(api);
+    let scalar_enums = scalar_param_enums(api);
     let native_plan = crate::backends::java::gen_bindings::native_decode::plan(api);
 
     let clear_fn_handles: AHashMap<String, String> = config
@@ -124,6 +125,7 @@ pub(crate) fn gen_main_class(
                 visitor_bridge: visitor_bridge_for_function(func, config).as_ref(),
                 capsule_types,
                 split_bytes: &split_bytes,
+                scalar_enums: &scalar_enums,
                 owned_batch_param: crate::codegen::shared::split_bytes_batch_param(func, api, prefix),
             },
         );
@@ -145,6 +147,7 @@ pub(crate) fn gen_main_class(
                     visitor_bridge: None,
                     capsule_types,
                     split_bytes: &split_bytes,
+                    scalar_enums: &scalar_enums,
                     owned_batch_param: None,
                 },
             );
@@ -166,6 +169,7 @@ pub(crate) fn gen_main_class(
                     bridge_param_names,
                     bridge_type_aliases,
                     split_bytes: &split_bytes,
+                    scalar_enums: &scalar_enums,
                 };
                 body.push_str(&gen_convert_with_visitor_internal_method(
                     func,

@@ -145,21 +145,33 @@ fn marshal_factory_param(
 ) -> Option<String> {
     let param_name = param.name.to_lower_camel_case();
     let c_name = format!("c{}", to_class_name(&param.name));
-    match &param.ty {
+    let ty = effective_param_type(param);
+    if let Some(carrier) = marshal_scalar_param(out, &ty, &param_name, &c_name, context.enum_names) {
+        return Some(carrier);
+    }
+    match &ty {
         TypeRef::String | TypeRef::Char => {
             emit_factory_string_param(out, "stream_method_string_param.jinja", &c_name, &param_name);
             Some(c_name)
         }
         TypeRef::Json => Some(param_name),
         TypeRef::Path => {
-            emit_factory_path_param(out, &c_name, &param_name);
+            emit_factory_path_param(out, "marshal_path.jinja", &c_name, &param_name);
             Some(c_name)
         }
         TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::String | TypeRef::Char | TypeRef::Json) => {
             emit_factory_string_param(out, "stream_method_optional_string_param.jinja", &c_name, &param_name);
             Some(c_name)
         }
+        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Path) => {
+            emit_factory_path_param(out, "marshal_optional_path.jinja", &c_name, &param_name);
+            Some(c_name)
+        }
         TypeRef::Named(type_name) => marshal_factory_named_param(out, param, type_name, context),
+        TypeRef::Optional(inner) => match inner.as_ref() {
+            TypeRef::Named(type_name) => marshal_factory_named_param(out, param, type_name, context),
+            _ => emit_unsupported_factory_marshalling(out, &param_name, context),
+        },
         TypeRef::Primitive(_) | TypeRef::Duration => Some(param_name),
         _ => emit_unsupported_factory_marshalling(out, &param_name, context),
     }
@@ -172,9 +184,9 @@ fn emit_factory_string_param(out: &mut String, template: &str, c_name: &str, par
     ));
 }
 
-fn emit_factory_path_param(out: &mut String, c_name: &str, param_name: &str) {
+fn emit_factory_path_param(out: &mut String, template: &str, c_name: &str, param_name: &str) {
     out.push_str(&crate::backends::java::template_env::render(
-        "marshal_path.jinja",
+        template,
         crate::alef_context! { cname => c_name, name => param_name },
     ));
 }
@@ -187,27 +199,13 @@ fn marshal_factory_named_param(
 ) -> Option<String> {
     let param_name = param.name.to_lower_camel_case();
     let c_name = format!("c{}", to_class_name(&param.name));
-    if context.enum_names.contains(type_name) {
-        emit_factory_enum_param(out, param.optional, &param_name, &c_name);
-    } else if context.opaque_type_names.contains(type_name) {
+    if context.opaque_type_names.contains(type_name) {
         emit_factory_opaque_param(out, param.optional, &param_name, &c_name);
         return Some(factory_opaque_arg(param.optional, &c_name));
     } else {
         emit_factory_record_param(out, param.optional, type_name, &param_name, &c_name, context);
     }
     Some(c_name)
-}
-
-fn emit_factory_enum_param(out: &mut String, optional: bool, param_name: &str, c_name: &str) {
-    let enum_expr = if optional {
-        format!("{param_name} != null ? {param_name}.ordinal() : -1")
-    } else {
-        format!("{param_name}.ordinal()")
-    };
-    out.push_str(&crate::backends::java::template_env::render(
-        "stream_method_enum_param.jinja",
-        crate::alef_context! { c_name, enum_expr },
-    ));
 }
 
 fn emit_factory_opaque_param(out: &mut String, optional: bool, param_name: &str, c_name: &str) {

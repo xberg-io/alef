@@ -1,4 +1,4 @@
-use crate::backends::java::type_map::{java_boxed_type, java_type};
+use crate::backends::java::type_map::{java_boxed_type, java_return_type, java_type};
 use crate::codegen::mut_writeback;
 use crate::codegen::naming::to_java_name;
 use crate::core::ir::{FunctionDef, TypeRef};
@@ -70,7 +70,12 @@ pub(super) fn gen_async_wrapper_method(
         out.push_str(&sync_method_name);
         out.push('(');
         out.push_str(&param_names.join(", "));
-        out.push_str(");\n");
+        // The sync method returns `Optional<T>`; the future is declared over a nullable `T`.
+        if java_return_type(&func.return_type).starts_with("Optional<") {
+            out.push_str(").orElse(null);\n");
+        } else {
+            out.push_str(");\n");
+        }
     }
     out.push_str("            } catch (Throwable e) {\n");
     out.push_str("                throw new CompletionException(e);\n");
@@ -194,6 +199,24 @@ mod tests {
             output.contains("return null;"),
             "owned param must not gain a write-back return:\n{output}"
         );
+    }
+
+    #[test]
+    fn should_unwrap_the_optional_result_when_an_async_function_returns_an_option() {
+        let func = FunctionDef {
+            name: "find_record".to_owned(),
+            return_type: TypeRef::Optional(Box::new(TypeRef::Named("Record".to_owned()))),
+            is_async: true,
+            ..FunctionDef::default()
+        };
+
+        let output = render(&func, &AHashSet::new());
+
+        assert!(
+            output.contains("CompletableFuture<Record> findRecordAsync()"),
+            "{output}"
+        );
+        assert!(output.contains("return findRecord().orElse(null);"), "{output}");
     }
 
     /// Negative control: a normal (non-`&mut`) async function that already returns a value

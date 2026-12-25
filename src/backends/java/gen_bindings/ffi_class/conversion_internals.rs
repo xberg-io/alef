@@ -22,6 +22,7 @@ pub(super) struct BridgeParamContext<'a> {
     /// Split-bytes records, so a visitor method's own input parameter uses the same byte-aware
     /// entry point as the sync wrapper instead of serialising the payload as a JSON int array. ~keep
     pub(super) split_bytes: &'a SplitBytesTypes,
+    pub(super) scalar_enums: &'a AHashSet<String>,
 }
 
 fn effective_param_type(param: &crate::core::ir::ParamDef) -> TypeRef {
@@ -89,6 +90,7 @@ fn emit_visitor_param_marshalling(out: &mut String, func: &FunctionDef, prefix: 
             prefix,
             "nativeResources",
             params.split_bytes,
+            params.scalar_enums,
         );
     }
 }
@@ -309,6 +311,7 @@ mod tests {
             bridge_param_names: &HashSet::new(),
             bridge_type_aliases: &HashSet::new(),
             split_bytes: &SplitBytesTypes::default(),
+            scalar_enums: &AHashSet::new(),
         };
         let generated = gen_convert_with_visitor_internal_method(&func, "SampleRs", "sample", &params, &bridge);
 
@@ -360,6 +363,7 @@ mod tests {
             bridge_param_names: &HashSet::new(),
             bridge_type_aliases: &HashSet::new(),
             split_bytes: &split_bytes,
+            scalar_enums: &AHashSet::new(),
         };
         let generated = gen_convert_with_visitor_internal_method(&func, "SampleRs", "sample", &params, &bridge);
 

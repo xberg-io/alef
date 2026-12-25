@@ -501,6 +501,7 @@ impl Backend for JavaBackend {
                     && !t.methods.iter().any(|m| m.name == "to_json")
             })
             .map(|t| t.name.clone())
+            .chain(api.enums.iter().filter(|e| e.has_serde).map(|e| e.name.clone()))
             .collect();
         for typ in api.types.iter().filter(|typ| !typ.is_trait) {
             if typ.is_opaque {

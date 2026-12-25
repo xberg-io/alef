@@ -140,6 +140,47 @@ public final class Probe {
             check(shapes.optionalPath(path), Optional.of(path));
             check(shapes.optionalPath(null, token), Optional.empty());
             check(shapes.optionalPath(path, token), Optional.of(path));
+
+            check(SampleCoreRs.freeMode(Mode.SLOW), 1);
+            check(SampleCoreRs.freeMode(Mode.FAST, token), 2);
+            check(SampleCoreRs.freeOptionalMode(null), 0);
+            check(SampleCoreRs.freeOptionalMode(Mode.FAST), 2);
+            check(SampleCoreRs.freeOptionalMode(null, token), 0);
+            check(SampleCoreRs.freeRank(Mode.FAST), 2);
+            check(SampleCoreRs.freeSpan(null), Optional.empty());
+            check(SampleCoreRs.freeSpan(0L), Optional.of(0L));
+
+            check(SampleCoreRs.freeCurrent(Mode.FAST), Mode.FAST);
+            check(SampleCoreRs.freeCurrent(Mode.SLOW, token), Mode.SLOW);
+            check(SampleCoreRs.freeMaybe(null), Optional.empty());
+            check(SampleCoreRs.freeMaybe(Mode.SLOW), Optional.of(Mode.SLOW));
+            check(Shapes.staticCurrent(Mode.FAST), Mode.FAST);
+            check(Shapes.staticCurrent(Mode.SLOW, token), Mode.SLOW);
+            check(Shapes.staticMaybe(null), Optional.empty());
+            check(Shapes.staticMaybe(Mode.FAST, token), Optional.of(Mode.FAST));
+            check(shapes.current(Mode.FAST), Mode.FAST);
+            check(shapes.current(Mode.SLOW, token), Mode.SLOW);
+            check(shapes.maybe(null), Optional.empty());
+            check(shapes.maybe(Mode.SLOW), Optional.of(Mode.SLOW));
+            check(shapes.kind(), Mode.FAST);
+        }
+        // `base` is a number that spells out the arguments the factory received.
+        try (var shapes = Shapes.seeded(null, null, null)) {
+            check(shapes.base(), 90);
+        }
+        try (var shapes = Shapes.seeded(Mode.FAST, 0L, path)) {
+            check(shapes.base(), 203);
+        }
+        try (var shapes = Shapes.placed(path, Mode.SLOW, null)) {
+            check(shapes.base(), 319);
+        }
+        try (var shapes = Shapes.placed(path, Mode.FAST, 0L)) {
+            check(shapes.base(), 320);
+        }
+        try (var absent = Shapes.open(null);
+                var present = Shapes.open(4L)) {
+            check(absent.base(), 9);
+            check(present.base(), 4);
         }
     }
 

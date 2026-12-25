@@ -319,10 +319,51 @@ fn marshal_optional(
             split_bytes,
         ),
         TypeRef::Primitive(primitive) => marshal_optional_primitive(out, name, primitive),
+        TypeRef::Duration => marshal_optional_primitive(out, name, &PrimitiveType::U64),
         _ => {}
     }
 }
 
+/// Declare `c_name` as the discriminant of an enum that crosses the C ABI by value, or `-1` for an
+/// absent one. Returns `false`, writing nothing, for any other type.
+pub(crate) fn marshal_enum_ordinal(
+    out: &mut String,
+    ty: &TypeRef,
+    name: &str,
+    c_name: &str,
+    enum_names: &AHashSet<String>,
+) -> bool {
+    let (inner, optional) = match ty {
+        TypeRef::Optional(inner) => (inner.as_ref(), true),
+        other => (other, false),
+    };
+    if !matches!(inner, TypeRef::Named(type_name) if enum_names.contains(type_name)) {
+        return false;
+    }
+    let enum_expr = if optional {
+        format!("{name} != null ? {name}.ordinal() : -1")
+    } else {
+        format!("{name}.ordinal()")
+    };
+    out.push_str(&crate::backends::java::template_env::render(
+        "stream_method_enum_param.jinja",
+        crate::alef_context! { c_name, enum_expr },
+    ));
+    true
+}
+
+/// Enums the FFI takes by value rather than as a handle built from JSON.
+pub(crate) fn scalar_param_enums(api: &crate::core::ir::ApiSurface) -> AHashSet<String> {
+    let scalar = crate::backends::ffi::type_map::scalar_c_abi_param_named_types(api);
+    api.enums
+        .iter()
+        .filter(|enum_def| scalar.contains(&enum_def.name))
+        .map(|enum_def| enum_def.name.clone())
+        .collect()
+}
+
+// ~keep Each argument is a different part of the emission context; see the free-function emitters.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn marshal_param_to_ffi(
     out: &mut String,
     name: &str,
@@ -331,7 +372,11 @@ pub(crate) fn marshal_param_to_ffi(
     prefix: &str,
     resources: &str,
     split_bytes: &SplitBytesTypes,
+    scalar_enums: &AHashSet<String>,
 ) {
+    if marshal_enum_ordinal(out, ty, name, &format!("c{name}"), scalar_enums) {
+        return;
+    }
     match ty {
         TypeRef::String | TypeRef::Char => render_marshaled_value(out, "marshal_string.jinja", name),
         TypeRef::Path => render_marshaled_value(out, "marshal_path.jinja", name),
@@ -411,7 +456,7 @@ pub(crate) fn ffi_param_args(name: &str, ty: &TypeRef, _opaque_types: &AHashSet<
             TypeRef::Json => {
                 vec![name.to_string()]
             }
-            TypeRef::Primitive(_) => vec!["c".to_string() + name],
+            TypeRef::Primitive(_) | TypeRef::Duration => vec!["c".to_string() + name],
             _ => vec![name.to_string()],
         },
         TypeRef::Primitive(PrimitiveType::Bool) => vec![format!("({name} ? 1 : 0)")],

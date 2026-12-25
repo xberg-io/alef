@@ -53,6 +53,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Optional<Long>`, not `OptionalLong`.
 - FFI: the generated crate did not compile for an optional enum parameter, an optional `Duration` parameter, or an
   async static method returning an optional number. A missing enum is `-1` and a missing duration is `u64::MAX`.
+- Java: a free function with a unit-variant enum parameter failed to load, looking for `_from_json` and `_free`
+  symbols that the FFI crate does not export. An absent `Option<Duration>` argument threw `NullPointerException`, and
+  the `*Async` wrapper of a function returning an `Option` did not compile.
+- Java: a function returning an enum failed when called, and a method of an opaque type returning a serde enum threw
+  "unsupported return shape".
+- FFI and Java: a static method returning its own type did not compile for an optional enum, optional number,
+  `Duration` or `PathBuf` parameter.
 
 ## [1.1.0] - 2026-12-25
 

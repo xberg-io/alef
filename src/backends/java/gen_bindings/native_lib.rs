@@ -10,6 +10,7 @@ use super::cancellation::{
 };
 use super::marshal::{
     gen_ffi_layout_with_enums, gen_function_descriptor, is_bytes_result, is_ffi_string_return, push_param_layouts,
+    scalar_param_enums,
 };
 use super::result_presence::presence_handle_declaration;
 
@@ -21,6 +22,12 @@ use super::result_presence::presence_handle_declaration;
 /// - Types with an existing `to_json` method do NOT get auto `_to_json` (method collision)
 fn should_emit_to_json_handle(typ: &TypeDef) -> bool {
     !typ.is_opaque && typ.has_serde && !typ.name.ends_with("Update") && !typ.methods.iter().any(|m| m.name == "to_json")
+}
+
+/// A returned value the FFI boxes, an enum included, is a handle that the `_to_json` and `_free`
+/// downcalls take as `ADDRESS`; only enum *parameters* cross by value.
+fn gen_return_layout(return_type: &TypeRef) -> String {
+    gen_ffi_layout_with_enums(return_type, &AHashSet::new())
 }
 
 /// Returns true if the FFI backend exports a `{type_name}_from_json` symbol for this type.
@@ -198,7 +205,7 @@ pub(crate) fn gen_native_lib(
             param_layouts.push("ValueLayout.ADDRESS".to_string());
             "ValueLayout.JAVA_LONG".to_string()
         } else {
-            gen_ffi_layout_with_enums(&func.return_type, &enum_names)
+            gen_return_layout(&func.return_type)
         };
 
         let layout_str = gen_function_descriptor(&return_layout, &param_layouts);
@@ -254,7 +261,7 @@ pub(crate) fn gen_native_lib(
                 owned_param_layouts.push("ValueLayout.ADDRESS".to_string());
                 "ValueLayout.JAVA_LONG".to_string()
             } else {
-                gen_ffi_layout_with_enums(&func.return_type, &enum_names)
+                gen_return_layout(&func.return_type)
             };
             let owned_layout = gen_function_descriptor(&owned_return_layout, &owned_param_layouts);
             function_handles.push(crate::backends::java::template_env::render(
@@ -433,6 +440,7 @@ pub(crate) fn gen_native_lib(
         }
     }
 
+    let scalar_enums = scalar_param_enums(api);
     for func in &api.functions {
         for param in &func.params {
             let inner_name = match &param.ty {
@@ -449,6 +457,7 @@ pub(crate) fn gen_native_lib(
             if let Some(name) = inner_name
                 && !opaque_type_names.contains(name.as_str())
                 && !bridge_type_aliases.contains(name.as_str())
+                && !scalar_enums.contains(name.as_str())
             {
                 let type_snake = name.to_snake_case();
                 let type_upper = type_snake.to_uppercase();
@@ -739,7 +748,7 @@ pub(crate) fn gen_native_lib(
                 param_layouts.push("ValueLayout.ADDRESS".to_string());
                 "ValueLayout.JAVA_LONG".to_string()
             } else {
-                gen_ffi_layout_with_enums(&method.return_type, &enum_names)
+                gen_return_layout(&method.return_type)
             };
             let layout_str = gen_function_descriptor(&return_layout, &param_layouts);
 

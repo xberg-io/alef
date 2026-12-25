@@ -9,7 +9,7 @@ use heck::{ToLowerCamelCase, ToSnakeCase};
 use crate::backends::java::gen_bindings::cancellation;
 use crate::backends::java::gen_bindings::helpers::{emit_javadoc_for_item, safe_java_method_name};
 use crate::backends::java::gen_bindings::marshal::{
-    is_ffi_string_return, java_ffi_return_cast, java_ffi_return_expr, marshal_optional_primitive,
+    is_ffi_string_return, java_ffi_return_cast, java_ffi_return_expr, marshal_enum_ordinal, marshal_optional_primitive,
 };
 
 mod extended;
@@ -20,7 +20,10 @@ use extended::{
 mod instance;
 #[cfg(test)]
 mod optional_bytes_result_tests;
-use instance::{InstanceMethodParams, gen_cancellable_instance_method, gen_instance_method};
+use instance::{
+    InstanceMethodParams, effective_param_type, gen_cancellable_instance_method, gen_instance_method,
+    marshal_scalar_param,
+};
 
 struct OpaqueClassMethods<'a> {
     streaming_adapters: Vec<&'a AdapterConfig>,

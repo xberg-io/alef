@@ -193,6 +193,7 @@ fn emit_try_and_marshalling(
     bridge_param_names: &HashSet<String>,
     bridge_type_aliases: &HashSet<String>,
     split_bytes: &SplitBytesTypes,
+    scalar_enums: &AHashSet<String>,
     owned_batch_param: Option<&ParamDef>,
 ) {
     let lease_resources = func
@@ -216,6 +217,7 @@ fn emit_try_and_marshalling(
         bridge_param_names,
         bridge_type_aliases,
         split_bytes,
+        scalar_enums,
         owned_batch_param,
     );
 }
@@ -230,6 +232,7 @@ fn emit_param_marshalling(
     bridge_param_names: &HashSet<String>,
     bridge_type_aliases: &HashSet<String>,
     split_bytes: &SplitBytesTypes,
+    scalar_enums: &AHashSet<String>,
     owned_batch_param: Option<&ParamDef>,
 ) {
     for param in &func.params {
@@ -272,6 +275,7 @@ fn emit_param_marshalling(
             prefix,
             "nativeResources",
             split_bytes,
+            scalar_enums,
         );
     }
 }
@@ -357,6 +361,7 @@ pub(super) fn gen_sync_function_method(out: &mut String, params: SyncFunctionMet
             visitor_bridge: None,
             capsule_types,
             split_bytes: &SplitBytesTypes::default(),
+            scalar_enums: &AHashSet::new(),
             owned_batch_param,
         },
     );
@@ -375,6 +380,7 @@ pub(super) struct SyncFunctionMethodWithVisitorParams<'a> {
     pub(super) visitor_bridge: Option<&'a VisitorFunctionBridge>,
     pub(super) capsule_types: &'a HashMap<String, HostCapsuleTypeConfig>,
     pub(super) split_bytes: &'a SplitBytesTypes,
+    pub(super) scalar_enums: &'a AHashSet<String>,
     pub(super) owned_batch_param: Option<&'a ParamDef>,
 }
 
@@ -392,6 +398,7 @@ pub(super) fn gen_sync_function_method_with_visitor(out: &mut String, params: Sy
         visitor_bridge,
         capsule_types,
         split_bytes,
+        scalar_enums,
         owned_batch_param,
     } = params;
 
@@ -407,6 +414,7 @@ pub(super) fn gen_sync_function_method_with_visitor(out: &mut String, params: Sy
                 bridge_type_aliases,
                 config: capsule_config,
                 split_bytes,
+                scalar_enums,
             },
         );
     }
@@ -425,6 +433,7 @@ pub(super) fn gen_sync_function_method_with_visitor(out: &mut String, params: Sy
             large_types,
             visitor_bridge,
             split_bytes,
+            scalar_enums,
             owned_batch_param,
         },
         false,
@@ -448,6 +457,7 @@ pub(super) fn gen_cancellable_sync_function_method(out: &mut String, params: Syn
             large_types: params.large_types,
             visitor_bridge: params.visitor_bridge,
             split_bytes: params.split_bytes,
+            scalar_enums: params.scalar_enums,
             owned_batch_param: params.owned_batch_param,
         },
         true,
@@ -466,6 +476,7 @@ struct RegularSyncMethodParams<'a> {
     large_types: &'a AHashSet<String>,
     visitor_bridge: Option<&'a VisitorFunctionBridge>,
     split_bytes: &'a SplitBytesTypes,
+    scalar_enums: &'a AHashSet<String>,
     owned_batch_param: Option<&'a ParamDef>,
 }
 
@@ -482,6 +493,7 @@ fn emit_regular_sync_method(out: &mut String, params: RegularSyncMethodParams<'_
         large_types,
         visitor_bridge,
         split_bytes,
+        scalar_enums,
         owned_batch_param,
     } = params;
     // A `&mut T` DTO parameter on a unit-returning function cannot be bound as an owned
@@ -510,6 +522,7 @@ fn emit_regular_sync_method(out: &mut String, params: RegularSyncMethodParams<'_
         bridge_param_names,
         bridge_type_aliases,
         split_bytes,
+        scalar_enums,
         owned_batch_param,
     );
     let mut invocation = SyncInvocation::new(SyncInvocationParams {
@@ -559,6 +572,7 @@ pub(super) struct CapsuleFunctionMethodParams<'a> {
     pub(super) bridge_type_aliases: &'a HashSet<String>,
     pub(super) config: &'a HostCapsuleTypeConfig,
     pub(super) split_bytes: &'a SplitBytesTypes,
+    pub(super) scalar_enums: &'a AHashSet<String>,
 }
 
 /// Generate a Java wrapper for a function returning a host-native capsule (Language) type.
@@ -576,6 +590,7 @@ pub(super) fn gen_capsule_function_method(out: &mut String, params: CapsuleFunct
         bridge_type_aliases,
         config,
         split_bytes,
+        scalar_enums,
     } = params;
     let Some(return_type) = required_capsule_return_type(out, config) else {
         return;
@@ -595,6 +610,7 @@ pub(super) fn gen_capsule_function_method(out: &mut String, params: CapsuleFunct
         bridge_param_names,
         bridge_type_aliases,
         split_bytes,
+        scalar_enums,
         None,
     );
     let call_args = ffi_call_args(func, opaque_types, bridge_param_names, bridge_type_aliases, None);
@@ -729,6 +745,7 @@ mod capsule_tests {
                 bridge_type_aliases: &HashSet::new(),
                 config: &cfg,
                 split_bytes: &SplitBytesTypes::default(),
+                scalar_enums: &AHashSet::new(),
             },
         );
         assert!(
@@ -757,6 +774,7 @@ mod capsule_tests {
                 bridge_type_aliases: &HashSet::new(),
                 config: &cfg,
                 split_bytes: &SplitBytesTypes::default(),
+                scalar_enums: &AHashSet::new(),
             },
         );
         assert!(
@@ -785,6 +803,7 @@ mod capsule_tests {
                 bridge_type_aliases: &HashSet::new(),
                 config: &cfg,
                 split_bytes: &SplitBytesTypes::default(),
+                scalar_enums: &AHashSet::new(),
             },
         );
         assert!(

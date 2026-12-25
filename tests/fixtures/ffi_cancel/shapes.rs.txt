@@ -22,6 +22,45 @@ impl Shapes {
         Self { base: 10 }
     }
 
+    /// Factories return their owner, so they take different emitters. `base` reports the arguments.
+    pub fn seeded(mode: Option<Mode>, count: Option<u64>, path: Option<PathBuf>) -> Self {
+        let path = path.map_or(0, |path| path.as_os_str().len() as u32);
+        Self { base: rank(mode) * 100 + count.map_or(9, |count| count as u32) * 10 + path }
+    }
+
+    pub fn placed(path: PathBuf, mode: Mode, span: Option<Duration>) -> Self {
+        let span = span.map_or(9, |span| span.as_millis() as u32);
+        Self { base: path.as_os_str().len() as u32 * 100 + rank(Some(mode)) * 10 + span }
+    }
+
+    pub async fn open(count: Option<u64>) -> Result<Self, NapError> {
+        Ok(Self { base: count.map_or(9, |count| count as u32) })
+    }
+
+    pub fn base(&self) -> u32 {
+        self.base
+    }
+
+    pub async fn static_current(mode: Mode) -> Result<Mode, NapError> {
+        Ok(mode)
+    }
+
+    pub async fn static_maybe(mode: Option<Mode>) -> Result<Option<Mode>, NapError> {
+        Ok(mode)
+    }
+
+    pub async fn current(&self, mode: Mode) -> Result<Mode, NapError> {
+        Ok(mode)
+    }
+
+    pub async fn maybe(&self, mode: Option<Mode>) -> Result<Option<Mode>, NapError> {
+        Ok(mode)
+    }
+
+    pub fn kind(&self) -> Mode {
+        Mode::Fast
+    }
+
     pub async fn static_mode(mode: Mode) -> Result<u32, NapError> {
         Ok(rank(Some(mode)))
     }
@@ -69,4 +108,28 @@ impl Shapes {
     pub async fn optional_path(&self, path: Option<PathBuf>) -> Result<Option<PathBuf>, NapError> {
         Ok(path)
     }
+}
+
+pub async fn free_mode(mode: Mode) -> Result<u32, NapError> {
+    Ok(rank(Some(mode)))
+}
+
+pub async fn free_optional_mode(mode: Option<Mode>) -> Result<u32, NapError> {
+    Ok(rank(mode))
+}
+
+pub fn free_rank(mode: Mode) -> u32 {
+    rank(Some(mode))
+}
+
+pub async fn free_current(mode: Mode) -> Result<Mode, NapError> {
+    Ok(mode)
+}
+
+pub async fn free_maybe(mode: Option<Mode>) -> Result<Option<Mode>, NapError> {
+    Ok(mode)
+}
+
+pub async fn free_span(span: Option<Duration>) -> Result<Option<Duration>, NapError> {
+    Ok(span)
 }
