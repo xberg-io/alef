@@ -342,3 +342,31 @@ fn options_field_bridge_releases_the_gvl_around_the_core_call() {
         "the detach must wrap the core call itself, not the conversion around it, got: {code}"
     );
 }
+
+#[test]
+fn should_reborrow_through_the_arc_when_a_bridge_function_borrows_an_optional_opaque_handle() {
+    let mut func = render_document_function();
+    func.params[1] = ParamDef {
+        name: "gauge".to_string(),
+        ty: TypeRef::Named("Gauge".to_string()),
+        optional: true,
+        is_ref: true,
+        ..ParamDef::default()
+    };
+
+    let code = gen_bridge_function(
+        &ApiSurface::default(),
+        &func,
+        0,
+        &function_param_bridge_config(),
+        &IdentityMapper,
+        &ahash::AHashSet::from_iter(["Gauge".to_string()]),
+        &std::collections::HashSet::new(),
+        "sample_core",
+    );
+
+    assert!(
+        code.contains("sample_core::render_document(visitor, gauge.as_ref().map(|v| &*v.inner))"),
+        "{code}"
+    );
+}

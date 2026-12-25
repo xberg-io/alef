@@ -118,7 +118,7 @@ pub fn gen_options_field_bridge_function(
         .map(|(_, p)| match &p.ty {
             TypeRef::Named(n) if opaque_types.contains(n.as_str()) => {
                 if p.optional {
-                    format!("{}.as_ref().map(|v| &v.inner)", p.name)
+                    crate::codegen::generators::binding_helpers::opaque_optional_arg(&p.name, p)
                 } else {
                     format!("&{}.inner", p.name)
                 }
@@ -127,7 +127,7 @@ pub fn gen_options_field_bridge_function(
             TypeRef::Optional(inner) => {
                 if let TypeRef::Named(n) = inner.as_ref() {
                     if opaque_types.contains(n.as_str()) {
-                        format!("{}.as_ref().map(|v| &v.inner)", p.name)
+                        crate::codegen::generators::binding_helpers::opaque_optional_arg(&p.name, p)
                     } else {
                         format!("{}.map(Into::into)", p.name)
                     }
