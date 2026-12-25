@@ -16,7 +16,8 @@ use crate::backends::zig::gen_bindings::result_presence::{METHOD_INDENT, Presenc
 
 use super::returns::method_unwrap_return_expr;
 use super::streaming::{StreamingContext, emit_opaque_streaming_method};
-use super::{OpaqueHandleContext, render};
+use super::{OpaqueHandleContext, render, unshadowed_params};
+use crate::backends::zig::gen_bindings::enum_return_expr;
 
 /// Emit a single method on an opaque handle wrapper struct.
 #[allow(clippy::too_many_arguments)]
@@ -34,6 +35,7 @@ pub(super) fn emit_opaque_method(
         streaming_item_types,
         enum_names,
         opaque_names,
+        top_level_names,
     } = *context;
     if let Some(item_type) = streaming_item_types.get(&method.name) {
         emit_opaque_streaming_method(
@@ -53,9 +55,14 @@ pub(super) fn emit_opaque_method(
 
     emit_cleaned_zig_doc(out, &method.doc, "    ");
 
-    let renamed_params = renamed_method_params(method);
+    let renamed_params = unshadowed_params(method, ty, top_level_names);
     let effective_params: &[ParamDef] = &renamed_params;
-    let params_str = method_params_signature(ty, effective_params, struct_names, enum_names);
+    let params_str = method_params_signature(
+        (!method.is_static).then_some(ty.name.as_str()),
+        effective_params,
+        struct_names,
+        enum_names,
+    );
 
     let zig_error_type = method
         .error_type
@@ -64,16 +71,28 @@ pub(super) fn emit_opaque_method(
     let return_ty = method_return_type(method, effective_params, struct_names, zig_error_type.as_ref());
     let emit_start = out.len();
 
-    out.push_str(&render(
-        "opaque_method_signature.jinja",
-        crate::alef_context! {
-            method_name => &method.name,
-            params => &params_str,
-            return_ty => &return_ty,
-        },
-    ));
-    out.push_str("        const handle = self._handle;\n");
-    out.push_str("        if (handle == 0) return error.HandleClosed;\n");
+    if method.is_static {
+        out.push_str(&render(
+            "opaque_static_signature.jinja",
+            crate::alef_context! {
+                method_snake => AsSnakeCase(&method.name).to_string(),
+                type_snake => type_snake,
+                params => &params_str,
+                return_ty => &return_ty,
+            },
+        ));
+    } else {
+        out.push_str(&render(
+            "opaque_method_signature.jinja",
+            crate::alef_context! {
+                method_name => &method.name,
+                params => &params_str,
+                return_ty => &return_ty,
+            },
+        ));
+        out.push_str("        const handle = self._handle;\n");
+        out.push_str("        if (handle == 0) return error.HandleClosed;\n");
+    }
 
     let json_error_return = if zig_error_type.is_some() {
         "return error.UnknownFfiError;".to_string()
@@ -136,30 +155,16 @@ pub(super) fn emit_opaque_free(ty: &TypeDef, prefix: &str, type_snake: &str, out
     ));
 }
 
-fn renamed_method_params(method: &MethodDef) -> Vec<ParamDef> {
-    method
-        .params
-        .iter()
-        .map(|p| {
-            if p.name == method.name {
-                let mut p2 = p.clone();
-                p2.name = "value".to_string();
-                p2
-            } else {
-                p.clone()
-            }
-        })
-        .collect()
-}
-
 fn method_params_signature(
-    ty: &TypeDef,
+    receiver_type: Option<&str>,
     params: &[ParamDef],
     struct_names: &HashSet<String>,
     enum_names: &HashSet<String>,
 ) -> String {
     let mut param_parts = Vec::new();
-    param_parts.push(format!("self: *{}", ty.name));
+    if let Some(receiver) = receiver_type {
+        param_parts.push(format!("self: *{receiver}"));
+    }
     for p in params {
         let ty_str = param_zig_type_with_enums(&p.ty, p.optional, struct_names, enum_names);
         param_parts.push(format!("{}: {}", p.name, ty_str));
@@ -213,7 +218,11 @@ fn method_c_call(
     opaque_names: &HashSet<String>,
 ) -> String {
     let method_snake = AsSnakeCase(&method.name).to_string();
-    let mut c_args = vec!["handle".to_string()];
+    let mut c_args = if method.is_static {
+        Vec::new()
+    } else {
+        vec!["handle".to_string()]
+    };
     for p in params {
         if is_required_opaque_param(p, opaque_names) {
             c_args.push(format!("{}_handle", p.name));
@@ -339,7 +348,9 @@ fn emit_fallible_method_body(
             },
         ));
     } else if !matches!(method.return_type, TypeRef::Unit) {
-        let ret_expr = method_unwrap_return_expr("_result", &method.return_type, prefix, struct_names, enum_names);
+        let ret_expr = enum_return_expr("_result", &method.return_type, enum_names).unwrap_or_else(|| {
+            method_unwrap_return_expr("_result", &method.return_type, prefix, struct_names, enum_names)
+        });
         out.push_str(&render(
             "opaque_method_return.jinja",
             crate::alef_context! {
@@ -394,7 +405,9 @@ fn emit_infallible_method_body(
             },
         ));
         emit_consumed_receiver_invalidation(method, out);
-        let ret_expr = method_unwrap_return_expr("_result", &method.return_type, prefix, struct_names, enum_names);
+        let ret_expr = enum_return_expr("_result", &method.return_type, enum_names).unwrap_or_else(|| {
+            method_unwrap_return_expr("_result", &method.return_type, prefix, struct_names, enum_names)
+        });
         out.push_str(&render(
             "opaque_method_return.jinja",
             crate::alef_context! {

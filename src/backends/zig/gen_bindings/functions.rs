@@ -637,6 +637,24 @@ pub(super) fn duration_c_arg(p: &ParamDef) -> Option<String> {
     })
 }
 
+/// The C argument for a value-enum or optional value-enum parameter, or `None` for any other type.
+/// The C ABI carries the discriminant as `int32_t`, with `-1` for `None`.
+pub(super) fn enum_c_arg(p: &ParamDef, value_enums: &std::collections::HashSet<String>) -> Option<String> {
+    let (ty, optional) = match &p.ty {
+        TypeRef::Optional(inner) => (inner.as_ref(), true),
+        ty => (ty, p.optional),
+    };
+    if !matches!(ty, TypeRef::Named(name) if value_enums.contains(name)) {
+        return None;
+    }
+    let name = &p.name;
+    Some(if optional {
+        format!("if ({name}) |v| @as(i32, @intFromEnum(v)) else -1")
+    } else {
+        format!("@as(i32, @intFromEnum({name}))")
+    })
+}
+
 /// Emit the deallocation lines for allocations made in `emit_param_conversion`.
 ///
 /// These are emitted after the C call (and after the error check) so the

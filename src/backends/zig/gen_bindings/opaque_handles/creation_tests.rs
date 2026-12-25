@@ -219,6 +219,7 @@ fn generated_source() -> String {
             streaming_item_types: &HashMap::new(),
             enum_names: &HashSet::new(),
             opaque_names: &HashSet::new(),
+            top_level_names: &std::collections::HashSet::new(),
         },
         &mut out,
     );
@@ -242,6 +243,7 @@ fn generated_source() -> String {
             streaming_item_types: &HashMap::new(),
             enum_names: &HashSet::new(),
             opaque_names: &HashSet::new(),
+            top_level_names: &std::collections::HashSet::new(),
         },
         &mut out,
     );

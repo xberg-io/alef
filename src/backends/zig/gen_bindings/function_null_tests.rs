@@ -181,6 +181,7 @@ fn generated_source() -> String {
             &HashSet::new(),
             &HashMap::new(),
             &HashMap::new(),
+            &std::collections::HashSet::new(),
             &mut out,
         );
     }

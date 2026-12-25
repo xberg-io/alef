@@ -3,7 +3,7 @@ use heck::AsSnakeCase;
 use std::collections::HashSet;
 
 use super::render;
-use crate::backends::zig::gen_bindings::functions::{bool_c_arg, duration_c_arg, optional_int_sentinel};
+use crate::backends::zig::gen_bindings::functions::{bool_c_arg, duration_c_arg, enum_c_arg, optional_int_sentinel};
 
 pub(super) fn method_param_needs_alloc(p: &ParamDef) -> bool {
     let inner = match &p.ty {
@@ -98,161 +98,6 @@ pub(super) fn param_zig_type_with_enums(
     if optional { format!("?{inner}") } else { inner }
 }
 
-/// Emit the conversion for an enum, string or optional-string parameter; `false` when `p` is none of these.
-fn emit_scalar_param_conversion(p: &ParamDef, enum_names: &HashSet<String>, out: &mut String) -> bool {
-    let name = &p.name;
-
-    if let TypeRef::Named(type_name) = &p.ty
-        && enum_names.contains(type_name)
-    {
-        out.push_str(&render(
-            "opaque_param_enum_i32.jinja",
-            crate::alef_context! {
-                indent => "    ",
-                name => name,
-            },
-        ));
-        return true;
-    }
-
-    if matches!(&p.ty, TypeRef::String | TypeRef::Path) {
-        out.push_str(&render(
-            "opaque_param_dupez.jinja",
-            crate::alef_context! {
-                indent => "    ",
-                name => name,
-            },
-        ));
-        return true;
-    }
-
-    if p.optional
-        && matches!(
-            &p.ty,
-            TypeRef::Optional(inner)
-                if matches!(inner.as_ref(), TypeRef::String | TypeRef::Path)
-        )
-    {
-        out.push_str(&render(
-            "opaque_param_optional_dupez.jinja",
-            crate::alef_context! {
-                indent => "    ",
-                name => name,
-                capture => "s",
-            },
-        ));
-        return true;
-    }
-    false
-}
-
-/// Emit allocation/conversion lines for a static method parameter before the C call.
-pub(super) fn emit_static_method_param_conversion(
-    p: &ParamDef,
-    prefix: &str,
-    struct_names: &HashSet<String>,
-    enum_names: &HashSet<String>,
-    out: &mut String,
-) {
-    let name = &p.name;
-
-    if emit_scalar_param_conversion(p, enum_names, out) {
-        return;
-    }
-
-    if let TypeRef::Named(n) = &p.ty
-        && struct_names.contains(n)
-    {
-        let snake = AsSnakeCase(n).to_string();
-        out.push_str(&render(
-            "opaque_param_named_from_json.jinja",
-            crate::alef_context! {
-                indent => "    ",
-                name => name,
-                prefix => prefix,
-                snake => &snake,
-                json_error_return => "return error.InvalidJson;",
-            },
-        ));
-        return;
-    }
-
-    if let TypeRef::Optional(inner) = &p.ty
-        && let TypeRef::Named(n) = inner.as_ref()
-        && struct_names.contains(n)
-    {
-        let snake = AsSnakeCase(n).to_string();
-        out.push_str(&render(
-            "opaque_param_optional_named_from_json.jinja",
-            crate::alef_context! {
-                indent => "    ",
-                name => name,
-                prefix => prefix,
-                snake => &snake,
-                json_error_return => "return error.InvalidJson;",
-            },
-        ));
-    }
-}
-
-/// Build the C argument name(s) for a static method parameter.
-pub(super) fn static_method_c_arg_names(
-    p: &ParamDef,
-    struct_names: &HashSet<String>,
-    enum_names: &HashSet<String>,
-) -> Vec<String> {
-    if let TypeRef::Named(type_name) = &p.ty
-        && enum_names.contains(type_name)
-    {
-        return vec![format!("{}_i32", p.name)];
-    }
-
-    let optional_named: Option<&str> = match &p.ty {
-        TypeRef::Optional(inner) => match inner.as_ref() {
-            TypeRef::Named(n) if struct_names.contains(n) => Some(n.as_str()),
-            _ => None,
-        },
-        TypeRef::Named(n) if p.optional && struct_names.contains(n) => Some(n.as_str()),
-        _ => None,
-    };
-    if optional_named.is_some() {
-        return vec![format!("{}_handle", p.name)];
-    }
-
-    if let TypeRef::Named(n) = &p.ty
-        && struct_names.contains(n.as_str())
-    {
-        return vec![format!("{}_handle", p.name)];
-    }
-
-    if p.optional
-        && matches!(
-            &p.ty,
-            TypeRef::Optional(inner)
-                if matches!(inner.as_ref(), TypeRef::String | TypeRef::Path)
-        )
-    {
-        return vec![format!("if ({0}_z) |z| z.ptr else null", p.name)];
-    }
-
-    if matches!(
-        &p.ty,
-        TypeRef::String | TypeRef::Path | TypeRef::Vec(_) | TypeRef::Map(_, _)
-    ) {
-        return vec![format!("{}_z.ptr", p.name)];
-    }
-
-    if matches!(p.ty, TypeRef::Bytes) {
-        return vec![format!("{}.ptr", p.name), format!("{}.len", p.name)];
-    }
-
-    if let Some(arg) = bool_c_arg(p).or_else(|| duration_c_arg(p)) {
-        return vec![arg];
-    }
-
-    vec![p.name.clone()]
-}
-
 pub(super) fn emit_method_param_conversion(
     p: &ParamDef,
     prefix: &str,
@@ -265,6 +110,7 @@ pub(super) fn emit_method_param_conversion(
 
     if let TypeRef::Named(type_name) = &p.ty
         && enum_names.contains(type_name)
+        && !p.optional
     {
         out.push_str(&render(
             "opaque_param_enum_i32.jinja",
@@ -425,8 +271,12 @@ pub(super) fn method_c_arg_names(
 ) -> Vec<String> {
     if let TypeRef::Named(type_name) = &p.ty
         && enum_names.contains(type_name)
+        && !p.optional
     {
         return vec![format!("{}_i32", p.name)];
+    }
+    if let Some(arg) = enum_c_arg(p, enum_names) {
+        return vec![arg];
     }
 
     let optional_named: Option<&str> = match &p.ty {
@@ -516,10 +366,7 @@ mod tests {
 
         assert_eq!(method_c_arg_names(&flag, &none, &none), vec!["@intFromBool(flag)"]);
         assert_eq!(method_c_arg_names(&maybe, &none, &none), vec![optional_arg]);
-        assert_eq!(
-            static_method_c_arg_names(&flag, &none, &none),
-            vec!["@intFromBool(flag)"]
-        );
-        assert_eq!(static_method_c_arg_names(&maybe, &none, &none), vec![optional_arg]);
+        assert_eq!(method_c_arg_names(&flag, &none, &none), vec!["@intFromBool(flag)"]);
+        assert_eq!(method_c_arg_names(&maybe, &none, &none), vec![optional_arg]);
     }
 }

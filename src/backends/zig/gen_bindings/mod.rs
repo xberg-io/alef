@@ -18,11 +18,12 @@ mod result_presence;
 mod service_api;
 mod types;
 
+use crate::codegen::naming::{PublicIdentifierKind, public_host_identifier, wire_variant_value};
 use errors::emit_error_set;
 use functions::emit_function;
 use helpers::emit_helpers;
 use opaque_handles::{OpaqueHandleContext, emit_opaque_constructor, emit_opaque_handle};
-use types::{emit_enum, emit_type};
+use types::{c_symbol_component, emit_enum, emit_type};
 
 fn zig_module_name(crate_name: &str) -> String {
     crate_name.replace('-', "_")
@@ -62,6 +63,100 @@ pub(crate) fn zig_struct_names(type_defs: &[crate::core::ir::TypeDef]) -> std::c
         .collect()
 }
 
+/// Fieldless enums: the Zig `enum`s, which cross the C ABI by value.
+fn zig_value_enum_names(api: &ApiSurface) -> std::collections::HashSet<String> {
+    let scalar = crate::backends::ffi::type_map::scalar_c_abi_param_named_types(api);
+    api.enums
+        .iter()
+        .filter(|e| scalar.contains(&e.name))
+        .map(|e| e.name.clone())
+        .collect()
+}
+
+/// Every `Named` that crosses the wrapper boundary as JSON: the serde structs, and the serde enums
+/// that carry data, which the FFI takes as a handle built from JSON exactly like a struct.
+fn zig_json_names(api: &ApiSurface) -> std::collections::HashSet<String> {
+    let value_enums = zig_value_enum_names(api);
+    let mut names = zig_struct_names(&api.types);
+    names.extend(
+        api.enums
+            .iter()
+            .filter(|e| e.has_serde && !value_enums.contains(&e.name))
+            .map(|e| e.name.clone()),
+    );
+    names
+}
+
+/// A returned enum is a handle, so each returned value enum needs a decoder from its JSON form.
+fn emit_enum_handle_decoders(
+    api: &ApiSurface,
+    value_enums: &std::collections::HashSet<String>,
+    prefix: &str,
+    out: &mut String,
+) {
+    let returned: std::collections::HashSet<&str> = api
+        .functions
+        .iter()
+        .map(|f| &f.return_type)
+        .chain(api.types.iter().flat_map(|t| t.methods.iter().map(|m| &m.return_type)))
+        .filter_map(named_return)
+        .collect();
+    for en in &api.enums {
+        if !en.has_serde || !value_enums.contains(&en.name) || !returned.contains(en.name.as_str()) {
+            continue;
+        }
+        let variants: Vec<minijinja::Value> = en
+            .variants
+            .iter()
+            .map(|variant| {
+                let wire = wire_variant_value(
+                    &variant.name,
+                    variant.serde_rename.as_deref(),
+                    en.serde_rename_all.as_deref(),
+                );
+                let tag = public_host_identifier(Language::Zig, PublicIdentifierKind::EnumVariant, &wire);
+                minijinja::context! { wire, tag }
+            })
+            .collect();
+        out.push_str(&crate::backends::zig::template_env::render(
+            "enum_handle_decoder.jinja",
+            crate::alef_context! {
+                function => enum_decoder_name(&en.name),
+                enum_name => &en.name,
+                prefix => prefix,
+                snake => c_symbol_component(&en.name),
+                variants => variants,
+            },
+        ));
+    }
+}
+
+fn named_return(ty: &TypeRef) -> Option<&str> {
+    match ty {
+        TypeRef::Named(name) => Some(name),
+        TypeRef::Optional(inner) => match inner.as_ref() {
+            TypeRef::Named(name) => Some(name),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn enum_decoder_name(enum_name: &str) -> String {
+    format!("_{}_from_handle", c_symbol_component(enum_name))
+}
+
+/// The Zig expression that decodes a returned enum handle, or `None` for any other return type.
+fn enum_return_expr(raw: &str, ty: &TypeRef, value_enums: &std::collections::HashSet<String>) -> Option<String> {
+    let name = named_return(ty).filter(|name| value_enums.contains(*name))?;
+    let decode = format!("{}({raw})", enum_decoder_name(name));
+    Some(if matches!(ty, TypeRef::Optional(_)) {
+        format!("if ({raw} == 0) null else {decode}")
+    } else {
+        format!("{decode} orelse return error.OutOfMemory")
+    })
+}
+
 /// Maps an opaque type name to `(creator function name, creator's config param name in
 /// snake_case)`, used to render a parameter/return of that type as the JSON-string wrapper
 /// boundary rather than a raw handle. Shared by `generate_bindings` and
@@ -95,7 +190,7 @@ pub(crate) fn zig_opaque_creator_map(api: &ApiSurface) -> std::collections::Hash
 /// independently re-derive a shape the backend does not actually emit. See `zig_struct_names`'s
 /// doc comment for why that predicate, not a docs-local guess, is the single source of truth. ~keep
 pub(crate) fn zig_boundary_param_type(ty: &TypeRef, optional: bool, api: &ApiSurface) -> String {
-    let struct_names = zig_struct_names(&api.types);
+    let struct_names = zig_json_names(api);
     let opaque_creator_map = zig_opaque_creator_map(api);
     functions::zig_param_type(ty, optional, &struct_names, &opaque_creator_map)
 }
@@ -103,7 +198,7 @@ pub(crate) fn zig_boundary_param_type(ty: &TypeRef, optional: bool, api: &ApiSur
 /// The Zig wrapper-boundary type for a function/method return of type `ty` -- see
 /// `zig_boundary_param_type`'s doc comment. ~keep
 pub(crate) fn zig_boundary_return_type(ty: &TypeRef, api: &ApiSurface) -> String {
-    let struct_names = zig_struct_names(&api.types);
+    let struct_names = zig_json_names(api);
     functions::zig_return_type(ty, &struct_names)
 }
 
@@ -324,8 +419,9 @@ impl Backend for ZigBackend {
         for en in &api.enums {
             top_level_names.insert(en.name.clone());
         }
-        let struct_names = zig_struct_names(&api.types);
-        let enum_names: std::collections::HashSet<String> = api.enums.iter().map(|e| e.name.clone()).collect();
+        let struct_names = zig_json_names(&api);
+        let enum_names = zig_value_enum_names(&api);
+        emit_enum_handle_decoders(&api, &enum_names, &prefix, &mut content);
         let opaque_creator_map = zig_opaque_creator_map(&api);
 
         let trait_bridge_fn_names = zig_trait_bridge_fn_names(&api, config);
@@ -341,6 +437,7 @@ impl Backend for ZigBackend {
                 &struct_names,
                 &opaque_creator_map,
                 &zig_capsule_types,
+                &enum_names,
                 &mut content,
             );
             content.push('\n');
@@ -411,6 +508,7 @@ impl Backend for ZigBackend {
                     streaming_item_types: &streaming_item_types,
                     enum_names: &enum_names,
                     opaque_names: &opaque_names,
+                    top_level_names: &top_level_names,
                 },
                 &mut content,
             );
@@ -468,7 +566,7 @@ impl Backend for ZigBackend {
         let api = api.with_cfg_filtered_deep(&enabled_features);
 
         let declared_errors: Vec<String> = api.errors.iter().map(|e| e.name.clone()).collect();
-        let struct_names = zig_struct_names(&api.types);
+        let struct_names = zig_json_names(&api);
         let opaque_creator_map = zig_opaque_creator_map(&api);
         let trait_bridge_fn_names = zig_trait_bridge_fn_names(&api, config);
         let zig_capsule_types: std::collections::HashMap<String, crate::core::config::HostCapsuleTypeConfig> =

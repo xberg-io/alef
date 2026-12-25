@@ -3,13 +3,11 @@ use crate::backends::zig::gen_bindings::helpers::emit_cleaned_zig_doc;
 use crate::codegen::c_consumer;
 use crate::core::ir::{MethodDef, TypeDef, TypeRef};
 use heck::AsSnakeCase;
-use std::collections::HashSet;
 
 use super::params::{
-    emit_static_method_param_conversion, method_param_needs_from_json, param_zig_type_with_enums,
-    static_method_c_arg_names,
+    emit_method_param_conversion, method_c_arg_names, method_param_needs_from_json, param_zig_type_with_enums,
 };
-use super::{null_handle_return, render};
+use super::{OpaqueHandleContext, null_handle_return, render, unshadowed_params};
 
 /// Emit a static method (constructor) on an opaque handle type.
 ///
@@ -20,19 +18,24 @@ pub(super) fn emit_opaque_static_method(
     method: &MethodDef,
     ty: &TypeDef,
     prefix: &str,
-    struct_names: &HashSet<String>,
-    enum_names: &HashSet<String>,
-    declared_errors: &[String],
+    context: &OpaqueHandleContext<'_>,
     out: &mut String,
 ) {
+    let OpaqueHandleContext {
+        declared_errors,
+        struct_names,
+        enum_names,
+        top_level_names,
+        ..
+    } = *context;
     emit_cleaned_zig_doc(out, &method.doc, "");
 
     let method_snake = AsSnakeCase(&method.name).to_string();
     let type_snake = AsSnakeCase(&ty.name).to_string();
     let upper_prefix = c_consumer::export_type_prefix(prefix);
+    let params = unshadowed_params(method, ty, top_level_names);
 
-    let params_str = method
-        .params
+    let params_str = params
         .iter()
         .map(|p| {
             let ty_str = param_zig_type_with_enums(&p.ty, p.optional, struct_names, enum_names);
@@ -94,13 +97,13 @@ pub(super) fn emit_opaque_static_method(
         },
     ));
 
-    for p in &method.params {
-        emit_static_method_param_conversion(p, prefix, struct_names, enum_names, out);
+    for p in &params {
+        emit_method_param_conversion(p, prefix, struct_names, enum_names, "return error.InvalidJson;", out);
     }
 
     let mut c_args = Vec::new();
-    for p in &method.params {
-        c_args.extend(static_method_c_arg_names(p, struct_names, enum_names));
+    for p in &params {
+        c_args.extend(method_c_arg_names(p, struct_names, enum_names));
     }
     let c_call = format!(
         "c.{prefix}_{type_snake}_{method_snake}({args})",

@@ -1,3 +1,5 @@
+use super::super::enum_return_expr;
+use super::enum_c_arg;
 use super::*;
 
 #[allow(clippy::too_many_arguments)]
@@ -9,6 +11,7 @@ pub(crate) fn emit_function(
     struct_names: &std::collections::HashSet<String>,
     opaque_creator_map: &std::collections::HashMap<String, (String, String)>,
     capsule_types: &std::collections::HashMap<String, crate::core::config::HostCapsuleTypeConfig>,
+    enum_names: &std::collections::HashSet<String>,
     out: &mut String,
 ) {
     // `opaque_type_name_inner` matches both bare `Named(name)` and `Optional(Named(name))` —
@@ -84,7 +87,9 @@ pub(crate) fn emit_function(
     let mut c_args: Vec<String> = f
         .params
         .iter()
-        .flat_map(|p| c_arg_names(p, struct_names, opaque_creator_map))
+        .flat_map(|p| {
+            enum_c_arg(p, enum_names).map_or_else(|| c_arg_names(p, struct_names, opaque_creator_map), |arg| vec![arg])
+        })
         .collect();
     if returns_bytes {
         c_args.push("&_out_ptr".to_string());
@@ -195,13 +200,15 @@ pub(crate) fn emit_function(
         } else if matches!(f.return_type, TypeRef::Unit) {
             out.push_str("    return;\n");
         } else {
-            let ret_expr = unwrap_return_expr(
-                "_result",
-                &f.return_type,
-                prefix,
-                struct_names,
-                Some(error_type.as_str()),
-            );
+            let ret_expr = enum_return_expr("_result", &f.return_type, enum_names).unwrap_or_else(|| {
+                unwrap_return_expr(
+                    "_result",
+                    &f.return_type,
+                    prefix,
+                    struct_names,
+                    Some(error_type.as_str()),
+                )
+            });
             out.push_str(&crate::backends::zig::template_env::render(
                 "function_return.jinja",
                 crate::alef_context! {
@@ -265,7 +272,8 @@ pub(crate) fn emit_function(
                     },
                 ));
             }
-            let ret_expr = unwrap_return_expr("_result", &f.return_type, prefix, struct_names, None);
+            let ret_expr = enum_return_expr("_result", &f.return_type, enum_names)
+                .unwrap_or_else(|| unwrap_return_expr("_result", &f.return_type, prefix, struct_names, None));
             out.push_str(&crate::backends::zig::template_env::render(
                 "function_return.jinja",
                 crate::alef_context! {

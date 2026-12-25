@@ -8,7 +8,7 @@ mod static_methods;
 mod streaming;
 
 use crate::core::config::workspace::ClientConstructorConfig;
-use crate::core::ir::TypeDef;
+use crate::core::ir::{MethodDef, ParamDef, TypeDef, TypeRef};
 use heck::AsSnakeCase;
 use std::collections::{HashMap, HashSet};
 
@@ -39,6 +39,8 @@ pub(crate) struct OpaqueHandleContext<'a> {
     pub(crate) streaming_item_types: &'a HashMap<String, String>,
     pub(crate) enum_names: &'a HashSet<String>,
     pub(crate) opaque_names: &'a HashSet<String>,
+    /// Module-level declarations a parameter must not shadow.
+    pub(crate) top_level_names: &'a HashSet<String>,
 }
 
 /// Emit a top-level `pub fn create_<type_snake>(allocator, params...) !TypeName`
@@ -65,12 +67,10 @@ pub(crate) fn emit_opaque_constructor(
 /// e.g., `pub fn init(method: Method, path: []const u8) {TypeName}`.
 pub(crate) fn emit_opaque_handle(ty: &TypeDef, prefix: &str, context: &OpaqueHandleContext<'_>, out: &mut String) {
     let declared_errors = context.declared_errors;
-    let struct_names = context.struct_names;
     let streaming_item_types = context.streaming_item_types;
-    let enum_names = context.enum_names;
     let type_snake = AsSnakeCase(&ty.name).to_string();
     emit_streaming_structs(ty, prefix, declared_errors, streaming_item_types, &type_snake, out);
-    emit_static_methods(ty, prefix, declared_errors, struct_names, enum_names, out);
+    emit_static_methods(ty, prefix, &type_snake, context, out);
 
     emit_cleaned_zig_doc(out, &ty.doc, "");
     out.push_str(&render(
@@ -123,12 +123,13 @@ fn emit_streaming_structs(
     }
 }
 
+/// Static methods are top-level functions. One that returns its own type builds a handle; any other
+/// returns its declared type, like a method without a receiver.
 fn emit_static_methods(
     ty: &TypeDef,
     prefix: &str,
-    declared_errors: &[String],
-    struct_names: &HashSet<String>,
-    enum_names: &HashSet<String>,
+    type_snake: &str,
+    context: &OpaqueHandleContext<'_>,
     out: &mut String,
 ) {
     for method in ty
@@ -136,9 +137,30 @@ fn emit_static_methods(
         .iter()
         .filter(|m| m.is_static && !m.returns_ref_to_owner(&ty.name))
     {
-        emit_opaque_static_method(method, ty, prefix, struct_names, enum_names, declared_errors, out);
+        if matches!(&method.return_type, TypeRef::Named(name) if name == &ty.name) {
+            emit_opaque_static_method(method, ty, prefix, context, out);
+        } else {
+            emit_opaque_method(method, ty, prefix, type_snake, context, out);
+        }
         out.push('\n');
     }
+}
+
+/// Suffix `_arg` onto every parameter that would shadow a declaration or a local of the wrapper.
+fn unshadowed_params(method: &MethodDef, ty: &TypeDef, top_level_names: &HashSet<String>) -> Vec<ParamDef> {
+    const LOCALS: [&str; 7] = ["c", "handle", "owned", "self", "slice", "std", "value"];
+    method
+        .params
+        .iter()
+        .map(|p| {
+            let mut param = p.clone();
+            let is_method = !method.is_static && ty.methods.iter().any(|m| m.name == p.name);
+            if is_method || LOCALS.contains(&p.name.as_str()) || top_level_names.contains(&p.name) {
+                param.name = format!("{}_arg", p.name);
+            }
+            param
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -183,6 +205,7 @@ mod tests {
                 streaming_item_types: &HashMap::new(),
                 enum_names: &HashSet::new(),
                 opaque_names: &HashSet::from(["Tree".into()]),
+                top_level_names: &std::collections::HashSet::new(),
             },
             &mut output,
         );
@@ -223,6 +246,7 @@ mod tests {
                 streaming_item_types: &HashMap::new(),
                 enum_names: &HashSet::new(),
                 opaque_names: &HashSet::new(),
+                top_level_names: &std::collections::HashSet::new(),
             },
             &mut output,
         );
@@ -260,6 +284,7 @@ mod tests {
                 streaming_item_types: &HashMap::new(),
                 enum_names: &HashSet::new(),
                 opaque_names: &HashSet::new(),
+                top_level_names: &std::collections::HashSet::new(),
             },
             &mut output,
         );
@@ -293,6 +318,7 @@ mod tests {
                 streaming_item_types: &HashMap::new(),
                 enum_names: &HashSet::new(),
                 opaque_names: &HashSet::new(),
+                top_level_names: &std::collections::HashSet::new(),
             },
             &mut output,
         );
@@ -334,6 +360,7 @@ mod tests {
                 streaming_item_types: &HashMap::new(),
                 enum_names: &HashSet::new(),
                 opaque_names: &HashSet::new(),
+                top_level_names: &std::collections::HashSet::new(),
             },
             &mut output,
         );
@@ -385,6 +412,7 @@ mod tests {
                 streaming_item_types: &HashMap::new(),
                 enum_names: &HashSet::new(),
                 opaque_names: &HashSet::new(),
+                top_level_names: &std::collections::HashSet::new(),
             },
             &mut output,
         );

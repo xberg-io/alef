@@ -64,6 +64,7 @@ fn emit_function_constructs_host_language_for_capsule_return() {
         &HashSet::new(),
         &HashMap::new(),
         &capsule_types,
+        &std::collections::HashSet::new(),
         &mut out,
     );
     assert!(
@@ -105,6 +106,7 @@ fn emit_function_wraps_optional_capsule_return() {
         &HashSet::new(),
         &HashMap::new(),
         &capsule_types,
+        &std::collections::HashSet::new(),
         &mut out,
     );
     assert!(
@@ -152,6 +154,7 @@ fn emit_function_errors_when_construct_expr_empty() {
         &HashSet::new(),
         &HashMap::new(),
         &capsule_types,
+        &std::collections::HashSet::new(),
         &mut out,
     );
     assert!(
@@ -187,6 +190,7 @@ fn emit_function_errors_when_host_type_empty() {
         &HashSet::new(),
         &HashMap::new(),
         &capsule_types,
+        &std::collections::HashSet::new(),
         &mut out,
     );
     assert!(

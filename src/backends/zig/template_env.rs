@@ -1,6 +1,10 @@
 use minijinja::Environment;
 
 static TEMPLATES: &[(&str, &str)] = &[
+    (
+        "enum_handle_decoder.jinja",
+        include_str!("templates/enum_handle_decoder.jinja"),
+    ),
     ("type_header.jinja", include_str!("templates/type_header.jinja")),
     ("type_field.jinja", include_str!("templates/type_field.jinja")),
     (

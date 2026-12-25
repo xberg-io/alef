@@ -1,0 +1,10 @@
+fn {{ function }}(handle: u64) ?{{ enum_name }} {
+    if (handle == 0) return null;
+    defer c.{{ prefix }}_{{ snake }}_free(handle);
+    const json = c.{{ prefix }}_{{ snake }}_to_json(handle) orelse return null;
+    defer c.{{ prefix }}_free_string(json);
+    const text = std.mem.span(json);
+{% for variant in variants %}    if (std.mem.eql(u8, text, "\"{{ variant.wire }}\"")) return .{{ variant.tag }};
+{% endfor %}    return null;
+}
+

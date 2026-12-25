@@ -126,6 +126,7 @@ fn emit_function_char_return_wires_len_companion_error_set_and_owned_copy_togeth
         &std::collections::HashSet::new(),
         &std::collections::HashMap::new(),
         &std::collections::HashMap::new(),
+        &std::collections::HashSet::new(),
         &mut out,
     );
 
@@ -185,6 +186,7 @@ fn emit_bytes_fn(return_type: TypeRef) -> String {
         &std::collections::HashSet::new(),
         &std::collections::HashMap::new(),
         &std::collections::HashMap::new(),
+        &std::collections::HashSet::new(),
         &mut out,
     );
     out
@@ -372,6 +374,7 @@ fn emit_function_bare_handle_return_declares_out_of_memory_and_body_agrees() {
         &std::collections::HashSet::new(),
         &std::collections::HashMap::new(),
         &std::collections::HashMap::new(),
+        &std::collections::HashSet::new(),
         &mut out,
     );
 
@@ -457,6 +460,7 @@ fn emit_function_bool_param_crosses_the_c_abi_as_int() {
         &std::collections::HashSet::new(),
         &std::collections::HashMap::new(),
         &std::collections::HashMap::new(),
+        &std::collections::HashSet::new(),
         &mut out,
     );
 
