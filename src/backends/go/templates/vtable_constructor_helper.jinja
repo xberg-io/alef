@@ -34,4 +34,9 @@ static inline {{ c_vtable_struct }}* {{ vtable_constructor }}({{ ctor_params }})
 
 	return vtable;
 }
+// A cgo.Handle is an integer key, not a pointer. Casting it here keeps the conversion out of
+// Go, where `go vet` reports it as a possible misuse of unsafe.Pointer.
+static inline void* {{ user_data_helper }}(uintptr_t handle) {
+	return (void*)handle;
+}
 #pragma GCC diagnostic pop
