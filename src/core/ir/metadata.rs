@@ -422,11 +422,18 @@ pub struct SerdeDeserializationPolicy {
     /// Field attributes whose input-key semantics are not yet modeled by the Swift decoder.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unsupported_field_attributes: Vec<String>,
+    /// Fields whose `skip_serializing_if` is a standard library `is_empty`, so that an absent key
+    /// means an empty value. Any other predicate on a required field leaves that unknown.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub skipped_when_empty: std::collections::BTreeSet<String>,
 }
 
 impl SerdeDeserializationPolicy {
     pub fn is_empty(&self) -> bool {
-        !self.deny_unknown_fields && self.unsupported_field_attributes.is_empty() && self.field_aliases.is_empty()
+        !self.deny_unknown_fields
+            && self.unsupported_field_attributes.is_empty()
+            && self.field_aliases.is_empty()
+            && self.skipped_when_empty.is_empty()
     }
 }
 
@@ -482,6 +489,7 @@ mod deserialization_policy_tests {
                 deny_unknown_fields: true,
                 unsupported_field_attributes: vec!["alias".to_string()],
                 field_aliases: Default::default(),
+                skipped_when_empty: Default::default(),
             },
             ..Default::default()
         };

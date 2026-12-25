@@ -1,4 +1,5 @@
 import unconfigured.alef.Beside
+import unconfigured.alef.Boxed
 import unconfigured.alef.Counter
 import unconfigured.alef.Inline
 import unconfigured.alef.Outer
@@ -6,6 +7,7 @@ import unconfigured.alef.Pace
 import unconfigured.alef.SampleCore as api
 import unconfigured.alef.Settings
 import unconfigured.alef.Shelf
+import unconfigured.alef.Sparse
 import unconfigured.alef.add
 import unconfigured.alef.checkedTake
 import unconfigured.alef.count
@@ -110,6 +112,14 @@ fun main() {
         .forEach { check(api.echoOuter(it), it) }
     listOf(Inline.Nothing, Inline.Wrapped(Settings(4)), Inline.Spelled("w")).forEach { check(api.echoInline(it), it) }
     listOf(Beside.Off, Beside.Level(-1), Beside.Both(Long.MIN_VALUE, false)).forEach { check(api.echoBeside(it), it) }
+
+    listOf(Boxed.Settings(Settings(1)), Boxed.String("s"), Boxed.Long(-1L), Boxed.List(listOf(Settings(2))), Boxed.Boxed)
+        .forEach { check(api.echoBoxed(it), it) }
+    check(api.echoInline(Inline.Bag(mapOf("a" to 1, "kind" to 2))), Inline.Bag(mapOf("a" to 1)))
+    val empty = Sparse(count = null, name = "", items = emptyList(), extra = emptyMap())
+    check(api.echoSparse(empty), empty)
+    val full = Sparse(count = 0, name = "n", items = listOf(3), extra = mapOf("k" to 4))
+    check(api.echoSparse(full), full)
 
     // Methods, on a struct value and on a handle.
     check(Settings.preset(3), Settings(3))

@@ -73,7 +73,36 @@ pub(crate) fn emit_native_type(ty: &TypeDef, out: &mut String) {
     out.push_str(")\n");
 }
 
-pub(crate) fn emit_native_enum(en: &EnumDef, out: &mut String) {
+/// `name` as written inside a sealed class whose variants are `shadowing`: a variant of the same
+/// name hides the type, which then needs its package.
+fn unshadowed(name: &str, shadowing: &[&str], package: &str) -> String {
+    let mut out = String::new();
+    let mut word = String::new();
+    for c in name.chars().chain([' ']) {
+        if c.is_alphanumeric() || c == '_' {
+            word.push(c);
+            continue;
+        }
+        if shadowing.contains(&word.as_str()) {
+            out.push_str(match word.as_str() {
+                "List" | "Map" => "kotlin.collections",
+                "Boolean" | "Byte" | "ByteArray" | "Char" | "Double" | "Float" | "Int" | "Long" | "Short"
+                | "String" | "Unit" => "kotlin",
+                _ => package,
+            });
+            out.push('.');
+        }
+        out.push_str(&word);
+        word.clear();
+        out.push(c);
+    }
+    out.pop();
+    out
+}
+
+pub(crate) fn emit_native_enum(en: &EnumDef, package: &str, out: &mut String) {
+    let shadowing: Vec<&str> = en.variants.iter().map(|variant| variant.name.as_str()).collect();
+    let parent = unshadowed(&en.name, &shadowing, package);
     if !en.doc.is_empty() {
         let doc_lines: Vec<String> = en.doc.lines().map(ToString::to_string).collect();
         out.push_str(&crate::backends::kotlin::template_env::render(
@@ -123,7 +152,7 @@ pub(crate) fn emit_native_enum(en: &EnumDef, out: &mut String) {
                     "sealed_object_variant.jinja",
                     crate::alef_context! {
                         name => &variant.name,
-                        parent_name => &en.name,
+                        parent_name => &parent,
                     },
                 ));
             } else {
@@ -134,7 +163,7 @@ pub(crate) fn emit_native_enum(en: &EnumDef, out: &mut String) {
                     },
                 ));
                 for (position, (idx, f)) in visible_fields.iter().enumerate() {
-                    let ty_str = native_type_str(&f.ty, f.optional);
+                    let ty_str = unshadowed(&native_type_str(&f.ty, f.optional), &shadowing, package);
                     let name = kotlin_field_name(&f.name, *idx);
                     let comma = if position + 1 == visible_fields.len() { "" } else { "," };
                     out.push_str(&crate::backends::kotlin::template_env::render(
@@ -149,7 +178,7 @@ pub(crate) fn emit_native_enum(en: &EnumDef, out: &mut String) {
                 out.push_str(&crate::backends::kotlin::template_env::render(
                     "variant_close.jinja",
                     crate::alef_context! {
-                        parent_name => &en.name,
+                        parent_name => &parent,
                     },
                 ));
             }
@@ -245,6 +274,17 @@ mod tests {
     /// extract sanitizer rewrites it to `String`, so the data class fabricated
     /// `val upstream: String?` — a value the Rust side can never populate.
     #[test]
+    fn should_qualify_only_the_names_a_variant_hides() {
+        let written = unshadowed(
+            "Map<String, List<Settings>>?",
+            &["String", "Settings", "Other"],
+            "demo.pkg",
+        );
+
+        assert_eq!(written, "Map<kotlin.String, List<demo.pkg.Settings>>?");
+    }
+
+    #[test]
     fn binding_excluded_field_is_omitted_from_native_data_class() {
         let mut skipped = make_field("upstream", TypeRef::String, true);
         skipped.binding_excluded = true;
@@ -291,7 +331,7 @@ mod tests {
             ..EnumDef::default()
         };
         let mut enum_out = String::new();
-        emit_native_enum(&en, &mut enum_out);
+        emit_native_enum(&en, "demo", &mut enum_out);
 
         let error = ErrorDef {
             exception_base: None,

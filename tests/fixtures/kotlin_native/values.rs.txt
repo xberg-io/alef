@@ -201,6 +201,7 @@ pub enum Inline {
     Nothing,
     Wrapped(Settings),
     Spelled { word: String },
+    Bag(std::collections::HashMap<String, i32>),
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -271,4 +272,50 @@ impl Counter {
 
 pub fn count_of(counter: &Counter) -> u32 {
     counter.count
+}
+
+/// Variants named like the types they hold.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub enum Boxed {
+    Settings(Settings),
+    String(String),
+    Long(u64),
+    List(Vec<Settings>),
+    Boxed,
+}
+
+pub fn echo_boxed(value: Boxed) -> Boxed {
+    value
+}
+
+/// Keys that are left out when there is nothing to say.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Sparse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<u32>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<u32>,
+    #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
+    pub extra: std::collections::HashMap<String, u32>,
+}
+
+pub fn echo_sparse(value: Sparse) -> Sparse {
+    value
+}
+
+fn is_zero(value: &u32) -> bool {
+    *value == 0
+}
+
+/// An absent `count` cannot be told from the IR, so the type is left out.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Guarded {
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub count: u32,
+}
+
+pub fn echo_guarded(value: Guarded) -> Guarded {
+    value
 }

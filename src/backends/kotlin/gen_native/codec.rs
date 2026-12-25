@@ -42,11 +42,34 @@ impl<'a> Records<'a> {
             .types
             .iter()
             .filter(|ty| !excluded.contains(&ty.name) && is_plain_struct(ty))
+            .filter(|ty| {
+                let policy = &ty.serde_deserialization.skipped_when_empty;
+                let known = ty
+                    .fields
+                    .iter()
+                    .all(|field| absence_is_known(field, policy.contains(&field.name)));
+                if !known {
+                    warn_unknown_absence(&ty.name);
+                }
+                known
+            })
             .map(|ty| (ty.name.as_str(), ty))
             .collect();
         let mut codable_enums: BTreeMap<&str, &EnumDef> = enums
             .iter()
             .filter(|en| is_plain_enum(en))
+            .filter(|en| {
+                // The IR does not record a variant field's predicate, so only `Option` is safe.
+                let known = en
+                    .variants
+                    .iter()
+                    .flat_map(|variant| &variant.fields)
+                    .all(|field| absence_is_known(field, false));
+                if !known {
+                    warn_unknown_absence(&en.name);
+                }
+                known
+            })
             .map(|en| (en.name.as_str(), en))
             .collect();
         // Drop every type with a field of a dropped type, until none is left.
@@ -142,6 +165,13 @@ impl<'a> Records<'a> {
     }
 }
 
+fn warn_unknown_absence(type_name: &str) {
+    tracing::warn!(
+        type_name,
+        "type left out of the Kotlin/Native bindings: a skipped field's absent value is unknown"
+    );
+}
+
 fn is_plain_struct(ty: &TypeDef) -> bool {
     ty.has_serde
         && !ty.is_opaque
@@ -153,6 +183,24 @@ fn is_plain_struct(ty: &TypeDef) -> bool {
         && ty.serde_container_conversion == Default::default()
         && ty.serde_deserialization.unsupported_field_attributes.is_empty()
         && ty.fields.iter().all(is_plain_field)
+}
+
+/// Whether the value of `field` is known when its key is absent: an `Option` is then `null`, and a
+/// string or collection skipped by the standard `is_empty` is empty.
+fn absence_is_known(field: &FieldDef, skipped_when_empty: bool) -> bool {
+    !field.serde_skip_serializing_if
+        || matches!(field_type(field), TypeRef::Optional(_))
+        || (skipped_when_empty && empty_value(&field.ty).is_some())
+}
+
+fn empty_value(ty: &TypeRef) -> Option<&'static str> {
+    match ty {
+        TypeRef::Vec(_) => Some("emptyList()"),
+        TypeRef::Map(_, _) => Some("emptyMap()"),
+        TypeRef::Bytes => Some("byteArrayOf()"),
+        TypeRef::String => Some("\"\""),
+        _ => None,
+    }
 }
 
 fn is_plain_field(field: &FieldDef) -> bool {
@@ -320,16 +368,7 @@ fn decode_field(field: &FieldDef, idx: usize, rename_all: Option<&str>, map: &st
     let source = format!("{map}[\"{wire}\"]");
     let ty = field_type(field);
     let value = decode(&ty, &source, 0);
-    let absent = match &ty {
-        TypeRef::Optional(_) => None,
-        _ if !field.serde_skip_serializing_if => None,
-        TypeRef::Vec(_) => Some("emptyList()"),
-        TypeRef::Map(_, _) => Some("emptyMap()"),
-        TypeRef::Bytes => Some("byteArrayOf()"),
-        TypeRef::String => Some("\"\""),
-        TypeRef::Primitive(PrimitiveType::Bool) => Some("false"),
-        _ => None,
-    };
+    let absent = empty_value(&ty).filter(|_| field.serde_skip_serializing_if);
     let name = kotlin_field_name(&field.name, idx);
     match absent {
         Some(absent) => format!("{name} = if ({source} == null) {absent} else {value}"),
@@ -402,7 +441,7 @@ fn emit_enum_codec(en: &EnumDef, out: &mut String) {
             "    {pattern} -> {}\n",
             encode_variant(en, variant, &tagging, &wire)
         ));
-        let decoded = decode_variant(en, variant, &class);
+        let decoded = decode_variant(en, variant, &tagging, &class);
         if variant.fields.is_empty() && matches!(tagging, Tagging::External) {
             units.push_str(&format!("        \"{wire}\" -> {decoded}\n"));
         } else {
@@ -478,10 +517,14 @@ fn encode_variant(en: &EnumDef, variant: &EnumVariant, tagging: &Tagging<'_>, wi
             )
         }
         // A newtype variant of an internally tagged enum holds a struct, whose fields join the tag.
-        Tagging::Internal(tag) if variant.is_tuple => format!(
-            "mapOf<String, Any?>(\"{tag}\" to \"{wire}\") + alefMap({}).mapKeys {{ it.key as String }}",
-            payload(en, variant)
-        ),
+        Tagging::Internal(tag) if variant.is_tuple => {
+            let without_tag = tag_beside_keys(variant, tagging)
+                .map_or_else(String::new, |tag| format!(".filterKeys {{ it != \"{tag}\" }}"));
+            format!(
+                "mapOf<String, Any?>(\"{tag}\" to \"{wire}\") + alefMap({}).mapKeys {{ it.key as String }}{without_tag}",
+                payload(en, variant)
+            )
+        }
         Tagging::Internal(tag) => format!(
             "mapOf<String, Any?>(\"{tag}\" to \"{wire}\") + {}",
             payload(en, variant)
@@ -489,7 +532,23 @@ fn encode_variant(en: &EnumDef, variant: &EnumVariant, tagging: &Tagging<'_>, wi
     }
 }
 
-fn decode_variant(en: &EnumDef, variant: &EnumVariant, class: &str) -> String {
+/// The tag of an internally tagged newtype variant over a map, which shares the map's keys.
+fn tag_beside_keys<'a>(variant: &EnumVariant, tagging: &Tagging<'a>) -> Option<&'a str> {
+    match tagging {
+        Tagging::Internal(tag)
+            if variant.is_tuple
+                && variant
+                    .fields
+                    .iter()
+                    .any(|field| matches!(field.ty, TypeRef::Map(_, _) | TypeRef::Json)) =>
+        {
+            Some(tag)
+        }
+        _ => None,
+    }
+}
+
+fn decode_variant(en: &EnumDef, variant: &EnumVariant, tagging: &Tagging<'_>, class: &str) -> String {
     if variant.fields.is_empty() {
         return class.to_owned();
     }
@@ -502,7 +561,9 @@ fn decode_variant(en: &EnumDef, variant: &EnumVariant, class: &str) -> String {
         .iter()
         .enumerate()
         .map(|(idx, field)| {
-            let source = if variant.fields.len() == 1 {
+            let source = if let Some(tag) = tag_beside_keys(variant, tagging) {
+                format!("body.filterKeys {{ it != \"{tag}\" }}")
+            } else if variant.fields.len() == 1 {
                 "body".to_owned()
             } else {
                 format!("alefList(body)[{idx}]")
@@ -512,4 +573,40 @@ fn decode_variant(en: &EnumDef, variant: &EnumVariant, class: &str) -> String {
         })
         .collect();
     format!("{class}({})", args.join(", "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn skipped(ty: TypeRef, optional: bool) -> FieldDef {
+        FieldDef {
+            name: "value".to_owned(),
+            ty,
+            optional,
+            serde_skip_serializing_if: true,
+            ..FieldDef::default()
+        }
+    }
+
+    #[test]
+    fn should_know_an_absent_option_and_a_value_skipped_when_empty() {
+        let tags = TypeRef::Vec(Box::new(TypeRef::String));
+        assert!(absence_is_known(&skipped(TypeRef::Duration, true), false));
+        assert!(absence_is_known(&skipped(tags.clone(), false), true));
+        assert!(!absence_is_known(&skipped(tags, false), false));
+    }
+
+    #[test]
+    fn should_not_guess_an_absent_scalar_or_named_value() {
+        for ty in [
+            TypeRef::Primitive(PrimitiveType::Bool),
+            TypeRef::Primitive(PrimitiveType::U32),
+            TypeRef::Duration,
+            TypeRef::Char,
+            TypeRef::Named("Inner".to_owned()),
+        ] {
+            assert!(!absence_is_known(&skipped(ty, false), true));
+        }
+    }
 }

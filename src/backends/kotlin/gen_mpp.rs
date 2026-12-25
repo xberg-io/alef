@@ -159,7 +159,7 @@ fn emit_common(api: &ApiSurface, config: &ResolvedCrateConfig) -> String {
         body.push('\n');
     }
     for en in &enums {
-        native_types::emit_native_enum(en, &mut body);
+        native_types::emit_native_enum(en, &mpp_package(config), &mut body);
         body.push('\n');
     }
     for error in &api.errors {

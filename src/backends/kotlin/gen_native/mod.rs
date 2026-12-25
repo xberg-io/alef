@@ -113,7 +113,7 @@ fn emit_kotlin_source(api: &ApiSurface, config: &ResolvedCrateConfig) -> String 
     }
 
     for en in api.enums.iter().filter(|e| !exclude_types.contains(e.name.as_str())) {
-        native_types::emit_native_enum(en, &mut body);
+        native_types::emit_native_enum(en, &package, &mut body);
         body.push('\n');
     }
 

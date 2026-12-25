@@ -39,6 +39,8 @@ fn should_pass_every_converted_shape_from_kotlin_native() {
         }
     }
     assert_eq!(sources.len(), 1, "one generated Kotlin source");
+    let bindings = std::fs::read_to_string(&sources[0]).expect("generated source");
+    assert!(!bindings.contains("fun echoGuarded("), "{bindings}");
     let probe = root.join("Probe.kt");
     write(&probe, PROBE);
 
@@ -74,7 +76,7 @@ fn should_pass_every_converted_shape_from_kotlin_native() {
         .current_dir(root));
 
     let output = run(Command::new(root.join("probe.kexe")).env("LD_LIBRARY_PATH", &lib));
-    assert_eq!(output.trim_end(), "kotlin/native: 83 checks passed");
+    assert_eq!(output.trim_end(), "kotlin/native: 91 checks passed");
 }
 
 /// CI installs the compiler version the generated Gradle build asks for.

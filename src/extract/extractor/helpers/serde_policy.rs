@@ -73,7 +73,40 @@ pub(crate) fn extract_serde_deserialization_policy(item: &syn::ItemStruct) -> Se
         field_aliases,
         deny_unknown_fields,
         unsupported_field_attributes: unsupported.into_iter().collect(),
+        skipped_when_empty: skipped_when_empty(item),
     }
+}
+
+fn skipped_when_empty(item: &syn::ItemStruct) -> BTreeSet<String> {
+    item.fields
+        .iter()
+        .filter(|field| {
+            serde_entries(&field.attrs).iter().any(|meta| {
+                let syn::Meta::NameValue(entry) = meta else {
+                    return false;
+                };
+                entry.path.is_ident("skip_serializing_if") && is_std_is_empty(&entry.value)
+            })
+        })
+        .filter_map(|field| Some(field.ident.as_ref()?.to_string()))
+        .collect()
+}
+
+/// Whether `value` names `is_empty` of a standard string or collection.
+fn is_std_is_empty(value: &syn::Expr) -> bool {
+    const OWNERS: [&str; 8] = [
+        "String", "str", "Vec", "VecDeque", "HashMap", "BTreeMap", "HashSet", "BTreeSet",
+    ];
+    let syn::Expr::Lit(syn::ExprLit {
+        lit: syn::Lit::Str(path),
+        ..
+    }) = value
+    else {
+        return false;
+    };
+    let path = path.value();
+    let mut segments = path.rsplit("::");
+    segments.next() == Some("is_empty") && segments.next().is_some_and(|owner| OWNERS.contains(&owner))
 }
 
 fn extract_field_aliases(item: &syn::ItemStruct) -> BTreeMap<String, Vec<String>> {
@@ -133,5 +166,29 @@ mod tests {
         let metadata = serde_json::to_value(&policy).unwrap();
         assert_eq!(metadata["field_aliases"]["value"], serde_json::json!(["old_value"]));
         assert_eq!(policy.unsupported_field_attributes, ["skip_deserializing"]);
+    }
+
+    #[test]
+    fn should_record_only_standard_is_empty_predicates() {
+        let item: syn::ItemStruct = syn::parse_quote! {
+            struct Policy {
+                #[serde(skip_serializing_if = "Vec::is_empty")]
+                tags: Vec<String>,
+                #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
+                weights: HashMap<String, u32>,
+                #[serde(default = "schemes", skip_serializing_if = "is_default_schemes")]
+                schemes: Vec<String>,
+                #[serde(skip_serializing_if = "helpers::is_empty")]
+                custom: String,
+                plain: String,
+            }
+        };
+
+        let policy = extract_serde_deserialization_policy(&item);
+
+        assert_eq!(
+            policy.skipped_when_empty.into_iter().collect::<Vec<_>>(),
+            ["tags", "weights"]
+        );
     }
 }
