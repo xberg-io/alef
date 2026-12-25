@@ -158,3 +158,59 @@ fn should_generate_strict_dtos_with_public_caches_but_without_skipped_wire_keys(
     assert!(!declaration.contains("old_enabled_set") && !declaration.contains("old_disabled_set"));
     assert_directional_skip_stays_opaque();
 }
+
+fn private_cache_source(container: &str, internal_attributes: &str) -> String {
+    format!(
+        "#[derive(Default, serde::Serialize, serde::Deserialize)] {container} pub struct Document {{ \
+         pub content: String, \
+         #[serde(skip)] #[cfg_attr(alef, alef(skip))] pub rendered: Option<String>, \
+         {internal_attributes} pub(crate) internal: Option<Internal>, }}"
+    )
+}
+
+fn generate_document(source: &str) -> anyhow::Result<String> {
+    let api = extract(source);
+    assert_eq!(api.types.len(), 1);
+    assert!(api.types[0].has_private_fields);
+    let files = SwiftBackend.generate_bindings(&api, &configuration())?;
+    Ok(files.into_iter().map(|file| file.content).collect())
+}
+
+#[test]
+fn should_generate_first_class_struct_when_private_fields_never_reach_serde() {
+    let source = private_cache_source("", "#[serde(skip)] #[cfg_attr(alef, alef(skip))]");
+
+    let generated = generate_document(&source).expect("unobserved private state must not fail generation");
+
+    assert!(generated.contains("public struct Document:"), "{generated}");
+    assert!(generated.contains("public let content: String"), "{generated}");
+}
+
+#[test]
+fn should_keep_opaque_alias_for_strict_dto_with_unobserved_private_fields() {
+    let source = private_cache_source(
+        "#[serde(deny_unknown_fields)]",
+        "#[serde(skip)] #[cfg_attr(alef, alef(skip))]",
+    );
+
+    let generated = generate_document(&source).expect("strict DTO with unobserved private state must generate");
+
+    assert!(
+        generated.contains("typealias Document = RustBridge.Document"),
+        "{generated}"
+    );
+}
+
+#[test]
+fn should_reject_skipped_field_dto_when_serde_reads_a_private_field() {
+    for internal_attributes in ["#[cfg_attr(alef, alef(skip))]", ""] {
+        let source = private_cache_source("", internal_attributes);
+
+        let error = generate_document(&source).expect_err("serde reads this private field");
+
+        assert!(
+            format!("{error:#}").contains("Swift DTO 'Document' cannot preserve strict keys with unexposed fields"),
+            "{error:#}"
+        );
+    }
+}

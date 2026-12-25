@@ -2,6 +2,7 @@ use std::collections::HashSet;
 
 use heck::ToSnakeCase;
 
+use crate::codegen::conversions::private_state_is_unserialized;
 use crate::core::ir::{FieldDef, TypeDef, TypeRef};
 
 pub(super) fn validate(ty: &TypeDef, exclude_fields: &HashSet<String>) -> anyhow::Result<()> {
@@ -110,7 +111,7 @@ fn validate_flatten(ty: &TypeDef) -> anyhow::Result<()> {
 }
 
 fn validate_exposure(ty: &TypeDef, exclude_fields: &HashSet<String>) -> anyhow::Result<()> {
-    if ty.has_private_fields
+    if !private_state_is_unserialized(ty)
         || ty.fields.iter().any(|field| {
             !field.serde_skip
                 && (field.binding_excluded

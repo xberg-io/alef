@@ -240,21 +240,25 @@ pub fn pyo3_to_json_type_names(surface: &ApiSurface, crate_has_serde: bool) -> A
         .collect()
 }
 
-/// Whether rebuilding `typ` from its binding loses no private state that `Serialize` reads.
+/// Whether `Serialize` and `Deserialize` never touch the private state of `typ`.
 ///
-/// Every private field must be `#[serde(skip)]` and binding-excluded, and the core type must have
-/// a `Default` to fill them from. A container `into` serializes through a conversion that can read
-/// any field, and a `has_private_fields` type with no recorded private field (a tuple struct)
-/// gives nothing to check. ~keep
-fn private_state_is_unobserved(typ: &TypeDef) -> bool {
+/// Every private field must be `#[serde(skip)]` and binding-excluded. A container `into`
+/// serializes through a conversion that can read any field, and a `has_private_fields` type with
+/// no recorded private field (a tuple struct) gives nothing to check. ~keep
+pub(crate) fn private_state_is_unserialized(typ: &TypeDef) -> bool {
     !typ.has_private_fields
-        || (typ.has_default
-            && typ.serde_container_conversion.into.is_none()
+        || (typ.serde_container_conversion.into.is_none()
             && !typ.private_fields.is_empty()
             && typ
                 .private_fields
                 .iter()
                 .all(|field| field.serde_skip && field.binding_excluded))
+}
+
+/// Whether rebuilding `typ` from its binding loses no private state that `Serialize` reads: the
+/// state is unserialized, and the core type has a `Default` to fill it from. ~keep
+fn private_state_is_unobserved(typ: &TypeDef) -> bool {
+    private_state_is_unserialized(typ) && (!typ.has_private_fields || typ.has_default)
 }
 
 /// Whether rebuilding `typ` from its binding loses no binding-excluded public field that

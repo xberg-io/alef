@@ -169,6 +169,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Python: a runtime test that cancelling an asyncio task drops the Rust future, for functions, methods and streams on
   both async runtimes. The bridge already did so (#1244).
+### Fixed
+
+- Swift: a DTO with `#[serde(skip)]` fields no longer fails generation because of private fields serde never reads
+  (every one `#[serde(skip)]` and `alef(skip)`, no container `into`). A `deny_unknown_fields` type with private
+  fields keeps its `RustBridge` typealias, as in 1.1.0 (#1248).
 
 ## [1.1.0] - 2026-12-25
 

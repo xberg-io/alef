@@ -18,7 +18,7 @@ pub use eligibility::{
     core_to_binding_convertible_types, core_to_binding_from_impl_emitted, has_sanitized_fields, is_newtype,
     is_tuple_variant, pyo3_from_json_eligible, pyo3_to_json_type_names, variant_emits_tuple_form,
 };
-pub(crate) use eligibility::{is_tuple_type_name, is_vec_of_named};
+pub(crate) use eligibility::{is_tuple_type_name, is_vec_of_named, private_state_is_unserialized};
 pub use enum_arms::{binding_to_core_match_arm_ext_cfg, core_to_binding_match_arm_ext_cfg};
 pub(crate) use field_fragments::{
     sanitized_field_to_binding_expr, sanitized_map_field_to_core_expr, sanitized_vec_field_to_core_expr,
