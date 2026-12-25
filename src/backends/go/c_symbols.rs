@@ -112,6 +112,16 @@ pub(crate) fn go_vtable_constructor_symbol(ffi_prefix: &str, trait_name: &str) -
     format!("{ffi_prefix}_{}_vtable_new", heck::AsSnakeCase(trait_name))
 }
 
+/// The name of the `static inline` cgo helper that turns a `cgo.Handle` into the `void*`
+/// user data a trait bridge registers: `{prefix}_{trait_snake}_user_data`.
+///
+/// Like [`go_vtable_constructor_symbol`] it is private to the generated Go file, declared in
+/// `vtable_constructor_helper.jinja` and called from `register_c_call.jinja`. The cast lives in C
+/// because `go vet` rejects an integer-to-`unsafe.Pointer` conversion written in Go. ~keep
+pub(crate) fn go_user_data_symbol(ffi_prefix: &str, trait_name: &str) -> String {
+    format!("{ffi_prefix}_{}_user_data", heck::AsSnakeCase(trait_name))
+}
+
 /// The type component the FFI backend folds into a C symbol.
 ///
 /// Templates that compose `C.{{ ffi_prefix }}_{{ type_snake }}_...` themselves need the

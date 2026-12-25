@@ -656,6 +656,54 @@ fn should_not_import_json_when_no_bridge_method_uses_it() {
     assert!(!out.contains("encoding/json"), "unused import:\n{out}");
 }
 
+/// `go vet` reports an integer-to-`unsafe.Pointer` conversion written in Go as a possible misuse
+/// of `unsafe.Pointer`, and a `cgo.Handle` is an integer. The registration call therefore hands
+/// the handle to a cgo `static inline` helper declared in the same file's preamble, which does
+/// the cast in C. ~keep
+#[test]
+fn gen_trait_bridges_file_casts_the_registered_handle_in_c() {
+    let trait_def = TypeDef {
+        name: "OcrBackend".to_string(),
+        rust_path: "sample_crate_core::OcrBackend".to_string(),
+        is_trait: true,
+        ..Default::default()
+    };
+    let bridge_cfg = TraitBridgeConfig {
+        trait_name: "OcrBackend".to_string(),
+        super_trait: Some("Plugin".to_string()),
+        register_fn: Some("register_ocr_backend".to_string()),
+        ..Default::default()
+    };
+    let api = ApiSurface {
+        types: vec![trait_def],
+        ..Default::default()
+    };
+    let config = ResolvedCrateConfig {
+        name: "sample_crate_core".to_string(),
+        trait_bridges: vec![bridge_cfg],
+        ..Default::default()
+    };
+
+    let out = gen_trait_bridges_file(&api, &config, "sample_crate_core", "sc", "sc.h", "../ffi", "../..");
+
+    assert!(
+        !out.contains("unsafe.Pointer(uintptr("),
+        "the registration must not convert an integer to unsafe.Pointer in Go;\nactual:\n{out}"
+    );
+    assert!(
+        out.contains("#include <stdint.h>"),
+        "the preamble must include the header that declares uintptr_t;\nactual:\n{out}"
+    );
+    assert!(
+        out.contains("static inline void* sc_ocr_backend_user_data(uintptr_t handle) {"),
+        "the preamble must declare the helper the registration calls;\nactual:\n{out}"
+    );
+    assert!(
+        out.contains("C.sc_ocr_backend_user_data(C.uintptr_t(handle)),"),
+        "the registration must pass the handle through the helper;\nactual:\n{out}"
+    );
+}
+
 #[test]
 fn gen_trait_bridges_file_vtable_struct_name_comes_from_ffi_prefix_not_crate_name() {
     let trait_def = TypeDef {

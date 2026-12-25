@@ -70,6 +70,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Go: the generated trait-bridge registration passes `go vet`. It no longer converts a `cgo.Handle` to
+  `unsafe.Pointer` in Go; a `static inline` helper in the file's cgo preamble does the cast in C (#1251).
+
 - Ruby e2e: generated specs assert `nil` with `be_nil` and booleans with `be(...)`, and HTTP examples no longer use
   underscore-prefixed locals, so `poly lint` accepts them (#1250).
 

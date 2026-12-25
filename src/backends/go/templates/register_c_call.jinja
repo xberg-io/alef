@@ -6,7 +6,7 @@
 	rc := C.{{ c_function }}(
 		cName,
 		vtable,
-		unsafe.Pointer(uintptr(handle)),
+		C.{{ user_data_helper }}(C.uintptr_t(handle)),
 		&cErr,
 	)
 
