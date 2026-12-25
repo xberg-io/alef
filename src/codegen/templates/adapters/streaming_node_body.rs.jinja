@@ -3,29 +3,42 @@ let inner = self.inner.clone();
     let mut stream = {{ core_call }}.await
         .map_err(alef_napi_err)?;
     let (tx, rx) = tokio::sync::mpsc::channel(32);
+    let cancellation = alef_stream_cancellation();
+    let cancelled = tx.clone();
     tokio::spawn(async move {
-        loop {
-                        tokio::select! {
-                            _ = tx.closed() => break,
-                            chunk = stream.next() => {
-                                let chunk = match chunk {
-                                    Some(c) => c,
-                                    None => break,
-                                };
-                                let item = match chunk {
-                                    Ok(c) => {{ item_type }}::from(c),
-                                    Err(e) => {
-                                        let _ = tx.send(Err(alef_napi_err(e))).await;
-                                        break;
-                                    }
-                                };
-                                if tx.send(Ok(item)).await.is_err() {
-                                    break;
-                                }
+        let forward = async move {
+            loop {
+                tokio::select! {
+                    _ = tx.closed() => break,
+                    chunk = stream.next() => {
+                        let chunk = match chunk {
+                            Some(c) => c,
+                            None => break,
+                        };
+                        let item = match chunk {
+                            Ok(c) => {{ item_type }}::from(c),
+                            Err(e) => {
+                                let _ = tx.send(Err(alef_napi_err(e))).await;
+                                break;
                             }
+                        };
+                        if tx.send(Ok(item)).await.is_err() {
+                            break;
                         }
                     }
-                    drop(stream);
+                }
+            }
+            drop(stream);
+        };
+        let Some(cancellation) = cancellation else {
+            forward.await;
+            return;
+        };
+        // Cancelling drops the stream even while the forwarder waits for room in the channel. ~keep
+        if cancellation.guard(forward).await.is_none() {
+            let error = napi::Error::new(napi::Status::Cancelled, "alef:cancelled");
+            let _ = cancelled.send(Err(error)).await;
+        }
     });
     let iter = {{ iter_name }} {
         receiver: Arc::new(tokio::sync::Mutex::new(rx)),

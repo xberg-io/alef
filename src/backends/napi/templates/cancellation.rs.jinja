@@ -63,3 +63,14 @@ async fn alef_cancellable<T>(
         }
     }
 }
+{% if forwards_streams %}
+
+tokio::task_local! {
+    /// The cancellation of the export opening a stream, for the task that forwards it. ~keep
+    static ALEF_STREAM: AlefCancellation;
+}
+
+fn alef_stream_cancellation() -> Option<AlefCancellation> {
+    ALEF_STREAM.try_with(Clone::clone).ok()
+}
+{% endif %}

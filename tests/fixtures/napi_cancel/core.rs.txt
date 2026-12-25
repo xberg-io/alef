@@ -18,6 +18,42 @@ impl Drop for Running {
     }
 }
 
+static DROPPED_STREAMS: AtomicU32 = AtomicU32::new(0);
+
+struct Stream;
+
+impl Drop for Stream {
+    fn drop(&mut self) {
+        DROPPED_STREAMS.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+pub fn dropped_streams() -> u32 {
+    DROPPED_STREAMS.load(Ordering::SeqCst)
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct Tick {
+    pub index: u32,
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct TickRequest {
+    pub open: u32,
+    pub every: u32,
+}
+
+#[derive(Debug)]
+pub struct TickError;
+
+impl std::fmt::Display for TickError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("tick failed")
+    }
+}
+
+impl std::error::Error for TickError {}
+
 async fn run(millis: u32) -> u32 {
     let mut running = Running(false);
     tokio::time::sleep(Duration::from_millis(u64::from(millis))).await;
@@ -58,6 +94,20 @@ impl Napper {
         run(millis).await;
         self.naps += 1;
         self.naps
+    }
+
+    /// Open after `open` milliseconds, then yield a tick every `every` milliseconds, forever.
+    pub async fn ticks(
+        &self,
+        request: TickRequest,
+    ) -> Result<futures_util::stream::BoxStream<'static, Result<Tick, TickError>>, TickError> {
+        let TickRequest { open, every } = request;
+        run(open).await;
+        let ticks = futures_util::stream::unfold((0, Stream), move |(index, stream)| async move {
+            tokio::time::sleep(Duration::from_millis(u64::from(every))).await;
+            Some((Ok(Tick { index }), (index + 1, stream)))
+        });
+        Ok(Box::pin(ticks))
     }
 
     pub fn naps(&self) -> u32 {

@@ -24,7 +24,8 @@ fn prepare(root: &Path) {
         root,
         Path::new("crates/sample-core/Cargo.toml"),
         "[package]\nname='sample-core'\nversion='0.1.0'\nedition='2024'\n\
-         [dependencies]\ntokio={version='1',features=['time']}\n",
+         [dependencies]\ntokio={version='1',features=['time']}\n\
+         futures-util='0.3'\nserde={version='1',features=['derive']}\n",
     );
     let raw: NewAlefConfig = toml::from_str(
         r#"
@@ -36,7 +37,19 @@ name = "sample-core"
 sources = ["crates/sample-core/src/lib.rs"]
 
 [crates.node.extra_dependencies]
-tokio = { version = "1", features = ["rt-multi-thread"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+futures-util = "0.3"
+
+[[crates.adapters]]
+name = "ticks"
+pattern = "streaming"
+core_path = "ticks"
+owner_type = "Napper"
+item_type = "Tick"
+error_type = "TickError"
+[[crates.adapters.params]]
+name = "request"
+type = "TickRequest"
 "#,
     )
     .expect("configuration");
@@ -78,7 +91,7 @@ tokio = { version = "1", features = ["rt-multi-thread"] }
         .expect("index.d.ts");
     assert_eq!(
         declarations.content.matches("signal?: AbortSignal").count(),
-        4,
+        6,
         "{}",
         declarations.content
     );
@@ -124,6 +137,6 @@ fn abort_signal_cancels_running_calls_in_node() {
     assert_success(&output);
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "cancellation: 16 checks passed\n"
+        "cancellation: 23 checks passed\n"
     );
 }

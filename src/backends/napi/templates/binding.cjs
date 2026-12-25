@@ -128,6 +128,44 @@ function abortReason(signal) {
   return error;
 }
 
+function isStream(value) {
+  return value !== null && typeof value === "object" && typeof value[Symbol.asyncIterator] === "function";
+}
+
+// Once `signal` aborts every read rejects with its reason, including items already buffered.
+function abortableStream(stream, signal, done) {
+  const open = stream[Symbol.asyncIterator];
+  Object.defineProperty(stream, Symbol.asyncIterator, {
+    configurable: true,
+    writable: true,
+    value: function () {
+      const iterator = open.call(this);
+      const next = iterator.next;
+      Object.defineProperty(iterator, "next", {
+        configurable: true,
+        writable: true,
+        value: function (...args) {
+          if (signal.aborted) {
+            done();
+            return Promise.reject(abortReason(signal));
+          }
+          return next.apply(this, args).then(
+            (result) => {
+              if (result.done) done();
+              return result;
+            },
+            (error) => {
+              done();
+              throw signal.aborted && error && error.message === CANCELLED ? abortReason(signal) : error;
+            },
+          );
+        },
+      });
+      return iterator;
+    },
+  });
+}
+
 // Without a signal at position `arity`, the call reaches `run` with its arguments untouched.
 function abortable(run, sibling, arity, Cancellation) {
   return function (...args) {
@@ -150,7 +188,9 @@ function abortable(run, sibling, arity, Cancellation) {
     }
     return result.then(
       (value) => {
-        done();
+        // A stream keeps the signal until it ends.
+        if (isStream(value)) abortableStream(value, signal, done);
+        else done();
         return value;
       },
       (error) => {

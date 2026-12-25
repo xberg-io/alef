@@ -63,13 +63,13 @@ fn every_async_export_gets_a_sibling_that_drops_its_future() {
         source.starts_with(BINDINGS),
         "existing exports must stay byte-identical"
     );
-    for absent in ["_stream(", "_dispose(", "_name(", "_helper(", "ALEF_CANCEL", "blocking"] {
+    for absent in ["_dispose(", "_name(", "_helper(", "ALEF_CANCEL", "blocking"] {
         assert!(!source.contains(absent), "unexpected {absent}:\n{source}");
     }
 }
 
 #[test]
-fn streaming_adapters_are_skipped_only_on_their_owner() {
+fn streaming_adapters_hand_the_cancellation_to_the_stream_only_on_their_owner() {
     let mut source = r#"
 #[napi]
 impl JsWorker {
@@ -88,8 +88,14 @@ pub async fn stream(engine: &JsWorker) -> Result<Iterator> { todo!() }
 "#
     .to_string();
     append_exports(&mut source, &[stream_adapter()], "Js").expect("cancellable exports");
-    assert_eq!(source.matches("fn __alef_cancellable_stream(").count(), 1, "{source}");
-    assert!(source.contains("#[napi]\nimpl JsOther {\n#[allow"), "{source}");
+    assert_eq!(source.matches("fn __alef_cancellable_stream(").count(), 3, "{source}");
+    for scoped in [
+        "async move { ALEF_STREAM.scope(alef_cancellation.clone(), self.stream()).await }",
+        "async move { ALEF_STREAM.scope(alef_cancellation.clone(), stream(engine)).await }",
+        "async move { self.stream().await }",
+    ] {
+        assert_eq!(source.matches(scoped).count(), 1, "{scoped}:\n{source}");
+    }
 }
 
 #[test]
@@ -117,6 +123,15 @@ fn run_local_futures_are_cancelled_through_a_task_local() {
 }
 
 #[test]
+fn the_stream_task_local_is_declared_only_for_bindings_that_read_it() {
+    assert!(!generated().contains("static ALEF_STREAM"));
+
+    let mut source = format!("{BINDINGS}\nfn open() {{ let cancellation = alef_stream_cancellation(); }}\n");
+    append_exports(&mut source, &[stream_adapter()], "Js").expect("cancellable exports");
+    assert!(source.contains("static ALEF_STREAM: AlefCancellation;"), "{source}");
+}
+
+#[test]
 fn sync_bindings_are_left_alone() {
     let mut source = "#[napi]\npub fn ping() {}\n".to_string();
     append_exports(&mut source, &[], "Js").expect("no exports");
@@ -132,7 +147,7 @@ fn shim_table_and_declarations_name_the_same_exports() {
     assert_eq!(
         shim,
         "const CANCELLABLE = {\"functions\":{\"fetchAll\":2,\"ping\":0},\
-         \"classes\":{\"Worker\":{\"statics\":{\"create\":0},\"methods\":{\"run\":1}}}};"
+         \"classes\":{\"Worker\":{\"statics\":{\"create\":0},\"methods\":{\"run\":1,\"stream\":0}}}};"
     );
 
     let declarations = exports.declare_signals(

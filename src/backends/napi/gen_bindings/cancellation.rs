@@ -23,15 +23,15 @@ const SHIM_TABLE: &str = "const CANCELLABLE = {};";
 
 /// Append a cancellable sibling for every exported `async fn` of the generated bindings.
 ///
-/// Streaming adapters only start a stream and `dispose` releases a bridge, so neither gets one.
-/// `prefix` is the Rust name prefix of the binding classes.
+/// `dispose` releases a bridge and gets none. A streaming adapter's sibling also hands the
+/// cancellation to the task that forwards the stream. `prefix` is the Rust name prefix of the binding classes.
 pub(super) fn append_exports(source: &mut String, adapters: &[AdapterConfig], prefix: &str) -> anyhow::Result<()> {
     let run_local = source.contains("async fn alef_run_local");
     if !source.contains("async fn") {
         return Ok(());
     }
     // A streaming adapter is a method of its owner class and a free function of the same name.
-    let skipped: HashSet<(Option<String>, &str)> = adapters
+    let streams: HashSet<(Option<String>, &str)> = adapters
         .iter()
         .filter(|adapter| matches!(adapter.pattern, AdapterPattern::Streaming))
         .flat_map(|adapter| {
@@ -44,7 +44,7 @@ pub(super) fn append_exports(source: &mut String, adapters: &[AdapterConfig], pr
     for item in &module.items {
         match item {
             Item::Fn(function) => {
-                if let Some(sibling) = sibling(&function.attrs, &function.vis, &function.sig, None, &skipped)? {
+                if let Some(sibling) = sibling(&function.attrs, &function.vis, &function.sig, None, &streams)? {
                     siblings.push(sibling);
                 }
             }
@@ -58,7 +58,7 @@ pub(super) fn append_exports(source: &mut String, adapters: &[AdapterConfig], pr
                         &method.vis,
                         &method.sig,
                         Some(&owner),
-                        &skipped,
+                        &streams,
                     )?);
                 }
                 if !methods.is_empty() {
@@ -72,9 +72,10 @@ pub(super) fn append_exports(source: &mut String, adapters: &[AdapterConfig], pr
     if siblings.is_empty() && !run_local {
         return Ok(());
     }
+    let forwards_streams = source.contains("alef_stream_cancellation()");
     let support = crate::backends::napi::template_env::render(
         "cancellation.rs.jinja",
-        crate::alef_context! { run_local => run_local },
+        crate::alef_context! { run_local, forwards_streams },
     );
     for item in std::iter::once(support).chain(siblings) {
         source.push('\n');
@@ -89,7 +90,7 @@ fn sibling(
     visibility: &Visibility,
     signature: &Signature,
     owner: Option<&str>,
-    skipped: &HashSet<(Option<String>, &str)>,
+    streams: &HashSet<(Option<String>, &str)>,
 ) -> anyhow::Result<Option<String>> {
     let Some(options) = napi_options(attributes)? else {
         return Ok(None);
@@ -106,7 +107,6 @@ fn sibling(
         || !matches!(visibility, Visibility::Public(_))
         || special
         || name == "dispose"
-        || skipped.contains(&(owner.map(str::to_string), name.as_str()))
         || string_option(&options, "namespace").is_some()
     {
         return Ok(None);
@@ -137,6 +137,9 @@ fn sibling(
     let unsafety = tokens(&signature.safety);
     if !unsafety.is_empty() {
         call = format!("unsafe {{ {call} }}");
+    }
+    if streams.contains(&(owner.map(str::to_string), name.as_str())) {
+        call = format!("ALEF_STREAM.scope(alef_cancellation.clone(), {call})");
     }
     let (return_type, work) = match &signature.output {
         ReturnType::Type(_, ty) if is_result(ty) => (tokens(ty), format!("{call}.await")),
