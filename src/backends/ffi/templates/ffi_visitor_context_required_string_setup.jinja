@@ -1,1 +1,5 @@
-    let {{ name }}_cstring = std::ffi::CString::new(ctx.{{ name }}.as_bytes()).unwrap_or_default();
+    let {{ name }}_cstring = {
+        // Method syntax with a declared target picks `str` for `String`, `Cow<str>` and `Arc<str>`.
+        let value: &str = {{ access }}.as_ref();
+        std::ffi::CString::new(value).unwrap_or_default()
+    };

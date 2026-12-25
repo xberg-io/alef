@@ -128,6 +128,14 @@ pub(super) fn gen_type_free(typ: &TypeDef, prefix: &str, core_import: &str) -> S
 /// through a function like this one. Renaming the component would rename an exported symbol,
 /// which is an ABI break wearing a naming preference's clothes. The C backend therefore has no
 /// public DTO field surface for `rename_fields` to govern. ~keep
+/// Leaf types whose tuple newtype (`pub struct Tag(pub T)`) the accessor unwraps with `.0`.
+fn is_tuple_newtype_value(ty: &TypeRef) -> bool {
+    matches!(
+        ty,
+        TypeRef::Primitive(_) | TypeRef::String | TypeRef::Char | TypeRef::Path
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn gen_field_accessor(
     typ: &TypeDef,
@@ -563,6 +571,9 @@ fn gen_field_access_body(
                 )
             } else {
                 match inner.as_ref() {
+                    TypeRef::String | TypeRef::Char | TypeRef::Path if field.newtype_wrapper.is_some() => {
+                        "inner_val.0".to_string()
+                    }
                     TypeRef::Primitive(_) => "*inner_val".to_string(),
                     _ => "inner_val".to_string(),
                 }
@@ -601,7 +612,7 @@ fn gen_field_access_body(
                 .filter(|wrapper| crate::codegen::conversions::helpers::is_explicit_newtype(wrapper))
             {
                 crate::codegen::conversions::helpers::apply_newtype_from_core_after_optionals("val.clone()", wrapper, 1)
-            } else if field.newtype_wrapper.is_some() && matches!(field.ty, TypeRef::Primitive(_)) {
+            } else if field.newtype_wrapper.is_some() && is_tuple_newtype_value(&field.ty) {
                 "val.0".to_string()
             } else if matches!(field.ty, TypeRef::Primitive(_)) {
                 "*val".to_string()
@@ -648,7 +659,7 @@ fn gen_field_access_body(
             .filter(|wrapper| crate::codegen::conversions::helpers::is_explicit_newtype(wrapper))
         {
             crate::codegen::conversions::helpers::apply_newtype_from_core(&format!("obj.{field_name}.clone()"), wrapper)
-        } else if field.newtype_wrapper.is_some() && matches!(field.ty, TypeRef::Primitive(_)) {
+        } else if field.newtype_wrapper.is_some() && is_tuple_newtype_value(&field.ty) {
             format!("obj.{field_name}.0")
         } else if field.core_wrapper == CoreWrapper::Arc || field.is_boxed {
             format!("(*obj.{field_name})")

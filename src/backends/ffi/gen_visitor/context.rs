@@ -62,17 +62,23 @@ pub(super) fn gen_context_struct_fields(fields: &[ContextAbiField]) -> String {
         .collect()
 }
 
+/// The expression that reads a required context value from `ctx`.
+fn context_access(field: &ContextAbiField) -> String {
+    let inner = if field.tuple_newtype { ".0" } else { "" };
+    format!("ctx.{}{inner}", field.name)
+}
+
 pub(super) fn gen_context_setup(fields: &[ContextAbiField]) -> String {
     fields
         .iter()
         .filter_map(|field| match field.shape {
             ContextFieldShape::RequiredString => Some(render(
                 "ffi_visitor_context_required_string_setup.jinja",
-                crate::alef_context! { name => field.name.as_str() },
+                crate::alef_context! { name => field.name.as_str(), access => context_access(field) },
             )),
             ContextFieldShape::OptionalString => Some(render(
                 "ffi_visitor_context_optional_string_setup.jinja",
-                crate::alef_context! { name => field.name.as_str() },
+                crate::alef_context! { name => field.name.as_str(), tuple_newtype => field.tuple_newtype },
             )),
             ContextFieldShape::Bool | ContextFieldShape::Enum | ContextFieldShape::Integer => None,
         })
@@ -90,7 +96,10 @@ pub(super) fn gen_context_inits(fields: &[ContextAbiField]) -> String {
                 ContextFieldShape::Enum => "ffi_visitor_context_enum_init.jinja",
                 ContextFieldShape::Integer => "ffi_visitor_context_passthrough_init.jinja",
             };
-            render(template, crate::alef_context! { name => field.name.as_str() })
+            render(
+                template,
+                crate::alef_context! { name => field.name.as_str(), access => context_access(field) },
+            )
         })
         .collect()
 }

@@ -1,4 +1,7 @@
     let {{ name }}_cstring: Option<std::ffi::CString> = ctx
         .{{ name }}
-        .as_deref()
-        .and_then(|s| std::ffi::CString::new(s).ok());
+        .as_ref()
+        .and_then(|field| {
+            let value: &str = field{% if tuple_newtype %}.0{% endif %}.as_ref();
+            std::ffi::CString::new(value).ok()
+        });

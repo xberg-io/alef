@@ -83,6 +83,8 @@ pub(crate) enum ContextFieldShape {
 /// One field of the generated context struct, placed at its `#[repr(C)]` offset.
 pub(crate) struct ContextAbiField {
     pub name: String,
+    /// The core field is a `pub struct Tag(pub T)` newtype, so the value is its `.0`.
+    pub tuple_newtype: bool,
     pub doc: String,
     pub shape: ContextFieldShape,
     pub scalar: ContextScalar,
@@ -133,6 +135,7 @@ pub(crate) fn context_abi(context_def: &TypeDef, api: &ApiSurface) -> ContextAbi
         offset += leading_padding;
         fields.push(ContextAbiField {
             name: field.name.clone(),
+            tuple_newtype: is_tuple_newtype(field),
             doc: context_field_doc(field),
             shape,
             scalar,
@@ -178,6 +181,15 @@ fn context_scalar(field: &FieldDef, api: &ApiSurface) -> Option<(ContextFieldSha
         }
         _ => None,
     }
+}
+
+/// The extractor resolves `pub struct Tag(pub String)` to the inner type and records the wrapper.
+/// Annotated transparent strings keep their field private and are not read through `.0`. ~keep
+fn is_tuple_newtype(field: &FieldDef) -> bool {
+    field
+        .newtype_wrapper
+        .as_deref()
+        .is_some_and(|wrapper| !crate::codegen::conversions::helpers::is_explicit_newtype(wrapper))
 }
 
 fn context_field_doc(field: &FieldDef) -> String {
