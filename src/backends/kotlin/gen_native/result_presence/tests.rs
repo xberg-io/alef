@@ -1,5 +1,5 @@
 use crate::backends::ffi::type_map::result_presence_companion_exists;
-use crate::backends::kotlin::gen_native::emit_native_function_pub;
+use crate::backends::kotlin::gen_native::emit_native_function;
 use crate::core::ir::{FunctionDef, PrimitiveType, TypeRef};
 
 const PREFIX: &str = "sample";
@@ -27,7 +27,8 @@ fn free_function(name: &str, return_type: TypeRef) -> FunctionDef {
 
 fn render(func: &FunctionDef) -> String {
     let mut out = String::new();
-    emit_native_function_pub(func, PREFIX, &[], &[], &mut out);
+    // An unsupported shape emits nothing, which the assertions see as an absent companion call.
+    let _ = emit_native_function(func, PREFIX, &[], &[], &[], &mut out);
     out
 }
 

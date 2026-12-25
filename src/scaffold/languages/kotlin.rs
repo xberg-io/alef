@@ -421,19 +421,9 @@ fn scm_urls(repository: &str) -> ScmUrls {
     }
 }
 
-fn kotlin_native_def(config: &ResolvedCrateConfig) -> String {
-    format!(
-        "headers = {}\nheaderFilter = {}_*\nlinkerOpts = -L../../../target/release -l{}\n",
-        config.ffi_header_name(),
-        config.ffi_prefix(),
-        config.ffi_lib_name()
-    )
-}
-
 fn scaffold_kotlin_native(_api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
     let meta = scaffold_meta(config);
     let project_name = format!("{}-native", config.name);
-    let kotlin_plugin = maven::KOTLIN_JVM_PLUGIN;
     let crate_name = &config.name;
     let license_section = meta
         .license
@@ -455,25 +445,7 @@ gradle build
 "#,
         description = meta.description,
     ) + &license_section;
-    let build_gradle = format!(
-        r#"plugins {{
-    kotlin("multiplatform") version "{kotlin_plugin}"
-}}
-
-kotlin {{
-    linuxX64 {{
-        compilations["main"].cinterops {{
-            val {crate_name} by creating {{
-                defFile = project.file("{crate_name}.def")
-            }}
-        }}
-        binaries {{
-            sharedLib()
-        }}
-    }}
-}}
-"#
-    );
+    let build_gradle = crate::backends::kotlin::gen_native::native_build_gradle::emit_gradle_build(config);
 
     Ok(vec![
         GeneratedFile {
@@ -488,7 +460,7 @@ kotlin {{
         },
         GeneratedFile {
             path: PathBuf::from(format!("packages/kotlin-native/{crate_name}.def")),
-            content: kotlin_native_def(config),
+            content: crate::backends::kotlin::gen_native::cinterop_def::emit_def_file(config),
             generated_header: false,
         },
         GeneratedFile {
@@ -578,7 +550,7 @@ kotlin {{
         },
         GeneratedFile {
             path: PathBuf::from(format!("packages/kotlin-mpp/{crate_name}.def")),
-            content: kotlin_native_def(config),
+            content: crate::backends::kotlin::gen_native::cinterop_def::emit_def_file(config),
             generated_header: false,
         },
         GeneratedFile {

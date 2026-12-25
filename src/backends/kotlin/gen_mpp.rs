@@ -19,7 +19,7 @@ use crate::backends::kotlin::gen_bindings::{
     emit_enum_pub, emit_error_type_pub, emit_function_jvm, emit_type_pub, format_param_pub, kotlin_type_str_pub,
     to_lower_camel, to_pascal_case,
 };
-use crate::backends::kotlin::gen_native::emit_native_function_pub;
+use crate::backends::kotlin::gen_native::{FILE_OPT_IN, cinterop_def, emit_native_object, native_build_gradle};
 
 const BRIDGE_ALIAS: &str = "Bridge";
 
@@ -75,7 +75,7 @@ pub fn emit(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Ve
         },
         GeneratedFile {
             path: def_path,
-            content: emit_def_file(config),
+            content: cinterop_def::emit_def_file(config),
             generated_header: false,
         },
         GeneratedFile {
@@ -216,9 +216,6 @@ fn emit_jvm_actual(api: &ApiSurface, config: &ResolvedCrateConfig) -> String {
 
 fn emit_native_actual(api: &ApiSurface, config: &ResolvedCrateConfig) -> String {
     let package = config.kotlin_package();
-    let module_name = to_pascal_case(&config.name);
-    let prefix = config.ffi_prefix();
-    let crate_name = &config.name;
 
     let exclude_functions: std::collections::HashSet<&str> = config
         .kotlin
@@ -234,33 +231,15 @@ fn emit_native_actual(api: &ApiSurface, config: &ResolvedCrateConfig) -> String 
 
     let mut imports: BTreeSet<String> = BTreeSet::new();
     imports.insert("import kotlinx.cinterop.*".to_string());
-    imports.insert(format!("import {crate_name}.*"));
+    imports.insert(format!("import {}.*", cinterop_def::package_name(config)));
 
-    let mut body = String::new();
+    let body = emit_native_object("actual_object_declaration.jinja", &visible_functions, api, config);
 
-    if !visible_functions.is_empty() {
-        body.push_str(&crate::backends::kotlin::template_env::render(
-            "actual_object_declaration.jinja",
-            crate::alef_context! {
-                name => module_name,
-            },
-        ));
-        for f in &visible_functions {
-            emit_native_function_pub(f, &prefix, &api.errors, &api.error_taxonomy(), &mut body);
-            body.push('\n');
-        }
-        body.push_str("}\n");
-    }
-
-    render_kt_file(&package, &imports, &body)
-}
-
-fn emit_def_file(config: &ResolvedCrateConfig) -> String {
-    let header = config.ffi_header_name();
-    let lib_name = config.ffi_lib_name();
-    let prefix = config.ffi_prefix();
-
-    format!("headers = {header}\nheaderFilter = {prefix}_*\nlinkerOpts = -L../../../target/release -l{lib_name}\n")
+    // The opt-ins go below the generated-file marker, which must stay the first line.
+    let mut content = render_kt_file(&package, &imports, &body);
+    let header = format!("{}\n\n", crate::core::hash::SELF_MARKING_HEADER_LINE);
+    content.insert_str(header.len(), FILE_OPT_IN);
+    content
 }
 
 /// Native Kotlin/Native targets and the binary kind each one links.
@@ -273,16 +252,16 @@ const NATIVE_TARGETS: [(&str, &str); 6] = [
     ("androidNativeArm64", "sharedLib()"),
 ];
 
-fn emit_native_target(target: &str, binary: &str, crate_name: &str) -> String {
+fn emit_native_target(target: &str, binary: &str, config: &ResolvedCrateConfig) -> String {
+    let cinterop = native_build_gradle::cinterop_block(config);
+    let link = native_build_gradle::linker_block(target);
+    let binary = binary.strip_suffix("()").unwrap_or(binary);
     format!(
         r#"    {target} {{
-        compilations["main"].cinterops {{
-            val {crate_name} by creating {{
-                defFile = project.file("{crate_name}.def")
+{cinterop}        binaries {{
+            {binary} {{
+                {link}
             }}
-        }}
-        binaries {{
-            {binary}
         }}
     }}
 
@@ -291,12 +270,11 @@ fn emit_native_target(target: &str, binary: &str, crate_name: &str) -> String {
 }
 
 fn emit_gradle_build(config: &ResolvedCrateConfig) -> String {
-    let crate_name = &config.name;
     let kotlin_version = template_versions::maven::KOTLIN_JVM_PLUGIN;
     let marker = crate::core::hash::SELF_MARKING_HEADER_LINE;
     let native_targets: String = NATIVE_TARGETS
         .iter()
-        .map(|(target, binary)| emit_native_target(target, binary, crate_name))
+        .map(|(target, binary)| emit_native_target(target, binary, config))
         .collect();
 
     format!(
@@ -304,6 +282,10 @@ fn emit_gradle_build(config: &ResolvedCrateConfig) -> String {
 
 plugins {{
     kotlin("multiplatform") version "{kotlin_version}"
+}}
+
+repositories {{
+    mavenCentral()
 }}
 
 kotlin {{

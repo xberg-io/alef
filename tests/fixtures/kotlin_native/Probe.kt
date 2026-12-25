@@ -1,0 +1,81 @@
+import unconfigured.alef.Pace
+import unconfigured.alef.SampleCore as api
+import unconfigured.alef.Tone
+
+private var checks = 0
+
+private fun check(actual: Any?, expected: Any?) {
+    checks++
+    if (actual != expected) error("check $checks: expected $expected, got $actual")
+}
+
+private fun throws(call: () -> Unit) {
+    check(runCatching(call).isFailure, true)
+}
+
+fun main() {
+    // Unsigned values keep their bits in the signed Kotlin types.
+    check(api.echoU8(-1), (-1).toByte())
+    check(api.echoU16(-2), (-2).toShort())
+    check(api.echoU32(-3), -3)
+    check(api.echoU64(-4L), -4L)
+    check(api.echoUsize(1L shl 40), 1L shl 40)
+    check(api.echoI8(-5), (-5).toByte())
+    check(api.echoI64(Long.MIN_VALUE), Long.MIN_VALUE)
+    check(api.echoIsize(-6L), -6L)
+    check(api.echoF32(1.5f), 1.5f)
+    check(api.invert(true), false)
+    check(api.invert(false), true)
+
+    // Absent and zero stay different.
+    check(api.maybeU8(null), null)
+    check(api.maybeU8(0), 0.toByte())
+    check(api.maybeU16(null), null)
+    check(api.maybeU16(0), 0.toShort())
+    check(api.maybeU32(null), null)
+    check(api.maybeU32(0), 0)
+    check(api.maybeU64(null), null)
+    check(api.maybeU64(0L), 0L)
+    check(api.maybeUsize(null), null)
+    check(api.maybeUsize(7L), 7L)
+    check(api.maybeI32(null), null)
+    check(api.maybeI32(-1), -1)
+    check(api.maybeF64(null), null)
+    check(api.maybeF64(0.0), 0.0)
+    check(api.maybeFlag(null), null)
+    check(api.maybeFlag(false), false)
+    check(api.maybeFlag(true), true)
+
+    check(api.echoSpan(0L), 0L)
+    check(api.echoSpan(1500L), 1500L)
+    check(api.maybeSpan(null), null)
+    check(api.maybeSpan(0L), 0L)
+    check(api.maybeSpan(9L), 9L)
+
+    check(api.echoText("héllo"), "héllo")
+    check(api.maybeText(null), null)
+    check(api.maybeText(""), "")
+    check(api.echoList("[\"a\",\"b\"]"), "[\"a\",\"b\"]")
+    check(api.echoBytes(byteArrayOf(1, 0, -1)).toList(), listOf<Byte>(1, 0, -1))
+    check(api.echoBytes(byteArrayOf()).toList(), emptyList<Byte>())
+    check(api.maybeBytes(null), null)
+    check(api.maybeBytes(byteArrayOf())?.toList(), emptyList<Byte>())
+    check(api.maybeBytes(byteArrayOf(2))?.toList(), listOf<Byte>(2))
+
+    check(api.echoPace(Pace.SLOW_LANE), Pace.SLOW_LANE)
+    check(api.echoPace(Pace.FAST), Pace.FAST)
+    check(api.maybePace(null), null)
+    check(api.maybePace(Pace.FAST), Pace.FAST)
+    check(api.toneRank(Tone.LOW), 1)
+    check(api.toneRank(Tone.HIGH), 2)
+    check(api.checkedPace(Pace.SLOW_LANE), Pace.SLOW_LANE)
+    check(api.checkedBytes(byteArrayOf(3, 4)).toList(), listOf<Byte>(3, 4))
+
+    check(api.nap(1), 1)
+    check(api.describe(1), "napped 1")
+    api.touch(1)
+    throws { api.touch(0) }
+    throws { api.refuse() }
+
+    println("kotlin/native: $checks checks passed")
+}

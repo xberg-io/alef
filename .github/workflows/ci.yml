@@ -359,6 +359,18 @@ jobs:
       - name: Absent optional arguments from Go and Zig
         if: runner.os != 'Windows'
         run: mise run test:run -- --test absent_argument_native -- --ignored --test-threads=1 --nocapture
+      # The generated Kotlin/Native bindings are compiled and run with the compiler version their
+      # Gradle build asks for. Installed here, after "Run tests", because the action also replaces
+      # `kotlinc`, which that step pins separately. Linux only: the fixture links a host binary. ~keep
+      - name: Install Kotlin/Native
+        if: runner.os == 'Linux'
+        uses: fwilhe2/setup-kotlin@v2
+        with:
+          version: "2.5.0"
+          install-native: true
+      - name: Kotlin/Native bindings against the generated FFI crate
+        if: runner.os == 'Linux'
+        run: mise run test:run -- --test kotlin_native -- --ignored --nocapture
       # The tests are #[ignore]d, so "Run tests" runs none of them. The task fails unless every one
       # selected for this OS executed; `tests/locked_handle_native.rs` holds this step in place. ~keep
       - name: Verify locked handles from Node, wasm and Ruby

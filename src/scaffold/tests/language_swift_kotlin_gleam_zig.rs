@@ -464,11 +464,7 @@ target = "native"
         .find(|f| f.path == Path::new("packages/kotlin-native/my-lib.def"))
         .unwrap();
     assert!(def_file.content.contains("headers = my_lib.h"));
-    assert!(
-        def_file
-            .content
-            .contains("linkerOpts = -L../../../target/release -lmy_lib")
-    );
+    assert!(def_file.content.contains("linkerOpts = -lmy_lib"));
 }
 
 #[test]

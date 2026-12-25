@@ -41,7 +41,7 @@ pub(crate) fn prepare(root: &Path, extra: &str) -> (ApiSurface, ResolvedCrateCon
     let raw: NewAlefConfig = toml::from_str(
         r#"
 [workspace]
-languages = ["ffi", "java", "csharp"]
+languages = ["ffi", "java", "csharp", "kotlin"]
 
 [[crates]]
 name = "sample-core"
@@ -73,6 +73,9 @@ construct_expr = "{ptr}"
 pointer_ownership = "borrowed_static"
 host_destructor = "none"
 abi_compatible = true
+
+[crates.kotlin]
+target = "native"
 "#,
     )
     .expect("configuration");

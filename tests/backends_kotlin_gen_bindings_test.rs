@@ -1655,7 +1655,7 @@ fn binding_excluded_error_variant_field_is_omitted() {
 }
 
 #[test]
-fn dto_with_instance_methods_emits_member_functions() {
+fn native_dto_names_its_omitted_instance_methods() {
     use alef::core::ir::ReceiverKind;
 
     let ty = {
@@ -1739,19 +1739,14 @@ fn dto_with_instance_methods_emits_member_functions() {
         "DTO should be a data class for Kotlin native target"
     );
 
-    assert!(
-        content.contains("fun text(): String?"),
-        "instance method text() should be emitted with return type"
-    );
-    assert!(
-        content.contains("fun outputImages(): List<ImageUrl>"),
-        "instance method outputImages() should be emitted"
-    );
-
-    assert!(
-        content.contains("nativeInterop.AssistantMessage_text(this)"),
-        "method should call corresponding external function"
-    );
+    // Nothing defines an object for the methods to call, so they are named, not emitted.
+    assert!(!content.contains("nativeInterop"), "undefined shim: {content}");
+    for method in ["text", "output_images"] {
+        assert!(
+            content.contains(&format!("`AssistantMessage.{method}` is not generated")),
+            "the omission of {method} should be named: {content}"
+        );
+    }
 }
 
 /// `object` is a Kotlin *hard* keyword: `val object: String` and `fun object(...)` are both

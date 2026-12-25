@@ -104,6 +104,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   parameter.
 - Zig: the module did not compile for a `Duration` or `Option<Duration>` parameter or return.
 - Kotlin/Native: a `Duration` or `Option<Duration>` argument was passed to the C function without conversion.
+- Kotlin/Native: the generated bindings did not compile. The `.def` file filtered out every declaration and the
+  Gradle build declared no repository, header directory or usable library path. The source imported an invalid
+  package, lacked the cinterop opt-ins, and joined each doc comment to the declaration after it.
+- Kotlin/Native: unsigned integers, `usize`, booleans, unit enums, byte arrays, `Duration` results and optional
+  strings and numbers are now converted between Kotlin and C. An absent number or duration is sent as the type's
+  maximum, and an absent boolean or enum as `-1`.
+- Kotlin/Native: a function with a struct, data-enum or other unsupported parameter or return is now omitted, with a
+  comment in the generated source naming the reason. Instance methods are no longer emitted: they called a
+  `nativeInterop` object that nothing defined.
 
 ## [1.1.0] - 2026-12-25
 

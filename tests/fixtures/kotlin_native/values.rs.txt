@@ -1,0 +1,156 @@
+
+/// Every scalar, string, byte and enum shape the Kotlin/Native wrappers convert.
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Pace {
+    SlowLane,
+    Fast,
+}
+
+/// Not `Copy`: the C ABI still passes it as a discriminant.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub enum Tone {
+    Low,
+    High,
+}
+
+/// A struct parameter has no conversion, so its function is left out of the bindings.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Settings {
+    pub level: u32,
+}
+
+pub fn read_level(settings: Settings) -> u32 {
+    settings.level
+}
+
+pub fn echo_u8(value: u8) -> u8 {
+    value
+}
+
+pub fn echo_u16(value: u16) -> u16 {
+    value
+}
+
+pub fn echo_u32(value: u32) -> u32 {
+    value
+}
+
+pub fn echo_u64(value: u64) -> u64 {
+    value
+}
+
+pub fn echo_usize(value: usize) -> usize {
+    value
+}
+
+pub fn echo_i8(value: i8) -> i8 {
+    value
+}
+
+pub fn echo_i64(value: i64) -> i64 {
+    value
+}
+
+pub fn echo_isize(value: isize) -> isize {
+    value
+}
+
+pub fn echo_f32(value: f32) -> f32 {
+    value
+}
+
+pub fn invert(value: bool) -> bool {
+    !value
+}
+
+pub fn maybe_u8(value: Option<u8>) -> Option<u8> {
+    value
+}
+
+pub fn maybe_u16(value: Option<u16>) -> Option<u16> {
+    value
+}
+
+pub fn maybe_u32(value: Option<u32>) -> Option<u32> {
+    value
+}
+
+pub fn maybe_u64(value: Option<u64>) -> Option<u64> {
+    value
+}
+
+pub fn maybe_usize(value: Option<usize>) -> Option<usize> {
+    value
+}
+
+pub fn maybe_i32(value: Option<i32>) -> Option<i32> {
+    value
+}
+
+pub fn maybe_f64(value: Option<f64>) -> Option<f64> {
+    value
+}
+
+pub fn maybe_flag(value: Option<bool>) -> Option<bool> {
+    value
+}
+
+pub fn echo_span(span: Duration) -> Duration {
+    span
+}
+
+pub fn maybe_span(span: Option<Duration>) -> Option<Duration> {
+    span
+}
+
+pub fn echo_text(text: String) -> String {
+    text
+}
+
+pub fn maybe_text(text: Option<String>) -> Option<String> {
+    text
+}
+
+pub fn echo_list(items: Vec<String>) -> Vec<String> {
+    items
+}
+
+pub fn echo_bytes(data: Vec<u8>) -> Vec<u8> {
+    data
+}
+
+pub fn maybe_bytes(data: Option<Vec<u8>>) -> Option<Vec<u8>> {
+    data
+}
+
+pub fn echo_pace(pace: Pace) -> Pace {
+    pace
+}
+
+pub fn maybe_pace(pace: Option<Pace>) -> Option<Pace> {
+    pace
+}
+
+pub fn tone_rank(tone: Tone) -> u32 {
+    match tone {
+        Tone::Low => 1,
+        Tone::High => 2,
+    }
+}
+
+pub async fn checked_pace(pace: Pace) -> Result<Pace, NapError> {
+    Ok(pace)
+}
+
+pub async fn checked_bytes(data: Vec<u8>) -> Result<Vec<u8>, NapError> {
+    Ok(data)
+}
+
+pub fn refuse() -> Result<u64, NapError> {
+    Err(NapError::Failed)
+}
+
+pub fn touch(value: u32) -> Result<(), NapError> {
+    if value == 0 { Err(NapError::Failed) } else { Ok(()) }
+}

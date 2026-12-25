@@ -418,8 +418,11 @@ fn native_function_uses_mem_scoped() {
 
     assert!(content.contains("fun convertHtml("), "missing function: {content}");
     assert!(content.contains("memScoped {"), "missing memScoped: {content}");
-    assert!(content.contains("demo_convert_html("), "missing C call: {content}");
-    assert!(content.contains("inputC"), "missing string C conversion: {content}");
+    // cinterop converts a `String` argument to `const char*` itself.
+    assert!(
+        content.contains("demo_convert_html(input)"),
+        "missing C call: {content}"
+    );
 }
 
 /// Fallible functions check last_error_code and throw on failure.
@@ -516,7 +519,7 @@ fn native_def_file_has_correct_fields() {
         "missing header in .def: {content}"
     );
     assert!(
-        content.contains("headerFilter = demo_*"),
+        content.contains("headerFilter = demo.h"),
         "missing headerFilter in .def: {content}"
     );
     assert!(content.contains("-ldemo_ffi"), "missing linker flag in .def: {content}");

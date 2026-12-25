@@ -399,7 +399,7 @@ fn mpp_def_file_has_correct_fields() {
         def.content
     );
     assert!(
-        def.content.contains("headerFilter = demo_*"),
+        def.content.contains("headerFilter = demo.h"),
         "missing headerFilter: {}",
         def.content
     );

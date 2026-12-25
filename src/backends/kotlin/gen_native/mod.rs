@@ -5,15 +5,16 @@
 //! use `config.ffi_prefix()`, `config.ffi_header_name()`, and `config.ffi_lib_name()`
 //! as the single source of truth for symbol names and linking directives.
 
-mod cinterop_def;
-mod native_build_gradle;
+pub(crate) mod cinterop_def;
+mod marshal;
+pub(crate) mod native_build_gradle;
 mod native_types;
 mod result_presence;
 
 use crate::codegen::c_consumer;
 use crate::core::backend::GeneratedFile;
 use crate::core::config::ResolvedCrateConfig;
-use crate::core::ir::{ApiSurface, FunctionDef, ParamDef, TypeRef};
+use crate::core::ir::{ApiSurface, EnumDef, FunctionDef, ParamDef, TypeRef};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -66,10 +67,6 @@ pub fn emit(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Ve
 
 fn emit_kotlin_source(api: &ApiSurface, config: &ResolvedCrateConfig) -> String {
     let package = config.kotlin_package();
-    let module_name = to_pascal_case(&config.name);
-    let prefix = config.ffi_prefix();
-    let crate_name = &config.name;
-
     let exclude_functions: std::collections::HashSet<&str> = config
         .kotlin
         .as_ref()
@@ -83,7 +80,7 @@ fn emit_kotlin_source(api: &ApiSurface, config: &ResolvedCrateConfig) -> String 
 
     let mut imports: BTreeSet<String> = BTreeSet::new();
     imports.insert("import kotlinx.cinterop.*".to_string());
-    imports.insert(format!("import {crate_name}.*"));
+    imports.insert(format!("import {}.*", cinterop_def::package_name(config)));
 
     let mut body = String::new();
 
@@ -108,23 +105,17 @@ fn emit_kotlin_source(api: &ApiSurface, config: &ResolvedCrateConfig) -> String 
         .filter(|f| !exclude_functions.contains(f.name.as_str()))
         .collect();
 
-    if !visible_functions.is_empty() {
-        body.push_str(&crate::backends::kotlin::template_env::render(
-            "object_declaration.jinja",
-            crate::alef_context! {
-                name => module_name,
-            },
-        ));
-        for f in &visible_functions {
-            emit_native_function(f, &prefix, &api.errors, &api.error_taxonomy(), &mut body);
-            body.push('\n');
-        }
-        body.push_str("}\n");
-    }
+    body.push_str(&emit_native_object(
+        "object_declaration.jinja",
+        &visible_functions,
+        api,
+        config,
+    ));
 
     let mut content = String::new();
     content.push_str(crate::core::hash::SELF_MARKING_HEADER_LINE);
     content.push_str("\n\n");
+    content.push_str(FILE_OPT_IN);
     content.push_str(&crate::backends::kotlin::template_env::render(
         "package_declaration.jinja",
         crate::alef_context! {
@@ -141,15 +132,50 @@ fn emit_kotlin_source(api: &ApiSurface, config: &ResolvedCrateConfig) -> String 
     content
 }
 
-/// Emit a Kotlin/Native function body — exposed for `gen_mpp` to reuse.
-pub(crate) fn emit_native_function_pub(
-    f: &FunctionDef,
-    prefix: &str,
-    errors: &[crate::core::ir::ErrorDef],
-    taxonomy: &[crate::core::ir::ErrorTaxonomy],
-    out: &mut String,
-) {
-    emit_native_function(f, prefix, errors, taxonomy, out)
+/// The opt-ins every file that calls cinterop needs.
+pub(crate) const FILE_OPT_IN: &str =
+    "@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, ExperimentalUnsignedTypes::class)\n\n";
+
+/// Emit the object holding the wrapper functions, followed by the enum converters they call.
+///
+/// A function with a shape that has no C conversion is omitted and named in a comment.
+pub(crate) fn emit_native_object(
+    declaration_template: &str,
+    functions: &[&FunctionDef],
+    api: &ApiSurface,
+    config: &ResolvedCrateConfig,
+) -> String {
+    if functions.is_empty() {
+        return String::new();
+    }
+    let prefix = config.ffi_prefix();
+    let taxonomy = api.error_taxonomy();
+    let ffi_excluded: &[String] = config.ffi.as_ref().map_or(&[], |ffi| &ffi.exclude_functions);
+    let mut out = crate::backends::kotlin::template_env::render(
+        declaration_template,
+        crate::alef_context! {
+            name => to_pascal_case(&config.name),
+        },
+    );
+    let mut emitted = Vec::new();
+    for &f in functions {
+        let result = if ffi_excluded.contains(&f.name) {
+            Err("the FFI crate excludes it".to_owned())
+        } else {
+            emit_native_function(f, &prefix, &api.errors, &taxonomy, &api.enums, &mut out)
+        };
+        match result {
+            Ok(()) => emitted.push(f),
+            Err(reason) => {
+                tracing::warn!(function = %f.name, %reason, "function omitted from the Kotlin/Native bindings");
+                out.push_str(&format!("    // `{}` is not generated: {reason}.\n", f.name));
+            }
+        }
+        out.push('\n');
+    }
+    out.push_str("}\n\n");
+    out.push_str(&marshal::enum_helpers(emitted, &api.enums, &prefix));
+    out
 }
 
 fn emit_native_function(
@@ -157,64 +183,72 @@ fn emit_native_function(
     prefix: &str,
     errors: &[crate::core::ir::ErrorDef],
     taxonomy: &[crate::core::ir::ErrorTaxonomy],
+    enums: &[EnumDef],
     out: &mut String,
-) {
+) -> Result<(), String> {
+    let mut c_args = Vec::new();
+    for p in &f.params {
+        c_args.extend(marshal::c_args(p, enums)?);
+    }
+    let ret = marshal::classify_return(&f.return_type, enums)?;
+
     emit_function_doc(f, out);
-
     let params: Vec<String> = f.params.iter().map(format_native_param).collect();
-    let return_ty = native_return_type_str(&f.return_type);
-    let func_name_camel = to_lower_camel(&f.name);
-
-    let free_sym = c_consumer::free_string_symbol(prefix);
-    let c_fn = format!("{prefix}_{}", f.name);
-
+    let c_fn = c_consumer::free_function_symbol(prefix, &f.name);
     out.push_str(&crate::backends::kotlin::template_env::render(
         "native_function_header.jinja",
         crate::alef_context! {
-            name => func_name_camel,
+            name => to_lower_camel(&f.name),
             params => params.join(", "),
-            return_type => return_ty,
+            return_type => &ret.kotlin_type,
         },
     ));
     out.push_str("        return memScoped {\n");
-
-    for p in &f.params {
-        emit_native_param_conversion(p, out);
-    }
-
-    let c_args: Vec<String> = f.params.iter().map(native_c_arg).collect();
-    let call = format!("{c_fn}({})", c_args.join(", "));
 
     let presence = result_presence::presence_capture(&f.return_type, &c_fn, &c_args);
     if let Some(capture) = &presence {
         out.push_str(capture);
     }
-
-    if f.error_type.is_some() {
-        out.push_str(&crate::backends::kotlin::template_env::render(
-            "native_result_assign.jinja",
-            crate::alef_context! {
-                call => call,
-            },
-        ));
-        emit_native_error_handling(f, prefix, errors, taxonomy, out);
-        if matches!(f.return_type, TypeRef::Unit) {
-            out.push_str("            Unit\n");
-        } else {
-            let expr = presence_aware_return(&f.return_type, &free_sym, presence.is_some());
-            out.push_str(&crate::backends::kotlin::template_env::render(
-                "native_return_expr.jinja",
-                crate::alef_context! {
-                    expr => expr,
-                },
-            ));
-        }
-    } else {
-        emit_native_plain_return(f, &call, &free_sym, presence.is_some(), out);
+    if matches!(ret.kind, marshal::ReturnKind::Bytes) {
+        out.push_str(
+            "            val _outPtr = alloc<CPointerVar<UByteVar>>()\n            \
+             val _outLen = alloc<ULongVar>()\n            val _outCap = alloc<ULongVar>()\n",
+        );
+        c_args.extend(["_outPtr.ptr", "_outLen.ptr", "_outCap.ptr"].map(str::to_owned));
     }
 
+    let call = format!("{c_fn}({})", c_args.join(", "));
+    let unit = matches!(ret.kind, marshal::ReturnKind::Unit);
+    // A unit call has no result, and a byte call's result is only a status.
+    let template = if unit || matches!(ret.kind, marshal::ReturnKind::Bytes) {
+        "native_call_only.jinja"
+    } else {
+        "native_result_assign.jinja"
+    };
+    out.push_str(&crate::backends::kotlin::template_env::render(
+        template,
+        crate::alef_context! {
+            call => call,
+        },
+    ));
+    if f.error_type.is_some() {
+        emit_native_error_handling(f, prefix, errors, taxonomy, out);
+    }
+    let expr = marshal::return_expr(&ret, prefix);
+    let expr = if presence.is_some() {
+        result_presence::presence_conditional(&expr)
+    } else {
+        expr
+    };
+    out.push_str(&crate::backends::kotlin::template_env::render(
+        "native_return_expr.jinja",
+        crate::alef_context! {
+            expr => expr,
+        },
+    ));
     out.push_str("        }\n");
     out.push_str("    }\n");
+    Ok(())
 }
 
 fn emit_native_error_handling(
@@ -265,32 +299,6 @@ fn emit_native_error_handling(
     out.push_str("            }\n");
 }
 
-fn emit_native_plain_return(f: &FunctionDef, call: &str, free_sym: &str, has_presence: bool, out: &mut String) {
-    if matches!(f.return_type, TypeRef::Unit) {
-        out.push_str(&crate::backends::kotlin::template_env::render(
-            "native_call_only.jinja",
-            crate::alef_context! {
-                call => call,
-            },
-        ));
-        out.push_str("            Unit\n");
-    } else {
-        out.push_str(&crate::backends::kotlin::template_env::render(
-            "native_result_assign.jinja",
-            crate::alef_context! {
-                call => call,
-            },
-        ));
-        let expr = presence_aware_return(&f.return_type, free_sym, has_presence);
-        out.push_str(&crate::backends::kotlin::template_env::render(
-            "native_return_expr.jinja",
-            crate::alef_context! {
-                expr => expr,
-            },
-        ));
-    }
-}
-
 fn emit_function_doc(f: &FunctionDef, out: &mut String) {
     if !f.doc.is_empty() {
         let doc_lines: Vec<String> = f.doc.lines().map(ToString::to_string).collect();
@@ -323,89 +331,6 @@ fn native_param_type_str(ty: &TypeRef, optional: bool) -> String {
         other => native_type_str(other, false),
     };
     if optional { format!("{inner}?") } else { inner }
-}
-
-/// Emit the `memScoped`-local conversion for a parameter before the C call.
-fn emit_native_param_conversion(p: &ParamDef, out: &mut String) {
-    let name = to_lower_camel(&p.name);
-    match &p.ty {
-        TypeRef::String | TypeRef::Path | TypeRef::Char | TypeRef::Json | TypeRef::Vec(_) | TypeRef::Map(_, _) => {
-            out.push_str(&crate::backends::kotlin::template_env::render(
-                "native_param_cstr_conversion.jinja",
-                crate::alef_context! {
-                    name => &name,
-                },
-            ));
-        }
-        TypeRef::Bytes => {
-            out.push_str(&crate::backends::kotlin::template_env::render(
-                "native_param_bytes_conversion.jinja",
-                crate::alef_context! {
-                    name => &name,
-                },
-            ));
-        }
-        _ => {}
-    }
-}
-
-/// The wrapper's yielded expression, gated on the presence companion when one was captured.
-fn presence_aware_return(return_type: &TypeRef, free_sym: &str, has_presence: bool) -> String {
-    let expr = native_unwrap_return("_result", return_type, free_sym);
-    if has_presence {
-        result_presence::presence_conditional(&expr)
-    } else {
-        expr
-    }
-}
-
-/// The C argument expression for a parameter.
-fn native_c_arg(p: &ParamDef) -> String {
-    let name = to_lower_camel(&p.name);
-    match &p.ty {
-        TypeRef::String | TypeRef::Path | TypeRef::Char | TypeRef::Json | TypeRef::Vec(_) | TypeRef::Map(_, _) => {
-            format!("{name}C")
-        }
-        TypeRef::Bytes => format!("{name}Pin.addressOf(0), {name}.size"),
-        TypeRef::Duration if p.optional => duration_c_arg(&name),
-        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Duration) => duration_c_arg(&name),
-        TypeRef::Duration => format!("{name}.toULong()"),
-        _ => name,
-    }
-}
-
-/// The C ABI takes an optional `Duration` as `uint64_t` milliseconds, with the maximum meaning `None`.
-fn duration_c_arg(name: &str) -> String {
-    format!("{name}?.toULong() ?: ULong.MAX_VALUE")
-}
-
-/// Produce the Kotlin expression that converts a raw C return value to the
-/// Kotlin return type.
-///
-/// String-like returns: copy via `toKString()` then free the C allocation.
-/// Everything else: pass through unchanged.
-fn native_unwrap_return(raw: &str, ty: &TypeRef, free_sym: &str) -> String {
-    match ty {
-        TypeRef::String | TypeRef::Path | TypeRef::Char | TypeRef::Json | TypeRef::Vec(_) | TypeRef::Map(_, _) => {
-            format!("run {{ val _s = {raw}!!.toKString(); {free_sym}({raw}); _s }}")
-        }
-        TypeRef::Bytes => {
-            format!("run {{ val _s = {raw}!!.toKString().encodeToByteArray(); {free_sym}({raw}); _s }}")
-        }
-        _ => raw.to_string(),
-    }
-}
-
-/// Kotlin/Native return type for a function (not for struct fields).
-fn native_return_type_str(ty: &TypeRef) -> String {
-    match ty {
-        TypeRef::Unit => "Unit".to_string(),
-        TypeRef::String | TypeRef::Path | TypeRef::Char | TypeRef::Json | TypeRef::Vec(_) | TypeRef::Map(_, _) => {
-            "String".to_string()
-        }
-        TypeRef::Bytes => "ByteArray".to_string(),
-        other => native_type_str(other, false),
-    }
 }
 
 /// Kotlin/Native type for struct fields (same as JVM type; cinterop types are
@@ -476,8 +401,10 @@ mod typed_error_tests {
             "sample",
             std::slice::from_ref(&error),
             std::slice::from_ref(&taxonomy),
+            &[],
             &mut output,
-        );
+        )
+        .expect("supported shape");
 
         assert!(output.contains(&format!(
             "if (_code == {}) throw RequestError.InvalidInput",
@@ -513,7 +440,8 @@ mod typed_error_tests {
         };
         let mut output = String::new();
 
-        emit_native_function(&function, "sample", std::slice::from_ref(&error), &[], &mut output);
+        emit_native_function(&function, "sample", std::slice::from_ref(&error), &[], &[], &mut output)
+            .expect("supported shape");
 
         assert!(!output.contains("throw RequestError.InvalidInput"));
         assert!(output.contains("throw RuntimeException(\"[${_code}] ${_msg}\")"));
@@ -526,7 +454,7 @@ mod typed_error_tests {
 
 #[cfg(test)]
 mod duration_argument_tests {
-    use super::native_c_arg;
+    use super::marshal::c_args;
     use crate::core::ir::{ParamDef, TypeRef};
 
     fn duration(optional: bool) -> ParamDef {
@@ -541,13 +469,16 @@ mod duration_argument_tests {
     #[test]
     fn should_send_the_maximum_when_an_optional_duration_is_absent() {
         assert_eq!(
-            native_c_arg(&duration(true)),
-            "retryAfter?.toULong() ?: ULong.MAX_VALUE"
+            c_args(&duration(true), &[]).expect("supported"),
+            ["retryAfter?.toULong() ?: ULong.MAX_VALUE"]
         );
     }
 
     #[test]
     fn should_convert_a_required_duration_to_the_unsigned_c_type() {
-        assert_eq!(native_c_arg(&duration(false)), "retryAfter.toULong()");
+        assert_eq!(
+            c_args(&duration(false), &[]).expect("supported"),
+            ["retryAfter.toULong()"]
+        );
     }
 }

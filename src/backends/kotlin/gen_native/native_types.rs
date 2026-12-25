@@ -7,9 +7,7 @@
 use crate::core::ir::{EnumDef, ErrorDef, FieldDef, TypeDef};
 
 use super::native_type_str;
-use crate::backends::kotlin::gen_bindings::{
-    escape_kotlin_ident, kotlin_field_name, to_lower_camel, to_screaming_snake,
-};
+use crate::backends::kotlin::gen_bindings::{kotlin_field_name, to_screaming_snake};
 
 pub(super) fn emit_native_type(ty: &TypeDef, out: &mut String) {
     if !ty.doc.is_empty() {
@@ -32,30 +30,24 @@ pub(super) fn emit_native_type(ty: &TypeDef, out: &mut String) {
         .enumerate()
         .filter(|(_, field)| !field.binding_excluded)
         .collect();
-    use crate::codegen::shared::partition_methods;
-    let (mut instance_methods, _) = partition_methods(&ty.methods);
-    instance_methods.retain(|method| !method.sanitized);
-
-    // With every field excluded there is no constructor property, so a data class would not
-    // compile. Keep the empty-class shortcut only when no instance method needs emitting; a type
-    // with methods becomes a plain class carrying the same method body.
+    // Instance methods are not generated, only named: this backend has no handle type to call
+    // them on.
+    let (instance_methods, _) = crate::codegen::shared::partition_methods(&ty.methods);
+    for method in instance_methods.iter().filter(|method| !method.sanitized) {
+        tracing::warn!(type_name = %ty.name, method = %method.name, "method omitted from the Kotlin/Native bindings");
+        out.push_str(&format!(
+            "// `{}.{}` is not generated: instance methods are unsupported.\n",
+            ty.name, method.name
+        ));
+    }
+    // With every field excluded there is no constructor property for a data class. ~keep
     if visible_fields.is_empty() {
-        if instance_methods.is_empty() {
-            out.push_str(&crate::backends::kotlin::template_env::render(
-                "empty_class.jinja",
-                crate::alef_context! {
-                    name => &ty.name,
-                },
-            ));
-            return;
-        }
-        out.push_str("class ");
-        out.push_str(&ty.name);
-        out.push_str(" {\n");
-        for method in &instance_methods {
-            emit_native_instance_method(out, ty, method);
-        }
-        out.push_str("}\n");
+        out.push_str(&crate::backends::kotlin::template_env::render(
+            "empty_class.jinja",
+            crate::alef_context! {
+                name => &ty.name,
+            },
+        ));
         return;
     }
     out.push_str(&crate::backends::kotlin::template_env::render(
@@ -78,51 +70,6 @@ pub(super) fn emit_native_type(ty: &TypeDef, out: &mut String) {
         ));
     }
 
-    if !instance_methods.is_empty() {
-        out.push_str(") {\n");
-        for method in &instance_methods {
-            emit_native_instance_method(out, ty, method);
-        }
-        out.push_str("}\n");
-    } else {
-        out.push_str(")\n");
-    }
-}
-
-/// Emit one Kotlin/Native instance method backed by the `nativeInterop` shim.
-fn emit_native_instance_method(out: &mut String, ty: &TypeDef, method: &crate::core::ir::MethodDef) {
-    let method_name = to_lower_camel(&method.name);
-    let return_type_str = native_type_str(&method.return_type, false);
-
-    // Parameters here keep their raw Rust `snake_case` spelling rather than being
-    // lower-camelCased like every other Kotlin parameter site; only the keyword
-    // escape is applied, so fixing the reserved-word break does not also migrate
-    // the parameter names of every existing Kotlin/Native consumer. ~keep
-    let params_sig: Vec<String> = method
-        .params
-        .iter()
-        .map(|p| {
-            let ptype = native_type_str(&p.ty, p.optional);
-            format!("{}: {ptype}", escape_kotlin_ident(&p.name))
-        })
-        .collect();
-
-    out.push_str("    fun ");
-    out.push_str(&method_name);
-    out.push('(');
-    out.push_str(&params_sig.join(", "));
-    out.push_str("): ");
-    out.push_str(&return_type_str);
-    out.push_str(" = nativeInterop.");
-    out.push_str(&ty.name);
-    out.push('_');
-    out.push_str(&method.name);
-    out.push('(');
-    out.push_str("this");
-    for p in &method.params {
-        out.push_str(", ");
-        out.push_str(&escape_kotlin_ident(&p.name));
-    }
     out.push_str(")\n");
 }
 
@@ -379,17 +326,12 @@ mod tests {
         );
     }
 
-    /// With every field excluded there is no data-class constructor, but the type still carries
-    /// instance methods: emit a plain class with the method body instead of the empty-class
-    /// shortcut, which would silently drop them.
+    /// Nothing defines a shim for instance methods to call, so none is emitted.
     #[test]
-    fn all_excluded_fields_keep_native_instance_methods() {
-        let mut skipped = make_field("upstream", TypeRef::String, true);
-        skipped.binding_excluded = true;
+    fn instance_methods_are_not_emitted() {
         let ty = TypeDef {
             name: "Failure".to_string(),
             rust_path: "sample::Failure".to_string(),
-            fields: vec![skipped],
             methods: vec![crate::core::ir::MethodDef {
                 name: "describe".to_string(),
                 receiver: Some(crate::core::ir::ReceiverKind::Ref),
@@ -402,17 +344,11 @@ mod tests {
         let mut out = String::new();
         emit_native_type(&ty, &mut out);
 
+        assert!(out.contains("class Failure"), "the type is declared: {out}");
+        assert!(!out.contains("fun describe"), "no method may be emitted: {out}");
         assert!(
-            out.contains("class Failure {"),
-            "a class with methods is not empty: {out}"
-        );
-        assert!(
-            out.contains("fun describe(): String = nativeInterop.Failure_describe(this)"),
-            "the instance method must survive the excluded-field path: {out}"
-        );
-        assert!(
-            !out.contains("class Failure {}") && !out.contains("data class Failure"),
-            "the empty-class shortcut must not drop the method body: {out}"
+            out.contains("`Failure.describe` is not generated"),
+            "the omission is named: {out}"
         );
     }
 }
