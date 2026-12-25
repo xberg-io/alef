@@ -645,13 +645,16 @@ impl TraitReplyChannel {
     }
 
     let input_types = crate::codegen::conversions::input_type_names(api);
-    let flat_data_enum_names_vec: Vec<String> = api
+    // A field of a flat data enum converts with `.into()` wherever the binding->core `From` below
+    // is emitted; only an enum without one falls back to the field type's `Default`. ~keep
+    let unconvertible_flat_enum_names: Vec<String> = api
         .enums
         .iter()
         .filter(|e| {
             let has_data = e.variants.iter().any(|v| !v.fields.is_empty());
             has_data && e.variants.iter().filter(|v| !v.fields.is_empty()).all(|v| v.is_tuple)
         })
+        .filter(|e| !(input_types.contains(&e.name) && crate::codegen::conversions::can_generate_enum_conversion(e)))
         .map(|e| e.name.clone())
         .collect();
 
@@ -672,7 +675,7 @@ impl TraitReplyChannel {
         let rustler_struct_cfg = crate::codegen::conversions::ConversionConfig {
             map_as_string: false,
             exclude_types: &bridge_conv_exclude_types,
-            from_binding_skip_types: &flat_data_enum_names_vec,
+            from_binding_skip_types: &unconvertible_flat_enum_names,
             ..Default::default()
         };
         let needs_binding_to_core =

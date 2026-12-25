@@ -131,3 +131,18 @@ fn flat_data_enum_decoder_delegates_to_from_term() {
         assert!(content.contains(expected), "missing `{expected}` in:\n{content}");
     }
 }
+
+/// Decoding the value is not enough: the binding-to-core `From` must carry it into the core struct.
+#[test]
+fn struct_conversion_to_core_keeps_flat_data_enum_fields() {
+    let content = generated_lib();
+    let conversion = content
+        .split("impl From<Settings> for my_lib::Settings {")
+        .nth(1)
+        .and_then(|rest| rest.split("\n}\n").next())
+        .unwrap_or_else(|| panic!("no binding-to-core conversion in:\n{content}"));
+
+    for expected in ["required: val.required.into(),", "maybe: val.maybe.map(Into::into),"] {
+        assert!(conversion.contains(expected), "missing `{expected}` in:\n{conversion}");
+    }
+}

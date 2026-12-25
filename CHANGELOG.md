@@ -176,6 +176,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fields keeps its `RustBridge` typealias, as in 1.1.0 (#1248).
 - Extraction: `lossy_sanitized_surface` on a field holding a `thiserror` enum now says that alef binds that enum as an
   exception, not a value, and how to resolve it. Such a payload is still not preserved (#1247).
+- Elixir: a struct field holding an enum with both unit and data variants now reaches Rust. The NIF decoded it and
+  then replaced it with the type's default, so an `output_format` given in a config struct, or in a list of them,
+  was silently ignored. Fields typed as such an enum directly or in an `Option` were affected (#1246).
 
 ## [1.1.0] - 2026-12-25
 
