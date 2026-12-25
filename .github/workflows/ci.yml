@@ -378,6 +378,9 @@ jobs:
       - name: Verify locked handles from Node, wasm and Ruby
         timeout-minutes: 20
         run: mise run gate:locked-handle-native
+      - name: Class arguments and options constructors from JavaScript (wasm)
+        timeout-minutes: 20
+        run: mise run test:run -- --test wasm_class_arguments_native -- --ignored --test-threads=1 --nocapture
       - name: Verify emitted Swift callback policy
         if: runner.os == 'macOS'
         timeout-minutes: 10
@@ -448,9 +451,9 @@ jobs:
       - name: Generated stdio host round trip
         run: mise run test:run -- --test e2e_component_stdio_host_test -- --ignored --nocapture
 
-  # The `#[ignore]`d PHP fixture compiles a generated extension and loads it in PHP, so it needs PHP
-  # and its headers, which the `test` job does not install. It is the only check that the
-  # `[crates.php] constructor_defaults` constructor compiles. ~keep
+  # The `#[ignore]`d PHP fixtures compile a generated extension and load it in PHP, so they need PHP
+  # and its headers, which the `test` job does not install. They are the only checks that the
+  # `[crates.php] constructor_defaults` constructor and the integer range checks compile. ~keep
   php-native:
     name: PHP constructor defaults at runtime
     needs: validate
@@ -476,6 +479,35 @@ jobs:
         run: >-
           mise run test:run -- --test php_optional_constructor_native_runtime --
           --ignored --exact should_construct_with_the_rust_defaults_when_constructor_defaults_is_set --nocapture
+      - name: Reject numbers a generated PHP binding cannot hold
+        run: >-
+          mise run test:run -- --test php_optional_constructor_native_runtime --
+          --ignored --exact should_reject_out_of_range_numbers_from_php_naming_the_field --nocapture
+
+  # The `#[ignore]`d Dart fixtures run flutter_rust_bridge codegen over alef's bridge, compile it
+  # and drive it from Dart, which the `test` job cannot: it has no codegen CLI. ~keep
+  dart-native:
+    name: Dart bindings at runtime
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      # Dart stays on its setup action (toolchain-management rule). ~keep
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: "3.13.7"
+      - uses: xberg-io/actions/setup-rust@v1
+        with:
+          use-sccache: "false"
+          install-llvm-cov: "false"
+          cache-key-prefix: ci-dart-native
+      - name: Install Python and flutter_rust_bridge_codegen
+        uses: xberg-io/actions/setup-mise@v1
+        with:
+          install-args: python cargo:flutter_rust_bridge_codegen
+      - name: Range checks and constructor defaults from Dart
+        run: mise run test:run -- --test dart_constructor_native -- --ignored --test-threads=1 --nocapture
 
   # Runs the consumer's own toolchain gate over a tree alef emits, in a scratch directory.
   # The `validate` job above lints alef; this one lints alef's *output*, which nothing

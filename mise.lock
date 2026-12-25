@@ -51,6 +51,11 @@ checksum_source = "mise-versions"
 url = "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-pc-windows-msvc.tar.gz"
 url_api = "https://api.github.com/repos/EmbarkStudios/cargo-deny/releases/assets/826474249"
 
+[[tools."cargo:flutter_rust_bridge_codegen"]]
+version = "2.13.0"
+backend = "cargo:flutter_rust_bridge_codegen"
+specifiers = ["2.13.0"]
+
 [[tools.dart]]
 version = "3.14.5"
 backend = "http:dart"

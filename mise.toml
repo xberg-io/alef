@@ -26,6 +26,9 @@ ruby = "4.0.10"
 # Repository-owned: CI's wasm-bindgen JS oracle runs this CLI. Kept on the wasm-bindgen version in
 # Cargo.lock. ~keep
 "github:wasm-bindgen/wasm-bindgen" = "0.2.131"
+# Repository-owned: CI's Dart runtime tests run this codegen over alef's bridge. Kept on the
+# flutter_rust_bridge version alef emits. ~keep
+"cargo:flutter_rust_bridge_codegen" = "2.13.0"
 
 [tasks.setup]
 description = "Set up the development environment"
