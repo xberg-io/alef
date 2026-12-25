@@ -8,6 +8,7 @@ mod reexports;
 mod result_hints;
 pub(crate) mod service;
 mod types;
+pub(crate) mod value_enums;
 mod wasm32;
 
 use std::path::Path;
@@ -323,7 +324,7 @@ fn extract_items(
                     }
                     continue;
                 }
-                if is_thiserror_enum(&item_enum.attrs) {
+                if is_thiserror_enum(&item_enum.attrs) && !value_enums::contains(&item_enum.ident.to_string()) {
                     if let Some(mut ed) = extract_error_enum(item_enum, crate_name, module_path) {
                         ed.exception_base = helpers::extract_exception_base(&item_enum.attrs)?;
                         surface.errors.push(ed);

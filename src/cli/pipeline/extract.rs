@@ -1,3 +1,4 @@
+mod error_payloads;
 mod external_types;
 mod filtering;
 mod gitignore;
@@ -52,19 +53,12 @@ pub fn extract(config: &ResolvedCrateConfig, config_path: &Path, clean: bool) ->
         return Ok(api);
     }
 
-    let mut api = extract_raw(config, config_path)?;
-
-    merge_external_type_roots(&mut api, config)?;
-
-    api = apply_filters(api, config)?;
-
-    inject_declared_opaque_types(&mut api, config);
-
-    strip_cfg_fields(&mut api, &config.features);
-
-    strip_binding_excluded(&mut api)?;
-
-    resolve_qualified_field_type_names(&mut api);
+    let mut api = load_surface(config, config_path)?;
+    let payloads = error_payloads::payload_only_errors(&api);
+    if !payloads.is_empty() {
+        api = crate::extract::extractor::value_enums::with(payloads, || load_surface(config, config_path))?;
+    }
+    error_payloads::exclude_wrapped_exceptions(&mut api);
 
     sanitize_unknown_types(&mut api);
 
@@ -105,6 +99,26 @@ pub fn extract(config: &ResolvedCrateConfig, config_path: &Path, clean: bool) ->
 
     Ok(api)
 }
+/// Read the sources and apply the configured filters, up to the point where unknown types are
+/// sanitized.
+fn load_surface(config: &ResolvedCrateConfig, config_path: &Path) -> anyhow::Result<ApiSurface> {
+    let mut api = extract_raw(config, config_path)?;
+
+    merge_external_type_roots(&mut api, config)?;
+
+    api = apply_filters(api, config)?;
+
+    inject_declared_opaque_types(&mut api, config);
+
+    strip_cfg_fields(&mut api, &config.features);
+
+    strip_binding_excluded(&mut api)?;
+
+    resolve_qualified_field_type_names(&mut api);
+
+    Ok(api)
+}
+
 /// Build the `.alef/<crate>/ir.hash` key for `config` as the alef release named by
 /// `alef_version` would have built it.
 ///

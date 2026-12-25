@@ -104,6 +104,7 @@ fn surface_with(types: Vec<crate::core::ir::TypeDef>, functions: Vec<crate::core
 
 mod config_entry_matching;
 mod docs_only;
+mod error_payloads;
 mod external_type_roots;
 mod fixed_size_arrays;
 mod ir_cache_version_salt;

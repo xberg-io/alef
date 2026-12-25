@@ -28,6 +28,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `.rubocop.yml`, the only name rbcop and RuboCop read.
 
 ### Added
+### Changed
+
+- **Breaking** — Swift: a `#[serde(deny_unknown_fields)]` DTO whose private fields serde never reads (every one
+  `#[serde(skip)]` and `alef(skip)`) is now a first-class `Codable` struct instead of a `RustBridge` typealias.
+  Its strict key check is enforced by the generated decoder. Code using the opaque type's methods or passing it
+  where the `RustBridge` type is named must be updated (#1248).
+- **Breaking** — a `thiserror` enum that is only stored as data (a field, variant payload, parameter or return
+  value, never the error type of a function) is now bound as a value enum, exactly as without the derive. It is no
+  longer emitted as an exception or error type (#1247).
+
+### Fixed
 
 - Java: async static factories and async functions returning a capsule type gain the `NativeCancellationToken`
   overload (#1244).
@@ -189,10 +200,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   compile. The fix is in the call-argument helper other backends share; a parameter spelled `Option<&Arc<T>>` still
   receives the `Arc` (#1239).
 - Swift: a DTO with `#[serde(skip)]` fields no longer fails generation because of private fields serde never reads
-  (every one `#[serde(skip)]` and `alef(skip)`, no container `into`). A `deny_unknown_fields` type with private
-  fields keeps its `RustBridge` typealias, as in 1.1.0 (#1248).
-- Extraction: `lossy_sanitized_surface` on a field holding a `thiserror` enum now says that alef binds that enum as an
-  exception, not a value, and how to resolve it. Such a payload is still not preserved (#1247).
+  (every one `#[serde(skip)]` and `alef(skip)`, no container `into`) (#1248).
+- Extraction: a field holding a `thiserror` enum no longer fails with `lossy_sanitized_surface`. Where another
+  error wraps an enum that is also returned as an error, the wrapping field is left out of that exception; an enum
+  both returned as an error and stored in a DTO is still rejected, now with an explanation (#1247).
+- Python: a data enum whose core type is not `Clone`, or has no serde implementations, now compiles. Without serde
+  the class has no constructor from strings or dicts and no `to_json`, and `str()` gives the variant name.
+- Node, wasm and Elixir: a tagged enum carrying a unit enum without `Default` (or, in Elixir, itself lacking
+  `Default`) now compiles (#1247).
 - Elixir: a struct field holding an enum with both unit and data variants now reaches Rust. The NIF decoded it and
   then replaced it with the type's default, so an `output_format` given in a config struct, or in a list of them,
   was silently ignored. Fields typed as such an enum directly or in an `Option` were affected (#1246).

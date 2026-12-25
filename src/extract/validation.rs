@@ -239,12 +239,12 @@ fn collect_field_diagnostic(
     );
     if let Some(error) = field.original_type.as_deref().and_then(|ty| named_error(ty, errors)) {
         entry.reason.push_str(&format!(
-            ": `{error}` derives `thiserror::Error`, so alef binds it as an exception, not a value"
+            ": `{error}` is a `thiserror` enum returned as an error, so alef binds it as an exception, not a value"
         ));
-        entry.suggested_fix = format!(
-            "Remove the `thiserror::Error` derive from `{error}` if it is only data, or mark the field or variant \
-             with #[cfg_attr(alef, alef(skip))]. A skipped field of an error variant keeps the error message."
-        );
+        entry.suggested_fix = "Store a separate enum without `thiserror::Error`, or mark the field or variant with \
+                               #[cfg_attr(alef, alef(skip))]. An enum that is never returned as an error is bound as \
+                               a value."
+            .to_string();
     }
     diagnostics.push(entry);
 }
@@ -758,13 +758,15 @@ mod tests {
         for entry in &diagnostics {
             assert!(
                 entry.reason.ends_with(
-                    "`ConfigError` derives `thiserror::Error`, so alef binds it as an exception, not a value"
+                    "`ConfigError` is a `thiserror` enum returned as an error, so alef binds it as an exception, not a value"
                 ),
                 "{}",
                 entry.reason
             );
             assert!(
-                entry.suggested_fix.starts_with("Remove the `thiserror::Error` derive"),
+                entry
+                    .suggested_fix
+                    .starts_with("Store a separate enum without `thiserror::Error`"),
                 "{}",
                 entry.suggested_fix
             );
