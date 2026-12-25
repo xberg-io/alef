@@ -223,7 +223,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Python and PHP: an exception class whose name a type already holds is prefixed with its error's name
   (`RunConfigError`), so the two no longer collide. Other exception names are unchanged.
 - Zig: a parameter named after a keyword, such as `error`, is escaped (`error_`).
-
 - Swift: a DTO with `#[serde(skip)]` fields no longer fails generation because of private fields serde never reads
   (every one `#[serde(skip)]` and `alef(skip)`, no container `into`) (#1248).
 - Extraction: a field holding a `thiserror` enum no longer fails with `lossy_sanitized_surface`. Where another
