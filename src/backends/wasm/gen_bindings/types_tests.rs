@@ -645,6 +645,7 @@ fn gen_struct_methods_skips_method_wrapper_when_field_getter_already_emitted() {
         &[],
         &[],
         "AlefTestData",
+        &AHashSet::new(),
     );
 
     let occurrences = out.matches("fn providers(").count();
@@ -1054,6 +1055,7 @@ fn text_union_methods(typ: &TypeDef, mapper: &WasmMapper) -> String {
         &[],
         &[],
         "AlefTestData",
+        &AHashSet::new(),
     );
     methods.lines().map(str::trim_start).collect::<Vec<_>>().join("\n")
 }

@@ -1,0 +1,14 @@
+
+impl<T> AlefLock for tokio::sync::Mutex<T> {
+    type Guard<'a>
+        = tokio::sync::MutexGuard<'a, T>
+    where
+        T: 'a;
+    /// Only synchronous exports lock through this, which run outside the runtime.
+    fn alef_lock(&self) -> Self::Guard<'_> {
+        self.blocking_lock()
+    }
+    async fn alef_lock_async(&self) -> Self::Guard<'_> {
+        self.lock().await
+    }
+}

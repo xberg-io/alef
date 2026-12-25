@@ -51,6 +51,7 @@ pub(in crate::backends::wasm::gen_bindings) fn gen_function_with_emitted_dtos(
         api,
         emitted_input_dtos,
         &[],
+        &AHashSet::new(),
     )
 }
 
@@ -65,6 +66,7 @@ pub(in crate::backends::wasm::gen_bindings) fn gen_function_with_emitted_dtos_an
     api: &crate::core::ir::ApiSurface,
     emitted_input_dtos: &AHashSet<String>,
     source_crate_remaps: &[(&str, &str)],
+    async_held: &AHashSet<String>,
 ) -> String {
     let type_paths = wasm_type_path_map(api, core_import, source_crate_remaps);
     let mut input_dtos = String::new();
@@ -182,12 +184,15 @@ pub(in crate::backends::wasm::gen_bindings) fn gen_function_with_emitted_dtos_an
             &type_paths,
         ));
         let call_args = wasm_call_args(&func.params, opaque_types, has_named);
-        let core_call = crate::codegen::handle_locks::locked_call(
+        let core_call = crate::codegen::handle_locks::locked_call_refusing(
             format!("{core_fn_path}({call_args})"),
             &func.params,
             mutex_types,
             None,
+            Some((crate::codegen::handle_locks::Busy::Wasm, async_held)),
         );
+        // Refusing a busy argument is a `?`, so the function returns a `Result`.
+        let refuses = func.error_type.is_none() && core_call.contains("alef_lock_each_with");
         let body = if func.error_type.is_some() {
             let result = apply_return_newtype_unwrap("result", &func.return_newtype_wrapper);
             let wrap = wrap_jsvalue_mapped_return(&result, &return_type).unwrap_or_else(|| {
@@ -233,6 +238,14 @@ pub(in crate::backends::wasm::gen_bindings) fn gen_function_with_emitted_dtos_an
                     return_expr => &return_expr,
                 },
             )
+        };
+        let (body, return_annotation) = if refuses {
+            (
+                format!("Ok({{\n    {body}\n    }})"),
+                mapper.wrap_return(&return_type, true),
+            )
+        } else {
+            (body, return_annotation)
         };
         let (body, return_annotation) = class_args.apply(body, return_annotation);
         let fn_code = crate::backends::wasm::template_env::render(
@@ -458,11 +471,12 @@ pub(in crate::backends::wasm::gen_bindings) fn gen_function_with_emitted_dtos_an
         ));
 
         let call_args = wasm_serde_recovery_call_args(&func.params, opaque_types);
-        let core_call = crate::codegen::handle_locks::locked_call(
+        let core_call = crate::codegen::handle_locks::locked_call_refusing(
             format!("{core_fn_path}({call_args})"),
             &func.params,
             mutex_types,
             None,
+            Some((crate::codegen::handle_locks::Busy::Wasm, async_held)),
         );
         let result = apply_return_newtype_unwrap("result", &func.return_newtype_wrapper);
         let wrap = wrap_jsvalue_mapped_return(&result, &return_type).unwrap_or_else(|| {

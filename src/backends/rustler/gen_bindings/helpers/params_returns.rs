@@ -1,4 +1,3 @@
-use crate::codegen::type_mapper::TypeMapper;
 use crate::core::ir::TypeRef;
 use ahash::AHashSet;
 
@@ -26,9 +25,9 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_rustler_unimplemented_body
 
 /// Map a return type, wrapping opaque Named types in ResourceArc.
 /// Handles both bare opaque returns (T) and optional opaque returns (Option<T>).
-pub(in crate::backends::rustler::gen_bindings) fn map_return_type(
+pub(in crate::backends::rustler) fn map_return_type(
     ty: &TypeRef,
-    mapper: &crate::backends::rustler::type_map::RustlerMapper,
+    mapper: &dyn crate::codegen::type_mapper::TypeMapper,
     opaque_types: &AHashSet<String>,
 ) -> String {
     match ty {

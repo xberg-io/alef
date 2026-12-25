@@ -1,3 +1,4 @@
+use crate::backends::rustler::gen_bindings::functions::shared::borrow_uncloneable_handles;
 use crate::backends::rustler::gen_bindings::functions::{
     SchedulerConfig, gen_nif_async_function, gen_nif_async_method, gen_nif_function, gen_nif_method,
     regate_ungated_same_name_functions,
@@ -461,6 +462,8 @@ impl TraitReplyChannel {
         if crate::codegen::generators::trait_bridge::is_trait_bridge_managed_fn(&func.name, &active_bridges) {
             continue;
         }
+        crate::codegen::handle_locks::reject_rustler_mut_handles(&func.name, &func.params, &opaque_types)?;
+        let borrow = |item| borrow_uncloneable_handles(item, &func.params, &opaque_types, &types_by_name);
         let bridge_param = crate::backends::rustler::trait_bridge::find_bridge_param(func, &active_bridges);
         let bridge_field =
             crate::codegen::generators::trait_bridge::find_bridge_field(func, &api.types, &active_bridges);
@@ -479,7 +482,7 @@ impl TraitReplyChannel {
                 &core_import,
                 &scheduler,
             );
-            let item = prepend_cfg(func.cfg.as_deref(), item);
+            let item = prepend_cfg(func.cfg.as_deref(), borrow(item));
             builder.add_item(&item);
         } else if let Some(ref bm) = bridge_field {
             let item = crate::backends::rustler::trait_bridge::gen_bridge_field_function(
@@ -492,7 +495,7 @@ impl TraitReplyChannel {
                 &default_types,
                 &core_import,
             );
-            let item = prepend_cfg(func.cfg.as_deref(), item);
+            let item = prepend_cfg(func.cfg.as_deref(), borrow(item));
             builder.add_item(&item);
         } else if func.is_async {
             let item = gen_nif_async_function(
@@ -504,7 +507,7 @@ impl TraitReplyChannel {
                 &core_import,
                 &types_by_name,
             );
-            let item = prepend_cfg(func.cfg.as_deref(), item);
+            let item = prepend_cfg(func.cfg.as_deref(), borrow(item));
             builder.add_item(&item);
         } else {
             let item = gen_nif_function(
@@ -517,7 +520,7 @@ impl TraitReplyChannel {
                 &scheduler,
                 &types_by_name,
             );
-            let item = prepend_cfg(func.cfg.as_deref(), item);
+            let item = prepend_cfg(func.cfg.as_deref(), borrow(item));
             builder.add_item(&item);
         }
     }
@@ -640,6 +643,8 @@ impl TraitReplyChannel {
                     &scheduler,
                 )
             };
+            crate::codegen::handle_locks::reject_rustler_mut_handles(&method.name, &method.params, &opaque_types)?;
+            let item = borrow_uncloneable_handles(item, &method.params, &opaque_types, &types_by_name);
             builder.add_item(&prepend_cfg(method.cfg.as_deref(), item));
         }
     }

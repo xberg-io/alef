@@ -1,3 +1,4 @@
+use crate::backends::rustler::gen_bindings::functions::args::{handle_type, opaque_argument};
 use crate::backends::rustler::gen_bindings::functions::sync_functions::{SchedulerConfig, classify_free_nif};
 use crate::core::config::TraitBridgeConfig;
 use crate::core::ir::ApiSurface;
@@ -36,12 +37,7 @@ pub fn gen_bridge_function(
         } else {
             if let TypeRef::Named(n) = &p.ty {
                 if opaque_types.contains(n) {
-                    let promoted = idx > bridge_param_idx;
-                    if promoted || p.optional {
-                        sig_parts.push(format!("{}: Option<rustler::ResourceArc<{}>>", p.name, n));
-                    } else {
-                        sig_parts.push(format!("{}: rustler::ResourceArc<{}>", p.name, n));
-                    }
+                    sig_parts.push(format!("{}: {}", p.name, handle_type(p, n)));
                     continue;
                 }
                 if default_types.contains(n) {
@@ -60,7 +56,8 @@ pub fn gen_bridge_function(
     }
 
     let params_str = sig_parts.join(", ");
-    let return_type = mapper.map_type(&func.return_type);
+    let return_type =
+        crate::backends::rustler::gen_bindings::helpers::map_return_type(&func.return_type, mapper, opaque_types);
     let ret = mapper.wrap_return(&return_type, func.error_type.is_some());
 
     let err_conv = ".map_err(|e| e.to_string())";
@@ -130,13 +127,7 @@ pub fn gen_bridge_function(
             }
             if let TypeRef::Named(n) = &p.ty {
                 if opaque_types.contains(n.as_str()) {
-                    if p.optional {
-                        return format!(
-                            "{}.as_ref().map(|v| &v.inner.read().unwrap_or_else(|e| e.into_inner()).clone())",
-                            p.name
-                        );
-                    }
-                    return format!("&{}.inner.read().unwrap_or_else(|e| e.into_inner()).clone()", p.name);
+                    return opaque_argument(p);
                 }
                 if default_types.contains(n) {
                     return format!("{}_core", p.name);
@@ -147,10 +138,7 @@ pub fn gen_bridge_function(
                 TypeRef::Optional(inner) => {
                     if let TypeRef::Named(n) = inner.as_ref() {
                         if opaque_types.contains(n.as_str()) {
-                            format!(
-                                "{}.as_ref().map(|v| &v.inner.read().unwrap_or_else(|e| e.into_inner()).clone())",
-                                p.name
-                            )
+                            opaque_argument(p)
                         } else {
                             format!("{}_core", p.name)
                         }
@@ -183,9 +171,7 @@ pub fn gen_bridge_function(
 
     let return_wrap = match &func.return_type {
         TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
-            format!(
-                "rustler::ResourceArc::new({name}Inner {{ inner: std::sync::Arc::new(std::sync::RwLock::new(val)) }})"
-            )
+            format!("rustler::ResourceArc::new({name} {{ inner: std::sync::Arc::new(std::sync::RwLock::new(val)) }})")
         }
         TypeRef::Named(_) => "val.into()".to_string(),
         TypeRef::String | TypeRef::Bytes => "val.into()".to_string(),
@@ -221,7 +207,9 @@ pub fn gen_bridge_function(
             if idx == bridge_param_idx {
                 with_sig_parts.push(format!("{}: rustler::Term<'_>", p.name));
             } else if let TypeRef::Named(n) = &p.ty {
-                if default_types.contains(n) {
+                if opaque_types.contains(n) {
+                    with_sig_parts.push(format!("{}: {}", p.name, handle_type(p, n)));
+                } else if default_types.contains(n) {
                     with_sig_parts.push(format!("{}: Option<String>", p.name));
                 } else {
                     let mapped = mapper.map_type(&p.ty);
@@ -268,7 +256,9 @@ pub fn gen_bridge_function(
                 if idx == bridge_param_idx {
                     p.name.clone()
                 } else if let TypeRef::Named(n) = &p.ty {
-                    if default_types.contains(n) {
+                    if opaque_types.contains(n) {
+                        opaque_argument(p)
+                    } else if default_types.contains(n) {
                         format!("{}_core", p.name)
                     } else {
                         match &p.ty {
@@ -316,6 +306,10 @@ pub fn gen_bridge_function(
             core_fn_path => core_fn_path,
             with_call_args_str => with_call_args_str,
             return_type => return_type.clone(),
+            result => match &func.return_type {
+                TypeRef::Named(name) if opaque_types.contains(name.as_str()) => return_wrap.clone(),
+                _ => "val.into()".to_string(),
+            },
         };
         out.push_str(&crate::backends::rustler::template_env::render(
             "nif_with_visitor_async_body.rs.jinja",
@@ -383,14 +377,12 @@ pub fn gen_bridge_field_function(
     for p in &func.params {
         let ty = if p.name == *options_param {
             "Option<String>".to_string()
+        } else if let TypeRef::Named(n) = &p.ty
+            && opaque_types.contains(n)
+        {
+            handle_type(p, n)
         } else if p.optional || matches!(&p.ty, TypeRef::Optional(_)) {
             format!("Option<{}>", mapper.map_type(&p.ty))
-        } else if let TypeRef::Named(n) = &p.ty {
-            if opaque_types.contains(n) {
-                format!("rustler::ResourceArc<{n}>")
-            } else {
-                mapper.map_type(&p.ty)
-            }
         } else {
             mapper.map_type(&p.ty)
         };
@@ -398,7 +390,8 @@ pub fn gen_bridge_field_function(
     }
     let plain_params_str = plain_sig.join(", ");
 
-    let return_type = mapper.map_type(&func.return_type);
+    let return_type =
+        crate::backends::rustler::gen_bindings::helpers::map_return_type(&func.return_type, mapper, opaque_types);
     let ret = mapper.wrap_return(&return_type, func.error_type.is_some());
     let err_conv = ".map_err(|e| e.to_string())";
 
@@ -418,7 +411,7 @@ pub fn gen_bridge_field_function(
                 }
             } else {
                 match &p.ty {
-                    TypeRef::Named(n) if opaque_types.contains(n) => format!("&{}.inner.read().unwrap_or_else(|e| e.into_inner()).clone()", p.name),
+                    TypeRef::Named(n) if opaque_types.contains(n) => opaque_argument(p),
                     TypeRef::String | TypeRef::Char if p.is_ref => format!("&{}", p.name),
                     _ => p.name.clone(),
                 }
@@ -449,14 +442,12 @@ pub fn gen_bridge_field_function(
     for p in &func.params {
         let ty = if p.name == *options_param {
             "Option<String>".to_string()
+        } else if let TypeRef::Named(n) = &p.ty
+            && opaque_types.contains(n)
+        {
+            handle_type(p, n)
         } else if p.optional || matches!(&p.ty, TypeRef::Optional(_)) {
             format!("Option<{}>", mapper.map_type(&p.ty))
-        } else if let TypeRef::Named(n) = &p.ty {
-            if opaque_types.contains(n) {
-                format!("rustler::ResourceArc<{n}>")
-            } else {
-                mapper.map_type(&p.ty)
-            }
         } else {
             mapper.map_type(&p.ty)
         };
@@ -502,9 +493,7 @@ pub fn gen_bridge_field_function(
                 }
             } else {
                 match &p.ty {
-                    TypeRef::Named(n) if opaque_types.contains(n) => {
-                        format!("&{}.inner.read().unwrap_or_else(|e| e.into_inner()).clone()", p.name)
-                    }
+                    TypeRef::Named(n) if opaque_types.contains(n) => opaque_argument(p),
                     TypeRef::String | TypeRef::Char if p.is_ref => format!("&{}", p.name),
                     _ => p.name.clone(),
                 }

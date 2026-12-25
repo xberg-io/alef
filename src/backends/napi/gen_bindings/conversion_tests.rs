@@ -300,7 +300,15 @@ fn promoted_required_method_and_constructor_parameters_return_invalid_arg() {
         &ahash::AHashSet::new(),
         None,
     );
-    let static_output = gen_static_method(&static_method, &mapper, &typ, (&cfg, None), &empty, "Js", &empty);
+    let static_output = gen_static_method(
+        &static_method,
+        &mapper,
+        &typ,
+        (&cfg, None),
+        &empty,
+        "Js",
+        (&empty, &empty),
+    );
     let constructor_output = napi_variant_wrapper_constructor(&typ, &mapper, "sample_core", "Js", None).unwrap();
 
     for output in [&instance_output, &static_output, &constructor_output] {

@@ -222,6 +222,16 @@ pub fn gen_function_with_mutex(
     } else {
         crate::codegen::shared::function_params_vec(&func.params, &map_fn)
     };
+    let reference_prelude = if cfg.named_non_opaque_params_by_ref {
+        crate::codegen::generators::reference_params::take_by_reference(
+            &mut param_strings,
+            &func.params,
+            opaque_types,
+            func.is_async,
+        )
+    } else {
+        String::new()
+    };
     for &idx in &pyref_idxs {
         let p = &func.params[idx];
         param_strings[idx] = format!("{}: pyo3::PyRef<'_, {}>", p.name, map_fn(&p.ty));
@@ -487,6 +497,13 @@ pub fn gen_function_with_mutex(
         }
     } else if func.is_async {
         let core_call = format!("{core_fn_path}({call_args})");
+        let core_call = match crate::codegen::handle_locks::locked_await(&core_call, &func.params, mutex_types, None) {
+            Some(locked) if cfg.async_pattern == AsyncPattern::Pyo3FutureIntoPy => {
+                format!("alef_hold_across_await(move || async move {{ {locked} }})")
+            }
+            Some(locked) => format!("async move {{ {locked} }}"),
+            None => core_call,
+        };
         let result_expr = apply_return_newtype_unwrap("result", &func.return_newtype_wrapper);
         let return_wrap = match &func.return_type {
             TypeRef::Named(n) if opaque_types.contains(n.as_str()) => {
@@ -799,6 +816,7 @@ pub fn gen_function_with_mutex(
     } else {
         format!("{pyref_bindings}{bytes_bindings}{body}")
     };
+    let body = format!("{reference_prelude}{body}");
 
     // must NOT be `async fn` because extendr's `#[extendr]` cannot return a Future.
     let async_kw = if func.is_async && !matches!(cfg.async_pattern, AsyncPattern::TokioBlockOn | AsyncPattern::RBlockOn)

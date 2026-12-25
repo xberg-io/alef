@@ -43,6 +43,7 @@ pub fn return_type_needs_json(
 ///     Option<Enum>): serializes the Rust result to a JSON string via serde_json.
 ///   - For incompatible parameter types (Vec<Struct>): takes a JSON `String` and deserializes it.
 ///   - Async functions use the TokioBlockOn pattern (no `async fn`).
+#[allow(clippy::too_many_arguments)]
 pub fn gen_extendr_json_bridged_function(
     func: &FunctionDef,
     mapper: &dyn TypeMapper,
@@ -51,6 +52,7 @@ pub fn gen_extendr_json_bridged_function(
     cfg: &RustBindingConfig,
     extendr_incompatible_types: &AHashSet<String>,
     enum_names: &AHashSet<String>,
+    mutex_types: &AHashSet<String>,
 ) -> String {
     use crate::codegen::generators::binding_helpers::gen_call_args_cfg;
 
@@ -223,6 +225,13 @@ pub fn gen_extendr_json_bridged_function(
             sig_params.push(format!("{}: {sig_ty}", param.name));
         }
     }
+
+    let reference_prelude = crate::codegen::generators::reference_params::take_by_reference(
+        &mut sig_params,
+        &func.params,
+        opaque_types,
+        func.is_async,
+    );
 
     let core_fn_path = {
         let path = func.rust_path.replace('-', "_");
@@ -439,6 +448,13 @@ pub fn gen_extendr_json_bridged_function(
     let convert = binding_conversion.as_deref().unwrap_or("");
 
     let core_call = format!("{core_fn_path}({final_call_args_str})");
+    let core_call = if func.is_async {
+        // Locked inside the future, which holds the guards across its await.
+        crate::codegen::handle_locks::locked_await(&core_call, &func.params, mutex_types, None)
+            .map_or(core_call, |locked| format!("async move {{ {locked} }}"))
+    } else {
+        crate::codegen::handle_locks::locked_call(core_call, &func.params, mutex_types, None)
+    };
 
     let core_call_with_err = if func.error_type.is_some() {
         format!("{core_call}{err_map}?")
@@ -510,6 +526,7 @@ pub fn gen_extendr_json_bridged_function(
     } else {
         ""
     };
+    let body = format!("{reference_prelude}{body}");
     format!(
         "{allow}#[extendr]\npub fn {}({params_str}) -> {ret_type} {{\n    {body}\n}}",
         func.name

@@ -676,7 +676,7 @@ fn napi_static_async_and_fallible_transparent_string_methods_convert_both_bounda
             (&napi_binding_config(), None),
             &opaque_types,
             "Js",
-            &mutex_types,
+            (&mutex_types, &ahash::AHashSet::new()),
         );
 
         assert!(

@@ -1,9 +1,9 @@
-mod args;
+pub(in crate::backends::rustler) mod args;
 mod async_functions;
 mod async_methods;
 mod cfg_dedup;
 mod default_deserialization;
-mod shared;
+pub(in crate::backends::rustler) mod shared;
 pub(in crate::backends::rustler) mod sync_functions;
 mod sync_methods;
 

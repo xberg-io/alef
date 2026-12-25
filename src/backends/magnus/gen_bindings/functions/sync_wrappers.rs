@@ -42,6 +42,17 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_function(
         && func.error_type.is_none()
         && !func.is_async
         && params_need_fallible_deser(&func.params, opaque_types);
+    let busy_types = crate::backends::magnus::gen_bindings::classes::busy_types(api, mutex_types);
+    let refuses_busy = func.params.iter().any(|p| {
+        let ty = match &p.ty {
+            TypeRef::Optional(inner) => inner.as_ref(),
+            ty => ty,
+        };
+        p.is_ref && matches!(ty, TypeRef::Named(name) if busy_types.contains(name))
+    });
+    // Refusing a busy argument is a `?`, so the wrapper returns a `Result`.
+    let force_result_for_deser =
+        force_result_for_deser || (refuses_busy && func.error_type.is_none() && !func.is_async && !variadic);
     let has_error = func.error_type.is_some() || func.is_async || variadic || force_result_for_deser;
     let return_annotation = mapper.wrap_return(&return_type, has_error);
 
@@ -163,19 +174,30 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_function(
                 format!("{core_import}::{}", func.name)
             }
         };
-        let core_call = crate::codegen::handle_locks::locked_call(
-            format!("{core_fn_path}({call_args})"),
-            &func.params,
-            mutex_types,
-            None,
-        );
+        let plain_call = format!("{core_fn_path}({call_args})");
+        // An async call records its locks and locks inside its future.
+        let core_call = if func.is_async {
+            crate::codegen::handle_locks::held_await(&plain_call, &func.params, mutex_types, None)
+                .map_or(plain_call, |locked| format!("async move {{ {locked} }}"))
+        } else {
+            crate::codegen::handle_locks::locked_call_refusing(
+                plain_call,
+                &func.params,
+                mutex_types,
+                None,
+                Some((crate::codegen::handle_locks::Busy::Ruby, &busy_types)),
+            )
+        };
         // Every argument has been converted to owned Rust data, so the core call never touches a
         // Ruby value and can release the GVL (the async wrapper already does). A borrowed return
         // cannot escape the closure and keeps the GVL. Zero-arg calls keep a closure so non-Rust
         // ABIs (such as `extern "C" fn`) still compile, with `#[allow(clippy::redundant_closure)]`
         // emitted on the wrapper function below. ~keep
+        // A refused lock ends the closure with `None`, so it raises with the GVL held again.
         let core_call = if func.is_async || func.returns_ref || func.returns_cow {
-            core_call
+            crate::codegen::handle_locks::raise_busy_ruby(&core_call)
+        } else if refuses_busy {
+            format!("alef_magnus_run_without_gvl(move || Some({core_call})).ok_or_else(alef_magnus_busy)?")
         } else {
             format!("alef_magnus_run_without_gvl(move || {core_call})")
         };

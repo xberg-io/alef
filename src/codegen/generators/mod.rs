@@ -5,6 +5,7 @@ pub mod dto_coercion;
 pub mod enums;
 pub mod functions;
 pub mod methods;
+pub(crate) mod reference_params;
 pub mod structs;
 pub mod trait_bridge;
 pub mod type_paths;

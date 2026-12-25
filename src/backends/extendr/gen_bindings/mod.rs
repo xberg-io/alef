@@ -638,6 +638,13 @@ impl Backend for ExtendrBackend {
             .as_ref()
             .map(|c| c.exclude_functions.iter().cloned().collect())
             .unwrap_or_default();
+        crate::codegen::handle_locks::reject_unsupported_mut_handles(
+            api.functions.iter().filter(|f| !r_exclude_functions.contains(&f.name)),
+            api.types.iter().filter(|t| !t.binding_excluded),
+            &opaque_types,
+            &mutex_types,
+            false,
+        )?;
 
         // Function wrapper definitions keep their source `#[cfg(...)]` gate. The generated crate
         for func in &api.functions {
@@ -660,6 +667,14 @@ impl Backend for ExtendrBackend {
                     &opaque_types,
                     &core_import,
                 );
+                let item = crate::codegen::handle_locks::lock_bridge_function(
+                    item,
+                    &crate::codegen::handle_locks::core_function_path(func, &core_import),
+                    func,
+                    param_idx,
+                    &mutex_types,
+                    &Default::default(),
+                )?;
                 let item = prepend_cfg(func.cfg.as_deref(), item);
                 builder.add_item(&item);
             } else if let Some(bm) = bridge_field {
@@ -716,11 +731,19 @@ impl Backend for ExtendrBackend {
                         &cfg,
                         &extendr_incompatible_types,
                         &enum_names,
+                        &mutex_types,
                     );
                     let item = prepend_cfg(func.cfg.as_deref(), item);
                     builder.add_item(&item);
                 } else {
-                    let item = generators::gen_function(func, self, &cfg, &adapter_bodies, &opaque_types);
+                    let item = generators::gen_function_with_mutex(
+                        func,
+                        self,
+                        &cfg,
+                        &adapter_bodies,
+                        &opaque_types,
+                        &mutex_types,
+                    );
                     let item = prepend_cfg(func.cfg.as_deref(), item);
                     builder.add_item(&item);
                 }

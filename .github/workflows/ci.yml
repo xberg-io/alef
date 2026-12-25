@@ -384,7 +384,11 @@ jobs:
       - name: Class arguments and options constructors from JavaScript (wasm)
         timeout-minutes: 20
         run: mise run test:run -- --test wasm_class_arguments_native -- --ignored --test-threads=1 --nocapture
-      - name: Borrowed opaque handles compile in the Python, Node, Ruby and wasm bindings
+      # R stays on its setup action (toolchain-management rule). ~keep
+      - name: Set up R for the borrowed opaque handle fixtures
+        if: runner.os == 'Linux'
+        uses: r-lib/actions/setup-r@v2
+      - name: Borrowed opaque handles compile in the Python, Node, Ruby, wasm, R and Elixir bindings
         if: runner.os == 'Linux'
         timeout-minutes: 30
         run: mise run test:run -- --test opaque_borrow_native -- --ignored --skip php --test-threads=1 --nocapture

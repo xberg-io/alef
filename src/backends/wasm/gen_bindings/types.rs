@@ -153,6 +153,7 @@ pub(super) fn gen_struct_methods(
     source_crate_remaps: &[(&str, &str)],
     api_types: &[TypeDef],
     value_name: &str,
+    async_held: &AHashSet<String>,
 ) -> String {
     use super::field_references_excluded_type;
 
@@ -291,6 +292,7 @@ pub(super) fn gen_struct_methods(
                 streaming_item_types,
                 source_crate_remaps,
                 &type_paths,
+                async_held,
             ));
         }
     }

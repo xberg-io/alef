@@ -42,6 +42,14 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/generators/lock_each.rs.jinja"),
     ),
     (
+        "generators/hold_across_await.rs.jinja",
+        include_str!("templates/generators/hold_across_await.rs.jinja"),
+    ),
+    (
+        "generators/lock_each_tokio.rs.jinja",
+        include_str!("templates/generators/lock_each_tokio.rs.jinja"),
+    ),
+    (
         "generators/lock_distinct.rs.jinja",
         include_str!("templates/generators/lock_distinct.rs.jinja"),
     ),

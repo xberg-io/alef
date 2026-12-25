@@ -1,3 +1,4 @@
+use super::args::{handle_type, opaque_argument};
 use super::default_deserialization::{render_fallible_deser_line, render_term_deser_line, vec_deser_lines};
 use super::shared::{hoist_opaque_argument_locks, render_async_body, render_preamble, resolve_core_type_path};
 use crate::backends::rustler::gen_bindings::types::gen_rustler_wrap_return;
@@ -32,7 +33,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_function(
         .map(|p| {
             if let TypeRef::Named(n) = &p.ty {
                 if opaque_types.contains(n) {
-                    return format!("{}: rustler::ResourceArc<{}>", p.name, n);
+                    return format!("{}: {}", p.name, handle_type(p, n));
                 }
                 if default_types.contains(n) {
                     return if term_decoded_types.contains(n) {
@@ -174,7 +175,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_function(
                     }
                 match &p.ty {
                     TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
-                        format!("&{}.inner.read().unwrap_or_else(|e| e.into_inner()).clone()", p.name)
+                        opaque_argument(p)
                     }
                     TypeRef::Named(_) => {
                         if p.optional {

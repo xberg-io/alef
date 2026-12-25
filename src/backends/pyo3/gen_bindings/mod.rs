@@ -268,6 +268,9 @@ impl Backend for ConfiguredPyo3Backend {
             .filter(|t| t.is_opaque && generators::type_needs_tokio_mutex(t))
             .map(|t| t.name.clone())
             .collect();
+        if !tokio_mutex_types.is_empty() {
+            builder.add_item(&crate::codegen::handle_locks::tokio_lock_helper());
+        }
         if !opaque_types.is_empty() {
             builder.add_import("std::sync::Arc");
             if mutex_types.iter().any(|n| !tokio_mutex_types.contains(n)) {
@@ -340,6 +343,13 @@ impl Backend for ConfiguredPyo3Backend {
             .as_ref()
             .map(|c| c.exclude_functions.iter().cloned().collect())
             .unwrap_or_default();
+        crate::codegen::handle_locks::reject_unsupported_mut_handles(
+            api.functions.iter().filter(|f| !py_exclude_functions.contains(&f.name)),
+            api.types.iter().filter(|t| !t.binding_excluded),
+            &opaque_types,
+            &mutex_types,
+            false,
+        )?;
         // otherwise emit as a SECOND `#[pyfunction]` of the same Rust name — a redefinition
         let bridge_duck_register_fns: AHashSet<&str> = config
             .trait_bridges_for(Language::Python)
@@ -780,7 +790,7 @@ impl Backend for ConfiguredPyo3Backend {
             let bridge_field =
                 crate::codegen::generators::trait_bridge::find_bridge_field(f, &api.types, &active_trait_bridges);
             if let Some((param_idx, bridge_cfg)) = bridge_param {
-                builder.add_item(&crate::backends::pyo3::trait_bridge::gen_bridge_function(
+                let item = crate::backends::pyo3::trait_bridge::gen_bridge_function(
                     api,
                     f,
                     param_idx,
@@ -791,9 +801,17 @@ impl Backend for ConfiguredPyo3Backend {
                     &opaque_types,
                     &core_import,
                     &error_converters,
-                ));
+                );
+                builder.add_item(&crate::codegen::handle_locks::lock_bridge_function(
+                    item,
+                    &crate::codegen::handle_locks::core_function_path(f, &core_import),
+                    f,
+                    param_idx,
+                    &mutex_types,
+                    &tokio_mutex_types,
+                )?);
             } else if let Some(ref bm) = bridge_field {
-                builder.add_item(&crate::backends::pyo3::trait_bridge::gen_bridge_field_function(
+                let item = crate::backends::pyo3::trait_bridge::gen_bridge_field_function(
                     api,
                     f,
                     bm,
@@ -803,7 +821,15 @@ impl Backend for ConfiguredPyo3Backend {
                     &opaque_types,
                     &core_import,
                     &error_converters,
-                ));
+                );
+                builder.add_item(&crate::codegen::handle_locks::lock_bridge_function(
+                    item,
+                    &crate::codegen::handle_locks::core_function_path(f, &core_import),
+                    f,
+                    bm.param_index,
+                    &mutex_types,
+                    &tokio_mutex_types,
+                )?);
             } else if !capsule_types.is_empty() && capsule::function_involves_capsule(f, &capsule_types) {
                 builder.add_item(&gen_capsule_function(
                     f,
@@ -1042,6 +1068,9 @@ impl Backend for ConfiguredPyo3Backend {
         let mut content = builder.build();
         postprocess::clear_bridge_builder_opaque_params(&mut content, config);
         postprocess::wrap_optional_default_args(&mut content, api, config);
+        if content.contains("alef_hold_across_await(") {
+            content.push_str(&crate::codegen::handle_locks::hold_across_await_helper());
+        }
         if has_async {
             managed_runtime::apply(&mut content, config);
             content.push_str(&managed_runtime::support(config));

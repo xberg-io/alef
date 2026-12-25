@@ -267,6 +267,13 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
         .filter(|t| t.is_opaque && crate::codegen::generators::type_needs_mutex(t))
         .map(|t| t.name.clone())
         .collect();
+    crate::codegen::handle_locks::reject_unsupported_mut_handles(
+        api.functions.iter().filter(|f| !exclude_functions.contains(&f.name)),
+        api.types.iter().filter(|t| !t.binding_excluded),
+        &opaque_types,
+        &mutex_types,
+        true,
+    )?;
     if !mutex_types.is_empty() {
         builder.add_import("std::sync::Mutex");
         builder.add_item(&crate::codegen::handle_locks::each_lock_helpers());

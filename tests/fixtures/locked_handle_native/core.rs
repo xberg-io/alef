@@ -15,6 +15,16 @@ impl Counter {
     pub fn current(&self) -> u32 {
         self.hits
     }
+    pub fn plus(&self, other: &Counter) -> u32 {
+        self.hits * 100 + other.hits
+    }
+    pub fn absorb(&mut self, other: &Counter) {
+        self.hits += other.hits;
+    }
+}
+
+pub fn peek(counter: &Counter) -> u32 {
+    counter.hits
 }
 
 pub fn open() -> Counter {

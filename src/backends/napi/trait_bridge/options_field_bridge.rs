@@ -7,11 +7,20 @@ fn signature_params(
     ir_param_optional: bool,
     mapper: &dyn crate::codegen::type_mapper::TypeMapper,
     input_context: &crate::backends::napi::gen_bindings::containers::ContainerContext,
+    opaque_types: &ahash::AHashSet<String>,
 ) -> String {
     let mut sig_parts = vec![];
     for (i, p) in func.params.iter().enumerate() {
         let ty = mapper.map_type(&input_context.binding_type_ref(&p.ty));
-        if i == options_param_idx && !ir_param_optional {
+        // NAPI hands out a class instance by reference only.
+        if matches!(&p.ty, TypeRef::Named(name) if opaque_types.contains(name.as_str())) {
+            let ty = if p.optional {
+                format!("Option<&{ty}>")
+            } else {
+                format!("&{ty}")
+            };
+            sig_parts.push(format!("{}: {ty}", p.name));
+        } else if i == options_param_idx && !ir_param_optional {
             sig_parts.push(format!("{}: Option<{ty}>", p.name));
         } else {
             sig_parts.push(format!("{}: {ty}", p.name));
@@ -67,10 +76,14 @@ fn core_call_args(
         .join(", ")
 }
 
-fn return_wrap_expr(return_type: &TypeRef, opaque_types: &ahash::AHashSet<String>) -> String {
+fn return_wrap_expr(
+    return_type: &TypeRef,
+    opaque_types: &ahash::AHashSet<String>,
+    mapper: &dyn crate::codegen::type_mapper::TypeMapper,
+) -> String {
     match return_type {
         TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
-            format!("{name} {{ inner: std::sync::Arc::new(val) }}")
+            format!("{} {{ inner: std::sync::Arc::new(val) }}", mapper.named(name))
         }
         TypeRef::Named(_) => "val.into()".to_string(),
         TypeRef::String | TypeRef::Bytes => "val.into()".to_string(),
@@ -148,7 +161,14 @@ pub fn gen_options_field_bridge_function(
     let options_type = resolve_options_type(bridge_cfg, &options_param.ty);
     let options_path = format!("{core_import}::{options_type}");
 
-    let params_str = signature_params(func, options_param_idx, ir_param_optional, mapper, &input_context);
+    let params_str = signature_params(
+        func,
+        options_param_idx,
+        ir_param_optional,
+        mapper,
+        &input_context,
+        opaque_types,
+    );
 
     let return_type = mapper.map_type(&func.return_type);
     let ret = mapper.wrap_return(&return_type, func.error_type.is_some() || fallible_inputs);
@@ -166,7 +186,7 @@ pub fn gen_options_field_bridge_function(
         Some(wrap) if func.error_type.is_none() && !fallible_inputs => format!("{{ let val = {core_call}; {wrap} }}"),
         _ => core_call,
     };
-    let return_wrap = wide_wrap.unwrap_or_else(|| return_wrap_expr(&func.return_type, opaque_types));
+    let return_wrap = wide_wrap.unwrap_or_else(|| return_wrap_expr(&func.return_type, opaque_types, mapper));
 
     let body = crate::backends::napi::template_env::render(
         "options_field_bridge_body.jinja",

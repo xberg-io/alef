@@ -1,4 +1,5 @@
 use super::args::gen_rustler_method_call_args;
+use super::args::handle_type;
 use super::default_deserialization::{build_default_deser_preamble, render_json_string_param};
 use super::shared::{hoist_opaque_argument_locks, render_async_body, render_method_call};
 use crate::backends::rustler::gen_bindings::types::gen_rustler_wrap_return;
@@ -51,7 +52,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_method(
         }
         if let TypeRef::Named(n) = &p.ty {
             if opaque_types.contains(n) {
-                params.push(format!("{}: rustler::ResourceArc<{}>", p.name, n));
+                params.push(format!("{}: {}", p.name, handle_type(p, n)));
                 continue;
             }
             if default_types.contains(n) {

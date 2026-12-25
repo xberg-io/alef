@@ -61,7 +61,7 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_struct_methods(
             (cfg, inputs),
             opaque_types,
             prefix,
-            mutex_types,
+            (mutex_types, async_held),
         ));
     }
 
@@ -224,7 +224,7 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
     };
 
     // Only a type some async export holds can be found locked by a synchronous method. ~keep
-    let throws_when_busy = has_mut_methods && !method.is_async && !is_owned_receiver && async_held.contains(type_name);
+    let throws_when_busy = has_mut_methods && !method.is_async && async_held.contains(type_name);
     let locked_inner = if throws_when_busy {
         "alef_lock_now(&self.inner)?"
     } else {
@@ -245,6 +245,8 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
 
     let adapter_key = format!("{type_name}.{}", method.name);
     let adapter_body = adapter_bodies.get(&adapter_key);
+    let mut refuses_arguments = false;
+    let mut same_object = String::new();
     let body = if let Some(adapter_body) = adapter_body {
         adapter_body.clone()
     } else if !opaque_can_delegate {
@@ -303,11 +305,33 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
             )
         }
     } else if method.is_async {
-        let inner_clone_line = format!(
+        let mut inner_clone_line = format!(
             "let inner = self.inner.clone();\n    {}",
             napi_method_param_bindings(&method.params, true)
         );
-        let core_call_str = make_async_core_call(&method.name);
+        let receiver = if has_mut_methods {
+            "inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)"
+        } else {
+            "inner"
+        };
+        let core_call_str = crate::backends::napi::gen_bindings::functions::locked_in_future(
+            &format!("{receiver}.{}({call_args})", method.name),
+            &method.params,
+            opaque_types,
+            mutex_types,
+            has_mut_methods.then_some((type_name.as_str(), is_ref_mut_receiver)),
+            &mut inner_clone_line,
+        )
+        .unwrap_or_else(|| make_async_core_call(&method.name));
+        if is_ref_mut_receiver {
+            same_object = crate::codegen::handle_locks::same_object_checks(
+                &method.params,
+                mutex_types,
+                type_name,
+                "&self.inner",
+                |message| format!("napi::Error::from_reason(\"{message}\")"),
+            );
+        }
         generators::gen_async_body(
             &core_call_str,
             cfg,
@@ -356,7 +380,9 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
         };
         let call_args_for_call = super::super::inputs::call_args(call_args_for_call, inputs, &method.params);
         let_bindings.push_str(&napi_method_param_bindings(&method.params, false));
-        let core_call = if is_owned_receiver {
+        let core_call = if is_owned_receiver && has_mut_methods {
+            format!("{locked_inner}.clone().{}({})", method.name, call_args_for_call)
+        } else if is_owned_receiver {
             format!("(*self.inner).clone().{}({})", method.name, call_args_for_call)
         } else if has_mut_methods {
             format!("{locked_inner}.{}({})", method.name, call_args_for_call)
@@ -364,7 +390,23 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
             format!("self.inner.{}({})", method.name, call_args_for_call)
         };
         let receiver = (has_mut_methods && !is_owned_receiver).then_some((type_name.as_str(), is_ref_mut_receiver));
-        let core_call = crate::codegen::handle_locks::locked_call(core_call, &method.params, mutex_types, receiver);
+        let core_call = crate::codegen::handle_locks::locked_call_refusing(
+            core_call,
+            &method.params,
+            mutex_types,
+            receiver,
+            Some((crate::codegen::handle_locks::Busy::Node, async_held)),
+        );
+        refuses_arguments = core_call.contains("alef_lock_each_with");
+        if is_ref_mut_receiver && core_call.contains("alef_lock_each") {
+            same_object = crate::codegen::handle_locks::same_object_checks(
+                &method.params,
+                mutex_types,
+                type_name,
+                "&self.inner",
+                |message| format!("napi::Error::from_reason(\"{message}\")"),
+            );
+        }
         if method.error_type.is_some() {
             let err_conv = ".map_err(alef_napi_err)";
             if matches!(method.return_type, TypeRef::Unit) {
@@ -422,14 +464,16 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
         method.is_async,
         matches!(method.return_type, TypeRef::Unit),
     );
-    // A body that borrows through `?` must return a `Result` even when the core call cannot fail.
-    let (sync_body, return_annotation) = if throws_when_busy && !fallible && adapter_body.is_none() {
+    // A body that borrows through `?` or refuses its arguments must return a `Result` even when the
+    // core call cannot fail.
+    let refuses = throws_when_busy || refuses_arguments || !same_object.is_empty();
+    let (sync_body, return_annotation) = if refuses && !fallible && adapter_body.is_none() {
         (
-            format!("Ok({{\n    {body}\n    }})"),
+            format!("{same_object}Ok({{\n    {body}\n    }})"),
             mapper.wrap_return(&return_type, true),
         )
     } else {
-        (body.clone(), return_annotation)
+        (format!("{same_object}{body}"), return_annotation)
     };
 
     let mut attrs = String::new();
@@ -509,5 +553,9 @@ fn blocking_worker_lock(body: &str) -> String {
     static TRY_LOCK: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"alef_lock_now\s*\(\s*&\s*self\s*\.\s*inner\s*\)\s*\?").expect("static regex")
     });
-    TRY_LOCK.replace_all(body, "self.inner.lock().unwrap()").into_owned()
+    static TRY_LOCK_EACH: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"alef_lock_each_with\s*\(\s*(\w+)\s*,\s*alef_lock_now\s*\)\s*\?").expect("static regex")
+    });
+    let body = TRY_LOCK.replace_all(body, "self.inner.lock().unwrap()");
+    TRY_LOCK_EACH.replace_all(&body, "alef_lock_each($1)").into_owned()
 }

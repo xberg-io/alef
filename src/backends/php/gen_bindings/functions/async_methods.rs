@@ -4,7 +4,7 @@ use crate::codegen::doc_emission;
 use crate::codegen::shared;
 use crate::codegen::type_mapper::TypeMapper;
 use crate::core::config::TraitBridgeConfig;
-use crate::core::ir::{FunctionDef, MethodDef, TypeRef};
+use crate::core::ir::{FunctionDef, MethodDef, ParamDef, ReceiverKind, TypeRef};
 use ahash::AHashSet;
 use heck::ToLowerCamelCase;
 
@@ -97,6 +97,17 @@ pub(crate) fn gen_async_function_as_static_method(
     out
 }
 
+/// `core_call` with the handles it borrows locked inside the future.
+fn held(
+    core_call: String,
+    params: &[ParamDef],
+    mutex_types: &AHashSet<String>,
+    receiver: Option<(&str, bool)>,
+) -> String {
+    crate::codegen::handle_locks::locked_await(&core_call, params, mutex_types, receiver)
+        .map_or(core_call, |locked| format!("async move {{ {locked} }}"))
+}
+
 /// Shared body generation for async free functions (block_on variant).
 fn gen_async_function_body(
     func: &FunctionDef,
@@ -147,6 +158,7 @@ fn gen_async_function_body(
             }
         };
         let core_call = format!("{core_fn_path}({call_args})");
+        let core_call = held(core_call, &func.params, mutex_types, None);
         let is_enum_return = matches!(&func.return_type, TypeRef::Named(n) if enum_names.contains(n.as_str()));
         let result_wrap = if is_enum_return {
             "format!(\"{:?}\", result)".to_string()
@@ -218,6 +230,7 @@ pub(crate) fn gen_async_instance_method(
     }
 
     let can_delegate = shared::can_auto_delegate(method, opaque_types);
+    let is_ref_mut = matches!(method.receiver, Some(ReceiverKind::RefMut));
 
     let body = if let Some(body) = adapter_bodies.get(&adapter_key) {
         body.clone()
@@ -235,6 +248,8 @@ pub(crate) fn gen_async_instance_method(
         } else {
             format!("inner.{}({})", method.name, call_args)
         };
+        let receiver = needs_lock.then_some((type_name, is_ref_mut));
+        let core_call = held(core_call, &method.params, mutex_types, receiver);
         let result_wrap = php_wrap_return(
             "result",
             &method.return_type,
@@ -281,6 +296,8 @@ pub(crate) fn gen_async_instance_method(
             let core_call = format!("inner.{}({})", method.name, call_args);
             (let_bindings, core_call)
         };
+        let receiver = needs_lock.then_some((type_name, is_ref_mut));
+        let core_call = held(core_call, &method.params, mutex_types, receiver);
         let result_wrap = php_wrap_return(
             "result",
             &method.return_type,
@@ -315,6 +332,28 @@ pub(crate) fn gen_async_instance_method(
         }
     } else {
         return String::new();
+    };
+
+    let same_object = if is_ref_mut && is_opaque {
+        crate::codegen::handle_locks::same_object_checks(
+            &method.params,
+            mutex_types,
+            type_name,
+            "&self.inner",
+            |message| format!("ext_php_rs::exception::PhpException::from_message(\"{message}\".to_string())"),
+        )
+    } else {
+        String::new()
+    };
+    let (body, return_annotation) = if same_object.is_empty() {
+        (body, return_annotation)
+    } else if return_annotation.starts_with("PhpResult<") {
+        (format!("{same_object}{body}"), return_annotation)
+    } else {
+        (
+            format!("{same_object}Ok({{\n        {body}\n    }})"),
+            mapper.wrap_return(&return_type, true),
+        )
     };
 
     let (body, return_annotation) = guard_panics(

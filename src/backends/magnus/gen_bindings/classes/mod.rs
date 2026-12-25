@@ -58,6 +58,20 @@ pub(super) fn gen_opaque_struct(typ: &TypeDef, core_import: &str, module_name: &
     )
 }
 
+/// The mutex-held types an async method keeps locked across its host callbacks, so that a
+/// synchronous export must refuse them instead of waiting.
+pub(in crate::backends::magnus::gen_bindings) fn busy_types(
+    api: &crate::core::ir::ApiSurface,
+    mutex_types: &AHashSet<String>,
+) -> AHashSet<String> {
+    api.types
+        .iter()
+        .filter(|typ| mutex_types.contains(&typ.name))
+        .filter(|typ| typ.methods.iter().any(|m| m.is_async && !m.is_static))
+        .map(|typ| typ.name.clone())
+        .collect()
+}
+
 /// Generate Magnus methods for an opaque struct (delegates to self.inner).
 ///
 /// `streaming_method_names` lists method names whose default async-stub emission
@@ -71,6 +85,7 @@ pub(super) fn gen_opaque_struct_methods(
     mutex_types: &AHashSet<String>,
     core_import: &str,
     streaming_method_names: &AHashSet<String>,
+    busy_types: &AHashSet<String>,
 ) -> String {
     let mut impl_builder = ImplBuilder::new(&typ.name);
 
@@ -102,6 +117,7 @@ pub(super) fn gen_opaque_struct_methods(
                     mutex_types,
                     core_import,
                     needs_mutex,
+                    busy_types,
                 ));
             }
         }

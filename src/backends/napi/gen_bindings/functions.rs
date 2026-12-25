@@ -10,6 +10,7 @@ pub(super) use adapter_wrappers::{
 };
 use call_args::async_core_call;
 use call_args::is_bytes_param;
+pub(in crate::backends::napi::gen_bindings) use call_args::locked_in_future;
 pub(super) use call_args::{
     core_prim_str, napi_apply_primitive_casts_to_call_args, napi_gen_call_args, napi_newtype_param_bindings,
     needs_napi_cast,
@@ -81,7 +82,7 @@ pub(super) fn gen_function(
     default_types: &AHashSet<String>,
     prefix: &str,
     capsule_types: &std::collections::HashMap<String, crate::core::config::NodeCapsuleTypeConfig>,
-    mutex_types: &AHashSet<String>,
+    (mutex_types, async_held): (&AHashSet<String>, &AHashSet<String>),
     env_bound_types: &AHashSet<String>,
     reserved_js_names: &AHashSet<String>,
     inputs: Option<&super::containers::ContainerContext>,
@@ -155,7 +156,6 @@ pub(super) fn gen_function(
     };
     let async_unit_result = async_unit_returns_result(func.is_async, &return_type, cfg);
     let fallible = func.error_type.is_some() || !promoted_required.is_empty() || fallible_inputs || async_unit_result;
-    let return_annotation = mapper.wrap_return(&return_type, fallible);
 
     let js_name = to_node_name(&func.name);
     let js_name_attr = if js_name != func.name {
@@ -208,11 +208,12 @@ pub(super) fn gen_function(
             let core_call = if func.is_async {
                 format!("Box::pin({core_fn_path}({call_args}))")
             } else {
-                crate::codegen::handle_locks::locked_call(
+                crate::codegen::handle_locks::locked_call_refusing(
                     format!("{core_fn_path}({call_args})"),
                     &func.params,
                     mutex_types,
                     None,
+                    Some((crate::codegen::handle_locks::Busy::Node, async_held)),
                 )
             };
             let await_kw = if func.is_async { ".await" } else { "" };
@@ -309,11 +310,12 @@ pub(super) fn gen_function(
             )
         }
     } else {
-        let core_call = crate::codegen::handle_locks::locked_call(
+        let core_call = crate::codegen::handle_locks::locked_call_refusing(
             format!("{core_fn_path}({call_args})"),
             &func.params,
             mutex_types,
             None,
+            Some((crate::codegen::handle_locks::Busy::Node, async_held)),
         );
         let mut let_bindings = if use_let_bindings {
             if promoted_required.is_empty() {
@@ -395,6 +397,12 @@ pub(super) fn gen_function(
         &augmented_params,
         !promoted_required.is_empty(),
     );
+    // Refusing a busy argument is a `?`, so the wrapper returns a `Result` even when the core call
+    // cannot fail.
+    let refuses = body.contains("alef_lock_each_with");
+    let fallible_body = fallible;
+    let fallible = fallible || refuses;
+    let return_annotation = mapper.wrap_return(&return_type, fallible);
     let body = if default_coerce_prefix.is_empty() {
         body
     } else {
@@ -412,6 +420,11 @@ pub(super) fn gen_function(
         func.is_async,
         matches!(func.return_type, TypeRef::Unit),
     );
+    let body = if refuses && !fallible_body {
+        format!("Ok({{\n    {body}\n    }})")
+    } else {
+        body
+    };
     let sync_item = crate::backends::napi::template_env::render(
         "function_wrapper.jinja",
         crate::alef_context! {
@@ -528,7 +541,7 @@ mod tests {
             &default_types,
             "Js",
             &capsule_types,
-            &mutex_types,
+            (&mutex_types, &ahash::AHashSet::new()),
             &ahash::AHashSet::new(),
             &ahash::AHashSet::new(),
             None,
@@ -1097,7 +1110,7 @@ mod tests {
             &ahash::AHashSet::new(),
             "Js",
             &std::collections::HashMap::new(),
-            &ahash::AHashSet::new(),
+            (&ahash::AHashSet::new(), &ahash::AHashSet::new()),
             &ahash::AHashSet::new(),
             &ahash::AHashSet::new(),
             None,

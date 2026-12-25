@@ -157,11 +157,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dart: functions and handle methods returning `Duration`, `Option<Duration>` or `Vec<Duration>`, and handle
   methods taking them, did not compile. The facade returns `Duration`; flutter_rust_bridge handle methods
   count in milliseconds.
-- Python, Node, Ruby, PHP and WASM: synchronous functions and methods borrowing (`&T`, `Option<&T>`) a handle
-  whose type has `&mut self` methods did not compile. They now lock it for the call, once when the same object
-  is passed twice.
+- R: functions and handle methods taking an opaque handle did not compile, because the handle was declared by
+  value. It is now taken by reference (`Nullable` when optional). A free function returning a handle whose type
+  has `&mut self` methods did not compile either.
+- Python, Node, Ruby, PHP, WASM and R: functions and methods, static ones included, borrowing (`&T`, `Option<&T>`) a handle whose type
+  has `&mut self` methods did not compile, whether synchronous or `async`. They now lock it for the call, or
+  until the future completes: once when the same object is passed twice, and in one order whatever order the
+  parameters have. In Node, Ruby and WASM a synchronous call throws instead of waiting while an async call holds
+  the handle. A `&mut self` method given its own object raises an error. Python types that use
+  `tokio::sync::Mutex` are covered.
+- A `&mut T` handle parameter is now supported in the same bindings when `T` has a `&mut self` method and no
+  other parameter could receive the same object (PHP accepts that too). Every other `&mut T` handle parameter,
+  and any in Rustler, did not compile and now fails generation with an error naming the function.
+- Elixir (Rustler): functions and methods taking `Option<&T>` of a handle, or `&T` of a type that is not
+  `Clone`, did not compile.
+- Trait bridge functions borrowing a handle beside the bridge did not compile in Python, Node, Ruby, R, WASM and
+  Elixir: locked handles were passed unlocked, optional ones had the wrong type, Node and R declared parameters
+  the host cannot convert, Node also defined each such function twice, and Elixir declared handles by value in
+  its `_with_visitor` functions. An `async` trait bridge function borrowing a locked handle is not supported and
+  fails generation. PHP does not emit these functions.
 - Trait bridge functions taking `Option<&T>` of an opaque handle passed the `Arc` instead of the value.
-- Dart: a raw flutter_rust_bridge call with an out-of-range `u64` now names the argument or field.
+- Dart: a raw flutter_rust_bridge call with an out-of-range `u64` now names the argument or field, including
+  `Option<u64>` and `Vec<Option<u64>>`. A `Vec<u64>` is a `Uint64List` that flutter_rust_bridge fills before
+  the binding sees it, so it is not checked.
 - Dart: a bridge function taking a `Duration` directly (also `&Duration`, `Option<Duration>`, `Vec<Duration>` or
   `&[Duration]`) did not compile, because the milliseconds FRB carries were passed on unconverted. They are now
   converted, and a negative value fails with the parameter name. The Dart facade, which takes a `Duration`, did not

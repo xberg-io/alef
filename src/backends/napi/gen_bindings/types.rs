@@ -587,13 +587,18 @@ pub(super) fn gen_static_method(
     binding: (&RustBindingConfig, Option<&super::containers::ContainerContext>),
     opaque_types: &AHashSet<String>,
     prefix: &str,
-    mutex_types: &AHashSet<String>,
+    (mutex_types, async_held): (&AHashSet<String>, &AHashSet<String>),
 ) -> String {
     let (cfg, inputs) = binding;
     let fallible_inputs = super::inputs::has_inputs(inputs, &method.params);
     let has_promoted_required = !promoted_required(&method.params).is_empty();
     let params = function_params(&method.params, &|ty| {
-        boundary_type(mapper, &super::inputs::binding_type(inputs, ty))
+        let mapped = boundary_type(mapper, &super::inputs::binding_type(inputs, ty));
+        // NAPI hands out a class instance by reference only.
+        match ty {
+            TypeRef::Named(name) if opaque_types.contains(name.as_str()) => format!("&{mapped}"),
+            _ => mapped,
+        }
     });
     let return_type = boundary_type(mapper, &method.return_type);
     let async_unit_result = async_unit_returns_result(method.is_async, &return_type, cfg);
@@ -615,6 +620,7 @@ pub(super) fn gen_static_method(
     let can_delegate_static = can_auto_delegate(method, opaque_types);
 
     let async_kw = if method.is_async { "async " } else { "" };
+    let mut refuses_arguments = false;
 
     let body = if !can_delegate_static {
         generators::gen_unimplemented_body(
@@ -626,7 +632,17 @@ pub(super) fn gen_static_method(
             opaque_types,
         )
     } else if method.is_async {
-        let core_call = format!("{core_type_path}::{}({call_args})", method.name);
+        let mut param_bindings = napi_method_param_bindings(&method.params, true);
+        let call = format!("{core_type_path}::{}({call_args})", method.name);
+        let core_call = crate::backends::napi::gen_bindings::functions::locked_in_future(
+            &call,
+            &method.params,
+            opaque_types,
+            mutex_types,
+            None,
+            &mut param_bindings,
+        )
+        .unwrap_or(call);
         let result = apply_return_newtype_unwrap("result", &method.return_newtype_wrapper);
         let return_wrap = napi_wrap_return(
             &result,
@@ -644,12 +660,19 @@ pub(super) fn gen_static_method(
             method.error_type.is_some(),
             &return_wrap,
             false,
-            &napi_method_param_bindings(&method.params, true),
+            &param_bindings,
             matches!(method.return_type, TypeRef::Unit),
             Some(&return_type),
         )
     } else {
-        let core_call = format!("{core_type_path}::{}({call_args})", method.name);
+        let core_call = crate::codegen::handle_locks::locked_call_refusing(
+            format!("{core_type_path}::{}({call_args})", method.name),
+            &method.params,
+            mutex_types,
+            None,
+            Some((crate::codegen::handle_locks::Busy::Node, async_held)),
+        );
+        refuses_arguments = core_call.contains("alef_lock_each_with");
         if method.error_type.is_some() {
             let err_conv = ".map_err(alef_napi_err)";
             let value = apply_return_newtype_unwrap("val", &method.return_newtype_wrapper);
@@ -684,6 +707,16 @@ pub(super) fn gen_static_method(
                 mutex_types,
             )
         }
+    };
+
+    // Refusing a busy argument is a `?`, so the method returns a `Result`.
+    let (body, return_annotation) = if refuses_arguments && method.error_type.is_none() && !has_promoted_required {
+        (
+            format!("Ok({{\n    {body}\n    }})"),
+            mapper.wrap_return(&return_type, true),
+        )
+    } else {
+        (body, return_annotation)
     };
 
     let body = if can_delegate_static && !method.is_async {

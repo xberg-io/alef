@@ -10,6 +10,15 @@ use crate::codegen::type_mapper::TypeMapper;
 use crate::core::ir::{MethodDef, TypeDef, TypeRef};
 use ahash::AHashSet;
 
+/// The cast to R's number types a synchronous result needs; empty for other hosts.
+fn wide_int_cast(cfg: &RustBindingConfig, method: &MethodDef) -> &'static str {
+    crate::codegen::generators::binding_helpers::primitive_return_cast_suffix(
+        &method.return_type,
+        cfg.cast_uints_to_i32,
+        cfg.cast_large_ints_to_f64,
+    )
+}
+
 /// Generate a static method.
 pub fn gen_static_method(
     method: &MethodDef,
@@ -23,7 +32,17 @@ pub fn gen_static_method(
     let type_name = &typ.name;
     let core_type_path = typ.rust_path.replace('-', "_");
     let map_fn = |ty: &crate::core::ir::TypeRef| mapper.map_type(ty);
-    let param_strings = function_params_vec(&method.params, &map_fn);
+    let mut param_strings = function_params_vec(&method.params, &map_fn);
+    let reference_prelude = if cfg.named_non_opaque_params_by_ref {
+        crate::codegen::generators::reference_params::take_by_reference(
+            &mut param_strings,
+            &method.params,
+            opaque_types,
+            method.is_async,
+        )
+    } else {
+        String::new()
+    };
     let params = param_strings.join(", ");
     let return_type = mapper.map_type(&method.return_type);
     let ret = mapper.wrap_return(&return_type, method.error_type.is_some());
@@ -147,7 +166,15 @@ pub fn gen_static_method(
             opaque_types,
         )
     } else if method.is_async {
-        let core_call = format!("{core_type_path}::{}({call_args})", actual_method_name);
+        let call = format!("{core_type_path}::{}({call_args})", actual_method_name);
+        let core_call = match crate::codegen::handle_locks::locked_await(&call, &method.params, mutex_types, None) {
+            // A `std::sync` guard is not `Send`, which PyO3 requires of the future. ~keep
+            Some(locked) if cfg.async_pattern == AsyncPattern::Pyo3FutureIntoPy => {
+                format!("alef_hold_across_await(move || async move {{ {locked} }})")
+            }
+            Some(locked) => format!("async move {{ {locked} }}"),
+            None => call,
+        };
         let result_expr = apply_return_newtype_unwrap("result", &method.return_newtype_wrapper);
         let return_wrap = wrap_return_with_mutex_mapped(
             &result_expr,
@@ -183,7 +210,8 @@ pub fn gen_static_method(
             method.error_type.as_deref(),
         )
     } else {
-        let core_call = format!("{core_type_path}::{}({call_args})", actual_method_name);
+        let call = format!("{core_type_path}::{}({call_args})", actual_method_name);
+        let core_call = crate::codegen::handle_locks::locked_call(call, &method.params, mutex_types, None);
         let core_call = if !static_sync_detach {
             core_call
         } else if method.params.is_empty() {
@@ -217,7 +245,10 @@ pub fn gen_static_method(
                 method.returns_cow,
                 mapper,
             );
-            if wrapped == val_expr {
+            let cast = wide_int_cast(cfg, method);
+            if !cast.is_empty() {
+                format!("{core_call}.map(|val| {wrapped}{cast}){err_conv}")
+            } else if wrapped == val_expr {
                 format!("{core_call}{err_conv}")
             } else if wrapped == format!("{val_expr}.into()") {
                 format!("{core_call}.map(Into::into){err_conv}")
@@ -228,7 +259,7 @@ pub fn gen_static_method(
             }
         } else {
             let unwrapped_call = apply_return_newtype_unwrap(&core_call, &method.return_newtype_wrapper);
-            wrap_return_with_mutex_mapped(
+            let wrapped = wrap_return_with_mutex_mapped(
                 &unwrapped_call,
                 &method.return_type,
                 type_name,
@@ -238,7 +269,8 @@ pub fn gen_static_method(
                 method.returns_ref,
                 method.returns_cow,
                 mapper,
-            )
+            );
+            format!("{wrapped}{}", wide_int_cast(cfg, method))
         }
     };
     let body = if ref_let_bindings.is_empty() && lifetime_bindings.is_empty() {
@@ -246,6 +278,8 @@ pub fn gen_static_method(
     } else {
         format!("{ref_let_bindings}{lifetime_bindings}{body}")
     };
+
+    let body = format!("{reference_prelude}{body}");
 
     let static_needs_py = method.is_async && cfg.async_pattern == AsyncPattern::Pyo3FutureIntoPy;
 

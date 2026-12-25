@@ -51,10 +51,16 @@ pub fn gen_bridge_function(
             }
         } else {
             let promoted = idx > bridge_param_idx || func.params[..idx].iter().any(|pp| pp.optional);
+            let mapped = mapper.map_type(&input_context.binding_type_ref(&p.ty));
+            // NAPI hands out a class instance by reference only.
+            let mapped = match &p.ty {
+                TypeRef::Named(name) if opaque_types.contains(name.as_str()) => format!("&{mapped}"),
+                _ => mapped,
+            };
             let ty = if p.optional || promoted {
-                format!("Option<{}>", mapper.map_type(&input_context.binding_type_ref(&p.ty)))
+                format!("Option<{mapped}>")
             } else {
-                mapper.map_type(&input_context.binding_type_ref(&p.ty))
+                mapped
             };
             sig_parts.push(format!("{}: {}", p.name, ty));
         }
@@ -193,7 +199,7 @@ pub fn gen_bridge_function(
     let wraps_infallible = wide_wrap.is_some() && func.error_type.is_none();
     let return_wrap = wide_wrap.unwrap_or_else(|| match &func.return_type {
         TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
-            format!("{name} {{ inner: std::sync::Arc::new(val) }}")
+            format!("{} {{ inner: std::sync::Arc::new(val) }}", mapper.named(name))
         }
         TypeRef::Named(_) => "val.into()".to_string(),
         TypeRef::String | TypeRef::Bytes => "val.into()".to_string(),

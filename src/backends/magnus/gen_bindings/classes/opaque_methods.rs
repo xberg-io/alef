@@ -20,6 +20,7 @@ pub(super) fn gen_opaque_instance_method(
     mutex_types: &AHashSet<String>,
     core_import: &str,
     needs_mutex: bool,
+    busy_types: &AHashSet<String>,
 ) -> String {
     use crate::codegen::shared;
     let params = function_params(&method.params, &|ty| magnus_param_signature_type(ty, mapper));
@@ -35,6 +36,7 @@ pub(super) fn gen_opaque_instance_method(
             .all(|p| !p.sanitized && shared::is_delegatable_param(&p.ty, opaque_types))
         && shared::is_delegatable_return(&method.return_type);
 
+    let mut same_object = String::new();
     let body = if can_delegate {
         let preamble = build_method_preamble(&method.params, opaque_types, core_import);
         let needs_let_bindings = !preamble.is_empty();
@@ -52,7 +54,12 @@ pub(super) fn gen_opaque_instance_method(
         // The detached closure must own its receiver: `&self` cannot hand the `Arc` field to a
         // `move` closure, so bind it first and let the call borrow that local. A borrowed return
         // cannot cross the closure boundary, so it keeps the GVL. ~keep
-        let (receiver_setup, inner_access) = if is_owned_receiver {
+        let (receiver_setup, inner_access) = if is_owned_receiver && has_mut_methods {
+            (
+                "let inner = std::sync::Arc::clone(&self.inner);\n        ",
+                "inner.lock().unwrap().clone()",
+            )
+        } else if is_owned_receiver {
             ("let inner = self.inner.as_ref().clone();\n        ", "inner")
         } else if has_mut_methods {
             (
@@ -64,30 +71,42 @@ pub(super) fn gen_opaque_instance_method(
         };
         // An async call keeps the lock across its host callbacks, so a synchronous method raises
         // instead of waiting for it: waiting inside such a callback never ends. ~keep
-        let raises_when_busy =
-            !is_owned_receiver && has_mut_methods && typ.methods.iter().any(|m| m.is_async && !m.is_static);
+        let raises_when_busy = has_mut_methods && typ.methods.iter().any(|m| m.is_async && !m.is_static);
+        let inner_access = if raises_when_busy && is_owned_receiver {
+            "alef_magnus_lock_now(&inner)?.clone()"
+        } else if raises_when_busy {
+            "alef_magnus_lock_now(&inner)?"
+        } else {
+            inner_access
+        };
         let core_call = format!("{inner_access}.{}({})", method.name, call_args);
         let receiver = (has_mut_methods && !is_owned_receiver).then_some((typ.name.as_str(), is_ref_mut_receiver));
-        let core_call = if raises_when_busy {
-            core_call
-        } else {
-            crate::codegen::handle_locks::locked_call(core_call, &method.params, mutex_types, receiver)
-        };
-        let core_call = if raises_when_busy && (method.returns_ref || method.returns_cow) {
-            core_call.replacen(
-                inner_access,
-                "alef_magnus_lock_now(&inner).ok_or_else(alef_magnus_busy)?",
-                1,
-            )
-        } else if raises_when_busy {
-            let binding = if is_ref_mut_receiver { "mut inner" } else { "inner" };
-            format!(
-                "alef_magnus_run_without_gvl(move || alef_magnus_lock_now(&inner).map(|{binding}| inner.{}({call_args})))\
-                 .ok_or_else(alef_magnus_busy)?",
-                method.name
-            )
-        } else if method.returns_ref || method.returns_cow {
-            core_call
+        let core_call = crate::codegen::handle_locks::locked_call_refusing(
+            core_call,
+            &method.params,
+            mutex_types,
+            receiver,
+            Some((crate::codegen::handle_locks::Busy::Ruby, busy_types)),
+        );
+        if is_ref_mut_receiver && core_call.contains("alef_lock_each") {
+            same_object = crate::codegen::handle_locks::same_object_checks(
+                &method.params,
+                mutex_types,
+                &typ.name,
+                "&self.inner",
+                |message| {
+                    format!(
+                        "magnus::Error::new(magnus::Ruby::get().expect(\"a Ruby thread\").exception_runtime_error(), \"{message}\")"
+                    )
+                },
+            );
+        }
+        // A refused lock ends the closure with `None`, so it raises with the GVL held again.
+        let refusable = core_call.contains('?');
+        let core_call = if method.returns_ref || method.returns_cow {
+            crate::codegen::handle_locks::raise_busy_ruby(&core_call)
+        } else if refusable {
+            format!("alef_magnus_run_without_gvl(move || Some({core_call})).ok_or_else(alef_magnus_busy)?")
         } else {
             format!("alef_magnus_run_without_gvl(move || {core_call})")
         };
@@ -130,12 +149,14 @@ pub(super) fn gen_opaque_instance_method(
     } else {
         gen_magnus_unimplemented_body(&method.return_type, &method.name, method.error_type.is_some())
     };
-    // A body that borrows through `?` must return a `Result` even when the core call cannot fail.
-    let body = if body.contains("alef_magnus_busy") && method.error_type.is_none() {
+    // A body that borrows through `?` or refuses its arguments must return a `Result` even when the
+    // core call cannot fail.
+    let refuses = body.contains("alef_magnus_busy") || !same_object.is_empty();
+    let body = if refuses && method.error_type.is_none() {
         return_annotation = mapper.wrap_return(&return_type, true);
-        format!("Ok({{\n        {body}\n        }})")
+        format!("{same_object}Ok({{\n        {body}\n        }})")
     } else {
-        body
+        format!("{same_object}{body}")
     };
     let trait_allow = if generators::is_trait_method_name(&method.name) {
         "#[allow(clippy::should_implement_trait)]\n    "
@@ -222,7 +243,35 @@ pub(super) fn gen_opaque_async_instance_method(
                     method.returns_cow,
                 )
             });
-        let drive = format!("{lock}alef_magnus_runtime().block_on(async {{ {core_call}.await }})");
+        let locked_receiver = format!("inner.lock().unwrap().{}({})", method.name, call_args);
+        let locked = crate::codegen::handle_locks::held_await(
+            if needs_mutex { &locked_receiver } else { &core_call },
+            &method.params,
+            mutex_types,
+            needs_mutex.then_some((type_name, is_ref_mut_receiver)),
+        );
+        // The receiver is then locked with the arguments, in the one order both are taken in. ~keep
+        let (lock, awaited) = match locked {
+            Some(locked) => ("", locked),
+            None => (lock, format!("{core_call}.await")),
+        };
+        let same_object = if is_ref_mut_receiver {
+            crate::codegen::handle_locks::same_object_checks(
+                &method.params,
+                mutex_types,
+                type_name,
+                "&self.inner",
+                |message| {
+                    format!(
+                        "magnus::Error::new(magnus::Ruby::get().expect(\"a Ruby thread\").exception_runtime_error(), \
+                         \"{message}\")"
+                    )
+                },
+            )
+        } else {
+            String::new()
+        };
+        let drive = format!("{lock}alef_magnus_runtime().block_on(async {{ {awaited} }})");
         let result =
             format!("let result = alef_magnus_block_on(move || {{\n            {drive}\n        }})?;\n        ");
         let unwrap_error = if method.error_type.is_some() {
@@ -230,7 +279,7 @@ pub(super) fn gen_opaque_async_instance_method(
         } else {
             ""
         };
-        format!("{refs_preamble}{inner_setup}{result}{unwrap_error}Ok({result_wrap})")
+        format!("{same_object}{refs_preamble}{inner_setup}{result}{unwrap_error}Ok({result_wrap})")
     } else {
         gen_magnus_unimplemented_body(
             &method.return_type,

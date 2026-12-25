@@ -204,6 +204,13 @@ impl Backend for WasmBackend {
             .filter(|t| t.is_opaque && !exclude_types.contains(&t.name) && generators::type_needs_mutex(t))
             .map(|t| t.name.clone())
             .collect();
+        crate::codegen::handle_locks::reject_unsupported_mut_handles(
+            api.functions.iter().filter(|f| !exclude_functions.contains(&f.name)),
+            api.types.iter().filter(|t| !t.binding_excluded),
+            &opaque_types,
+            &mutex_types,
+            false,
+        )?;
         if !mutex_types.is_empty() {
             builder.add_item(&crate::codegen::handle_locks::each_lock_helpers());
         }
@@ -502,6 +509,7 @@ impl Backend for WasmBackend {
                     &source_remaps_borrowed,
                     &api.types,
                     &value_name,
+                    &async_held,
                 ));
             }
         }
@@ -625,6 +633,14 @@ impl Backend for WasmBackend {
                         &core_import,
                         &prefix,
                     );
+                    let item = crate::codegen::handle_locks::lock_bridge_function(
+                        item,
+                        &crate::codegen::handle_locks::core_function_path(func, &core_import),
+                        func,
+                        param_idx,
+                        &mutex_types,
+                        &Default::default(),
+                    )?;
                     let item = prepend_cfg(func.cfg.as_deref(), item);
                     builder.add_item(&item);
                 } else if let Some((param_idx, bridge_cfg)) = options_field_bridge {
@@ -639,6 +655,14 @@ impl Backend for WasmBackend {
                         &core_import,
                         &prefix,
                     );
+                    let item = crate::codegen::handle_locks::lock_bridge_function(
+                        item,
+                        &crate::codegen::handle_locks::core_function_path(func, &core_import),
+                        func,
+                        param_idx,
+                        &mutex_types,
+                        &Default::default(),
+                    )?;
                     let item = prepend_cfg(func.cfg.as_deref(), item);
                     builder.add_item(&item);
                 } else {
@@ -652,6 +676,7 @@ impl Backend for WasmBackend {
                         api,
                         &emitted_input_dtos,
                         &source_remaps_borrowed,
+                        &async_held,
                     );
                     let item = prepend_cfg(func.cfg.as_deref(), item);
                     builder.add_item(&item);

@@ -21,7 +21,8 @@ pub(super) use json_values::{
     ElixirEnumDefault, ElixirFlatEnumDefault, elixir_default_marker_field_names, elixir_typespec,
 };
 pub(super) use nif_service::{collect_types_for_nif_derives, gen_native_ex};
-pub(super) use params_returns::{elixir_return_typespec, gen_rustler_unimplemented_body, map_return_type};
+pub(in crate::backends::rustler) use params_returns::map_return_type;
+pub(super) use params_returns::{elixir_return_typespec, gen_rustler_unimplemented_body};
 
 #[cfg(test)]
 use json_values::elixir_field_name_with_type;

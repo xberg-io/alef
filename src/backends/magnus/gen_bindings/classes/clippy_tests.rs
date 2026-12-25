@@ -29,6 +29,7 @@ fn opaque_sync_method_releases_the_gvl_around_the_core_call() {
         &AHashSet::default(),
         "sample_core",
         false,
+        &AHashSet::default(),
     );
     assert!(
         code.contains("alef_magnus_run_without_gvl(move || inner.fetch())"),

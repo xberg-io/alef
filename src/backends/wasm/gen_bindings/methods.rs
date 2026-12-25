@@ -50,6 +50,7 @@ pub(super) fn gen_method(
         streaming_item_types,
         source_crate_remaps,
         &type_paths,
+        &AHashSet::new(),
     )
 }
 
@@ -66,6 +67,7 @@ pub(super) fn gen_method_with_type_paths(
     streaming_item_types: &ahash::AHashMap<String, String>,
     source_crate_remaps: &[(&str, &str)],
     type_paths: &ahash::AHashMap<String, String>,
+    async_held: &AHashSet<String>,
 ) -> String {
     // `type_name` is the bare IR name (`typ.name`) and is only safe to interpolate as
     // `{core_import}::{type_name}` when the type happens to be re-exported at the core crate
@@ -230,7 +232,20 @@ pub(super) fn gen_method_with_type_paths(
             )
         };
         let receiver = (is_opaque_type && has_mut_methods && !is_ref_mut_receiver).then_some((type_name, false));
-        let core_call = crate::codegen::handle_locks::locked_call(core_call, &method.params, mutex_types, receiver);
+        let locked = crate::codegen::handle_locks::locked_await(&core_call, &method.params, mutex_types, receiver);
+        let core_call = match locked {
+            Some(locked) => {
+                let keys = crate::codegen::handle_locks::turn_keys(
+                    &method.params,
+                    mutex_types,
+                    "alef_wasm_key",
+                    receiver.map(|_| "&self.inner"),
+                );
+                let_bindings.push_str(&format!("let _turns = alef_wasm_turns({keys}).await;\n    "));
+                format!("async move {{ {locked} }}")
+            }
+            None => core_call,
+        };
         let result = apply_return_newtype_unwrap("result", &method.return_newtype_wrapper);
         let return_expr = wrap_jsvalue_mapped_return(&result, &return_type).unwrap_or_else(|| {
             wasm_wrap_return(
@@ -465,6 +480,15 @@ pub(super) fn gen_method_with_type_paths(
                 method.error_type.is_some(),
             )
         };
+        // Refusing a busy argument is a `?`, so the method returns a `Result`.
+        let (body, return_annotation) = if method.error_type.is_none() && body.contains("alef_lock_each_with") {
+            (
+                format!("Ok({{\n    {body}\n    }})"),
+                mapper.wrap_return(&return_type, true),
+            )
+        } else {
+            (body, return_annotation)
+        };
         let (body, return_annotation) = class_args.apply(body, return_annotation);
         crate::backends::wasm::template_env::render(
             "gen_static_method",
@@ -513,7 +537,13 @@ pub(super) fn gen_method_with_type_paths(
                 )
             };
             let receiver = (is_opaque_type && has_mut_methods && !is_ref_mut_receiver).then_some((type_name, false));
-            let core_call = crate::codegen::handle_locks::locked_call(core_call, &method.params, mutex_types, receiver);
+            let core_call = crate::codegen::handle_locks::locked_call_refusing(
+                core_call,
+                &method.params,
+                mutex_types,
+                receiver,
+                Some((crate::codegen::handle_locks::Busy::Wasm, async_held)),
+            );
             if method.error_type.is_some() {
                 let result = apply_return_newtype_unwrap("result", &method.return_newtype_wrapper);
                 let wrap = wrap_jsvalue_mapped_return(&result, &return_type).unwrap_or_else(|| {
@@ -570,6 +600,15 @@ pub(super) fn gen_method_with_type_paths(
                 &method.name,
                 method.error_type.is_some(),
             )
+        };
+        // Refusing a busy argument is a `?`, so the method returns a `Result`.
+        let (body, return_annotation) = if method.error_type.is_none() && body.contains("alef_lock_each_with") {
+            (
+                format!("Ok({{\n    {body}\n    }})"),
+                mapper.wrap_return(&return_type, true),
+            )
+        } else {
+            (body, return_annotation)
         };
         let (body, return_annotation) = class_args.apply(body, return_annotation);
         crate::backends::wasm::template_env::render(

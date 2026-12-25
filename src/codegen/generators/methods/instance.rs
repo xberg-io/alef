@@ -34,7 +34,17 @@ pub fn gen_method(
     let core_type_path = typ.rust_path.replace('-', "_");
 
     let map_fn = |ty: &crate::core::ir::TypeRef| mapper.map_type(ty);
-    let param_strings = function_params_vec(&method.params, &map_fn);
+    let mut param_strings = function_params_vec(&method.params, &map_fn);
+    let reference_prelude = if cfg.named_non_opaque_params_by_ref {
+        crate::codegen::generators::reference_params::take_by_reference(
+            &mut param_strings,
+            &method.params,
+            opaque_types,
+            method.is_async,
+        )
+    } else {
+        String::new()
+    };
     let params = param_strings.join(", ");
     let return_type = mapper.map_type(&method.return_type);
     let ret = mapper.wrap_return(&return_type, method.error_type.is_some());
@@ -137,15 +147,26 @@ pub fn gen_method(
         borrow_locked(call)
     };
 
+    let requires_send = cfg.async_pattern == AsyncPattern::Pyo3FutureIntoPy;
+    let holds_std_guard = requires_send && !crate::codegen::generators::type_needs_tokio_mutex(typ);
     let make_async_core_call = |method_name: &str| -> String {
-        if is_opaque {
-            if self_needs_mutex {
-                format!("inner.lock().unwrap().{method_name}({call_args})")
-            } else {
-                format!("inner.{method_name}({call_args})")
-            }
+        if !is_opaque {
+            return format!("{core_type_path}::from(self.clone()).{method_name}({call_args})");
+        }
+        let receiver = if self_needs_mutex {
+            "inner.lock().unwrap()"
         } else {
-            format!("{core_type_path}::from(self.clone()).{method_name}({call_args})")
+            "inner"
+        };
+        let call = format!("{receiver}.{method_name}({call_args})");
+        match crate::codegen::handle_locks::locked_await(&call, &method.params, mutex_types, held_receiver) {
+            // A `std::sync` guard is not `Send`, which PyO3 requires of the future. ~keep
+            Some(locked) if requires_send => format!("alef_hold_across_await(move || async move {{ {locked} }})"),
+            Some(locked) => format!("async move {{ {locked} }}"),
+            None if self_needs_mutex && holds_std_guard => {
+                format!("alef_hold_across_await(move || async move {{ {call}.await }})")
+            }
+            None => call,
         }
     };
 
@@ -556,14 +577,18 @@ pub fn gen_method(
                 } else {
                     "inner"
                 };
+                let call = borrow_locked(format!("{receiver}.{}({call_args})", method.name));
                 (
                     "let inner = self.inner.clone();\n        ".to_string(),
-                    format!("py.detach(move || {receiver}.{}({call_args}))", method.name),
+                    format!("py.detach(move || {call})"),
                 )
             } else {
                 (
                     format!("let core_self = {core_type_path}::from(self.clone());\n        "),
-                    format!("py.detach(move || core_self.{}({call_args}))", method.name),
+                    format!(
+                        "py.detach(move || {})",
+                        borrow_locked(format!("core_self.{}({call_args})", method.name))
+                    ),
                 )
             }
         } else {
@@ -637,6 +662,30 @@ pub fn gen_method(
     };
 
     let needs_py = method.is_async && cfg.async_pattern == AsyncPattern::Pyo3FutureIntoPy;
+
+    let same_object = if self_needs_mutex && is_ref_mut_receiver && body.contains("alef_lock_each") {
+        let error = |message: &str| match cfg.async_pattern {
+            AsyncPattern::Pyo3FutureIntoPy => format!("pyo3::exceptions::PyRuntimeError::new_err(\"{message}\")"),
+            AsyncPattern::RBlockOn => format!("extendr_api::Error::Other(\"{message}\".to_string())"),
+            _ => format!("\"{message}\".to_string()"),
+        };
+        crate::codegen::handle_locks::same_object_checks(&method.params, mutex_types, type_name, "&self.inner", error)
+    } else {
+        String::new()
+    };
+    let fallible = method.error_type.is_some() || !same_object.is_empty();
+    let (body, ret) = if same_object.is_empty() {
+        (body, ret)
+    } else if method.error_type.is_some() {
+        (format!("{same_object}{body}"), ret)
+    } else {
+        (
+            format!("{same_object}Ok({{ {body} }})"),
+            mapper.wrap_return(&return_type, true),
+        )
+    };
+
+    let body = format!("{reference_prelude}{body}");
 
     let body = if needs_py && !opaque_can_delegate && !has_adapter {
         let err_msg = format!("Not implemented: {type_name}.{}", method.name);
@@ -713,7 +762,7 @@ pub fn gen_method(
         "generators/methods/method_signature.jinja",
         crate::alef_context! {
             has_too_many_arguments => total_params > 7,
-            has_missing_errors_doc => method.error_type.is_some(),
+            has_missing_errors_doc => fallible,
             has_should_implement_trait => is_trait_method_name(&method.name),
             needs_signature => cfg.needs_signature,
             signature_prefix => cfg.signature_prefix,

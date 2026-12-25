@@ -1,1 +1,1 @@
-let {{ name }}_core: {{ core_type_path }} = {{ name }}.into_option().expect("'{{ name }}' is required").clone().into();
+let {{ name }}_core: {{ core_type_path }} = match {{ name }} { extendr_api::Nullable::NotNull(v) => v.clone().into(), extendr_api::Nullable::Null => panic!("'{{ name }}' is required") };

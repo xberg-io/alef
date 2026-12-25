@@ -1,4 +1,5 @@
 use super::args::core_bytes_argument;
+use super::args::{handle_type, opaque_argument};
 use super::default_deserialization::{
     render_fallible_deser_line, render_ok_expression, render_term_deser_line, vec_deser_lines,
 };
@@ -113,7 +114,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
         .map(|p| {
             if let TypeRef::Named(n) = &p.ty {
                 if opaque_types.contains(n) {
-                    return format!("{}: rustler::ResourceArc<{}>", p.name, n);
+                    return format!("{}: {}", p.name, handle_type(p, n));
                 }
                 // A mirrored struct can decode a native map/`%Struct{}` (including a partial one,
                 // with `nil` fields standing in for absent keys), so its `bytes` fields stay
@@ -275,7 +276,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
                     }
                 match &p.ty {
                     TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
-                        format!("&{}.inner.read().unwrap_or_else(|e| e.into_inner()).clone()", p.name)
+                        opaque_argument(p)
                     }
                     TypeRef::Named(_) => {
                         if p.optional {
@@ -435,7 +436,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
             .map(|p| {
                 if let TypeRef::Named(n) = &p.ty {
                     if opaque_types.contains(n) {
-                        return format!("&{}.inner.read().unwrap_or_else(|e| e.into_inner()).clone()", p.name);
+                        return opaque_argument(p);
                     }
                     if default_types.contains(n) {
                         let core_ty = resolve_core_type_path(n, types_by_name, core_import);

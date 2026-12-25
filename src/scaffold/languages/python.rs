@@ -156,11 +156,16 @@ pub(crate) fn scaffold_python_cargo(
         all_deps.push_str(&format!("tracing = \"{}\"", versions.get("cargo:tracing")));
     }
     let has_async = crate::backends::pyo3::gen_bindings::managed_runtime::has_async(api);
+    // A handle whose `&mut self` methods are all async is a `tokio::sync::Mutex`.
+    let has_tokio_handles = api
+        .types
+        .iter()
+        .any(|t| t.is_opaque && crate::codegen::generators::type_needs_tokio_mutex(t));
     if (has_async || has_trait_bridges || has_streaming || has_services) && !all_deps.contains("tokio = ") {
         if !all_deps.is_empty() {
             all_deps.push('\n');
         }
-        let features = if has_streaming {
+        let features = if has_streaming || has_tokio_handles {
             "[\"rt-multi-thread\", \"sync\", \"macros\"]"
         } else {
             "[\"rt-multi-thread\"]"

@@ -15,7 +15,7 @@ pub fn {{ func_name }}_with_visitor({{ with_params_str }}) -> Result<(), String>
         let _ = result_env.send_and_clear(&pid, |env| {
             match {{ core_fn_path }}({{ with_call_args_str }}) {
                 Ok(val) => {
-                    let result: {{ return_type }} = val.into();
+                    let result: {{ return_type }} = {{ result }};
                     let ok_atom = rustler::types::atom::Atom::from_str(env, "ok").unwrap().to_term(env);
                     let result_term = result.encode(env);
                     rustler::types::tuple::make_tuple(env, &[ok_atom, result_term])

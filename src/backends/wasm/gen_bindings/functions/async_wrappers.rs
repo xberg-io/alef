@@ -162,8 +162,24 @@ pub(super) fn gen_async_free_function<'a>(
         type_paths,
     ));
     let mut call_args = wasm_call_args(&func.params, opaque_types, has_named);
-    lock_mutex_params(&func.params, mutex_types, &mut let_bindings, &mut call_args);
-    let core_call = format!("{core_fn_path}({call_args})");
+    let needs_locked_call = |p: &ParamDef| {
+        p.is_ref && (p.optional || p.is_mut) && matches!(&p.ty, TypeRef::Named(name) if mutex_types.contains(name))
+    };
+    let locked = func.params.iter().any(needs_locked_call).then(|| {
+        let call = format!("{core_fn_path}({call_args})");
+        crate::codegen::handle_locks::locked_await(&call, &func.params, mutex_types, None)
+    });
+    let core_call = match locked.flatten() {
+        Some(locked) => {
+            let keys = crate::codegen::handle_locks::turn_keys(&func.params, mutex_types, "alef_wasm_key", None);
+            let_bindings.push_str(&format!("let _turns = alef_wasm_turns({keys}).await;\n    "));
+            format!("async move {{ {locked} }}")
+        }
+        None => {
+            lock_mutex_params(&func.params, mutex_types, &mut let_bindings, &mut call_args);
+            format!("{core_fn_path}({call_args})")
+        }
+    };
     let result = apply_return_newtype_unwrap("result", &func.return_newtype_wrapper);
     let mapped_return = wasm_mapped_return_type(&func.return_type, &func.return_newtype_wrapper, mapper);
     let return_expr = wrap_jsvalue_mapped_return(&result, &mapped_return).unwrap_or_else(|| {

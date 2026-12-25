@@ -167,6 +167,8 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_async_function(
             }
         };
         let core_call = format!("{core_fn_path}({call_args})");
+        let core_call = crate::codegen::handle_locks::held_await(&core_call, &func.params, mutex_types, None)
+            .map_or(core_call, |locked| format!("async move {{ {locked} }}"));
         let result_wrap =
             super::super::method_result_wrap::function_bytes_result(func, "result").unwrap_or_else(|| {
                 generators::wrap_return_with_mutex_mapped(

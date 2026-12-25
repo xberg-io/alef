@@ -461,6 +461,13 @@ impl Backend for NapiBackend {
             .as_ref()
             .map(|c| c.exclude_functions.iter().cloned().collect())
             .unwrap_or_default();
+        crate::codegen::handle_locks::reject_unsupported_mut_handles(
+            api.functions.iter().filter(|f| !exclude_functions.contains(&f.name)),
+            api.types.iter().filter(|t| !t.binding_excluded),
+            &opaque_types,
+            &mutex_types,
+            false,
+        )?;
 
         for func in &api.functions {
             if exclude_functions.contains(&func.name) {
@@ -501,6 +508,14 @@ impl Backend for NapiBackend {
                     &opaque_types,
                     &core_import,
                 );
+                let item = crate::codegen::handle_locks::lock_bridge_function(
+                    item,
+                    &crate::codegen::handle_locks::core_function_path(func, &core_import),
+                    func,
+                    param_idx,
+                    &mutex_types,
+                    &Default::default(),
+                )?;
                 let item = support::prepend_cfg(func.cfg.as_deref(), item);
                 builder.add_item(&item);
             } else if let Some((param_idx, bridge_cfg)) = bridge_param {
@@ -515,18 +530,14 @@ impl Backend for NapiBackend {
                     &opaque_types,
                     &core_import,
                 );
-                let item = support::prepend_cfg(func.cfg.as_deref(), item);
-                builder.add_item(&item);
-                let item = crate::backends::napi::trait_bridge::gen_options_field_bridge_function(
-                    api,
+                let item = crate::codegen::handle_locks::lock_bridge_function(
+                    item,
+                    &crate::codegen::handle_locks::core_function_path(func, &core_import),
                     func,
                     param_idx,
-                    bridge_cfg,
-                    &mapper,
-                    &cfg,
-                    &opaque_types,
-                    &core_import,
-                );
+                    &mutex_types,
+                    &Default::default(),
+                )?;
                 let item = support::prepend_cfg(func.cfg.as_deref(), item);
                 builder.add_item(&item);
             } else if !capsule_types.is_empty() && capsule::function_involves_capsule(func, &capsule_types) {
@@ -542,7 +553,7 @@ impl Backend for NapiBackend {
                     &default_types,
                     &prefix,
                     &capsule_types,
-                    &mutex_types,
+                    (&mutex_types, &async_held),
                     &env_bound_types,
                     &function_js_names,
                     Some(&containers),

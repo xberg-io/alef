@@ -17,9 +17,7 @@ pub(super) fn gen_rustler_method_call_args(
 
 fn method_call_arg(p: &ParamDef, opaque_types: &AHashSet<String>, default_types: &AHashSet<String>) -> String {
     match &p.ty {
-        TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
-            format!("&{}.inner.read().unwrap_or_else(|e| e.into_inner()).clone()", p.name)
-        }
+        TypeRef::Named(name) if opaque_types.contains(name.as_str()) => opaque_argument(p),
         TypeRef::Named(name) if default_types.contains(name.as_str()) => default_named_arg(p),
         TypeRef::Named(_) => plain_named_arg(p),
         TypeRef::String | TypeRef::Char => string_arg(p),
@@ -52,6 +50,26 @@ fn method_call_arg(p: &ParamDef, opaque_types: &AHashSet<String>, default_types:
             format!("{}.into_iter().collect::<std::collections::BTreeMap<_, _>>()", p.name)
         }
         _ => p.name.clone(),
+    }
+}
+
+/// The NIF parameter type of the opaque handle `p` of type `name`.
+pub(in crate::backends::rustler) fn handle_type(p: &ParamDef, name: &str) -> String {
+    if p.optional || matches!(p.ty, TypeRef::Optional(_)) {
+        format!("Option<rustler::ResourceArc<{name}>>")
+    } else {
+        format!("rustler::ResourceArc<{name}>")
+    }
+}
+
+/// The core argument borrowing the opaque handle `p`. A handle has no `&mut self` writers, so its
+/// read guard can be held for the call. ~keep
+pub(in crate::backends::rustler) fn opaque_argument(p: &ParamDef) -> String {
+    let name = &p.name;
+    if p.optional || matches!(p.ty, TypeRef::Optional(_)) {
+        format!("{name}.as_ref().map(|v| v.inner.read().unwrap_or_else(|e| e.into_inner())).as_deref()")
+    } else {
+        format!("&{name}.inner.read().unwrap_or_else(|e| e.into_inner()).clone()")
     }
 }
 

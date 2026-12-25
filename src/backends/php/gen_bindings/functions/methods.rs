@@ -57,13 +57,16 @@ pub(crate) fn gen_instance_method(
         method.returns_ref && matches!(&method.return_type, TypeRef::Named(n) if n.as_str() == type_name);
     const PHP_ERR_CONV: &str = ".map_err(alef_php_err)";
 
+    let mut same_object = String::new();
     let body = if let Some(body) = adapter_bodies.get(&adapter_key) {
         body.clone()
     } else if can_delegate && is_opaque {
         let call_args = gen_php_call_args(&method.params, opaque_types, &mapper.enum_names);
         let is_owned_receiver = matches!(method.receiver.as_ref(), Some(crate::core::ir::ReceiverKind::Owned));
         let needs_lock = mutex_types.contains(type_name);
-        let core_call = if is_owned_receiver {
+        let core_call = if is_owned_receiver && needs_lock {
+            format!("self.inner.lock().unwrap().clone().{}({})", method.name, call_args)
+        } else if is_owned_receiver {
             format!("(*self.inner).clone().{}({})", method.name, call_args)
         } else if needs_lock {
             format!("self.inner.lock().unwrap().{}({})", method.name, call_args)
@@ -76,6 +79,17 @@ pub(crate) fn gen_instance_method(
                 matches!(method.receiver.as_ref(), Some(crate::core::ir::ReceiverKind::RefMut)),
             ));
         let core_call = crate::codegen::handle_locks::locked_call(core_call, &method.params, mutex_types, receiver);
+        if matches!(method.receiver.as_ref(), Some(crate::core::ir::ReceiverKind::RefMut))
+            && core_call.contains("alef_lock_each")
+        {
+            same_object = crate::codegen::handle_locks::same_object_checks(
+                &method.params,
+                mutex_types,
+                type_name,
+                "&self.inner",
+                |message| format!("ext_php_rs::exception::PhpException::from_message(\"{message}\".to_string())"),
+            );
+        }
         if method.error_type.is_some() {
             if matches!(method.return_type, TypeRef::Unit) {
                 crate::backends::php::template_env::render(
@@ -138,6 +152,17 @@ pub(crate) fn gen_instance_method(
                 matches!(method.receiver.as_ref(), Some(crate::core::ir::ReceiverKind::RefMut)),
             ));
         let core_call = crate::codegen::handle_locks::locked_call(core_call, &method.params, mutex_types, receiver);
+        if matches!(method.receiver.as_ref(), Some(crate::core::ir::ReceiverKind::RefMut))
+            && core_call.contains("alef_lock_each")
+        {
+            same_object = crate::codegen::handle_locks::same_object_checks(
+                &method.params,
+                mutex_types,
+                type_name,
+                "&self.inner",
+                |message| format!("ext_php_rs::exception::PhpException::from_message(\"{message}\".to_string())"),
+            );
+        }
         if method.error_type.is_some() {
             if matches!(method.return_type, TypeRef::Unit) {
                 crate::backends::php::template_env::render(
@@ -194,6 +219,17 @@ pub(crate) fn gen_instance_method(
         return String::new();
     };
     let body = if json_wrap { wrap_body_in_ok(&body) } else { body };
+    let body = if same_object.is_empty() {
+        body
+    } else if method.error_type.is_some() || json_wrap {
+        format!("{same_object}{body}")
+    } else {
+        return_annotation = mapper.wrap_return(&return_type, true);
+        if is_php_bytes_return(&method.return_type) {
+            return_annotation = override_bytes_return_type(&return_annotation);
+        }
+        format!("{same_object}{}", wrap_body_in_ok(&body))
+    };
     let (body, return_annotation) = guard_panics(
         body,
         return_annotation,
@@ -451,7 +487,12 @@ pub(crate) fn gen_static_method(
     let call_args = gen_php_call_args(&method.params, opaque_types, &mapper.enum_names);
 
     let body = if can_delegate && !has_unsupported_static_params(&method.params, opaque_types, &mapper.enum_names) {
-        let core_call = format!("{core_type_path}::{}({call_args})", method.name);
+        let core_call = crate::codegen::handle_locks::locked_call(
+            format!("{core_type_path}::{}({call_args})", method.name),
+            &method.params,
+            mutex_types,
+            None,
+        );
         let is_enum_return = matches!(&method.return_type, TypeRef::Named(n) if mapper.enum_names.contains(n.as_str()));
         if method.error_type.is_some() {
             if is_enum_return {

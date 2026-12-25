@@ -755,7 +755,7 @@ pub fn gen_bridge_function(
     let mut sig_parts = Vec::new();
     for (idx, p) in func.params.iter().enumerate() {
         if idx == bridge_param_idx {
-            sig_parts.push(format!("{}: Option<extendr_api::Robj>", p.name));
+            sig_parts.push(format!("{}: extendr_api::Robj", p.name));
         } else {
             let promoted = idx > bridge_param_idx || func.params[..idx].iter().any(|pp| pp.optional);
             let ty = if p.optional || promoted {
@@ -767,6 +767,14 @@ pub fn gen_bridge_function(
         }
     }
 
+    // The bridge parameter is a host object, not one of the handles taken by reference.
+    let mut handles = func.params.clone();
+    handles[bridge_param_idx].ty = TypeRef::Unit;
+    let reference_prelude =
+        crate::codegen::generators::reference_params::take_by_reference(&mut sig_parts, &handles, opaque_types, false);
+    // extendr converts no `Option<Robj>` argument.
+    let reference_prelude =
+        format!("{reference_prelude}let {param_name} = (!{param_name}.is_null()).then_some({param_name});\n    ");
     let params_str = sig_parts.join(", ");
     let return_type = mapper.map_type(&func.return_type);
     let has_error = func.error_type.is_some();
@@ -905,7 +913,10 @@ pub fn gen_bridge_function(
             format!("{name} {{ inner: std::sync::Arc::new(val) }}")
         }
         TypeRef::Named(_) | TypeRef::String | TypeRef::Bytes => "val.into()".to_string(),
-        _ => "val".to_string(),
+        _ => format!(
+            "val{}",
+            crate::codegen::generators::binding_helpers::primitive_return_cast_suffix(&func.return_type, true, true)
+        ),
     };
 
     let body = if func.error_type.is_some() {
@@ -919,6 +930,8 @@ pub fn gen_bridge_function(
     };
 
     let func_name = &func.name;
+    let body = format!("{reference_prelude}{body}");
+
     crate::backends::extendr::template_env::render(
         "bridge_function.jinja",
         crate::alef_context! {

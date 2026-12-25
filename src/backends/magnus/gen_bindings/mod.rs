@@ -314,6 +314,15 @@ impl Backend for MagnusBackend {
             .filter(|t| t.is_opaque && generators::type_needs_mutex(t))
             .map(|t| t.name.clone())
             .collect();
+        crate::codegen::handle_locks::reject_unsupported_mut_handles(
+            api.functions
+                .iter()
+                .filter(|f| !exclude_functions.contains(f.name.as_str())),
+            api.types.iter().filter(|t| !t.binding_excluded),
+            &opaque_types,
+            &mutex_types,
+            false,
+        )?;
         if !mutex_types.is_empty() {
             builder.add_item(&crate::codegen::handle_locks::each_lock_helpers());
         }
@@ -430,6 +439,7 @@ impl Backend for MagnusBackend {
                         &mutex_types,
                         &core_import,
                         &streaming_method_names,
+                        &classes::busy_types(api, &mutex_types),
                     ),
                 ));
                 let owner_streaming: Vec<&streaming::StreamingAdapter<'_>> =
@@ -552,11 +562,20 @@ impl Backend for MagnusBackend {
                         &default_types,
                         &core_import,
                     );
+                    let item = crate::codegen::handle_locks::lock_bridge_function(
+                        item,
+                        &crate::codegen::handle_locks::core_function_path(func, &core_import),
+                        func,
+                        param_idx,
+                        &mutex_types,
+                        &Default::default(),
+                    )?;
                     let item = prepend_cfg(func.cfg.as_deref(), item);
                     builder.add_item(&item);
                 } else if let Some((options_param_idx, bridge_cfg)) =
                     crate::backends::magnus::trait_bridge::find_options_field_binding(func, &active_trait_bridges)
                 {
+                    let param_idx = options_param_idx;
                     let item = crate::backends::magnus::trait_bridge::gen_options_field_bridge_function(
                         api,
                         func,
@@ -566,6 +585,14 @@ impl Backend for MagnusBackend {
                         &opaque_types,
                         &core_import,
                     );
+                    let item = crate::codegen::handle_locks::lock_bridge_function(
+                        item,
+                        &crate::codegen::handle_locks::core_function_path(func, &core_import),
+                        func,
+                        param_idx,
+                        &mutex_types,
+                        &Default::default(),
+                    )?;
                     let item = prepend_cfg(func.cfg.as_deref(), item);
                     builder.add_item(&item);
                 } else {

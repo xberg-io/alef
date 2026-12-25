@@ -104,6 +104,7 @@ pub(in crate::backends::wasm::gen_bindings) fn gen_opaque_struct_methods(
                     type_paths,
                     prefix,
                     mutex_types,
+                    async_held,
                 },
             ));
         } else {
@@ -203,6 +204,8 @@ fn gen_opaque_method(
         "self.inner.lock().unwrap()"
     };
 
+    let mut refuses_arguments = false;
+    let mut same_object = String::new();
     let body = if let Some(body) = adapter_bodies.get(&adapter_key) {
         body.clone()
     } else if can_delegate {
@@ -223,12 +226,48 @@ fn gen_opaque_method(
             format!("self.inner.{}({})", method.name, call_args)
         };
         let receiver = (type_is_mutex_wrapped && !needs_clone).then_some((type_name, is_ref_mut));
-        let core_call = crate::codegen::handle_locks::locked_call(core_call, &method.params, mutex_types, receiver);
+        // An async call takes its turns first, then locks inside its future.
+        let awaited = method
+            .is_async
+            .then(|| crate::codegen::handle_locks::locked_await(&core_call, &method.params, mutex_types, receiver))
+            .flatten();
+        let turns = awaited.as_ref().map(|_| {
+            let keys = crate::codegen::handle_locks::turn_keys(
+                &method.params,
+                mutex_types,
+                "alef_wasm_key",
+                type_is_mutex_wrapped.then_some("&self.inner"),
+            );
+            format!("let _turns = alef_wasm_turns({keys}).await;\n    ")
+        });
+        let core_call = match awaited {
+            Some(locked) => format!("async move {{ {locked} }}"),
+            None if method.is_async => core_call,
+            None => crate::codegen::handle_locks::locked_call_refusing(
+                core_call,
+                &method.params,
+                mutex_types,
+                receiver,
+                Some((crate::codegen::handle_locks::Busy::Wasm, async_held)),
+            ),
+        };
+        refuses_arguments = core_call.contains("alef_lock_each_with");
+        if is_ref_mut && (core_call.contains("alef_lock_each") || turns.is_some()) {
+            same_object = crate::codegen::handle_locks::same_object_checks(
+                &method.params,
+                mutex_types,
+                type_name,
+                "&self.inner",
+                |message| format!("wasm_bindgen::JsValue::from_str(\"{message}\")"),
+            );
+        }
         if method.is_async {
-            let let_bindings = if type_is_mutex_wrapped {
-                format!("let _turn = alef_wasm_turn(&self.inner).await;\n    {let_bindings}")
-            } else {
-                let_bindings
+            let let_bindings = match turns {
+                Some(turns) => format!("{turns}{let_bindings}"),
+                None if type_is_mutex_wrapped => {
+                    format!("let _turn = alef_wasm_turn(&self.inner).await;\n    {let_bindings}")
+                }
+                None => let_bindings,
             };
             let result = apply_return_newtype_unwrap("result", &method.return_newtype_wrapper);
             let result_wrap = wrap_jsvalue_mapped_return(&result, &return_type).unwrap_or_else(|| {
@@ -304,14 +343,16 @@ fn gen_opaque_method(
         return_annotation
     };
 
-    // A body that borrows through `?` must return a `Result` even when the core call cannot fail.
-    let (body, return_annotation) = if throws_when_busy && method.error_type.is_none() {
+    // A body that borrows through `?` or refuses its arguments must return a `Result` even when the
+    // core call cannot fail.
+    let refuses = throws_when_busy || refuses_arguments || !same_object.is_empty();
+    let (body, return_annotation) = if refuses && method.error_type.is_none() {
         (
-            format!("Ok({{\n    {body}\n    }})"),
+            format!("{same_object}Ok({{\n    {body}\n    }})"),
             mapper.wrap_return(&return_type, true),
         )
     } else {
-        (body, return_annotation)
+        (format!("{same_object}{body}"), return_annotation)
     };
 
     let (body, return_annotation) = class_args.apply(body, return_annotation);
@@ -345,6 +386,7 @@ struct OpaqueStaticMethodContext<'a> {
     type_paths: &'a AHashMap<String, String>,
     prefix: &'a str,
     mutex_types: &'a AHashSet<String>,
+    async_held: &'a AHashSet<String>,
 }
 
 /// Generate a static method for an opaque wasm-bindgen struct.
@@ -360,6 +402,7 @@ fn gen_opaque_static_method(method: &MethodDef, context: OpaqueStaticMethodConte
         type_paths,
         prefix,
         mutex_types,
+        async_held,
     } = context;
     let can_delegate = shared::can_auto_delegate(method, opaque_types);
 
@@ -383,11 +426,31 @@ fn gen_opaque_static_method(method: &MethodDef, context: OpaqueStaticMethodConte
         String::new()
     };
 
+    let mut refuses_arguments = false;
     let body = if can_delegate {
         let let_bindings =
             wasm_newtype_param_bindings(&method.params, mapper, core_import, source_crate_remaps, type_paths);
         let call_args = wasm_call_args(&method.params, opaque_types, false);
-        let core_call = format!("{qualified_type_path}::{}({call_args})", method.name);
+        let mut core_call = format!("{qualified_type_path}::{}({call_args})", method.name);
+        let mut turns = String::new();
+        if !method.is_async {
+            core_call = crate::codegen::handle_locks::locked_call_refusing(
+                core_call,
+                &method.params,
+                mutex_types,
+                None,
+                Some((crate::codegen::handle_locks::Busy::Wasm, async_held)),
+            );
+            refuses_arguments = core_call.contains("alef_lock_each_with");
+        } else if let Some(locked) =
+            crate::codegen::handle_locks::locked_await(&core_call, &method.params, mutex_types, None)
+        {
+            // An async call takes its turns first, then locks inside its future.
+            let keys = crate::codegen::handle_locks::turn_keys(&method.params, mutex_types, "alef_wasm_key", None);
+            turns = format!("let _turns = alef_wasm_turns({keys}).await;\n    ");
+            core_call = format!("async move {{ {locked} }}");
+        }
+        let let_bindings = format!("{let_bindings}{turns}");
         if method.error_type.is_some() {
             let result = apply_return_newtype_unwrap("result", &method.return_newtype_wrapper);
             let wrap = wrap_jsvalue_mapped_return(&result, &return_type).unwrap_or_else(|| {
@@ -442,6 +505,15 @@ fn gen_opaque_static_method(method: &MethodDef, context: OpaqueStaticMethodConte
         gen_wasm_unimplemented_body(&method.return_type, &method.name, method.error_type.is_some())
     };
 
+    // Refusing a busy argument is a `?`, so the method returns a `Result`.
+    let (body, return_annotation) = if method.error_type.is_none() && refuses_arguments {
+        (
+            format!("Ok({{\n    {body}\n    }})"),
+            mapper.wrap_return(&return_type, true),
+        )
+    } else {
+        (body, return_annotation)
+    };
     let (body, return_annotation) = class_args.apply(body, return_annotation);
 
     let mut attrs = emit_rustdoc(&method.doc);

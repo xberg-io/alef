@@ -103,6 +103,11 @@ pub(super) fn hoist_opaque_argument_locks(
             continue;
         }
         let name = &param.name;
+        // An optional handle is borrowed through a guard the call expression owns.
+        if param.optional || matches!(param.ty, TypeRef::Optional(_)) {
+            holds_lock = true;
+            continue;
+        }
         let locked = format!("{name}.inner.read().unwrap_or_else(|e| e.into_inner()).clone()");
         if types_by_name.get(type_name.as_str()).is_some_and(|typ| typ.is_clone) {
             let mut local = format!("{name}_inner");
@@ -120,6 +125,27 @@ pub(super) fn hoist_opaque_argument_locks(
         }
     }
     holds_lock
+}
+
+/// Borrow the handle of a type that is not `Clone` through its read guard.
+pub(in crate::backends::rustler) fn borrow_uncloneable_handles(
+    mut code: String,
+    params: &[ParamDef],
+    opaque_types: &AHashSet<String>,
+    types_by_name: &AHashMap<&str, &TypeDef>,
+) -> String {
+    for param in params {
+        let TypeRef::Named(type_name) = &param.ty else { continue };
+        if !opaque_types.contains(type_name) || types_by_name.get(type_name.as_str()).is_none_or(|t| t.is_clone) {
+            continue;
+        }
+        let name = &param.name;
+        code = code.replace(
+            &format!("&{name}.inner.read().unwrap_or_else(|e| e.into_inner()).clone()"),
+            &format!("&{name}.inner.read().unwrap_or_else(|e| e.into_inner())"),
+        );
+    }
+    code
 }
 
 pub(super) fn render_method_call(template_name: &str, core_path: &str, method_name: &str, call_args: &str) -> String {

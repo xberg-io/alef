@@ -1,4 +1,5 @@
 use super::args::gen_rustler_method_call_args;
+use super::args::handle_type;
 use super::default_deserialization::{
     build_default_deser_preamble, render_fallible_deser_line, render_json_string_param, render_ok_expression,
 };
@@ -70,7 +71,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_method(
         }
         if let TypeRef::Named(n) = &p.ty {
             if opaque_types.contains(n) {
-                params.push(format!("{}: rustler::ResourceArc<{}>", p.name, n));
+                params.push(format!("{}: {}", p.name, handle_type(p, n)));
                 continue;
             }
             // work — serde_json::from_str respects #[serde(default)]. Mirrors the

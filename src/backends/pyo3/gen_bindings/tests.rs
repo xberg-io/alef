@@ -166,11 +166,13 @@ fn rewrite_tokio_mutex_impl_replaces_all_patterns() {
         "pub inner: Arc<std::sync::Mutex<MyType>>,\n",
         "Self { inner: Arc::new(std::sync::Mutex::new(val)) }\n",
         "let guard = self.inner.lock().unwrap();\n",
+        "let result = inner.lock().unwrap().run().await;\n",
     );
     let result = rewrite_to_tokio_mutex_impl(input);
     assert!(result.contains("Arc<tokio::sync::Mutex<MyType>>"));
     assert!(result.contains("Arc::new(tokio::sync::Mutex::new(val))"));
-    assert!(result.contains("self.inner.lock().await"));
+    assert!(result.contains("let guard = self.inner.blocking_lock();"));
+    assert!(result.contains("let result = inner.lock().await.run().await;"));
 }
 
 /// rewrite_to_tokio_mutex_impl is a no-op when no std patterns are present.

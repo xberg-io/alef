@@ -1,0 +1,14 @@
+/// Drive a future that keeps a `std::sync` guard across `.await`, so is not `Send`, on a thread of
+/// the runtime's blocking pool. A panic resumes here.
+async fn alef_hold_across_await<F, Fut>(make: F) -> Fut::Output
+where
+    F: FnOnce() -> Fut + Send + 'static,
+    Fut: std::future::Future,
+    Fut::Output: Send + 'static,
+{
+    let runtime = tokio::runtime::Handle::current();
+    match tokio::task::spawn_blocking(move || runtime.block_on(make())).await {
+        Ok(output) => output,
+        Err(error) => std::panic::resume_unwind(error.into_panic()),
+    }
+}

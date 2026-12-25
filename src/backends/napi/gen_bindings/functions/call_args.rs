@@ -327,6 +327,28 @@ pub(super) fn is_bytes_param(ty: &TypeRef) -> bool {
         || matches!(ty, TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Primitive(crate::core::ir::PrimitiveType::U8)))
 }
 
+/// The future of `core_call`, which locks the handles it borrows while holding their turns. The
+/// future is `'static`, so it owns a clone of each handle. `None` when no argument is mutex-held.
+pub(in crate::backends::napi::gen_bindings) fn locked_in_future(
+    core_call: &str,
+    params: &[ParamDef],
+    opaque_types: &AHashSet<String>,
+    mutex_types: &AHashSet<String>,
+    receiver: Option<(&str, bool)>,
+    let_bindings: &mut String,
+) -> Option<String> {
+    let locked = crate::codegen::handle_locks::locked_await(core_call, params, mutex_types, receiver)?;
+    for p in params.iter().filter(|p| p.is_ref) {
+        if matches!(&p.ty, TypeRef::Named(type_name) if opaque_types.contains(type_name.as_str())) {
+            let (name, owned) = (&p.name, if p.optional { "cloned()" } else { "clone()" });
+            let_bindings.push_str(&format!("let {name} = {name}.{owned};\n    "));
+        }
+    }
+    let keys =
+        crate::codegen::handle_locks::turn_keys(params, mutex_types, "alef_handle_key", receiver.map(|_| "&inner"));
+    Some(format!("alef_run_local({keys}, move || async move {{ {locked} }})"))
+}
+
 /// The expression an async free function awaits. Opaque arguments are borrowed from the JS objects;
 /// a `Mutex`-held one forces the call into a `'static` closure, so every handle is cloned out first.
 /// ~keep
@@ -341,8 +363,17 @@ pub(super) fn async_core_call(
     let borrowed_handle = |p: &ParamDef, types: &AHashSet<String>| {
         p.is_ref && !p.optional && matches!(&p.ty, TypeRef::Named(n) if types.contains(n.as_str()))
     };
+    let core_call = format!("{core_fn_path}({call_args})");
+    let needs_locked_call = |p: &ParamDef| {
+        p.is_ref && (p.optional || p.is_mut) && matches!(&p.ty, TypeRef::Named(n) if mutex_types.contains(n.as_str()))
+    };
+    if params.iter().any(needs_locked_call)
+        && let Some(locked) = locked_in_future(&core_call, params, opaque_types, mutex_types, None, let_bindings)
+    {
+        return locked;
+    }
     if !params.iter().any(|p| borrowed_handle(p, mutex_types)) {
-        return format!("Box::pin({core_fn_path}({call_args}))");
+        return format!("Box::pin({core_call})");
     }
     let mut args = call_args.to_owned();
     let mut locked = Vec::new();
