@@ -314,6 +314,9 @@ impl Backend for MagnusBackend {
             .filter(|t| t.is_opaque && generators::type_needs_mutex(t))
             .map(|t| t.name.clone())
             .collect();
+        if !mutex_types.is_empty() {
+            builder.add_item(&crate::codegen::handle_locks::each_lock_helpers());
+        }
         if !opaque_types.is_empty() {
             builder.add_import("std::sync::Arc");
         }

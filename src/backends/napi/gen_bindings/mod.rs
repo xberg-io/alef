@@ -250,6 +250,9 @@ impl Backend for NapiBackend {
             .filter(|t| t.is_opaque && generators::type_needs_mutex(t))
             .map(|t| t.name.clone())
             .collect();
+        if !mutex_types.is_empty() {
+            builder.add_item(&crate::codegen::handle_locks::each_lock_helpers());
+        }
         let has_traits = api.types.iter().any(|t| t.is_trait);
         if !opaque_types.is_empty() || has_traits {
             builder.add_import("std::sync::Arc");

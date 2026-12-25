@@ -114,8 +114,12 @@ pub fn gen_method(
             .all(|p| !p.sanitized && crate::codegen::shared::is_opaque_delegatable_type(&p.ty))
         && crate::codegen::shared::is_opaque_delegatable_type(&method.return_type);
 
+    let held_receiver = (self_needs_mutex && !is_owned_receiver).then_some((type_name.as_str(), is_ref_mut_receiver));
+    let borrow_locked =
+        |call: String| crate::codegen::handle_locks::locked_call(call, &method.params, mutex_types, held_receiver);
+
     let make_core_call = |method_name: &str| -> String {
-        if is_opaque {
+        let call = if is_opaque {
             if is_owned_receiver {
                 if self_needs_mutex {
                     format!("self.inner.lock().unwrap().clone().{method_name}({call_args})")
@@ -129,7 +133,8 @@ pub fn gen_method(
             }
         } else {
             format!("{core_type_path}::from(self.clone()).{method_name}({call_args})")
-        }
+        };
+        borrow_locked(call)
     };
 
     let make_async_core_call = |method_name: &str| -> String {
@@ -220,6 +225,7 @@ pub fn gen_method(
             } else {
                 format!("self.inner.{}({serde_call_args})", method.name)
             };
+            let core_call = borrow_locked(core_call);
             if matches!(method.return_type, TypeRef::Unit) {
                 format!("{serde_bindings}{core_call}{err_conv}?;\n        Ok(())")
             } else {
@@ -457,6 +463,7 @@ pub fn gen_method(
             } else {
                 format!("self.inner.{}({call_args})", method.name)
             };
+            let core_call = borrow_locked(core_call);
             let unwrapped = apply_return_newtype_unwrap(&core_call, &method.return_newtype_wrapper);
             let arc_expr = if self_needs_mutex {
                 format!("Arc::new(std::sync::Mutex::new({unwrapped}))")

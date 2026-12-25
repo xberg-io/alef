@@ -368,7 +368,12 @@ pub fn gen_function_with_mutex(
             };
             let serde_bindings =
                 gen_serde_let_bindings(&func.params, opaque_types, core_import, serde_err_async, serde_indent);
-            let core_call = detach_core_call(&format!("{core_fn_path}({call_args})"));
+            let core_call = detach_core_call(&crate::codegen::handle_locks::locked_call(
+                format!("{core_fn_path}({call_args})"),
+                &func.params,
+                mutex_types,
+                None,
+            ));
 
             let returns_ref = func.returns_ref;
             let wrap_return = |expr: &str| -> String {
@@ -596,7 +601,12 @@ pub fn gen_function_with_mutex(
             format!("{pyref_bindings}{async_body}")
         }
     } else {
-        let core_call = detach_core_call(&format!("{core_fn_path}({call_args})"));
+        let core_call = detach_core_call(&crate::codegen::handle_locks::locked_call(
+            format!("{core_fn_path}({call_args})"),
+            &func.params,
+            mutex_types,
+            None,
+        ));
 
         let cast_value = |expr: &str| -> String {
             cast_return_expr(

@@ -163,7 +163,12 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_function(
                 format!("{core_import}::{}", func.name)
             }
         };
-        let core_call = format!("{core_fn_path}({call_args})");
+        let core_call = crate::codegen::handle_locks::locked_call(
+            format!("{core_fn_path}({call_args})"),
+            &func.params,
+            mutex_types,
+            None,
+        );
         // Every argument has been converted to owned Rust data, so the core call never touches a
         // Ruby value and can release the GVL (the async wrapper already does). A borrowed return
         // cannot escape the closure and keeps the GVL. Zero-arg calls keep a closure so non-Rust

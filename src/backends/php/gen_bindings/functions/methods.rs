@@ -70,6 +70,12 @@ pub(crate) fn gen_instance_method(
         } else {
             format!("self.inner.{}({})", method.name, call_args)
         };
+        let receiver = (needs_lock && !matches!(method.receiver.as_ref(), Some(crate::core::ir::ReceiverKind::Owned)))
+            .then_some((
+                type_name,
+                matches!(method.receiver.as_ref(), Some(crate::core::ir::ReceiverKind::RefMut)),
+            ));
+        let core_call = crate::codegen::handle_locks::locked_call(core_call, &method.params, mutex_types, receiver);
         if method.error_type.is_some() {
             if matches!(method.return_type, TypeRef::Unit) {
                 crate::backends::php::template_env::render(
@@ -126,6 +132,12 @@ pub(crate) fn gen_instance_method(
         } else {
             format!("self.inner.{}({})", method.name, call_args)
         };
+        let receiver = (needs_lock && !matches!(method.receiver.as_ref(), Some(crate::core::ir::ReceiverKind::Owned)))
+            .then_some((
+                type_name,
+                matches!(method.receiver.as_ref(), Some(crate::core::ir::ReceiverKind::RefMut)),
+            ));
+        let core_call = crate::codegen::handle_locks::locked_call(core_call, &method.params, mutex_types, receiver);
         if method.error_type.is_some() {
             if matches!(method.return_type, TypeRef::Unit) {
                 crate::backends::php::template_env::render(
@@ -668,7 +680,12 @@ fn gen_function_body(
                 format!("{core_import}::{}", func.name)
             }
         };
-        let core_call = format!("{core_fn_path}({call_args})");
+        let core_call = crate::codegen::handle_locks::locked_call(
+            format!("{core_fn_path}({call_args})"),
+            &func.params,
+            mutex_types,
+            None,
+        );
         let is_enum_return =
             matches!(&func.return_type, TypeRef::Named(n) if enum_returns.string_enum_names.contains(n.as_str()));
         // Note: `can_delegate` (this branch's guard) is never true when `writeback_var` is
@@ -783,7 +800,12 @@ fn gen_function_body(
                 format!("{core_import}::{}", func.name)
             }
         };
-        let core_call = format!("{core_fn_path}({call_args})");
+        let core_call = crate::codegen::handle_locks::locked_call(
+            format!("{core_fn_path}({call_args})"),
+            &func.params,
+            mutex_types,
+            None,
+        );
         if let Some(var) = &writeback_var {
             // The core call mutates `{var}` and returns `()`; the binding hands back the
             // mutated intermediate instead of the (discarded) unit value. This is the branch

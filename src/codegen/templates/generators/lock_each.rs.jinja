@@ -1,0 +1,34 @@
+/// Lock the present handles for one call, each object once, in address order so that two calls
+/// naming them in different orders cannot wait for each other. ~keep
+#[allow(dead_code)]
+fn alef_lock_each<'a, T, const N: usize>(
+    handles: [Option<&'a std::sync::Arc<std::sync::Mutex<T>>>; N],
+) -> [Option<std::sync::MutexGuard<'a, T>>; N] {
+    let mut order: [usize; N] = std::array::from_fn(|index| index);
+    order.sort_by_key(|&index| handles[index].map(std::sync::Arc::as_ptr));
+    let mut guards = std::array::from_fn(|_| None);
+    let mut previous = None;
+    for index in order {
+        let Some(handle) = handles[index] else { continue };
+        if previous != Some(std::sync::Arc::as_ptr(handle)) {
+            guards[index] = Some(handle.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+            previous = Some(std::sync::Arc::as_ptr(handle));
+        }
+    }
+    guards
+}
+
+/// The value behind `handles[index]`, through whichever guard holds that object.
+#[allow(dead_code)]
+fn alef_borrow_each<'g, T, const N: usize>(
+    handles: [Option<&std::sync::Arc<std::sync::Mutex<T>>>; N],
+    guards: &'g [Option<std::sync::MutexGuard<'_, T>>; N],
+    index: usize,
+) -> Option<&'g T> {
+    let handle = handles[index]?;
+    handles.iter().zip(guards).find_map(|(other, guard)| {
+        other
+            .filter(|other| std::sync::Arc::ptr_eq(other, handle))
+            .and(guard.as_deref())
+    })
+}

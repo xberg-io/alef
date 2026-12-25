@@ -67,6 +67,12 @@ pub(super) fn gen_opaque_instance_method(
         let raises_when_busy =
             !is_owned_receiver && has_mut_methods && typ.methods.iter().any(|m| m.is_async && !m.is_static);
         let core_call = format!("{inner_access}.{}({})", method.name, call_args);
+        let receiver = (has_mut_methods && !is_owned_receiver).then_some((typ.name.as_str(), is_ref_mut_receiver));
+        let core_call = if raises_when_busy {
+            core_call
+        } else {
+            crate::codegen::handle_locks::locked_call(core_call, &method.params, mutex_types, receiver)
+        };
         let core_call = if raises_when_busy && (method.returns_ref || method.returns_cow) {
             core_call.replacen(
                 inner_access,

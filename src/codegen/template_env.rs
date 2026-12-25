@@ -38,6 +38,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/generators/wide_stack_block_on.rs.jinja"),
     ),
     (
+        "generators/lock_each.rs.jinja",
+        include_str!("templates/generators/lock_each.rs.jinja"),
+    ),
+    (
         "generators/lock_distinct.rs.jinja",
         include_str!("templates/generators/lock_distinct.rs.jinja"),
     ),

@@ -222,6 +222,8 @@ fn gen_opaque_method(
         } else {
             format!("self.inner.{}({})", method.name, call_args)
         };
+        let receiver = (type_is_mutex_wrapped && !needs_clone).then_some((type_name, is_ref_mut));
+        let core_call = crate::codegen::handle_locks::locked_call(core_call, &method.params, mutex_types, receiver);
         if method.is_async {
             let let_bindings = if type_is_mutex_wrapped {
                 format!("let _turn = alef_wasm_turn(&self.inner).await;\n    {let_bindings}")

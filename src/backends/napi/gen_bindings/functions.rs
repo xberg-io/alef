@@ -208,7 +208,12 @@ pub(super) fn gen_function(
             let core_call = if func.is_async {
                 format!("Box::pin({core_fn_path}({call_args}))")
             } else {
-                format!("{core_fn_path}({call_args})")
+                crate::codegen::handle_locks::locked_call(
+                    format!("{core_fn_path}({call_args})"),
+                    &func.params,
+                    mutex_types,
+                    None,
+                )
             };
             let await_kw = if func.is_async { ".await" } else { "" };
 
@@ -304,7 +309,12 @@ pub(super) fn gen_function(
             )
         }
     } else {
-        let core_call = format!("{core_fn_path}({call_args})");
+        let core_call = crate::codegen::handle_locks::locked_call(
+            format!("{core_fn_path}({call_args})"),
+            &func.params,
+            mutex_types,
+            None,
+        );
         let mut let_bindings = if use_let_bindings {
             if promoted_required.is_empty() {
                 generators::gen_named_let_bindings_with_augmented(

@@ -182,7 +182,12 @@ pub(in crate::backends::wasm::gen_bindings) fn gen_function_with_emitted_dtos_an
             &type_paths,
         ));
         let call_args = wasm_call_args(&func.params, opaque_types, has_named);
-        let core_call = format!("{core_fn_path}({call_args})");
+        let core_call = crate::codegen::handle_locks::locked_call(
+            format!("{core_fn_path}({call_args})"),
+            &func.params,
+            mutex_types,
+            None,
+        );
         let body = if func.error_type.is_some() {
             let result = apply_return_newtype_unwrap("result", &func.return_newtype_wrapper);
             let wrap = wrap_jsvalue_mapped_return(&result, &return_type).unwrap_or_else(|| {
@@ -453,7 +458,12 @@ pub(in crate::backends::wasm::gen_bindings) fn gen_function_with_emitted_dtos_an
         ));
 
         let call_args = wasm_serde_recovery_call_args(&func.params, opaque_types);
-        let core_call = format!("{core_fn_path}({call_args})");
+        let core_call = crate::codegen::handle_locks::locked_call(
+            format!("{core_fn_path}({call_args})"),
+            &func.params,
+            mutex_types,
+            None,
+        );
         let result = apply_return_newtype_unwrap("result", &func.return_newtype_wrapper);
         let wrap = wrap_jsvalue_mapped_return(&result, &return_type).unwrap_or_else(|| {
             wasm_wrap_return_fn(

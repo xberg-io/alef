@@ -269,6 +269,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
         .collect();
     if !mutex_types.is_empty() {
         builder.add_import("std::sync::Mutex");
+        builder.add_item(&crate::codegen::handle_locks::each_lock_helpers());
     }
 
     let extension_name = config.php_extension_name();

@@ -363,6 +363,8 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
         } else {
             format!("self.inner.{}({})", method.name, call_args_for_call)
         };
+        let receiver = (has_mut_methods && !is_owned_receiver).then_some((type_name.as_str(), is_ref_mut_receiver));
+        let core_call = crate::codegen::handle_locks::locked_call(core_call, &method.params, mutex_types, receiver);
         if method.error_type.is_some() {
             let err_conv = ".map_err(alef_napi_err)";
             if matches!(method.return_type, TypeRef::Unit) {

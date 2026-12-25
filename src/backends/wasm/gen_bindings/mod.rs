@@ -204,6 +204,9 @@ impl Backend for WasmBackend {
             .filter(|t| t.is_opaque && !exclude_types.contains(&t.name) && generators::type_needs_mutex(t))
             .map(|t| t.name.clone())
             .collect();
+        if !mutex_types.is_empty() {
+            builder.add_item(&crate::codegen::handle_locks::each_lock_helpers());
+        }
         if !opaque_types.is_empty() {
             builder.add_import("std::sync::Arc");
             if !mutex_types.is_empty() {

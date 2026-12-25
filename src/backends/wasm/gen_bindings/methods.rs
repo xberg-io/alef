@@ -229,6 +229,8 @@ pub(super) fn gen_method_with_type_paths(
                 method_name = method.name
             )
         };
+        let receiver = (is_opaque_type && has_mut_methods && !is_ref_mut_receiver).then_some((type_name, false));
+        let core_call = crate::codegen::handle_locks::locked_call(core_call, &method.params, mutex_types, receiver);
         let result = apply_return_newtype_unwrap("result", &method.return_newtype_wrapper);
         let return_expr = wrap_jsvalue_mapped_return(&result, &return_type).unwrap_or_else(|| {
             wasm_wrap_return(
@@ -510,6 +512,8 @@ pub(super) fn gen_method_with_type_paths(
                     method_name = method.name
                 )
             };
+            let receiver = (is_opaque_type && has_mut_methods && !is_ref_mut_receiver).then_some((type_name, false));
+            let core_call = crate::codegen::handle_locks::locked_call(core_call, &method.params, mutex_types, receiver);
             if method.error_type.is_some() {
                 let result = apply_return_newtype_unwrap("result", &method.return_newtype_wrapper);
                 let wrap = wrap_jsvalue_mapped_return(&result, &return_type).unwrap_or_else(|| {

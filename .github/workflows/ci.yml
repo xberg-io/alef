@@ -381,6 +381,10 @@ jobs:
       - name: Class arguments and options constructors from JavaScript (wasm)
         timeout-minutes: 20
         run: mise run test:run -- --test wasm_class_arguments_native -- --ignored --test-threads=1 --nocapture
+      - name: Borrowed opaque handles compile in the Python, Node, Ruby and wasm bindings
+        if: runner.os == 'Linux'
+        timeout-minutes: 30
+        run: mise run test:run -- --test opaque_borrow_native -- --ignored --skip php --test-threads=1 --nocapture
       - name: Verify emitted Swift callback policy
         if: runner.os == 'macOS'
         timeout-minutes: 10
@@ -483,6 +487,10 @@ jobs:
         run: >-
           mise run test:run -- --test php_optional_constructor_native_runtime --
           --ignored --exact should_reject_out_of_range_numbers_from_php_naming_the_field --nocapture
+      - name: Borrowed opaque handles compile in the PHP binding
+        run: >-
+          mise run test:run -- --test opaque_borrow_native --
+          --ignored --exact should_compile_the_php_binding_when_functions_borrow_opaque_handles --nocapture
 
   # The `#[ignore]`d Dart fixtures run flutter_rust_bridge codegen over alef's bridge, compile it
   # and drive it from Dart, which the `test` job cannot: it has no codegen CLI. ~keep

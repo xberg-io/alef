@@ -161,6 +161,9 @@ impl Backend for ExtendrBackend {
             .filter(|t| t.is_opaque && generators::type_needs_mutex(t))
             .map(|t| t.name.clone())
             .collect();
+        if !mutex_types.is_empty() {
+            builder.add_item(&crate::codegen::handle_locks::each_lock_helpers());
+        }
         let enum_names: ahash::AHashSet<String> = api.enums.iter().map(|e| e.name.clone()).collect();
 
         let references_arc_incompatible = |ty: &crate::core::ir::TypeRef| -> bool {
