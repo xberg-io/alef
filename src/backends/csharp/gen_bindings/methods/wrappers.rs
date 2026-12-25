@@ -92,11 +92,15 @@ fn method_native_call<'a>(
 /// (`const TSLanguage *`) as an `IntPtr` for capsule types instead of an opaque alef handle.
 /// The wrapper converts parameters, calls the C function, and constructs the host
 /// `Language` (e.g. `new TreeSitter.Language(intPtr)`) from the raw pointer.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn gen_capsule_function_wrapper(
     func: &FunctionDef,
     exception_name: &str,
     _prefix: &str,
     cfg: &HostCapsuleTypeConfig,
+    true_opaque_types: &HashSet<String>,
+    enum_names: &HashSet<String>,
+    types: &[crate::core::ir::TypeDef],
     cancellable: bool,
 ) -> String {
     let mut out = String::with_capacity(1024);
@@ -114,26 +118,43 @@ pub(super) fn gen_capsule_function_wrapper(
 
     out.push_str(&format!("        public static {host_type} {func_cs_name}("));
 
-    let param_strs: Vec<String> = func
+    let mut param_strs: Vec<String> = func
         .params
         .iter()
         .map(|p| {
             let param_type = csharp_type(&p.ty);
             let param_name = p.name.to_lower_camel_case();
-            format!("{param_type} {param_name}")
+            let nullable = if p.optional && !param_type.ends_with('?') {
+                "?"
+            } else {
+                ""
+            };
+            format!("{param_type}{nullable} {param_name}")
         })
         .collect();
-    let mut param_strs = param_strs;
     if cancellable {
         param_strs.push(cancellation::PARAMETER.to_string());
     }
     out.push_str(&param_strs.join(", "));
     out.push_str(")\n        {\n");
 
-    let cs_native_name = to_csharp_name(&func.name);
-    let c_params: Vec<String> = func.params.iter().map(|p| p.name.to_lower_camel_case()).collect();
+    emit_named_param_setup(
+        &mut out,
+        &func.params,
+        "            ",
+        true_opaque_types,
+        exception_name,
+        types,
+        enum_names,
+    );
+    // The handles built above are released however the call ends. ~keep
+    let needs_teardown = needs_param_teardown(&func.params, true_opaque_types, enum_names);
+    if needs_teardown {
+        out.push_str("            try\n            {\n");
+    }
 
-    let mut c_params = c_params;
+    let cs_native_name = to_csharp_name(&func.name);
+    let mut c_params = super::super::native_call_args(None, &func.params, true_opaque_types, BYTES_LEN_CAST);
     if cancellable {
         out.push_str(&cancellation::scope_statement("            "));
         c_params.push(cancellation::TOKEN_ARGUMENT.to_string());
@@ -176,6 +197,17 @@ pub(super) fn gen_capsule_function_wrapper(
         }
     };
     out.push_str(&format!("            return {construct};\n"));
+    if needs_teardown {
+        out.push_str("            }\n            finally\n            {\n");
+        emit_named_param_teardown_indented(
+            &mut out,
+            &func.params,
+            "                ",
+            true_opaque_types,
+            enum_names,
+        );
+        out.push_str("            }\n");
+    }
 
     out.push_str("        }\n");
 
@@ -870,7 +902,16 @@ mod tests {
             ..Default::default()
         };
 
-        let code = gen_capsule_function_wrapper(&func, "TestException", "sample_ffi", &cfg, false);
+        let code = gen_capsule_function_wrapper(
+            &func,
+            "TestException",
+            "sample_ffi",
+            &cfg,
+            &HashSet::new(),
+            &HashSet::new(),
+            &[],
+            false,
+        );
 
         assert!(
             code.contains("NativeMethods.GetLanguage(name)"),
@@ -1061,7 +1102,16 @@ mod tests {
             "without capsule config the same `Named` return must still be the `ulong` AlefHandle"
         );
 
-        let body = gen_capsule_function_wrapper(&func, "TestException", "sample_ffi", &cfg, false);
+        let body = gen_capsule_function_wrapper(
+            &func,
+            "TestException",
+            "sample_ffi",
+            &cfg,
+            &HashSet::new(),
+            &HashSet::new(),
+            &[],
+            false,
+        );
         assert!(
             body.contains("if (nativeResult == IntPtr.Zero)"),
             "the capsule wrapper must null-check against the sentinel its `IntPtr` declaration \

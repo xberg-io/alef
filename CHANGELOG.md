@@ -59,6 +59,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Breaking** (Go): a method that returns no `error` now panics on an unknown optional enum string. It used to
+  send the value as absent.
+- Java: a class with only static factories, one of them async, did not compile.
+- C#: a static constructor released its parameter handles only on success.
+- Go: a streaming method failed on an omitted optional data enum, and static methods returning their own type
+  were silently left out.
+- A `Copy` enum carrying data had no `_from_json` export, so no host could pass it.
+- C#: a capsule function with handle parameters passed them unmarshalled and did not compile.
 - Java, C#: a data-carrying enum parameter did not compile, or failed when called. It is now passed like a record.
 - Go: functions and methods taking or returning a serde data-carrying enum were silently left out of the package, and
   so were static methods returning a unit-variant enum.

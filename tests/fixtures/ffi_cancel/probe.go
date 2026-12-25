@@ -91,5 +91,17 @@ func main() {
 	check(pace(sample.TimerPreset(sample.PaceFast)), "Fast")
 	check(number(sample.TimerRate(nil)), "0")
 	check(number(sample.TimerRate(&fast)), "2")
+	var level sample.Gauge = sample.GaugeLevel{Mark: 5}
+	check(number(sample.FreeGauge(level)), "105")
+	check(number(sample.FreeGauge(sample.GaugeBlank{})), "1")
+	marked := sample.ClockMarked(7)
+	defer marked.Free()
+	check(fmt.Sprint(marked.Mark()), "7")
+	opened, err := sample.ClockOpen(8)
+	if err != nil {
+		check(err.Error(), "")
+	}
+	defer opened.Free()
+	check(fmt.Sprint(opened.Mark()), "8")
 	fmt.Printf("absent arguments: %d checks passed\n", checks)
 }

@@ -45,5 +45,5 @@ fn cancellation_token_cancels_running_calls_in_csharp() {
         .arg("run")
         .env("SAMPLE_FFI_LIBRARY", &library)
         .current_dir(&project));
-    assert_eq!(output.trim_end(), "cancellation: 144 checks passed");
+    assert_eq!(output.trim_end(), "cancellation: 154 checks passed");
 }

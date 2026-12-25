@@ -87,3 +87,41 @@ impl Timer {
         })
     }
 }
+
+/// `Copy` and carrying data: it still crosses as a handle built from JSON.
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Gauge {
+    Blank,
+    Level { mark: u32 },
+}
+
+pub async fn free_gauge(gauge: Gauge) -> Result<u32, NapError> {
+    Ok(match gauge {
+        Gauge::Blank => 1,
+        Gauge::Level { mark } => 100 + mark,
+    })
+}
+
+/// Static methods returning `Self` are factories.
+pub struct Clock {
+    mark: u32,
+}
+
+impl Clock {
+    pub fn new() -> Self {
+        Self { mark: 1 }
+    }
+
+    pub fn marked(mark: u32) -> Self {
+        Self { mark }
+    }
+
+    pub async fn open(mark: u32) -> Result<Self, NapError> {
+        Ok(Self { mark })
+    }
+
+    pub fn mark(&self) -> u32 {
+        self.mark
+    }
+}

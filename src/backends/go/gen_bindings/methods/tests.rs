@@ -711,6 +711,7 @@ fn test_gen_streaming_method_wrapper_locks_per_item_not_for_the_streams_lifetime
             data_enum_names: &data_enum_names,
             opaque_names: &opaque,
             ffi_param_enum_names: &ffi_param_enum_names,
+            enum_names: &std::collections::HashSet::new(),
         },
     );
 
@@ -793,6 +794,7 @@ fn streaming_method_preserves_parameters_in_both_compatibility_surfaces() {
             data_enum_names: &empty_str,
             opaque_names: &empty_str,
             ffi_param_enum_names: &empty_string,
+            enum_names: &std::collections::HashSet::new(),
         },
     );
 
@@ -861,4 +863,32 @@ fn a_value_receiver_that_fails_to_convert_returns_the_typed_native_error() {
         "{generated}"
     );
     assert!(!generated.contains("last_error_context"), "{generated}");
+}
+
+#[test]
+fn should_send_a_zero_handle_for_an_omitted_data_enum_on_a_streaming_method() {
+    let mut method = simple_method("crawl_stream", TypeRef::Unit, false);
+    method.params.push(crate::core::ir::ParamDef {
+        name: "filter".to_string(),
+        ty: TypeRef::Named("Filter".to_string()),
+        optional: true,
+        ..Default::default()
+    });
+    let data_enum_names = std::collections::HashSet::from(["Filter"]);
+    let enum_names = std::collections::HashSet::from(["Filter".to_string()]);
+
+    let out = gen_streaming_method_wrapper(
+        &opaque_type("Engine"),
+        &method,
+        &StreamingWrapperCtx {
+            ffi_prefix: "krz",
+            item_type: "CrawlEvent",
+            data_enum_names: &data_enum_names,
+            opaque_names: &std::collections::HashSet::new(),
+            ffi_param_enum_names: &std::collections::HashSet::new(),
+            enum_names: &enum_names,
+        },
+    );
+
+    assert!(out.contains("var cFilter C.KrzHandle\n\tif filter != nil {"), "{out}");
 }

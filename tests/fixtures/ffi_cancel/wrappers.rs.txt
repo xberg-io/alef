@@ -127,3 +127,39 @@ pub async fn ship_all(parcels: Vec<Parcel>, millis: u32) -> Result<Vec<Parcel>, 
     run(millis).await;
     Ok(parcels.into_iter().map(weighed).collect())
 }
+
+/// `Copy` and carrying data: it still crosses as a handle built from JSON.
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Gauge {
+    Blank,
+    Level { mark: u32 },
+}
+
+pub async fn free_gauge(gauge: Gauge) -> Result<u32, NapError> {
+    Ok(match gauge {
+        Gauge::Blank => 1,
+        Gauge::Level { mark } => 100 + mark,
+    })
+}
+
+/// A capsule function whose parameters cross the C ABI as handles.
+pub async fn load_dialect(ticket: &Ticket, choice: Choice, millis: u32) -> Result<Grammar, NapError> {
+    run(millis + ticket.seats + weigh(Some(choice))).await;
+    Ok(Grammar)
+}
+
+/// Nothing but factories, one of them async.
+pub struct Forge {
+    heat: u32,
+}
+
+impl Forge {
+    pub fn cold() -> Self {
+        Self { heat: 0 }
+    }
+
+    pub async fn strike(millis: u32) -> Result<Self, NapError> {
+        Ok(Self { heat: run(millis).await })
+    }
+}

@@ -51,5 +51,13 @@ pub fn main() !void {
     try check(pace(try sample.preset_timer(.fast)), 1);
     try check(try sample.rate_timer(null), 0);
     try check(try sample.rate_timer(.fast), 2);
+    try check(try sample.free_gauge("{\"kind\":\"level\",\"mark\":5}"), 105);
+    try check(try sample.free_gauge("{\"kind\":\"blank\"}"), 1);
+    var marked = try sample.marked_clock(7);
+    defer marked.free();
+    try check(try marked.mark(), 7);
+    var opened = try sample.open_clock(8);
+    defer opened.free();
+    try check(try opened.mark(), 8);
     std.debug.print("absent arguments: {d} checks passed\n", .{checks});
 }

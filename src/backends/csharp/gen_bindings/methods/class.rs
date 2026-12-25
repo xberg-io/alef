@@ -112,7 +112,16 @@ pub(in crate::backends::csharp::gen_bindings) fn gen_wrapper_class(
         } else if is_capsule_function(func, capsule_types) {
             if let Some(cfg) = get_capsule_config(func, capsule_types) {
                 let capsule = |cancellable| {
-                    super::wrappers::gen_capsule_function_wrapper(func, exception_name, prefix, cfg, cancellable)
+                    super::wrappers::gen_capsule_function_wrapper(
+                        func,
+                        exception_name,
+                        prefix,
+                        cfg,
+                        &true_opaque_types,
+                        &enum_names,
+                        &api.types,
+                        cancellable,
+                    )
                 };
                 out.push_str(&capsule(false));
                 if super::super::cancellation::function_is_cancellable(func, api, trait_bridges) {

@@ -3,6 +3,8 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import sample.Choice;
+import sample.Forge;
+import sample.Gauge;
 import sample.Mode;
 import sample.NativeCancellationToken;
 import sample.Napper;
@@ -200,6 +202,20 @@ public final class Probe {
         presence();
         owned();
         parcels();
+        handles();
+        abandons((millis, token) -> Forge.strike(millis, token));
+    }
+
+    /** Capsule wrappers marshal handle parameters, and a `Copy` data enum is a value. */
+    private static void handles() throws Exception {
+        check(SampleCoreRs.freeGauge(new Gauge.Level(5)), 105);
+        check(SampleCoreRs.freeGauge(new Gauge.Blank()), 1);
+        try (var ticket = Ticket.create();
+                var token = new NativeCancellationToken()) {
+            check(grammarAbi(SampleCoreRs.loadDialect(ticket, new Choice.Empty(), 0)), 14);
+            check(grammarAbi(SampleCoreRs.loadDialect(ticket, new Choice.Sized(1), 0, token)), 14);
+            abandons((millis, cancel) -> SampleCoreRs.loadDialect(ticket, new Choice.Empty(), millis, cancel));
+        }
     }
 
     /** A byte payload crosses by handle, on a single value and on a batch. */

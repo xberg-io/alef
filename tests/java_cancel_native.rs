@@ -79,5 +79,5 @@ fn native_cancellation_token_cancels_running_calls_in_java() {
         .arg("-cp")
         .arg(classpath)
         .arg("Probe"));
-    assert_eq!(output.trim_end(), "cancellation: 197 checks passed");
+    assert_eq!(output.trim_end(), "cancellation: 207 checks passed");
 }

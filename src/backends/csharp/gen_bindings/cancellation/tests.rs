@@ -164,3 +164,33 @@ fn the_token_parameter_goes_last() {
         "static extern int F(\n        out UIntPtr outCap,\n        ulong cancelToken\n    );\n"
     );
 }
+
+#[test]
+fn should_release_constructor_parameter_handles_however_the_call_ends() {
+    let mut surface = api(true);
+    surface.types[0].methods.push(MethodDef {
+        name: "new".to_string(),
+        params: vec![ParamDef {
+            name: "seeds".to_string(),
+            ty: TypeRef::Vec(Box::new(TypeRef::String)),
+            ..ParamDef::default()
+        }],
+        return_type: TypeRef::Named("Client".to_string()),
+        is_async: true,
+        is_static: true,
+        error_type: Some("MyError".to_string()),
+        ..MethodDef::default()
+    });
+
+    let code = generate(&surface);
+
+    let constructors: Vec<&str> = code
+        .split("public Client(")
+        .skip(1)
+        .map(|rest| rest.split("\n    }\n").next().expect("constructor body"))
+        .collect();
+    assert_eq!(constructors.len(), 2, "{code}");
+    for body in constructors {
+        assert!(body.contains("finally\n"), "{body}");
+    }
+}

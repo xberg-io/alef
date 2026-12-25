@@ -14,6 +14,7 @@ pub(in crate::backends::go::gen_bindings) struct StreamingWrapperCtx<'a> {
     pub(in crate::backends::go::gen_bindings) data_enum_names: &'a HashSet<&'a str>,
     pub(in crate::backends::go::gen_bindings) opaque_names: &'a HashSet<&'a str>,
     pub(in crate::backends::go::gen_bindings) ffi_param_enum_names: &'a HashSet<String>,
+    pub(in crate::backends::go::gen_bindings) enum_names: &'a HashSet<String>,
 }
 
 /// Go-side identifiers shared by every template the streaming wrapper renders.
@@ -203,7 +204,7 @@ pub(in crate::backends::go::gen_bindings) fn gen_streaming_method_wrapper(
         ffi_prefix: ctx.ffi_prefix,
         opaque_names: ctx.opaque_names,
         ffi_param_enum_names: ctx.ffi_param_enum_names,
-        enum_names: &std::collections::HashSet::new(),
+        enum_names: ctx.enum_names,
     };
     for param in &method.params {
         out.push_str(&gen_param_to_c(param, &param_ctx));

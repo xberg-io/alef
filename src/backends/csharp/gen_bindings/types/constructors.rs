@@ -1,4 +1,4 @@
-use super::super::{emit_named_param_setup, emit_named_param_teardown};
+use super::super::{emit_named_param_setup, emit_named_param_teardown_indented, needs_param_teardown};
 use crate::backends::csharp::type_map::csharp_type;
 use crate::core::config::workspace::ClientConstructorConfig;
 use crate::core::ir::{MethodDef, TypeDef, TypeRef};
@@ -123,8 +123,11 @@ pub(super) fn gen_opaque_static_constructor(
         enum_names,
     );
 
+    // The handles built above are released however the call ends. ~keep
+    let needs_teardown = needs_param_teardown(&method.params, true_opaque_types, enum_names);
+    let mut call = String::new();
     if cancellable {
-        out.push_str(&cancellation::scope_statement("        "));
+        call.push_str(&cancellation::scope_statement("        "));
     }
 
     let mut native_args: Vec<String> = method
@@ -139,26 +142,38 @@ pub(super) fn gen_opaque_static_constructor(
     }
     let native_args_str = native_args.join(", ");
 
-    out.push_str(&render(
+    call.push_str(&render(
         "opaque_static_constructor_handle.jinja",
         crate::alef_context! { ffi_method_name, native_args_str },
     ));
 
     if cancellable {
-        out.push_str(&cancellation::check_statement("        "));
+        call.push_str(&cancellation::check_statement("        "));
     }
 
-    out.push_str(&render(
+    call.push_str(&render(
         "opaque_static_constructor_error_check.jinja",
         crate::alef_context! { exception_name, fallback_message => "Constructor failed" },
     ));
 
-    emit_named_param_teardown(&mut out, &method.params, true_opaque_types, enum_names);
-
-    out.push_str(&render(
+    call.push_str(&render(
         "opaque_safehandle_init.jinja",
         crate::alef_context! { class_name },
     ));
+
+    if needs_teardown {
+        out.push_str("        try\n        {\n");
+        for line in call.lines() {
+            out.push_str("    ");
+            out.push_str(line);
+            out.push('\n');
+        }
+        out.push_str("        }\n        finally\n        {\n");
+        emit_named_param_teardown_indented(&mut out, &method.params, "            ", true_opaque_types, enum_names);
+        out.push_str("        }\n");
+    } else {
+        out.push_str(&call);
+    }
 
     out.push_str("    }\n");
 

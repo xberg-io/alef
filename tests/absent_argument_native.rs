@@ -88,7 +88,7 @@ fn should_send_absent_arguments_as_absent_from_go() {
     let output = run(alef::core::tool_command("go")
         .args(["run", "./cmd/probe"])
         .current_dir(&module));
-    assert_eq!(output.trim_end(), "absent arguments: 23 checks passed");
+    assert_eq!(output.trim_end(), "absent arguments: 27 checks passed");
 }
 
 #[test]
@@ -120,5 +120,5 @@ fn should_send_absent_arguments_as_absent_from_zig() {
     // `std.debug.print` writes to stderr.
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stderr}");
-    assert_eq!(stderr.trim_end(), "absent arguments: 21 checks passed");
+    assert_eq!(stderr.trim_end(), "absent arguments: 25 checks passed");
 }

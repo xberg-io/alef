@@ -592,7 +592,11 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
         // this filter, broadening the scan to method params would resurrect the symbol the C#
         // fix in scalar_c_abi_named_types's callers (task #48) had to work around: an
         // `EntryPointNotFoundException`-shaped export that no caller expects. ~keep
-        let scalar_named_enums = crate::backends::ffi::type_map::scalar_c_abi_named_types(api);
+        // A `Copy` enum carrying data is not among them: it is built from JSON like any data enum. ~keep
+        let scalar_named_enums: ahash::AHashSet<String> = crate::backends::ffi::type_map::scalar_c_abi_named_types(api)
+            .intersection(&crate::backends::ffi::type_map::scalar_c_abi_param_named_types(api))
+            .cloned()
+            .collect();
         let mut enum_pointer_param: ahash::AHashSet<String> = ahash::AHashSet::new();
         for func in &api.functions {
             if ffi_exclude_set.contains(func.name.as_str()) {

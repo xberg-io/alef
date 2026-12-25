@@ -264,6 +264,21 @@ using (var ticket = Ticket.New())
     await Cancelled(Boxed(SampleCoreConverter.ShipAsync(parcel, Long, source.Token)), source.Token);
 }
 
+// Capsule wrappers marshal handle parameters, and a `Copy` data enum is a value.
+{
+    Check(await SampleCoreConverter.FreeGaugeAsync(new Gauge.Level(5)), 105u);
+    Check(await SampleCoreConverter.FreeGaugeAsync(new Gauge.Blank()), 1u);
+    using var ticket = Ticket.New();
+    using var source = new CancellationTokenSource();
+    Check(Marshal.ReadInt32(SampleCoreConverter.LoadDialect(ticket, new Choice.Empty(), 0)), 14);
+    Check(Marshal.ReadInt32(SampleCoreConverter.LoadDialect(ticket, new Choice.Sized(1), 0, source.Token)), 14);
+    await Abandons((millis, token) =>
+        Task.Run<object>(() => SampleCoreConverter.LoadDialect(ticket, new Choice.Empty(), millis, token)));
+}
+
+// A class of nothing but factories.
+await Abandons(async (millis, token) => (object)await Forge.StrikeAsync(millis, token));
+
 Console.WriteLine($"cancellation: {checks} checks passed");
 
 async Task<object> Boxed<T>(Task<T> task) => (await task)!;

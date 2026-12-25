@@ -348,11 +348,11 @@ pub(super) fn gen_go_file(
 
     let ffi_enum_names: HashSet<String> = api.enums.iter().map(|e| e.name.clone()).collect();
 
-    // The FFI exports no `_from_json` for a `Copy` enum, nor for one serde cannot decode. ~keep
+    // The FFI exports no `_from_json` for an enum serde cannot decode. ~keep
     let unsupported_enum_names: HashSet<String> = api
         .enums
         .iter()
-        .filter(|e| !e.has_serde || e.is_copy)
+        .filter(|e| !e.has_serde)
         .map(|e| e.name.clone())
         .collect();
 
@@ -521,13 +521,6 @@ pub(super) fn gen_go_file(
             {
                 continue;
             }
-            if typ.is_opaque
-                && method.is_static
-                && method.name != "new"
-                && matches!(&method.return_type, TypeRef::Named(name) if !ffi_enum_names.contains(name))
-            {
-                continue;
-            }
             if let Some(item_type) = streaming_methods.get(&(typ.name.clone(), method.name.clone())) {
                 body.push_str(&gen_streaming_method_wrapper(
                     typ,
@@ -538,6 +531,7 @@ pub(super) fn gen_go_file(
                         data_enum_names,
                         opaque_names,
                         ffi_param_enum_names: &ffi_param_enum_names,
+                        enum_names: &ffi_enum_names,
                     },
                 ));
                 body.push_str("\n\n");

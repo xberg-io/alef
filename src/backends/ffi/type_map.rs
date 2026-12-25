@@ -359,18 +359,22 @@ pub fn scalar_c_abi_named_types(api: &crate::core::ir::ApiSurface) -> AHashSet<S
 /// widths from here, not from [`scalar_c_abi_named_types`]. ~keep
 pub fn scalar_c_abi_param_named_types(api: &crate::core::ir::ApiSurface) -> AHashSet<String> {
     let mut named = scalar_c_abi_named_types(api);
-    named.extend(
-        api.enums
-            .iter()
-            .filter(|enum_def| {
-                enum_def
-                    .variants
-                    .iter()
-                    .all(|variant| variant.fields.is_empty() && !variant.is_tuple)
-            })
-            .map(|enum_def| enum_def.name.clone()),
-    );
+    for enum_def in &api.enums {
+        // An enum carrying data has no discriminant to lower, `Copy` or not. ~keep
+        if is_fieldless(enum_def) {
+            named.insert(enum_def.name.clone());
+        } else {
+            named.remove(&enum_def.name);
+        }
+    }
     named
+}
+
+fn is_fieldless(enum_def: &crate::core::ir::EnumDef) -> bool {
+    enum_def
+        .variants
+        .iter()
+        .all(|variant| variant.fields.is_empty() && !variant.is_tuple)
 }
 
 /// True when the IR type called `name` has parameter positions that cross the C ABI as

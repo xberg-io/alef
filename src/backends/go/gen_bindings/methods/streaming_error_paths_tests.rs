@@ -75,6 +75,7 @@ fn render_crawl_stream() -> String {
             data_enum_names: &empty_str,
             opaque_names: &empty_str,
             ffi_param_enum_names: &empty_string,
+            enum_names: &std::collections::HashSet::new(),
         },
     )
 }

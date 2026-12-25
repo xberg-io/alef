@@ -169,7 +169,12 @@ fn render_opaque_class_body(
     let has_static_factories = !methods.static_factory_methods.is_empty();
     let needs_helpers = !methods.streaming_adapters.is_empty()
         || !methods.instance_methods.is_empty()
-        || !methods.static_methods.is_empty();
+        || !methods.static_methods.is_empty()
+        // A cancellable factory reports the cancellation through the same helper. ~keep
+        || methods
+            .static_factory_methods
+            .iter()
+            .any(|method| cancellation::method_is_cancellable(method));
     let mut body = String::new();
     emit_javadoc_for_item(&mut body, &typ.doc, &typ.version, "", "Exception");
     body.push_str(&crate::backends::java::template_env::render(
