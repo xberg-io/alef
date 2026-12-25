@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- C#: with more than one declared error type, a native failure with code 2 (unknown) now throws the crate's base
+  exception. It threw the first declared type's exception, whichever type had failed. A crate with one error type is
+  unaffected. Code catching the first type's exception for unknown failures, or reading its error properties, must
+  catch the base exception.
 - Zig: with `[crates.ffi] abi_version` set, every function that calls into the library now checks the loaded
   library's version and panics on a mismatch. Only an explicit `checkAbiVersion()` call did; it still returns
   `error.AbiVersionMismatch`, and no public error set changed.

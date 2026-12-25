@@ -59,7 +59,9 @@ public class {{ class_name }} : Exception
 {% for line in variant_dispatch_lines %}
 {{ line }}
 {% endfor %}
+{% if base_exception_class %}
         if (code == 2) return WithNativeCode(new {{ base_exception_class }}(message), code);
+{% endif %}
 {% endif %}
         return new {{ class_name }}(code, message);
     }

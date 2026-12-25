@@ -25,7 +25,8 @@ pub(crate) fn variant_dispatch_prefix(variant: &ErrorVariant) -> Option<String> 
 /// error type (not just the crate's first `ErrorDef` — a prior version of this logic lived
 /// inline in `gen_wrapper_class` and only ever read `errors[0]`, silently leaving every variant
 /// of a second or later error type undispatched) plus the exception class that receives the FFI
-/// "unknown" fallback (`ApiSurface::FFI_ERROR_CODE_UNKNOWN`, code 2).
+/// "unknown" fallback (`ApiSurface::FFI_ERROR_CODE_UNKNOWN`, code 2), empty when more than one
+/// error type is declared.
 ///
 /// Returns `(has_base_error, base_exception_class, dispatch_lines)`.
 ///
@@ -38,7 +39,11 @@ pub(super) fn compute_variant_dispatch(errors: &[ErrorDef]) -> (bool, String, Ve
     if errors.is_empty() {
         return (false, String::new(), Vec::new());
     }
-    let base_exception_class = format!("{}Exception", errors[0].name);
+    // Code 2 names no error type: only a sole declared error can claim it. ~keep
+    let base_exception_class = match errors {
+        [only] => format!("{}Exception", only.name),
+        _ => String::new(),
+    };
 
     let mut seen: HashSet<(String, String)> = HashSet::new();
     let mut coded: Vec<(u32, String)> = Vec::new();
@@ -400,7 +405,7 @@ mod tests {
         ];
         let (has_base_error, base_exception_class, dispatch_lines) = compute_variant_dispatch(&errors);
         assert!(has_base_error);
-        assert_eq!(base_exception_class, "ApiErrorException");
+        assert_eq!(base_exception_class, "");
         // Longer prefixes sort first, so `Authentication failed:` (longer) precedes
         // `Corrupt archive:` (shorter) regardless of declaration order. Asserting the exact two
         // lines, in exact order, is what would catch a regression back to `errors[0]`-only (the
@@ -489,6 +494,21 @@ mod tests {
         assert_eq!(
             dispatch_lines,
             vec!["        if (code == 101) return WithNativeCode(new RateLimitedException(message), code);".to_owned()]
+        );
+    }
+
+    /// Code 2 names no error type, so with several declared it must not pick one of them.
+    #[test]
+    fn should_throw_the_crate_exception_for_an_unknown_code_when_several_errors_are_declared() {
+        let errors = vec![
+            error("PolicyError", vec![variant("Denied", Some("{0}"))]),
+            error("RequestError", vec![variant("Failed", Some("{0}"))]),
+        ];
+        let rendered = gen_exception_class("Sample.Client", "SampleClientException", &errors);
+        assert!(!rendered.contains("code == 2"), "{rendered}");
+        assert!(
+            rendered.contains("        return new SampleClientException(code, message);"),
+            "{rendered}"
         );
     }
 

@@ -112,7 +112,7 @@ fn generated_dispatch_maps_every_native_code_to_its_exception_class() {
             .collect::<Vec<_>>(),
         [
             "1 FixtureException 1 native context",
-            "2 PolicyErrorException 2 native context",
+            "2 FixtureException 2 native context",
             "5 OperationCanceledException - native context",
             "6 NativeArgumentException 6 native context",
             "7 NativeJsonException 7 native context",
