@@ -35,16 +35,11 @@ fn name_is_free(params: &[ParamDef]) -> bool {
 }
 
 fn method_has_sibling(method: &MethodDef) -> bool {
-    c_consumer::has_cancellable_variant(
-        method.is_async,
-        method.error_type.is_some(),
-        &method.return_type,
-        method.receiver.as_ref(),
-    )
+    method.is_async
 }
 
 fn function_has_sibling(func: &FunctionDef) -> bool {
-    c_consumer::has_cancellable_variant(func.is_async, func.error_type.is_some(), &func.return_type, None)
+    func.is_async
 }
 
 pub(super) fn method_is_cancellable(method: &MethodDef) -> bool {
@@ -53,12 +48,7 @@ pub(super) fn method_is_cancellable(method: &MethodDef) -> bool {
 
 /// Whether a free function gets an overload, in the FFI class and in the facade alike.
 /// Options-field-bridge and owned-batch wrappers are built on other call paths and get none.
-pub(super) fn function_is_cancellable(
-    func: &FunctionDef,
-    api: &ApiSurface,
-    config: &ResolvedCrateConfig,
-    prefix: &str,
-) -> bool {
+pub(super) fn function_is_cancellable(func: &FunctionDef, api: &ApiSurface, config: &ResolvedCrateConfig) -> bool {
     let ffi_excluded = config
         .ffi
         .as_ref()
@@ -80,7 +70,6 @@ pub(super) fn function_is_cancellable(
         && !ffi_excluded
         && !takes_bridge_options
         && find_bridge_field(func, &api.types, &bridges).is_none()
-        && crate::codegen::shared::split_bytes_batch_param(func, api, prefix).is_none()
 }
 
 /// Whether the package needs the token class and its native handles.

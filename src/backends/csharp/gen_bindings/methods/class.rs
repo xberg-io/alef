@@ -115,7 +115,7 @@ pub(in crate::backends::csharp::gen_bindings) fn gen_wrapper_class(
                     super::wrappers::gen_capsule_function_wrapper(func, exception_name, prefix, cfg, cancellable)
                 };
                 out.push_str(&capsule(false));
-                if super::super::cancellation::function_is_cancellable(func, api, prefix, trait_bridges) {
+                if super::super::cancellation::function_is_cancellable(func, api, trait_bridges) {
                     out.push_str(&capsule(true));
                 }
             }
@@ -135,7 +135,7 @@ pub(in crate::backends::csharp::gen_bindings) fn gen_wrapper_class(
                 crate::codegen::shared::split_bytes_owned_param(func, api, prefix),
                 native_decode_plan,
             ));
-            if super::super::cancellation::function_is_cancellable(func, api, prefix, trait_bridges) {
+            if super::super::cancellation::function_is_cancellable(func, api, trait_bridges) {
                 out.push_str(&gen_wrapper_function_variant(
                     func,
                     exception_name,

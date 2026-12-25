@@ -101,10 +101,16 @@ pub(super) fn presence_gate(
     args: &str,
     indent: &str,
     failure_block: &str,
+    cancellable: bool,
 ) -> Option<String> {
     if !result_presence_companion_exists(return_type, receiver) {
         return None;
     }
+    let failure_block = if cancellable {
+        super::cancellation::check_statement(&format!("{indent}    ")) + failure_block
+    } else {
+        failure_block.to_string()
+    };
     Some(render(
         "result_presence_gate.jinja",
         crate::alef_context! {

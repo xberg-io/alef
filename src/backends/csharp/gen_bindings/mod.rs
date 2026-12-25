@@ -350,13 +350,7 @@ impl Backend for CsharpBackend {
             generated_header: true,
         });
 
-        if cancellation::has_cancellable_calls(
-            api,
-            &prefix,
-            &csharp_trait_bridges,
-            &streaming_methods,
-            &exclude_functions,
-        ) {
+        if cancellation::has_cancellable_calls(api, &csharp_trait_bridges, &streaming_methods, &exclude_functions) {
             files.push(GeneratedFile {
                 path: base_path.join("NativeCancelScope.cs"),
                 content: strip_trailing_whitespace(&cancellation::scope_file(&namespace)),

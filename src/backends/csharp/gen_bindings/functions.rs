@@ -407,7 +407,7 @@ pub(super) fn gen_native_methods_with_dto_constructors(
                     Some(&param.name),
                 ));
             }
-            if super::cancellation::function_is_cancellable(func, api, prefix, trait_bridges) {
+            if super::cancellation::function_is_cancellable(func, api, trait_bridges) {
                 let mut cancellable = func.clone();
                 cancellable.name.push_str("_cancellable");
                 out.push_str(&super::cancellation::with_token_parameter(&gen_pinvoke_for_func(
@@ -418,6 +418,21 @@ pub(super) fn gen_native_methods_with_dto_constructors(
                     capsule_types,
                     &scalar_named_types,
                 )));
+                if let Some(param) = crate::codegen::shared::split_bytes_owned_param(func, api, prefix) {
+                    let mut owned = func.clone();
+                    owned.name.push_str("_owned_cancellable");
+                    out.push_str(&super::cancellation::with_token_parameter(
+                        &super::pinvoke::gen_pinvoke_for_free_function(
+                            &crate::codegen::c_consumer::cancellable_symbol(&format!("{c_func_name}_owned")),
+                            &owned,
+                            bridge_param_names,
+                            bridge_type_aliases,
+                            capsule_types,
+                            &scalar_named_types,
+                            Some(&param.name),
+                        ),
+                    ));
+                }
             }
         }
     }
@@ -718,7 +733,7 @@ pub(super) fn gen_native_methods_with_dto_constructors(
 
     super::native_decode::append_native_methods(&mut out, &mut emitted, api, native_decode_plan, prefix);
 
-    if super::cancellation::has_cancellable_calls(api, prefix, trait_bridges, streaming_methods, exclude_functions) {
+    if super::cancellation::has_cancellable_calls(api, trait_bridges, streaming_methods, exclude_functions) {
         out.push_str(&super::pinvoke::cancel_token_declarations(prefix));
     }
 

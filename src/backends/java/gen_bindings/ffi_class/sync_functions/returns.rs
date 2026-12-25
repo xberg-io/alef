@@ -27,7 +27,7 @@ fn emit_void_return(out: &mut String, invocation: &SyncInvocation<'_>) {
         },
     ));
     invocation.emit_owned_batch_cleanup(out);
-    if invocation.func.error_type.is_some() {
+    if invocation.checks_error() {
         out.push_str("            checkLastError();\n");
     }
     emit_catch(out, invocation.class_name);
@@ -218,7 +218,7 @@ fn emit_bytes_return(out: &mut String, invocation: &SyncInvocation<'_>) {
 }
 
 fn emit_primitive_return(out: &mut String, invocation: &SyncInvocation<'_>) {
-    let call_args = invocation.call_args.join(", ");
+    let call_args = invocation.native_args().join(", ");
     let presence = crate::backends::java::gen_bindings::result_presence::presence_capture(
         &invocation.func.return_type,
         None,
@@ -237,7 +237,7 @@ fn emit_primitive_return(out: &mut String, invocation: &SyncInvocation<'_>) {
         },
     ));
     invocation.emit_owned_batch_cleanup(out);
-    if invocation.func.error_type.is_some() {
+    if invocation.checks_error() {
         out.push_str("            checkLastError();\n");
     }
     let return_expr = java_ffi_return_expr(&invocation.dispatch_return_type, "primitiveResult");
@@ -279,7 +279,7 @@ pub(super) fn emit_writeback_return(
         },
     ));
     invocation.emit_owned_batch_cleanup(out);
-    if invocation.func.error_type.is_some() {
+    if invocation.checks_error() {
         out.push_str("            checkLastError();\n");
     }
     let type_snake = return_type_name.to_snake_case();

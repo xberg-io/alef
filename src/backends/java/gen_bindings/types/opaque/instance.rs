@@ -676,6 +676,9 @@ fn gen_instance_method_variant(out: &mut String, params: InstanceMethodParams, c
     let mut symbols = instance_method_symbols(method, prefix, owner_snake, main_class);
     if cancellable {
         symbols.ffi_handle.push_str(cancellation::HANDLE_SUFFIX);
+        symbols.presence_handle = symbols
+            .presence_handle
+            .map(|_| crate::backends::java::gen_bindings::result_presence::presence_handle_name(&symbols.ffi_handle));
         if !symbols.params_signature.is_empty() {
             symbols.params_signature.push_str(", ");
         }

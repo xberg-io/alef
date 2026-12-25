@@ -10,7 +10,6 @@
 
 use super::super::template_env::render;
 use super::files::csharp_file_header;
-use crate::codegen::c_consumer;
 use crate::codegen::generators::trait_bridge::{find_bridge_field, is_trait_bridge_managed_fn};
 use crate::core::config::TraitBridgeConfig;
 use crate::core::ir::{ApiSurface, FunctionDef, MethodDef, ParamDef};
@@ -47,56 +46,56 @@ pub(super) fn check_statement(indent: &str) -> String {
 }
 
 pub(super) fn method_is_cancellable(method: &MethodDef) -> bool {
-    c_consumer::has_cancellable_variant(
-        method.is_async,
-        method.error_type.is_some(),
-        &method.return_type,
-        method.receiver.as_ref(),
-    ) && names_are_free(&method.params)
+    method.is_async && names_are_free(&method.params)
 }
 
 /// Owned-buffer and options-field-bridge wrappers are built on other call paths and get no overload.
 pub(super) fn function_is_cancellable(
     func: &FunctionDef,
     api: &ApiSurface,
-    prefix: &str,
     trait_bridges: &[TraitBridgeConfig],
 ) -> bool {
-    c_consumer::has_cancellable_variant(func.is_async, func.error_type.is_some(), &func.return_type, None)
+    func.is_async
         && names_are_free(&func.params)
         && !func.sanitized
         && !is_trait_bridge_managed_fn(&func.name, trait_bridges)
         && find_bridge_field(func, &api.types, trait_bridges).is_none()
-        && crate::codegen::shared::split_bytes_owned_param(func, api, prefix).is_none()
 }
 
 /// Whether any wrapper in the package gets an overload, and so needs the token API.
 pub(super) fn has_cancellable_calls(
     api: &ApiSurface,
-    prefix: &str,
     trait_bridges: &[TraitBridgeConfig],
     streaming_methods: &HashSet<String>,
     exclude_functions: &HashSet<String>,
 ) -> bool {
-    api.functions.iter().any(|func| {
-        !exclude_functions.contains(&func.name) && function_is_cancellable(func, api, prefix, trait_bridges)
-    }) || api
-        .types
+    api.functions
         .iter()
-        .filter(|typ| typ.is_opaque && !typ.is_trait)
-        .flat_map(|typ| typ.methods.iter())
-        .any(|method| !streaming_methods.contains(&method.name) && method_is_cancellable(method))
+        .any(|func| !exclude_functions.contains(&func.name) && function_is_cancellable(func, api, trait_bridges))
+        || api
+            .types
+            .iter()
+            .filter(|typ| typ.is_opaque && !typ.is_trait)
+            .flat_map(|typ| typ.methods.iter())
+            .any(|method| !streaming_methods.contains(&method.name) && method_is_cancellable(method))
 }
 
-/// Append the cancel token to a finished `[DllImport]` declaration, after any out-parameters,
-/// because the FFI sibling takes it last.
-pub(super) fn with_token_parameter(declaration: &str) -> String {
-    let (head, tail) = declaration
-        .rsplit_once(");")
-        .expect("a P/Invoke declaration ends with `);`");
-    let head = head.trim_end();
-    let separator = if head.ends_with('(') { "" } else { "," };
-    format!("{head}{separator}\n        ulong cancelToken\n    );{tail}")
+/// Append the cancel token to every finished `[DllImport]` declaration of one export, the primary
+/// and any presence companion, after any out-parameters, because the FFI sibling takes it last.
+pub(super) fn with_token_parameter(declarations: &str) -> String {
+    let mut parts: Vec<&str> = declarations.split(");").collect();
+    let rest = parts.pop().expect("a split yields at least one part");
+    assert!(!parts.is_empty(), "a P/Invoke declaration ends with `);`");
+    let mut out: String = parts
+        .iter()
+        .map(|head| {
+            let head = head.trim_end();
+            let separator = if head.ends_with('(') { "" } else { "," };
+            format!("{head}{separator}\n        ulong cancelToken\n    );")
+        })
+        .collect();
+    out.push_str(rest);
+    out
 }
 
 /// `NativeCancelScope.cs`: owns one native cancel token for the duration of one call.

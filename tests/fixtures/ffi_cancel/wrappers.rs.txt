@@ -46,3 +46,84 @@ impl Timed {
         self.millis
     }
 }
+
+/// Infallible calls: a cancelled one has no error of its own to report.
+pub async fn doze(millis: u32) -> u32 {
+    run(millis).await
+}
+
+pub async fn hush(millis: u32) {
+    run(millis).await;
+}
+
+pub async fn mumble(millis: u32) -> String {
+    format!("mumbled {}", run(millis).await)
+}
+
+/// A bare optional scalar is read through a presence companion, which runs the call once more.
+pub async fn maybe_doze(millis: Option<u32>) -> Option<u32> {
+    match millis {
+        Some(millis) => Some(run(millis).await),
+        None => None,
+    }
+}
+
+pub async fn maybe_nap(millis: u32) -> Result<Option<u32>, NapError> {
+    Ok(Some(run(millis).await))
+}
+
+/// `redeem` consumes its receiver, whether or not the call is cancelled.
+pub struct Ticket {
+    seats: u32,
+}
+
+impl Ticket {
+    pub fn new() -> Self {
+        Self { seats: 2 }
+    }
+
+    pub async fn redeem(self, millis: u32) -> Result<u32, NapError> {
+        Ok(run(millis).await + self.seats)
+    }
+
+    pub async fn peek(&self, millis: u32) -> Option<u32> {
+        Some(run(millis).await + self.seats)
+    }
+
+    pub async fn hold(&self, millis: u32) -> u32 {
+        run(millis).await + self.seats
+    }
+
+    pub async fn rest(millis: u32) -> u32 {
+        run(millis).await
+    }
+}
+
+/// Its bytes cross out of band, so hosts hand it to the `_owned` export by handle.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Parcel {
+    pub weight: u32,
+    #[serde(default)]
+    pub bytes: Option<Vec<u8>>,
+}
+
+impl Parcel {
+    pub fn from_json_with_bytes(bytes: Vec<u8>, metadata_json: String) -> Result<Self, NapError> {
+        Ok(Self { weight: metadata_json.len() as u32, bytes: Some(bytes) })
+    }
+}
+
+fn weighed(parcel: Parcel) -> Parcel {
+    let weight = parcel.bytes.as_ref().map_or(0, |bytes| bytes.len() as u32);
+    Parcel { weight, bytes: parcel.bytes }
+}
+
+pub async fn ship(parcel: Parcel, millis: u32) -> Result<Parcel, NapError> {
+    run(millis).await;
+    Ok(weighed(parcel))
+}
+
+pub async fn ship_all(parcels: Vec<Parcel>, millis: u32) -> Result<Vec<Parcel>, NapError> {
+    run(millis).await;
+    Ok(parcels.into_iter().map(weighed).collect())
+}

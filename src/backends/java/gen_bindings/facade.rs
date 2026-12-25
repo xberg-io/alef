@@ -12,7 +12,6 @@ pub(crate) fn gen_facade_class(
     package: &str,
     public_class: &str,
     raw_class: &str,
-    prefix: &str,
     bridge_param_names: &HashSet<String>,
     bridge_type_aliases: &HashSet<String>,
     _has_visitor_pattern: bool,
@@ -124,7 +123,7 @@ pub(crate) fn gen_facade_class(
                 vec![]
             };
 
-            let cancellable = super::cancellation::function_is_cancellable(func, api, config, prefix).then(|| {
+            let cancellable = super::cancellation::function_is_cancellable(func, api, config).then(|| {
                 let mut params = params.clone();
                 params.push(super::cancellation::PARAMETER.to_string());
                 let mut call_args = call_args.clone();

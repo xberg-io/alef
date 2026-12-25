@@ -232,9 +232,18 @@ pub(crate) fn gen_native_lib(
         };
         function_handles.push(handle_code);
 
-        if function_is_cancellable(func, api, config, prefix) {
+        if function_is_cancellable(func, api, config) {
             optional_symbols.insert(crate::codegen::c_consumer::cancellable_symbol(&ffi_name));
             function_handles.push(sibling_handle(&handle_name, &ffi_name, &return_layout, &param_layouts));
+            let mut token_layouts = param_layouts.clone();
+            token_layouts.push("ValueLayout.JAVA_LONG".to_string());
+            function_handles.extend(presence_handle_declaration(
+                &func.return_type,
+                None,
+                &format!("{handle_name}{}", super::cancellation::HANDLE_SUFFIX),
+                &crate::codegen::c_consumer::cancellable_symbol(&ffi_name),
+                &token_layouts,
+            ));
         }
 
         if let Some(batch) = crate::codegen::shared::split_bytes_batch_param(func, api, prefix) {
@@ -264,6 +273,15 @@ pub(crate) fn gen_native_lib(
                 gen_return_layout(&func.return_type)
             };
             let owned_layout = gen_function_descriptor(&owned_return_layout, &owned_param_layouts);
+            if function_is_cancellable(func, api, config) {
+                optional_symbols.insert(crate::codegen::c_consumer::cancellable_symbol(&owned_ffi_name));
+                function_handles.push(sibling_handle(
+                    &owned_handle_name,
+                    &owned_ffi_name,
+                    &owned_return_layout,
+                    &owned_param_layouts,
+                ));
+            }
             function_handles.push(crate::backends::java::template_env::render(
                 "method_handle_normal.jinja",
                 crate::alef_context! {
@@ -778,6 +796,15 @@ pub(crate) fn gen_native_lib(
             if method_is_cancellable(method) {
                 optional_symbols.insert(crate::codegen::c_consumer::cancellable_symbol(&ffi_name));
                 function_handles.push(sibling_handle(&handle_name, &ffi_name, &return_layout, &param_layouts));
+                let mut token_layouts = param_layouts.clone();
+                token_layouts.push("ValueLayout.JAVA_LONG".to_string());
+                function_handles.extend(presence_handle_declaration(
+                    &method.return_type,
+                    method.receiver.as_ref(),
+                    &format!("{handle_name}{}", super::cancellation::HANDLE_SUFFIX),
+                    &crate::codegen::c_consumer::cancellable_symbol(&ffi_name),
+                    &token_layouts,
+                ));
             }
 
             if let Some(handle) = presence_handle_declaration(

@@ -198,7 +198,103 @@ using (var napper = Napper.New())
     Check(string.Join(",", await SampleCoreConverter.SnoozeAsync(2, live.Token)), "2,2");
 }
 
+// An infallible call has no error of its own, and still reports that it was cancelled.
+await Abandons(async (millis, token) => await SampleCoreConverter.DozeAsync(millis, token));
+await Abandons(async (millis, token) =>
+{
+    await SampleCoreConverter.HushAsync(millis, token);
+    return "hushed";
+});
+await Abandons(async (millis, token) => await SampleCoreConverter.MumbleAsync(millis, token));
+using (var ticket = Ticket.New())
+{
+    await Abandons(async (millis, token) => await ticket.HoldAsync(millis, token));
+    await Abandons(async (millis, token) => await Ticket.RestAsync(millis, token));
+    using var source = new CancellationTokenSource();
+    Check(await SampleCoreConverter.DozeAsync(1), 1u);
+    Check(await SampleCoreConverter.DozeAsync(2, source.Token), 2u);
+    await SampleCoreConverter.HushAsync(1, source.Token);
+    Check(await SampleCoreConverter.MumbleAsync(1, source.Token), "mumbled 1");
+    Check(await ticket.HoldAsync(1, source.Token), 3u);
+    Check(await Ticket.RestAsync(1, source.Token), 1u);
+}
+
+// A cancelled optional return throws; it is not read as an absent value.
+await Abandons(async (millis, token) => (object)(await SampleCoreConverter.MaybeNapAsync(millis, token))!);
+await Abandons(async (millis, token) => (object)(await SampleCoreConverter.MaybeDozeAsync(millis, token))!);
+using (var ticket = Ticket.New())
+{
+    await Abandons(async (millis, token) => (object)(await ticket.PeekAsync(millis, token))!);
+    using var source = new CancellationTokenSource();
+    Check(await SampleCoreConverter.MaybeNapAsync(0, source.Token), 0u);
+    Check(await SampleCoreConverter.MaybeDozeAsync(null, source.Token), null);
+    Check(await SampleCoreConverter.MaybeDozeAsync(1, source.Token), 1u);
+    Check(await ticket.PeekAsync(1, source.Token), 3u);
+    source.Cancel();
+    await Cancelled(Boxed(SampleCoreConverter.MaybeDozeAsync(null, source.Token)), source.Token);
+    await Cancelled(Boxed(ticket.PeekAsync(Long, source.Token)), source.Token);
+}
+
+// A consuming call takes its handle with it, cancelled or not.
+{
+    using var source = new CancellationTokenSource();
+    var spent = Ticket.New();
+    Check(await spent.RedeemAsync(1, source.Token), 3u);
+    await Consumed(spent);
+
+    var cancelledTicket = Ticket.New();
+    await Abandons(async (millis, token) => await cancelledTicket.RedeemAsync(millis, token));
+    await Consumed(cancelledTicket);
+
+    source.Cancel();
+    var unstarted = Ticket.New();
+    await Cancelled(Boxed(unstarted.RedeemAsync(Long, source.Token)), source.Token);
+    await Consumed(unstarted);
+}
+
+// A byte payload crosses by handle.
+{
+    var parcel = new Parcel { Weight = 0, Bytes = new byte[] { 1, 2, 3 } };
+    await Abandons(async (millis, token) => await SampleCoreConverter.ShipAsync(parcel, millis, token));
+    await Abandons(async (millis, token) => await SampleCoreConverter.ShipAllAsync(new() { parcel, parcel }, millis, token));
+    using var source = new CancellationTokenSource();
+    Check((await SampleCoreConverter.ShipAsync(parcel, 1, source.Token)).Weight, 3u);
+    Check((await SampleCoreConverter.ShipAllAsync(new() { parcel, parcel }, 1, source.Token)).Count, 2);
+    source.Cancel();
+    await Cancelled(Boxed(SampleCoreConverter.ShipAsync(parcel, Long, source.Token)), source.Token);
+}
+
 Console.WriteLine($"cancellation: {checks} checks passed");
+
+async Task<object> Boxed<T>(Task<T> task) => (await task)!;
+
+async Task Abandons(Func<uint, CancellationToken, Task<object>> call)
+{
+    var started = SampleCoreConverter.Started();
+    var finished = SampleCoreConverter.Finished();
+    var abandoned = SampleCoreConverter.Abandoned();
+    using var source = new CancellationTokenSource();
+    var running = call(Long, source.Token);
+    await AwaitStarted(started + 1);
+    source.Cancel();
+    await Cancelled(running, source.Token);
+    Check(SampleCoreConverter.Abandoned(), abandoned + 1);
+    Check(SampleCoreConverter.Finished(), finished);
+}
+
+async Task Consumed(Ticket ticket)
+{
+    try
+    {
+        await ticket.HoldAsync(1);
+        throw new InvalidOperationException("a consumed ticket still answered");
+    }
+    catch (ObjectDisposedException)
+    {
+        checks++;
+    }
+    ticket.Dispose();
+}
 
 void Check<T>(T actual, T expected)
 {

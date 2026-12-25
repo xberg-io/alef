@@ -487,7 +487,22 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
                 path_map,
                 ffi_param_enums,
                 releasable_names,
+                false,
             ) {
+                builder.add_item(&presence);
+            }
+            if method.is_async
+                && let Some(presence) = gen_method_result_presence_wrapper(
+                    typ,
+                    method,
+                    prefix,
+                    &core_import,
+                    path_map,
+                    ffi_param_enums,
+                    releasable_names,
+                    true,
+                )
+            {
                 builder.add_item(&presence);
             }
         }
@@ -746,18 +761,28 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
                 &param.name,
             ));
         }
-        if let Some(cancellable) = gen_cancellable_free_function(
-            func,
-            prefix,
-            &core_import,
-            path_map,
-            ffi_param_enums,
-            serde_names,
-            releasable_names,
-            capsule_cfg,
-            returns_owned_borrowed_handle,
-        ) {
-            builder.add_item(&cancellable);
+        let owned = crate::codegen::shared::split_bytes_owned_param(func, api, prefix).map(|param| &param.name);
+        let owned_batch = crate::codegen::shared::split_bytes_batch_param(func, api, prefix)
+            .filter(|_| owned.is_none())
+            .map(|param| &param.name);
+        // The primary export and, when it has one, its `_owned` companion each get a sibling. ~keep
+        let companion = (owned.is_some() || owned_batch.is_some()).then_some((owned, owned_batch));
+        for (owned, owned_batch) in std::iter::once((None, None)).chain(companion) {
+            if let Some(cancellable) = gen_cancellable_free_function(
+                func,
+                prefix,
+                &core_import,
+                path_map,
+                ffi_param_enums,
+                serde_names,
+                releasable_names,
+                capsule_cfg,
+                returns_owned_borrowed_handle,
+                owned.map(String::as_str),
+                owned_batch.map(String::as_str),
+            ) {
+                builder.add_item(&cancellable);
+            }
         }
         if returns_c_char(&func.return_type) {
             builder.add_item(&gen_free_function_len_companion(
@@ -775,7 +800,21 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
             path_map,
             ffi_param_enums,
             releasable_names,
+            false,
         ) {
+            builder.add_item(&presence);
+        }
+        if func.is_async
+            && let Some(presence) = gen_free_function_result_presence_wrapper(
+                func,
+                prefix,
+                &core_import,
+                path_map,
+                ffi_param_enums,
+                releasable_names,
+                true,
+            )
+        {
             builder.add_item(&presence);
         }
     }

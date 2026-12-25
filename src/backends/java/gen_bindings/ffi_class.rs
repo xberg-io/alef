@@ -139,7 +139,7 @@ pub(crate) fn gen_main_class(
         );
         body.push('\n');
 
-        if super::cancellation::function_is_cancellable(func, api, config, prefix) {
+        if super::cancellation::function_is_cancellable(func, api, config) {
             sync_functions::gen_cancellable_sync_function_method(
                 &mut body,
                 SyncFunctionMethodWithVisitorParams {

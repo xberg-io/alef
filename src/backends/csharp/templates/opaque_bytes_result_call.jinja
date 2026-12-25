@@ -5,10 +5,10 @@
 {{ args_block }}                out var outPtr,
                 out var outLen,
                 out var outCap{{ cancel_arg }}
-            );{{ cancel_check }}
+            );
 {% if consumes_receiver %}
             handleTransfer.Commit();
-{% endif %}
+{% endif %}{{ cancel_check }}
             try
             {
                 if (rc != 0)

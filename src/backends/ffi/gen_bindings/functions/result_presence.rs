@@ -30,7 +30,8 @@ use crate::codegen::conversions::core_type_path;
 use crate::core::ir::{CoreWrapper, FunctionDef, MethodDef, ParamDef, ReceiverKind, TypeDef, TypeRef};
 
 use super::orchestration::{
-    named_handle_type, named_type_path, released_params, releases_receiver, render_handle_release,
+    cancellable_block_on, cancellable_doc, named_handle_type, named_type_path, released_params, releases_receiver,
+    render_handle_release,
 };
 use super::params::{
     ParamConversionContext, gen_param_conversion_with_enums, optional_borrowed_param_call_arg,
@@ -300,6 +301,7 @@ fn render_handle_acquisition(
     core_import: &str,
     path_map: &AHashMap<String, String>,
     enum_names: &AHashSet<String>,
+    cancellable: bool,
 ) {
     let mut requests: Vec<String> = self_request.into_iter().collect();
     for parameter in params {
@@ -333,8 +335,24 @@ fn render_handle_acquisition(
             requests => requests.join(",\n"),
             fail_ret => PRESENCE_FAIL_RET,
             owned_handle => Option::<&str>::None,
+            cancellable => cancellable,
         },
     ));
+}
+
+fn push_cancel_state(out: &mut String) {
+    out.push_str(&crate::backends::ffi::template_env::render(
+        "cancel_state_resolve.jinja",
+        crate::alef_context! { fail_ret => PRESENCE_FAIL_RET },
+    ));
+}
+
+fn presence_block_on(future: &str, cancellable: bool) -> String {
+    if cancellable {
+        cancellable_block_on(future, PRESENCE_FAIL_RET)
+    } else {
+        format!("alef_block_on(get_ffi_runtime(), async {{ {future} }})")
+    }
 }
 
 /// Emit the tail: check `result.is_some()` (bare) or match `Ok(val)`/`Err(e)` and check
@@ -362,6 +380,7 @@ fn render_presence_tail(out: &mut String, has_error: bool) {
 /// sentinel. Returns `None` when no companion is needed -- the return type isn't an ambiguous
 /// `Optional`, or the receiver is owned (see the module doc for why owned receivers are
 /// excluded).
+#[allow(clippy::too_many_arguments)]
 pub(in crate::backends::ffi::gen_bindings) fn gen_method_result_presence_wrapper(
     typ: &TypeDef,
     method: &MethodDef,
@@ -370,6 +389,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_method_result_presence_wrapper
     path_map: &AHashMap<String, String>,
     enum_names: &AHashSet<String>,
     clone_types: &AHashSet<String>,
+    cancellable: bool,
 ) -> Option<String> {
     if !result_presence_companion_exists(&method.return_type, method.receiver.as_ref()) {
         return None;
@@ -381,14 +401,25 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_method_result_presence_wrapper
     let type_name = &typ.name;
     let method_name = &method.name;
     let base_fn_name = c_consumer::method_symbol(prefix, &typ.name, &method.name);
-    let fn_name = c_consumer::result_presence_symbol(&base_fn_name);
-    let doc_comment = ffi_doxygen_block(&format!(
+    let presence_name = c_consumer::result_presence_symbol(&base_fn_name);
+    // The hosts derive this name from the cancellable primary, as they do any companion. ~keep
+    let fn_name = if cancellable {
+        c_consumer::result_presence_symbol(&c_consumer::cancellable_symbol(&base_fn_name))
+    } else {
+        presence_name.clone()
+    };
+    let doc = format!(
         "Report whether `{type_name}::{method_name}` returned `Some`.\n\n`{base_fn_name}` cannot \
          distinguish a `None` result from a legitimate zero-valued `Some` at the C ABI boundary. \
          Call this function first: `1` means the sibling getter's return value is meaningful, `0` \
          means the result was absent and the getter's sentinel must be ignored, `-1` reports an \
          invalid handle or a call error (see `{prefix}_last_error_code`)."
-    ));
+    );
+    let doc_comment = ffi_doxygen_block(&if cancellable {
+        cancellable_doc(&doc, &presence_name, prefix)
+    } else {
+        doc
+    });
     let source_cfg = method.cfg_within(typ.cfg.as_deref()).unwrap_or_default();
 
     let self_param = (!method.is_static).then_some(if will_be_unimplemented { "_this" } else { "this" });
@@ -400,11 +431,23 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_method_result_presence_wrapper
         enum_names,
         will_be_unimplemented,
     );
+    let mut c_params = c_params;
+    if cancellable {
+        let token = if will_be_unimplemented {
+            "_alef_cancel_token"
+        } else {
+            "alef_cancel_token"
+        };
+        c_params.push(format!("    {token}: AlefHandle"));
+    }
     let mut out = presence_header(&fn_name, &doc_comment, c_params, &source_cfg);
 
     if will_be_unimplemented {
         push_presence_unimplemented_body(&mut out, &format!("{type_name}::{method_name}"));
         return Some(out);
+    }
+    if cancellable {
+        push_cancel_state(&mut out);
     }
 
     let qualified = core_type_path(typ, core_import);
@@ -431,6 +474,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_method_result_presence_wrapper
             core_import,
             path_map,
             enum_names,
+            cancellable,
         );
 
         let null_check = if typ.has_lifetime_params {
@@ -463,7 +507,15 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_method_result_presence_wrapper
             crate::alef_context! { content => null_check },
         ));
     } else {
-        render_handle_acquisition(&mut out, None, &method.params, core_import, path_map, enum_names);
+        render_handle_acquisition(
+            &mut out,
+            None,
+            &method.params,
+            core_import,
+            path_map,
+            enum_names,
+            cancellable,
+        );
     }
 
     render_presence_param_conversions(
@@ -494,7 +546,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_method_result_presence_wrapper
         } else {
             format!("obj.{method_name}")
         };
-        let call = format!("alef_block_on(get_ffi_runtime(), async {{ {callee}({call_args}).await }})");
+        let call = presence_block_on(&format!("{callee}({call_args}).await"), cancellable);
         out.push_str(&crate::backends::ffi::template_env::render(
             "call_with_result.jinja",
             crate::alef_context! { call => call },
@@ -518,6 +570,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_method_result_presence_wrapper
 /// Generate a `{prefix}_{function}_has_result` companion for a free function returning
 /// `Optional<T>` where `T`'s leaf collapses `None` and a zero-valued `Some` to the same FFI
 /// sentinel. Returns `None` when no companion is needed.
+#[allow(clippy::too_many_arguments)]
 pub(in crate::backends::ffi::gen_bindings) fn gen_free_function_result_presence_wrapper(
     func: &FunctionDef,
     prefix: &str,
@@ -525,6 +578,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_free_function_result_presence_
     path_map: &AHashMap<String, String>,
     enum_names: &AHashSet<String>,
     clone_types: &AHashSet<String>,
+    cancellable: bool,
 ) -> Option<String> {
     if !result_presence_companion_exists(&func.return_type, None) {
         return None;
@@ -535,14 +589,25 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_free_function_result_presence_
 
     let func_name = &func.name;
     let base_fn_name = c_consumer::free_function_symbol(prefix, &func.name);
-    let fn_name = c_consumer::result_presence_symbol(&base_fn_name);
-    let doc_comment = ffi_doxygen_block(&format!(
+    let presence_name = c_consumer::result_presence_symbol(&base_fn_name);
+    // The hosts derive this name from the cancellable primary, as they do any companion. ~keep
+    let fn_name = if cancellable {
+        c_consumer::result_presence_symbol(&c_consumer::cancellable_symbol(&base_fn_name))
+    } else {
+        presence_name.clone()
+    };
+    let doc = format!(
         "Report whether `{func_name}` returned `Some`.\n\n`{base_fn_name}` cannot distinguish a \
          `None` result from a legitimate zero-valued `Some` at the C ABI boundary. Call this \
          function first: `1` means the sibling getter's return value is meaningful, `0` means \
          the result was absent and the getter's sentinel must be ignored, `-1` reports an \
          invalid handle or a call error (see `{prefix}_last_error_code`)."
-    ));
+    );
+    let doc_comment = ffi_doxygen_block(&if cancellable {
+        cancellable_doc(&doc, &presence_name, prefix)
+    } else {
+        doc
+    });
     let source_cfg = func.cfg.as_deref().unwrap_or("").to_string();
 
     let c_params = presence_param_list(
@@ -553,11 +618,23 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_free_function_result_presence_
         enum_names,
         will_be_unimplemented,
     );
+    let mut c_params = c_params;
+    if cancellable {
+        let token = if will_be_unimplemented {
+            "_alef_cancel_token"
+        } else {
+            "alef_cancel_token"
+        };
+        c_params.push(format!("    {token}: AlefHandle"));
+    }
     let mut out = presence_header(&fn_name, &doc_comment, c_params, &source_cfg);
 
     if will_be_unimplemented {
         push_presence_unimplemented_body(&mut out, func_name);
         return Some(out);
+    }
+    if cancellable {
+        push_cancel_state(&mut out);
     }
 
     let core_fn_path = {
@@ -569,7 +646,15 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_free_function_result_presence_
         }
     };
 
-    render_handle_acquisition(&mut out, None, &func.params, core_import, path_map, enum_names);
+    render_handle_acquisition(
+        &mut out,
+        None,
+        &func.params,
+        core_import,
+        path_map,
+        enum_names,
+        cancellable,
+    );
     render_presence_param_conversions(
         &mut out,
         &func.params,
@@ -584,7 +669,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_free_function_result_presence_
 
     let call_args = func.params.iter().map(presence_call_arg).collect::<Vec<_>>().join(", ");
     let call = if func.is_async {
-        format!("alef_block_on(get_ffi_runtime(), async {{ {core_fn_path}({call_args}).await }})")
+        presence_block_on(&format!("{core_fn_path}({call_args}).await"), cancellable)
     } else {
         format!("{core_fn_path}({call_args})")
     };

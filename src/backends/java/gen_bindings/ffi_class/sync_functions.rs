@@ -36,6 +36,13 @@ struct SyncInvocation<'a> {
     cancellable: bool,
 }
 
+impl SyncInvocation<'_> {
+    /// Whether the call can leave an error behind: a cancelled call does even when it is infallible.
+    fn checks_error(&self) -> bool {
+        self.func.error_type.is_some() || self.cancellable
+    }
+}
+
 struct SyncInvocationParams<'a> {
     func: &'a FunctionDef,
     prefix: &'a str,

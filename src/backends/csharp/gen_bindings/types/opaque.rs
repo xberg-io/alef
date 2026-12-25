@@ -226,6 +226,7 @@ fn emit_presence_gate(
     call_args: &[String],
     indent: &str,
     exception_name: &str,
+    cancellable: bool,
 ) {
     let failure_block = if method.error_type.is_some() {
         render(
@@ -246,6 +247,7 @@ fn emit_presence_gate(
         &call_args.join(", "),
         indent,
         &failure_block,
+        cancellable,
     ) {
         out.push_str(&gate);
     }
@@ -511,6 +513,7 @@ fn gen_opaque_method_variant(
             &call_args,
             "            ",
             exception_name,
+            cancellable,
         );
 
         if method.return_type != TypeRef::Unit {
@@ -525,14 +528,14 @@ fn gen_opaque_method_variant(
         ));
         emit_call_arguments(&mut out, &call_args, "indented_arg_async.jinja");
         out.push_str("\n            );\n");
-        if cancellable {
-            out.push_str(&cancellation::check_statement("            "));
-        }
         if consumes_receiver {
             out.push_str(&render(
                 "consumed_handle_invalidate.jinja",
                 crate::alef_context! { indent => "            " },
             ));
+        }
+        if cancellable {
+            out.push_str(&cancellation::check_statement("            "));
         }
 
         if method.return_type != TypeRef::Unit && returns_ptr(&method.return_type) {
@@ -593,6 +596,7 @@ fn gen_opaque_method_variant(
             &call_args,
             "        ",
             exception_name,
+            false,
         );
 
         if method.return_type != TypeRef::Unit {

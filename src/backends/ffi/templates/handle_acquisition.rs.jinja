@@ -27,6 +27,9 @@
         match alef_lock_handle(value, alef_cancel.as_deref()) {
             Some(guard) => __alef_guards.push((*handle, guard)),
             None => {
+{% if cancelled_release %}
+                {{ cancelled_release }}
+{% endif %}
                 {{ fail_ret }}
             }
         }

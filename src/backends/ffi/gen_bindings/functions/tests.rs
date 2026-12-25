@@ -156,9 +156,17 @@ fn borrowed_optional_transparent_string_method_and_presence_use_as_ref() {
         &names,
         &names,
     );
-    let presence_output =
-        gen_method_result_presence_wrapper(&typ, &method, "sample", "sample_crate", &path_map, &names, &names)
-            .expect("optional scalar return should emit a presence companion");
+    let presence_output = gen_method_result_presence_wrapper(
+        &typ,
+        &method,
+        "sample",
+        "sample_crate",
+        &path_map,
+        &names,
+        &names,
+        false,
+    )
+    .expect("optional scalar return should emit a presence companion");
 
     for output in [&method_output, &presence_output] {
         assert!(

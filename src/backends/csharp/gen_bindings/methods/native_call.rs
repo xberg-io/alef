@@ -52,6 +52,7 @@ impl NativeCall<'_> {
             &self.args.join(", "),
             self.call_indent,
             &self.gate_failure_block(),
+            self.cancellable,
         ) {
             out.push_str(&gate);
         }

@@ -49,6 +49,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   overload (#1244).
 - C#: async functions returning `byte[]` or a capsule type, and async static `new` constructors, gain a
   `CancellationToken` overload (#1244).
+- Java and C#: cancellable overloads for infallible async functions and methods, async methods that consume
+  their receiver (the handle counts as consumed once the call is made, cancelled or not), async functions
+  returning an optional scalar, and split-byte `_owned` and batch wrappers (#1244). The C ABI gains
+  `_owned_cancellable` and `_cancellable_has_result` symbols.
 
 ### Fixed
 

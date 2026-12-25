@@ -7,8 +7,11 @@ import sample.Mode;
 import sample.NativeCancellationToken;
 import sample.Napper;
 import sample.OperationCancelledException;
+import sample.Parcel;
 import sample.SampleCoreRs;
+import sample.SampleCoreRsException;
 import sample.Shapes;
+import sample.Ticket;
 import sample.Timed;
 
 public final class Probe {
@@ -193,6 +196,94 @@ public final class Probe {
         }
         dataEnums();
         wrappers();
+        infallible();
+        presence();
+        owned();
+        parcels();
+    }
+
+    /** A byte payload crosses by handle, on a single value and on a batch. */
+    private static void parcels() throws Exception {
+        var parcel = new Parcel(0, new byte[] {1, 2, 3});
+        abandons((millis, token) -> SampleCoreRs.ship(parcel, millis, token));
+        abandons((millis, token) -> SampleCoreRs.shipAll(java.util.List.of(parcel, parcel), millis, token));
+        try (var token = new NativeCancellationToken()) {
+            check(SampleCoreRs.ship(parcel, 1, token).weight(), 3);
+            check(SampleCoreRs.shipAll(java.util.List.of(parcel, parcel), 1, token).size(), 2);
+            token.cancel();
+            cancelled(start((millis, cancel) -> SampleCoreRs.ship(parcel, millis, cancel), LONG, token));
+            cancelled(start((millis, cancel) -> SampleCoreRs.shipAll(java.util.List.of(parcel), millis, cancel), LONG, token));
+        }
+    }
+
+    /** An infallible call has no error of its own, and still reports that it was cancelled. */
+    private static void infallible() throws Exception {
+        abandons((millis, token) -> SampleCoreRs.doze(millis, token));
+        abandons((millis, token) -> {
+            SampleCoreRs.hush(millis, token);
+            return null;
+        });
+        abandons((millis, token) -> SampleCoreRs.mumble(millis, token));
+        try (var ticket = Ticket.create()) {
+            abandons(ticket::hold);
+            abandons(Ticket::rest);
+            try (var token = new NativeCancellationToken()) {
+                check(SampleCoreRs.doze(1), 1);
+                check(SampleCoreRs.doze(2, token), 2);
+                SampleCoreRs.hush(1, token);
+                check(SampleCoreRs.mumble(1, token), "mumbled 1");
+                check(ticket.hold(1, token), 3);
+                check(Ticket.rest(1, token), 1);
+            }
+        }
+    }
+
+    /** A cancelled optional return throws; it is not read as an absent value. */
+    private static void presence() throws Exception {
+        abandons((millis, token) -> SampleCoreRs.maybeNap(millis, token));
+        abandons((millis, token) -> SampleCoreRs.maybeDoze(millis, token));
+        try (var ticket = Ticket.create()) {
+            abandons(ticket::peek);
+            try (var token = new NativeCancellationToken()) {
+                check(SampleCoreRs.maybeNap(0, token), Optional.of(0));
+                check(SampleCoreRs.maybeDoze(null, token), Optional.empty());
+                check(SampleCoreRs.maybeDoze(1, token), Optional.of(1));
+                check(ticket.peek(1, token), Optional.of(3));
+            }
+            try (var token = new NativeCancellationToken()) {
+                token.cancel();
+                cancelled(start((millis, cancel) -> SampleCoreRs.maybeDoze(null, cancel), 0, token));
+                cancelled(start(ticket::peek, LONG, token));
+            }
+        }
+    }
+
+    /** A consuming call takes its handle with it, cancelled or not. */
+    private static void owned() throws Exception {
+        try (var token = new NativeCancellationToken()) {
+            var spent = Ticket.create();
+            check(spent.redeem(1, token), 3);
+            consumed(spent);
+        }
+        var cancelledTicket = Ticket.create();
+        abandons(cancelledTicket::redeem);
+        consumed(cancelledTicket);
+        try (var token = new NativeCancellationToken()) {
+            token.cancel();
+            var unstarted = Ticket.create();
+            cancelled(start(unstarted::redeem, LONG, token));
+            consumed(unstarted);
+        }
+    }
+
+    private static void consumed(Ticket ticket) throws Exception {
+        try {
+            ticket.hold(1);
+            throw new AssertionError("a consumed ticket still answered");
+        } catch (SampleCoreRsException expected) {
+            check(expected.getCause().getMessage(), "Ticket is closed");
+        }
+        ticket.close();
     }
 
     /** A data-carrying enum is passed and returned as a value, like a record. */
@@ -248,7 +339,11 @@ public final class Probe {
         int abandoned = SampleCoreRs.abandoned();
         try (var token = new NativeCancellationToken()) {
             var running = start(call, LONG, token);
-            awaitStarted(started + 1);
+            try {
+                awaitStarted(started + 1);
+            } catch (AssertionError never) {
+                throw new AssertionError("the Rust future never started; the call: " + running);
+            }
             token.cancel();
             cancelled(running);
             // Already dropped, not merely scheduled to be, when the call has thrown.

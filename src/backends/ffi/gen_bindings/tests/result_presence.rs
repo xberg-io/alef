@@ -195,9 +195,15 @@ fn result_presence_companion_distinguishes_none_from_zero_valued_some_at_runtime
             false,
         ));
         generated.push('\n');
-        if let Some(presence) =
-            gen_free_function_result_presence_wrapper(func, "smp", "sample_core", &empty_map, &empty_set, &empty_set)
-        {
+        if let Some(presence) = gen_free_function_result_presence_wrapper(
+            func,
+            "smp",
+            "sample_core",
+            &empty_map,
+            &empty_set,
+            &empty_set,
+            false,
+        ) {
             generated.push_str(&presence);
             generated.push('\n');
         }
@@ -221,6 +227,7 @@ fn result_presence_companion_distinguishes_none_from_zero_valued_some_at_runtime
         &empty_map,
         &empty_set,
         &empty_set,
+        false,
     )
     .expect("Option<f64> &self method must get a presence companion");
     generated.push_str(&method_presence);

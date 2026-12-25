@@ -423,6 +423,8 @@ fn gen_method_wrapper_impl(
                 requests => handle_requests.join(",\n"),
                 fail_ret => fail_ret.clone(),
                 owned_handle => is_owned_receiver.then_some("this"),
+                cancelled_release => (cancellable && is_owned_receiver)
+                    .then(|| format!("drop(take_handle::<{handle_qualified}>(this));")),
                 cancellable => cancellable,
             },
         ));
@@ -802,13 +804,13 @@ fn gen_method_wrapper_impl(
 /// `block_on` raced against the wrapper's cancel token, resolved into `alef_cancel` at the top of
 /// the body so the handle-lock wait shares it. The `None` arm leaves the failure return to the
 /// caller: `alef_block_on_in` has already recorded why (`Cancelled`).
-fn cancellable_block_on(future: &str, fail_ret: &str) -> String {
+pub(super) fn cancellable_block_on(future: &str, fail_ret: &str) -> String {
     format!(
         "match alef_block_on_in(get_ffi_runtime(), alef_cancel.as_ref(), async {{ {future} }}) {{ Some(value) => value, None => {{ {fail_ret} }} }}"
     )
 }
 
-fn cancellable_doc(doc: &str, base_symbol: &str, prefix: &str) -> String {
+pub(super) fn cancellable_doc(doc: &str, base_symbol: &str, prefix: &str) -> String {
     let new_symbol = c_consumer::cancel_token_new_symbol(prefix);
     let cancel_symbol = c_consumer::cancel_token_cancel_symbol(prefix);
     let note = format!(
@@ -957,6 +959,8 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_cancellable_free_function(
     clone_types: &AHashSet<String>,
     capsule_cfg: Option<&crate::core::config::FfiCapsuleTypeConfig>,
     returns_serialized_handle: bool,
+    owned_param: Option<&str>,
+    owned_batch_param: Option<&str>,
 ) -> Option<String> {
     func.is_async.then(|| {
         gen_free_function_impl(
@@ -970,8 +974,8 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_cancellable_free_function(
             capsule_cfg,
             returns_serialized_handle,
             true,
-            None,
-            None,
+            owned_param,
+            owned_batch_param,
         )
     })
 }
@@ -992,12 +996,15 @@ fn gen_free_function_impl(
     owned_batch_param: Option<&str>,
 ) -> String {
     let base_ffi_name = c_consumer::free_function_symbol(prefix, &func.name);
-    let ffi_name = if cancellable {
-        c_consumer::cancellable_symbol(&base_ffi_name)
-    } else if owned_param.is_some() || owned_batch_param.is_some() {
+    let export_name = if owned_param.is_some() || owned_batch_param.is_some() {
         format!("{base_ffi_name}_owned")
     } else {
         base_ffi_name.clone()
+    };
+    let ffi_name = if cancellable {
+        c_consumer::cancellable_symbol(&export_name)
+    } else {
+        export_name
     };
     let core_fn_path = {
         let path = func.rust_path.replace('-', "_");

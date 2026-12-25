@@ -735,7 +735,6 @@ impl Backend for JavaBackend {
         let java_trait_bridges: Vec<_> = config.trait_bridges_for(Language::Java).cloned().collect();
 
         let package = config.java_package();
-        let prefix = config.ffi_prefix();
         let main_class = Self::resolve_main_class(api);
         let package_path = package.replace('.', "/");
 
@@ -764,7 +763,6 @@ impl Backend for JavaBackend {
             &package,
             &public_class,
             &main_class,
-            &prefix,
             &bridge_param_names,
             &bridge_type_aliases,
             has_visitor_pattern,
