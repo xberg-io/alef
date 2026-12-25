@@ -47,6 +47,8 @@ pub(in crate::backends::go::gen_bindings) struct GoParamCtx<'a> {
     pub(in crate::backends::go::gen_bindings) ffi_prefix: &'a str,
     pub(in crate::backends::go::gen_bindings) opaque_names: &'a HashSet<&'a str>,
     pub(in crate::backends::go::gen_bindings) ffi_param_enum_names: &'a HashSet<String>,
+    /// Every enum; those not passed by value are handles, where an absent one is zero.
+    pub(in crate::backends::go::gen_bindings) enum_names: &'a HashSet<String>,
 }
 
 fn emit(out: &mut String, template: &str, context: minijinja::Value) {
@@ -96,6 +98,13 @@ fn emit_named_param(out: &mut String, name: &str, optional: bool, c_name: &str, 
         } else {
             "param_enum_to_i32.jinja"
         };
+        // An unknown wire value maps to `-1`, which an optional parameter would read as absent. ~keep
+        let err = format!("fmt.Errorf(\"invalid {name} %q\", *{go_param})");
+        let err_action = if ctx.can_return_error {
+            format!("return {}{err}", ctx.err_return_prefix)
+        } else {
+            format!("panic({err})")
+        };
         emit(
             out,
             template,
@@ -104,6 +113,7 @@ fn emit_named_param(out: &mut String, name: &str, optional: bool, c_name: &str, 
                 go_param => go_param,
                 ffi_prefix => ctx.ffi_prefix,
                 enum_snake => &enum_snake,
+                err_action => err_action,
             },
         );
     } else {
@@ -121,6 +131,8 @@ fn emit_named_param(out: &mut String, name: &str, optional: bool, c_name: &str, 
             out,
             "param_named_type.jinja",
             crate::alef_context! {
+                is_optional_enum => optional && ctx.enum_names.contains(name),
+                alef_handle => c_consumer::handle_type(ctx.ffi_prefix),
                 c_name => c_name,
                 go_param => go_param,
                 err_action => &marshal_err_action(ctx),

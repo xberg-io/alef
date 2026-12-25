@@ -41,6 +41,7 @@ pub(crate) fn visitor_scalar_param_to_c(param: &crate::core::ir::ParamDef) -> Op
             ffi_prefix: "",
             opaque_names: &std::collections::HashSet::new(),
             ffi_param_enum_names: &std::collections::HashSet::new(),
+            enum_names: &std::collections::HashSet::new(),
         },
     ))
 }

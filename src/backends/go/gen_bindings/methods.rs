@@ -184,7 +184,7 @@ fn gen_method_wrapper_impl(
     ffi_prefix: &str,
     opaque_names: &std::collections::HashSet<&str>,
     value_only_types: &std::collections::HashSet<String>,
-    _enum_names: &std::collections::HashSet<String>,
+    enum_names: &std::collections::HashSet<String>,
     ffi_param_enum_names: &std::collections::HashSet<String>,
     with_context: bool,
 ) -> String {
@@ -243,6 +243,7 @@ fn gen_method_wrapper_impl(
                     ffi_prefix,
                     opaque_names,
                     ffi_param_enum_names,
+                    enum_names,
                 },
             ));
         }

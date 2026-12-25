@@ -78,11 +78,11 @@ pub(super) fn is_ffi_enum_type(name: &str, ffi_enum_names: &HashSet<String>) -> 
     ffi_enum_names.contains(name)
 }
 
-/// Returns true if a function references a DATA enum type (from `api.enums`) as a parameter type
-/// or return type, for which the FFI header lacks `_from_json`/`_to_json`/`_free` helpers.
+/// Returns true if a function references an enum for which the FFI header lacks
+/// `_from_json`/`_to_json`/`_free` helpers, as a parameter or return type.
 ///
-/// Unit-variant enums (in `ffi_param_enum_names`) can be marshaled to/from i32 and do NOT cause
-/// skipping. Data enums without those helpers cannot be generated correctly and must be skipped.
+/// Unit-variant enums (in `ffi_param_enum_names`) cross as i32, and a serde data enum crosses as a
+/// handle built from JSON. Any other enum cannot be generated and is skipped.
 fn uses_ffi_enum_type(
     func_params: &[crate::core::ir::ParamDef],
     return_type: &TypeRef,
@@ -105,6 +105,31 @@ fn uses_ffi_enum_type(
         TypeRef::Optional(inner) => matches!(inner.as_ref(), TypeRef::Named(n) if named_is_problem(n)),
         _ => false,
     })
+}
+
+/// Rewrite every decode into a sealed-interface result to its `Unmarshal{Type}` function:
+/// `encoding/json` cannot fill a non-empty interface.
+fn decode_sum_types(body: &mut String, sum_types: &std::collections::HashSet<&str>) {
+    for name in sum_types {
+        let go_name = crate::codegen::naming::go_type_name(name);
+        let declaration = format!("var result {go_name}\n");
+        let mut from = 0;
+        while let Some(start) = body[from..].find(&declaration).map(|at| at + from) {
+            let next = start + declaration.len();
+            let line_end = body[next..].find('\n').map_or(body.len(), |at| next + at);
+            let line = &body[next..line_end];
+            from = next;
+            let Some(source) = line
+                .trim_start()
+                .strip_prefix("if err := json.Unmarshal(")
+                .and_then(|rest| rest.strip_suffix(", &result); err != nil {"))
+            else {
+                continue;
+            };
+            let replacement = format!("result, err := Unmarshal{go_name}({source})\n\tif err != nil {{");
+            body.replace_range(start..line_end, &replacement);
+        }
+    }
 }
 
 /// True if any non-opaque type in `api` has a `Duration`-typed struct field that is actually
@@ -323,6 +348,14 @@ pub(super) fn gen_go_file(
 
     let ffi_enum_names: HashSet<String> = api.enums.iter().map(|e| e.name.clone()).collect();
 
+    // The FFI exports no `_from_json` for a `Copy` enum, nor for one serde cannot decode. ~keep
+    let unsupported_enum_names: HashSet<String> = api
+        .enums
+        .iter()
+        .filter(|e| !e.has_serde || e.is_copy)
+        .map(|e| e.name.clone())
+        .collect();
+
     let ffi_param_enum_names: HashSet<String> = api
         .enums
         .iter()
@@ -400,7 +433,7 @@ pub(super) fn gen_go_file(
             && !uses_ffi_enum_type(
                 &f.params,
                 &f.return_type,
-                &ffi_enum_names,
+                &unsupported_enum_names,
                 &ffi_param_enum_names,
                 opaque_names,
             )
@@ -491,7 +524,7 @@ pub(super) fn gen_go_file(
             if typ.is_opaque
                 && method.is_static
                 && method.name != "new"
-                && matches!(method.return_type, TypeRef::Named(_))
+                && matches!(&method.return_type, TypeRef::Named(name) if !ffi_enum_names.contains(name))
             {
                 continue;
             }
@@ -519,7 +552,7 @@ pub(super) fn gen_go_file(
             if uses_ffi_enum_type(
                 &method.params,
                 &method.return_type,
-                &ffi_enum_names,
+                &unsupported_enum_names,
                 &ffi_param_enum_names,
                 opaque_names,
             ) {
@@ -537,6 +570,8 @@ pub(super) fn gen_go_file(
             body.push_str("\n\n");
         }
     }
+
+    decode_sum_types(&mut body, data_enum_names);
 
     // Emitted only when a `WithContext` body (or a stream) calls it, so a package without one does
     // not gain an unused helper or a `context` import.

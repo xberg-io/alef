@@ -83,6 +83,7 @@ pub(in crate::backends::go::gen_bindings) fn gen_capsule_function_wrapper(
         ffi_prefix,
         opaque_names,
         ffi_param_enum_names,
+        enum_names: &std::collections::HashSet::new(),
     };
     for param in func.params.iter() {
         out.push_str(&gen_param_to_c(param, &param_ctx));

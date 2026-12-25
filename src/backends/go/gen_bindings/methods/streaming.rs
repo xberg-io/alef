@@ -203,6 +203,7 @@ pub(in crate::backends::go::gen_bindings) fn gen_streaming_method_wrapper(
         ffi_prefix: ctx.ffi_prefix,
         opaque_names: ctx.opaque_names,
         ffi_param_enum_names: ctx.ffi_param_enum_names,
+        enum_names: &std::collections::HashSet::new(),
     };
     for param in &method.params {
         out.push_str(&gen_param_to_c(param, &param_ctx));

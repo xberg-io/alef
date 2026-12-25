@@ -215,6 +215,7 @@ fn test_gen_param_to_c_string_param_emits_cstring() {
             ffi_prefix: "krz",
             opaque_names: &opaque,
             ffi_param_enum_names: &ffi_param_enum_names,
+            enum_names: &std::collections::HashSet::new(),
         },
     );
     assert!(out.contains("C.CString("));
@@ -234,6 +235,7 @@ fn test_gen_param_to_c_primitive_u64_emits_cgo_cast() {
             ffi_prefix: "krz",
             opaque_names: &opaque,
             ffi_param_enum_names: &ffi_param_enum_names,
+            enum_names: &std::collections::HashSet::new(),
         },
     );
     assert!(out.contains("C.uint64_t("));
@@ -250,6 +252,7 @@ fn test_gen_param_to_c_named_handle_uses_zero_sentinel() {
             ffi_prefix: "sample",
             opaque_names: &std::collections::HashSet::new(),
             ffi_param_enum_names: &std::collections::HashSet::new(),
+            enum_names: &std::collections::HashSet::new(),
         },
     );
 
@@ -490,6 +493,7 @@ fn a_vec_param_normalizes_a_nil_slice_to_the_empty_array_rust_emits() {
             ffi_prefix: "krz",
             opaque_names: &opaque,
             ffi_param_enum_names: &ffi_param_enum_names,
+            enum_names: &std::collections::HashSet::new(),
         },
     );
 
@@ -526,6 +530,7 @@ fn a_map_param_normalizes_a_nil_map_to_the_empty_object_rust_emits() {
             ffi_prefix: "krz",
             opaque_names: &opaque,
             ffi_param_enum_names: &ffi_param_enum_names,
+            enum_names: &std::collections::HashSet::new(),
         },
     );
 
@@ -555,6 +560,7 @@ fn an_optional_vec_param_preserves_a_nil_value_as_json_null() {
             ffi_prefix: "krz",
             opaque_names: &opaque,
             ffi_param_enum_names: &ffi_param_enum_names,
+            enum_names: &std::collections::HashSet::new(),
         },
     );
 
@@ -587,6 +593,7 @@ fn an_optional_map_param_preserves_a_nil_value_as_json_null() {
             ffi_prefix: "krz",
             opaque_names: &opaque,
             ffi_param_enum_names: &ffi_param_enum_names,
+            enum_names: &std::collections::HashSet::new(),
         },
     );
 
@@ -617,6 +624,7 @@ fn a_json_param_keeps_a_null_value_intact() {
             ffi_prefix: "krz",
             opaque_names: &opaque,
             ffi_param_enum_names: &ffi_param_enum_names,
+            enum_names: &std::collections::HashSet::new(),
         },
     );
 

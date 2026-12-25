@@ -265,7 +265,7 @@ fn gen_function_wrapper_impl(
     bridge_param_names: &HashSet<String>,
     bridge_type_aliases: &HashSet<String>,
     value_only_types: &std::collections::HashSet<String>,
-    _enum_names: &std::collections::HashSet<String>,
+    enum_names: &std::collections::HashSet<String>,
     ffi_param_enum_names: &std::collections::HashSet<String>,
     reserved_type_names: &HashSet<String>,
     large_types: &std::collections::HashSet<String>,
@@ -343,6 +343,7 @@ fn gen_function_wrapper_impl(
                 ffi_prefix,
                 opaque_names,
                 ffi_param_enum_names,
+                enum_names,
             },
         ));
     }

@@ -4,3 +4,6 @@
 		defer C.free(unsafe.Pointer({{ c_name }}Str))
 		{{ c_name }} = C.{{ ffi_prefix }}_{{ enum_snake }}_from_str({{ c_name }}Str)
 	}
+	if {{ go_param }} != nil && {{ c_name }} < 0 {
+		{{ err_action }}
+	}
