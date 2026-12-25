@@ -1,1 +1,1 @@
-    let {{ name }}_cstring = std::ffi::CString::new(ctx.{{ name }}.as_ref()).unwrap_or_default();
+    let {{ name }}_cstring = std::ffi::CString::new(ctx.{{ name }}.as_bytes()).unwrap_or_default();

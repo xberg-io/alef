@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- FFI: a visitor context with a `String` field now compiles. The generated `ctx.{field}.as_ref()` was ambiguous for
+  `String`; only types such as `Cow<str>` built.
+
 ## [1.1.0] - 2026-12-25
 
 ### Changed (BREAKING)
