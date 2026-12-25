@@ -68,6 +68,14 @@ fn apply_param_newtype_argument(expr: &str, param: &ParamDef, promoted: bool) ->
     }
 }
 
+/// The argument for an optional opaque handle, which the binding holds as `inner: Arc<T>`.
+///
+/// A borrowing callee takes `Option<&T>`, and no deref coercion reaches inside an `Option`.
+fn opaque_optional_arg(p: &ParamDef) -> String {
+    let inner = if p.is_ref { "&*v.inner" } else { "&v.inner" };
+    format!("{}.as_ref().map(|v| {inner})", p.name)
+}
+
 /// Per-parameter call-argument expressions, before joining. Use this when callers must pair each
 /// expression with its source param (e.g. building `field: <expr>` struct literals) so there is no
 /// need to re-split a comma-joined string. [`gen_call_args`] is `gen_call_args_vec(..).join(", ")`.
@@ -99,7 +107,7 @@ fn gen_call_args_vec_inner(params: &[ParamDef], opaque_types: &AHashSet<String>,
             match &p.ty {
                 TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
                     if p.optional {
-                        format!("{}.as_ref().map(|v| &v.inner)", p.name)
+                        opaque_optional_arg(p)
                     } else if promoted {
                         format!("{}{}.inner.as_ref()", p.name, unwrap_suffix)
                     } else {
@@ -417,7 +425,7 @@ fn gen_call_args_with_let_bindings_inner(
             match &p.ty {
                 TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
                     if p.optional {
-                        format!("{}.as_ref().map(|v| &v.inner)", p.name)
+                        opaque_optional_arg(p)
                     } else if promoted {
                         format!("{}{}.inner.as_ref()", p.name, unwrap_suffix)
                     } else {

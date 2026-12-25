@@ -139,6 +139,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   converted, and a negative value fails with the parameter name. The Dart facade, which takes a `Duration`, did not
   compile either and now passes milliseconds (#1241).
 - Dart: the `RangeError` for a `u64` outside its range now names the field or parameter (#1241).
+- A function taking an optional borrowed opaque handle (`Option<&T>`) generated a binding that did not compile
+  (#1239).
 
 ## [1.1.0] - 2026-12-25
 
