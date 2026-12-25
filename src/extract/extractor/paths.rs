@@ -213,7 +213,10 @@ pub(super) fn apply_parent_reexport_shortening(
 
     if let Some(ReexportKind::Names(names)) = reexport_map.get(mod_name) {
         reexported_names.extend(names.iter().cloned());
-    } else if matches!(reexport_map.get(mod_name), Some(ReexportKind::Glob)) {
+    } else if matches!(
+        reexport_map.get(mod_name),
+        Some(ReexportKind::Glob | ReexportKind::NestedGlob(_))
+    ) {
         let parent_module_path = module_path.rsplit_once("::").map(|(p, _)| p).unwrap_or("");
         let parent_prefix = if parent_module_path.is_empty() {
             crate_name.to_string()

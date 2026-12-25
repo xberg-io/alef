@@ -460,7 +460,12 @@ pub(crate) fn extract_module(
     let mod_name = item_mod.ident.to_string();
 
     let reexport_kind = reexport_map.get(&mod_name);
-    let has_glob_reexport = matches!(reexport_kind, Some(ReexportKind::Glob));
+    // `pub use module::child::*` publishes `child`, not `module`: a public `module` keeps its path. ~keep
+    let has_glob_reexport = match reexport_kind {
+        Some(ReexportKind::Glob) => true,
+        Some(ReexportKind::NestedGlob(_)) => !super::helpers::is_pub(&item_mod.vis),
+        _ => false,
+    };
 
     let new_module_path = if has_glob_reexport {
         module_path.to_string()
@@ -481,6 +486,7 @@ pub(crate) fn extract_module(
 
     let named_reexports = match reexport_kind {
         Some(ReexportKind::Names(names)) => Some(names),
+        Some(ReexportKind::NestedGlob(names)) if !has_glob_reexport => Some(names),
         _ => None,
     };
     let (types_before, enums_before, errors_before, fns_before) = if named_reexports.is_some() {

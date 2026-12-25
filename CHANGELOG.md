@@ -91,6 +91,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `pub use module::child::*` no longer moves a public `module`'s own items to the crate root, where generated
+  bindings could not name them and `#[doc(hidden)]` on the module was lost.
 - FFI: `{function}_len` returned a stale length after a free function's `_cancellable` or `_owned` sibling
   returned a string; the sibling now records the length under the primary function's name.
 - Python: the native `__init__` stub typed `bytes` parameters as `bytes` only, so the generated facade, which can

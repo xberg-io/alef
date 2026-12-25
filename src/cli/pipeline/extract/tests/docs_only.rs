@@ -196,6 +196,15 @@ pub mod prelude {
 
     let hidden: Vec<&str> = api.docs_only.hidden_names.iter().map(String::as_str).collect();
     assert_eq!(hidden, ["StillHidden"]);
+    let still_hidden = api
+        .types
+        .iter()
+        .find(|ty| ty.name == "StillHidden")
+        .expect("StillHidden");
+    assert_eq!(
+        still_hidden.rust_path, "sample::internals::StillHidden",
+        "a glob of a child module must not move the parent's own items to the crate root"
+    );
 }
 
 #[test]
