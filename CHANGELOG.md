@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `backends::csharp::trait_bridge::gen_trait_bridges_file_with_opaque` takes the API surface. `gen_trait_bridges_file`
   keeps its signature but has no surface to read, so it skips visitor bridges with a warning. Generated bindings are
   unaffected.
+### Added
+
+- Kotlin/Native: free functions that take or return a struct or a data enum are now generated. Values cross the C ABI as
+  serde JSON through codecs written into the bindings, with no new dependency. A type whose JSON shape the generator
+  cannot reproduce (`serde(flatten)`, `serde(with)`, `serde(skip)`, untagged enums, container conversions, private or
+  cfg-stripped fields) is still left out, as is a mutated struct parameter. Multiplatform bindings are unchanged.
 
 ### Fixed
 

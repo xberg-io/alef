@@ -9,6 +9,20 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use quote::ToTokens;
 
+/// The names of the functions `lib_rs` defines at its top level; none when it does not parse.
+pub(super) fn function_names(lib_rs: &str) -> BTreeSet<String> {
+    let Ok(file) = syn::parse_file(lib_rs) else {
+        return BTreeSet::new();
+    };
+    file.items
+        .into_iter()
+        .filter_map(|item| match item {
+            syn::Item::Fn(function) => Some(function.sig.ident.to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Fails when a free function's symbol is defined more often than there are free functions of that
 /// name, under the same `cfg` attributes: another wrapper took it.
 ///

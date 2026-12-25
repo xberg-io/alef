@@ -74,7 +74,7 @@ fn should_pass_every_converted_shape_from_kotlin_native() {
         .current_dir(root));
 
     let output = run(Command::new(root.join("probe.kexe")).env("LD_LIBRARY_PATH", &lib));
-    assert_eq!(output.trim_end(), "kotlin/native: 54 checks passed");
+    assert_eq!(output.trim_end(), "kotlin/native: 72 checks passed");
 }
 
 /// CI installs the compiler version the generated Gradle build asks for.

@@ -1,5 +1,10 @@
+import unconfigured.alef.Beside
+import unconfigured.alef.Inline
+import unconfigured.alef.Outer
 import unconfigured.alef.Pace
 import unconfigured.alef.SampleCore as api
+import unconfigured.alef.Settings
+import unconfigured.alef.Shelf
 import unconfigured.alef.Tone
 
 private var checks = 0
@@ -76,6 +81,25 @@ fun main() {
     api.touch(1)
     throws { api.touch(0) }
     throws { api.refuse() }
+
+    // Structs and data enums cross as their serde JSON.
+    val shelf = Shelf(
+        bigCount = -1L, small = -1, ratio = 0.5, enabled = true, title = "a \"b\"\nc é", note = null,
+        tags = listOf("x", "y"), blob = byteArrayOf(0, -1), wait = 1500L, pace = Pace.SLOW_LANE,
+        inner = Settings(7), weights = mapOf("k" to -3),
+    )
+    val echoed = api.echoShelf(shelf)
+    check(echoed.copy(blob = shelf.blob), shelf)
+    check(echoed.blob.toList(), shelf.blob.toList())
+    check(api.shelfSizes(shelf.copy(tags = emptyList())), "0 2 1.5s")
+    check(api.echoShelf(shelf.copy(tags = emptyList(), note = "n", inner = null)).note, "n")
+    check(api.maybeShelf(null), null)
+    check(api.maybeShelf(shelf)?.bigCount, -1L)
+    check(api.readLevel(Settings(9)), 9)
+    listOf(Outer.Empty, Outer.Count(-1), Outer.Pair(2, "p"), Outer.Holding(Settings(3)), Outer.Named("f", null))
+        .forEach { check(api.echoOuter(it), it) }
+    listOf(Inline.Nothing, Inline.Wrapped(Settings(4)), Inline.Spelled("w")).forEach { check(api.echoInline(it), it) }
+    listOf(Beside.Off, Beside.Level(-1), Beside.Both(Long.MIN_VALUE, false)).forEach { check(api.echoBeside(it), it) }
 
     println("kotlin/native: $checks checks passed")
 }

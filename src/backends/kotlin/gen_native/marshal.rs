@@ -7,6 +7,7 @@
 
 use std::collections::BTreeSet;
 
+use super::codec::Records;
 use super::native_type_str;
 use crate::backends::kotlin::gen_bindings::{to_lower_camel, to_screaming_snake};
 use crate::codegen::c_consumer;
@@ -31,7 +32,7 @@ pub(crate) fn peel(ty: &TypeRef) -> (&TypeRef, bool) {
 }
 
 /// The C arguments for one parameter. Byte slices take a pointer and a length.
-pub(super) fn c_args(p: &ParamDef, enums: &[EnumDef]) -> Result<Vec<String>, String> {
+pub(super) fn c_args(p: &ParamDef, enums: &[EnumDef], records: &Records<'_>) -> Result<Vec<String>, String> {
     let name = to_lower_camel(&p.name);
     let (ty, wrapped) = peel(&p.ty);
     let optional = wrapped || p.optional;
@@ -58,9 +59,38 @@ pub(super) fn c_args(p: &ParamDef, enums: &[EnumDef]) -> Result<Vec<String>, Str
                 format!("{name}.toC()")
             }
         }
+        TypeRef::Named(type_name) if records.get(type_name).is_some_and(|record| record.from_json) => {
+            if p.is_mut {
+                return Err(format!("parameter `{}` is mutated, which a copy would lose", p.name));
+            }
+            handle_local(p)
+        }
         _ => return Err(format!("parameter `{}` has a type with no C conversion", p.name)),
     };
     Ok(vec![arg])
+}
+
+fn handle_local(p: &ParamDef) -> String {
+    format!("_{}", p.name)
+}
+
+/// The statement building the handle of a struct or data enum parameter, and the one freeing it.
+pub(super) fn handle_setup(p: &ParamDef, enums: &[EnumDef], records: &Records<'_>) -> Option<(String, String)> {
+    let (TypeRef::Named(type_name), wrapped) = peel(&p.ty) else {
+        return None;
+    };
+    if unit_enum(type_name, enums).is_some() || records.get(type_name).is_none() {
+        return None;
+    }
+    let local = handle_local(p);
+    let access = if wrapped || p.optional { "?." } else { "." };
+    let setup = format!(
+        "val {local} = alefHandle({}{access}alefEncode(), {{ {}(it) }})",
+        to_lower_camel(&p.name),
+        records.symbol(type_name, "from_json"),
+    );
+    let free = format!("if ({local} != 0uL) {}({local})", records.symbol(type_name, "free"));
+    Some((setup, free))
 }
 
 /// An unsigned argument. The C ABI takes an absent one as the type's maximum.
@@ -105,6 +135,8 @@ pub(crate) enum ReturnKind<'a> {
     Bytes,
     /// A handle to a unit enum.
     Enum(&'a EnumDef),
+    /// A handle to a struct or data enum, read through its JSON.
+    Record(String),
 }
 
 pub(crate) struct Return<'a> {
@@ -113,7 +145,11 @@ pub(crate) struct Return<'a> {
     pub(crate) kotlin_type: String,
 }
 
-pub(crate) fn classify_return<'a>(return_type: &TypeRef, enums: &'a [EnumDef]) -> Result<Return<'a>, String> {
+pub(crate) fn classify_return<'a>(
+    return_type: &TypeRef,
+    enums: &'a [EnumDef],
+    records: &Records<'_>,
+) -> Result<Return<'a>, String> {
     let (ty, optional) = peel(return_type);
     let nested = matches!(return_type, TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Optional(_)));
     let (kind, kotlin_type) = match ty {
@@ -128,6 +164,9 @@ pub(crate) fn classify_return<'a>(return_type: &TypeRef, enums: &'a [EnumDef]) -
         TypeRef::Bytes if !nested => (ReturnKind::Bytes, "ByteArray".to_owned()),
         TypeRef::Named(name) if !nested => match unit_enum(name, enums).filter(|en| en.has_serde) {
             Some(en) => (ReturnKind::Enum(en), en.name.clone()),
+            None if records.get(name).is_some_and(|record| record.to_json) => {
+                (ReturnKind::Record(name.clone()), name.clone())
+            }
             None => return Err(format!("return type `{name}` has no C conversion")),
         },
         _ => return Err("the return type has no C conversion".to_owned()),
@@ -162,7 +201,7 @@ fn scalar_suffix(prim: &PrimitiveType) -> &'static str {
 }
 
 /// The expression yielding the Kotlin value from `_result` (or the byte out-parameters).
-pub(super) fn return_expr(ret: &Return<'_>, prefix: &str) -> String {
+pub(super) fn return_expr(ret: &Return<'_>, prefix: &str, records: &Records<'_>) -> String {
     let free_string = c_consumer::free_string_symbol(prefix);
     let required = if ret.optional { "" } else { "!!" };
     match &ret.kind {
@@ -178,6 +217,18 @@ pub(super) fn return_expr(ret: &Return<'_>, prefix: &str) -> String {
             dot = if ret.optional { "?." } else { "." },
         ),
         ReturnKind::Enum(en) => format!("{}(_result){required}", from_c_name(&en.name)),
+        ReturnKind::Record(name) => {
+            let decoded = format!(
+                "alefTake(_result, {{ {}(it) }}, {{ {}(it) }})?.let {{ alefDecode{name}(it) }}",
+                records.symbol(name, "to_json"),
+                records.symbol(name, "free"),
+            );
+            if ret.optional {
+                decoded
+            } else {
+                format!("({decoded})!!")
+            }
+        }
     }
 }
 
@@ -206,7 +257,7 @@ pub(super) fn enum_helpers<'a>(
         if let Ok(Return {
             kind: ReturnKind::Enum(en),
             ..
-        }) = classify_return(&f.return_type, enums)
+        }) = classify_return(&f.return_type, enums, &Records::default())
         {
             returned.insert(en.name.as_str());
         }
@@ -285,11 +336,11 @@ mod tests {
         let u32_type = TypeRef::Primitive(PrimitiveType::U32);
 
         assert_eq!(
-            c_args(&param(u32_type.clone(), false), &[]).unwrap(),
+            c_args(&param(u32_type.clone(), false), &[], &Records::default()).unwrap(),
             ["value.toUInt()"]
         );
         assert_eq!(
-            c_args(&param(u32_type, true), &[]).unwrap(),
+            c_args(&param(u32_type, true), &[], &Records::default()).unwrap(),
             ["value?.toUInt() ?: UInt.MAX_VALUE"]
         );
     }
@@ -303,7 +354,10 @@ mod tests {
             ..FunctionDef::default()
         };
 
-        assert_eq!(c_args(&function.params[0], &enums).unwrap(), ["value?.toC() ?: -1"]);
+        assert_eq!(
+            c_args(&function.params[0], &enums, &Records::default()).unwrap(),
+            ["value?.toC() ?: -1"]
+        );
         let helpers = enum_helpers([&function], &enums, "sample");
         assert!(
             helpers.contains("private fun Pace.toC(): Int = sample_pace_from_str("),
@@ -317,7 +371,7 @@ mod tests {
     fn should_refuse_a_struct_parameter_and_return() {
         let settings = TypeRef::Named("Settings".to_owned());
 
-        assert!(c_args(&param(settings.clone(), false), &[]).is_err());
-        assert!(classify_return(&settings, &[]).is_err());
+        assert!(c_args(&param(settings.clone(), false), &[], &Records::default()).is_err());
+        assert!(classify_return(&settings, &[], &Records::default()).is_err());
     }
 }

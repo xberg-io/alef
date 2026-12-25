@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use crate::backends::kotlin::gen_bindings::{to_lower_camel, to_pascal_case};
 use crate::backends::kotlin::gen_mpp_jvm;
 use crate::backends::kotlin::gen_native::{
-    FILE_OPT_IN, cinterop_def, emit_native_object, native_build_gradle, native_types, peel, visible_enums,
+    FILE_OPT_IN, Records, cinterop_def, emit_native_object, native_build_gradle, native_types, peel, visible_enums,
     wrapper_signature,
 };
 
@@ -285,6 +285,7 @@ fn emit_native_actual(api: &ApiSurface, config: &ResolvedCrateConfig) -> String 
         "actual",
         &functions,
         &enums,
+        &Records::default(),
         api,
         config,
     );

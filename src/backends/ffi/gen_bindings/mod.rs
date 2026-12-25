@@ -16,9 +16,18 @@ use crate::core::backend::{
 };
 use crate::core::config::{Language, OutputLayout, ResolvedCrateConfig};
 use crate::core::ir::ApiSurface;
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use helpers::{cbindgen_exclude_type_names, gen_build_rs, gen_cbindgen_toml};
+
+/// The C functions the FFI crate generated for `api` defines, for backends that call them
+/// directly and must not name one it left out.
+pub(crate) fn exported_symbols(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<BTreeSet<String>> {
+    let sorted = crate::backends::ir_order::with_sorted_items(api);
+    let lib_rs = lib_rs::gen_lib_rs(&sorted, &config.ffi_prefix(), config)?;
+    Ok(duplicate_exports::function_names(&lib_rs))
+}
 
 pub struct FfiBackend;
 

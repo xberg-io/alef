@@ -6,11 +6,13 @@
 //! as the single source of truth for symbol names and linking directives.
 
 pub(crate) mod cinterop_def;
+mod codec;
 mod marshal;
 pub(crate) mod native_build_gradle;
 pub(crate) mod native_types;
 mod result_presence;
 
+pub(crate) use codec::Records;
 pub(crate) use marshal::{ReturnKind, classify_return, enum_variants, peel};
 
 use crate::codegen::c_consumer;
@@ -107,11 +109,19 @@ fn emit_kotlin_source(api: &ApiSurface, config: &ResolvedCrateConfig) -> String 
         .filter(|f| !exclude_functions.contains(f.name.as_str()))
         .collect();
 
+    let enums = visible_enums(api, config);
+    let exports = crate::backends::ffi::gen_bindings::exported_symbols(api, config).unwrap_or_else(|error| {
+        tracing::warn!(%error, "no FFI symbols: structs and data enums are left out of the Kotlin/Native bindings");
+        Default::default()
+    });
+    let excluded: Vec<String> = exclude_types.iter().map(|name| (*name).to_owned()).collect();
+    let records = Records::new(api, &enums, &excluded, &config.ffi_prefix(), &exports);
     body.push_str(&emit_native_object(
         "object_declaration.jinja",
         "",
         &visible_functions,
-        &visible_enums(api, config),
+        &enums,
+        &records,
         api,
         config,
     ));
@@ -140,6 +150,18 @@ fn emit_kotlin_source(api: &ApiSurface, config: &ResolvedCrateConfig) -> String 
 pub(crate) const FILE_OPT_IN: &str =
     "@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, ExperimentalUnsignedTypes::class)\n\n";
 
+/// The structs and data enums `functions` pass or return.
+fn used_records(functions: &[&FunctionDef], records: &Records<'_>) -> std::collections::BTreeSet<String> {
+    functions
+        .iter()
+        .flat_map(|f| f.params.iter().map(|p| &p.ty).chain([&f.return_type]))
+        .filter_map(|ty| match marshal::peel(ty).0 {
+            TypeRef::Named(name) if records.get(name).is_some() => Some(name.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The enums a function may pass or return: those `[crates.kotlin]` does not exclude.
 pub(crate) fn visible_enums(api: &ApiSurface, config: &ResolvedCrateConfig) -> Vec<EnumDef> {
     let excluded = config.kotlin.as_ref().map_or(&[][..], |kotlin| &kotlin.exclude_types);
@@ -155,10 +177,12 @@ pub(crate) fn visible_enums(api: &ApiSurface, config: &ResolvedCrateConfig) -> V
 /// The Multiplatform `expect`, native `actual` and JVM `actual` declarations must be identical, so
 /// all three take them from here. ~keep
 pub(crate) fn wrapper_signature(f: &FunctionDef, enums: &[EnumDef]) -> Result<(Vec<String>, String), String> {
+    // The Multiplatform layout carries no structs or data enums: its JVM side has no conversion.
+    let records = Records::default();
     for p in &f.params {
-        marshal::c_args(p, enums)?;
+        marshal::c_args(p, enums, &records)?;
     }
-    let ret = marshal::classify_return(&f.return_type, enums)?;
+    let ret = marshal::classify_return(&f.return_type, enums, &records)?;
     Ok((f.params.iter().map(format_native_param).collect(), ret.kotlin_type))
 }
 
@@ -170,6 +194,7 @@ pub(crate) fn emit_native_object(
     modifier: &str,
     functions: &[&FunctionDef],
     enums: &[EnumDef],
+    records: &Records<'_>,
     api: &ApiSurface,
     config: &ResolvedCrateConfig,
 ) -> String {
@@ -190,7 +215,16 @@ pub(crate) fn emit_native_object(
         let result = if ffi_excluded.contains(&f.name) {
             Err("the FFI crate excludes it".to_owned())
         } else {
-            emit_native_function(f, modifier, &prefix, &api.errors, &taxonomy, enums, &mut out)
+            {
+                let target = Crate {
+                    prefix: &prefix,
+                    errors: &api.errors,
+                    taxonomy: &taxonomy,
+                    enums,
+                    records,
+                };
+                emit_native_function(f, modifier, target, &mut out)
+            }
         };
         match result {
             Ok(()) => emitted.push(f),
@@ -202,25 +236,40 @@ pub(crate) fn emit_native_object(
         out.push('\n');
     }
     out.push_str("}\n\n");
-    out.push_str(&marshal::enum_helpers(emitted, enums, &prefix));
+    out.push_str(&marshal::enum_helpers(emitted.iter().copied(), enums, &prefix));
+    out.push_str(&records.emit(&used_records(&emitted, records)));
     out
 }
 
+/// What every wrapper of one crate is emitted against.
+#[derive(Clone, Copy)]
+struct Crate<'a> {
+    prefix: &'a str,
+    errors: &'a [crate::core::ir::ErrorDef],
+    taxonomy: &'a [crate::core::ir::ErrorTaxonomy],
+    enums: &'a [EnumDef],
+    records: &'a Records<'a>,
+}
+
 /// `modifier` precedes `fun`: empty, or `actual` with `suspend` where the function is async.
-fn emit_native_function(
-    f: &FunctionDef,
-    modifier: &str,
-    prefix: &str,
-    errors: &[crate::core::ir::ErrorDef],
-    taxonomy: &[crate::core::ir::ErrorTaxonomy],
-    enums: &[EnumDef],
-    out: &mut String,
-) -> Result<(), String> {
+fn emit_native_function(f: &FunctionDef, modifier: &str, target: Crate<'_>, out: &mut String) -> Result<(), String> {
+    let Crate {
+        prefix,
+        errors,
+        taxonomy,
+        enums,
+        records,
+    } = target;
     let mut c_args = Vec::new();
     for p in &f.params {
-        c_args.extend(marshal::c_args(p, enums)?);
+        c_args.extend(marshal::c_args(p, enums, records)?);
     }
-    let ret = marshal::classify_return(&f.return_type, enums)?;
+    let ret = marshal::classify_return(&f.return_type, enums, records)?;
+    let handles: Vec<(String, String)> = f
+        .params
+        .iter()
+        .filter_map(|p| marshal::handle_setup(p, enums, records))
+        .collect();
 
     emit_function_doc(f, out);
     let params: Vec<String> = f.params.iter().map(format_native_param).collect();
@@ -241,6 +290,9 @@ fn emit_native_function(
         },
     ));
     out.push_str("        return memScoped {\n");
+    for (setup, _) in &handles {
+        out.push_str(&format!("            {setup}\n            try {{\n"));
+    }
 
     let presence = result_presence::presence_capture(&f.return_type, &c_fn, &c_args);
     if let Some(capture) = &presence {
@@ -271,7 +323,7 @@ fn emit_native_function(
     if f.error_type.is_some() {
         emit_native_error_handling(f, prefix, errors, taxonomy, out);
     }
-    let expr = marshal::return_expr(&ret, prefix);
+    let expr = marshal::return_expr(&ret, prefix, records);
     let expr = if presence.is_some() {
         result_presence::presence_conditional(&expr)
     } else {
@@ -283,6 +335,11 @@ fn emit_native_function(
             expr => expr,
         },
     ));
+    for (_, free) in handles.iter().rev() {
+        out.push_str(&format!(
+            "            }} finally {{\n                {free}\n            }}\n"
+        ));
+    }
     out.push_str("        }\n");
     out.push_str("    }\n");
     Ok(())
@@ -436,10 +493,13 @@ mod typed_error_tests {
         emit_native_function(
             &function,
             "",
-            "sample",
-            std::slice::from_ref(&error),
-            std::slice::from_ref(&taxonomy),
-            &[],
+            Crate {
+                prefix: "sample",
+                errors: std::slice::from_ref(&error),
+                taxonomy: std::slice::from_ref(&taxonomy),
+                enums: &[],
+                records: &Default::default(),
+            },
             &mut output,
         )
         .expect("supported shape");
@@ -481,10 +541,13 @@ mod typed_error_tests {
         emit_native_function(
             &function,
             "",
-            "sample",
-            std::slice::from_ref(&error),
-            &[],
-            &[],
+            Crate {
+                prefix: "sample",
+                errors: std::slice::from_ref(&error),
+                taxonomy: &[],
+                enums: &[],
+                records: &Default::default(),
+            },
             &mut output,
         )
         .expect("supported shape");
@@ -515,7 +578,7 @@ mod duration_argument_tests {
     #[test]
     fn should_send_the_maximum_when_an_optional_duration_is_absent() {
         assert_eq!(
-            c_args(&duration(true), &[]).expect("supported"),
+            c_args(&duration(true), &[], &Default::default()).expect("supported"),
             ["retryAfter?.toULong() ?: ULong.MAX_VALUE"]
         );
     }
@@ -523,7 +586,7 @@ mod duration_argument_tests {
     #[test]
     fn should_convert_a_required_duration_to_the_unsigned_c_type() {
         assert_eq!(
-            c_args(&duration(false), &[]).expect("supported"),
+            c_args(&duration(false), &[], &Default::default()).expect("supported"),
             ["retryAfter.toULong()"]
         );
     }

@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use crate::backends::kotlin::gen_bindings::to_lower_camel;
-use crate::backends::kotlin::gen_native::{ReturnKind, classify_return, enum_variants, peel};
+use crate::backends::kotlin::gen_native::{Records, ReturnKind, classify_return, enum_variants, peel};
 use crate::core::ir::{EnumDef, FunctionDef, TypeRef};
 
 /// The call into the facade, converting the enums on the way in and out.
@@ -25,7 +25,7 @@ pub(super) fn call(f: &FunctionDef, enums: &[EnumDef], bridge: &str) -> String {
         })
         .collect();
     let call = format!("{bridge}.{}({})", to_lower_camel(&f.name), args.join(", "));
-    let Ok(ret) = classify_return(&f.return_type, enums) else {
+    let Ok(ret) = classify_return(&f.return_type, enums, &Records::default()) else {
         return call;
     };
     match ret.kind {
