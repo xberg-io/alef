@@ -12,6 +12,32 @@ pub(in crate::backends::napi::gen_bindings) fn gen_run_local_helper() -> String 
     crate::backends::napi::template_env::render("run_local_helper.rs.jinja", crate::alef_context! {})
 }
 
+/// The wrapper's parameter type and the core type it converts into. A primitive has no `Js` class.
+fn param_types(param_type: &str, core_crate: &str) -> (String, String) {
+    let primitive = match param_type {
+        "bool" | "i8" | "i16" | "i32" | "u8" | "u16" | "u32" | "f32" | "f64" | "String" => Some(param_type),
+        "i64" => Some("AlefNapiInt64"),
+        "u64" => Some("AlefNapiUint64"),
+        "usize" => Some("AlefNapiUsize"),
+        _ => None,
+    };
+    match primitive {
+        Some(wrapper) => (wrapper.to_string(), param_type.to_string()),
+        None if param_type.contains("::") => (format!("Js{param_type}"), param_type.to_string()),
+        None => (format!("Js{param_type}"), format!("{core_crate}::{param_type}")),
+    }
+}
+
+/// The 64-bit wrappers are newtypes over the core type; everything else converts.
+fn core_conversion(name: &str, wrapper: &str, core_type: &str) -> String {
+    let value = if wrapper.starts_with("AlefNapi") {
+        format!("{name}.0")
+    } else {
+        format!("{name}.into()")
+    };
+    format!("    let core_{name}: {core_type} = {value};")
+}
+
 /// Rust parameters, core conversions and core call arguments of an adapter's wrapper.
 fn adapter_params(
     adapter: &crate::core::config::AdapterConfig,
@@ -108,17 +134,9 @@ fn adapter_params(
                     for param in &adapter.params {
                         let param_name = &param.name;
                         let param_type = &param.ty;
-                        let js_type = format!("Js{param_type}");
+                        let (js_type, core_type) = param_types(param_type, core_crate);
                         param_parts.push(format!("{param_name}: {js_type}"));
-                        let core_type = if param_type.contains("::") {
-                            param_type.clone()
-                        } else {
-                            format!("{core_crate}::{param_type}")
-                        };
-                        param_conversions.push(format!(
-                            "    let core_{}: {} = {}.into();",
-                            param_name, core_type, param_name
-                        ));
+                        param_conversions.push(core_conversion(param_name, &js_type, &core_type));
                     }
                     let core_params_list = adapter
                         .params
@@ -134,17 +152,9 @@ fn adapter_params(
                 for param in &adapter.params {
                     let param_name = &param.name;
                     let param_type = &param.ty;
-                    let js_type = format!("Js{param_type}");
+                    let (js_type, core_type) = param_types(param_type, core_crate);
                     param_parts.push(format!("{param_name}: {js_type}"));
-                    let core_type = if param_type.contains("::") {
-                        param_type.clone()
-                    } else {
-                        format!("{core_crate}::{param_type}")
-                    };
-                    param_conversions.push(format!(
-                        "    let core_{}: {} = {}.into();",
-                        param_name, core_type, param_name
-                    ));
+                    param_conversions.push(core_conversion(param_name, &js_type, &core_type));
                 }
                 let core_params_list = adapter
                     .params
@@ -160,17 +170,9 @@ fn adapter_params(
             for param in &adapter.params {
                 let param_name = &param.name;
                 let param_type = &param.ty;
-                let js_type = format!("Js{param_type}");
+                let (js_type, core_type) = param_types(param_type, core_crate);
                 param_parts.push(format!("{param_name}: {js_type}"));
-                let core_type = if param_type.contains("::") {
-                    param_type.clone()
-                } else {
-                    format!("{core_crate}::{param_type}")
-                };
-                param_conversions.push(format!(
-                    "    let core_{}: {} = {}.into();",
-                    param_name, core_type, param_name
-                ));
+                param_conversions.push(core_conversion(param_name, &js_type, &core_type));
             }
             let core_params_list = adapter
                 .params
@@ -187,17 +189,9 @@ fn adapter_params(
         for param in &adapter.params {
             let param_name = &param.name;
             let param_type = &param.ty;
-            let js_type = format!("Js{param_type}");
+            let (js_type, core_type) = param_types(param_type, core_crate);
             param_parts.push(format!("{param_name}: {js_type}"));
-            let core_type = if param_type.contains("::") {
-                param_type.clone()
-            } else {
-                format!("{core_crate}::{param_type}")
-            };
-            param_conversions.push(format!(
-                "    let core_{}: {} = {}.into();",
-                param_name, core_type, param_name
-            ));
+            param_conversions.push(core_conversion(param_name, &js_type, &core_type));
         }
 
         let core_params_list = adapter
@@ -249,7 +243,9 @@ fn declared_type(rust: &str, bigint: bool) -> String {
         "String" => "string".to_string(),
         "bool" => "boolean".to_string(),
         "JsBytes" => "Uint8Array".to_string(),
-        "i32" | "u8" | "u32" | "f64" | "AlefNapiInt64" | "AlefNapiUsize" => "number".to_string(),
+        "i8" | "i16" | "i32" | "u8" | "u16" | "u32" | "f32" | "f64" | "AlefNapiInt64" | "AlefNapiUsize" => {
+            "number".to_string()
+        }
         "AlefNapiUint64" if bigint => "bigint".to_string(),
         "AlefNapiUint64" => "number".to_string(),
         named => node_type_name(named.strip_prefix("Js").unwrap_or(named)).to_string(),
