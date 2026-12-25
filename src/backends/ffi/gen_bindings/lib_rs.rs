@@ -12,7 +12,7 @@ use crate::backends::ffi::gen_bindings::helpers::{
 use crate::backends::ffi::gen_bindings::last_error::gen_last_error;
 use crate::backends::ffi::gen_bindings::lib_setup::{
     build_lib_setup_context, crosses_borrowed_handle_boundary, function_param_bridge_for_visitor_callbacks,
-    has_trait_bridge_param, options_field_bridge_for_function,
+    has_trait_bridge_param, options_field_bridge_for_function, visitor_wrapped_function,
 };
 use crate::backends::ffi::gen_bindings::types::{
     gen_enum_free, gen_enum_from_i32, gen_enum_from_i32_rs_helper, gen_enum_from_json, gen_enum_to_i32,
@@ -687,8 +687,11 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
     // `#[cfg(feature = "X")]` plus a stub fallback under
     // `#[cfg(all(feature = "X-presets", not(feature = "X")))]`) are collapsed locally for the
     let ffi_functions = crate::backends::ffi::gen_bindings::functions::dedup_same_name_functions(&api.functions);
+    let wrapped_function = (visitor_callbacks_enabled && !has_options_field_bridge)
+        .then(|| visitor_wrapped_function(api, &active_trait_bridges))
+        .flatten();
     for func in &ffi_functions {
-        if ffi_exclude_functions.contains(&func.name) {
+        if ffi_exclude_functions.contains(&func.name) || wrapped_function == Some(func.name.as_str()) {
             continue;
         }
         let returns_owned_borrowed_handle = !func.returns_ref

@@ -332,6 +332,7 @@ fn parameter_bridge_ffi(core: &str) -> String {
 fn should_skip_not_fail_an_unusable_visitor_on_a_function_parameter_bridge() {
     let usable = parameter_bridge_ffi(PARAMETER_CORE);
     assert!(usable.contains("demo_kit_visitor_create"), "{usable}");
+    assert_eq!(usable.matches("fn demo_kit_convert(").count(), 1, "{usable}");
 
     let core = PARAMETER_CORE.replace(
         "#[derive(Default)]\npub enum Outcome {\n    #[default]\n",

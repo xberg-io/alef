@@ -119,6 +119,14 @@ where
     Some((site.param, site.options_type))
 }
 
+/// The function whose `{prefix}_{name}` symbol the function-parameter visitor wrapper defines, so the
+/// free function loop must not define it too.
+pub(super) fn visitor_wrapped_function<'a>(api: &'a ApiSurface, bridges: &'a [TraitBridgeConfig]) -> Option<&'a str> {
+    let (bridge, function) = function_param_bridge_for_visitor_callbacks(api, bridges)?;
+    let has_trait = api.types.iter().any(|t| t.is_trait && t.name == bridge.trait_name);
+    has_trait.then_some(function.name.as_str())
+}
+
 pub(super) fn function_param_bridge_for_visitor_callbacks<'a>(
     api: &'a ApiSurface,
     trait_bridges: &'a [TraitBridgeConfig],
