@@ -377,11 +377,12 @@ fn the_hash_notice_renders_above_the_first_real_line_of_each_manifest() {
 
     // Ruby's two manifests keep `# frozen_string_literal: true` first: the magic comment is
     // only honoured at the top of the file.
-    for suffix in [".gemspec", "packages/ruby/Gemfile"] {
+    // rbcop requires a blank line after the magic comment in the Gemfile; the gemspec has none.
+    for (suffix, skipped) in [(".gemspec", 1), ("packages/ruby/Gemfile", 2)] {
         let content = manifest(&files, suffix);
         assert_eq!(content.lines().next(), Some("# frozen_string_literal: true"));
         assert_eq!(
-            content.lines().skip(1).take(2).collect::<Vec<_>>(),
+            content.lines().skip(skipped).take(2).collect::<Vec<_>>(),
             notice("[crates.ruby.dependency_versions]"),
             "in {suffix}"
         );
