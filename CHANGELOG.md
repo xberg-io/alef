@@ -37,9 +37,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   their receiver (the handle counts as consumed once the call is made, cancelled or not), async functions
   returning an optional scalar, and split-byte `_owned` and batch wrappers (#1244). The C ABI gains
   `_owned_cancellable` and `_cancellable_has_result` symbols.
-  Still without one: Node streaming calls and service entry points; the Node `*Async` variants of synchronous
-  functions, whose Rust call cannot be stopped once it runs; and Java and C# options-field-bridge and
-  trait-bridge wrappers.
+  Still without one: Node async service entry points, which generation now warns about, because the Node
+  service wrapper is not yet usable enough to test one; and the Node `*Async` variants of synchronous functions,
+  whose Rust call cannot be stopped once it runs. Trait registration functions are synchronous and
+  have nothing to cancel.
+- Node: streaming calls accept an `AbortSignal`. Aborting it cancels the opening call, or drops the Rust stream
+  and makes every further read reject with the abort reason (#1244).
+- Java and C#: async functions whose options carry a callback (`bind_via = "options_field"`) gain the
+  cancellable overload, with and without a callback attached (#1244).
 - Kotlin/Native: free functions that take or return a struct or a data enum are now generated. Values cross the C ABI as
   serde JSON through codecs written into the bindings, with no new dependency. A type whose JSON shape the generator
   cannot reproduce (`serde(flatten)`, `serde(with)`, `serde(skip)`, untagged enums, container conversions, private or
@@ -51,17 +56,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a field.
 - Python: a runtime test that cancelling an asyncio task drops the Rust future, for functions, methods and streams on
   both async runtimes. The bridge already did so (#1244).
-  functions, whose Rust call cannot be stopped once it runs. Trait registration functions are synchronous and
-  Still without one: Node service entry points; and the Node `*Async` variants of synchronous functions, whose
-  Rust call cannot be stopped once it runs. Trait registration functions are synchronous and
-  Still without one: Node async service entry points, which generation now warns about, because the Node
-  service wrapper is not yet usable enough to test one; and the Node `*Async` variants of synchronous functions,
-  whose Rust call cannot be stopped once it runs. Trait registration functions are synchronous and
-  have nothing to cancel.
-- Node: streaming calls accept an `AbortSignal`. Aborting it cancels the opening call, or drops the Rust stream
-  and makes every further read reject with the abort reason (#1244).
-- Java and C#: async functions whose options carry a callback (`bind_via = "options_field"`) gain the
-  cancellable overload, with and without a callback attached (#1244).
 
 ### Changed
 
