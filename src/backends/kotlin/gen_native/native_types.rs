@@ -9,7 +9,7 @@ use crate::core::ir::{EnumDef, ErrorDef, FieldDef, TypeDef};
 use super::native_type_str;
 use crate::backends::kotlin::gen_bindings::{kotlin_field_name, to_screaming_snake};
 
-pub(super) fn emit_native_type(ty: &TypeDef, out: &mut String) {
+pub(crate) fn emit_native_type(ty: &TypeDef, out: &mut String) {
     if !ty.doc.is_empty() {
         let doc_lines: Vec<String> = ty.doc.lines().map(ToString::to_string).collect();
         out.push_str(&crate::backends::kotlin::template_env::render(
@@ -73,7 +73,7 @@ pub(super) fn emit_native_type(ty: &TypeDef, out: &mut String) {
     out.push_str(")\n");
 }
 
-pub(super) fn emit_native_enum(en: &EnumDef, out: &mut String) {
+pub(crate) fn emit_native_enum(en: &EnumDef, out: &mut String) {
     if !en.doc.is_empty() {
         let doc_lines: Vec<String> = en.doc.lines().map(ToString::to_string).collect();
         out.push_str(&crate::backends::kotlin::template_env::render(
@@ -158,7 +158,7 @@ pub(super) fn emit_native_enum(en: &EnumDef, out: &mut String) {
     }
 }
 
-pub(super) fn emit_native_error(error: &ErrorDef, out: &mut String) {
+pub(crate) fn emit_native_error(error: &ErrorDef, out: &mut String) {
     if !error.doc.is_empty() {
         let doc_lines: Vec<String> = error.doc.lines().map(ToString::to_string).collect();
         out.push_str(&crate::backends::kotlin::template_env::render(

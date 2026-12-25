@@ -608,3 +608,52 @@ fn mpp_error_sealed_class_in_common_main() {
         jvm.content
     );
 }
+
+#[test]
+fn mpp_expect_and_actuals_declare_the_same_supported_functions() {
+    let config = make_mpp_config("demo");
+    let api = ApiSurface {
+        crate_name: "demo".to_owned(),
+        functions: vec![
+            make_function(
+                "greet",
+                vec![make_param("name", TypeRef::String)],
+                TypeRef::String,
+                true,
+            ),
+            make_function(
+                "consume",
+                vec![make_param("value", TypeRef::Named("Opaque".to_owned()))],
+                TypeRef::Unit,
+                false,
+            ),
+            make_function("list", vec![], TypeRef::Vec(Box::new(TypeRef::String)), false),
+        ],
+        ..Default::default()
+    };
+
+    let files = KotlinBackend.generate_bindings(&api, &config).expect("generates");
+    let source = |set: &str| {
+        files
+            .iter()
+            .find(|f| f.path.to_string_lossy().contains(set))
+            .expect("source set")
+            .content
+            .clone()
+    };
+
+    let (common, jvm, native) = (source("commonMain"), source("jvmMain"), source("nativeMain"));
+    assert!(common.contains("suspend fun greet(name: String): String"), "{common}");
+    assert!(jvm.contains("actual suspend fun greet(name: String): String"), "{jvm}");
+    assert!(jvm.contains("as Bridge") && jvm.contains(".DemoRs as Bridge"), "{jvm}");
+    assert!(
+        native.contains("actual suspend fun greet(name: String): String"),
+        "{native}"
+    );
+    for omitted in ["consume", "list"] {
+        assert!(common.contains(&format!("// `{omitted}` is not generated")), "{common}");
+        for content in [&common, &jvm, &native] {
+            assert!(!content.contains(&format!("fun {omitted}(")), "{content}");
+        }
+    }
+}

@@ -92,4 +92,7 @@ fn ci_installs_the_kotlin_version_the_generated_build_uses() {
     );
     assert!(step.contains(&version), "expected {version} in:\n{step}");
     assert!(step.contains("install-native: true"), "{step}");
+    // setup-kotlin reuses a cached install of the same version without adding Kotlin/Native. ~keep
+    let installs = workflow.matches(&version).count();
+    assert_eq!(installs, 1, "another step installs the same Kotlin version first");
 }

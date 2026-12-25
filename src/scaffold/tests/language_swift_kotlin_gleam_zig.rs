@@ -487,6 +487,10 @@ mode = "kmp"
     assert!(build_gradle.content.contains("jvm()"));
     assert!(build_gradle.content.contains("linuxX64"));
     assert!(build_gradle.content.contains("macosArm64"));
+    // A hyphenated crate name cannot be a Kotlin property name.
+    assert!(build_gradle.content.contains(r#"create("my-lib")"#));
+    assert!(!build_gradle.content.contains("val my-lib"));
+    assert!(build_gradle.content.contains("mavenCentral()"));
     assert!(
         files
             .iter()

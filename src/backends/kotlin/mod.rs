@@ -6,7 +6,8 @@
 //! Kotlin/Native and Kotlin Multiplatform paths are deferred to Phase 3.
 
 mod gen_bindings;
-mod gen_mpp;
+pub(crate) mod gen_mpp;
+mod gen_mpp_jvm;
 pub(crate) mod gen_native;
 pub mod naming;
 pub(crate) mod template_env;

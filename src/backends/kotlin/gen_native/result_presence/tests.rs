@@ -28,7 +28,7 @@ fn free_function(name: &str, return_type: TypeRef) -> FunctionDef {
 fn render(func: &FunctionDef) -> String {
     let mut out = String::new();
     // An unsupported shape emits nothing, which the assertions see as an absent companion call.
-    let _ = emit_native_function(func, PREFIX, &[], &[], &[], &mut out);
+    let _ = emit_native_function(func, "", PREFIX, &[], &[], &[], &mut out);
     out
 }
 

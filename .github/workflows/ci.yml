@@ -361,7 +361,9 @@ jobs:
         run: mise run test:run -- --test absent_argument_native -- --ignored --test-threads=1 --nocapture
       # The generated Kotlin/Native bindings are compiled and run with the compiler version their
       # Gradle build asks for. Installed here, after "Run tests", because the action also replaces
-      # `kotlinc`, which that step pins separately. Linux only: the fixture links a host binary. ~keep
+      # `kotlinc`, which that step pins separately. The two versions must differ: the action reuses a cached
+      # install of the same version without adding Kotlin/Native. Linux only: the fixture links a host
+      # binary. ~keep
       - name: Install Kotlin/Native
         if: runner.os == 'Linux'
         uses: fwilhe2/setup-kotlin@v2

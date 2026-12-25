@@ -8,8 +8,10 @@
 pub(crate) mod cinterop_def;
 mod marshal;
 pub(crate) mod native_build_gradle;
-mod native_types;
+pub(crate) mod native_types;
 mod result_presence;
+
+pub(crate) use marshal::{ReturnKind, classify_return, enum_variants, peel};
 
 use crate::codegen::c_consumer;
 use crate::core::backend::GeneratedFile;
@@ -107,7 +109,9 @@ fn emit_kotlin_source(api: &ApiSurface, config: &ResolvedCrateConfig) -> String 
 
     body.push_str(&emit_native_object(
         "object_declaration.jinja",
+        "",
         &visible_functions,
+        &visible_enums(api, config),
         api,
         config,
     ));
@@ -136,12 +140,36 @@ fn emit_kotlin_source(api: &ApiSurface, config: &ResolvedCrateConfig) -> String 
 pub(crate) const FILE_OPT_IN: &str =
     "@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, ExperimentalUnsignedTypes::class)\n\n";
 
+/// The enums a function may pass or return: those `[crates.kotlin]` does not exclude.
+pub(crate) fn visible_enums(api: &ApiSurface, config: &ResolvedCrateConfig) -> Vec<EnumDef> {
+    let excluded = config.kotlin.as_ref().map_or(&[][..], |kotlin| &kotlin.exclude_types);
+    api.enums
+        .iter()
+        .filter(|en| !excluded.contains(&en.name))
+        .cloned()
+        .collect()
+}
+
+/// The `name: Type` list and return type of a wrapper, or why it cannot be written.
+///
+/// The Multiplatform `expect`, native `actual` and JVM `actual` declarations must be identical, so
+/// all three take them from here. ~keep
+pub(crate) fn wrapper_signature(f: &FunctionDef, enums: &[EnumDef]) -> Result<(Vec<String>, String), String> {
+    for p in &f.params {
+        marshal::c_args(p, enums)?;
+    }
+    let ret = marshal::classify_return(&f.return_type, enums)?;
+    Ok((f.params.iter().map(format_native_param).collect(), ret.kotlin_type))
+}
+
 /// Emit the object holding the wrapper functions, followed by the enum converters they call.
 ///
 /// A function with a shape that has no C conversion is omitted and named in a comment.
 pub(crate) fn emit_native_object(
     declaration_template: &str,
+    modifier: &str,
     functions: &[&FunctionDef],
+    enums: &[EnumDef],
     api: &ApiSurface,
     config: &ResolvedCrateConfig,
 ) -> String {
@@ -162,7 +190,7 @@ pub(crate) fn emit_native_object(
         let result = if ffi_excluded.contains(&f.name) {
             Err("the FFI crate excludes it".to_owned())
         } else {
-            emit_native_function(f, &prefix, &api.errors, &taxonomy, &api.enums, &mut out)
+            emit_native_function(f, modifier, &prefix, &api.errors, &taxonomy, enums, &mut out)
         };
         match result {
             Ok(()) => emitted.push(f),
@@ -174,12 +202,14 @@ pub(crate) fn emit_native_object(
         out.push('\n');
     }
     out.push_str("}\n\n");
-    out.push_str(&marshal::enum_helpers(emitted, &api.enums, &prefix));
+    out.push_str(&marshal::enum_helpers(emitted, enums, &prefix));
     out
 }
 
+/// `modifier` precedes `fun`: empty, or `actual` with `suspend` where the function is async.
 fn emit_native_function(
     f: &FunctionDef,
+    modifier: &str,
     prefix: &str,
     errors: &[crate::core::ir::ErrorDef],
     taxonomy: &[crate::core::ir::ErrorTaxonomy],
@@ -198,6 +228,13 @@ fn emit_native_function(
     out.push_str(&crate::backends::kotlin::template_env::render(
         "native_function_header.jinja",
         crate::alef_context! {
+            modifiers => if modifier.is_empty() {
+                String::new()
+            } else if f.is_async {
+                format!("{modifier} suspend ")
+            } else {
+                format!("{modifier} ")
+            },
             name => to_lower_camel(&f.name),
             params => params.join(", "),
             return_type => &ret.kotlin_type,
@@ -398,6 +435,7 @@ mod typed_error_tests {
 
         emit_native_function(
             &function,
+            "",
             "sample",
             std::slice::from_ref(&error),
             std::slice::from_ref(&taxonomy),
@@ -440,8 +478,16 @@ mod typed_error_tests {
         };
         let mut output = String::new();
 
-        emit_native_function(&function, "sample", std::slice::from_ref(&error), &[], &[], &mut output)
-            .expect("supported shape");
+        emit_native_function(
+            &function,
+            "",
+            "sample",
+            std::slice::from_ref(&error),
+            &[],
+            &[],
+            &mut output,
+        )
+        .expect("supported shape");
 
         assert!(!output.contains("throw RequestError.InvalidInput"));
         assert!(output.contains("throw RuntimeException(\"[${_code}] ${_msg}\")"));

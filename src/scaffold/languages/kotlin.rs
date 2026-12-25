@@ -482,7 +482,6 @@ fn scaffold_kotlin_multiplatform(
 ) -> anyhow::Result<Vec<GeneratedFile>> {
     let meta = scaffold_meta(config);
     let project_name = format!("{}-kmp", config.name);
-    let kotlin_plugin = maven::KOTLIN_JVM_PLUGIN;
     let crate_name = &config.name;
     let license_section = meta
         .license
@@ -504,38 +503,9 @@ gradle build
 "#,
         description = meta.description,
     ) + &license_section;
-    let build_gradle = format!(
-        r#"plugins {{
-    kotlin("multiplatform") version "{kotlin_plugin}"
-}}
-
-kotlin {{
-    jvm()
-
-    linuxX64 {{
-        compilations["main"].cinterops {{
-            val {crate_name} by creating {{
-                defFile = project.file("{crate_name}.def")
-            }}
-        }}
-        binaries {{
-            sharedLib()
-        }}
-    }}
-
-    macosArm64 {{
-        compilations["main"].cinterops {{
-            val {crate_name} by creating {{
-                defFile = project.file("{crate_name}.def")
-            }}
-        }}
-        binaries {{
-            sharedLib()
-        }}
-    }}
-}}
-"#
-    );
+    let marker = crate::core::hash::SELF_MARKING_HEADER_LINE;
+    let build_gradle =
+        crate::backends::kotlin::gen_mpp::emit_gradle_build(config).replace(&format!("{marker}\n\n"), "");
 
     Ok(vec![
         GeneratedFile {

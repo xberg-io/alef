@@ -23,7 +23,7 @@ fn unit_enum<'a>(name: &str, enums: &'a [EnumDef]) -> Option<&'a EnumDef> {
 }
 
 /// `ty` without its `Option` layers, and whether it had any.
-fn peel(ty: &TypeRef) -> (&TypeRef, bool) {
+pub(crate) fn peel(ty: &TypeRef) -> (&TypeRef, bool) {
     match ty {
         TypeRef::Optional(inner) => (peel(inner).0, true),
         other => (other, false),
@@ -95,7 +95,7 @@ fn primitive_arg(name: &str, prim: &PrimitiveType, optional: bool) -> String {
 }
 
 /// How the C return value becomes the Kotlin one.
-pub(super) enum ReturnKind<'a> {
+pub(crate) enum ReturnKind<'a> {
     Unit,
     /// A scalar, with the suffix that converts it from the C type.
     Scalar(&'static str),
@@ -107,13 +107,13 @@ pub(super) enum ReturnKind<'a> {
     Enum(&'a EnumDef),
 }
 
-pub(super) struct Return<'a> {
-    pub(super) kind: ReturnKind<'a>,
-    pub(super) optional: bool,
-    pub(super) kotlin_type: String,
+pub(crate) struct Return<'a> {
+    pub(crate) kind: ReturnKind<'a>,
+    pub(crate) optional: bool,
+    pub(crate) kotlin_type: String,
 }
 
-pub(super) fn classify_return<'a>(return_type: &TypeRef, enums: &'a [EnumDef]) -> Result<Return<'a>, String> {
+pub(crate) fn classify_return<'a>(return_type: &TypeRef, enums: &'a [EnumDef]) -> Result<Return<'a>, String> {
     let (ty, optional) = peel(return_type);
     let nested = matches!(return_type, TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Optional(_)));
     let (kind, kotlin_type) = match ty {
@@ -219,7 +219,7 @@ pub(super) fn enum_helpers<'a>(
             "private fun {}.toC(): Int = {prefix}_{snake}_from_str(\n    when (this) {{\n",
             en.name
         ));
-        for (entry, wire) in variants(en) {
+        for (entry, wire) in enum_variants(en) {
             out.push_str(&format!("        {}.{entry} -> \"{wire}\"\n", en.name));
         }
         out.push_str("    },\n)\n\n");
@@ -234,7 +234,7 @@ pub(super) fn enum_helpers<'a>(
             name = from_c_name(&en.name),
             ty = en.name,
         ));
-        for (entry, wire) in variants(en) {
+        for (entry, wire) in enum_variants(en) {
             out.push_str(&format!("        \"{wire}\" -> {}.{entry}\n", en.name));
         }
         out.push_str(&format!(
@@ -246,7 +246,7 @@ pub(super) fn enum_helpers<'a>(
 }
 
 /// Each variant's Kotlin entry name and serde wire value.
-fn variants(en: &EnumDef) -> impl Iterator<Item = (String, String)> {
+pub(crate) fn enum_variants(en: &EnumDef) -> impl Iterator<Item = (String, String)> {
     en.variants.iter().map(|v| {
         let wire = wire_variant_value(&v.name, v.serde_rename.as_deref(), en.serde_rename_all.as_deref());
         (to_screaming_snake(&v.name), kotlin_string(&wire))

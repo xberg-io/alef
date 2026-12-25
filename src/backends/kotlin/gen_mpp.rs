@@ -10,16 +10,17 @@
 
 use crate::core::backend::GeneratedFile;
 use crate::core::config::ResolvedCrateConfig;
-use crate::core::ir::{ApiSurface, FunctionDef};
+use crate::core::ir::{ApiSurface, EnumDef, FunctionDef, TypeRef};
 use crate::core::template_versions;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use crate::backends::kotlin::gen_bindings::{
-    emit_enum_pub, emit_error_type_pub, emit_function_jvm, emit_type_pub, format_param_pub, kotlin_type_str_pub,
-    to_lower_camel, to_pascal_case,
+use crate::backends::kotlin::gen_bindings::{to_lower_camel, to_pascal_case};
+use crate::backends::kotlin::gen_mpp_jvm;
+use crate::backends::kotlin::gen_native::{
+    FILE_OPT_IN, cinterop_def, emit_native_object, native_build_gradle, native_types, peel, visible_enums,
+    wrapper_signature,
 };
-use crate::backends::kotlin::gen_native::{FILE_OPT_IN, cinterop_def, emit_native_object, native_build_gradle};
 
 const BRIDGE_ALIAS: &str = "Bridge";
 
@@ -32,7 +33,7 @@ const BRIDGE_ALIAS: &str = "Bridge";
 /// 4. `packages/kotlin-mpp/<crate>.def`
 /// 5. `packages/kotlin-mpp/build.gradle.kts`
 pub fn emit(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
-    let package = config.kotlin_package();
+    let package = mpp_package(config);
     let package_path = package.replace('.', "/");
     let module_name = to_pascal_case(&config.name);
     let crate_name = &config.name;
@@ -86,65 +87,110 @@ pub fn emit(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Ve
     ])
 }
 
-fn emit_common(api: &ApiSurface, config: &ResolvedCrateConfig) -> String {
+/// The common package. It differs from the Java facade's, whose class names it would repeat.
+fn mpp_package(config: &ResolvedCrateConfig) -> String {
     let package = config.kotlin_package();
-    let module_name = to_pascal_case(&config.name);
+    if package == config.java_package() {
+        format!("{package}.kt")
+    } else {
+        package
+    }
+}
 
-    let exclude_functions: std::collections::HashSet<&str> = config
+/// Why a function cannot be declared for every target, or `None` when it can.
+fn omission(f: &FunctionDef, enums: &[EnumDef], config: &ResolvedCrateConfig) -> Option<String> {
+    let excluded_by = |functions: Option<&Vec<String>>| functions.is_some_and(|names| names.contains(&f.name));
+    if excluded_by(config.ffi.as_ref().map(|c| &c.exclude_functions)) {
+        return Some("the FFI crate excludes it".to_owned());
+    }
+    if excluded_by(config.java.as_ref().map(|c| &c.exclude_functions)) {
+        return Some("the Java facade excludes it".to_owned());
+    }
+    if let Err(reason) = wrapper_signature(f, enums) {
+        return Some(reason);
+    }
+    // These reach Kotlin/Native as JSON or C strings but the Java facade as other types.
+    let differs = |ty: &TypeRef| {
+        let (ty, _) = peel(ty);
+        match ty {
+            TypeRef::Char | TypeRef::Path | TypeRef::Json | TypeRef::Vec(_) | TypeRef::Map(_, _) => true,
+            TypeRef::Named(name) => !enums.iter().any(|en| en.name == *name && en.has_serde),
+            _ => false,
+        }
+    };
+    let nested = matches!(&f.return_type, TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Optional(_)));
+    (nested || f.params.iter().any(|p| differs(&p.ty)) || differs(&f.return_type))
+        .then(|| "its types differ between the JVM and native targets".to_owned())
+}
+
+/// The functions every target declares, and a comment naming each one that none does.
+fn split_functions<'a>(
+    api: &'a ApiSurface,
+    enums: &[EnumDef],
+    config: &ResolvedCrateConfig,
+) -> (Vec<&'a FunctionDef>, String) {
+    let excluded = config
         .kotlin
         .as_ref()
-        .map(|c| c.exclude_functions.iter().map(String::as_str).collect())
-        .unwrap_or_default();
-    let exclude_types: std::collections::HashSet<&str> = config
-        .kotlin
-        .as_ref()
-        .map(|c| c.exclude_types.iter().map(String::as_str).collect())
-        .unwrap_or_default();
+        .map_or(&[][..], |kotlin| &kotlin.exclude_functions);
+    let mut supported = Vec::new();
+    let mut omitted = String::new();
+    for f in api.functions.iter().filter(|f| !excluded.contains(&f.name)) {
+        match omission(f, enums, config) {
+            None => supported.push(f),
+            Some(reason) => {
+                tracing::warn!(function = %f.name, %reason, "function omitted from the Multiplatform bindings");
+                omitted.push_str(&format!("// `{}` is not generated: {reason}.\n", f.name));
+            }
+        }
+    }
+    (supported, omitted)
+}
 
-    let mut imports: BTreeSet<String> = BTreeSet::new();
+fn emit_common(api: &ApiSurface, config: &ResolvedCrateConfig) -> String {
+    let excluded = config.kotlin.as_ref().map_or(&[][..], |kotlin| &kotlin.exclude_types);
+    let enums = visible_enums(api, config);
+
+    // The Kotlin/Native declarations: the JVM ones carry Jackson annotations, which no common
+    // source set can see.
     let mut body = String::new();
-
-    for ty in api.types.iter().filter(|t| !exclude_types.contains(t.name.as_str())) {
-        emit_type_pub(ty, &mut body, &mut imports);
+    for ty in api.types.iter().filter(|t| !excluded.contains(&t.name)) {
+        native_types::emit_native_type(ty, &mut body);
         body.push('\n');
     }
-
-    let text_types = &config.untagged_union_text_types;
-    for en in api.enums.iter().filter(|e| !exclude_types.contains(e.name.as_str())) {
-        emit_enum_pub(en, &mut body, &package, text_types);
+    for en in &enums {
+        native_types::emit_native_enum(en, &mut body);
         body.push('\n');
     }
-
     for error in &api.errors {
-        emit_error_type_pub(error, &mut body, &mut imports);
+        native_types::emit_native_error(error, &mut body);
         body.push('\n');
     }
 
-    let visible_functions: Vec<&FunctionDef> = api
-        .functions
-        .iter()
-        .filter(|f| !exclude_functions.contains(f.name.as_str()))
-        .collect();
-
-    if !visible_functions.is_empty() {
+    let (functions, omitted) = split_functions(api, &enums, config);
+    body.push_str(&omitted);
+    if !functions.is_empty() {
         body.push_str(&crate::backends::kotlin::template_env::render(
             "expect_object_declaration.jinja",
             crate::alef_context! {
-                name => module_name,
+                name => to_pascal_case(&config.name),
             },
         ));
-        for f in &visible_functions {
-            emit_expect_function(f, &mut body, &mut imports);
+        for f in functions {
+            emit_expect_function(f, &enums, &mut body);
             body.push('\n');
         }
         body.push_str("}\n");
     }
 
-    render_kt_file(&package, &imports, &body)
+    render_kt_file(&mpp_package(config), &BTreeSet::new(), &body)
 }
 
-/// Emit a single `expect` function signature (no body).
-fn emit_expect_function(f: &FunctionDef, out: &mut String, imports: &mut BTreeSet<String>) {
+/// Emit a single `expect` function signature (no body). Only `expect` may declare defaults.
+fn emit_expect_function(f: &FunctionDef, enums: &[EnumDef], out: &mut String) {
+    let Ok((params, return_ty)) = wrapper_signature(f, enums) else {
+        return;
+    };
     if !f.doc.is_empty() {
         let doc_lines: Vec<String> = f.doc.lines().map(ToString::to_string).collect();
         out.push_str(&crate::backends::kotlin::template_env::render(
@@ -155,15 +201,15 @@ fn emit_expect_function(f: &FunctionDef, out: &mut String, imports: &mut BTreeSe
             },
         ));
     }
-    let params: Vec<String> = f.params.iter().map(|p| format_param_pub(p, imports)).collect();
-    let return_ty = kotlin_type_str_pub(&f.return_type, false, imports);
-    let async_kw = if f.is_async { "suspend " } else { "" };
-    let func_name_camel = to_lower_camel(&f.name);
+    let params: Vec<String> = params
+        .into_iter()
+        .map(|p| if p.ends_with('?') { format!("{p} = null") } else { p })
+        .collect();
     out.push_str(&crate::backends::kotlin::template_env::render(
         "expect_function_signature.jinja",
         crate::alef_context! {
-            async_kw => async_kw,
-            name => func_name_camel,
+            async_kw => if f.is_async { "suspend " } else { "" },
+            name => to_lower_camel(&f.name),
             params => params.join(", "),
             return_type => return_ty,
         },
@@ -171,30 +217,19 @@ fn emit_expect_function(f: &FunctionDef, out: &mut String, imports: &mut BTreeSe
 }
 
 fn emit_jvm_actual(api: &ApiSurface, config: &ResolvedCrateConfig) -> String {
-    let package = config.kotlin_package();
     let module_name = to_pascal_case(&config.name);
     let java_package = config.java_package();
-
-    let exclude_functions: std::collections::HashSet<&str> = config
-        .kotlin
-        .as_ref()
-        .map(|c| c.exclude_functions.iter().map(String::as_str).collect())
-        .unwrap_or_default();
-
-    let visible_functions: Vec<&FunctionDef> = api
-        .functions
-        .iter()
-        .filter(|f| !exclude_functions.contains(f.name.as_str()))
-        .collect();
+    let enums = visible_enums(api, config);
+    let (functions, _) = split_functions(api, &enums, config);
 
     let mut imports: BTreeSet<String> = BTreeSet::new();
     let mut body = String::new();
 
-    if !visible_functions.is_empty() {
-        imports.insert(format!("import {java_package}.{module_name} as {BRIDGE_ALIAS}"));
-        if visible_functions.iter().any(|f| f.is_async) {
+    if !functions.is_empty() {
+        let facade = crate::backends::java::naming::main_class_name(&api.crate_name);
+        imports.insert(format!("import {java_package}.{facade} as {BRIDGE_ALIAS}"));
+        if functions.iter().any(|f| f.is_async) {
             imports.insert("import kotlinx.coroutines.Dispatchers".to_string());
-            imports.insert("import kotlinx.coroutines.future.await".to_string());
             imports.insert("import kotlinx.coroutines.withContext".to_string());
         }
 
@@ -204,39 +239,58 @@ fn emit_jvm_actual(api: &ApiSurface, config: &ResolvedCrateConfig) -> String {
                 name => module_name,
             },
         ));
-        for f in &visible_functions {
-            emit_function_jvm(f, &mut body, &mut imports, &java_package);
-            body.push('\n');
+        for f in &functions {
+            emit_jvm_function(f, &enums, &mut body);
         }
-        body.push_str("}\n");
+        body.push_str("}\n\n");
+        body.push_str(&gen_mpp_jvm::enum_helpers(&functions, &enums, &java_package));
     }
 
-    render_kt_file(&package, &imports, &body)
+    render_kt_file(&mpp_package(config), &imports, &body)
+}
+
+fn emit_jvm_function(f: &FunctionDef, enums: &[EnumDef], out: &mut String) {
+    let Ok((params, return_ty)) = wrapper_signature(f, enums) else {
+        return;
+    };
+    let call = gen_mpp_jvm::call(f, enums, BRIDGE_ALIAS);
+    let suspend = if f.is_async { "suspend " } else { "" };
+    let call = if f.is_async {
+        format!("withContext(Dispatchers.IO) {{ {call} }}")
+    } else {
+        call
+    };
+    let body = if return_ty == "Unit" {
+        format!("        {call}\n")
+    } else {
+        format!("        return {call}\n")
+    };
+    out.push_str(&format!(
+        "    actual {suspend}fun {}({}): {return_ty} {{\n{body}    }}\n\n",
+        to_lower_camel(&f.name),
+        params.join(", "),
+    ));
 }
 
 fn emit_native_actual(api: &ApiSurface, config: &ResolvedCrateConfig) -> String {
-    let package = config.kotlin_package();
-
-    let exclude_functions: std::collections::HashSet<&str> = config
-        .kotlin
-        .as_ref()
-        .map(|c| c.exclude_functions.iter().map(String::as_str).collect())
-        .unwrap_or_default();
-
-    let visible_functions: Vec<&FunctionDef> = api
-        .functions
-        .iter()
-        .filter(|f| !exclude_functions.contains(f.name.as_str()))
-        .collect();
+    let enums = visible_enums(api, config);
+    let (functions, _) = split_functions(api, &enums, config);
 
     let mut imports: BTreeSet<String> = BTreeSet::new();
     imports.insert("import kotlinx.cinterop.*".to_string());
     imports.insert(format!("import {}.*", cinterop_def::package_name(config)));
 
-    let body = emit_native_object("actual_object_declaration.jinja", &visible_functions, api, config);
+    let body = emit_native_object(
+        "actual_object_declaration.jinja",
+        "actual",
+        &functions,
+        &enums,
+        api,
+        config,
+    );
 
     // The opt-ins go below the generated-file marker, which must stay the first line.
-    let mut content = render_kt_file(&package, &imports, &body);
+    let mut content = render_kt_file(&mpp_package(config), &imports, &body);
     let header = format!("{}\n\n", crate::core::hash::SELF_MARKING_HEADER_LINE);
     content.insert_str(header.len(), FILE_OPT_IN);
     content
@@ -269,9 +323,14 @@ fn emit_native_target(target: &str, binary: &str, config: &ResolvedCrateConfig) 
     )
 }
 
-fn emit_gradle_build(config: &ResolvedCrateConfig) -> String {
+pub(crate) fn emit_gradle_build(config: &ResolvedCrateConfig) -> String {
     let kotlin_version = template_versions::maven::KOTLIN_JVM_PLUGIN;
     let marker = crate::core::hash::SELF_MARKING_HEADER_LINE;
+    let java_target = template_versions::toolchain::JAVA_JVM_TARGET;
+    let coroutines = template_versions::maven::KOTLINX_COROUTINES_CORE;
+    let jackson = template_versions::maven::JACKSON;
+    let jackson_annotations = template_versions::maven::JACKSON_ANNOTATIONS;
+    let jspecify = template_versions::maven::JSPECIFY;
     let native_targets: String = NATIVE_TARGETS
         .iter()
         .map(|(target, binary)| emit_native_target(target, binary, config))
@@ -289,11 +348,22 @@ repositories {{
 }}
 
 kotlin {{
+    // The Java facade the JVM target calls uses the foreign function API.
+    jvmToolchain({java_target})
+
     jvm()
 
 {native_targets}    sourceSets {{
         val commonMain by getting
-        val jvmMain by getting
+        val jvmMain by getting {{
+            dependencies {{
+                implementation("com.fasterxml.jackson.core:jackson-annotations:{jackson_annotations}")
+                implementation("com.fasterxml.jackson.core:jackson-databind:{jackson}")
+                implementation("com.fasterxml.jackson.datatype:jackson-datatype-jdk8:{jackson}")
+                implementation("org.jspecify:jspecify:{jspecify}")
+                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:{coroutines}")
+            }}
+        }}
         val nativeMain by creating {{
             dependsOn(commonMain)
         }}
@@ -319,6 +389,11 @@ kotlin {{
             dependsOn(nativeMain)
         }}
     }}
+}}
+
+// The alef Java backend writes the facade to `packages/java`.
+java.sourceSets.named("jvmMain") {{
+    java.srcDir("../java")
 }}
 "#
     )
