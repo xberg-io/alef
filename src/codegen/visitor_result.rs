@@ -1,5 +1,5 @@
 use crate::codegen::cfg::is_host_owned_rust_path;
-use crate::core::config::TraitBridgeConfig;
+use crate::core::config::{BridgeBinding, Language, ResolvedCrateConfig, TraitBridgeConfig};
 use crate::core::ir::{ApiSurface, EnumDef, TypeRef};
 
 #[derive(Debug, Clone)]
@@ -23,6 +23,67 @@ pub(crate) struct VisitorResultMetadata {
     pub default_variant: VisitorResultVariant,
     pub unit_variants: Vec<VisitorResultVariant>,
     pub string_payload_variants: Vec<VisitorResultVariant>,
+}
+
+/// What an options-field function can return for the Go, Java and C# wrappers to decode it on the
+/// visitor path.
+pub(crate) enum VisitorReturn {
+    /// A struct handle, read back as JSON.
+    Record,
+    /// A C string.
+    Text,
+}
+
+pub(crate) fn visitor_return(ty: &TypeRef) -> Option<VisitorReturn> {
+    match ty {
+        TypeRef::Named(_) => Some(VisitorReturn::Record),
+        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Named(_)) => Some(VisitorReturn::Record),
+        TypeRef::String => Some(VisitorReturn::Text),
+        _ => None,
+    }
+}
+
+/// Fails generation for a function that would take a visitor the host wrapper cannot run.
+pub(crate) fn ensure_visitor_returns_supported(
+    api: &ApiSurface,
+    config: &ResolvedCrateConfig,
+    language: Language,
+    excluded_functions: &[String],
+) -> anyhow::Result<()> {
+    for bridge in config.trait_bridges_for(language) {
+        if bridge.bind_via != BridgeBinding::OptionsField
+            || bridge.context_type.is_none()
+            || bridge.result_type.is_none()
+        {
+            continue;
+        }
+        let Some(options_type) = bridge.options_type.as_deref() else {
+            continue;
+        };
+        let unsupported = api.functions.iter().find(|func| {
+            !func.is_async
+                && !func.binding_excluded
+                && !excluded_functions.contains(&func.name)
+                && func.params.iter().any(|param| match &param.ty {
+                    TypeRef::Named(name) => name == options_type,
+                    TypeRef::Optional(inner) => matches!(inner.as_ref(), TypeRef::Named(name) if name == options_type),
+                    _ => false,
+                })
+                && visitor_return(&func.return_type).is_none()
+                // The C# wrapper has nothing to decode for a unit return, so it runs the visitor.
+                && !(language == Language::Csharp && func.return_type == TypeRef::Unit)
+        });
+        if let Some(func) = unsupported {
+            anyhow::bail!(
+                "function `{}` takes `{options_type}`, which carries the `{}` visitor, but the {language} binding \
+                 can only run a visitor for a function returning a struct or String; exclude the function for \
+                 {language} or change its return type",
+                func.name,
+                bridge.trait_name
+            );
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn visitor_result_metadata(

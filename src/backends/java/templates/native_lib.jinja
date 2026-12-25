@@ -29,7 +29,7 @@ final class {{ class_name }} {
             if (loadedLibraryPath != null) {
                 try {
                     LIB = SymbolLookup.libraryLookup(loadedLibraryPath, arena);
-                } catch (RuntimeException | Error inner) {
+                } catch (RuntimeException | java.lang.Error inner) {
                     // If Path variant fails, fallback to defaultLookup
                     LIB = LINKER.defaultLookup();
                 }
@@ -40,7 +40,7 @@ final class {{ class_name }} {
 {% if abi_version %}
             verifyAbiVersion();
 {% endif %}
-        } catch (RuntimeException | Error e) {
+        } catch (RuntimeException | java.lang.Error e) {
             throw new ExceptionInInitializerError(e);
         }
     }
@@ -191,7 +191,7 @@ final class {{ class_name }} {
             Path absPath = libPath.toAbsolutePath();
             System.load(absPath.toString());
             return absPath;
-        } catch (Exception | Error e) {
+        } catch (Exception | java.lang.Error e) {
             LOGGER.log(System.Logger.Level.WARNING, "Failed to extract and load native library from resources", e);
             return null;
         }

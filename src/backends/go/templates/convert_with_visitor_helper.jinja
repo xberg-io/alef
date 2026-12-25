@@ -1,5 +1,5 @@
 // {{ helper_name }} calls the FFI function with visitor support.
-func {{ helper_name }}({{ helper_params }}) (*{{ result_type }}, error) {
+func {{ helper_name }}({{ helper_params }}) ({% if not text_result %}*{% endif %}{{ result_type }}, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 {{ helper_setup }}
@@ -8,16 +8,16 @@ func {{ helper_name }}({{ helper_params }}) (*{{ result_type }}, error) {
 	if {{ options_var }} != nil {
 		optionsBytes, err := json.Marshal({{ options_var }})
 		if err != nil {
-			return nil, fmt.Errorf("failed to marshal options: %w", err)
+			return {% if text_result %}""{% else %}nil{% endif %}, fmt.Errorf("failed to marshal options: %w", err)
 		}
 		optionsJSON := C.CString(string(optionsBytes))
 		defer C.free(unsafe.Pointer(optionsJSON))
 		cOptions = C.{{ fn_options_from_json }}(optionsJSON)
 		if cOptions == 0 {
 			if err := lastError(); err != nil {
-				return nil, err
+				return {% if text_result %}""{% else %}nil{% endif %}, err
 			}
-			return nil, fmt.Errorf("failed to decode {{ options_type }}")
+			return {% if text_result %}""{% else %}nil{% endif %}, fmt.Errorf("failed to decode {{ options_type }}")
 		}
 		defer C.{{ fn_options_free }}(cOptions)
 	}
@@ -27,9 +27,9 @@ func {{ helper_name }}({{ helper_params }}) (*{{ result_type }}, error) {
 		C.free(unsafe.Pointer(defaultJSON))
 		if cOptions == 0 {
 			if err := lastError(); err != nil {
-				return nil, err
+				return {% if text_result %}""{% else %}nil{% endif %}, err
 			}
-			return nil, fmt.Errorf("failed to create default {{ options_type }}")
+			return {% if text_result %}""{% else %}nil{% endif %}, fmt.Errorf("failed to create default {{ options_type }}")
 		}
 		defer C.{{ fn_options_free }}(cOptions)
 	}
@@ -40,28 +40,41 @@ func {{ helper_name }}({{ helper_params }}) (*{{ result_type }}, error) {
 
 	visitorHandle := C.{{ fn_visitor_create }}(&cb)
 	if visitorHandle == 0 {
-		return nil, fmt.Errorf("failed to create visitor handle")
+		return {% if text_result %}""{% else %}nil{% endif %}, fmt.Errorf("failed to create visitor handle")
 	}
 
 	C.{{ fn_options_set_visitor }}(cOptions, visitorHandle)
 	ptr := C.{{ fn_convert }}({{ helper_call_args }})
+{% if text_result %}
+	if ptr == nil {
+		if err := lastError(); err != nil {
+			return "", err
+		}
+		return "", fmt.Errorf("conversion returned nil")
+	}
+	defer C.{{ fn_free_string }}(ptr)
+
+	return C.GoString(ptr), nil
+}
+{% else %}
 	if ptr == 0 {
 		if err := lastError(); err != nil {
-			return nil, err
+			return {% if text_result %}""{% else %}nil{% endif %}, err
 		}
-		return nil, fmt.Errorf("conversion returned nil")
+		return {% if text_result %}""{% else %}nil{% endif %}, fmt.Errorf("conversion returned nil")
 	}
 	defer C.{{ fn_result_free }}(ptr)
 
 	jsonPtr := C.{{ fn_result_to_json }}(ptr)
 	if jsonPtr == nil {
-		return nil, fmt.Errorf("conversion result serialisation failed")
+		return {% if text_result %}""{% else %}nil{% endif %}, fmt.Errorf("conversion result serialisation failed")
 	}
 	defer C.free(unsafe.Pointer(jsonPtr))
 
 	var result {{ result_type }}
 	if err := json.Unmarshal(cStringBytes(jsonPtr), &result); err != nil {
-		return nil, fmt.Errorf("failed to decode {{ result_type }}: %w", err)
+		return {% if text_result %}""{% else %}nil{% endif %}, fmt.Errorf("failed to decode {{ result_type }}: %w", err)
 	}
 	return &result, nil
 }
+{% endif %}

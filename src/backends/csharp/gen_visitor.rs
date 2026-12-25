@@ -194,7 +194,7 @@ fn gen_visit_result(
     host_crate_name: &str,
 ) -> anyhow::Result<String> {
     use crate::backends::csharp::template_env::render;
-    use crate::codegen::naming::{csharp_type_name, csharp_variant_name, to_csharp_name, wire_variant_value};
+    use crate::codegen::naming::{csharp_type_name, csharp_variant_name, wire_variant_value};
 
     let result_metadata = crate::codegen::visitor_result::visitor_result_metadata_from_enum_checked(
         enum_def,
@@ -223,11 +223,7 @@ fn gen_visit_result(
         .filter(|variant| variant.fields.len() == 1 && matches!(variant.fields[0].ty, crate::core::ir::TypeRef::String))
         .map(|variant| {
             let field = &variant.fields[0];
-            let payload_property = if field.name.starts_with('_') {
-                "Value".to_string()
-            } else {
-                to_csharp_name(field.name.trim_start_matches('_'))
-            };
+            let payload_property = payload_property(&field.name);
             serde_json::json!({
                 "cs_name": csharp_variant_name(&variant.name),
                 "payload_property": payload_property,
@@ -252,6 +248,15 @@ fn gen_visit_result(
             "default_wire_name": default_wire_name,
         })),
     ))
+}
+
+/// The record property holding a result variant's string payload.
+pub(crate) fn payload_property(field_name: &str) -> String {
+    if field_name.starts_with('_') {
+        "Value".to_string()
+    } else {
+        crate::codegen::naming::to_csharp_name(field_name)
+    }
 }
 
 fn trait_requires_named_param(trait_def: &crate::core::ir::TypeDef, type_name: &str) -> bool {

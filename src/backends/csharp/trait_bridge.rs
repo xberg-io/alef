@@ -10,7 +10,7 @@ use crate::backends::csharp::type_map::csharp_type;
 use crate::codegen::generators::trait_bridge::is_delegate_forwardable_defaulted_method;
 use crate::codegen::naming::{csharp_type_name, to_csharp_name};
 use crate::core::config::{BridgeBinding, TraitBridgeConfig};
-use crate::core::ir::{PrimitiveType, TypeDef, TypeRef};
+use crate::core::ir::{ApiSurface, PrimitiveType, TypeDef, TypeRef};
 use heck::{ToLowerCamelCase, ToPascalCase, ToSnakeCase};
 use std::collections::{BTreeSet, HashSet};
 
@@ -160,17 +160,24 @@ pub fn gen_trait_bridges_file(
     bridges: &[(String, &TraitBridgeConfig, &TypeDef)],
     visible_type_names: &HashSet<&str>,
 ) -> TraitBridgesFile {
-    gen_trait_bridges_file_with_opaque(namespace, prefix, bridges, visible_type_names, &HashSet::new())
+    gen_trait_bridges_file_with_opaque(
+        namespace,
+        prefix,
+        bridges,
+        visible_type_names,
+        &HashSet::new(),
+        &ApiSurface::default(),
+    )
 }
 
-/// Like [`gen_trait_bridges_file`], with the API's opaque type names so a `&mut` opaque handle
-/// parameter is not treated as a JSON write-back document.
+/// [`gen_trait_bridges_file`] with the opaque type names and the API that visitor bridges are derived from.
 pub fn gen_trait_bridges_file_with_opaque(
     namespace: &str,
     prefix: &str,
     bridges: &[(String, &TraitBridgeConfig, &TypeDef)],
     visible_type_names: &HashSet<&str>,
     opaque_types: &HashSet<String>,
+    api: &ApiSurface,
 ) -> TraitBridgesFile {
     use crate::backends::csharp::template_env::render;
 
@@ -191,8 +198,9 @@ pub fn gen_trait_bridges_file_with_opaque(
         if bridge_cfg.context_type.is_some() && bridge_cfg.result_type.is_some() {
             crate::backends::csharp::gen_visitor_bridge::gen_visitor_bridge(
                 &mut out,
-                trait_name,
                 trait_def,
+                bridge_cfg,
+                api,
                 visible_type_names,
             );
             out.push('\n');

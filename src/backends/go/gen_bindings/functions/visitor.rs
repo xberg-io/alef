@@ -250,6 +250,19 @@ fn render_visitor_result(out: &mut String, ffi_prefix: &str, names: &VisitorWrap
     ));
 }
 
+fn render_visitor_text_result(out: &mut String, ffi_prefix: &str) {
+    out.push_str("\tif ptr == nil {\n");
+    out.push_str("\t\tif err := lastError(); err != nil {\n");
+    out.push_str("\t\t\treturn \"\", err\n");
+    out.push_str("\t\t}\n");
+    out.push_str("\t\treturn \"\", fmt.Errorf(\"conversion returned nil\")\n");
+    out.push_str("\t}\n");
+    out.push_str(&format!(
+        "\tdefer C.{}(ptr)\n\treturn C.GoString(ptr), nil\n",
+        c_symbols::free_string_symbol(ffi_prefix)
+    ));
+}
+
 /// Generate a custom wrapper for an options-field visitor bridge function.
 ///
 /// When the configured options field is not nil, the wrapper delegates to the visitor helper.
@@ -278,8 +291,7 @@ pub(in crate::backends::go::gen_bindings) fn gen_convert_with_visitor_wrapper(
         .params
         .iter()
         .find(|p| type_ref_named_type(&p.ty) == Some(options_type));
-    let return_type_name = named_return_type(&func.return_type)
-        .expect("go options-field visitor wrapper currently requires a named return type");
+    let return_type_name = named_return_type(&func.return_type).unwrap_or("string");
     let names = VisitorWrapperNames {
         options_type,
         options_type_snake: pascal_to_snake(options_type),
@@ -290,7 +302,12 @@ pub(in crate::backends::go::gen_bindings) fn gen_convert_with_visitor_wrapper(
         return_type_snake: pascal_to_snake(return_type_name),
     };
     let helper_name = crate::backends::go::gen_visitor::visitor_helper_name(&func.name);
-    let return_go_type = go_optional_type(&func.return_type).into_owned();
+    let text_result = func.return_type == TypeRef::String;
+    let return_go_type = if text_result {
+        "string".to_string()
+    } else {
+        go_optional_type(&func.return_type).into_owned()
+    };
 
     out.push_str(&render(
         "function_signature.jinja",
@@ -315,8 +332,15 @@ pub(in crate::backends::go::gen_bindings) fn gen_convert_with_visitor_wrapper(
         },
     ));
 
-    render_visitor_result(&mut out, ffi_prefix, &names);
+    if text_result {
+        render_visitor_text_result(&mut out, ffi_prefix);
+    } else {
+        render_visitor_result(&mut out, ffi_prefix, &names);
+    }
     out.push_str(&render("function_body_end.jinja", minijinja::Value::default()));
+    if text_result {
+        return out.replace("return nil, ", "return \"\", ");
+    }
     out
 }
 

@@ -114,6 +114,11 @@ pub(super) fn gen_bridge_field_wrapper_function(
             trait_pascal,
         },
     ));
+    let json_return_template = if func.return_type == TypeRef::String {
+        "bridge_field_text_return.jinja"
+    } else {
+        "bridge_field_json_return.jinja"
+    };
     let is_visitor_bridge = bridge_match.bridge.context_type.is_some() && bridge_match.bridge.result_type.is_some();
     let register_template = if is_visitor_bridge {
         "bridge_field_register_visitor.jinja"
@@ -196,7 +201,7 @@ pub(super) fn gen_bridge_field_wrapper_function(
 
     if func.return_type != TypeRef::Unit {
         out.push_str(&render(
-            "bridge_field_json_return.jinja",
+            json_return_template,
             crate::alef_context! { indent => "                    ", result_pascal },
         ));
     }
@@ -249,7 +254,7 @@ pub(super) fn gen_bridge_field_wrapper_function(
             "                if (nativeResult == {zero}) throw GetLastError();\n"
         ));
         out.push_str(&render(
-            "bridge_field_json_return.jinja",
+            json_return_template,
             crate::alef_context! { indent => "                ", result_pascal },
         ));
     }

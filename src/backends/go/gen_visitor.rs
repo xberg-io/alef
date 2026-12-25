@@ -518,9 +518,10 @@ pub fn gen_visitor_file(
             .iter()
             .filter(|func| func.name != bridge_func.name && supports_options_visitor_function(func, options_type)),
     ) {
-        let return_type = named_type_name(&bridge_func.return_type)
-            .expect("go options-field visitor bridge currently requires a named return type");
+        let text_result = bridge_func.return_type == TypeRef::String;
+        let return_type = named_type_name(&bridge_func.return_type).unwrap_or("string");
         let return_type_snake = go_visitor_bridge_function_component(return_type);
+        let fn_free_string = crate::backends::go::c_symbols::free_string_symbol(ffi_prefix);
         let fn_convert = crate::backends::go::c_symbols::free_function_symbol(ffi_prefix, &bridge_func.name);
         let fn_result_free = format!("{ffi_prefix}_{return_type_snake}_free");
         let fn_result_to_json = format!("{ffi_prefix}_{return_type_snake}_to_json");
@@ -554,6 +555,8 @@ pub fn gen_visitor_file(
                 fn_result_to_json => fn_result_to_json,
                 fn_result_free => fn_result_free,
                 result_type => return_type,
+                text_result => text_result,
+                fn_free_string => fn_free_string,
             },
         ));
         out.push('\n');

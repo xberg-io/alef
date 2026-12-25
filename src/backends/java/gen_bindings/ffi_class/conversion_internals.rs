@@ -158,6 +158,15 @@ fn emit_visitor_handle_setup(
 fn emit_visitor_result_conversion(out: &mut String, func: &FunctionDef, prefix_upper: &str) {
     out.push_str("                if (resultPtr.equals(MemorySegment.NULL)) {\n");
     out.push_str("                    checkLastError();\n                    return null;\n                }\n");
+    if func.return_type == TypeRef::String {
+        out.push_str("                nativeResources.register(resultPtr, handle -> NativeLib.");
+        out.push_str(prefix_upper);
+        out.push_str("_FREE_STRING.invoke(handle));\n");
+        out.push_str(
+            "                return new String(readCStringBytes(resultPtr), java.nio.charset.StandardCharsets.UTF_8);\n",
+        );
+        return;
+    }
     let result_type_handle = return_type_name(&func.return_type)
         .map(|name| name.to_snake_case().to_uppercase())
         .unwrap_or_else(|| "OBJECT".to_owned());

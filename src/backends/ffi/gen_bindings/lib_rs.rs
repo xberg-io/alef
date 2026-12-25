@@ -810,7 +810,8 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
                     .map(|trait_def| (trait_def, b))
             });
             if let Some((vtd, bridge_cfg)) = visitor_trait_def {
-                builder.add_item(&crate::backends::ffi::gen_visitor::gen_visitor_bindings_with_api(
+                crate::backends::ffi::gen_visitor::validate_visitor_config(api, bridge_cfg)?;
+                let visitor = crate::backends::ffi::gen_visitor::gen_visitor_bindings_with_api(
                     prefix,
                     &core_import,
                     true,
@@ -819,7 +820,16 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
                     None,
                     Some(api),
                     false,
-                ));
+                );
+                // The setters above name the visitor type, so skipping it would not compile. ~keep
+                anyhow::ensure!(
+                    !visitor.is_empty(),
+                    "[crates.ffi] visitor_callbacks = true, but no visitor can be generated for trait bridge `{}`: \
+                     it needs a context_type and result_type that exist, an options_type, and a method that takes \
+                     the context and returns the result",
+                    bridge_cfg.trait_name
+                );
+                builder.add_item(&visitor);
             } else {
                 tracing::warn!(
                     "gen_visitor_bindings(ffi): visitor_callbacks=true but no OptionsField trait found in IR, skipping visitor callbacks"
@@ -831,6 +841,7 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
         if let Some((bridge_cfg, visitor_function)) = configured_bridge {
             let visitor_trait_def = api.types.iter().find(|t| t.is_trait && t.name == bridge_cfg.trait_name);
             if let Some(vtd) = visitor_trait_def {
+                crate::backends::ffi::gen_visitor::validate_visitor_config(api, bridge_cfg)?;
                 builder.add_item(&crate::backends::ffi::gen_visitor::gen_convert_no_visitor(
                     prefix,
                     &core_import,

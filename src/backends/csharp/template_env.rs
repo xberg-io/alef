@@ -501,6 +501,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/bridge_field_inject.jinja"),
     ),
     (
+        "bridge_field_text_return.jinja",
+        include_str!("templates/bridge_field_text_return.jinja"),
+    ),
+    (
         "bridge_field_json_return.jinja",
         include_str!("templates/bridge_field_json_return.jinja"),
     ),

@@ -28,7 +28,7 @@ pub(super) enum ParamKind {
 
 /// Specification for one visitor callback.
 pub(crate) struct CallbackSpec {
-    pub(super) name: String,
+    pub(crate) name: String,
     pub(super) doc: String,
     pub(super) params: Vec<ParamKind>,
 }

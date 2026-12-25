@@ -25,6 +25,7 @@ mod visitor_refs;
 #[cfg(test)]
 pub use binding_emission::gen_visitor_bindings;
 pub use binding_emission::gen_visitor_bindings_with_api;
+pub(crate) use binding_emission::validate_visitor_config;
 #[allow(unused_imports)]
 pub(crate) use callback_specs::{CallbackSpec, callback_specs_from_trait};
 pub use legacy_conversion::gen_convert_no_visitor;

@@ -14,6 +14,28 @@ use crate::backends::ffi::template_env::render;
 use crate::core::config::TraitBridgeConfig;
 use crate::core::ir::FunctionDef;
 
+/// Reject a visitor bridge whose configured types exist but cannot be turned into a visitor, which
+/// would otherwise be skipped with only a warning.
+pub(crate) fn validate_visitor_config(
+    api: &crate::core::ir::ApiSurface,
+    bridge_cfg: &TraitBridgeConfig,
+) -> anyhow::Result<()> {
+    let Some(protocol) = VisitorProtocol::from_api(api, bridge_cfg) else {
+        return Ok(());
+    };
+    crate::codegen::visitor_result::required_visitor_result_metadata(api, bridge_cfg)?;
+    if let Some(context_def) = api.types.iter().find(|type_def| type_def.name == protocol.context_type) {
+        anyhow::ensure!(
+            !context_field_specs(context_def, api).is_empty(),
+            "trait bridge `{}` context_type `{}` has no field that can cross the C ABI; visitor callbacks need \
+             at least one String, Option<String>, bool, integer or fieldless enum field",
+            bridge_cfg.trait_name,
+            protocol.context_type
+        );
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 pub fn gen_visitor_bindings(
     prefix: &str,

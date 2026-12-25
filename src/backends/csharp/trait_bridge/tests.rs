@@ -1181,8 +1181,15 @@ fn writeback_opaque_mut_param_is_not_written_back() {
     let bridges = vec![("PostProcessor".to_string(), &bridge_cfg, &trait_def)];
     let visible_types: HashSet<&str> = ["PostProcessor", "Document"].into_iter().collect();
     let opaque: HashSet<String> = ["Document".to_string()].into_iter().collect();
-    let content =
-        gen_trait_bridges_file_with_opaque("SampleCrate", "sample_crate", &bridges, &visible_types, &opaque).content;
+    let content = gen_trait_bridges_file_with_opaque(
+        "SampleCrate",
+        "sample_crate",
+        &bridges,
+        &visible_types,
+        &opaque,
+        &Default::default(),
+    )
+    .content;
 
     assert!(
         !content.contains("outDocument != IntPtr.Zero") && !content.contains("__wb_json"),
@@ -1197,7 +1204,15 @@ fn render_bridge(method: crate::core::ir::MethodDef, opaque: &[&str]) -> String 
     let bridges = vec![("Checker".to_string(), &bridge_cfg, &trait_def)];
     let visible_types: HashSet<&str> = ["Checker", "Handle"].into_iter().collect();
     let opaque: HashSet<String> = opaque.iter().map(|name| (*name).to_string()).collect();
-    gen_trait_bridges_file_with_opaque("SampleCrate", "sample_crate", &bridges, &visible_types, &opaque).content
+    gen_trait_bridges_file_with_opaque(
+        "SampleCrate",
+        "sample_crate",
+        &bridges,
+        &visible_types,
+        &opaque,
+        &Default::default(),
+    )
+    .content
 }
 
 #[test]

@@ -72,7 +72,7 @@ pub(super) fn helper_call_args(func: &FunctionDef, options_type: &str) -> String
 pub(crate) fn supports_options_visitor_function(func: &FunctionDef, options_type: &str) -> bool {
     !func.is_async
         && !func.binding_excluded
-        && named_type_name(&func.return_type).is_some()
+        && crate::codegen::visitor_result::visitor_return(&func.return_type).is_some()
         && func
             .params
             .iter()

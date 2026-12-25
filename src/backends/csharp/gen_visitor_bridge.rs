@@ -11,11 +11,16 @@
 //! C string into `*out_custom` (and its byte length into `*out_len`) that the Rust side
 //! takes ownership of and frees with the system allocator.
 //!
-//! This mirrors `crates/.../lib.rs` `HtmVisitorCallbacks` field-for-field and is verified
-//! against the C# visitor e2e suite.
+//! The context struct mirrors `codegen::visitor_context_abi` and the result codes come from
+//! `codegen::visitor_result`, the same derivations the FFI backend emits its side from. ~keep
 
-use crate::codegen::naming::{csharp_type_name, to_csharp_name};
-use crate::core::ir::{PrimitiveType, TypeDef, TypeRef};
+use crate::backends::csharp::type_map::csharp_type_for_dto_field;
+use crate::backends::ffi::gen_visitor::callback_specs_from_trait;
+use crate::codegen::naming::{csharp_type_name, csharp_variant_name, to_csharp_name};
+use crate::codegen::visitor_context_abi::{ContextFieldShape, ContextScalar, context_abi};
+use crate::codegen::visitor_result::{VisitorResultMetadata, required_visitor_result_metadata};
+use crate::core::config::TraitBridgeConfig;
+use crate::core::ir::{ApiSurface, FieldDef, MethodDef, ParamDef, PrimitiveType, TypeDef, TypeRef};
 use heck::ToLowerCamelCase;
 use std::collections::HashSet;
 
@@ -30,8 +35,13 @@ struct ParamSpec {
 }
 
 /// Map a non-context visit parameter to its unmanaged delegate decl + managed call arg.
-fn param_spec(ty: &TypeRef, camel: &str) -> ParamSpec {
-    match ty {
+fn param_spec(param: &ParamDef, camel: &str) -> ParamSpec {
+    let cs_type = csharp_type_for_dto_field(&param.ty).to_string();
+    match &param.ty {
+        TypeRef::String if param.optional => ParamSpec {
+            delegate_decl: format!("IntPtr {camel}"),
+            call_arg: format!("{camel} == IntPtr.Zero ? null : Str({camel})"),
+        },
         TypeRef::String => ParamSpec {
             delegate_decl: format!("IntPtr {camel}"),
             call_arg: format!("Str({camel})"),
@@ -40,85 +50,222 @@ fn param_spec(ty: &TypeRef, camel: &str) -> ParamSpec {
             delegate_decl: format!("int {camel}"),
             call_arg: format!("{camel} != 0"),
         },
-        TypeRef::Primitive(PrimitiveType::U32) => ParamSpec {
-            delegate_decl: format!("uint {camel}"),
-            call_arg: camel.to_string(),
-        },
-        TypeRef::Primitive(PrimitiveType::I32) => ParamSpec {
-            delegate_decl: format!("int {camel}"),
-            call_arg: camel.to_string(),
-        },
-        TypeRef::Primitive(PrimitiveType::Usize | PrimitiveType::U64) => ParamSpec {
+        TypeRef::Primitive(PrimitiveType::Usize | PrimitiveType::U64 | PrimitiveType::I64) => ParamSpec {
             delegate_decl: format!("UIntPtr {camel}"),
-            call_arg: format!("(ulong){camel}"),
+            call_arg: format!("unchecked(({cs_type})(ulong){camel})"),
+        },
+        TypeRef::Primitive(_) => ParamSpec {
+            delegate_decl: format!("uint {camel}"),
+            call_arg: format!("unchecked(({cs_type}){camel})"),
         },
         TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::String) => ParamSpec {
             delegate_decl: format!("IntPtr {camel}, UIntPtr {camel}Count"),
             call_arg: format!("DecodeStringArray({camel}, {camel}Count)"),
         },
+        // A named parameter other than the context has no C argument.
         _ => ParamSpec {
-            delegate_decl: format!("IntPtr {camel}"),
-            call_arg: format!("Str({camel})"),
+            delegate_decl: String::new(),
+            call_arg: "default!".to_string(),
         },
     }
 }
 
-/// Emit the `interface I{Trait}` declaration matching the visitor trait surface.
-fn emit_interface(out: &mut String, trait_pascal: &str, trait_def: &TypeDef, visible: &HashSet<&str>) {
+fn is_context(param: &ParamDef, context_type: &str) -> bool {
+    matches!(&param.ty, TypeRef::Named(name) if name == context_type)
+}
+
+/// Emit the `interface I{Trait}` declaration matching the callbacks the FFI struct carries.
+fn emit_interface(
+    out: &mut String,
+    trait_pascal: &str,
+    result_type: &str,
+    methods: &[&MethodDef],
+    visible: &HashSet<&str>,
+) {
     out.push_str("/// <summary>\n");
     out.push_str(&format!(
         "/// Bridge interface for {trait_pascal} trait implementation via native FFI\n"
     ));
     out.push_str("/// </summary>\n");
     out.push_str(&format!("public interface I{trait_pascal} {{\n"));
-    for method in &trait_def.methods {
+    for method in methods {
         let pascal = to_csharp_name(&method.name);
         let params = method
             .params
             .iter()
             .map(|p| {
-                let ty = crate::backends::csharp::trait_bridge::csharp_type_visible_pub(&p.ty, visible);
+                let mut ty = crate::backends::csharp::trait_bridge::csharp_type_visible_pub(&p.ty, visible).to_string();
+                if p.optional && !ty.ends_with('?') {
+                    ty.push('?');
+                }
                 format!("{} {}", ty, to_csharp_name(&p.name))
             })
             .collect::<Vec<_>>()
             .join(", ");
         out.push_str(&format!("\n    /// <summary>{}</summary>\n", method.name));
-        out.push_str(&format!("    VisitResult {pascal}({params});\n"));
+        out.push_str(&format!("    {result_type} {pascal}({params});\n"));
     }
     out.push_str("}\n\n");
 }
 
+fn native_type(scalar: ContextScalar) -> &'static str {
+    match scalar {
+        ContextScalar::Pointer => "IntPtr",
+        ContextScalar::I8 => "sbyte",
+        ContextScalar::U8 => "byte",
+        ContextScalar::I16 => "short",
+        ContextScalar::U16 => "ushort",
+        ContextScalar::I32 => "int",
+        ContextScalar::U32 => "uint",
+        ContextScalar::I64 => "long",
+        ContextScalar::U64 => "ulong",
+        ContextScalar::Isize => "nint",
+        ContextScalar::Usize => "nuint",
+    }
+}
+
+/// The `repr(C)` mirror of the FFI context struct and the constructor arguments decoding it.
+fn context_decoding(context_def: &TypeDef, api: &ApiSurface) -> (String, String) {
+    let abi = context_abi(context_def, api);
+    let members = abi
+        .fields
+        .iter()
+        .map(|field| {
+            format!(
+                "        public {} {};\n",
+                native_type(field.scalar),
+                to_csharp_name(&field.name)
+            )
+        })
+        .collect::<String>();
+    let arguments = crate::codegen::shared::binding_fields(&context_def.fields)
+        .map(|field| {
+            let shape = abi.field(&field.name).map(|abi_field| abi_field.shape);
+            format!("            {}", context_argument(field, shape))
+        })
+        .collect::<Vec<_>>()
+        .join(",\n");
+    (members, arguments)
+}
+
+/// A record component the C struct does not carry gets the C# default.
+fn context_argument(field: &FieldDef, shape: Option<ContextFieldShape>) -> String {
+    let name = to_csharp_name(&field.name);
+    let cs_type = csharp_type_for_dto_field(&field.ty).to_string();
+    match shape {
+        Some(ContextFieldShape::RequiredString) => format!("Str(native.{name})"),
+        Some(ContextFieldShape::OptionalString) => {
+            format!("native.{name} == IntPtr.Zero ? null : Str(native.{name})")
+        }
+        Some(ContextFieldShape::Bool) => format!("native.{name} != 0"),
+        Some(ContextFieldShape::Integer | ContextFieldShape::Enum) => format!("unchecked(({cs_type})native.{name})"),
+        None => "default!".to_string(),
+    }
+}
+
+/// `switch` cases turning a managed result into the FFI return code and payload.
+fn result_cases(result_type: &str, enum_def: &crate::core::ir::EnumDef, metadata: &VisitorResultMetadata) -> String {
+    let variant_name = |name: &str| csharp_variant_name(name);
+    let mut cases = String::new();
+    for variant in &metadata.unit_variants {
+        cases.push_str(&format!(
+            "            case {result_type}.{}:\n                return {};\n",
+            variant_name(&variant.name),
+            variant.code
+        ));
+    }
+    for variant in &metadata.string_payload_variants {
+        let Some(field) = enum_def
+            .variants
+            .iter()
+            .find(|candidate| candidate.name == variant.name)
+            .and_then(|candidate| candidate.fields.first())
+        else {
+            continue;
+        };
+        let property = crate::backends::csharp::gen_visitor::payload_property(&field.name);
+        cases.push_str(&format!(
+            "            case {result_type}.{} payload:\n                WriteCustom(payload.{property}, outCustom, outLen);\n                return {};\n",
+            variant_name(&variant.name),
+            variant.code
+        ));
+    }
+    cases
+}
+
 /// Generate the interface + callbacks-struct bridge class for a visitor trait bridge.
 ///
-/// Appends to `out`. `result_type`/`context_type` names are taken from config and assumed
-/// to be already emitted as C# types (`VisitResult`, `NodeContext`) by `gen_visitor`.
-pub fn gen_visitor_bridge(out: &mut String, trait_name: &str, trait_def: &TypeDef, visible_type_names: &HashSet<&str>) {
-    let trait_pascal = csharp_type_name(trait_name);
+/// Appends to `out`. The context and result types are the records `gen_visitor` emits under the
+/// configured names. Nothing is appended when either is not in `api`.
+pub fn gen_visitor_bridge(
+    out: &mut String,
+    trait_def: &TypeDef,
+    bridge_cfg: &TraitBridgeConfig,
+    api: &ApiSurface,
+    visible_type_names: &HashSet<&str>,
+) {
+    let trait_name = &bridge_cfg.trait_name;
+    let context_def = bridge_cfg
+        .context_type
+        .as_deref()
+        .and_then(|name| api.types.iter().find(|typ| typ.name == name && !typ.is_trait));
+    let enum_def = bridge_cfg
+        .result_type
+        .as_deref()
+        .and_then(|name| api.enums.iter().find(|enum_def| enum_def.name == name));
+    let metadata = required_visitor_result_metadata(api, bridge_cfg);
+    let (Some(context_def), Some(enum_def), Ok(metadata)) = (context_def, enum_def, metadata) else {
+        tracing::warn!("gen_visitor(csharp): skip bridge `{trait_name}` — context_type or result_type is unusable");
+        return;
+    };
 
-    emit_interface(out, &trait_pascal, trait_def, visible_type_names);
+    let trait_pascal = csharp_type_name(trait_name);
+    let context_type = csharp_type_name(&context_def.name);
+    let result_type = csharp_type_name(&enum_def.name);
+    let callback_names: HashSet<String> = callback_specs_from_trait(trait_def, Some(bridge_cfg))
+        .into_iter()
+        .map(|spec| spec.name)
+        .collect();
+    let methods: Vec<&MethodDef> = trait_def
+        .methods
+        .iter()
+        .filter(|method| callback_names.contains(&method.name))
+        .collect();
+
+    emit_interface(out, &trait_pascal, &result_type, &methods, visible_type_names);
 
     let bridge = format!("{trait_pascal}Bridge");
-    let num_methods = trait_def.methods.len();
+    let num_methods = methods.len();
     let slot_count = num_methods + 2;
+    let (context_members, context_arguments) = context_decoding(context_def, api);
+    let result_cases = result_cases(&result_type, enum_def, &metadata);
+    let default_code = metadata.default_variant.code;
 
     let mut delegate_decls = String::new();
     let mut write_slots = String::new();
     let mut callbacks = String::new();
 
-    for (idx, method) in trait_def.methods.iter().enumerate() {
+    for (idx, method) in methods.iter().enumerate() {
         let pascal = to_csharp_name(&method.name);
         let fn_name = format!("{pascal}Fn");
         let cb_name = format!("{pascal}Callback");
         let slot = idx + 2;
 
-        let rest: Vec<&crate::core::ir::ParamDef> = method.params.iter().skip(1).collect();
-
         let mut delegate_params: Vec<String> = Vec::new();
-        let mut call_args: Vec<String> = vec!["DecodeContext(ctx)".to_string()];
-        for p in &rest {
-            let camel = p.name.to_lower_camel_case();
-            let spec = param_spec(&p.ty, &camel);
-            delegate_params.push(spec.delegate_decl);
+        let mut call_args: Vec<String> = Vec::new();
+        for p in &method.params {
+            if bridge_cfg
+                .context_type
+                .as_deref()
+                .is_some_and(|context| is_context(p, context))
+            {
+                call_args.push("DecodeContext(ctx)".to_string());
+                continue;
+            }
+            let spec = param_spec(p, &p.name.to_lower_camel_case());
+            if !spec.delegate_decl.is_empty() {
+                delegate_params.push(spec.delegate_decl);
+            }
             call_args.push(spec.call_arg);
         }
 
@@ -143,14 +290,14 @@ pub fn gen_visitor_bridge(out: &mut String, trait_name: &str, trait_def: &TypeDe
 
     out.push_str(&format!(
         r#"/// <summary>
-/// Manages the native HtmVisitorCallbacks struct and managed delegates for an
+/// Manages the native visitor callbacks struct and managed delegates for an
 /// I{trait_pascal} implementation.
 ///
 /// ABI (Path 1, the canonical visitor callbacks struct shared with Go and Java):
 /// the unmanaged block is `user_data`, an allocator-matched string destructor, then one function pointer per visit
 /// method. Each callback receives `(ctx, user_data, ...params..., out_custom, out_len)`
-/// and returns an i32 visit-result code (0=Continue, 1=Custom, 2=Skip,
-/// 3=PreserveHtml, 4=Error). For Custom/Error the callback writes a heap C string
+/// and returns the i32 code of the chosen {result_type} variant. For a variant carrying a
+/// string the callback writes a heap C string
 /// into *out_custom and its byte length into *out_len; the Rust side takes ownership
 /// and frees it.
 /// </summary>
@@ -158,7 +305,7 @@ public sealed class {bridge} : IDisposable {{
 
     internal readonly I{trait_pascal} _impl;
     private readonly GCHandle _implHandle;
-    // Pointer to the unmanaged HtmVisitorCallbacks struct.
+    // Pointer to the unmanaged visitor callbacks struct.
     internal IntPtr _vtable;
     private bool _disposed;
     // Keep all delegates alive for the lifetime of the bridge: Rust holds raw function
@@ -178,16 +325,10 @@ public sealed class {bridge} : IDisposable {{
     // Number of pointer-sized slots: user_data + free_string + {num_methods} callbacks.
     private const int CallbackSlotCount = {slot_count};
 
-    // Mirror of the FFI `HtmContext` repr(C) struct.
+    // Mirror of the FFI context repr(C) struct.
     [StructLayout(LayoutKind.Sequential)]
-    private struct HtmContextNative {{
-        public int NodeType;
-        public IntPtr TagName;
-        public UIntPtr Depth;
-        public UIntPtr IndexInParent;
-        public IntPtr ParentTag;
-        public int IsInline;
-    }}
+    private struct {context_type}Native {{
+{context_members}    }}
 
     // --- Callback delegate signatures (ctx, user_data, ...params..., out_custom, out_len) ---
 
@@ -217,7 +358,7 @@ public sealed class {bridge} : IDisposable {{
         // Slot 0: user_data — the registry id callbacks use to recover this bridge.
         Marshal.WriteIntPtr(_vtable, 0, _bridgeId);
         WriteSlot(1, new FreeStringFn(FreeString));
-        // Remaining slots: function pointers, in HtmVisitorCallbacks field order.
+        // Remaining slots: function pointers, in callbacks struct field order.
 {write_slots}    }}
 
     private static unsafe void FreeString(IntPtr value) {{
@@ -246,19 +387,10 @@ public sealed class {bridge} : IDisposable {{
     private static string Str(IntPtr p) =>
         p == IntPtr.Zero ? string.Empty : (Marshal.PtrToStringUTF8(p) ?? string.Empty);
 
-    private static NodeContext DecodeContext(IntPtr ctx) {{
-        if (ctx == IntPtr.Zero) {{
-            return new NodeContext(default, string.Empty, 0, 0, null, false);
-        }}
-        var native = Marshal.PtrToStructure<HtmContextNative>(ctx);
-        var parentTag = native.ParentTag == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(native.ParentTag);
-        return new NodeContext(
-            (NodeType)native.NodeType,
-            Str(native.TagName),
-            (ulong)native.Depth,
-            (ulong)native.IndexInParent,
-            parentTag,
-            native.IsInline != 0);
+    private static {context_type} DecodeContext(IntPtr ctx) {{
+        var native = ctx == IntPtr.Zero ? default : Marshal.PtrToStructure<{context_type}Native>(ctx);
+        return new {context_type}(
+{context_arguments});
     }}
 
     private static List<string> DecodeStringArray(IntPtr arr, UIntPtr count) {{
@@ -274,26 +406,13 @@ public sealed class {bridge} : IDisposable {{
         return list;
     }}
 
-    // Encodes a VisitResult into the FFI return code + out_custom/out_len protocol.
-    // For Custom/Error, allocates a heap C string via NativeMemory (CRT malloc) so the
-    // Rust side can take ownership and free it with the system allocator — matching Go's
-    // C.CString and Java's global-arena allocation.
-    private static unsafe int EncodeResult(VisitResult result, IntPtr outCustom, IntPtr outLen) {{
+    // Encodes a result into the FFI return code + out_custom/out_len protocol. A string payload
+    // is heap-allocated via NativeMemory (CRT malloc) so the Rust side can take ownership and
+    // free it with the system allocator.
+    private static unsafe int EncodeResult({result_type} result, IntPtr outCustom, IntPtr outLen) {{
         switch (result) {{
-            case VisitResult.Continue:
-                return 0;
-            case VisitResult.Custom c:
-                WriteCustom(c.Value, outCustom, outLen);
-                return 1;
-            case VisitResult.Skip:
-                return 2;
-            case VisitResult.PreserveHtml:
-                return 3;
-            case VisitResult.Error e:
-                WriteCustom(e.Value, outCustom, outLen);
-                return 4;
-            default:
-                return 0;
+{result_cases}            default:
+                return {default_code};
         }}
     }}
 
@@ -313,9 +432,9 @@ public sealed class {bridge} : IDisposable {{
     }}
 
     // Shared dispatch: recover the bridge from the registry by user_data, invoke the
-    // user's visit method, and encode the result. Any exception falls back to Continue
+    // user's visit method, and encode the result. Any exception falls back to the default result
     // so a faulty visitor never unwinds across the FFI boundary or corrupts output.
-    private static int Dispatch(IntPtr userData, IntPtr outCustom, IntPtr outLen, Func<I{trait_pascal}, VisitResult> invoke) {{
+    private static int Dispatch(IntPtr userData, IntPtr outCustom, IntPtr outLen, Func<I{trait_pascal}, {result_type}> invoke) {{
         {bridge}? bridge = null;
         lock (_registryLock) {{
             if (_bridgeRegistry.TryGetValue(userData, out var found)) {{
@@ -324,12 +443,12 @@ public sealed class {bridge} : IDisposable {{
             }}
         }}
         if (bridge == null) {{
-            return 0;
+            return {default_code};
         }}
         try {{
             return EncodeResult(invoke(bridge._impl), outCustom, outLen);
         }} catch {{
-            return 0;
+            return {default_code};
         }} finally {{
             try {{ bridge.DecrementCallbackRef(); }} catch {{ /* bridge already removed */ }}
         }}
