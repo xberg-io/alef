@@ -335,7 +335,7 @@ fn typescript_output_contains_run_entrypoint() {
     let config = make_test_config();
     let output = gen_service_ts(&surface, "my_crate", &config);
     assert!(
-        output.contains("async run(addr: string)"),
+        output.contains("async run(addr: string, signal?: AbortSignal): Promise<void> {\n    return await this._app.nativeRun(addr, signal);"),
         "expected `async run` entrypoint:\n{output}"
     );
 }
@@ -503,7 +503,7 @@ fn typescript_output_emits_entrypoint_even_when_method_excluded() {
     let output = gen_service_ts(&surface, "my_crate", &config);
 
     assert!(
-        output.contains("async run(addr: string)"),
+        output.contains("async run(addr: string, signal?: AbortSignal)"),
         "service entrypoint `run` must still be emitted even when in exclude.methods:\n{output}"
     );
     assert!(
@@ -712,15 +712,20 @@ fn rust_output_emits_entrypoint_methods_with_inner_accessor() {
 }
 
 #[test]
-fn rust_output_skips_entrypoint_methods_without_inner_accessor() {
+fn rust_output_locks_the_wrapped_owner_without_a_configured_inner_accessor() {
     let config = make_test_config();
 
     let api = make_fixture_surface();
     let output = gen_service_rs(&api, &config);
 
+    assert_eq!(
+        output.matches("#[napi(js_name = \"nativeRun\")]").count(),
+        1,
+        "{output}"
+    );
     assert!(
-        !output.contains("#[napi(js_name = \"nativeRun\")]"),
-        "entrypoint method should not be emitted without host_app_inner_accessor; output:\n{output}"
+        output.contains("let mut guard = self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);"),
+        "{output}"
     );
 
     assert!(
@@ -764,17 +769,17 @@ fn rust_output_emits_native_config_configurator_with_inner_accessor() {
 }
 
 #[test]
-fn rust_output_skips_native_config_configurator_without_inner_accessor() {
+fn rust_output_emits_native_config_configurator_without_a_configured_inner_accessor() {
     let mut api = make_fixture_surface();
     api.services[0].configurators.push(make_config_configurator());
     let config = make_test_config();
 
     let output = gen_service_rs(&api, &config);
 
-    assert!(
-        !output.contains("pub fn config(&self, config: String)"),
-        "native config method should not be emitted without host_app_inner_accessor \
-         (matching entrypoint gating); output:\n{output}"
+    assert_eq!(
+        output.matches("pub fn config(&self, config: String)").count(),
+        1,
+        "{output}"
     );
 }
 

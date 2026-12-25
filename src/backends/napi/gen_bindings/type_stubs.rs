@@ -86,6 +86,9 @@ pub(super) fn generate(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow
     for binding in &bindings {
         cancellable.collect(&binding.content)?;
     }
+    if !api.services.is_empty() {
+        cancellable.collect(&super::service_api::gen_cancellable_service_rs(api, config)?)?;
+    }
     let content = cancellable.declare_signals(&content);
     let names = collect_runtime_exports(&bindings, &content)?;
     let esm_wrapper = gen_esm_wrapper(&names, entrypoint);

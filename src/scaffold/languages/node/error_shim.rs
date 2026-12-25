@@ -8,9 +8,13 @@ const STALE_INDEX_EXPORTS: [(&str, &str); 2] = [
     ),
     (
         "module.exports = { ...nativeBinding, ..._service };",
-        "module.exports = { ...require(\"./binding.cjs\")(nativeBinding), ..._service };",
+        "module.exports = require(\"./binding.cjs\")(nativeBinding);",
     ),
 ];
+
+/// `service.cjs` requires `index.js`, so requiring it from there left the service classes undefined.
+/// `index-wrapper.cjs` already adds them. ~keep
+const CYCLIC_SERVICE_EXPORT: &str = "const _service = require(\"./service.cjs\");\nmodule.exports = { ...require(\"./binding.cjs\")(nativeBinding), ..._service };";
 
 fn export_fragment(entrypoint: &str, include_import: bool) -> String {
     crate::scaffold::template_env::render(
@@ -103,6 +107,10 @@ fn refresh_napi_version_guards(index: &str) -> String {
 fn updated_index(index: &str) -> Option<String> {
     let refreshed = refresh_napi_version_guards(index);
     let index = refreshed.as_str();
+    if index.matches(CYCLIC_SERVICE_EXPORT).count() == 1 {
+        let fixed = "module.exports = require(\"./binding.cjs\")(nativeBinding);";
+        return Some(index.replacen(CYCLIC_SERVICE_EXPORT, fixed, 1));
+    }
     if index.contains("binding.cjs") {
         return Some(index.to_string());
     }
@@ -222,6 +230,16 @@ mod error_shim_migration_tests {
             std::fs::write(root.join("index.mjs"), "").expect("write index.mjs");
         }
         dir
+    }
+
+    #[test]
+    fn should_stop_index_js_requiring_the_service_module_that_requires_it() {
+        let index = format!("\"use strict\";\n{CYCLIC_SERVICE_EXPORT}\n");
+
+        assert_eq!(
+            updated_index(&index).as_deref(),
+            Some("\"use strict\";\nmodule.exports = require(\"./binding.cjs\")(nativeBinding);\n")
+        );
     }
 
     #[test]

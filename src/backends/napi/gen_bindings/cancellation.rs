@@ -25,9 +25,16 @@ const SHIM_TABLE: &str = "const CANCELLABLE = {};";
 ///
 /// `dispose` releases a bridge and gets none. A streaming adapter's sibling also hands the
 /// cancellation to the task that forwards the stream. `prefix` is the Rust name prefix of the binding classes.
-pub(super) fn append_exports(source: &mut String, adapters: &[AdapterConfig], prefix: &str) -> anyhow::Result<()> {
+///
+/// `shared` says another module of the crate has siblings that need the support items written here.
+pub(super) fn append_exports(
+    source: &mut String,
+    adapters: &[AdapterConfig],
+    prefix: &str,
+    shared: bool,
+) -> anyhow::Result<()> {
     let run_local = source.contains("async fn alef_run_local");
-    if !source.contains("async fn") {
+    if !source.contains("async fn") && !shared {
         return Ok(());
     }
     // A streaming adapter is a method of its owner class and a free function of the same name.
@@ -39,37 +46,8 @@ pub(super) fn append_exports(source: &mut String, adapters: &[AdapterConfig], pr
             [(class, adapter.name.as_str()), (None, adapter.name.as_str())]
         })
         .collect();
-    let module = syn::parse_file(source).context("parsing generated NAPI bindings for cancellable exports")?;
-    let mut siblings = Vec::new();
-    for item in &module.items {
-        match item {
-            Item::Fn(function) => {
-                if let Some(sibling) = sibling(&function.attrs, &function.vis, &function.sig, None, &streams)? {
-                    siblings.push(sibling);
-                }
-            }
-            Item::Impl(block) if napi_options(&block.attrs)?.is_some() => {
-                let owner = tokens(&block.self_ty);
-                let mut methods = Vec::new();
-                for item in &block.items {
-                    let ImplItem::Fn(method) = item else { continue };
-                    methods.extend(sibling(
-                        &method.attrs,
-                        &method.vis,
-                        &method.sig,
-                        Some(&owner),
-                        &streams,
-                    )?);
-                }
-                if !methods.is_empty() {
-                    let cfg = cfg_attributes(&block.attrs);
-                    siblings.push(format!("{cfg}#[napi]\nimpl {owner} {{\n{}}}\n", methods.join("\n")));
-                }
-            }
-            _ => {}
-        }
-    }
-    if siblings.is_empty() && !run_local {
+    let siblings = siblings(source, &streams)?;
+    if siblings.is_empty() && !run_local && !shared {
         return Ok(());
     }
     let forwards_streams = source.contains("alef_stream_cancellation()");
@@ -82,6 +60,48 @@ pub(super) fn append_exports(source: &mut String, adapters: &[AdapterConfig], pr
         source.push_str(&item);
     }
     Ok(())
+}
+
+/// Append the siblings of the exports of a module beside the bindings, which holds the support items.
+pub(super) fn append_service_exports(source: &mut String) -> anyhow::Result<()> {
+    let siblings = siblings(source, &HashSet::new())?;
+    if siblings.is_empty() {
+        return Ok(());
+    }
+    source.push_str("\nuse crate::{AlefCancellation, alef_cancellable};\n");
+    for item in siblings {
+        source.push('\n');
+        source.push_str(&item);
+    }
+    Ok(())
+}
+
+fn siblings(source: &str, streams: &HashSet<(Option<String>, &str)>) -> anyhow::Result<Vec<String>> {
+    let module = syn::parse_file(source).context("parsing generated NAPI bindings for cancellable exports")?;
+    let mut siblings = Vec::new();
+    for item in &module.items {
+        match item {
+            Item::Fn(function) => {
+                if let Some(sibling) = sibling(&function.attrs, &function.vis, &function.sig, None, streams)? {
+                    siblings.push(sibling);
+                }
+            }
+            Item::Impl(block) if napi_options(&block.attrs)?.is_some() => {
+                let owner = tokens(&block.self_ty);
+                let mut methods = Vec::new();
+                for item in &block.items {
+                    let ImplItem::Fn(method) = item else { continue };
+                    methods.extend(sibling(&method.attrs, &method.vis, &method.sig, Some(&owner), streams)?);
+                }
+                if !methods.is_empty() {
+                    let cfg = cfg_attributes(&block.attrs);
+                    siblings.push(format!("{cfg}#[napi]\nimpl {owner} {{\n{}}}\n", methods.join("\n")));
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(siblings)
 }
 
 /// The sibling of one item, or `None` when the item is not a cancellable export.
@@ -213,22 +233,21 @@ struct Members {
 pub(super) struct Exports {
     functions: BTreeMap<String, usize>,
     classes: BTreeMap<String, Members>,
+    /// JavaScript names of the binding classes, which a module beside them refers to by Rust name.
+    #[serde(skip)]
+    class_names: HashMap<String, String>,
 }
 
 impl Exports {
-    /// Read the siblings [`append_exports`] wrote into `source`.
+    /// Read the siblings appended to `source`, and the class names a later module may refer to.
     pub(super) fn collect(&mut self, source: &str) -> anyhow::Result<()> {
-        if !source.contains(SIBLING_PREFIX) {
-            return Ok(());
-        }
         let module = syn::parse_file(source).context("parsing generated NAPI bindings for cancellable exports")?;
-        let mut class_names = HashMap::new();
         for item in &module.items {
             if let Item::Struct(item) = item
                 && let Some(options) = napi_options(&item.attrs)?
                 && let Some(js_name) = string_option(&options, "js_name")
             {
-                class_names.insert(item.ident.to_string(), js_name);
+                self.class_names.insert(item.ident.to_string(), js_name);
             }
         }
         for item in &module.items {
@@ -245,7 +264,7 @@ impl Exports {
                         let Some(name) = target_name(&method.attrs)? else {
                             continue;
                         };
-                        let class = class_names.get(&ident).unwrap_or(&ident).clone();
+                        let class = self.class_names.get(&ident).unwrap_or(&ident).clone();
                         let members = self.classes.entry(class).or_default();
                         let has_receiver = method.sig.receiver().is_some();
                         let arity = method.sig.inputs.len() - 1 - usize::from(has_receiver);

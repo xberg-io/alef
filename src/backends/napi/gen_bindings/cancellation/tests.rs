@@ -39,7 +39,7 @@ fn stream_adapter() -> AdapterConfig {
 
 fn generated() -> String {
     let mut source = BINDINGS.to_string();
-    append_exports(&mut source, &[stream_adapter()], "Js").expect("cancellable exports");
+    append_exports(&mut source, &[stream_adapter()], "Js", false).expect("cancellable exports");
     syn::parse_file(&source).expect("generated Rust parses");
     source
 }
@@ -87,7 +87,7 @@ impl JsOther {
 pub async fn stream(engine: &JsWorker) -> Result<Iterator> { todo!() }
 "#
     .to_string();
-    append_exports(&mut source, &[stream_adapter()], "Js").expect("cancellable exports");
+    append_exports(&mut source, &[stream_adapter()], "Js", false).expect("cancellable exports");
     assert_eq!(source.matches("fn __alef_cancellable_stream(").count(), 3, "{source}");
     for scoped in [
         "async move { ALEF_STREAM.scope(alef_cancellation.clone(), self.stream()).await }",
@@ -101,7 +101,7 @@ pub async fn stream(engine: &JsWorker) -> Result<Iterator> { todo!() }
 #[test]
 fn raw_identifiers_keep_their_prefix_only_in_the_call() {
     let mut source = "#[napi]\npub async fn r#move(r#type: String) -> Result<()> { todo!() }\n".to_string();
-    append_exports(&mut source, &[], "Js").expect("cancellable exports");
+    append_exports(&mut source, &[], "Js", false).expect("cancellable exports");
     syn::parse_file(&source).expect("generated Rust parses");
     for expected in [
         "#[napi(js_name = \"__alefCancellable_move\")]",
@@ -115,7 +115,7 @@ fn raw_identifiers_keep_their_prefix_only_in_the_call() {
 #[test]
 fn run_local_futures_are_cancelled_through_a_task_local() {
     let mut source = format!("{BINDINGS}\nasync fn alef_run_local() {{}}\n");
-    append_exports(&mut source, &[], "Js").expect("cancellable exports");
+    append_exports(&mut source, &[], "Js", false).expect("cancellable exports");
     assert!(
         source.contains("ALEF_CANCEL.scope(cancellation.clone(), work)"),
         "{source}"
@@ -127,14 +127,14 @@ fn the_stream_task_local_is_declared_only_for_bindings_that_read_it() {
     assert!(!generated().contains("static ALEF_STREAM"));
 
     let mut source = format!("{BINDINGS}\nfn open() {{ let cancellation = alef_stream_cancellation(); }}\n");
-    append_exports(&mut source, &[stream_adapter()], "Js").expect("cancellable exports");
+    append_exports(&mut source, &[stream_adapter()], "Js", false).expect("cancellable exports");
     assert!(source.contains("static ALEF_STREAM: AlefCancellation;"), "{source}");
 }
 
 #[test]
 fn sync_bindings_are_left_alone() {
     let mut source = "#[napi]\npub fn ping() {}\n".to_string();
-    append_exports(&mut source, &[], "Js").expect("no exports");
+    append_exports(&mut source, &[], "Js", false).expect("no exports");
     assert_eq!(source, "#[napi]\npub fn ping() {}\n");
 }
 

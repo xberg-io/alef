@@ -110,6 +110,20 @@ impl Napper {
         Ok(Box::pin(ticks))
     }
 
+    /// Primitive parameters, on the method and on the module-level function.
+    pub async fn count(
+        &self,
+        from: u32,
+        step: u64,
+    ) -> Result<futures_util::stream::BoxStream<'static, Result<Tick, TickError>>, TickError> {
+        let ticks = (0..3).map(move |position| {
+            Ok(Tick {
+                index: from + position * step as u32,
+            })
+        });
+        Ok(Box::pin(futures_util::stream::iter(ticks)))
+    }
+
     pub fn naps(&self) -> u32 {
         self.naps
     }

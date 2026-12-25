@@ -186,15 +186,21 @@ pub(crate) fn scaffold_node_cargo(
     }
     // No tokio-util dependency: its only consumer was the bridge's `cancellation_token`
     // field, which is gone (the field was written, cancelled, and never read — see #1636).
-    if has_non_visitor_trait_bridges && !all_deps.contains("tokio = ") {
+    // The generated stream forwarder uses `tokio::select!` over a `tokio::sync` channel.
+    if (has_non_visitor_trait_bridges || has_streaming) && !all_deps.contains("tokio = ") {
         if !all_deps.is_empty() {
             all_deps.push('\n');
         }
         // The sync bridge's slow path runs off an async worker via `block_in_place`, which
         // needs `runtime_flavor` (rt-multi-thread) to decide whether that is safe.
         all_deps.push_str(&format!(
-            "tokio = {{ version = \"{}\", features = [\"rt-multi-thread\"] }}",
-            tv::cargo::TOKIO
+            "tokio = {{ version = \"{}\", features = [{}] }}",
+            tv::cargo::TOKIO,
+            if has_streaming {
+                "\"macros\", \"rt-multi-thread\", \"sync\""
+            } else {
+                "\"rt-multi-thread\""
+            }
         ));
     }
     if has_streaming && !all_deps.contains("futures-util = ") && !all_deps.contains("futures-util =\"") {
@@ -262,7 +268,8 @@ pub(crate) fn scaffold_node_cargo(
     // which napi-rs's "serde-json" feature is what implements `ToNapiValue`/`FromNapiValue` for
     // — required unconditionally once a crate has any trait bridge, not just when the API's own
     // DTOs happen to have JSON fields.
-    if api_has_json_fields(api) || has_non_visitor_trait_bridges {
+    // A service handler exchanges `serde_json::Value` with JavaScript.
+    if api_has_json_fields(api) || has_non_visitor_trait_bridges || !api.services.is_empty() {
         napi_features.push("serde-json");
     }
     let napi_features_str = napi_features
@@ -385,12 +392,7 @@ crate-type = ["cdylib"]
     }])
 }
 
-fn generate_napi_platform_dispatch_index(
-    binary_name: &str,
-    package_name: &str,
-    excluded: &[String],
-    has_service_api: bool,
-) -> String {
+fn generate_napi_platform_dispatch_index(binary_name: &str, package_name: &str, excluded: &[String]) -> String {
     let rows = napi_dispatch_rows_filtered(excluded);
     let targets_lines = rows
         .iter()
@@ -407,13 +409,9 @@ fn generate_napi_platform_dispatch_index(
         .join("\n");
 
     // `binding.cjs` attaches the error properties (kind, status, retry delay) to every thrown
-    // error; see `BINDING_SHIM` in the napi backend.
-    let export_statement = if has_service_api {
-        r#"const _service = require("./service.cjs");
-module.exports = { ...require("./binding.cjs")(nativeBinding), ..._service };"#
-    } else {
-        r#"module.exports = require("./binding.cjs")(nativeBinding);"#
-    };
+    // error; see `BINDING_SHIM` in the napi backend. A service crate's `index-wrapper.cjs` adds
+    // `service.cjs`, which requires this file, so this file must not require it back. ~keep
+    let export_statement = r#"module.exports = require("./binding.cjs")(nativeBinding);"#;
 
     format!(
         r#""use strict";
@@ -721,12 +719,8 @@ pub(crate) fn scaffold_node(api: &ApiSurface, config: &ResolvedCrateConfig) -> a
         entrypoint = entrypoint,
     );
 
-    let crate_index_js = generate_napi_platform_dispatch_index(
-        &format!("{}-node", crate_dir),
-        &package_name,
-        &excluded,
-        has_service_api,
-    );
+    let crate_index_js =
+        generate_napi_platform_dispatch_index(&format!("{}-node", crate_dir), &package_name, &excluded);
     let binary_name = format!("{crate_dir}-node");
 
     let mut files = vec![

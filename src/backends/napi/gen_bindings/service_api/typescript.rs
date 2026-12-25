@@ -282,13 +282,19 @@ fn gen_service_class_ts(
             }
         }
 
-        let param_sig = params.join(", ");
         let ep_name = &ep.method;
 
         let doc = ep.doc.trim().replace('\n', "\n   * ");
         // The Rust `#[napi]` glue exposes each service entrypoint under the
         let native_method = format!("native{}", ep_name.to_upper_camel_case());
-        let native_args = ep.params.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
+        let mut native_args: Vec<&str> = ep.params.iter().map(|p| p.name.as_str()).collect();
+        // `binding.cjs` hands a call given a signal to the export's cancellable sibling. ~keep
+        if ep.is_async {
+            params.push("signal?: AbortSignal".to_owned());
+            native_args.push("signal");
+        }
+        let param_sig = params.join(", ");
+        let native_args = native_args.join(", ");
 
         match ep.kind {
             EntrypointKind::Run => {

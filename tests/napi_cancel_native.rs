@@ -11,6 +11,8 @@ use std::process::Output;
 
 const CORE: &str = include_str!("fixtures/napi_cancel/core.rs.txt");
 const PROBE: &str = include_str!("fixtures/napi_cancel/probe.cjs");
+const SERVICE_CORE: &str = include_str!("fixtures/napi_cancel/service_core.rs.txt");
+const SERVICE_PROBE: &str = include_str!("fixtures/napi_cancel/service_probe.cjs");
 
 fn write(root: &Path, relative: &Path, content: &str) {
     let path = root.join(relative);
@@ -36,10 +38,6 @@ languages = ["node"]
 name = "sample-core"
 sources = ["crates/sample-core/src/lib.rs"]
 
-[crates.node.extra_dependencies]
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
-futures-util = "0.3"
-
 [[crates.adapters]]
 name = "ticks"
 pattern = "streaming"
@@ -50,6 +48,20 @@ error_type = "TickError"
 [[crates.adapters.params]]
 name = "request"
 type = "TickRequest"
+
+[[crates.adapters]]
+name = "count"
+pattern = "streaming"
+core_path = "count"
+owner_type = "Napper"
+item_type = "Tick"
+error_type = "TickError"
+[[crates.adapters.params]]
+name = "from"
+type = "u32"
+[[crates.adapters.params]]
+name = "step"
+type = "u64"
 "#,
     )
     .expect("configuration");
@@ -89,17 +101,20 @@ type = "TickRequest"
         .iter()
         .find(|file| file.path.ends_with("index.d.ts"))
         .expect("index.d.ts");
-    assert_eq!(
-        declarations.content.matches("signal?: AbortSignal").count(),
-        6,
+    assert!(
+        declarations
+            .content
+            .contains("export declare function count(engine: Napper, from: number, step: number, signal?: AbortSignal"),
         "{}",
         declarations.content
     );
-    let tasks = mise_task::fixture_config_with_tools(
-        "[tasks.build]\nrun='cargo build --jobs 2'\n[tasks.probe]\nrun='node probe.cjs'\n",
-        &["node"],
+    assert_eq!(
+        declarations.content.matches("signal?: AbortSignal").count(),
+        8,
+        "{}",
+        declarations.content
     );
-    write(root, Path::new("crates/sample-core-node/mise.toml"), &tasks);
+    write_tasks(root);
 }
 
 fn assert_success(output: &Output) {
@@ -111,13 +126,9 @@ fn assert_success(output: &Output) {
     );
 }
 
-#[test]
-#[ignore = "requires cached Cargo NAPI dependencies, Node and mise"]
-fn abort_signal_cancels_running_calls_in_node() {
-    let directory = tempfile::tempdir().expect("native fixture");
-    prepare(directory.path());
-    let binding = directory.path().join("crates/sample-core-node");
-    let built = mise_task::mise_run_without_lock(&binding, "build")
+/// Build the addon of a prepared fixture and leave it where `load_as` names it.
+fn build_addon(binding: &Path, load_as: &str) {
+    let built = mise_task::mise_run_without_lock(binding, "build")
         .env_remove("CARGO_TARGET_DIR")
         .env("RUSTC_WRAPPER", "")
         .output()
@@ -128,15 +139,139 @@ fn abort_signal_cancels_running_calls_in_node() {
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX
     );
-    std::fs::copy(binding.join(library), binding.join("index.node")).expect("native addon");
-    write(&binding, Path::new("probe.cjs"), PROBE);
-    // The probe awaits calls that run for a minute unless cancellation works, so a hang fails too.
-    let output = mise_task::mise_run_without_lock(&binding, "probe")
+    std::fs::copy(binding.join(library), binding.join(load_as)).expect("native addon");
+}
+
+/// Run the probe, which awaits calls that last a minute unless cancellation works.
+fn run_probe(binding: &Path, probe: &str) -> String {
+    write(binding, Path::new("probe.cjs"), probe);
+    let output = mise_task::mise_run_without_lock(binding, "probe")
         .output()
         .expect("Node runtime");
     assert_success(&output);
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+fn write_tasks(root: &Path) {
+    let tasks = mise_task::fixture_config_with_tools(
+        "[tasks.build]\nrun='cargo build --jobs 2'\n[tasks.probe]\nrun='node probe.cjs'\n",
+        &["node"],
+    );
+    write(root, Path::new("crates/sample-core-node/mise.toml"), &tasks);
+}
+
+#[test]
+#[ignore = "requires cached Cargo NAPI dependencies, Node and mise"]
+fn abort_signal_cancels_running_calls_in_node() {
+    let directory = tempfile::tempdir().expect("native fixture");
+    prepare(directory.path());
+    let binding = directory.path().join("crates/sample-core-node");
+    build_addon(&binding, "index.node");
+    assert_eq!(run_probe(&binding, PROBE), "cancellation: 26 checks passed\n");
+}
+
+/// The generated service package as Node loads it: `index-wrapper.cjs`, `index.js`, `service.cjs`.
+fn prepare_service(root: &Path) {
+    write(root, Path::new("crates/sample-core/src/lib.rs"), SERVICE_CORE);
+    write(
+        root,
+        Path::new("crates/sample-core/Cargo.toml"),
+        "[package]\nname='sample-core'\nversion='0.1.0'\nedition='2024'\n\
+         [dependencies]\ntokio={version='1',features=['time']}\n\
+         serde={version='1',features=['derive']}\n",
+    );
+    let configuration = r#"
+[workspace]
+languages = ["node"]
+
+[[crates]]
+name = "sample-core"
+sources = ["crates/sample-core/src/lib.rs"]
+version_from = "crates/sample-core/Cargo.toml"
+
+[[crates.services]]
+owner_type = "App"
+constructor = "new"
+[[crates.services.registrations]]
+method = "route"
+callback_param = "handler"
+callback_bound = "Handler"
+callback_contract = "Handler"
+[[crates.services.entrypoints]]
+method = "run"
+kind = "run"
+[[crates.services.entrypoints]]
+method = "drain"
+kind = "run"
+[[crates.handler_contracts]]
+trait_name = "Handler"
+dispatch_method = "call"
+wire_request_type = "Request"
+wire_response_type = "Response"
+"#;
+    // Extraction reads the sources from here; the manifests name them relative to the workspace. ~keep
+    let core = root.join("crates/sample-core").to_string_lossy().replace('\\', "/");
+    let absolute = configuration.replace("crates/sample-core/", &format!("{core}/"));
+    write(root, Path::new("alef.toml"), &absolute);
+    let raw: NewAlefConfig = toml::from_str(&absolute).expect("configuration");
+    let mut config = raw.resolve().expect("resolved configuration").remove(0);
+    config.workspace_root = Some(root.to_path_buf());
+    config
+        .output_paths
+        .insert("node".into(), root.join("crates/sample-core-node/src"));
+    let api = alef::cli::pipeline::extract(&config, &root.join("alef.toml"), true).expect("service extraction");
+    let raw: NewAlefConfig = toml::from_str(configuration).expect("configuration");
+    let relative = raw.resolve().expect("resolved configuration").remove(0);
+    config.sources = relative.sources;
+    config.version_from = relative.version_from;
+    write(
+        root,
+        Path::new("crates/sample-core-node/build.rs"),
+        "fn main() { napi_build::setup(); }\n",
+    );
+    for file in alef::scaffold::scaffold(&api, &config, &[Language::Node]).expect("canonical scaffold") {
+        if file.path.starts_with("crates/sample-core-node")
+            || file.path.starts_with(root.join("crates/sample-core-node"))
+        {
+            write(root, &file.path, &file.content);
+        }
+    }
+    let mut files = NapiBackend.generate_bindings(&api, &config).expect("bindings");
+    files.extend(NapiBackend.generate_type_stubs(&api, &config).expect("type stubs"));
+    files.extend(NapiBackend.generate_service_api(&api, &config).expect("service API"));
+    for file in files {
+        write(root, &file.path, &file.content);
+    }
+    write_tasks(root);
+}
+
+#[test]
+#[ignore = "requires cached Cargo NAPI dependencies, Node and mise"]
+fn abort_signal_cancels_service_entry_points_in_node() {
+    let directory = tempfile::tempdir().expect("native fixture");
+    prepare_service(directory.path());
+    let binding = directory.path().join("crates/sample-core-node");
+    let platform = match std::env::consts::OS {
+        "macos" => "darwin",
+        "windows" => "win32",
+        other => other,
+    };
+    let architecture = match std::env::consts::ARCH {
+        "aarch64" => "arm64",
+        "x86_64" => "x64",
+        other => other,
+    };
+    let abi = match platform {
+        "linux" => "-gnu",
+        "win32" => "-msvc",
+        _ => "",
+    };
+    build_addon(
+        &binding,
+        &format!("sample-core-node.{platform}-{architecture}{abi}.node"),
+    );
     assert_eq!(
-        String::from_utf8_lossy(&output.stdout),
-        "cancellation: 23 checks passed\n"
+        run_probe(&binding, SERVICE_PROBE),
+        "service cancellation: 15 checks passed\n"
     );
 }

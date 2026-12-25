@@ -4,7 +4,7 @@ use crate::core::backend::GeneratedFile;
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::ApiSurface;
 
-use super::{gen_service_rs, gen_service_ts};
+use super::{gen_cancellable_service_rs, gen_service_ts};
 
 pub fn generate(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
     if api.services.is_empty() {
@@ -13,21 +13,11 @@ pub fn generate(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
 
     use crate::core::config::resolve_output_dir;
 
-    for service in &api.services {
-        for entrypoint in service.entrypoints.iter().filter(|entrypoint| entrypoint.is_async) {
-            tracing::warn!(
-                "node: service entrypoint `{}.{}` takes no `AbortSignal`; a call cannot be cancelled",
-                service.name,
-                entrypoint.method
-            );
-        }
-    }
-
     let output_dir = resolve_output_dir(config.output_paths.get("node"), &config.name, "crates/{name}-node/src/");
     let crate_root = crate::core::config::OutputLayout::from_output_dir(&output_dir).root;
     let package_name = config.name.replace('-', "_");
 
-    let service_rs = gen_service_rs(api, config);
+    let service_rs = gen_cancellable_service_rs(api, config)?;
 
     let service_ts = gen_service_ts(api, &package_name, config);
 

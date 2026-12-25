@@ -208,8 +208,8 @@ pub struct ServiceConfig {
     /// host_app_inner_accessor = "self.inner.lock().expect(\"app mutex poisoned\")"
     /// ```
     ///
-    /// When absent (the default), verb methods emit `self.{base_method}(...)` directly,
-    /// which is correct when the generated wrapper IS the owner type.
+    /// When absent (the default), the Node backend locks the wrapped owner itself
+    /// (`self.inner.lock()`), and the other backends emit `self.{base_method}(...)`.
     #[serde(default)]
     pub host_app_inner_accessor: Option<String>,
 }

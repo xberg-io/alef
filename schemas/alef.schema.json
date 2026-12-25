@@ -7225,7 +7225,7 @@
         },
         "host_app_inner_accessor": {
           "default": null,
-          "description": "Verbatim Rust expression that accesses the inner host-app value from the\ngenerated wrapper type's `self` receiver in verb-method emission.\n\nWhen the host-app wrapper type (e.g. the napi or wasm binding's `App` struct)\nwraps the real service owner behind a field (e.g. `Arc<Mutex<Owner>>`), set\nthis to the expression that unlocks or dereferences it so the generated\nverb methods can call `owner.{base_method}(...)` on the real type.\n\nExample:\n```toml\nhost_app_inner_accessor = \"self.inner.lock().expect(\\\"app mutex poisoned\\\")\"\n```\n\nWhen absent (the default), verb methods emit `self.{base_method}(...)` directly,\nwhich is correct when the generated wrapper IS the owner type.",
+          "description": "Verbatim Rust expression that accesses the inner host-app value from the\ngenerated wrapper type's `self` receiver in verb-method emission.\n\nWhen the host-app wrapper type (e.g. the napi or wasm binding's `App` struct)\nwraps the real service owner behind a field (e.g. `Arc<Mutex<Owner>>`), set\nthis to the expression that unlocks or dereferences it so the generated\nverb methods can call `owner.{base_method}(...)` on the real type.\n\nExample:\n```toml\nhost_app_inner_accessor = \"self.inner.lock().expect(\\\"app mutex poisoned\\\")\"\n```\n\nWhen absent (the default), the Node backend locks the wrapped owner itself\n(`self.inner.lock()`), and the other backends emit `self.{base_method}(...)`.",
           "type": [
             "string",
             "null"

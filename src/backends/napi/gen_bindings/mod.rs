@@ -121,7 +121,8 @@ impl Backend for NapiBackend {
         let deduped_api = crate::backends::ir_order::with_sorted_items(api)
             .with_deduped_functions()
             .with_private_accessor_fields();
-        let api = &deduped_api;
+        let locked_api = service_api::lock_service_owners(&deduped_api, config);
+        let api = &locked_api;
         let active_trait_bridges: Vec<_> = config.trait_bridges_for(Language::Node).cloned().collect();
         // DTOs whose fields carry a JS-backed bridge handle (`Object`, a visitor callback) are
         // tied to the JS thread; their values cannot move into a libuv task.
@@ -353,8 +354,11 @@ impl Backend for NapiBackend {
                 };
                 builder.add_item(&opaque_struct_code);
                 let capsule_type_names: AHashSet<String> = capsule_types.keys().cloned().collect();
+                let mut unserved = typ.clone();
+                let served = service_api::service_method_names(api, &typ.name);
+                unserved.methods.retain(|method| !served.contains(method.name.as_str()));
                 builder.add_item(&types::gen_opaque_struct_methods(
-                    typ,
+                    &unserved,
                     &mapper,
                     &cfg,
                     &opaque_types,
@@ -945,7 +949,11 @@ impl Backend for NapiBackend {
         }
 
         crate::backends::napi::exact_checks::append_impls(&mut content, api, &active_trait_bridges)?;
-        cancellation::append_exports(&mut content, &config.adapters, &config.node_type_prefix())?;
+        let serves_async = api
+            .services
+            .iter()
+            .any(|service| service.entrypoints.iter().any(|entrypoint| entrypoint.is_async));
+        cancellation::append_exports(&mut content, &config.adapters, &config.node_type_prefix(), serves_async)?;
         static_members::make_configurable(&mut content)?;
         let output_dir = resolve_output_dir(config.output_paths.get("node"), &config.name, "crates/{name}-node/src/");
         Ok(vec![GeneratedFile {

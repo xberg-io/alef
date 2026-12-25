@@ -1,0 +1,93 @@
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
+
+static FINISHED: AtomicU32 = AtomicU32::new(0);
+static ABANDONED: AtomicU32 = AtomicU32::new(0);
+static HANDLED: AtomicU32 = AtomicU32::new(0);
+
+struct Running(bool);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let counter = if self.0 { &FINISHED } else { &ABANDONED };
+        counter.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+pub fn finished() -> u32 {
+    FINISHED.load(Ordering::SeqCst)
+}
+
+pub fn abandoned() -> u32 {
+    ABANDONED.load(Ordering::SeqCst)
+}
+
+/// The sum of the statuses the handlers returned.
+pub fn handled() -> u32 {
+    HANDLED.load(Ordering::SeqCst)
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct Request {
+    pub path: String,
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct Response {
+    pub status: u32,
+}
+
+#[derive(Debug)]
+pub struct ServiceError;
+
+impl std::fmt::Display for ServiceError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("service failed")
+    }
+}
+
+impl std::error::Error for ServiceError {}
+
+pub trait Handler: Send + Sync {
+    fn call(
+        &self,
+        request: Request,
+    ) -> Pin<Box<dyn Future<Output = Result<Response, Box<dyn std::error::Error + Send + Sync>>> + Send + '_>>;
+}
+
+#[derive(Default)]
+pub struct App {
+    routes: Vec<(String, Arc<dyn Handler>)>,
+}
+
+impl App {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn route(&mut self, path: String, handler: Arc<dyn Handler>) {
+        self.routes.push((path, handler));
+    }
+
+    /// Ask every handler once, then serve for `millis`.
+    pub async fn run(self, millis: u32) -> Result<(), ServiceError> {
+        let mut running = Running(false);
+        for (path, handler) in self.routes {
+            let response = handler.call(Request { path }).await.map_err(|_| ServiceError)?;
+            HANDLED.fetch_add(response.status, Ordering::SeqCst);
+        }
+        tokio::time::sleep(Duration::from_millis(u64::from(millis))).await;
+        running.0 = true;
+        Ok(())
+    }
+
+    /// An entry point that cannot fail.
+    pub async fn drain(self, millis: u32) {
+        let mut running = Running(false);
+        tokio::time::sleep(Duration::from_millis(u64::from(millis))).await;
+        running.0 = true;
+    }
+}

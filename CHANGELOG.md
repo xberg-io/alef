@@ -37,12 +37,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   their receiver (the handle counts as consumed once the call is made, cancelled or not), async functions
   returning an optional scalar, and split-byte `_owned` and batch wrappers (#1244). The C ABI gains
   `_owned_cancellable` and `_cancellable_has_result` symbols.
-  Still without one: Node async service entry points, which generation now warns about, because the Node
-  service wrapper is not yet usable enough to test one; and the Node `*Async` variants of synchronous functions,
-  whose Rust call cannot be stopped once it runs. Trait registration functions are synchronous and
+  Still without one: the Node `*Async` variants of synchronous functions, whose Rust call cannot be stopped
+  once it runs. Trait registration functions are synchronous and
   have nothing to cancel.
 - Node: streaming calls accept an `AbortSignal`. Aborting it cancels the opening call, or drops the Rust stream
   and makes every further read reject with the abort reason (#1244).
+- Node: async service entry points accept an `AbortSignal`. Aborting it drops the running future, and with it
+  the service that was running (#1244).
 - Java and C#: async functions whose options carry a callback (`bind_via = "options_field"`) gain the
   cancellable overload, with and without a callback attached (#1244).
 - Kotlin/Native: free functions that take or return a struct or a data enum are now generated. Values cross the C ABI as
@@ -97,6 +98,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking** (Go): a method that returns no `error` now panics on an unknown optional enum string. It used to
   send the value as absent.
 - Java: a class with only static factories, one of them async, did not compile.
+- Node: the service API did not work. Entry points and registrations no longer also appear on the owner's class
+  in `lib.rs`, so they need no `exclude` entry; `nativeRun` and friends exist without
+  `host_app_inner_accessor`, which then needs the owner to implement `Default`; `String` parameters of a
+  registration compile; the `napi` `serde-json` feature is enabled; and `index.js` no longer requires
+  `service.cjs`, which left the service classes undefined. Generation repairs an existing `index.js`.
+- Node: a streaming adapter with primitive parameters did not compile its module-level function.
+- Node: the scaffolded crate of a streaming adapter lacked the `tokio` features the generated code uses.
 - An async function with an options-field bridge did not compile in the C ABI. It now runs the future, and C#
   runs it off the caller's thread.
 - Java: a failed call with a callback attached returned `null` instead of throwing.

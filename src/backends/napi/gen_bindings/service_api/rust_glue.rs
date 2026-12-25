@@ -7,7 +7,7 @@ use crate::core::ir::{
     ApiSurface, EntrypointKind, HandlerContractDef, MethodDef, RegistrationDef, ServiceDef, TypeRef,
 };
 
-use super::helpers::{find_contract, is_config_forward_configurator, typeref_to_rust_type};
+use super::helpers::{find_contract, inner_accessor, is_config_forward_configurator, typeref_to_rust_type};
 
 pub(in crate::backends::napi::gen_bindings) fn gen_service_rs(
     api: &ApiSurface,
@@ -51,7 +51,7 @@ pub(in crate::backends::napi::gen_bindings) fn gen_service_rs(
             .collect();
         let has_native_configurators = !native_configurators.is_empty();
 
-        if !has_variants && !has_entrypoints && !has_native_configurators {
+        if !has_variants && !has_entrypoints && !has_native_configurators && service.registrations.is_empty() {
             continue;
         }
 
@@ -61,9 +61,9 @@ pub(in crate::backends::napi::gen_bindings) fn gen_service_rs(
         let mut wrapper_imports: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
         for reg in &service.registrations {
             for p in &reg.metadata_params {
-                let rust_ty = typeref_to_rust_type(&p.ty, &core_import);
-                let bare_name = rust_ty.rsplit("::").next().unwrap_or(&rust_ty);
-                wrapper_imports.insert(format!("{prefix}{bare_name}"));
+                if let TypeRef::Named(name) = &p.ty {
+                    wrapper_imports.insert(format!("{prefix}{name}"));
+                }
             }
         }
         let wrapper_use_items = wrapper_imports.into_iter().collect::<Vec<_>>().join(", ");
@@ -78,27 +78,11 @@ pub(in crate::backends::napi::gen_bindings) fn gen_service_rs(
             }
         }
 
-        // Configurators and consuming entrypoints both need to mutate the App
-        // instance already stored on `self` in place — `#[napi]` methods only
-        // accept `&self`, so both rely on the take/replace pattern threaded
-        // through the configured `host_app_inner_accessor`.
-        let has_accessor = config
-            .services
-            .iter()
-            .find(|sc| sc.owner_type == service.name)
-            .and_then(|sc| sc.host_app_inner_accessor.as_deref())
-            .is_some();
-
-        if has_accessor {
-            for method in &native_configurators {
-                gen_configurator_napi_method(&mut impl_methods, service, method, &core_import, config);
-            }
-
-            if has_entrypoints {
-                for ep in &service.entrypoints {
-                    gen_entrypoint_napi_method(&mut impl_methods, service, ep, api, &core_import, config);
-                }
-            }
+        for method in &native_configurators {
+            gen_configurator_napi_method(&mut impl_methods, service, method, &core_import, config);
+        }
+        for ep in &service.entrypoints {
+            gen_entrypoint_napi_method(&mut impl_methods, service, ep, api, &core_import, config);
         }
 
         let indented: String = impl_methods
@@ -141,6 +125,16 @@ pub(in crate::backends::napi::gen_bindings) fn gen_service_rs(
     ));
     file.push_str(&out);
     file
+}
+
+/// `service.rs` with an `AbortSignal` sibling for each of its async exports.
+pub(in crate::backends::napi::gen_bindings) fn gen_cancellable_service_rs(
+    api: &ApiSurface,
+    config: &ResolvedCrateConfig,
+) -> anyhow::Result<String> {
+    let mut file = gen_service_rs(api, config);
+    crate::backends::napi::gen_bindings::cancellation::append_service_exports(&mut file)?;
+    Ok(file)
 }
 
 /// Emit the `{ContractName}Bridge` struct + trait impl.
@@ -230,7 +224,7 @@ fn gen_run_napi_function(
 ) {
     let service_snake = service.name.to_snake_case();
     let fn_name = format!("{service_snake}_{}", ep.method);
-    let owner_path = &service.rust_path;
+    let owner_path = &service.rust_path.replace('-', "_");
     let ep_method = &ep.method;
 
     let mut rust_params = vec![
@@ -293,11 +287,12 @@ fn build_ep_call_napi(ep: &crate::core::ir::EntrypointDef, _service: &ServiceDef
     };
 
     if ep.is_async {
-        format!(
-            "    {bind}owner.{ep_method}({args_str})\n        \
-             .await\n        \
-             .map_err(alef_napi_err)?;\n"
-        )
+        let dispatch = if ep.error_type.is_some() {
+            "\n        .map_err(alef_napi_err)?"
+        } else {
+            ""
+        };
+        format!("    {bind}owner.{ep_method}({args_str})\n        .await{dispatch};\n")
     } else if ep.error_type.is_some() {
         format!(
             "    {bind}owner.{ep_method}({args_str})\n        \
@@ -324,23 +319,23 @@ fn gen_base_registration_napi_method(
     let base_method = &reg.method;
     let contract_name = &reg.callback_contract;
 
-    let inner_accessor: String = config
-        .services
-        .iter()
-        .find(|sc| sc.owner_type == service.name)
-        .and_then(|sc| sc.host_app_inner_accessor.as_deref())
-        .map(|s| s.to_owned())
-        .unwrap_or_else(|| "self".to_owned());
+    let inner_accessor = inner_accessor(config, service);
 
     let prefix = config.node_type_prefix();
     let mut rust_params = vec!["&self".to_owned()];
     let mut unwrap_lines = String::new();
     for p in &reg.metadata_params {
-        let rust_ty = typeref_to_rust_type(&p.ty, core_import);
-        let bare_name = rust_ty.rsplit("::").next().unwrap_or(&rust_ty);
-        let wrapper_ty = format!("{prefix}{bare_name}");
-        rust_params.push(format!("{}: &{wrapper_ty}", p.name));
-        unwrap_lines.push_str(&format!("        let {0} = (*{0}.inner).clone();\n", p.name));
+        match &p.ty {
+            TypeRef::Named(name) if api.types.iter().any(|t| &t.name == name && !t.is_opaque) => {
+                rust_params.push(format!("{}: {prefix}{name}", p.name));
+                unwrap_lines.push_str(&format!("        let {0} = {0}.into();\n", p.name));
+            }
+            TypeRef::Named(name) => {
+                rust_params.push(format!("{}: &{prefix}{name}", p.name));
+                unwrap_lines.push_str(&format!("        let {0} = (*{0}.inner).clone();\n", p.name));
+            }
+            ty => rust_params.push(format!("{}: {}", p.name, typeref_to_rust_type(ty, core_import))),
+        }
     }
     rust_params.push(
         "handler: ThreadsafeFunction<serde_json::Value, Either<Promise<HandlerReturn>, HandlerReturn>>".to_string(),
@@ -465,13 +460,7 @@ fn gen_variant_napi_method(
     let base_method = &reg.method;
     let contract_name = &reg.callback_contract;
 
-    let inner_accessor: String = config
-        .services
-        .iter()
-        .find(|sc| sc.owner_type == service.name)
-        .and_then(|sc| sc.host_app_inner_accessor.as_deref())
-        .map(|s| s.to_owned())
-        .unwrap_or_else(|| "self".to_owned());
+    let inner_accessor = inner_accessor(config, service);
 
     // napi-rs only accepts `&self` (or no receiver) on `#[napi]` methods — `&mut self`
     // `self.inner.lock().expect(...)` when the wrapper holds an `Arc<Mutex<_>>`).
@@ -638,13 +627,7 @@ fn gen_configurator_napi_method(
     let param_name = &param.name;
     let param_type = typeref_to_rust_type(&param.ty, core_import);
 
-    let inner_accessor: String = config
-        .services
-        .iter()
-        .find(|sc| sc.owner_type == service.name)
-        .and_then(|sc| sc.host_app_inner_accessor.as_deref())
-        .map(|s| s.to_owned())
-        .unwrap_or_else(|| "self".to_owned());
+    let inner_accessor = inner_accessor(config, service);
 
     let doc = method
         .doc
@@ -719,13 +702,7 @@ fn gen_entrypoint_napi_method(
     let ep_method = &ep.method;
     let js_name = format!("native{}", ep_method.to_upper_camel_case());
 
-    let inner_accessor: String = config
-        .services
-        .iter()
-        .find(|sc| sc.owner_type == service.name)
-        .and_then(|sc| sc.host_app_inner_accessor.as_deref())
-        .map(|s| s.to_owned())
-        .unwrap_or_else(|| "self".to_owned());
+    let inner_accessor = inner_accessor(config, service);
 
     let mut rust_params = vec!["&self".to_owned()];
     for p in &ep.params {

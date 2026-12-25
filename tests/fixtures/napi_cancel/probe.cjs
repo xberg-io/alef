@@ -31,6 +31,19 @@ async function drops(expected) {
   check(binding.droppedStreams(), expected);
 }
 
+async function collect(stream) {
+  const seen = [];
+  for await (const tick of await stream) seen.push(tick.index);
+  return seen;
+}
+
+async function primitiveStreams(napper) {
+  check(await collect(napper.count(1, 2)), [1, 3, 5]);
+  check(await collect(binding.count(napper, 1, 2)), [1, 3, 5]);
+  await assert.rejects(binding.count(napper, 1, 2, AbortSignal.abort()), aborted);
+  checks += 1;
+}
+
 async function streams(napper) {
   const ticks = (open, every, signal) => napper.ticks({ open, every }, signal);
   const plain = [];
@@ -93,6 +106,7 @@ async function main() {
   check(await napper.napCounted(1, new AbortController().signal), 2);
   check(napper.naps(), 2);
 
+  await primitiveStreams(napper);
   await streams(napper);
 
   const reason = new Error("caller reason");

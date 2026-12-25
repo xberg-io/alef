@@ -1,5 +1,7 @@
 use crate::codegen::naming::node_type_name;
-use crate::core::ir::{ApiSurface, HandlerContractDef, MethodDef, TypeRef};
+use crate::core::config::ResolvedCrateConfig;
+use crate::core::ir::{ApiSurface, HandlerContractDef, MethodDef, ReceiverKind, ServiceDef, TypeRef};
+use std::collections::HashSet;
 
 pub(super) fn typescript_type_annotation(ty: &TypeRef) -> String {
     match ty {
@@ -82,4 +84,72 @@ pub(super) fn typeref_to_rust_type(ty: &TypeRef, core_import: &str) -> String {
         TypeRef::Path => "std::path::PathBuf".to_owned(),
         TypeRef::Duration => "std::time::Duration".to_owned(),
     }
+}
+
+/// Where the service glue locks the wrapped owner when the crate configures no accessor.
+const DEFAULT_INNER_ACCESSOR: &str = "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)";
+
+pub(super) fn inner_accessor(config: &ResolvedCrateConfig, service: &ServiceDef) -> String {
+    configured_inner_accessor(config, service).unwrap_or_else(|| DEFAULT_INNER_ACCESSOR.to_owned())
+}
+
+fn configured_inner_accessor(config: &ResolvedCrateConfig, service: &ServiceDef) -> Option<String> {
+    config
+        .services
+        .iter()
+        .find(|sc| sc.owner_type == service.name)
+        .and_then(|sc| sc.host_app_inner_accessor.clone())
+}
+
+/// The owner's methods that `service.rs` exports, which the owner's class in `lib.rs` must not.
+pub(in crate::backends::napi::gen_bindings) fn service_method_names<'a>(
+    api: &'a ApiSurface,
+    owner: &str,
+) -> HashSet<&'a str> {
+    api.services
+        .iter()
+        .filter(|service| service.name == owner)
+        .flat_map(|service| {
+            let registrations = service.registrations.iter().flat_map(|registration| {
+                std::iter::once(registration.method.as_str())
+                    .chain(registration.variants.iter().map(|variant| variant.name.as_str()))
+            });
+            let configurators = service
+                .configurators
+                .iter()
+                .filter(|method| is_config_forward_configurator(method))
+                .map(|method| method.name.as_str());
+            registrations
+                .chain(configurators)
+                .chain(service.entrypoints.iter().map(|entrypoint| entrypoint.method.as_str()))
+        })
+        .collect()
+}
+
+/// `api` with every owner the default accessor serves marked as taking exclusive access, so that
+/// its class wraps it in the `Mutex` the accessor locks. An entry point takes the owner out.
+pub(in crate::backends::napi::gen_bindings) fn lock_service_owners(
+    api: &ApiSurface,
+    config: &ResolvedCrateConfig,
+) -> ApiSurface {
+    let mut api = api.clone();
+    for service in &api.services {
+        if configured_inner_accessor(config, service).is_some() {
+            continue;
+        }
+        let Some(owner) = api.types.iter_mut().find(|typ| typ.name == service.name) else {
+            continue;
+        };
+        for entrypoint in &service.entrypoints {
+            match owner.methods.iter_mut().find(|method| method.name == entrypoint.method) {
+                Some(method) => method.receiver = Some(ReceiverKind::RefMut),
+                None => owner.methods.push(MethodDef {
+                    name: entrypoint.method.clone(),
+                    receiver: Some(ReceiverKind::RefMut),
+                    ..MethodDef::default()
+                }),
+            }
+        }
+    }
+    api
 }

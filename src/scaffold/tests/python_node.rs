@@ -720,7 +720,7 @@ mac_intle = false
 }
 
 #[test]
-fn test_scaffold_node_index_js_re_exports_service_api() {
+fn test_scaffold_node_index_wrapper_adds_the_service_api() {
     let config = test_config();
 
     let mut api = test_api();
@@ -765,25 +765,25 @@ fn test_scaffold_node_index_js_re_exports_service_api() {
     assert!(
         index_js
             .content
-            .contains(r#"const _service = require("./service.cjs");"#),
-        "index.js must require service.cjs when services are defined, got:\n{}",
+            .contains(r#"module.exports = require("./binding.cjs")(nativeBinding);"#),
+        "got:\n{}",
         index_js.content
     );
     assert!(
-        index_js
-            .content
-            .contains(r#"module.exports = { ...require("./binding.cjs")(nativeBinding), ..._service };"#),
-        "index.js must spread both the shimmed nativeBinding and _service so wrapper methods override native, got:\n{}",
+        !index_js.content.contains("service.cjs"),
+        "service.cjs requires index.js, so index.js must not require it back:\n{}",
         index_js.content
     );
-
+    let wrapper = files
+        .iter()
+        .find(|f| f.path.ends_with("index-wrapper.cjs"))
+        .expect("index-wrapper.cjs must be emitted");
     assert!(
-        !index_js
+        wrapper
             .content
-            .lines()
-            .any(|line| line.trim() == "module.exports = nativeBinding;"),
-        "index.js must not export the bare nativeBinding when services are defined, got:\n{}",
-        index_js.content
+            .contains("module.exports = { ..._native, ..._service };"),
+        "got:\n{}",
+        wrapper.content
     );
 }
 
