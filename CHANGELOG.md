@@ -91,6 +91,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Node: `binding.cjs` skipped every static method and factory of an exported class, because napi-derive leaves
+  them non-configurable. Their errors lacked the structured properties (`error.kind` and the rest) that other
+  calls carry, and an `AbortSignal` passed to them was ignored. The bindings now declare them `configurable`.
+  Regenerate `lib.rs`.
 - `pub use module::child::*` no longer moves a public `module`'s own items to the crate root, where generated
   bindings could not name them and `#[doc(hidden)]` on the module was lost. A private `module` now publishes only
   `child`'s items, at the re-exporting module, when `child` is a `pub mod` it does not re-export itself.

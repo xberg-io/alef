@@ -24,6 +24,7 @@ pub mod methods;
 #[cfg(test)]
 mod native_wrapper_regression_tests;
 pub mod service_api;
+mod static_members;
 mod support;
 #[cfg(test)]
 mod tests;
@@ -930,6 +931,7 @@ impl Backend for NapiBackend {
 
         crate::backends::napi::exact_checks::append_impls(&mut content, api, &active_trait_bridges)?;
         cancellation::append_exports(&mut content, &config.adapters, &config.node_type_prefix())?;
+        static_members::make_configurable(&mut content)?;
         let output_dir = resolve_output_dir(config.output_paths.get("node"), &config.name, "crates/{name}-node/src/");
         Ok(vec![GeneratedFile {
             path: PathBuf::from(&output_dir).join("lib.rs"),
