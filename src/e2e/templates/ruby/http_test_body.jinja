@@ -25,21 +25,21 @@
 {% endif %}
 {% endfor %}
 {% if has_json_body %}
-      _body = response.body && !response.body.empty? ? JSON.parse(response.body) : nil
-      expect(_body).to eq({{ json_val }})
+      parsed_body = response.body && !response.body.empty? ? JSON.parse(response.body) : nil
+      expect(parsed_body).to eq({{ json_val }})
 {% elif has_text_body %}
       expect(response.body).to eq('{{ text_body }}')
 {% endif %}
 {% if has_partial_body %}
-      _body = JSON.parse(response.body)
+      parsed_body = JSON.parse(response.body)
 {% for check in partial_body_checks %}
-      expect(_body['{{ check.key }}']).to eq({{ check.value }})
+      expect(parsed_body['{{ check.key }}']).to eq({{ check.value }})
 {% endfor %}
 {% endif %}
 {% if has_validation_errors %}
 {% for error in validation_errors %}
-      _body = JSON.parse(response.body)
-      _errors = _body['errors'] || []
-      expect(_errors.map { |e| e['msg'] }).to include('{{ error.msg }}')
+      parsed_body = JSON.parse(response.body)
+      errors = parsed_body['errors'] || []
+      expect(errors.map { |e| e['msg'] }).to include('{{ error.msg }}')
 {% endfor %}
 {% endif %}

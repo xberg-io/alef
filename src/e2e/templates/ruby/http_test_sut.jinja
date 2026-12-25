@@ -33,23 +33,23 @@
       http = Net::HTTP.new(uri.host, uri.port)
       http.use_ssl = uri.scheme == 'https'
 {% if has_body %}
-      _headers = {{ headers_ruby }}.dup
+      request_headers = {{ headers_ruby }}.dup
 {% if is_raw_body %}
-      _headers['Content-Type'] ||= 'multipart/form-data; boundary=alef-boundary'
+      request_headers['Content-Type'] ||= 'multipart/form-data; boundary=alef-boundary'
 {% else %}
-      _headers['Content-Type'] ||= 'application/json'
+      request_headers['Content-Type'] ||= 'application/json'
 {% endif %}
-      _req = Net::HTTP::{{ method_class }}.new(uri.request_uri, _headers)
+      request = Net::HTTP::{{ method_class }}.new(uri.request_uri, request_headers)
 {% if is_raw_body %}
-      _req.body = {{ body_ruby }}
+      request.body = {{ body_ruby }}
 {% else %}
-      _req.body = JSON.dump({{ body_ruby }})
+      request.body = JSON.dump({{ body_ruby }})
 {% endif %}
 {% else %}
-      _headers = {{ headers_ruby }}.dup
-      _req = Net::HTTP::{{ method_class }}.new(uri.request_uri, _headers)
+      request_headers = {{ headers_ruby }}.dup
+      request = Net::HTTP::{{ method_class }}.new(uri.request_uri, request_headers)
 {% endif %}
-      response = http.request(_req)
+      response = http.request(request)
       expect(response.code.to_i).to eq({{ expected_status }})
 {% for assertion in header_assertions %}
 {% if assertion.assertion_type == 'present' %}
@@ -65,19 +65,19 @@
 {% if has_text_body %}
       expect(response.body.to_s).to eq({{ text_ruby }})
 {% elif has_json_body %}
-      _body = response.body && !response.body.empty? ? JSON.parse(response.body) : nil
-      expect(_body).to eq({{ json_ruby }})
+      parsed_body = response.body && !response.body.empty? ? JSON.parse(response.body) : nil
+      expect(parsed_body).to eq({{ json_ruby }})
 {% elif has_partial_body %}
-      _body = JSON.parse(response.body)
+      parsed_body = JSON.parse(response.body)
 {% for check in partial_body_checks %}
-      expect(_body['{{ check.key }}']).to eq({{ check.value }})
+      expect(parsed_body['{{ check.key }}']).to eq({{ check.value }})
 {% endfor %}
 {% endif %}
 {% if has_validation_errors %}
-      _body = JSON.parse(response.body)
-      _errors = _body['errors'] || []
+      parsed_body = JSON.parse(response.body)
+      errors = parsed_body['errors'] || []
 {% for ve in validation_errors %}
-      expect(_errors.any? { |e| e['loc'] == [{{ ve.loc_ruby }}] && e['msg'].include?('{{ ve.escaped_msg }}') }).to be true
+      expect(errors.any? { |e| e['loc'] == [{{ ve.loc_ruby }}] && e['msg'].include?('{{ ve.escaped_msg }}') }).to be true
 {% endfor %}
 {% endif %}
     end

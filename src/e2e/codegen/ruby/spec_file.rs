@@ -245,7 +245,7 @@ pub(super) fn render_spec_file(
         .and_then(|_| crate::e2e::codegen::mock_assertions::render_helper("ruby"));
 
     let header = crate::core::hash::e2e_header(crate::core::hash::CommentStyle::Hash);
-    crate::e2e::template_env::render(
+    let spec = crate::e2e::template_env::render(
         "ruby/test_file.jinja",
         crate::alef_context! {
             category => category,
@@ -256,7 +256,8 @@ pub(super) fn render_spec_file(
             mock_capture_helper => mock_capture_helper,
             header => header,
         },
-    )
+    );
+    super::values::use_identity_matchers(&spec)
 }
 
 /// Whether [`render_spec_file`] emits a real example for this fixture rather than a `skip` stub.

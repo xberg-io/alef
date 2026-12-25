@@ -70,6 +70,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Ruby e2e: generated specs assert `nil` with `be_nil` and booleans with `be(...)`, and HTTP examples no longer use
+  underscore-prefixed locals, so `poly lint` accepts them (#1250).
+
 - Elixir: trait-bridge NIFs with a visitor argument compile without an unused `mut` warning.
 
 - Ruby: the scaffolded `Gemfile` has the blank line rbcop requires after its magic comment, so `poly fmt --check`

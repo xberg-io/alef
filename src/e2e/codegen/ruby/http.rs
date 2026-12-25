@@ -131,21 +131,21 @@ impl client::TestClientRenderer for RubyTestClientRenderer {
             _ => {
                 let ruby_val = json_to_ruby(expected);
                 out.push_str(&format!(
-                    "      _body = {response_var}.body && !{response_var}.body.empty? ? JSON.parse({response_var}.body) : nil\n"
+                    "      parsed_body = {response_var}.body && !{response_var}.body.empty? ? JSON.parse({response_var}.body) : nil\n"
                 ));
-                out.push_str(&format!("      expect(_body).to eq({ruby_val})\n"));
+                out.push_str(&format!("      expect(parsed_body).to eq({ruby_val})\n"));
             }
         }
     }
 
-    /// Emit partial body assertions: one `expect(_body[key]).to eq(val)` per field.
+    /// Emit partial body assertions: one `expect(parsed_body[key]).to eq(val)` per field.
     fn render_assert_partial_body(&self, out: &mut String, response_var: &str, expected: &serde_json::Value) {
         if let Some(obj) = expected.as_object() {
-            out.push_str(&format!("      _body = JSON.parse({response_var}.body)\n"));
+            out.push_str(&format!("      parsed_body = JSON.parse({response_var}.body)\n"));
             for (key, val) in obj {
                 let ruby_key = ruby_string_literal(key);
                 let ruby_val = json_to_ruby(val);
-                out.push_str(&format!("      expect(_body[{ruby_key}]).to eq({ruby_val})\n"));
+                out.push_str(&format!("      expect(parsed_body[{ruby_key}]).to eq({ruby_val})\n"));
             }
         }
     }
@@ -160,10 +160,10 @@ impl client::TestClientRenderer for RubyTestClientRenderer {
     ) {
         for err in errors {
             let msg_lit = ruby_string_literal(&err.msg);
-            out.push_str(&format!("      _body = JSON.parse({response_var}.body)\n"));
-            out.push_str("      _errors = _body['errors'] || []\n");
+            out.push_str(&format!("      parsed_body = JSON.parse({response_var}.body)\n"));
+            out.push_str("      errors = parsed_body['errors'] || []\n");
             out.push_str(&format!(
-                "      expect(_errors.map {{ |e| e['msg'] }}).to include({msg_lit})\n"
+                "      expect(errors.map {{ |e| e['msg'] }}).to include({msg_lit})\n"
             ));
         }
     }

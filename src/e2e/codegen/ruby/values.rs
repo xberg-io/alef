@@ -25,6 +25,24 @@ pub(super) fn qualify_ruby_type(module_name: &str, type_name: &str) -> String {
     }
 }
 
+/// Rewrite the `eq` matchers rbcop's `RSpec/BeEq` refuses. Only a matcher that ends its line is
+/// touched, which a string literal holding the same text never does.
+pub(super) fn use_identity_matchers(spec: &str) -> String {
+    spec.split_inclusive('\n')
+        .map(|line| {
+            let code = line.trim_end_matches('\n');
+            let newline = &line[code.len()..];
+            [("nil", "be_nil"), ("true", "be(true)"), ("false", "be(false)")]
+                .into_iter()
+                .find_map(|(literal, matcher)| {
+                    let head = code.strip_suffix(&format!(" eq({literal})"))?;
+                    (head.ends_with(".to") || head.ends_with(".not_to")).then(|| format!("{head} {matcher}{newline}"))
+                })
+                .unwrap_or_else(|| line.to_string())
+        })
+        .collect()
+}
+
 /// Convert a `serde_json::Value` to a Ruby literal string, preferring single quotes.
 pub(super) fn json_to_ruby(value: &serde_json::Value) -> String {
     match value {

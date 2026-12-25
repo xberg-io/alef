@@ -356,6 +356,8 @@ jobs:
         run: mise run test:run -- --test ffi_optional_params_native -- --ignored --nocapture
       - name: C wrappers of a function-parameter visitor compile
         run: mise run test:run -- --test ffi_visitor_param_native -- --ignored --test-threads=1 --nocapture
+      - name: Generated Ruby specs pass poly lint
+        run: mise run test:run -- --test e2e_ruby_lint_native -- --ignored --nocapture
       - name: NativeCancellationToken cancellation in Java
         run: mise run test:run -- --test java_cancel_native -- --ignored --nocapture
       - name: CancellationToken cancellation in C#
