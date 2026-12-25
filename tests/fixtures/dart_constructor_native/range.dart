@@ -111,6 +111,10 @@ Future<void> main(List<String> args) async {
   await rejects('raw u64 argument', () => echoWide(wide: -BigInt.one), '`wide`');
   await rejects('raw u64 field', () => describeLimits(limits: limits(maxBytes: -BigInt.one)), '`maxBytes`');
 
+  // Optional and list elements are refused by the codec too, which must still say which value it was.
+  await rejects('raw optional u64 argument', () => echoOptionalWide(wide: -BigInt.one), '`wide`');
+  await rejects('raw sparse u64 argument', () => echoSparse(sizes: [BigInt.one, null, tooWide]), '`sizes`');
+
   print(failures.join('\n'));
   if (failures.isNotEmpty) throw StateError('${failures.length} of $checked range cases failed');
   print('range_cases=$checked');

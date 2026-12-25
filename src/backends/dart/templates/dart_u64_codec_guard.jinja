@@ -11,3 +11,14 @@ BigInt _alefCheckNamedU64(BigInt value, String name) {
   }
   return value;
 }
+
+BigInt? _alefCheckNamedOptionalU64(BigInt? value, String name) {
+  return value == null ? null : _alefCheckNamedU64(value, name);
+}
+
+List<BigInt?> _alefCheckNamedU64List(List<BigInt?> values, String name) {
+  for (final value in values) {
+    _alefCheckNamedOptionalU64(value, name);
+  }
+  return values;
+}

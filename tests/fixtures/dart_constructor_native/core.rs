@@ -168,6 +168,14 @@ pub fn echo_wide(wide: u64) -> String {
     wide.to_string()
 }
 
+pub fn echo_optional_wide(wide: Option<u64>) -> String {
+    format!("{wide:?}")
+}
+
+pub fn echo_sparse(sizes: Vec<Option<u64>>) -> String {
+    format!("{sizes:?}")
+}
+
 pub fn echo_wait(wait: Duration) -> String {
     wait.as_millis().to_string()
 }

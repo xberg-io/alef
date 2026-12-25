@@ -25,7 +25,7 @@ pub(super) fn check_unsigned_before_encoding(source: &str) -> String {
 /// call, where its name is still known, so a raw bridge call reports which value was out of range.
 fn name_encoded_values(source: &str) -> String {
     static ENCODE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r"sse_encode_(u_64|usize)\((self\.)?([A-Za-z_]\w*), serializer\)")
+        regex::Regex::new(r"sse_encode_((?:list_opt_box_autoadd_|opt_box_autoadd_)?(?:u_64|usize))\((self\.)?([A-Za-z_]\w*), serializer\)")
             .expect("valid encoder pattern")
     });
     ENCODE
@@ -35,7 +35,14 @@ fn name_encoded_values(source: &str) -> String {
             if owner.is_empty() && matches!(name, "self" | "item") {
                 return found[0].to_string();
             }
-            format!("sse_encode_{writer}(_alefCheckNamedU64({owner}{name}, '{name}'), serializer)")
+            let check = if writer.starts_with("list_") {
+                "_alefCheckNamedU64List"
+            } else if writer.starts_with("opt_") {
+                "_alefCheckNamedOptionalU64"
+            } else {
+                "_alefCheckNamedU64"
+            };
+            format!("sse_encode_{writer}({check}({owner}{name}, '{name}'), serializer)")
         })
         .into_owned()
 }
@@ -67,12 +74,18 @@ mod tests {
             sse_encode_u_64(wide, serializer);\n\
             sse_encode_u_64(self.maxBytes, serializer);\n\
             sse_encode_u_64(self, serializer);\n\
-            sse_encode_u_64(item, serializer);\n";
+            sse_encode_u_64(item, serializer);\n\
+            sse_encode_opt_box_autoadd_u_64(self.limit, serializer);\n\
+            sse_encode_opt_box_autoadd_usize(count, serializer);\n\
+            sse_encode_list_opt_box_autoadd_u_64(sizes, serializer);\n";
         let guarded = check_unsigned_before_encoding(source);
         assert!(guarded.contains("sse_encode_u_64(_alefCheckNamedU64(wide, 'wide'), serializer);"));
         assert!(guarded.contains("sse_encode_u_64(_alefCheckNamedU64(self.maxBytes, 'maxBytes'), serializer);"));
         assert!(guarded.contains("sse_encode_u_64(self, serializer);"));
         assert!(guarded.contains("sse_encode_u_64(item, serializer);"));
+        assert!(guarded.contains("u_64(_alefCheckNamedOptionalU64(self.limit, 'limit'), serializer);"));
+        assert!(guarded.contains("usize(_alefCheckNamedOptionalU64(count, 'count'), serializer);"));
+        assert!(guarded.contains("u_64(_alefCheckNamedU64List(sizes, 'sizes'), serializer);"));
         assert_eq!(check_unsigned_before_encoding(&guarded), guarded);
     }
 }
