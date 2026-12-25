@@ -64,7 +64,7 @@ impl Backend for PhpBackend {
         let sorted_api = crate::backends::ir_order::with_sorted_items(api).with_private_accessor_fields();
         let api = &sorted_api;
         crate::codegen::config_gen::validate_rust_default_functions(api)?;
-        let _enums = helpers::record_enums_without_default(&api.enums);
+        let _enums = helpers::record_enums_without_serde(&api.enums);
         let _class_names = crate::codegen::error_gen::reserve_php_class_names(config, &api.types, &api.enums);
         let files = rust_bindings::generate_bindings(api, config)?;
         helpers::ensure_enum_params_decodable()?;

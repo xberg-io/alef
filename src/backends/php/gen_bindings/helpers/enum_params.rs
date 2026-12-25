@@ -1,7 +1,7 @@
-//! Enum parameters whose core enum has no `Default` to fall back on.
+//! Decoding of enum parameters.
 //!
-//! PHP passes an enum as a string. For these the text is read as a variant name, then as a JSON
-//! document, and text that is neither throws.
+//! PHP passes an enum as a string. The text is read as a variant name, then as a JSON document, and
+//! text that is neither throws.
 
 use crate::core::ir::EnumDef;
 use ahash::AHashSet;
@@ -13,41 +13,33 @@ thread_local! {
 
 #[derive(Default)]
 struct Enums {
-    without_default: AHashSet<String>,
     without_serde: AHashSet<String>,
     /// The first conversion emitted for an enum with neither: code that cannot compile.
     undecodable: Option<String>,
 }
 
-pub(crate) struct EnumsWithoutDefault(Enums);
+pub(crate) struct EnumsWithoutSerde(Enums);
 
-impl Drop for EnumsWithoutDefault {
+impl Drop for EnumsWithoutSerde {
     fn drop(&mut self) {
         ENUMS.set(std::mem::take(&mut self.0));
     }
 }
 
-/// Record the enums without `Default` for as long as the returned value lives.
-pub(crate) fn record_enums_without_default(enums: &[EnumDef]) -> EnumsWithoutDefault {
-    let without = |has: fn(&EnumDef) -> bool| {
-        let names = enums
-            .iter()
-            .filter(move |item| !has(item))
-            .map(|item| item.name.clone());
-        names.collect::<AHashSet<_>>()
-    };
-    EnumsWithoutDefault(ENUMS.replace(Enums {
-        without_default: without(|item| item.has_default),
-        without_serde: without(|item| item.has_serde),
+/// Record the enums without `serde` for as long as the returned value lives.
+pub(crate) fn record_enums_without_serde(enums: &[EnumDef]) -> EnumsWithoutSerde {
+    let without_serde = enums
+        .iter()
+        .filter(|item| !item.has_serde)
+        .map(|item| item.name.clone())
+        .collect();
+    EnumsWithoutSerde(ENUMS.replace(Enums {
+        without_serde,
         undecodable: None,
     }))
 }
 
-pub(crate) fn lacks_default(name: &str) -> bool {
-    ENUMS.with_borrow(|enums| enums.without_default.contains(name))
-}
-
-/// Fail if a conversion was emitted for an enum that has neither `serde` nor `Default`.
+/// Fail if a conversion was emitted for an enum that has no `serde`.
 pub(crate) fn ensure_enum_params_decodable() -> anyhow::Result<()> {
     match ENUMS.with_borrow(|enums| enums.undecodable.clone()) {
         Some(message) => anyhow::bail!(message),
@@ -55,7 +47,7 @@ pub(crate) fn ensure_enum_params_decodable() -> anyhow::Result<()> {
     }
 }
 
-/// The expression decoding a required enum parameter whose core enum has no `Default`.
+/// The expression decoding a required enum parameter.
 pub(crate) fn required_enum_expr(name: &str, php_name: &str) -> String {
     require_serde(name, php_name);
     format!(

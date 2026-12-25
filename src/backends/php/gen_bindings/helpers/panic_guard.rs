@@ -45,10 +45,9 @@ pub(crate) fn guard_panics(
     let converts = converts_receiver
         || body.contains("::try_from(")
         || params.iter().any(|param| {
-            // An optional enum argument is decoded, and throws when it is not one.
-            let optional_enum =
-                param.optional && matches!(&param.ty, TypeRef::Named(name) if enum_names.contains(name));
-            optional_enum || converts_binding_value(&param.ty, opaque_types, enum_names)
+            // An enum argument is decoded, and throws when it is not one.
+            let decodes_enum = matches!(&param.ty, TypeRef::Named(name) if enum_names.contains(name));
+            decodes_enum || converts_binding_value(&param.ty, opaque_types, enum_names)
         });
     if !converts {
         return (body, return_annotation);
@@ -60,9 +59,7 @@ pub(crate) fn guard_panics(
 /// Whether a parameter of this type goes through a binding-to-core `From` impl.
 fn converts_binding_value(ty: &TypeRef, opaque_types: &AHashSet<String>, enum_names: &AHashSet<String>) -> bool {
     match ty {
-        TypeRef::Named(name) => {
-            !opaque_types.contains(name) && (!enum_names.contains(name) || super::lacks_default(name))
-        }
+        TypeRef::Named(name) => !opaque_types.contains(name),
         TypeRef::Optional(inner) | TypeRef::Vec(inner) => converts_binding_value(inner, opaque_types, enum_names),
         TypeRef::Map(_, value) => converts_binding_value(value, opaque_types, enum_names),
         _ => false,

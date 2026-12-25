@@ -70,6 +70,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- PHP: a required enum argument whose enum has `Default` is read as a variant name or a JSON document and otherwise
+  throws, instead of being replaced by the default. An enum outside the crate root is named by its full path.
+
 - C ABI: functions, methods and constructors taking an optional borrowed handle or enum (`Option<&T>`,
   `Option<&mut T>`) now compile, and so do constructors taking any handle.
 

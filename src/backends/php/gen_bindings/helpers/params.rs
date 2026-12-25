@@ -244,10 +244,7 @@ pub(crate) fn gen_php_call_args_vec(
             let php_name = to_php_name(&p.name);
             if let Some(wrapper) = &p.newtype_wrapper {
                 return crate::codegen::conversions::helpers::apply_field_newtype_to_core(
-                    &php_name,
-                    &p.ty,
-                    p.optional,
-                    wrapper,
+                    &php_name, &p.ty, p.optional, wrapper,
                 );
             }
             match &p.ty {
@@ -269,12 +266,8 @@ pub(crate) fn gen_php_call_args_vec(
                 TypeRef::Named(name) if enum_names.contains(name.as_str()) => {
                     if p.optional {
                         super::optional_enum_expr(name, &php_name)
-                    } else if super::lacks_default(name) {
-                        super::required_enum_expr(name, &php_name)
                     } else {
-                        format!(
-                            "serde_json::from_str(&serde_json::to_string(&{php_name}).unwrap_or_default()).unwrap_or_default()"
-                        )
+                        super::required_enum_expr(name, &php_name)
                     }
                 }
                 TypeRef::Named(_) => {
@@ -435,13 +428,12 @@ pub(crate) fn gen_php_named_let_bindings(
                     "php_named_enum_serde_let_binding.jinja",
                     crate::alef_context! {
                         decode_expr => if p.optional {
-                            Some(super::optional_enum_expr(name, &php_param_name))
+                            super::optional_enum_expr(name, &php_param_name)
                         } else {
-                            super::lacks_default(name).then(|| super::required_enum_expr(name, &php_param_name))
+                            super::required_enum_expr(name, &php_param_name)
                         },
                         php_name => &php_param_name,
-                        core_import => core_import,
-                        type_name => name.as_str(),
+                        core_path => crate::codegen::generators::type_paths::resolve_type_path_opt(name, core_import, type_paths),
                         is_optional => p.optional,
                     },
                 ));

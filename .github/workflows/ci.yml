@@ -496,6 +496,10 @@ jobs:
         run: >-
           mise run test:run -- --test php_optional_constructor_native_runtime --
           --ignored --exact should_reject_out_of_range_numbers_from_php_naming_the_field --nocapture
+      - name: Decode or reject PHP enum arguments
+        run: >-
+          mise run test:run -- --test php_optional_constructor_native_runtime --
+          --ignored --exact should_decode_or_throw_on_php_enum_arguments_whose_enum_has_a_default --nocapture
       - name: Borrowed opaque handles compile in the PHP binding
         run: >-
           mise run test:run -- --test opaque_borrow_native --

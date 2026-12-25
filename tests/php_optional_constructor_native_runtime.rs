@@ -109,6 +109,66 @@ echo "defaults passed\n";
 
 #[test]
 #[ignore = "requires PHP development headers and PHP"]
+fn should_decode_or_throw_on_php_enum_arguments_whose_enum_has_a_default() {
+    let fixture = tempfile::tempdir().unwrap();
+    let core = format!("{}\n{}", core_source(), ENUM_CORE);
+    let generated = generate(fixture.path(), &core, true, "");
+    let library = build_extension(
+        fixture.path(),
+        &format!(
+            "{generated}\npub mod fixture {{ pub mod core {{ {} }} }}",
+            core.replace("#[alef(legacy_constructor_fields = [\"url\"])]", "")
+        ),
+    );
+    let output = Command::new("php")
+        .arg("-d")
+        .arg(format!("extension={}", library.display()))
+        .arg("-r")
+        .arg(ENUM_PROBE)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "enum arguments passed\n");
+}
+
+const ENUM_CORE: &str = r#"
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub enum Shape { #[default] Empty, Sized { width: u32 } }
+pub fn width(shape: Shape) -> u32 { match shape { Shape::Empty => 1, Shape::Sized { width } => width } }
+pub fn optional_width(shape: Option<Shape>) -> u32 { shape.map_or(0, width) }
+"#;
+
+const ENUM_PROBE: &str = r#"
+function check(bool $ok, string $case): void { if (!$ok) { throw new Exception($case); } }
+$call = null;
+foreach (get_declared_classes() as $class) {
+    if (str_starts_with($class, 'Fixture\\') && method_exists($class, 'width')) { $call = $class; }
+}
+check($call !== null, 'facade class');
+check($call::width('Empty') === 1, 'variant name');
+check($call::width('{"Sized":{"width":7}}') === 7, 'JSON document');
+foreach (['{"Sized":{"width":"seven"}}', 'garbage', ''] as $bad) {
+    foreach (['width', 'optionalWidth'] as $method) {
+        try {
+            $call::$method($bad);
+        } catch (Exception $error) {
+            check(str_contains($error->getMessage(), 'invalid `shape`'), $error->getMessage());
+            continue;
+        }
+        check(false, "$method accepted $bad");
+    }
+}
+check($call::optionalWidth() === 0, 'omitted');
+echo "enum arguments passed\n";
+"#;
+
+#[test]
+#[ignore = "requires PHP development headers and PHP"]
 fn should_reject_out_of_range_numbers_from_php_naming_the_field() {
     let fixture = tempfile::tempdir().unwrap();
     let core = format!("{}\n{}", core_source(), RANGE_CORE);
