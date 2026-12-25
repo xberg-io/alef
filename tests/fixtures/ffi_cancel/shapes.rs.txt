@@ -1,0 +1,72 @@
+
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+pub enum Mode {
+    Slow,
+    Fast,
+}
+
+fn rank(mode: Option<Mode>) -> u32 {
+    match mode {
+        None => 0,
+        Some(Mode::Slow) => 1,
+        Some(Mode::Fast) => 2,
+    }
+}
+
+pub struct Shapes {
+    base: u32,
+}
+
+impl Shapes {
+    pub fn new() -> Self {
+        Self { base: 10 }
+    }
+
+    pub async fn static_mode(mode: Mode) -> Result<u32, NapError> {
+        Ok(rank(Some(mode)))
+    }
+
+    pub async fn static_optional_mode(mode: Option<Mode>) -> Result<u32, NapError> {
+        Ok(rank(mode))
+    }
+
+    pub async fn static_count(count: Option<u64>) -> Result<Option<u64>, NapError> {
+        Ok(count)
+    }
+
+    pub async fn static_path(path: PathBuf) -> Result<PathBuf, NapError> {
+        Ok(path)
+    }
+
+    pub async fn static_optional_path(path: Option<PathBuf>) -> Result<Option<PathBuf>, NapError> {
+        Ok(path)
+    }
+
+    pub async fn static_span(span: Option<Duration>) -> Result<Option<Duration>, NapError> {
+        Ok(span)
+    }
+
+    pub async fn span(&self, span: Option<Duration>) -> Result<Option<Duration>, NapError> {
+        Ok(span)
+    }
+
+    pub async fn mode(&self, mode: Mode) -> Result<u32, NapError> {
+        Ok(self.base + rank(Some(mode)))
+    }
+
+    pub async fn optional_mode(&self, mode: Option<Mode>) -> Result<u32, NapError> {
+        Ok(self.base + rank(mode))
+    }
+
+    pub async fn count(&self, count: Option<u64>) -> Result<Option<u64>, NapError> {
+        Ok(count)
+    }
+
+    pub async fn path(&self, path: PathBuf) -> Result<PathBuf, NapError> {
+        Ok(path)
+    }
+
+    pub async fn optional_path(&self, path: Option<PathBuf>) -> Result<Option<PathBuf>, NapError> {
+        Ok(path)
+    }
+}

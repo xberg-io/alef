@@ -1,0 +1,6 @@
+// Optional duration in milliseconds: u64::MAX = None
+let {{ rs_name }} = if {{ name }} == u64::MAX {
+        None
+    } else {
+        Some(std::time::Duration::from_millis({{ name }}))
+    };

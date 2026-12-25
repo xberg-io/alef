@@ -246,7 +246,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
             TypeRef::Named(type_name) if enum_names.contains(type_name.as_str()) => {
                 let enum_snake = c_symbol_component(type_name);
                 out.push_str(&crate::backends::ffi::template_env::render(
-                    "ffi_enum_discriminant_match.jinja",
+                    "ffi_optional_enum_discriminant_match.jinja",
                     crate::alef_context! {
                         rs_name => rs_name.clone(),
                         enum_snake => enum_snake,
@@ -283,6 +283,13 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
                         qualified => path_map.get(type_name).filter(|path| !path.is_empty()).cloned().unwrap_or_else(|| format!("{core_import}::{type_name}")),
                         fail_ret => fail_ret.to_string(),
                     },
+                ));
+            }
+            TypeRef::Duration => {
+                out.push(' ');
+                out.push_str(&crate::backends::ffi::template_env::render(
+                    "param_optional_duration_conversion.jinja",
+                    crate::alef_context! { rs_name => rs_name.clone(), name => name.clone() },
                 ));
             }
             TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool) => {

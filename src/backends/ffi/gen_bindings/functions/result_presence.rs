@@ -488,16 +488,21 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_method_result_presence_wrapper
         .map(presence_call_arg)
         .collect::<Vec<_>>()
         .join(", ");
-    if method.is_static {
-        out.push_str(&crate::backends::ffi::template_env::render(
-            "static_method_call_result.jinja",
-            crate::alef_context! { qualified => qualified, method_name => method_name.clone(), call_args => call_args },
-        ));
-    } else if method.is_async {
-        let call = format!("alef_block_on(get_ffi_runtime(), async {{ obj.{method_name}({call_args}).await }})");
+    if method.is_async {
+        let callee = if method.is_static {
+            format!("{qualified}::{method_name}")
+        } else {
+            format!("obj.{method_name}")
+        };
+        let call = format!("alef_block_on(get_ffi_runtime(), async {{ {callee}({call_args}).await }})");
         out.push_str(&crate::backends::ffi::template_env::render(
             "call_with_result.jinja",
             crate::alef_context! { call => call },
+        ));
+    } else if method.is_static {
+        out.push_str(&crate::backends::ffi::template_env::render(
+            "static_method_call_result.jinja",
+            crate::alef_context! { qualified => qualified, method_name => method_name.clone(), call_args => call_args },
         ));
     } else {
         out.push_str(&crate::backends::ffi::template_env::render(

@@ -491,6 +491,14 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/ffi_btree_binding.jinja"),
     ),
     (
+        "param_optional_duration_conversion.jinja",
+        include_str!("templates/param_optional_duration_conversion.jinja"),
+    ),
+    (
+        "ffi_optional_enum_discriminant_match.jinja",
+        include_str!("templates/ffi_optional_enum_discriminant_match.jinja"),
+    ),
+    (
         "ffi_enum_discriminant_match.jinja",
         include_str!("templates/ffi_enum_discriminant_match.jinja"),
     ),

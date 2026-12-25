@@ -6,7 +6,7 @@
             Throwable conversionFailure = null;
             try {
                 String result = resultPtr.reinterpret(Long.MAX_VALUE).getString(0);
-                return java.util.Optional.of(result);
+                return java.util.Optional.of({{ value_expr }});
             } catch (Throwable failure) {
                 conversionFailure = failure;
                 throw failure;

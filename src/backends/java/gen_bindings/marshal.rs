@@ -276,7 +276,7 @@ fn optional_primitive_carrier(primitive: &PrimitiveType) -> (&'static str, &'sta
     }
 }
 
-fn marshal_optional_primitive(out: &mut String, name: &str, primitive: &PrimitiveType) {
+pub(crate) fn marshal_optional_primitive(out: &mut String, name: &str, primitive: &PrimitiveType) {
     let (prim_kw, none_lit) = optional_primitive_carrier(primitive);
     let value_expr = if matches!(primitive, PrimitiveType::Bool) {
         format!("({name} ? 1 : 0)")

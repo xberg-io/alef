@@ -179,6 +179,7 @@ fn emit_instance_method_setup(
 }
 
 struct ParamMarshalling<'a> {
+    enum_names: &'a AHashSet<String>,
     prefix_upper: &'a str,
     exception_class: &'a str,
     method_name: &'a str,
@@ -197,6 +198,14 @@ fn marshal_instance_params(
     Some(call_args)
 }
 
+/// The IR marks an optional parameter on the field, not in the type. ~keep
+fn effective_param_type(param: &crate::core::ir::ParamDef) -> TypeRef {
+    match &param.ty {
+        ty if param.optional && !matches!(ty, TypeRef::Optional(_)) => TypeRef::Optional(Box::new(ty.clone())),
+        ty => ty.clone(),
+    }
+}
+
 fn marshal_instance_param(
     out: &mut String,
     param: &crate::core::ir::ParamDef,
@@ -204,7 +213,11 @@ fn marshal_instance_param(
 ) -> Option<String> {
     let param_name = param.name.to_lower_camel_case();
     let c_name = format!("c{}", to_class_name(&param.name));
-    match &param.ty {
+    let ty = effective_param_type(param);
+    if let Some(carrier) = marshal_scalar_param(out, &ty, &param_name, &c_name, context.enum_names) {
+        return Some(carrier);
+    }
+    match &ty {
         TypeRef::String | TypeRef::Char => {
             emit_string_param(out, "stream_method_string_param.jinja", &c_name, &param_name);
             Some(c_name)
@@ -228,6 +241,39 @@ fn marshal_instance_param(
         TypeRef::Primitive(_) | TypeRef::Duration => Some(param_name),
         _ => emit_unsupported_param(out, &param_name, context),
     }
+}
+
+/// Declare the carrier of a parameter the C ABI takes by value: an enum's ordinal, or an optional
+/// scalar with its `None` sentinel. Returns the carrier's name, or `None` for any other type.
+fn marshal_scalar_param(
+    out: &mut String,
+    ty: &TypeRef,
+    param_name: &str,
+    c_name: &str,
+    enum_names: &AHashSet<String>,
+) -> Option<String> {
+    let (inner, optional) = match ty {
+        TypeRef::Optional(inner) => (inner.as_ref(), true),
+        other => (other, false),
+    };
+    match inner {
+        TypeRef::Named(name) if enum_names.contains(name) => {
+            out.push_str(&crate::backends::java::template_env::render(
+                "stream_method_enum_param.jinja",
+                crate::alef_context! { c_name, enum_expr => enum_carrier(param_name, optional) },
+            ));
+        }
+        TypeRef::Primitive(primitive) if optional => {
+            marshal_optional_primitive(out, param_name, primitive);
+            return Some(format!("c{param_name}"));
+        }
+        TypeRef::Duration if optional => {
+            marshal_optional_primitive(out, param_name, &PrimitiveType::U64);
+            return Some(format!("c{param_name}"));
+        }
+        _ => return None,
+    }
+    Some(c_name.to_owned())
 }
 
 fn emit_string_param(out: &mut String, template: &str, c_name: &str, param_name: &str) {
@@ -490,6 +536,11 @@ fn emit_string_result(out: &mut String, context: &ResultMarshalling<'_>) {
     } else {
         "stream_method_string_result.jinja"
     };
+    let value_expr = if matches!(symbols.dispatch_return, TypeRef::Path) {
+        "java.nio.file.Path.of(result)"
+    } else {
+        "result"
+    };
     out.push_str(&crate::backends::java::template_env::render(
         template,
         crate::alef_context! {
@@ -497,6 +548,7 @@ fn emit_string_result(out: &mut String, context: &ResultMarshalling<'_>) {
             args_joined => context.args_joined,
             named_frees => receiver_commit(symbols),
             prefix_upper => symbols.prefix_upper,
+            value_expr,
         },
     ));
 }
@@ -510,23 +562,10 @@ fn emit_primitive_result(out: &mut String, context: &ResultMarshalling<'_>) {
     } else {
         "stream_method_primitive_result.jinja"
     };
-    let is_optional_long = matches!(
-        symbols.dispatch_return,
-        TypeRef::Primitive(PrimitiveType::I64 | PrimitiveType::U64 | PrimitiveType::Isize | PrimitiveType::Usize)
-            | TypeRef::Duration
-    );
+    // `Optional<Long>` is the declared type, so a `long` is boxed into it like any other. ~keep
     let java_primitive_expr = java_ffi_return_expr(&symbols.dispatch_return, "result");
-    let (present_expr, empty_expr) = if is_optional_long {
-        (
-            "java.util.OptionalLong.of(result)".to_string(),
-            "java.util.OptionalLong.empty()",
-        )
-    } else {
-        (
-            format!("java.util.Optional.of({java_primitive_expr})"),
-            "java.util.Optional.empty()",
-        )
-    };
+    let present_expr = format!("java.util.Optional.of({java_primitive_expr})");
+    let empty_expr = "java.util.Optional.empty()";
     let return_expr = match &symbols.presence_handle {
         Some(_) => result_presence::presence_conditional(&present_expr, empty_expr),
         None => present_expr,
@@ -539,7 +578,6 @@ fn emit_primitive_result(out: &mut String, context: &ResultMarshalling<'_>) {
             named_frees => receiver_commit(symbols),
             java_primitive_type => java_ffi_return_cast(&symbols.dispatch_return),
             java_primitive_expr => java_primitive_expr,
-            is_optional_long => is_optional_long,
             return_expr => return_expr,
             presence_capture => symbols
                 .presence_handle
@@ -614,6 +652,14 @@ fn emit_instance_catch(out: &mut String, method: &MethodDef, symbols: &InstanceM
     ));
 }
 
+fn enum_carrier(param_name: &str, optional: bool) -> String {
+    if optional {
+        format!("{param_name} != null ? {param_name}.ordinal() : -1")
+    } else {
+        format!("{param_name}.ordinal()")
+    }
+}
+
 pub(super) struct InstanceMethodParams<'a> {
     pub(super) method: &'a MethodDef,
     pub(super) prefix: &'a str,
@@ -659,6 +705,7 @@ fn gen_instance_method_variant(out: &mut String, params: InstanceMethodParams, c
     }
     emit_instance_method_setup(out, method, &symbols, enum_names, opaque_type_names);
     let marshalling = ParamMarshalling {
+        enum_names,
         prefix_upper: &symbols.prefix_upper,
         exception_class: &symbols.exception_class,
         method_name: &symbols.method_name,

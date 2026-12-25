@@ -8,6 +8,8 @@ use alef::core::backend::Backend;
 use ffi_cancel::{run, write};
 
 const PROBE: &str = include_str!("fixtures/ffi_cancel/Probe.java");
+/// Parameter and return types the static and instance emitters marshal each in their own way.
+const SHAPES: &str = include_str!("fixtures/ffi_cancel/shapes.rs.txt");
 
 const POM: &str = r#"<project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
@@ -19,6 +21,11 @@ const POM: &str = r#"<project xmlns="http://maven.apache.org/POM/4.0.0">
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
   </properties>
   <dependencies>
+    <dependency>
+      <groupId>org.jspecify</groupId>
+      <artifactId>jspecify</artifactId>
+      <version>1.0.1</version>
+    </dependency>
     <dependency>
       <groupId>com.fasterxml.jackson.core</groupId>
       <artifactId>jackson-databind</artifactId>
@@ -41,7 +48,7 @@ const POM: &str = r#"<project xmlns="http://maven.apache.org/POM/4.0.0">
 fn native_cancellation_token_cancels_running_calls_in_java() {
     let directory = tempfile::tempdir().expect("native fixture");
     let root = directory.path();
-    let (api, config) = ffi_cancel::prepare(root);
+    let (api, config) = ffi_cancel::prepare(root, SHAPES);
     let library = ffi_cancel::build_library(root, &api, &config);
 
     let project = root.join("probe");
@@ -70,5 +77,5 @@ fn native_cancellation_token_cancels_running_calls_in_java() {
         .arg("-cp")
         .arg(classpath)
         .arg("Probe"));
-    assert_eq!(output.trim_end(), "cancellation: 49 checks passed");
+    assert_eq!(output.trim_end(), "cancellation: 81 checks passed");
 }

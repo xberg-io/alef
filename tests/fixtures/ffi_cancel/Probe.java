@@ -1,9 +1,13 @@
+import java.nio.file.Path;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import sample.Mode;
 import sample.NativeCancellationToken;
 import sample.Napper;
 import sample.OperationCancelledException;
 import sample.SampleCoreRs;
+import sample.Shapes;
 
 public final class Probe {
     private static final int LONG = 60_000;
@@ -94,7 +98,49 @@ public final class Probe {
                 check(SampleCoreRs.abandoned(), abandoned + 2);
             }
         }
+        shapes();
         System.out.println("cancellation: " + checks + " checks passed");
+    }
+
+    /** Every parameter and return shape through the static and the instance emitter. */
+    private static void shapes() throws Exception {
+        var path = Path.of("a", "b");
+        try (var shapes = Shapes.create();
+                var token = new NativeCancellationToken()) {
+            check(Shapes.staticMode(Mode.SLOW), 1);
+            check(Shapes.staticMode(Mode.FAST, token), 2);
+            check(Shapes.staticOptionalMode(null), 0);
+            check(Shapes.staticOptionalMode(Mode.FAST), 2);
+            check(Shapes.staticOptionalMode(null, token), 0);
+            check(Shapes.staticCount(null), Optional.empty());
+            check(Shapes.staticCount(0L), Optional.of(0L));
+            check(Shapes.staticCount(5L), Optional.of(5L));
+            check(Shapes.staticSpan(null), Optional.empty());
+            check(Shapes.staticSpan(0L), Optional.of(0L));
+            check(Shapes.staticPath(path), path);
+            check(Shapes.staticPath(path, token), path);
+            check(Shapes.staticOptionalPath(null), Optional.empty());
+            check(Shapes.staticOptionalPath(path), Optional.of(path));
+            check(Shapes.staticOptionalPath(null, token), Optional.empty());
+            check(Shapes.staticOptionalPath(path, token), Optional.of(path));
+
+            check(shapes.mode(Mode.SLOW), 11);
+            check(shapes.mode(Mode.FAST, token), 12);
+            check(shapes.optionalMode(null), 10);
+            check(shapes.optionalMode(Mode.FAST), 12);
+            check(shapes.optionalMode(null, token), 10);
+            check(shapes.count(null), Optional.empty());
+            check(shapes.count(0L), Optional.of(0L));
+            check(shapes.count(5L), Optional.of(5L));
+            check(shapes.span(null), Optional.empty());
+            check(shapes.span(0L), Optional.of(0L));
+            check(shapes.path(path), path);
+            check(shapes.path(path, token), path);
+            check(shapes.optionalPath(null), Optional.empty());
+            check(shapes.optionalPath(path), Optional.of(path));
+            check(shapes.optionalPath(null, token), Optional.empty());
+            check(shapes.optionalPath(path, token), Optional.of(path));
+        }
     }
 
     /** Start a call that would run for a minute, cancel it and require the Rust future to be dropped. */

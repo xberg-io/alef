@@ -27,14 +27,15 @@ pub(crate) fn run(command: &mut Command) -> String {
     String::from_utf8(output.stdout).expect("UTF-8 output")
 }
 
-/// Write the core crate under `root` and return its extracted surface and configuration.
-pub(crate) fn prepare(root: &Path) -> (ApiSurface, ResolvedCrateConfig) {
+/// Write the core crate, with `extra` appended to its source, under `root` and return its extracted
+/// surface and configuration.
+pub(crate) fn prepare(root: &Path, extra: &str) -> (ApiSurface, ResolvedCrateConfig) {
     let source = root.join("crates/sample-core/src/lib.rs");
-    write(&source, CORE);
+    write(&source, &format!("use std::path::PathBuf;\n{CORE}{extra}"));
     write(
         &root.join("crates/sample-core/Cargo.toml"),
         "[package]\nname = \"sample-core\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\
-         [dependencies]\nthiserror = \"2\"\ntokio = { version = \"1\", features = [\"time\"] }\n",
+         [dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\nthiserror = \"2\"\ntokio = { version = \"1\", features = [\"time\"] }\n",
     );
     let api = alef::extract::extractor::extract(&[source.as_path()], "sample_core", "0.1.0", None).expect("extracts");
     let raw: NewAlefConfig = toml::from_str(

@@ -47,6 +47,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Java: a static method on an opaque type that returns something other than that type was generated as a factory. It
   was declared to return the type and failed when called. It now returns its own type, and a fallible async one gains
   the `NativeCancellationToken` overload (part of #1244).
+- Java: methods of opaque types did not compile, or failed when called, for an enum or optional enum parameter, an
+  optional number, `Duration` or `PathBuf` parameter, a `PathBuf` return and an optional integer return. An
+  `Option<u64>`, `Option<i64>`, `Option<usize>`, `Option<isize>` or `Option<Duration>` method result is now the declared
+  `Optional<Long>`, not `OptionalLong`.
+- FFI: the generated crate did not compile for an optional enum parameter, an optional `Duration` parameter, or an
+  async static method returning an optional number. A missing enum is `-1` and a missing duration is `u64::MAX`.
 
 ## [1.1.0] - 2026-12-25
 

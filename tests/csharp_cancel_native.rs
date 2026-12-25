@@ -24,7 +24,7 @@ const CSPROJ: &str = r#"<Project Sdk="Microsoft.NET.Sdk">
 fn cancellation_token_cancels_running_calls_in_csharp() {
     let directory = tempfile::tempdir().expect("native fixture");
     let root = directory.path();
-    let (api, config) = ffi_cancel::prepare(root);
+    let (api, config) = ffi_cancel::prepare(root, "");
     let library = ffi_cancel::build_library(root, &api, &config);
 
     let project = root.join("probe");
