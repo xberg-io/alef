@@ -44,7 +44,8 @@ pub(crate) use node::{
 pub(crate) use php::{migrate_php_composer_phpunit_constraint, scaffold_php, scaffold_php_cargo};
 pub(crate) use poly::scaffold_poly_config;
 pub(crate) use poly_migrations::{
-    migrate_poly_toml_drop_snippet_hook, migrate_poly_toml_drop_unrunnable_snapshot_hooks,
+    drop_obsolete_poly_tables, migrate_poly_toml_drop_obsolete_tables, migrate_poly_toml_drop_snippet_hook,
+    migrate_poly_toml_drop_unrunnable_snapshot_hooks,
 };
 pub(crate) use poly_v2_migration::{convert_v1_merge, migrate_poly_toml_to_v2};
 #[cfg(test)]

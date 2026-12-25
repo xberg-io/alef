@@ -230,9 +230,6 @@ pub static MANAGED_DEPENDENCIES: &[ManagedDependency] = &[
     // every other entry here is. An override must supply the same shape, quotes included.
     managed!(Language::Ruby, "gem:rb_sys", tv::gem::RB_SYS),
     managed!(Language::Ruby, "gem:rspec", tv::gem::RSPEC_SCAFFOLD),
-    managed!(Language::Ruby, "gem:rubocop", tv::gem::RUBOCOP_SCAFFOLD),
-    managed!(Language::Ruby, "gem:rubocop-performance", tv::gem::RUBOCOP_PERFORMANCE),
-    managed!(Language::Ruby, "gem:rubocop-rspec", tv::gem::RUBOCOP_RSPEC_SCAFFOLD),
     managed!(Language::Ruby, "gem:sorbet-runtime", tv::gem::SORBET_RUNTIME),
     managed!(Language::Ruby, "gem:steep", tv::gem::STEEP),
     managed!(Language::R, "cargo:async-trait", tv::cargo::ASYNC_TRAIT),

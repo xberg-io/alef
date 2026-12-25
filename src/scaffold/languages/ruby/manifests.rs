@@ -144,9 +144,6 @@ group :development do
   gem "rake-compiler", "{rake_compiler}"
   gem "rb_sys", {rb_sys}
   gem "rspec", "{rspec}"
-  gem "rubocop", "{rubocop}"
-  gem "rubocop-performance", "{rubocop_performance}"
-  gem "rubocop-rspec", "{rubocop_rspec}"
   # steep 2.x requires Ruby >= 3.3; consumers still stage older Ruby ABIs where `bundle install` cannot resolve it.
   gem "steep", "{steep}" if RUBY_VERSION >= "3.3"
 end
@@ -155,9 +152,6 @@ end
         rake_compiler = versions.get("gem:rake-compiler"),
         rb_sys = versions.get("gem:rb_sys"),
         rspec = versions.get("gem:rspec"),
-        rubocop = versions.get("gem:rubocop"),
-        rubocop_performance = versions.get("gem:rubocop-performance"),
-        rubocop_rspec = versions.get("gem:rubocop-rspec"),
         steep = versions.get("gem:steep"),
     )
 }

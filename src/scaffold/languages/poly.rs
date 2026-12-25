@@ -7,7 +7,7 @@
 //!
 //! poly covers most languages natively with zero system dependencies (ruff for
 //! Python lint+fmt, oxc for JS/TS/JSON, taplo for TOML, rumdl for Markdown,
-//! mago for PHP, jarl+air for R, rubyfmt for Ruby format, rustfmt + the `cargo`
+//! mago for PHP, jarl+air for R, rbcop for Ruby lint and format, rustfmt + the `cargo`
 //! builtin for Rust). It auto-detects languages and dispatches the right engine,
 //! so only languages that need non-default config get an explicit table here:
 //! Python (ruff rule selection + pyrefly type-check hook) and PHP (mago
@@ -268,11 +268,10 @@ AllowShortIfStatementsOnASingleLine: false
 SortIncludes: true
 ";
 
-/// Oldest poly that reads the v2 `poly.toml` this module emits (`[engines.*]`, `per_file_ignores`,
-/// `[workspace] run`) and records hook-source refs in `poly.lock`. Release 0.36.0 read it too, but
-/// handed every JSON, JavaScript and Java file to the `[tools.clang-format]` enabled for FFI
-/// headers; 0.36.1 keeps clang-format to the C family unless the table names `files`. ~keep
-const POLY_REQUIRED_VERSION: &str = ">=0.36.1";
+/// Oldest poly that runs rbcop in process and reads `[engines.rbcop] formatter`, which the emitted
+/// Ruby tables depend on. Older releases also read the v2 schema differently: 0.36.0 handed every
+/// JSON, JavaScript and Java file to the `[tools.clang-format]` enabled for FFI headers. ~keep
+const POLY_REQUIRED_VERSION: &str = ">=0.40.0";
 
 /// The clang-format release poly downloads for `[tools.clang-format]`. Since poly 0.36 its generic
 /// C reindenter stands aside for any file under a `.clang-format`, so clang-format alone decides
@@ -361,14 +360,12 @@ const RUMDL_DISABLE: &[&str] = &[
     "MD012", "MD013", "MD024", "MD033", "MD036", "MD041", "MD046", "MD051", "MD076",
 ];
 
-/// rumdl rules additionally disabled for `fmt` only, on top of `RUMDL_DISABLE`.
-/// MD025 (multiple top-level headings) still lints, so a stray `#` heading is
-/// reported, but its autofix is destructive: rumdl demotes the offending H1 *and
-/// every heading after it*, which silently reparents an entire CHANGELOG under
-/// `## [Unreleased]` and makes heading-scoped release-note extraction emit the
-/// wrong section. Observed on alef's own CHANGELOG (338 lines rewritten, no
-/// content lost). ~keep
-const RUMDL_FMT_ONLY_DISABLE: &[&str] = &["MD025"];
+/// Every rule alef ever wrote to `[engines.rumdl.lang.markdown.format]`, which it no longer emits:
+/// poly 0.40 warns on a format rule list and switches to a formatter that skips fences and front
+/// matter. The migration that removes the table from existing consumers matches against this. ~keep
+pub(super) fn is_retired_rumdl_format_rule(rule: &str) -> bool {
+    rule == "MD025" || RUMDL_DISABLE.contains(&rule)
+}
 
 /// mago rules suppressed: test-assertion style/consistency checks that fire on
 /// the generated PHP e2e suites (phpunit assertions), plus `sensitive-parameter`
@@ -547,19 +544,9 @@ pub(crate) fn scaffold_poly_config(config: &ResolvedCrateConfig, languages: &[La
         out.push_str(&format!("[workspace]\nrun = \"{run}\"\n\n"));
     }
 
-    let md_lint_disable = toml_array(RUMDL_DISABLE);
-    let md_fmt_disable = toml_array(
-        &RUMDL_DISABLE
-            .iter()
-            .chain(RUMDL_FMT_ONLY_DISABLE.iter())
-            .copied()
-            .collect::<Vec<_>>(),
-    );
     out.push_str(&format!(
-        "[engines.rumdl.lang.markdown.lint]\ndisable = {md_lint_disable}\n\n"
-    ));
-    out.push_str(&format!(
-        "[engines.rumdl.lang.markdown.format]\ndisable = {md_fmt_disable}\n\n"
+        "[engines.rumdl.lang.markdown.lint]\ndisable = {}\n\n",
+        toml_array(RUMDL_DISABLE)
     ));
 
     // NOTE: alef deliberately does NOT enable poly's opt-in native-toolchain
@@ -585,6 +572,11 @@ pub(crate) fn scaffold_poly_config(config: &ResolvedCrateConfig, languages: &[La
             ignore = toml_array(MAGO_IGNORE),
             php_min = crate::core::template_versions::toolchain::PHP_MIN_VERSION,
         ));
+    }
+
+    // `auto` would hand a file no `.rubocop.yml` governs to rubyfmt, whose layout rbcop then lints. ~keep
+    if has(Language::Ruby) {
+        out.push_str("[engines.rbcop]\nformatter = \"rbcop\"\n\n");
     }
 
     // typos is opt-in under the v2 schema; v1 ran it by default and every consumer relies on it. ~keep
@@ -862,33 +854,17 @@ mod tests {
     }
 
     #[test]
-    fn should_disable_md025_for_fmt_only() {
-        let content = poly_toml();
-        assert!(
-            disable_list(&content, "[engines.rumdl.lang.markdown.format]").contains("\"MD025\""),
-            "fmt must not run MD025's autofix: it demotes every heading after a stray H1"
-        );
-        assert!(
-            !disable_list(&content, "[engines.rumdl.lang.markdown.lint]").contains("\"MD025\""),
-            "lint must keep reporting MD025 so a stray H1 is still surfaced"
-        );
-    }
-
-    #[test]
-    fn should_keep_shared_rumdl_disables_in_both_tables() {
+    fn should_keep_md025_reported_by_lint_and_emit_no_format_rule_list() {
         let content = poly_toml();
         let lint = disable_list(&content, "[engines.rumdl.lang.markdown.lint]");
-        let fmt = disable_list(&content, "[engines.rumdl.lang.markdown.format]");
+        assert!(!lint.contains("\"MD025\""), "lint must keep surfacing a stray H1");
         for rule in RUMDL_DISABLE {
             assert!(
                 lint.contains(&format!("\"{rule}\"")),
                 "{rule} missing from lint disable list"
             );
-            assert!(
-                fmt.contains(&format!("\"{rule}\"")),
-                "{rule} missing from fmt disable list"
-            );
         }
+        assert!(!content.contains("[engines.rumdl.lang.markdown.format]"), "{content}");
     }
 
     /// Guards [`portable_dir`] directly against a Windows-shaped input, since this crate's own

@@ -73,9 +73,9 @@ impl E2eCodegen for RubyCodegen {
             generated_header: false,
         });
 
-        // Generate .rubocop.yaml for linting generated specs.
+        // `.rubocop.yml` is the only spelling rbcop and RuboCop read.
         files.push(GeneratedFile {
-            path: output_base.join(".rubocop.yaml"),
+            path: output_base.join(".rubocop.yml"),
             content: project::render_rubocop_yaml(),
             generated_header: false,
         });

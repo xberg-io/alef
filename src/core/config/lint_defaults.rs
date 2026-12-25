@@ -1,8 +1,6 @@
 use super::extras::Language;
 use super::output::{LintConfig, StringOrVec};
-use super::tools::{
-    LangContext, append_paths, require_ruby_bundler, require_tool, ruby_bundle, ruby_bundle_exec, wrap_command as wrap,
-};
+use super::tools::{LangContext, append_paths, require_tool, wrap_command as wrap};
 
 /// Return the default lint configuration for a language.
 ///
@@ -66,31 +64,17 @@ pub fn default_lint_config(lang: Language, output_dir: &str, ctx: &LangContext) 
             typecheck: None,
         },
         Language::Ruby => {
-            // Project-local bundle install before rubocop so the gem (and its plugins) are
-            // present — consumer repos used to hand-write this exact command as a
-            // `[crates.lint.ruby]` override before 0.82.0 removed that table; it is now the only
-            // way ruby lint runs at all. ~keep
-            let before_cmd = wrap(
-                format!("cd {output_dir} && {}", ruby_bundle("install")),
-                ctx.run_wrapper,
-            );
             let format_cmd = wrap(
-                append_paths(
-                    format!("cd {output_dir} && {}", ruby_bundle_exec("rubocop -A .")),
-                    ctx.extra_lint_paths,
-                ),
+                append_paths(format!("poly fmt --fix {output_dir}"), ctx.extra_lint_paths),
                 ctx.run_wrapper,
             );
             let check_cmd = wrap(
-                append_paths(
-                    format!("cd {output_dir} && {}", ruby_bundle_exec("rubocop .")),
-                    ctx.extra_lint_paths,
-                ),
+                append_paths(format!("poly lint {output_dir}"), ctx.extra_lint_paths),
                 ctx.run_wrapper,
             );
             LintConfig {
-                precondition: Some(require_ruby_bundler()),
-                before: Some(StringOrVec::Single(before_cmd)),
+                precondition: Some(require_tool("poly")),
+                before: None,
                 format: Some(StringOrVec::Single(format_cmd)),
                 check: Some(StringOrVec::Single(check_cmd)),
                 typecheck: None,
@@ -715,39 +699,14 @@ mod tests {
     }
 
     #[test]
-    fn ruby_default_runs_bundle_install_before() {
-        let c = cfg(Language::Ruby, "packages/ruby");
-        assert_eq!(
-            c.precondition.as_deref(),
-            Some(
-                "command -v ruby >/dev/null 2>&1 && BUNDLE_PATH=vendor/bundle ruby -S bundle --version >/dev/null 2>&1"
-            )
-        );
-        let before = c
-            .before
-            .expect("ruby default should install gems first")
-            .commands()
-            .join(" ");
-        assert!(
-            before.contains("BUNDLE_PATH=vendor/bundle ruby -S bundle install"),
-            "ruby before should resolve Bundler through the active Ruby, got: {before}"
-        );
-    }
-
-    #[test]
-    fn ruby_defaults_resolve_bundler_through_the_active_ruby() {
+    fn ruby_defaults_lint_and_format_through_poly() {
         let config = cfg(Language::Ruby, "packages/ruby");
+        assert_eq!(config.precondition.as_deref(), Some("command -v poly >/dev/null 2>&1"));
+        assert!(config.before.is_none(), "poly needs no gem install");
         let format = config.format.expect("ruby format command").commands().join(" ");
         let check = config.check.expect("ruby check command").commands().join(" ");
-
-        assert!(
-            format.contains("BUNDLE_PATH=vendor/bundle ruby -S bundle exec ruby -S rubocop -A ."),
-            "ruby format must resolve Bundler through the active Ruby: {format}"
-        );
-        assert!(
-            check.contains("BUNDLE_PATH=vendor/bundle ruby -S bundle exec ruby -S rubocop ."),
-            "ruby lint must resolve Bundler through the active Ruby: {check}"
-        );
+        assert_eq!(format, "poly fmt --fix 'packages/ruby'");
+        assert_eq!(check, "poly lint 'packages/ruby'");
     }
 
     #[test]

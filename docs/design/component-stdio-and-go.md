@@ -4,10 +4,10 @@ The [component distribution reference](components.md) covers signing, locks and 
 
 ## Choose a transport
 
-| Producer | Host invocation | Constraints |
-| --- | --- | --- |
-| Native Rust or Go shared library | Existing typed C ABI and native binding hosts | Go c-shared supports one Go runtime per process |
-| Executable sidecar | `LoadedComponent::invoke_bytes` | Bytes-only calls, serialized under protocol 1 and pipelined under protocol 2; no typed C tables or host callbacks |
+| Producer                         | Host invocation                               | Constraints                                                                                                       |
+| -------------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Native Rust or Go shared library | Existing typed C ABI and native binding hosts | Go c-shared supports one Go runtime per process                                                                   |
+| Executable sidecar               | `LoadedComponent::invoke_bytes`               | Bytes-only calls, serialized under protocol 1 and pipelined under protocol 2; no typed C tables or host callbacks |
 
 To use several Go producers in one application, isolate them in executable/stdio processes. The Go c-shared generator does not generate those executables.
 
@@ -62,17 +62,19 @@ producer_language = "executable"
 producer_dir = "components/sidecars/sh"
 provides = [{ contract = "poly", implementation = "NewShComponent" }]
 targets = ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
-executable = { build = "mise run sidecar:build sh {target} --out {out}", toolchain_version_cmd = "go version", inputs = ["components/sidecars/sh"] }
+executable = { build = "mise run sidecar:build sh {target} --out {out}", toolchain_version_cmd = "go version", inputs = [
+  "components/sidecars/sh",
+] }
 ```
 
-| Key | Meaning |
-| --- | --- |
-| `producer_dir` | Required. The directory the build command runs in and, by default, the fingerprinted inputs. alef writes nothing there. |
-| `executable.build` | Required. `sh -c` command that builds one target. `{target}` is the Rust triple, `{out}` the absolute path it must write (required), `{profile}` is `release` or `debug`. Each substituted value is inserted POSIX single-quoted, so a path with spaces or quotes stays one word: write `-o {out}`, never `-o "{out}"`; on Windows `{out}` uses forward slashes. The same values are exported unquoted as `ALEF_COMPONENT_TARGET`, `ALEF_COMPONENT_OUT` and `ALEF_COMPONENT_PROFILE`. A failed build deletes any partial `{out}`, and a successful one is marked `0755` on Unix. Mapping the triple to GOOS/GOARCH or another toolchain is the command's job, and cross-compiling is allowed. |
-| `executable.file` | Payload name, default the component name. `.exe` is appended for `*-windows-*` targets. |
-| `executable.target_files` | Exact payload name per triple, overriding `file` and the `.exe` rule. |
-| `executable.inputs` | Globs relative to `alef.toml`; a directory matches every file below it (`.git` directories and alef's `.alef` build directory excluded). An entry naming an existing path is taken literally before it is tried as a glob. Symbolic links are hashed by their target string and never followed. Default: `producer_dir`. When set it replaces the default, so list the producer directory too if it should still count. Unlike `producer_dir`, entries may use `..` (for a shared `go.work`). A pattern that matches nothing is an error. Labels are rooted at the `alef.toml` directory, so the fingerprint does not depend on the working directory. `producer_dir` must not contain the `.alef` build directory. |
-| `executable.toolchain_version_cmd` | `sh -c` command whose trimmed output identifies the toolchain. It must succeed and print something. |
+| Key                                | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `producer_dir`                     | Required. The directory the build command runs in and, by default, the fingerprinted inputs. alef writes nothing there.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `executable.build`                 | Required. `sh -c` command that builds one target. `{target}` is the Rust triple, `{out}` the absolute path it must write (required), `{profile}` is `release` or `debug`. Each substituted value is inserted POSIX single-quoted, so a path with spaces or quotes stays one word: write `-o {out}`, never `-o "{out}"`; on Windows `{out}` uses forward slashes. The same values are exported unquoted as `ALEF_COMPONENT_TARGET`, `ALEF_COMPONENT_OUT` and `ALEF_COMPONENT_PROFILE`. A failed build deletes any partial `{out}`, and a successful one is marked `0755` on Unix. Mapping the triple to GOOS/GOARCH or another toolchain is the command's job, and cross-compiling is allowed.                       |
+| `executable.file`                  | Payload name, default the component name. `.exe` is appended for `*-windows-*` targets.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `executable.target_files`          | Exact payload name per triple, overriding `file` and the `.exe` rule.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `executable.inputs`                | Globs relative to `alef.toml`; a directory matches every file below it (`.git` directories and alef's `.alef` build directory excluded). An entry naming an existing path is taken literally before it is tried as a glob. Symbolic links are hashed by their target string and never followed. Default: `producer_dir`. When set it replaces the default, so list the producer directory too if it should still count. Unlike `producer_dir`, entries may use `..` (for a shared `go.work`). A pattern that matches nothing is an error. Labels are rooted at the `alef.toml` directory, so the fingerprint does not depend on the working directory. `producer_dir` must not contain the `.alef` build directory. |
+| `executable.toolchain_version_cmd` | `sh -c` command whose trimmed output identifies the toolchain. It must succeed and print something.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 `features` may be empty and `implementation` is an opaque name recorded in the manifest.
 `alef generate` emits no producer or bridge for an executable component, `alef verify` has nothing to
@@ -100,7 +102,7 @@ Stdin and stdout carry frames only; write diagnostics to stderr. Each frame is a
 The host first sends:
 
 ```json
-{"op":"describe"}
+{ "op": "describe" }
 ```
 
 Respond with `{"status":0,"payload":[...]}`, where the payload decodes to a descriptor of this shape:
@@ -129,11 +131,11 @@ Replace the example identities and hashes with the signed manifest values. The c
 A call and successful response look like:
 
 ```json
-{"op":"call","contract":"codec","method":"transform","payload":[104,105]}
+{ "op": "call", "contract": "codec", "method": "transform", "payload": [104, 105] }
 ```
 
 ```json
-{"status":0,"payload":[105,104]}
+{ "status": 0, "payload": [105, 104] }
 ```
 
 Answer exactly once per request. A nonzero ABI status carries error-message bytes and leaves the process usable. Invalid JSON, invalid frame lengths, truncated frames, EOF and deadline expiry kill and reap the child and stop the connection. The connection is then respawned from the verified executable on a later call, up to the manager's restart budget (default 1; see [ADR-0024](../../adrs/0024-respawn-stdio-sidecars-after-a-fatal-connection-failure.md)): the describe validation runs again and a host-provided session setup is replayed before the connection serves calls. The failing call still returns its error. Once the budget is exhausted, later ensure calls fail and status reports cached rather than ready. Dropping the last owner also reaps the child.

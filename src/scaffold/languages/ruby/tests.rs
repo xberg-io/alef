@@ -653,6 +653,25 @@ fn regex_lite_contains_match_predicate(content: &str) -> bool {
     false
 }
 
+/// poly's rbcop both lints and formats the gem, so no gem needs installing and the Layout
+/// department must stay on: with it off the formatter leaves indentation untouched.
+#[test]
+fn ruby_linting_and_formatting_are_left_to_polys_rbcop() {
+    let api = ApiSurface::default();
+    let files = crate::scaffold::scaffold(&api, &minimal_config(), &[Language::Ruby]).expect("scaffold");
+    let content = |name: &str| {
+        files
+            .iter()
+            .find(|f| f.path.to_string_lossy().ends_with(name))
+            .unwrap_or_else(|| panic!("{name} must be emitted"))
+            .content
+            .clone()
+    };
+    assert!(!content("Gemfile").contains("rubocop"), "{}", content("Gemfile"));
+    let config: serde_json::Value = serde_saphyr::from_str(&content(".rubocop.yml")).expect("valid YAML");
+    assert!(config.get("Layout").is_none(), "Layout must not be disabled");
+}
+
 /// Defense in depth: even after the `Style/SelectByRegexp` fix, a *future* RuboCop cop could
 /// flag something else in the alef-owned gemspec or Rakefile, and the consumer would again have
 /// no file to hand-edit around it (both carry `generated_header: true`, so `alef build`

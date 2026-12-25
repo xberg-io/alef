@@ -10,9 +10,7 @@ plugins:
 # --- Justified suppressions for generated test code ---
 
 # Generated tests are verbose by nature (setup + multiple assertions).
-Metrics/BlockLength:
-  Enabled: false
-Metrics/MethodLength:
+Metrics:
   Enabled: false
 Layout/LineLength:
   Enabled: false
@@ -33,4 +31,8 @@ RSpec/RepeatedExample:
 
 # Error-handling tests use bare raise_error (exception type not known at generation time).
 RSpec/UnspecifiedException:
+  Enabled: false
+
+# Assertions compare against the fixture's literal bound, zero included.
+Style/NumericPredicate:
   Enabled: false

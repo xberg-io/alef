@@ -252,31 +252,6 @@ const KNOWN_UNMARKED_VERSION_CONSTS: &[UnmarkedVersionConst] = &[
         detail: "Ruby gem pessimistic (`~>`) pin; marker removed in acb09bdd8, renovatebot/renovate#28090",
     },
     UnmarkedVersionConst {
-        name: "RUBOCOP_SCAFFOLD",
-        reason: UnmarkedReason::UpstreamRenovateBug,
-        detail: "Ruby gem pessimistic (`~>`) pin; marker removed in acb09bdd8, renovatebot/renovate#28090",
-    },
-    UnmarkedVersionConst {
-        name: "RUBOCOP_E2E",
-        reason: UnmarkedReason::UpstreamRenovateBug,
-        detail: "Ruby gem pessimistic (`~>`) pin; marker removed in acb09bdd8, renovatebot/renovate#28090",
-    },
-    UnmarkedVersionConst {
-        name: "RUBOCOP_PERFORMANCE",
-        reason: UnmarkedReason::UpstreamRenovateBug,
-        detail: "Ruby gem pessimistic (`~>`) pin; marker removed in acb09bdd8, renovatebot/renovate#28090",
-    },
-    UnmarkedVersionConst {
-        name: "RUBOCOP_RSPEC_SCAFFOLD",
-        reason: UnmarkedReason::UpstreamRenovateBug,
-        detail: "Ruby gem pessimistic (`~>`) pin; marker removed in acb09bdd8, renovatebot/renovate#28090",
-    },
-    UnmarkedVersionConst {
-        name: "RUBOCOP_RSPEC_E2E",
-        reason: UnmarkedReason::UpstreamRenovateBug,
-        detail: "Ruby gem pessimistic (`~>`) pin; marker removed in acb09bdd8, renovatebot/renovate#28090",
-    },
-    UnmarkedVersionConst {
         name: "STEEP",
         reason: UnmarkedReason::UpstreamRenovateBug,
         detail: "Ruby gem pessimistic (`~>`) pin; marker removed in acb09bdd8, renovatebot/renovate#28090",

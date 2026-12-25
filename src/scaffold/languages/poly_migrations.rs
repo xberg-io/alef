@@ -209,3 +209,72 @@ pub(crate) fn migrate_poly_toml_drop_unrunnable_snapshot_hooks(base_dir: &Path) 
     );
     Ok(true)
 }
+
+/// Remove the tables poly 0.40 made obsolete: `[engines.rumdl.lang.markdown.format]`, whose rule
+/// list makes poly warn and skip fences and front matter, and `[tools.rubocop]`, which the in-process
+/// rbcop engine replaces. Returns the rewritten file, or `None` when there is nothing to remove.
+///
+/// A format table carrying anything alef never wrote there is the consumer's and stays. ~keep
+pub(crate) fn drop_obsolete_poly_tables(content: &str) -> Option<String> {
+    let mut doc = content.parse::<toml_edit::DocumentMut>().ok()?;
+    let root = doc.as_table_mut();
+    let mut changed = false;
+
+    if let Some(markdown) = ["engines", "rumdl", "lang", "markdown"]
+        .iter()
+        .try_fold(&mut *root, |table, key| table.get_mut(key)?.as_table_mut())
+        && markdown
+            .get("format")
+            .and_then(toml_edit::Item::as_table)
+            .is_some_and(is_alef_rumdl_format_table)
+    {
+        markdown.remove("format");
+        changed = true;
+    }
+
+    if let Some(tools) = root.get_mut("tools").and_then(toml_edit::Item::as_table_mut)
+        && tools.remove("rubocop").is_some()
+    {
+        changed = true;
+        if tools.is_empty() {
+            root.remove("tools");
+        }
+    }
+
+    changed.then(|| doc.to_string())
+}
+
+fn is_alef_rumdl_format_table(format: &toml_edit::Table) -> bool {
+    format.len() == 1
+        && format
+            .get("disable")
+            .and_then(toml_edit::Item::as_array)
+            .is_some_and(|rules| {
+                rules
+                    .iter()
+                    .all(|rule| rule.as_str().is_some_and(super::poly::is_retired_rumdl_format_rule))
+            })
+}
+
+/// [`drop_obsolete_poly_tables`] applied to the repo-root `poly.toml` under `base_dir`.
+pub(crate) fn migrate_poly_toml_drop_obsolete_tables(base_dir: &Path) -> anyhow::Result<bool> {
+    let path = crate::cli::pipeline::generate::write::contained_output_path(base_dir, POLY_CONFIG_RELATIVE.as_ref())?;
+    let Some(migrated) = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|existing| drop_obsolete_poly_tables(&existing))
+    else {
+        return Ok(false);
+    };
+
+    let parent = path.parent().context("poly.toml path has no parent directory")?;
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)
+        .with_context(|| format!("failed to create temporary file in {}", parent.display()))?;
+    std::io::Write::write_all(&mut temporary, migrated.as_bytes())
+        .with_context(|| format!("failed to write temporary file for {}", path.display()))?;
+    temporary
+        .persist(&path)
+        .map_err(|error| error.error)
+        .with_context(|| format!("failed to replace {}", path.display()))?;
+    tracing::info!(path = %path.display(), "removed poly.toml tables poly 0.40 made obsolete");
+    Ok(true)
+}

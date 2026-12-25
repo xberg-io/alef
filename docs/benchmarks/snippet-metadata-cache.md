@@ -26,10 +26,10 @@ no system-wide filesystem-cache flush was attempted. Installation, builds and do
 Host: Apple M4 Pro, 14 cores, 48 GiB RAM, macOS 27.0.1. Runs were sequential; no Cargo or rustc process was present
 in the process snapshots. The one-minute load averages before the runs were 2.85 and 3.09.
 
-| Binary | Exit | Wall seconds | User CPU seconds | System CPU seconds | Peak RSS MiB |
-|---|---:|---:|---:|---:|---:|
-| Baseline | 0 | 204.162 | 303.958 | 5.910 | 215.922 |
-| Baseline plus the three performance commits | 0 | 74.494 | 113.612 | 5.071 | 216.094 |
+| Binary                                      | Exit | Wall seconds | User CPU seconds | System CPU seconds | Peak RSS MiB |
+| ------------------------------------------- | ---: | -----------: | ---------------: | -----------------: | -----------: |
+| Baseline                                    |    0 |      204.162 |          303.958 |              5.910 |      215.922 |
+| Baseline plus the three performance commits |    0 |       74.494 |          113.612 |              5.071 |      216.094 |
 
 This single pair used 63.51% less wall time and 61.70% less total CPU time for the same verification outcome.
 These measurements describe this host and corpus; they do not estimate variance or other workloads.

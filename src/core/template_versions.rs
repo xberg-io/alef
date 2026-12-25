@@ -308,16 +308,6 @@ pub mod gem {
 
     pub const RSPEC_E2E: &str = "~> 3.13";
 
-    pub const RUBOCOP_SCAFFOLD: &str = "~> 1.0";
-
-    pub const RUBOCOP_E2E: &str = "~> 1.86";
-
-    pub const RUBOCOP_PERFORMANCE: &str = "~> 1.0";
-
-    pub const RUBOCOP_RSPEC_SCAFFOLD: &str = "~> 3.0";
-
-    pub const RUBOCOP_RSPEC_E2E: &str = "~> 3.9";
-
     pub const STEEP: &str = "~> 2.1";
 
     pub const FARADAY: &str = "~> 2.0";

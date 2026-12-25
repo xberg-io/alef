@@ -72,6 +72,8 @@ const WORKSPACE_SCOPED_KEYS: &[&str] = &[
 ];
 
 pub fn run(options: MigrateOptions) -> Result<()> {
+    let poly_changed = migrate_poly_config(&options)?;
+
     let content =
         std::fs::read_to_string(&options.path).with_context(|| format!("Failed to read {}", options.path.display()))?;
 
@@ -81,6 +83,9 @@ pub fn run(options: MigrateOptions) -> Result<()> {
 
     if doc.get("workspace").is_some() || doc.get("crates").is_some() {
         if removed_format_keys == 0 {
+            if poly_changed {
+                return Ok(());
+            }
             return Err(anyhow!(
                 "Config already uses new schema (found [workspace] or [[crates]]). Skipping migration."
             ));
@@ -191,6 +196,24 @@ pub fn run(options: MigrateOptions) -> Result<()> {
     )
 }
 
+/// Remove the obsolete tables from the `poly.toml` beside `alef.toml`, or print the diff on a dry run.
+fn migrate_poly_config(options: &MigrateOptions) -> Result<bool> {
+    let path = options.path.with_file_name("poly.toml");
+    let Ok(original) = std::fs::read_to_string(&path) else {
+        return Ok(false);
+    };
+    let Some(migrated) = crate::scaffold::drop_obsolete_poly_tables(&original) else {
+        return Ok(false);
+    };
+    if options.write {
+        atomic_write(&path, &migrated)?;
+        tracing::info!("Removed obsolete tables from {}", path.display());
+    } else {
+        print_diff("poly.toml", &original, &migrated)?;
+    }
+    Ok(true)
+}
+
 /// Delete the removed `format` / `format_overrides` keys from the top level, `[workspace]` and every
 /// `[[crates]]` entry (formatting is delegated to poly). Returns how many keys were deleted.
 fn remove_format_keys(doc: &mut DocumentMut) -> usize {
@@ -236,7 +259,7 @@ fn finish(
         atomic_write(&options.path, migrated_content)?;
         tracing::info!("Migrated {} ✓", options.path.display());
     } else {
-        print_diff(original, migrated_content)?;
+        print_diff("alef.toml", original, migrated_content)?;
     }
     tracing::info!(
         "Moved {workspace_count} key(s) to [workspace], {crate_count} key(s) to [[crates]]; \
@@ -342,11 +365,11 @@ fn atomic_write(dest: &std::path::Path, content: &str) -> Result<()> {
     Ok(())
 }
 
-fn print_diff(original: &str, migrated: &str) -> Result<()> {
+fn print_diff(name: &str, original: &str, migrated: &str) -> Result<()> {
     let diff = similar::TextDiff::from_lines(original, migrated);
 
-    crate::bin_cli::output::line("--- alef.toml (original)");
-    crate::bin_cli::output::line("+++ alef.toml (migrated)");
+    crate::bin_cli::output::line(format!("--- {name} (original)"));
+    crate::bin_cli::output::line(format!("+++ {name} (migrated)"));
 
     for (idx, change) in diff.iter_all_changes().enumerate() {
         if idx >= MAX_DIFF_LINES {
@@ -387,6 +410,29 @@ mod tests {
         run(options)?;
 
         Ok(fs::read_to_string(path)?)
+    }
+
+    #[test]
+    fn migrate_write_drops_obsolete_poly_tables_beside_a_current_alef_toml() -> Result<()> {
+        let dir = TempDir::new()?;
+        let alef = dir.path().join("alef.toml");
+        fs::write(&alef, "[workspace]\n")?;
+        let poly = dir.path().join("poly.toml");
+        let stale = "[tools.rubocop]\n\n[tools.shfmt]\n";
+        fs::write(&poly, stale)?;
+
+        run(MigrateOptions {
+            path: alef.clone(),
+            write: false,
+        })?;
+        assert_eq!(fs::read_to_string(&poly)?, stale, "a dry run writes nothing");
+
+        run(MigrateOptions {
+            path: alef,
+            write: true,
+        })?;
+        assert!(!fs::read_to_string(&poly)?.contains("rubocop"));
+        Ok(())
     }
 
     #[test]

@@ -1,2 +1,6 @@
 baseline = "v1.27.7"
 task_sets = ["governance", "governance-check", "lint-format"]
+
+[overrides."github:Goldziher/poly"]
+version = "0.40.0"
+reason = "generated poly.toml requires poly 0.40.0; drop this when the baseline moves to v1.29.0 or later"

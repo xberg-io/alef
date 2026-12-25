@@ -406,7 +406,7 @@ fn every_renderer_lookup_key_is_registered_for_its_language() {
         ("src/scaffold/languages/python.rs", Language::Python, 9usize),
         ("src/scaffold/languages/java.rs", Language::Java, 22),
         ("src/scaffold/languages/elixir.rs", Language::Elixir, 16),
-        ("src/scaffold/languages/ruby/manifests.rs", Language::Ruby, 9),
+        ("src/scaffold/languages/ruby/manifests.rs", Language::Ruby, 6),
         ("src/scaffold/languages/r.rs", Language::R, 7),
     ];
 

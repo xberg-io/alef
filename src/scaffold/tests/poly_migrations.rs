@@ -258,3 +258,39 @@ fn migrate_poly_toml_drop_unrunnable_snapshot_hooks_is_a_no_op_when_file_does_no
     assert!(!changed);
     assert!(!dir.path().join("poly.toml").exists());
 }
+
+const OBSOLETE_TABLES: &str = "[engines.rumdl.lang.markdown.lint]\ndisable = [\"MD013\"]\n\n\
+     [engines.rumdl.lang.markdown.format]\ndisable = [\"MD013\", \"MD025\"]\n\n\
+     [tools.rubocop]\n\n[tools.shfmt]\n";
+
+#[test]
+fn should_remove_the_rumdl_format_table_and_the_rubocop_tool() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join("poly.toml"), OBSOLETE_TABLES).expect("write poly.toml");
+
+    assert!(migrate_poly_toml_drop_obsolete_tables(dir.path()).expect("migration"));
+
+    let on_disk = std::fs::read_to_string(dir.path().join("poly.toml")).expect("read");
+    let parsed: toml::Value = toml::from_str(&on_disk).expect("valid TOML");
+    let markdown = &parsed["engines"]["rumdl"]["lang"]["markdown"];
+    assert!(markdown.get("format").is_none(), "{on_disk}");
+    assert!(markdown["lint"]["disable"].is_array(), "{on_disk}");
+    assert!(parsed["tools"].get("rubocop").is_none(), "{on_disk}");
+    assert!(parsed["tools"].get("shfmt").is_some(), "{on_disk}");
+    assert!(
+        !migrate_poly_toml_drop_obsolete_tables(dir.path()).expect("second pass"),
+        "the repair must be idempotent"
+    );
+}
+
+#[test]
+fn should_keep_a_rumdl_format_table_the_consumer_extended() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let poly_toml = "[engines.rumdl.lang.markdown.format]\ndisable = [\"MD013\", \"MD007\"]\n";
+    std::fs::write(dir.path().join("poly.toml"), poly_toml).expect("write poly.toml");
+
+    assert!(!migrate_poly_toml_drop_obsolete_tables(dir.path()).expect("migration"));
+
+    let on_disk = std::fs::read_to_string(dir.path().join("poly.toml")).expect("read");
+    assert_eq!(on_disk, poly_toml);
+}

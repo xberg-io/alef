@@ -28,16 +28,16 @@ These are three problems, not one. Alef already has exactly one working answer t
 that is not a field of the result": **a virtual-field namespace whose accessor reads state the
 generator arranged around the call.** `streaming_assertions` is the working instance —
 `collect_snippet` arranges the state (`chunks`), `accessor` reads it, and
-`is_streaming_virtual_field` intercepts the path *before* `FieldResolver::is_valid_for_result` sees
+`is_streaming_virtual_field` intercepts the path _before_ `FieldResolver::is_valid_for_result` sees
 it, so the availability oracle is never asked a question it has no basis to answer.
 
 Each gap needs a **different capture**:
 
-| kind | capture the generator must arrange | state at assertion time | changes call emission shape? |
-|---|---|---|---|
-| `outcome.*` (43) | invoke the call in a non-aborting form | a bound outcome / error value | **yes** |
-| `stream.*` (41) | drain the event sequence | `chunks` **plus the event item type** | no — capture exists |
-| `timing.*` (16) | bracket the call with a monotonic clock | an elapsed-ms integer | no — two statements |
+| kind             | capture the generator must arrange      | state at assertion time               | changes call emission shape? |
+| ---------------- | --------------------------------------- | ------------------------------------- | ---------------------------- |
+| `outcome.*` (43) | invoke the call in a non-aborting form  | a bound outcome / error value         | **yes**                      |
+| `stream.*` (41)  | drain the event sequence                | `chunks` **plus the event item type** | no — capture exists          |
+| `timing.*` (16)  | bracket the call with a monotonic clock | an elapsed-ms integer                 | no — two statements          |
 
 ### The prohibition
 
@@ -50,7 +50,7 @@ an empty render, and — see §2.2 — never a `return` that emits nothing.
 
 ### Why the existing funnels, not a new one
 
-Both funnels already generate their `ALL` recognition set from the *same macro arm* as the variant
+Both funnels already generate their `ALL` recognition set from the _same macro arm_ as the variant
 list (`field_skip.rs:56`, `assertion_type_skip.rs:32`), so a wording cannot exist without the strict
 gate counting it. Both already carry the exact three-way vocabulary these gaps need
 (`SkipClass::{AuthoringGap, GeneratorGap, LanguageLimitation}`, `field_skip.rs:44`). A third funnel
@@ -58,7 +58,7 @@ would need its own negative-control test set and would fragment `skip_summary`
 (`codegen/mod.rs:375`). Every wording below is a new arm of an existing macro.
 
 The strict-gate error text at `codegen/mod.rs:508` **already names all three of these kinds** as the
-things `"skip": {"kind": "not_representable"}` is for — "an assertion *kind* such as \"the call
+things `"skip": {"kind": "not_representable"}` is for — "an assertion _kind_ such as \"the call
 errored\", a property of the call rather than the result, or an assertion over a stream's events".
 This work is the implementation of a contract the error message already advertises.
 
@@ -68,8 +68,8 @@ This work is the implementation of a contract the error message already advertis
 
 ### 1.1 What the fixtures mean
 
-`is_error` is not a field of any type in the consumer's crate. The fixtures mean *the call returned
-an error*. Today such an assertion resolves nowhere and lands as
+`is_error` is not a field of any type in the consumer's crate. The fixtures mean _the call returned
+an error_. Today such an assertion resolves nowhere and lands as
 `FieldSkip::NotAvailableOnResultType` — an **`AuthoringGap`**, i.e. fatal under strict, i.e. the
 consumer is being told to fix something they cannot fix. `codegen/mod.rs:673` already contains a
 unit test that uses exactly this string and exactly this reason
@@ -80,14 +80,14 @@ the codebase; only the capability is missing.
 
 A new virtual-field namespace, `outcome.*`:
 
-| field | type | meaning |
-|---|---|---|
-| `outcome.errored` | bool | the call failed |
-| `outcome.ok` | bool | the call succeeded |
-| `is_error` | bool | **legacy alias** of `outcome.errored` |
+| field             | type | meaning                               |
+| ----------------- | ---- | ------------------------------------- |
+| `outcome.errored` | bool | the call failed                       |
+| `outcome.ok`      | bool | the call succeeded                    |
+| `is_error`        | bool | **legacy alias** of `outcome.errored` |
 
 The alias is the same device `streaming_assertions/model.rs:36` already uses to keep `chunks`
-working as a legacy spelling of `stream.items`. It is *not* a synthetic result field: like the
+working as a legacy spelling of `stream.items`. It is _not_ a synthetic result field: like the
 streaming names it is intercepted before `is_valid_for_result` is consulted.
 
 `outcome.ok` exists so `is_true`/`is_false` polarity is expressible in both directions without each
@@ -173,21 +173,21 @@ Two concrete consequences an implementer must not miss:
   one branch and not the other for reasons that have nothing to do with the fixture. Unifying it is
   a one-line change **in the `error.<field>` lane's own file** — specified here, not made here.
 - `render_unrenderable_error_path_assertions` (`error_assertions.rs`) currently emits a skip for
-  *every* assertion beyond the primary `error` check. Once `outcome.*` lands, an
+  _every_ assertion beyond the primary `error` check. Once `outcome.*` lands, an
   `is_true`/`outcome.errored` assertion on an error-path fixture must be **rendered**, not skipped —
   so that function needs a carve-out for outcome fields. Failing to add it turns a newly-working
   assertion back into a counted skip, which looks like progress in the summary and is not.
 
-**Order dependency:** `outcome.*` should land *after* the `error.<field>` lane merges, so it consumes
+**Order dependency:** `outcome.*` should land _after_ the `error.<field>` lane merges, so it consumes
 that lane's binding contract rather than racing it.
 
 ### 1.6 Skip wordings (new `field_skip_variants!` arms)
 
-| variant | class | wording (after `skipped: `) |
-|---|---|---|
-| `NoOutcomeCaptureInBackend` | `GeneratorGap` | `outcome assertion on field '<f>' requires a call-outcome capture this backend does not emit` |
-| `NoValueFormInGuardShape` | `LanguageLimitation` | `outcome assertion on field '<f>' has no value form in a guard-shaped error path` |
-| `WrongPolarityForGuardShape` | `AuthoringGap` | `outcome assertion on field '<f>' contradicts the fixture's declared error outcome` |
+| variant                      | class                | wording (after `skipped: `)                                                                   |
+| ---------------------------- | -------------------- | --------------------------------------------------------------------------------------------- |
+| `NoOutcomeCaptureInBackend`  | `GeneratorGap`       | `outcome assertion on field '<f>' requires a call-outcome capture this backend does not emit` |
+| `NoValueFormInGuardShape`    | `LanguageLimitation` | `outcome assertion on field '<f>' has no value form in a guard-shaped error path`             |
+| `WrongPolarityForGuardShape` | `AuthoringGap`       | `outcome assertion on field '<f>' contradicts the fixture's declared error outcome`           |
 
 Only the third is fatal under strict, and only the third is fixable by a fixture edit — which is
 exactly the criterion `field_skip.rs:44`'s doc sets for `AuthoringGap`.
@@ -205,7 +205,7 @@ The four event sub-kinds are **already registered** as streaming-virtual fields
 (`assertion_recipes.rs:46`), and **already have per-language accessors** — `has_event_variant_accessor`
 (`streaming_assertions/accessors.rs:531`) has working arms for python, node/typescript, ruby, go,
 java, csharp, swift, elixir, kotlin, kotlin_android, dart, zig and rust: 13 languages. It returns
-`None` for php and wasm *deliberately* (PHP's crawl stream arrives as eager JSON; WASM has no
+`None` for php and wasm _deliberately_ (PHP's crawl stream arrives as eager JSON; WASM has no
 streaming on `wasm32`), and `None` by fallthrough for everything else.
 
 The blocker is that all three `stream.has_*_event` arms are guarded by
@@ -240,26 +240,26 @@ for one argument.
 When the accessor returns `None`, **nine** backends emit nothing at all and return, and a separate
 overlapping set of **six** emits a wording **neither funnel recognises**.
 
-*Silent-on-`None`* — the `if let Some(expr) = ...` has no `else`, and the enclosing block `return`s
+_Silent-on-`None`_ — the `if let Some(expr) = ...` has no `else`, and the enclosing block `return`s
 regardless, so the assertion evaporates with no line for either gate to see. **Nine backends:**
 
-| backend | site | evidence |
-|---|---|---|
-| go | `go/assertions.rs:217-311` | verified: `return;` at :310 is at the outer `if`'s body indent (opened :222, closed :311), *outside* the `if let` at :223-309 |
-| typescript (`node`) | `typescript/assertions.rs:302-371` | verified: the arm falls through to `true` ("handled") having written nothing |
-| wasm | same renderer — `wasm.rs:380` → `typescript::render_test_file` | verified by delegation |
-| swift | `swift/assertions.rs:48-115` | verified: `return;` at :115, outside the `if let` at :49 |
-| elixir | `elixir/assertions.rs:206-262` | verified: `}` closing the `if let`, then bare `return;` |
-| zig | `zig/assertions.rs:336-376` | verified: same shape |
-| php | `php/assertions.rs:159-~222` | agent-reported, same shape, not line-verified here |
-| kotlin | `kotlin/assertions.rs:106-181` | agent-reported, same shape, not line-verified here |
-| kotlin_android | same renderer (`kotlin/test_method.rs:194-198` selects `stream_lang`) | agent-reported |
+| backend             | site                                                                  | evidence                                                                                                                      |
+| ------------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| go                  | `go/assertions.rs:217-311`                                            | verified: `return;` at :310 is at the outer `if`'s body indent (opened :222, closed :311), _outside_ the `if let` at :223-309 |
+| typescript (`node`) | `typescript/assertions.rs:302-371`                                    | verified: the arm falls through to `true` ("handled") having written nothing                                                  |
+| wasm                | same renderer — `wasm.rs:380` → `typescript::render_test_file`        | verified by delegation                                                                                                        |
+| swift               | `swift/assertions.rs:48-115`                                          | verified: `return;` at :115, outside the `if let` at :49                                                                      |
+| elixir              | `elixir/assertions.rs:206-262`                                        | verified: `}` closing the `if let`, then bare `return;`                                                                       |
+| zig                 | `zig/assertions.rs:336-376`                                           | verified: same shape                                                                                                          |
+| php                 | `php/assertions.rs:159-~222`                                          | agent-reported, same shape, not line-verified here                                                                            |
+| kotlin              | `kotlin/assertions.rs:106-181`                                        | agent-reported, same shape, not line-verified here                                                                            |
+| kotlin_android      | same renderer (`kotlin/test_method.rs:194-198` selects `stream_lang`) | agent-reported                                                                                                                |
 
 A subagent initially reported go as falling through to the `NotAvailableOnResultType` skip at
 `go/assertions.rs:318`. That is wrong — the brace nesting was re-read line by line and the `return;`
 is inside the streaming block. Recorded because the same misreading is easy to repeat.
 
-*Unregistered wording* — `// streaming field '<f>': assertion type '<t>' not rendered`, emitted by
+_Unregistered wording_ — `// streaming field '<f>': assertion type '<t>' not rendered`, emitted by
 **six** backends: `go/assertions.rs:304`, `typescript/assertions.rs:365`, `java/assertions.rs:352`,
 `kotlin/assertions.rs:172`, `php/assertions.rs:216`, `swift/assertions.rs:106`. Checked against
 every registered `Shape`: `FieldSkip::NoPythonStreamingAccessor` is `("streaming field ", ": no
@@ -267,7 +267,7 @@ python accessor")` — the suffix does not match; `AssertionTypeSkip::StreamingA
 is `("assertion type ", " on field '")` — the suffix does not match. Neither funnel counts it. The
 line also lacks the `skipped:` prefix, so even a naive grep misses it.
 
-Counter-examples that *do* work, and are the models: `python/test_function/result_assertions.rs:171`
+Counter-examples that _do_ work, and are the models: `python/test_function/result_assertions.rs:171`
 renders `FieldSkip::NoPythonStreamingAccessor` (counted, `GeneratorGap`);
 `c/streaming.rs:365` renders `FieldSkip::StreamingAssertionOnUnsupportedField` (counted);
 `rust/assertions.rs:373` **panics** with the item type in the message (loudest of all).
@@ -303,7 +303,7 @@ enum StreamAccessorGap {
 fn stream_accessor(field, lang, &StreamingContext) -> Result<String, StreamAccessorGap>;
 ```
 
-The positional form is *why* eight backends never adopted the context: adopting it meant threading
+The positional form is _why_ eight backends never adopted the context: adopting it meant threading
 two more parameters through their own `render_assertion` signature. A struct makes it one call-site
 change each.
 
@@ -320,17 +320,17 @@ default arm at :304.
 
 ### 2.4 Skip wordings (new `field_skip_variants!` arms)
 
-| variant | class | wording |
-|---|---|---|
-| `StreamingItemTypeNotConfigured` | `AuthoringGap` | `streaming event assertion on field '<f>' requires a configured stream item_type` |
-| `StreamingEventVariantNotAccessible` | `GeneratorGap` | `streaming event assertion on field '<f>' has no event-variant accessor in this backend` |
-| `StreamNotDeliverableInBinding` | `LanguageLimitation` | `streaming assertion on field '<f>' requires a stream this binding does not deliver` |
+| variant                              | class                | wording                                                                                  |
+| ------------------------------------ | -------------------- | ---------------------------------------------------------------------------------------- |
+| `StreamingItemTypeNotConfigured`     | `AuthoringGap`       | `streaming event assertion on field '<f>' requires a configured stream item_type`        |
+| `StreamingEventVariantNotAccessible` | `GeneratorGap`       | `streaming event assertion on field '<f>' has no event-variant accessor in this backend` |
+| `StreamNotDeliverableInBinding`      | `LanguageLimitation` | `streaming assertion on field '<f>' requires a stream this binding does not deliver`     |
 
 Plus one `assertion_type_skip_variants!` arm replacing the six unregistered wordings, keeping the
 existing prose so nothing grepping for it breaks:
 
-| variant | class | wording |
-|---|---|---|
+| variant                             | class          | wording                                                    |
+| ----------------------------------- | -------------- | ---------------------------------------------------------- |
 | `StreamingAssertionTypeNotRendered` | `GeneratorGap` | `streaming field '<f>': assertion type '<t>' not rendered` |
 
 Note the token this one captures is the **field**, matching `UnsupportedAssertionTypeOnSyntheticField`'s
@@ -346,7 +346,7 @@ deliberate and is the whole point: it is the one streaming gap a consumer owns.
 
 ### 3.1 What it is
 
-A wall-clock property of the *call*, not of the result. No field mapping can ever express it,
+A wall-clock property of the _call_, not of the result. No field mapping can ever express it,
 because the quantity does not exist until the generator measures it.
 
 ### 3.2 Config surface — and the naming constraint
@@ -362,7 +362,7 @@ special-casing it forbids. This kind therefore has two halves:
   `{"type": "greater_than_or_equal", "field": "timing.elapsed_ms", "value": 900}`.
 
 Until they rename, `rate_limit.min_duration_ms` keeps failing the availability oracle as an
-unacknowledged `AuthoringGap` — fatal under strict, and correct: it *is* a fixture edit.
+unacknowledged `AuthoringGap` — fatal under strict, and correct: it _is_ a fixture edit.
 
 This is the one place where the honest answer is "rename the field", and it must be stated plainly
 rather than smoothed over with an alias, because an alias would put a consumer's product vocabulary
@@ -410,8 +410,8 @@ backend. That is the honest cost and it is why kind 3 is sequenced second rather
 
 ### 3.5 Skip wording (new `field_skip_variants!` arm)
 
-| variant | class | wording |
-|---|---|---|
+| variant                     | class          | wording                                                                                    |
+| --------------------------- | -------------- | ------------------------------------------------------------------------------------------ |
 | `TimingCaptureNotSupported` | `GeneratorGap` | `timing assertion on field '<f>' requires a wall-clock capture this backend does not emit` |
 
 `GeneratorGap`: a consumer cannot add a clock to alef's emitter from their own config.
@@ -432,7 +432,7 @@ body built at `typescript/test_file/test_case.rs:267`), wasm (same renderer), ja
 
 The consequence: `fail_on_unavailable_field_markers` and
 `fail_on_unsupported_assertion_type_markers` scan a body that **no generated test will ever
-contain**. Skips inside it are counted — inflating the ledger — while the *rendered* assertions
+contain**. Skips inside it are counted — inflating the ledger — while the _rendered_ assertions
 inside it are silently discarded, which the ledger cannot see at all. Both directions are wrong,
 and both are invisible today.
 
@@ -459,29 +459,29 @@ so all three columns are N/A for them. `brew` emits shell smoke tests only.
 `OutcomePrelude::Bind` = a value carrying the outcome already exists. `Guard` = a catch construct.
 "error value bound?" is the contract with the `error.<field>` lane (§1.5).
 
-| backend | verdict | prelude | outcome expression available | error value bound? | evidence |
-|---|---|---|---|---|---|
-| rust | YES | Bind | `result.is_err()` | **yes, always** — `result`, plus `result_ok`, plus inline `__err` | `rust/assertions.rs:505`, `:486`; branch `rust/test_file/test_function.rs:393` |
-| go | YES | Bind | `err != nil` | yes — `err` | `go/test_function.rs:214`, branch :367 |
-| c | YES | Bind | `result == NULL` / `status != 0` / `{prefix}_last_error_code() != 0` | yes — `result`/`status`, or the global last-error code | `c/test_function.rs:243`, :520, :788, :996, :1312; `c.rs:2004` |
-| elixir | YES | Bind | `{:error, __reason} = <call>` | **only when the fixture declares an error value**; otherwise `_` | `elixir/test_case.rs:24`, :27, :30 |
-| gleam | YES | Bind | `let assert Error(__reason) = __result` | only when a value is declared; the `should.be_error()` pipe form binds nothing | `gleam/test_case.rs:23`, :26-27, :33 |
-| python | WIRE | Guard | `pytest.raises` proves failure | **only when a value is declared** (`as exc_info`); the bare branch binds nothing | `python/test_function/error_assertions.rs:33` vs :66 |
-| java | WIRE | Guard | `assertThrows(...)` | only when `declared_error_check` non-empty (`Exception thrown = ...`) | `java/test_method.rs:23`; `templates/java/test_method.jinja:28` |
-| csharp | WIRE | Guard | `Assert.ThrowsAnyAsync<...>` | only when declared (`var thrown = ...`) | `csharp.rs:50`, :454; `templates/csharp/test_method.jinja:37` |
-| php | WIRE | Guard | `try/catch` or `expectException` | `$e` only in the try/catch (declared-value) form | `php/test_method.rs:53`, :64-75 vs :78 |
-| r | WIRE | Guard | `tryCatch(...)` or `expect_error(...)` | `e` only in the declared-value form | `r/test_case.rs:19`, :27 |
-| swift | WIRE | Guard | `do { } catch { }` | **yes** — Swift's implicit `error` is in scope for the whole catch body | `swift/test_method.rs:24`, :29-30 |
-| ruby | SKIP (`NoValueFormInGuardShape`) | Guard | `expect { }.to raise_error` | block-scoped only (`{ \|error\| }`), unreadable outside | `ruby/examples.rs:26`, :368 |
-| typescript | SKIP | Guard | `.rejects.toThrow()` | no — `error` exists only as a `toSatisfy` callback param | `templates/typescript/test_function.jinja:52-60` |
-| wasm | SKIP | Guard | same as typescript | no | `wasm.rs:380` |
-| dart | SKIP | Guard | `expectLater(..., throwsA(...))` | no — `e` only inside a `predicate` lambda | `dart/test_case.rs:26`, :987, :1011 |
-| kotlin | SKIP | Guard | `assertFailsWith<Exception> { }` | no — the returned exception is discarded, `Unit` written instead | `kotlin/test_method.rs:357`, :440 |
-| kotlin_android | SKIP | Guard | same renderer | no | `kotlin/test_method.rs:189` |
-| zig | SKIP | Bind-by-control-flow | `if (call()) \|_\| return error.TestUnexpectedResult else \|_\| {}` | no — **both** error-union captures explicitly discarded as `\|_\|` | `zig/test_file.rs:382`, :394-396 |
-| brew | SKIP | Bind (shell) | `if cmd; then FAIL; fi` exit status | `$output` only in the declared-value form | `brew/category.rs:67`, :95-99 |
-| php_ext | N/A | — | — | — | `php_ext.rs:32` |
-| homebrew | N/A | — | — | — | `homebrew.rs:51` |
+| backend        | verdict                          | prelude              | outcome expression available                                         | error value bound?                                                               | evidence                                                                       |
+| -------------- | -------------------------------- | -------------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| rust           | YES                              | Bind                 | `result.is_err()`                                                    | **yes, always** — `result`, plus `result_ok`, plus inline `__err`                | `rust/assertions.rs:505`, `:486`; branch `rust/test_file/test_function.rs:393` |
+| go             | YES                              | Bind                 | `err != nil`                                                         | yes — `err`                                                                      | `go/test_function.rs:214`, branch :367                                         |
+| c              | YES                              | Bind                 | `result == NULL` / `status != 0` / `{prefix}_last_error_code() != 0` | yes — `result`/`status`, or the global last-error code                           | `c/test_function.rs:243`, :520, :788, :996, :1312; `c.rs:2004`                 |
+| elixir         | YES                              | Bind                 | `{:error, __reason} = <call>`                                        | **only when the fixture declares an error value**; otherwise `_`                 | `elixir/test_case.rs:24`, :27, :30                                             |
+| gleam          | YES                              | Bind                 | `let assert Error(__reason) = __result`                              | only when a value is declared; the `should.be_error()` pipe form binds nothing   | `gleam/test_case.rs:23`, :26-27, :33                                           |
+| python         | WIRE                             | Guard                | `pytest.raises` proves failure                                       | **only when a value is declared** (`as exc_info`); the bare branch binds nothing | `python/test_function/error_assertions.rs:33` vs :66                           |
+| java           | WIRE                             | Guard                | `assertThrows(...)`                                                  | only when `declared_error_check` non-empty (`Exception thrown = ...`)            | `java/test_method.rs:23`; `templates/java/test_method.jinja:28`                |
+| csharp         | WIRE                             | Guard                | `Assert.ThrowsAnyAsync<...>`                                         | only when declared (`var thrown = ...`)                                          | `csharp.rs:50`, :454; `templates/csharp/test_method.jinja:37`                  |
+| php            | WIRE                             | Guard                | `try/catch` or `expectException`                                     | `$e` only in the try/catch (declared-value) form                                 | `php/test_method.rs:53`, :64-75 vs :78                                         |
+| r              | WIRE                             | Guard                | `tryCatch(...)` or `expect_error(...)`                               | `e` only in the declared-value form                                              | `r/test_case.rs:19`, :27                                                       |
+| swift          | WIRE                             | Guard                | `do { } catch { }`                                                   | **yes** — Swift's implicit `error` is in scope for the whole catch body          | `swift/test_method.rs:24`, :29-30                                              |
+| ruby           | SKIP (`NoValueFormInGuardShape`) | Guard                | `expect { }.to raise_error`                                          | block-scoped only (`{ \|error\| }`), unreadable outside                          | `ruby/examples.rs:26`, :368                                                    |
+| typescript     | SKIP                             | Guard                | `.rejects.toThrow()`                                                 | no — `error` exists only as a `toSatisfy` callback param                         | `templates/typescript/test_function.jinja:52-60`                               |
+| wasm           | SKIP                             | Guard                | same as typescript                                                   | no                                                                               | `wasm.rs:380`                                                                  |
+| dart           | SKIP                             | Guard                | `expectLater(..., throwsA(...))`                                     | no — `e` only inside a `predicate` lambda                                        | `dart/test_case.rs:26`, :987, :1011                                            |
+| kotlin         | SKIP                             | Guard                | `assertFailsWith<Exception> { }`                                     | no — the returned exception is discarded, `Unit` written instead                 | `kotlin/test_method.rs:357`, :440                                              |
+| kotlin_android | SKIP                             | Guard                | same renderer                                                        | no                                                                               | `kotlin/test_method.rs:189`                                                    |
+| zig            | SKIP                             | Bind-by-control-flow | `if (call()) \|_\| return error.TestUnexpectedResult else \|_\| {}`  | no — **both** error-union captures explicitly discarded as `\|_\|`               | `zig/test_file.rs:382`, :394-396                                               |
+| brew           | SKIP                             | Bind (shell)         | `if cmd; then FAIL; fi` exit status                                  | `$output` only in the declared-value form                                        | `brew/category.rs:67`, :95-99                                                  |
+| php_ext        | N/A                              | —                    | —                                                                    | —                                                                                | `php_ext.rs:32`                                                                |
+| homebrew       | N/A                              | —                    | —                                                                    | —                                                                                | `homebrew.rs:51`                                                               |
 
 **The blocker every WIRE/SKIP row shares:** twenty of twenty-one backends **drop the fixture's other
 assertions entirely on the error path**. Rust alone loops them
@@ -496,29 +496,29 @@ document and the reason kind 1 is sequenced last.
 
 ### 4.2 `stream.*` (kind 2)
 
-| backend | collect step (var, file:LINE) | item_type resolved (file:LINE) | threaded to accessor? | event-variant accessor arm | verdict |
-|---|---|---|---|---|---|
-| rust | `chunks` — `rust/test_file/test_function.rs:553-557` | `test_function.rs:452-459` | **YES** `rust/assertions.rs:246` | `accessors.rs:590` (needs crate qualifier) | **YES** |
-| go | `chunks` — hand-rolled `go/test_function.rs:497-501` | `go/test_function.rs:386-388` | **YES** `go/assertions.rs:224` | `accessors.rs:551` | **YES** |
-| java | `chunks` — `java/test_method.rs:444-453` | `java/test_method.rs:360-361` | **YES** `java/assertions.rs:290` | `accessors.rs:555` | **YES** |
-| ruby | `chunks` — hand-rolled `ruby/examples.rs:195,198` | `ruby/spec_file.rs:169-171` | **YES** `ruby/examples.rs:253` | `accessors.rs:547` | **YES** |
-| swift | `chunks` — `swift/test_method.rs:456-458` | `swift/test_method.rs:134-139` | **NO** — bare `accessor` `swift/assertions.rs:49` | `accessors.rs:567` | **WIRE** |
-| zig | `chunks` + `chunks_content` — `zig/test_file.rs:491-502` | `zig/test_file.rs:262`, used at :499 | **NO** — bare `accessor` `zig/assertions.rs:336` | `accessors.rs:584` | **WIRE** |
-| csharp | `chunks` — hand-rolled `csharp/streaming.rs:248,290` | `csharp/streaming.rs:13-25`, `csharp.rs:512` | **NO** — never calls `StreamingFieldResolver` at all | `accessors.rs:560` (needs C# namespace qualifier — never supplied) | **WIRE** |
-| python | `chunks` — `python/.../result_assertions.rs:76-79` | unmeasured — no `streaming_item_type` call in `codegen/python/` | **NO** `result_assertions.rs:169` | `accessors.rs:542` | **WIRE + item_type source** |
-| typescript | `chunks` — `typescript/test_file/test_case.rs:314-318` | unmeasured | **NO** `typescript/assertions.rs:303` | `accessors.rs:545` | **WIRE + item_type source** |
-| kotlin | `chunks` — `kotlin/test_method.rs:199-207` | unmeasured | **NO** `kotlin/assertions.rs:107` | `accessors.rs:575` | **WIRE + item_type source** |
-| kotlin_android | same | unmeasured | **NO** same site | `accessors.rs:577` | **WIRE + item_type source** |
-| elixir | `chunks_var` — `elixir/test_case.rs:543-551` | unmeasured | **NO** `elixir/assertions.rs:207` | `accessors.rs:571` | **WIRE + item_type source** |
-| dart | awaited `.toList()` bound to `result` — `dart/test_case.rs:1055-1059` | unmeasured | **NO** — never calls `StreamingFieldResolver` | `accessors.rs:579` | **WIRE + item_type source** |
-| php | `$chunks` — `php/test_method.rs:325-330` | unmeasured | **NO** `php/assertions.rs:160` | **none** — explicit `"php" \| "wasm" => None` `accessors.rs:596` (eager-JSON stream) | **SKIP** `StreamNotDeliverableInBinding` |
-| wasm | `chunks` — shared TS renderer, `snippets.rs:94-96` | unmeasured | **NO** | **none** — same explicit arm | **SKIP** `StreamNotDeliverableInBinding` (no streaming on `wasm32`) |
-| c | **no list** — only `size_t chunks_count` `c/streaming.rs:251`, chunks freed at :286 | `c/streaming.rs:18-36`, used at :130-131 for `_free` symbol names | **NO** — never calls `StreamingFieldResolver` | **none** (`_ => None`) | **SKIP** `StreamingEventVariantNotAccessible` — a count is not a sequence; a per-event predicate needs the chunk retained |
-| gleam | none — no `resolve_is_streaming` anywhere under `gleam/` | none | n/a | **none** | **SKIP** |
-| r | none — only non-streaming synthetic `chunks_have_*` (`r/assertions.rs:27,42,59`) | none | n/a | **none** | **SKIP** |
-| brew | none | none | n/a | **none** | **N/A** |
-| php_ext | none | none | n/a | **none** | **N/A** |
-| homebrew | none | none | n/a | **none** | **N/A** |
+| backend        | collect step (var, file:LINE)                                                       | item_type resolved (file:LINE)                                    | threaded to accessor?                                | event-variant accessor arm                                                           | verdict                                                                                                                   |
+| -------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| rust           | `chunks` — `rust/test_file/test_function.rs:553-557`                                | `test_function.rs:452-459`                                        | **YES** `rust/assertions.rs:246`                     | `accessors.rs:590` (needs crate qualifier)                                           | **YES**                                                                                                                   |
+| go             | `chunks` — hand-rolled `go/test_function.rs:497-501`                                | `go/test_function.rs:386-388`                                     | **YES** `go/assertions.rs:224`                       | `accessors.rs:551`                                                                   | **YES**                                                                                                                   |
+| java           | `chunks` — `java/test_method.rs:444-453`                                            | `java/test_method.rs:360-361`                                     | **YES** `java/assertions.rs:290`                     | `accessors.rs:555`                                                                   | **YES**                                                                                                                   |
+| ruby           | `chunks` — hand-rolled `ruby/examples.rs:195,198`                                   | `ruby/spec_file.rs:169-171`                                       | **YES** `ruby/examples.rs:253`                       | `accessors.rs:547`                                                                   | **YES**                                                                                                                   |
+| swift          | `chunks` — `swift/test_method.rs:456-458`                                           | `swift/test_method.rs:134-139`                                    | **NO** — bare `accessor` `swift/assertions.rs:49`    | `accessors.rs:567`                                                                   | **WIRE**                                                                                                                  |
+| zig            | `chunks` + `chunks_content` — `zig/test_file.rs:491-502`                            | `zig/test_file.rs:262`, used at :499                              | **NO** — bare `accessor` `zig/assertions.rs:336`     | `accessors.rs:584`                                                                   | **WIRE**                                                                                                                  |
+| csharp         | `chunks` — hand-rolled `csharp/streaming.rs:248,290`                                | `csharp/streaming.rs:13-25`, `csharp.rs:512`                      | **NO** — never calls `StreamingFieldResolver` at all | `accessors.rs:560` (needs C# namespace qualifier — never supplied)                   | **WIRE**                                                                                                                  |
+| python         | `chunks` — `python/.../result_assertions.rs:76-79`                                  | unmeasured — no `streaming_item_type` call in `codegen/python/`   | **NO** `result_assertions.rs:169`                    | `accessors.rs:542`                                                                   | **WIRE + item_type source**                                                                                               |
+| typescript     | `chunks` — `typescript/test_file/test_case.rs:314-318`                              | unmeasured                                                        | **NO** `typescript/assertions.rs:303`                | `accessors.rs:545`                                                                   | **WIRE + item_type source**                                                                                               |
+| kotlin         | `chunks` — `kotlin/test_method.rs:199-207`                                          | unmeasured                                                        | **NO** `kotlin/assertions.rs:107`                    | `accessors.rs:575`                                                                   | **WIRE + item_type source**                                                                                               |
+| kotlin_android | same                                                                                | unmeasured                                                        | **NO** same site                                     | `accessors.rs:577`                                                                   | **WIRE + item_type source**                                                                                               |
+| elixir         | `chunks_var` — `elixir/test_case.rs:543-551`                                        | unmeasured                                                        | **NO** `elixir/assertions.rs:207`                    | `accessors.rs:571`                                                                   | **WIRE + item_type source**                                                                                               |
+| dart           | awaited `.toList()` bound to `result` — `dart/test_case.rs:1055-1059`               | unmeasured                                                        | **NO** — never calls `StreamingFieldResolver`        | `accessors.rs:579`                                                                   | **WIRE + item_type source**                                                                                               |
+| php            | `$chunks` — `php/test_method.rs:325-330`                                            | unmeasured                                                        | **NO** `php/assertions.rs:160`                       | **none** — explicit `"php" \| "wasm" => None` `accessors.rs:596` (eager-JSON stream) | **SKIP** `StreamNotDeliverableInBinding`                                                                                  |
+| wasm           | `chunks` — shared TS renderer, `snippets.rs:94-96`                                  | unmeasured                                                        | **NO**                                               | **none** — same explicit arm                                                         | **SKIP** `StreamNotDeliverableInBinding` (no streaming on `wasm32`)                                                       |
+| c              | **no list** — only `size_t chunks_count` `c/streaming.rs:251`, chunks freed at :286 | `c/streaming.rs:18-36`, used at :130-131 for `_free` symbol names | **NO** — never calls `StreamingFieldResolver`        | **none** (`_ => None`)                                                               | **SKIP** `StreamingEventVariantNotAccessible` — a count is not a sequence; a per-event predicate needs the chunk retained |
+| gleam          | none — no `resolve_is_streaming` anywhere under `gleam/`                            | none                                                              | n/a                                                  | **none**                                                                             | **SKIP**                                                                                                                  |
+| r              | none — only non-streaming synthetic `chunks_have_*` (`r/assertions.rs:27,42,59`)    | none                                                              | n/a                                                  | **none**                                                                             | **SKIP**                                                                                                                  |
+| brew           | none                                                                                | none                                                              | n/a                                                  | **none**                                                                             | **N/A**                                                                                                                   |
+| php_ext        | none                                                                                | none                                                              | n/a                                                  | **none**                                                                             | **N/A**                                                                                                                   |
+| homebrew       | none                                                                                | none                                                              | n/a                                                  | **none**                                                                             | **N/A**                                                                                                                   |
 
 `stream.event_count_min` is separable and much cheaper: `accessors.rs:243-257` resolves a length
 expression for every language with explicit arms for java/go/php/kotlin/python/rust/node/swift/zig/
@@ -535,25 +535,25 @@ Every backend that renders fixture assertions at all can express an elapsed-mill
 this is the one kind with essentially no language-level obstacle. The cost is one bracket at each
 backend's call-emission site (the same sites listed in §4.2's collect-step column).
 
-| backend | monotonic source | verdict |
-|---|---|---|
-| rust | `std::time::Instant` | YES |
-| python | `time.monotonic()` | YES |
-| typescript / wasm | `performance.now()` | YES |
-| go | `time.Now()` / `time.Since` | YES |
-| java / kotlin / kotlin_android | `System.nanoTime()` | YES |
-| csharp | `System.Diagnostics.Stopwatch` | YES |
-| php | `hrtime(true)` | YES |
-| ruby | `Process.clock_gettime(Process::CLOCK_MONOTONIC)` | YES |
-| elixir | `System.monotonic_time(:millisecond)` | YES |
-| swift | `DispatchTime.now().uptimeNanoseconds` | YES |
-| dart | `Stopwatch` | YES |
-| c | `clock_gettime(CLOCK_MONOTONIC, ...)` | YES |
-| zig | `std.time.Timer` | YES |
-| r | `Sys.time()` is **not** monotonic; `proc.time()`/`nanotime` needed | unmeasured — pick a monotonic source or SKIP |
-| gleam | `erlang:monotonic_time` via FFI | unmeasured |
-| brew | shell `SECONDS` / `date +%s%N` (not portable to macOS `date`) | unmeasured — likely SKIP |
-| php_ext / homebrew | renders no fixture assertions | N/A |
+| backend                        | monotonic source                                                   | verdict                                      |
+| ------------------------------ | ------------------------------------------------------------------ | -------------------------------------------- |
+| rust                           | `std::time::Instant`                                               | YES                                          |
+| python                         | `time.monotonic()`                                                 | YES                                          |
+| typescript / wasm              | `performance.now()`                                                | YES                                          |
+| go                             | `time.Now()` / `time.Since`                                        | YES                                          |
+| java / kotlin / kotlin_android | `System.nanoTime()`                                                | YES                                          |
+| csharp                         | `System.Diagnostics.Stopwatch`                                     | YES                                          |
+| php                            | `hrtime(true)`                                                     | YES                                          |
+| ruby                           | `Process.clock_gettime(Process::CLOCK_MONOTONIC)`                  | YES                                          |
+| elixir                         | `System.monotonic_time(:millisecond)`                              | YES                                          |
+| swift                          | `DispatchTime.now().uptimeNanoseconds`                             | YES                                          |
+| dart                           | `Stopwatch`                                                        | YES                                          |
+| c                              | `clock_gettime(CLOCK_MONOTONIC, ...)`                              | YES                                          |
+| zig                            | `std.time.Timer`                                                   | YES                                          |
+| r                              | `Sys.time()` is **not** monotonic; `proc.time()`/`nanotime` needed | unmeasured — pick a monotonic source or SKIP |
+| gleam                          | `erlang:monotonic_time` via FFI                                    | unmeasured                                   |
+| brew                           | shell `SECONDS` / `date +%s%N` (not portable to macOS `date`)      | unmeasured — likely SKIP                     |
+| php_ext / homebrew             | renders no fixture assertions                                      | N/A                                          |
 
 Rows marked unmeasured are **unmeasured**, not unsupported: the language almost certainly has a
 monotonic clock; nobody checked which one this generator can reach.
@@ -575,7 +575,7 @@ different axis (which Swift type shape a field lands in) and belong to whichever
 ## 6. Implementation order
 
 **0 — close the two silent holes first. Not a kind; a precondition.**
-Nine backends emit *nothing* when a streaming accessor returns `None` (§2.2) and six emit a wording
+Nine backends emit _nothing_ when a streaming accessor returns `None` (§2.2) and six emit a wording
 neither funnel recognises (§2.2). Six backends render a whole assertions body and let the template
 discard it (§3.6). Until those are closed, every measurement of every kind below is a floor rather
 than a total, and any "we fixed N" claim is unfalsifiable. This step adds no capability at all — it
@@ -606,9 +606,9 @@ loops them. That is a per-backend structural change, and step 0 must precede it 
 template-drop backends will render `outcome.errored` into a string nobody emits.
 
 Counter-argument considered and rejected: `is_error` is the largest single count (43) and could be
-argued first on impact. But 43 `is_error` skips are *already visible and already counted* as
+argued first on impact. But 43 `is_error` skips are _already visible and already counted_ as
 `AuthoringGap`s, so they are the best-signalled of the three today — and being `AuthoringGap`s they
-are also *fatal under strict*, which means they are already forcing attention. The streaming skips
+are also _fatal under strict_, which means they are already forcing attention. The streaming skips
 are the worst-signalled: nine backends emit nothing at all. Fix the invisible one first.
 
 ---

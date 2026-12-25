@@ -52,13 +52,17 @@ fn emits_only_v2_tables_for_every_language() {
     for v1_key in ["lint", "fmt", "per-file-ignores", "rules"] {
         assert!(parsed.get(v1_key).is_none(), "v1 `{v1_key}` emitted:\n{content}");
     }
-    assert_eq!(parsed["required_version"].as_str(), Some(">=0.36.1"));
+    assert_eq!(parsed["required_version"].as_str(), Some(">=0.40.0"));
     assert_eq!(parsed["workspace"]["run"].as_str(), Some("never"));
     let engines = &parsed["engines"];
     assert!(engines["ruff"]["lint"]["select"].is_array());
     assert!(engines["mago"]["lint"]["select"].is_array());
     assert!(engines["rumdl"]["lang"]["markdown"]["lint"]["disable"].is_array());
-    assert!(engines["rumdl"]["lang"]["markdown"]["format"]["disable"].is_array());
+    assert!(
+        engines["rumdl"]["lang"]["markdown"].get("format").is_none(),
+        "poly 0.40 warns on a rumdl format rule list and stops formatting fences:\n{content}"
+    );
+    assert!(engines.get("rbcop").is_none(), "no Ruby, no rbcop table:\n{content}");
     assert_eq!(engines["typos"]["enabled"].as_bool(), Some(true));
     assert_eq!(engines["typos"]["extend_words"]["flate"].as_str(), Some("flate"));
     assert_eq!(engines["uncomment"]["enabled"].as_bool(), Some(true));
@@ -153,4 +157,16 @@ fn harper_ignore_list_replaces_the_default() {
     let ignore = parsed["engines"]["harper"]["ignore"].as_array().expect("ignore list");
     assert_eq!(ignore.len(), 1);
     assert_eq!(ignore[0].as_str(), Some("LongSentences"));
+}
+
+/// poly's default `auto` hands a file to rbcop only when a `.rubocop.yml` governs it; alef pins the
+/// formatter so every Ruby file in the repo is formatted by the engine that lints it.
+#[test]
+fn ruby_is_formatted_by_rbcop() {
+    let (content, parsed) = poly_toml_for(&ResolvedCrateConfig::default(), &[Language::Ruby]);
+    assert_eq!(
+        parsed["engines"]["rbcop"]["formatter"].as_str(),
+        Some("rbcop"),
+        "{content}"
+    );
 }

@@ -68,10 +68,10 @@ has no `component_distribution`.
 `alef component package` takes the Ed25519 private key from exactly one source, always with
 `--key-id`:
 
-| Flag | Source |
-| --- | --- |
-| `--signing-key PATH` | key file: PKCS#8 PEM or DER, or a raw 32-byte seed |
-| `--signing-key -` | stdin: PKCS#8 PEM or DER |
+| Flag                     | Source                                                             |
+| ------------------------ | ------------------------------------------------------------------ |
+| `--signing-key PATH`     | key file: PKCS#8 PEM or DER, or a raw 32-byte seed                 |
+| `--signing-key -`        | stdin: PKCS#8 PEM or DER                                           |
 | `--signing-key-env NAME` | env var: PKCS#8 PEM text, or base64 of PKCS#8 DER / a 32-byte seed |
 
 ```console
@@ -185,9 +185,9 @@ feature list and `default_features`; each provided contract's hash; the distribu
 environment; the implicit configuration files; the workspace root manifest tables; the `--extra`
 pairs; and the producer's dependency closure.
 
-- *Compiler.* The `release:`, `commit-hash:` and `LLVM version:` lines of `rustc -vV`. The `host:`
+- _Compiler._ The `release:`, `commit-hash:` and `LLVM version:` lines of `rustc -vV`. The `host:`
   line is left out, so the same compiler on two build machines agrees.
-- *Environment.* `RUSTFLAGS`, `CARGO_ENCODED_RUSTFLAGS`, `CARGO_BUILD_RUSTFLAGS`, `CARGO_BUILD_RUSTC`,
+- _Environment._ `RUSTFLAGS`, `CARGO_ENCODED_RUSTFLAGS`, `CARGO_BUILD_RUSTFLAGS`, `CARGO_BUILD_RUSTC`,
   `CARGO_BUILD_RUSTC_WRAPPER`, `CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER`, `CARGO_BUILD_TARGET`,
   `CARGO_PROFILE_*`, `CARGO_TARGET_*_RUSTFLAGS`, the target's `CARGO_TARGET_<T>_LINKER`, `RUSTC`,
   `RUSTC_WRAPPER`, `RUSTC_WORKSPACE_WRAPPER`, `MACOSX_DEPLOYMENT_TARGET`,
@@ -195,7 +195,7 @@ pairs; and the producer's dependency closure.
   their cc-rs spellings (`<NAME>`, `<NAME>_<target>`, `<NAME>_<target_with_underscores>`,
   `TARGET_<NAME>`, `HOST_<NAME>`). `--env NAME` (repeatable on `plan`, `build` and `package`) adds
   any other variable a build script reads.
-- *Native toolchain.* Only when the host OS family matches the target's: for `*-apple-*` targets on
+- _Native toolchain._ Only when the host OS family matches the target's: for `*-apple-*` targets on
   a macOS host, the SDK version and SDK build version from
   `xcrun --sdk <sdk> --show-sdk-version` / `--show-sdk-build-version` and the first line of
   `xcrun --sdk <sdk> clang --version` (Apple clang drives the link); `<sdk>` follows the target OS
@@ -211,18 +211,18 @@ pairs; and the producer's dependency closure.
   nothing. Each plan row records the planning `host_family` (`macos`, `windows`, `other`), and
   `build` / `package` reject an Apple or MSVC row planned on a different family with a clear error. The C compiler version is not probed:
   put it in `--extra`, for example `--extra cc=$(cc --version | head -1)`.
-- *Configuration files.* The SHA-256 of every `.cargo/config.toml`, `.cargo/config`,
+- _Configuration files._ The SHA-256 of every `.cargo/config.toml`, `.cargo/config`,
   `rust-toolchain.toml` and `rust-toolchain` found walking up from the working directory and from
   the producer directory all the way to the filesystem root (not stopping at `.git`), and of
   `$CARGO_HOME/config.toml` (`~/.cargo` by default). Records are labeled by scope and depth, never
   by absolute path, so the checkout location does not change the digest.
-- *Manifest tables.* From the producer workspace root: `[profile]`, `[patch]`, `[replace]`,
+- _Manifest tables._ From the producer workspace root: `[profile]`, `[patch]`, `[replace]`,
   `[workspace.package]` without its `version` key, `[workspace.lints]` and
   `[workspace.dependencies]` (a path dependency's `version` is ignored there). A release can reuse
   an artifact when a version bump leaves all fingerprinted inputs unchanged. If regeneration
   changes a producer's dependency declaration or another hashed file, the plan rebuilds it.
   `env!("CARGO_PKG_VERSION")` inside a reused artifact reports the version it was built at.
-- *Closure.* `cargo metadata --manifest-path <producer>/Cargo.toml --locked`, so a producer in
+- _Closure._ `cargo metadata --manifest-path <producer>/Cargo.toml --locked`, so a producer in
   another workspace uses that workspace's `Cargo.lock`, and a stale or missing lock is an error.
   There is no `--filter-platform`: the closure is a sound superset that includes host-only build
   dependencies. Metadata unifies features across the whole workspace, so a feature change in an
@@ -424,8 +424,8 @@ crate's workspace; both default to the layout above, so omitting them changes no
 ```toml
 [[crates.components]]
 name = "web"
-source_manifest = "components/crates/x-web/Cargo.toml"  # default: the [[crates]] core crate
-producer_dir = "components/crates/x-web-component"      # default: crates/<core>-<name>-component
+source_manifest = "components/crates/x-web/Cargo.toml" # default: the [[crates]] core crate
+producer_dir = "components/crates/x-web-component" # default: crates/<core>-<name>-component
 features = ["web"]
 ```
 

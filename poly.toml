@@ -1,4 +1,4 @@
-required_version = ">=0.36.0"
+required_version = ">=0.40.0"
 
 [discovery]
 exclude = [
@@ -60,11 +60,9 @@ pylint_max_returns = 10
 [engines.rumdl.lang.markdown.lint]
 disable = ["MD025", "MD012", "MD013", "MD024", "MD033", "MD036", "MD041", "MD046", "MD051", "MD076"]
 
-[engines.rumdl.lang.markdown.format]
-# MD025 stays enabled for lint but disabled for fmt: rumdl's autofix for a second
-# level-1 heading demotes every heading that follows it, which silently reparents a
-# whole CHANGELOG under [Unreleased] and breaks release-note extraction. ~keep
-disable = ["MD012", "MD013", "MD024", "MD033", "MD036", "MD041", "MD046", "MD051", "MD076", "MD025"]
+[engines.rbcop]
+# The formatter alef generates for consumers. ~keep
+formatter = "rbcop"
 
 [engines.shfmt.format]
 # Shell is two-space in this tree. Both keys are load-bearing: without `enabled` poly runs no

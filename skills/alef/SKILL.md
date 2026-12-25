@@ -180,16 +180,16 @@ opt-in keys change how generated config types are constructed:
 
 ```toml
 [crates.wasm]
-options_constructors = true    # new WasmFooType({ ... }) instead of positional arguments; breaking
+options_constructors = true # new WasmFooType({ ... }) instead of positional arguments; breaking
 
 [crates.swift]
-initializer_defaults = true    # FooType() and FooType(oneField: x); arguments default to the Rust default
+initializer_defaults = true # FooType() and FooType(oneField: x); arguments default to the Rust default
 
 [crates.php]
-constructor_defaults = true    # new FooType() and new FooType(oneField: $x); needs serde
+constructor_defaults = true # new FooType() and new FooType(oneField: $x); needs serde
 
 [crates.dart]
-constructor_defaults = true    # FooType(oneField: x); not `const` when a default has no Dart constant
+constructor_defaults = true # FooType(oneField: x); not `const` when a default has no Dart constant
 ```
 
 All apply to types with a Rust `Default`. A Swift argument whose default is computed by a Rust function stays

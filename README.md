@@ -131,26 +131,26 @@ Use `--lang python,node` on language-aware commands such as `generate` and `buil
 
 ## Supported Targets
 
-| Target | Backend / package style |
-| ------ | ----------------------- |
-| Python | PyO3 bindings with Python type stubs |
-| TypeScript / Node.js | NAPI-RS native addon with `.d.ts` output |
-| WebAssembly | wasm-bindgen package for browser and JS runtimes |
-| Ruby | Magnus native extension |
-| PHP | Native PHP extension |
-| Elixir | Rustler NIF package |
-| R | extendr package |
-| Go | cgo package over the generated C FFI layer |
-| Java | JVM package over the generated native library |
-| Kotlin | Kotlin/JVM package over generated native bindings |
-| Kotlin Android | Android package with generated JNI shims |
-| C# | .NET package using P/Invoke |
-| Dart / Flutter | flutter_rust_bridge package |
-| Swift | Swift package with Rust bridge support |
-| Zig | Zig package over the generated C ABI |
-| Gleam | Gleam package backed by Rustler |
-| C FFI | C ABI, header, and shared-library glue |
-| JNI | Rust JNI shim crate exercised by both kotlin_android (Android AAR) and host-JVM tests |
+| Target               | Backend / package style                                                               |
+| -------------------- | ------------------------------------------------------------------------------------- |
+| Python               | PyO3 bindings with Python type stubs                                                  |
+| TypeScript / Node.js | NAPI-RS native addon with `.d.ts` output                                              |
+| WebAssembly          | wasm-bindgen package for browser and JS runtimes                                      |
+| Ruby                 | Magnus native extension                                                               |
+| PHP                  | Native PHP extension                                                                  |
+| Elixir               | Rustler NIF package                                                                   |
+| R                    | extendr package                                                                       |
+| Go                   | cgo package over the generated C FFI layer                                            |
+| Java                 | JVM package over the generated native library                                         |
+| Kotlin               | Kotlin/JVM package over generated native bindings                                     |
+| Kotlin Android       | Android package with generated JNI shims                                              |
+| C#                   | .NET package using P/Invoke                                                           |
+| Dart / Flutter       | flutter_rust_bridge package                                                           |
+| Swift                | Swift package with Rust bridge support                                                |
+| Zig                  | Zig package over the generated C ABI                                                  |
+| Gleam                | Gleam package backed by Rustler                                                       |
+| C FFI                | C ABI, header, and shared-library glue                                                |
+| JNI                  | Rust JNI shim crate exercised by both kotlin_android (Android AAR) and host-JVM tests |
 
 Canonical language slugs are `python`, `node`, `wasm`, `ruby`, `php`, `elixir`, `r`, `go`,
 `java`, `csharp`, `kotlin`, `kotlin_android`, `swift`, `dart`, `gleam`, `zig`, `ffi`, and `jni`.
@@ -233,11 +233,11 @@ The flag only changes human-readable representations. Serialization and deserial
 lossless: `serde_json` and every conversion between the binding and the core type still carry the
 real value.
 
-| Backend | Effect |
-|---------|--------|
-| Python (PyO3) | Dataclass fields are generated with `field(repr=False)`, so `repr()` and `str()` omit them while `dataclasses.asdict()` keeps them. Data enums with a sensitive field or variant return `Name(<redacted>)` from `__str__` and `__repr__` instead of serializing the payload. |
-| Ruby (Magnus), Elixir (Rustler) | The Rust-side binding type drops `derive(Debug)` and gets a `Debug` impl that prints `<redacted>` for sensitive fields (the whole value for a sensitive enum variant). |
-| Kotlin | A sensitive positional field of an error variant is rendered as `<redacted>` in the generated exception message. |
+| Backend                         | Effect                                                                                                                                                                                                                                                                       |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Python (PyO3)                   | Dataclass fields are generated with `field(repr=False)`, so `repr()` and `str()` omit them while `dataclasses.asdict()` keeps them. Data enums with a sensitive field or variant return `Name(<redacted>)` from `__str__` and `__repr__` instead of serializing the payload. |
+| Ruby (Magnus), Elixir (Rustler) | The Rust-side binding type drops `derive(Debug)` and gets a `Debug` impl that prints `<redacted>` for sensitive fields (the whole value for a sensitive enum variant).                                                                                                       |
+| Kotlin                          | A sensitive positional field of an error variant is rendered as `<redacted>` in the generated exception message.                                                                                                                                                             |
 
 The remaining backends (NAPI, WASM, extendr, Swift, Go, Java, C#, and the others) do not yet honour
 the flag; their generated types and `toString`/`Debug`-style output still print every field. Error
@@ -252,7 +252,7 @@ need a later, breaking change to the Elixir representation.
 Alef can split fixed Cargo feature profiles into signed native components instead of putting every
 feature combination in every wheel. A component is the deployable unit -- one Cargo feature set
 built into one signed prebuilt artifact per target -- modelled on Python extras but
-language-neutral; it *provides* one or more contracts. A contract is an explicitly selected Rust
+language-neutral; it _provides_ one or more contracts. A contract is an explicitly selected Rust
 trait; Alef generates a versioned C function table for it, one producer entrypoint per contract in
 the component's `cdylib`, and a host runtime. Component implementation types currently construct
 through `Default`. Only C-compatible scalar, UTF-8, byte-buffer, and opaque-handle representations
@@ -308,12 +308,12 @@ operations. The runtime selects the exact target, downloads on demand, verifies 
 SHA-256 digest, and Ed25519 signature, installs under a cache lock, validates the
 ABI/contract/feature identity, and keeps the library loaded for the process lifetime.
 
-| Component host surface | Bindings |
-| ---------------------- | -------- |
-| Direct native runtime | Python, Node.js, Ruby, PHP, Elixir, R, Dart/FRB, Swift |
-| Shared generated C manager | C FFI, Go, Java, Kotlin/JVM, C#, Zig, Dart/FFI |
-| Rustler manager | Gleam |
-| Explicitly unsupported | WebAssembly, Kotlin Android, Android JNI, Apple mobile targets |
+| Component host surface     | Bindings                                                       |
+| -------------------------- | -------------------------------------------------------------- |
+| Direct native runtime      | Python, Node.js, Ruby, PHP, Elixir, R, Dart/FRB, Swift         |
+| Shared generated C manager | C FFI, Go, Java, Kotlin/JVM, C#, Zig, Dart/FFI                 |
+| Rustler manager            | Gleam                                                          |
+| Explicitly unsupported     | WebAssembly, Kotlin Android, Android JNI, Apple mobile targets |
 
 Unsupported bindings still generate the four management operations, but each operation returns a
 clear platform error instead of silently omitting the API. Rust callers can use
@@ -362,27 +362,27 @@ The full extension walkthrough covers trait references and per-language emission
 
 ## CLI Reference
 
-| Command | Purpose |
-| ------- | ------- |
-| `alef init` | Create `alef.toml`, generate initial bindings, and scaffold package files. |
-| `alef extract` | Extract Rust source into Alef IR JSON. |
-| `alef generate` | Generate bindings, service API wrappers, public API wrappers, and type stubs. |
-| `alef stubs` | Generate type stubs only. |
-| `alef scaffold` | Generate package manifests, native build files, and package scaffolding. |
-| `alef readme` | Generate per-language README files. |
-| `alef docs` | Generate Markdown API reference pages. |
-| `alef setup` | Install per-language development dependencies. |
-| `alef fmt` / `alef lint` | Run configured formatters, linters, and type checks. |
-| `alef test` | Run configured unit, integration, e2e, or coverage test commands. |
-| `alef build` | Build language bindings using native tools. |
-| `alef verify` | Check generated output freshness and completeness for CI; use `alef build` and `alef lint` separately. |
-| `alef diff` | Show what generation would change without writing files. |
-| `alef schema` | Write or `--check` a vendored copy of the `alef.toml` JSON Schema. |
-| `alef e2e` | Initialize, scaffold, validate, list, or generate local e2e suites. |
-| `alef test-apps` | Generate and run standalone registry-mode test applications. |
-| `alef publish` | Prepare, build, package, and validate release artifacts. |
-| `alef component` | Build, package, verify, and lock downloadable runtime components. |
-| `alef all` | Run the full generation workflow in one command. |
+| Command                  | Purpose                                                                                                |
+| ------------------------ | ------------------------------------------------------------------------------------------------------ |
+| `alef init`              | Create `alef.toml`, generate initial bindings, and scaffold package files.                             |
+| `alef extract`           | Extract Rust source into Alef IR JSON.                                                                 |
+| `alef generate`          | Generate bindings, service API wrappers, public API wrappers, and type stubs.                          |
+| `alef stubs`             | Generate type stubs only.                                                                              |
+| `alef scaffold`          | Generate package manifests, native build files, and package scaffolding.                               |
+| `alef readme`            | Generate per-language README files.                                                                    |
+| `alef docs`              | Generate Markdown API reference pages.                                                                 |
+| `alef setup`             | Install per-language development dependencies.                                                         |
+| `alef fmt` / `alef lint` | Run configured formatters, linters, and type checks.                                                   |
+| `alef test`              | Run configured unit, integration, e2e, or coverage test commands.                                      |
+| `alef build`             | Build language bindings using native tools.                                                            |
+| `alef verify`            | Check generated output freshness and completeness for CI; use `alef build` and `alef lint` separately. |
+| `alef diff`              | Show what generation would change without writing files.                                               |
+| `alef schema`            | Write or `--check` a vendored copy of the `alef.toml` JSON Schema.                                     |
+| `alef e2e`               | Initialize, scaffold, validate, list, or generate local e2e suites.                                    |
+| `alef test-apps`         | Generate and run standalone registry-mode test applications.                                           |
+| `alef publish`           | Prepare, build, package, and validate release artifacts.                                               |
+| `alef component`         | Build, package, verify, and lock downloadable runtime components.                                      |
+| `alef all`               | Run the full generation workflow in one command.                                                       |
 
 Run `alef --help` or `alef <command> --help` for the full option set.
 

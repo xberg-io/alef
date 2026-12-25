@@ -324,5 +324,7 @@ fn migrate_poly_toml_unconditional(
     crate::scaffold::migrate_poly_toml_drop_unrunnable_snapshot_hooks(base_dir).context(
         "failed to migrate pre-existing poly.toml rubocop/steep/dart-analyze/dart-e2e-analyze pre-commit hooks",
     )?;
+    crate::scaffold::migrate_poly_toml_drop_obsolete_tables(base_dir)
+        .context("failed to remove obsolete tables from the pre-existing poly.toml")?;
     Ok(())
 }

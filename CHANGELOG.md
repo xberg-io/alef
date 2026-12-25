@@ -179,6 +179,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Elixir: a struct field holding an enum with both unit and data variants now reaches Rust. The NIF decoded it and
   then replaced it with the type's default, so an `output_format` given in a config struct, or in a list of them,
   was silently ignored. Fields typed as such an enum directly or in an `Option` were affected (#1246).
+- **Breaking** (generated repos): the generated `poly.toml` requires poly 0.40.0 and formats and lints Ruby with its
+  in-process rbcop (`[engines.rbcop] formatter = "rbcop"`). rbcop offences are errors.
+- **Breaking** (Ruby): the generated `Gemfile`s no longer depend on `rubocop`, `rubocop-performance` or
+  `rubocop-rspec`, and the `gem:rubocop*` version overrides are gone. The default `alef lint` commands for Ruby are
+  `poly lint` and `poly fmt --fix`. `packages/ruby/Gemfile` is written only once, so an existing repo removes those
+  gems itself and runs `bundle install`.
+- The generated `.rubocop.yml` no longer disables `Layout`, and the e2e and test-app configs are named
+  `.rubocop.yml`, the only name rbcop and RuboCop read.
+
+### Fixed
+
+- `alef generate` and `alef migrate` remove `[engines.rumdl.lang.markdown.format]`, which made poly warn and skip code
+  fences and front matter, and `[tools.rubocop]` from an existing `poly.toml`.
 
 ## [1.1.0] - 2026-12-25
 
@@ -498,7 +511,6 @@ Upgrading from 0.135.x, review these breaking changes:
 - **BREAKING:** `[crates.readme] config` (external YAML readme config); use the inline `[crates.readme.languages.<lang>]` tables.
 - **BREAKING:** the deprecated `template_versions::toolchain::JVM_TARGET` constant; use `JAVA_JVM_TARGET` or `KOTLIN_JVM_TARGET`.
 - One-time migrations: the `CACHEDIR.TAG` rewrite of alef's pre-0.16 malformed signature (such a tag is now left untouched with a warning) and the sweep of `.alef-snippet-*` directories left directly in a snippet working directory.
-
 
 ### Fixed
 
@@ -2691,7 +2703,6 @@ Migration details and remaining platform qualification are recorded in
 
 ## [0.110.2] - 2026-10-12
 
-
 ### Added
 
 - Opt-in `legacy_constructor_fields` preserves existing Python positional, Java record, Swift native, PHP and WebAssembly constructors when defaulted boolean fields are added; Dart and Zig constructors retain those defaults.
@@ -3052,7 +3063,6 @@ Migration details and remaining platform qualification are recorded in
   `Error`, so the typed handler never caught it.
 - C snippets no longer carry the e2e harness's `ALEF_TEST_PASS()` macro and its `#define`: the
   early success on an expected setup failure is a plain `return EXIT_SUCCESS;` in `main`.
-
 
 ## [0.104.4] - 2026-10-06
 
@@ -3445,7 +3455,7 @@ Migration details and remaining platform qualification are recorded in
   to a spelling the validator rejects.
 
 - **A standing compile oracle reads the JavaScript glue wasm-bindgen emits for alef's generated
-  wasm crate.** Every other wasm check in this repo asserts on generated Rust *source text*, and
+  wasm crate.** Every other wasm check in this repo asserts on generated Rust _source text_, and
   that is structurally blind to the defect class #470, #472 and #473 all belong to: a by-value
   exported-struct argument compiles cleanly and only the JS shim shows it being lowered through
   `__destroy_into_raw()`. The existing wasm lane in the generated-output gate compiles the
@@ -3498,7 +3508,7 @@ Migration details and remaining platform qualification are recorded in
   without `.await`, returning the bare future; a **required** config parameter was matched as
   `Some`/`None` against the non-`Option` type the signature had just declared (E0308); and the
   handle fallback was spliced in afterwards by a whole-file text pass that hardcoded the
-  identifier `options` and patched only the *first* match in the file, so with two functions
+  identifier `options` and patched only the _first_ match in the file, so with two functions
   taking the config exactly one wrapper was patched, order-dependently. The fallback now lives
   in `gen_bridge_field_function`, which knows the real parameter name; the wrapper's three
   spellings of "is this parameter optional" are one; the async path mirrors the working
@@ -3527,7 +3537,7 @@ Migration details and remaining platform qualification are recorded in
   excludes are keyed on a file's NAME, so `.alef-verify-drift-<rand>.toml` escaped the
   `**/Cargo.toml` entry that excludes the real manifest; trees poly's discovery prunes (a
   gitignored directory, or a bare `e2e/**` glob that also prunes `src/test/java/io/<org>/e2e/`)
-  were formatted on the temp copy but not on disk; and the formatters alef runs *itself* --
+  were formatted on the temp copy but not on disk; and the formatters alef runs _itself_ --
   `cargo sort -n -w`, `mix format`, a `[crates.e2e.format]` override that replaces the poly pass
   outright -- were not modelled at all. In one consumer that manufactured **197** findings against
   a tree two consecutive `alef all` runs left byte-identical, with **zero** overlap against the
@@ -3557,7 +3567,7 @@ Migration details and remaining platform qualification are recorded in
   caller's handle was dead on its next use. A payload field whose type is a generated wasm class
   now takes `&Wasm{Type}` and stores `Some(value.clone())`, and gets a `clear{Field}()`
   companion -- unconditionally, not just for an optional field, because a payload struct stores
-  *every* field as an `Option` and `Option<&T>` has no `OptionFromWasmAbi` impl, so the borrowed
+  _every_ field as an `Option` and `Option<&T>` has no `OptionFromWasmAbi` impl, so the borrowed
   setter cannot accept `null`. Two latent disagreements between the two emitters are closed
   alongside it: the payload emitter built its own override-free `WasmMapper`, which made the
   `type_overrides` guard in `class_backed_field_type` inert (an overridden name would have been
@@ -3571,7 +3581,7 @@ Migration details and remaining platform qualification are recorded in
   `new Options(palette, ...)` leaves the caller's `palette` alive. Two positions cannot be fixed
   and are documented instead of silently broken: `Option<&T>` has no `OptionFromWasmAbi` impl, so
   an optional parameter cannot be borrowed, and `shared::config_constructor_parts_inner` -- the
-  arm taken for a `#[derive(Default)]` struct -- types *every* parameter as `Option<T>`, required
+  arm taken for a `#[derive(Default)]` struct -- types _every_ parameter as `Option<T>`, required
   ones included, so an options struct that derives `Default` has no borrowable parameter at all.
   A constructor that still consumes a class-typed argument now carries generated rustdoc naming
   it and pointing at the setter, which borrows. The wasm backend is the only caller of
@@ -3584,7 +3594,7 @@ Migration details and remaining platform qualification are recorded in
   class-typed one already has a setter that borrows (#470). `default()` plus setters therefore
   reaches every state the constructor can, and alef's own e2e TypeScript builder has never called
   a `Wasm*` constructor at all. Removing the parameters would change a published signature while
-  breaking the one pattern that is *correct* today -- passing a freshly built value, for which
+  breaking the one pattern that is _correct_ today -- passing a freshly built value, for which
   taking ownership is wasm-bindgen's ordinary and desirable lowering. So the resolution is the
   documentation: the generated rustdoc now states the ownership contract positively ("Takes
   ownership of `palette`"), says that passing a fresh value is fine, and names `default()` plus
@@ -3660,7 +3670,7 @@ Migration details and remaining platform qualification are recorded in
 
 - **`StageFailures` no longer claims every deferred failure came from `alef all`.** The type is
   shared by `alef all`, `alef generate` and `alef docs`, but its per-failure log line read
-  `continuing with the remaining \`alef all\` stages` and its multi-failure summary opened
+  ``continuing with the remaining `alef all` stages`` and its multi-failure summary opened
   `alef all finished with N stage failure(s)`, so two of the three commands reported a command
   the operator had not run. Both lines now name no command.
 
@@ -3728,7 +3738,7 @@ Migration details and remaining platform qualification are recorded in
   against anything, because ordering a PEP 440 specifier, a Bundler `~>` requirement and
   `"^11.5 || ^12.0 || ^13.1"` is not something it can do correctly -- a value is emitted
   verbatim. An explicit pin now also wins over `scaffold::version_floor`'s disk floor for that
-  one dependency: the floor only ever raises, so a deliberate pin *below* a committed version
+  one dependency: the floor only ever raises, so a deliberate pin _below_ a committed version
   would otherwise be reverted on every run and never converge. A dependency with no explicit
   pin is still floored exactly as before.
 - Error surface, independent of whether a table is declared: the five comment-capable
@@ -3793,7 +3803,7 @@ Migration details and remaining platform qualification are recorded in
 - **cli: `alef all` wrote Rust bindings before the `rustfmt.toml` that governs them, and rustfmt
   resolved its config from the process cwd (#465).** The bindings stage runs before the scaffold
   stage that emits `rustfmt.toml`, and `format_rust_content` passed `--config-path <dir>`
-  explicitly. That flag *disables* rustfmt's upward search and hard-errors on a miss --
+  explicitly. That flag _disables_ rustfmt's upward search and hard-errors on a miss --
   `rustfmt --config-path /usr` exits 1 -- so on a project's first run the function took its
   non-success arm and returned the binding **completely unformatted**. (The issue, and #458's own
   module doc, both said it landed at rustfmt's default width of 100. Measured: it does not.) The
@@ -3811,7 +3821,7 @@ Migration details and remaining platform qualification are recorded in
   generic binding (#463).** Three call sites independently answered "does this adapter cover this
   method" and two of them compared `adapter.core_path` to a bare method name with exact string
   equality. `core_path` is documented on `AdapterConfig` and in `schemas/alef.schema.json` as the
-  *full* Rust path, with a qualified example, so a consumer following the field's own contract
+  _full_ Rust path, with a qualified example, so a consumer following the field's own contract
   wrote `sample_stream_rs::DefaultClient::chat_stream` and neither `mark_adapter_handled_methods` nor
   `adapter_binds_method_for_language` matched it: `binding_excluded` stayed false and
   `method_visible_in_lang`'s gate became a no-op, emitting both the adapter body and a generic
@@ -3825,7 +3835,7 @@ Migration details and remaining platform qualification are recorded in
 - **swift: the generated in-tree `Package.swift` no longer imports Foundation, which a standalone
   Swift toolchain cannot compile (#461).** Under swiftly 6.3.1 (targeting macosx28.0 against an
   older host SDK) `import Foundation` alone provokes `unknown argument: '-target-arch-variant'`,
-  and any *use* of a Foundation type then fails outright: measured with a real
+  and any _use_ of a Foundation type then fails outright: measured with a real
   `swift package describe`, the old manifest exits **1** with `Invalid manifest` and `cannot
   convert value of type 'String' to type 'NSString' in coercion`, while the new one exits **0**.
   `#filePath`'s directory now comes from
@@ -3899,7 +3909,7 @@ Migration details and remaining platform qualification are recorded in
   what caught Swift rejecting an unqualified `static` member from instance context, which every
   unit test had passed.
 - **e2e: a cross-backend matrix test for `mock.*` (#443).** The fan-out was not one interception
-  per backend. `c` needed **eight** -- including a raw-result path that silently *compiled*
+  per backend. `c` needed **eight** -- including a raw-result path that silently _compiled_
   `assert(result == 3)`, comparing a pointer against the mock count rather than skipping -- `zig`
   three, one an unnamed inline `match` no function-name grep can find, and csharp and dart two
   each. `cross_backend_matrix_tests` drives all 18 wired languages across four fixture shapes
@@ -3917,7 +3927,7 @@ Migration details and remaining platform qualification are recorded in
   cascade naming nothing that leads back to the cause. A `#ifdef _WIN32` / `#error` guard now
   leads the injected include block and names the issue. It is deliberately not a Winsock port:
   a `WSAStartup`/`SOCKET` branch written with no Windows machine to compile it on would be
-  unverified platform code counted as coverage. A test pins the guard *ahead of* the first POSIX
+  unverified platform code counted as coverage. A test pins the guard _ahead of_ the first POSIX
   include and fails when the two are reordered.
 
 - **node/wasm: a `mock.*` assertion on a simple-result fixture rendered a skip instead of the
@@ -3945,7 +3955,7 @@ Migration details and remaining platform qualification are recorded in
   private module. Verified by compiling real consumer crates against the emitted paths: the fixed
   path builds, the pre-fix path fails with `error[E0603]: module 'types' is private`.
 - **verify: the fresh-render drift check reported freshly generated files as drifted whenever
-  `poly` was absent (#458).** The `.rs`/`.md` fast path predicts `alef all`'s *final* bytes in
+  `poly` was absent (#458).** The `.rs`/`.md` fast path predicts `alef all`'s _final_ bytes in
   memory, but "final" means post-`poly fmt --fix`, and that precondition was never checked. `alef
   all` writes Rust binding output before the `rustfmt.toml` it later emits exists, so those files
   land at rustfmt's default width and only the subsequent `poly fmt --fix` pass rewraps them; with
@@ -4060,7 +4070,7 @@ Migration details and remaining platform qualification are recorded in
   single trailing optional argument is now passed positionally (#453).** Two e2e-generator
   mismatches against the rustler facade. `try_push_bytes_value` emitted
   `:binary.bin_to_list(...)` for every `bytes` value, but that integer-list shape exists for the
-  *nested struct field* path (#308), which crosses a `Jason.encode!` hop; a direct `bytes`
+  _nested struct field_ path (#308), which crosses a `Jason.encode!` hop; a direct `bytes`
   argument maps to a `rustler::Binary` NIF parameter, is never JSON-encoded
   (`json_encode_param_indices` never marks a bytes param), and Rustler's `Binary` decoder rejects
   a list with `ArgumentError`. Separately, optional arguments were always emitted in keyword-opts
@@ -4155,7 +4165,6 @@ Migration details and remaining platform qualification are recorded in
   compares the extracted shape. Go only for now; the other languages this page covers remain
   unguarded.
 
-
 - **`mock.*` request-count assertions now work in the rust, python and node (typescript) e2e
   suites (#443, follow-up to #433).** `mock.requests.total` and `mock.requests["<METHOD> <path>"]`
   render a real query against the mock server's introspection endpoints instead of falling
@@ -4168,8 +4177,8 @@ Migration details and remaining platform qualification are recorded in
 
 - **Go streaming methods now return a `*<Recv><Method>Stream` iterator instead of a bare
   `<-chan Item` (#441).** The channel shape could not report why a stream ended: the forwarding
-  goroutine had three paths -- a null chunk (which the native layer overloads to mean *either*
-  end-of-stream *or* a stream error), a failed `to_json`, and a failed unmarshal -- that all
+  goroutine had three paths -- a null chunk (which the native layer overloads to mean _either_
+  end-of-stream _or_ a stream error), a failed `to_json`, and a failed unmarshal -- that all
   dropped the failure and closed the channel exactly like a clean completion. The new type
   follows the `sql.Rows`/`bufio.Scanner` convention: range `Chan()` to completion, then check
   `Err()`. Each of the three paths now records the error before the channel closes, and the
@@ -4205,7 +4214,6 @@ Migration details and remaining platform qualification are recorded in
   across four harness shapes. `src/e2e/codegen/go.rs` drops from 1003 to 991 lines, back under
   the 1,000-line cap.
 
-
 - Paid off 10 single-rule entries from the `poly.toml` quality-debt baseline (#338): four
   over-long functions split into named helpers and six over-wide parameter lists grouped into
   local params structs, across the dart, ffi, java, jni, kotlin and magnus backends, the verify
@@ -4225,7 +4233,6 @@ Migration details and remaining platform qualification are recorded in
   half predates #441; #441 added the second divergent identifier. Now pinned by a real
   `go build` of the generated package, since a string assertion on either emitter alone passes
   while the two disagree.
-
 
 - **A generated python e2e suite using a `mock.*` assertion was missing its `import os` (#443).**
   The `mock.*` call site reads `os.environ["MOCK_SERVER_URL"]`, but the `import os` decision was
@@ -4313,7 +4320,7 @@ Migration details and remaining platform qualification are recorded in
 
 - **e2e fixtures can assert what the mock server received, and reach it under a second hostname
   (#433).** Two structural limits had made a class of crawler defects invisible to a green
-  16-language suite. Nothing could see what the server *received*, so "how many requests did we
+  16-language suite. Nothing could see what the server _received_, so "how many requests did we
   send" was inexpressible -- a retry multiplication that requested a 503 URL 4, 8 and 20 times
   produced an identical result object every time. And the server answered to exactly one
   hostname, so `allow_subdomains`, `stay_on_domain` and external-link behaviour could not be
@@ -4326,7 +4333,7 @@ Migration details and remaining platform qualification are recorded in
   schema's `type` enum is untouched. The server counts in `handle_request` before route lookup,
   keyed on the request path, and exposes plain-text integers on
   `/__alef/requests/{total,one,reset}`. `rust`, `python` and `node` carry the capture; every other
-  backend renders a *counted* `GeneratorGap` skip that is fatal under
+  backend renders a _counted_ `GeneratorGap` skip that is fatal under
   `ALEF_E2E_STRICT_ASSERTIONS`, so a `mock.*` assertion can never silently pass on a backend that
   cannot run it.
 
@@ -4478,12 +4485,12 @@ enumerating the sibling backends for the same erasure hazard 0.96.3 fixed in one
 - **magnus: a discriminator-free enum accepts its wire form again, not only the native class.**
   0.96.3 gave `#[serde(untagged)]` enums whose every variant wraps a named type a native Ruby
   class, and made `TryConvert` take the wrapped instance. It did so in an `{% if %}/{% else %}`,
-  so the native branch *replaced* the serde reader rather than preceding it, and the generated
+  so the native branch _replaced_ the serde reader rather than preceding it, and the generated
   class became the only accepted input. Every caller passing the value serde itself accepts — a
   `String` for a mode-style variant, a `Hash` for a struct one — started failing conversion, which
   for an untagged enum is exactly the idiomatic call. The native branch is now a prefix: it takes
   the wrapped instance when there is one and otherwise falls through to the serde reader, so both
-  ingresses work. The test that was meant to pin this asserted the *absence* of
+  ingresses work. The test that was meant to pin this asserted the _absence_ of
   `serde_json::from_str`, i.e. it pinned the defect; it now asserts the wrapped instance is tried
   first, which is the property that actually matters.
 
@@ -4533,7 +4540,7 @@ different code paths.
   satisfy it. `extract_impl_block` returns early on an `impl` carrying
   `#[cfg_attr(alef, alef(skip))]`, so a data enum whose core `Default` is hand-written and skipped
   arrives with `has_default == false` and is mirrored without one; independently, a struct deriving
-  `Default` seeds `DefaultValue::Empty` onto *every* one of its fields, which asserts the owner is
+  `Default` seeds `DefaultValue::Empty` onto _every_ one of its fields, which asserts the owner is
   defaultable rather than each field's type, and `use_unwrap_or_default` answered true for such a
   field before ever looking at its type. The result was `error[E0277]: the trait bound
   `T: Default` is not satisfied` in the generated crate. The arm is now gated on the set of type
@@ -4703,7 +4710,7 @@ Three generator fixes, all found by a consumer whose bindings were shipping brok
 - fix(e2e): guard the root-array `ArrayField { name: "" }` case in every remaining backend renderer. #411 fixed `[0].id` rendering for Ruby, Python and Rust; the same unconditional `.` + name emission still produced non-compiling accessors (`result.[0].id`, `result.().get(0).id()`, `result.()[0].id()`, and a PHP `result->[0]->id` that used `->` before a numeric index) for TypeScript/Node/wasm, Java, Kotlin (+Android), C#, Zig, Swift, Dart, PHP, Go and R.
 - fix(ruby): scope the native-payload enum shape back to untagged records. 0.94.0's "BREAKING
   (Magnus/Ruby): eligible tagged and untagged single-named-payload enums now use one native
-  payload class" also switched *tagged* enums (internal, adjacent, external) that happen to have
+  payload class" also switched _tagged_ enums (internal, adjacent, external) that happen to have
   a single named-payload tuple in every variant. A tagged enum's discriminator key already makes
   `gen_tagged_enum_ruby_classes` (`mod.rs`) generate an unambiguous `from_hash` marker module for
   that exact shape, sharing the enum's own name with the would-be native `#[magnus::wrap]` class
@@ -4877,7 +4884,7 @@ Three generator fixes, all found by a consumer whose bindings were shipping brok
 
 - **`alef publish validate` accepts a Go module whose `/vN` major suffix is omitted from its package
   directory.** Go permits the layout (`packages/go` hosting `…/packages/go/v2`), and `alef go-tag`
-  already tags both; only a directory carrying a *different* `vM` suffix is flagged, and the message
+  already tags both; only a directory carrying a _different_ `vM` suffix is flagged, and the message
   names both directories. (#364)
 - **Version sync rewrites every form of the library's `require` in the e2e `go.mod`.** The rewrite
   used to find the module through a regex that needed an indented, un-suffixed `…/packages/go`, so a
@@ -4939,7 +4946,7 @@ Three generator fixes, all found by a consumer whose bindings were shipping brok
 - **PyO3: a non-optional DTO field defaulted by a resolved core function returning the core type
   (`CrawlConfig::ssrf`, `#[serde(default = "SsrfPolicy::from_env")]`) no longer breaks the
   generated crate.** The shared `serde_default_field_attr` fallback copied the attribute text
-  verbatim, where `SsrfPolicy` names the *mirror* struct, which has no `from_env` (E0599). 0.92.0
+  verbatim, where `SsrfPolicy` names the _mirror_ struct, which has no `from_env` (E0599). 0.92.0
   exposed it: `extend_nonserializable_records` stopped marking every record holding a data enum
   `#[serde(skip)]`, so the attribute was emitted for the first time and xberg's Python binding
   failed to compile. `backends::pyo3::gen_bindings::serde_defaults` now synthesizes
@@ -5069,7 +5076,7 @@ Three generator fixes, all found by a consumer whose bindings were shipping brok
 
 - **The defaulted-method guard emitted `if !(self.x.is_some())`,** which `clippy::nonminimal_bool`
   denies, so a generated napi crate carrying any forwardable-defaulted method failed to build under
-  `-D warnings` (16 sites in xberg's Node binding). A backend can now declare the *absence*
+  `-D warnings` (16 sites in xberg's Node binding). A backend can now declare the _absence_
   spelling of its presence check directly -- napi negates an `Option` presence to `is_none()` --
   instead of the guard template negating every backend's expression textually.
 
@@ -5078,7 +5085,7 @@ Three generator fixes, all found by a consumer whose bindings were shipping brok
   return type is php-native" -- and wrapped an expression-shaped body in a closure, tripping
   `redundant_closure_call` again. The decision is now declared by the backend rather than sniffed
   out of the emitted text, and additionally accounts for the defaulted-method guard, which
-  prepends a `return` to the body of *any* backend.
+  prepends a `return` to the body of _any_ backend.
 
 ## [0.91.2] - 2026-09-16
 
@@ -5103,7 +5110,7 @@ Three generator fixes, all found by a consumer whose bindings were shipping brok
   `mismatched types` errors and an `unreachable statement` for the leak conversion below. The body
   is now collected through an immediately-invoked closure (an `async` block for async methods), so
   every exit path reaches the conversion. The downstream-output gate's fixture trait gained a
-  *required* `supported_mime_types(&self) -> &[&str]`, which reproduces the failure: a method with
+  _required_ `supported_mime_types(&self) -> &[&str]`, which reproduces the failure: a method with
   a Rust default body routes through the presence-check delegate instead and does not exercise it.
 
 ## [0.91.0] - 2026-09-16
@@ -5166,14 +5173,14 @@ Three generator fixes, all found by a consumer whose bindings were shipping brok
   accepts the flat object form, so JSON these classes previously emitted keeps deserializing.
 
 - **BREAKING: (wasm) a camelCase-recased tagged enum field now reaches JavaScript as a plain
-  object, not a `Map`.** `serde_wasm_bindgen`'s default `Serializer` renders every serde *map* as a
+  object, not a `Map`.** `serde_wasm_bindgen`'s default `Serializer` renders every serde _map_ as a
   JS `Map`, and the recasing pipeline hands it a `serde_json::Value::Object`. So the field arrived
   as a `Map`, on which property access returns `undefined`, while the `.d.ts` `ts_union` emits for
   it declared a plain object with camelCase keys. xberg's wasm e2e read `metadata.format.sheetCount`
   as `NaN` and `metadata.format.title` as `''`. These sites now bridge through `JSON.parse`, already
   this module's idiom for `Map<String, String>` fields. The raw (non-recased)
   `tagged_data_enum_names` passthrough deliberately keeps `serde_wasm_bindgen`: it also carries
-  UNTAGGED data enums, whose declared TypeScript union `ts_union` derives *from* what
+  UNTAGGED data enums, whose declared TypeScript union `ts_union` derives _from_ what
   `serde_wasm_bindgen` produces, and whose shapes (a bare string, an array) are not maps and never
   had the defect.
 
@@ -5315,7 +5322,7 @@ moving it is a wider surface change than this fix.
   `LinkStyle.Inline` rather than `LinkStyle.INLINE`. The wire value, computed separately, is
   unchanged. The default-value reference site (`builders.rs`) moves in lockstep with the
   declaration and is pinned by a test that fails if either side changes alone; tagged-union variant
-  names, which are Java *class* names, stay PascalCase.
+  names, which are Java _class_ names, stay PascalCase.
 
 - **`CACHEDIR.TAG` files alef wrote were ignored by every tool that honours the tag.**
   `SIGNATURE_LINE` was a per-tool string rather than the single fixed signature the spec mandates
@@ -5414,7 +5421,7 @@ moving it is a wider surface change than this fix.
 
 - **A flattened newtype payload is now named by its qualified path, in both directions.** 0.86.0
   made the napi backend construct and destructure the payload struct directly -- before
-  flattening it nested the *binding* struct and never named the core type at all. Both emit sites
+  flattening it nested the _binding_ struct and never named the core type at all. Both emit sites
   used the payload's short name, which only resolves for a type re-exported at the core crate's
   root. Anything deeper (`xberg::pdf::metadata::PdfMetadata`) failed with `E0422: cannot find
   struct, variant or union type`, once per variant per direction -- 42 errors for a 21-variant
@@ -5422,7 +5429,7 @@ moving it is a wider surface change than this fix.
   payload's recorded `rust_path`, the same rule
   `conversions::helpers::paths::build_type_path_map` already applies.
 
-  The three tests covering this asserted the *short* name, which is a substring of the qualified
+  The three tests covering this asserted the _short_ name, which is a substring of the qualified
   form and so passed either way. They now require the qualified path, and were confirmed to fail
   against the unfixed generator before being accepted.
 
@@ -5432,7 +5439,7 @@ moving it is a wider surface change than this fix.
 
 - **An externally tagged newtype variant is no longer flattened.** `tagged_enum_flattened_newtype`
   gated only on `serde_content.is_none()`, which excludes adjacent tagging but is equally true of
-  serde's *default* external tagging -- so every externally tagged single-tuple variant had its
+  serde's _default_ external tagging -- so every externally tagged single-tuple variant had its
   payload merged onto the discriminator object, when serde keys it under the variant name
   (`{"type":"wrapped","wrapped":{...}}`). The function's own doc comment already said "only applies
   to internal tagging"; the code did not implement it. It now asks
@@ -5469,7 +5476,7 @@ moving it is a wider surface change than this fix.
   `#[serde(skip_serializing_if = "...")]` is dropped from the JSON payload entirely whenever its
   predicate holds, but the emitted Swift struct fell back to the synthesized `Codable`
   conformance, which requires every non-Optional key to be present. Decoding then threw
-  `DecodingError.keyNotFound`. The gate asked only whether the *type* implements `Default`, which
+  `DecodingError.keyNotFound`. The gate asked only whether the _type_ implements `Default`, which
   is a different question -- a type that derives no `Default` can still own a skippable field --
   so `DocumentNode.children` and `.annotations` (`skip_serializing_if = "Vec::is_empty"`, and so
   absent for every leaf node) took the synthesized path and broke 11 of 304 html-to-markdown
@@ -5497,7 +5504,7 @@ moving it is a wider surface change than this fix.
   green) but indistinguishable from a withdrawn key. Resolution now walks the emitted document to
   recover where the table ends and the key begins, so a withdrawn key is pruned while an unemitted
   nested table is still left alone. Separately, value-level pruning split the recorded path on `.`
-  while every `[per-file-ignores]` key *is* a dotted file path, so narrowing one file's rule list
+  while every `[per-file-ignores]` key _is_ a dotted file path, so narrowing one file's rule list
   silently did nothing; the whole key is now tried before any split.
 
 - **A Swift `Dictionary` can now be a first-class stored property.** `first_class_field_supported`
@@ -5506,7 +5513,7 @@ moving it is a wider surface change than this fix.
   `all_variants_codable_safe` consults transitively, so one rejected field in one payload struct
   collapsed an entire data-carrying enum to a payload-less typealias. Measured by regenerating a
   consumer, 13 types become real `Codable` structs with stored properties. Keys stay restricted to
-  `String`: Swift's `Dictionary` `Encodable` conformance falls through to an *unkeyed* container for
+  `String`: Swift's `Dictionary` `Encodable` conformance falls through to an _unkeyed_ container for
   any other key type, which would compile and then fail at runtime against the bridge's JSON object.
 
 - **An internally tagged newtype payload is now flattened, as serde writes it.** `Excel(ExcelMetadata)`
@@ -5571,7 +5578,7 @@ moving it is a wider surface change than this fix.
   machine the old command could not run at all.
 
   The conservative `update` plan drops its package-manager bump entirely rather than gaining a
-  `pnpm self-update`. The old `corepack up` moved pnpm to the newest release of its *current*
+  `pnpm self-update`. The old `corepack up` moved pnpm to the newest release of its _current_
   major; bare `pnpm self-update` targets the `latest` dist-tag and will cross a major. A routine
   `alef update` that silently jumps pnpm majors rewrites every lockfile in the repo as a side
   effect, so refreshing the package manager now belongs solely to `upgrade`, the plan that already
@@ -5650,7 +5657,7 @@ comparison. They failed on undecoded bytes reaching a parser:
 - **The generated test client now decodes a compressed body, or says plainly that it
   cannot.** The fixture is not at fault in any of these: advertising `Accept-Encoding: br`
   and expecting `content-encoding: br` is a realistic exchange, and the server should serve
-  it. Whether the generated *client* can read the result is a property of the language's
+  it. Whether the generated _client_ can read the result is a property of the language's
   HTTP stack, so `TestClientRenderer::decodable_content_encodings` answers it once — default
   gzip and br — instead of every consumer duplicating the knowledge into its fixture corpus.
 
@@ -5679,7 +5686,7 @@ comparison. They failed on undecoded bytes reaching a parser:
   advertising an encoding the client cannot read, which is itself the defect.
 
   Pinned by a negative control as well as the skips: a decodable encoding, and the
-  `<<absent>>` sentinel that asserts a header is *missing* rather than naming an encoding,
+  `<<absent>>` sentinel that asserts a header is _missing_ rather than naming an encoding,
   must both still render a real test.
 
 ## [0.85.12] - 2026-09-09
@@ -5740,7 +5747,7 @@ and compile clean when wrong.
   (#353). The FFI backend emits the header and therefore defines the truth: `Bytes` and
   `Optional<Bytes>` cross through the trailing `(uint8_t **out_ptr, uintptr_t *out_len,
   uintptr_t *out_cap)` triple plus an `int32_t` status, with no fallibility condition. C# matched
-  bare `Bytes` only, so an `Optional<Bytes>` return fell through to the *string* template: six
+  bare `Bytes` only, so an `Optional<Bytes>` return fell through to the _string_ template: six
   native parameters declared as three, and a pointer-width status that passes the null guard,
   gets dereferenced by `PtrToStringUTF8` and then freed. Java additionally required
   `error_type.is_some()`, so an infallible bytes return missed the same way.
@@ -5844,7 +5851,7 @@ a version missing one of the three contributions.
   every route registration returned non-zero, and 557 of 558 e2e tests answered 404.
 
 - **Three java guards downstream of that filter asserted things that were false about the surface,**
-  none of them ever having executed against a real service: that a callback wire type must *derive*
+  none of them ever having executed against a real service: that a callback wire type must _derive_
   serde (false for hand-written impls and for a type resolved at a re-export site); that named
   service parameters have no C carrier (the header declares an `AlefHandle`, and this backend
   already renders `JAVA_LONG` for it); and that a `Finalize` entrypoint returning a non-surface
@@ -5968,13 +5975,13 @@ a version missing one of the three contributions.
   empty allow-list — a policy that denies every origin, indistinguishable in shape from one that
   permits something. The scalar `max_age` matched and survived, which kept the corruption
   invisible in a diff. In a consumer this surfaced as CORS preflights returning 403 where the
-  fixture expected 204, while every fixture asserting *rejection* still passed: the suite
+  fixture expected 204, while every fixture asserting _rejection_ still passed: the suite
   reported green on a policy it had never applied. Each list now also accepts its `allowed_*`
   alias; the original spelling still parses.
 - **The dart bridge crate inherited a workspace version it could not reach.**
   `backends/dart/gen_rust_crate/cargo.rs` asked `detect_workspace_inheritance`, which only
   reports whether a `[workspace.package] version` exists anywhere, rather than
-  `detect_workspace_inheritance_for_crate`, which reports whether *this* crate can reach one.
+  `detect_workspace_inheritance_for_crate`, which reports whether _this_ crate can reach one.
   Consumers routinely name `packages/dart/rust` in the root `[workspace] exclude` so
   flutter_rust_bridge builds it with its own resolver, and for those the emitter wrote
   `version.workspace = true` into a manifest that can never resolve it: cargo then fails to
@@ -6056,7 +6063,7 @@ a version missing one of the three contributions.
 ### Fixed
 
 - **swift e2e: a JSON-navigated assertion did not unwrap a leaf getter that is itself
-  optional.** `accessor()` marks an optional *ancestor* with `?.` in the emitted chain but
+  optional.** `accessor()` marks an optional _ancestor_ with `?.` in the emitted chain but
   never signals that the leaf's own getter returns `Optional<RustString>`, so
   `Metadata::format` was emitted as `.format().toString()` and the generated test failed to
   compile: "value of optional type 'Optional<RustString>' must be unwrapped to refer to
@@ -6079,7 +6086,7 @@ a version missing one of the three contributions.
 - **A file that denies alef authorship was read as claiming it, when the denial negated a word
   the marker phrase starts inside.** `line_has_marker` is the single definition of "alef owns
   this file", and it gates whether the write guard may overwrite one. Its negation guard
-  inspected the word immediately before the *match offset*, but the marker substring
+  inspected the word immediately before the _match offset_, but the marker substring
   `generated by alef` can begin mid-word — as it does in `is NOT regenerated by alef` and
   `is not auto-generated by alef`. The word it saw was the fragment `re`/`auto-`, never the
   cue, so both denials were accepted as ownership claims. Consequence in a consumer: alef
@@ -6157,7 +6164,7 @@ a version missing one of the three contributions.
 - **Cargo version literals inlined in scaffolders are now tracked in `template_versions`.** The
   e2e Rust scaffolder hardcoded `axum-test = "20"` while the consumer's own crates required `21`,
   putting two `tungstenite` majors in one lockfile and making `CloseFrame` two distinct types — a
-  hard `E0308` in the consumer's *source*, from a literal in a scaffolder. `ahash`, `anyhow`,
+  hard `E0308` in the consumer's _source_, from a literal in a scaffolder. `ahash`, `anyhow`,
   `async-trait`, `axum-test`, `bytes`, `futures`, `futures-util`, `libc`, `serde`, `serde_json`
   and `tokio` are now read from `template_versions` across the swift, dart, ffi, node, php,
   elixir, ruby, r, python and e2e-rust scaffolders, each with a Renovate marker. The elixir
@@ -6170,7 +6177,7 @@ a version missing one of the three contributions.
 ### Fixed
 
 - **The Python e2e backend emitted `conftest.py` unconditionally, so a consumer whose fixtures
-  are HTTP *and* who configures `[crates.e2e.harness] imports` had two generators writing the
+  are HTTP _and_ who configures `[crates.e2e.harness] imports` had two generators writing the
   same path.** `PythonE2eCodegen::generate` carried a NOTE stating that the server-pattern
   `conftest.py` belongs to a consumer extension (the `Extension::emit_e2e` `"python"` arm) and
   that alef emits "only the non-server-pattern conftest here" — but no gate implemented it.
@@ -6195,7 +6202,7 @@ a version missing one of the three contributions.
   objects instead of a payload-dropping `string_enum`.
 
 - **`fn as_bytes(&self) -> &Bytes` broke the C FFI bytes path.** The generated body used
-  `Vec::<u8>::from(val)`, which covers an owned `Vec<u8>` or `bytes::Bytes` but not a *borrowed*
+  `Vec::<u8>::from(val)`, which covers an owned `Vec<u8>` or `bytes::Bytes` but not a _borrowed_
   `&Bytes` — there is no `impl From<&Bytes> for Vec<u8>`, so any borrowing byte accessor failed
   with `E0277`. All three branches now copy through `&val[..]`, which derefs uniformly for owned
   and borrowed byte shapes alike. The narrow `clippy::useless_conversion` allow the old form
@@ -6216,7 +6223,7 @@ a version missing one of the three contributions.
 - **0.85.0 fixed the type emitter but not the value emitter, so generated TypeScript referenced a
   member that no longer exists.** With `OutputFormat` correctly declared as a flat string union
   (`export type OutputFormat = "plain" | ... | (string & {})`), the e2e-fixture and docs-snippet
-  emitters kept writing `OutputFormat.Markdown` and adding the enum to the *value* import list.
+  emitters kept writing `OutputFormat.Markdown` and adding the enum to the _value_ import list.
   A type alias has no value binding — and the napi package's `index.js` exports no such symbol —
   so every generated node and wasm snippet touching the enum failed to compile. The builder asked
   the container-level `is_untagged_data_enum` alone; it now asks the combined
@@ -6260,7 +6267,7 @@ a version missing one of the three contributions.
 
 - **A variant-level `#[serde(untagged)]` was invisible, so napi and wasm emitted an object union
   for an enum that serializes as a bare string.** `has_serde_untagged` was only ever asked about
-  the *container*'s attributes, so an enum whose unit variants are ordinary externally-tagged
+  the _container_'s attributes, so an enum whose unit variants are ordinary externally-tagged
   names but whose single data variant carries its own `#[serde(untagged)]` — e.g.
   `Custom(String)` — matched `is_tagged_data_enum` and routed to the tagged-object emitter. The
   generated TypeScript declared `{ type: "markdown" }` while the runtime, the CLI, the REST and
@@ -6296,7 +6303,7 @@ a version missing one of the three contributions.
   fixing the cause.
 
   **Breaking (library API):** `ResolvedCrateConfig::source_hash_paths()` now returns
-  `Result<Vec<PathBuf>, ResolveError>`, and `source_crates` holds the *unresolved* entries —
+  `Result<Vec<PathBuf>, ResolveError>`, and `source_crates` holds the _unresolved_ entries —
   callers wanting the registry-rebased view must use `resolved_source_crates()`.
 
 ## [0.84.3] - 2026-09-06
@@ -6307,7 +6314,7 @@ a version missing one of the three contributions.
   compile.** Every non-streaming call site wrote `let <binding> = <call>;` unconditionally, and for
   a `Result<(), E>` call whose value nothing reads that renders `let _ = clear_backends().expect(..)`
   -- `clippy::let_unit_value`, which the generated suite denies. The renderer now drops the binding
-  when the core IR declares the success value `()` *and* the binding is already the discard `_`, so
+  when the core IR declares the success value `()` _and_ the binding is already the discard `_`, so
   the `.expect` still panics on error while nothing binds unit. A call returning a real value keeps
   its binding even when unread, and a call the IR has no signature for is left on its previous path.
 
@@ -6415,7 +6422,7 @@ a version missing one of the three contributions.
   access is a `TS2339` on every variant that does not carry that payload
   (`Property 'html' does not exist on type '{ format_type: "pdf"; pdf: PdfMetadata; }'`).
 
-  The crossing-aware accessor already existed and was wired into the e2e *assertion* generator and
+  The crossing-aware accessor already existed and was wired into the e2e _assertion_ generator and
   the refusal check, but `e2e/codegen/presentation.rs` never consulted it — the snippet and
   assertion renderers are independent paths over one `FieldResolver`. Snippets now emit a
   discriminant guard, binding the union once and testing its tag before touching the payload.
@@ -6483,7 +6490,7 @@ a version missing one of the three contributions.
   emits and the generator-wide invariant that forbids tokio's ~2 MB default.
 
   Two consequences for the generated tree: `tests/common.rs` and its `mod common;` declaration
-  are now emitted whenever *any* test in the crate is async, rather than only when one needs a
+  are now emitted whenever _any_ test in the crate is async, rather than only when one needs a
   mock server, because every async test calls into it; and the documentation-snippet extractor
   strips the `block_on` wrapper rather than keying on an `async fn` signature that no longer
   exists, so README examples stay free of a `common` module they cannot reach.
@@ -6493,7 +6500,7 @@ a version missing one of the three contributions.
 ### Fixed
 
 - **0.83.2's narrowing never fired, so the release fixed nothing.** It compared each gate
-  against the *enabled* feature closure rather than against the `[features]` table the PHP
+  against the _enabled_ feature closure rather than against the `[features]` table the PHP
   crate actually declares, and the closure contains precisely the names that table omits — so
   every gate looked declared and passed through untouched. The narrowing now runs against
   exactly the set the PHP backend writes into that table, computed once by a helper the
@@ -6506,7 +6513,7 @@ a version missing one of the three contributions.
   set then references a module the core crate did not compile in — one consumer's Ruby gem
   builds its Windows artifact from a reduced feature list and collected 29 `E0433` errors
   across five enums, the only failing job in that project's release dry run. Both directions
-  now carry the enum's own gate. The enum *declaration* stays ungated deliberately: it names
+  now carry the enum's own gate. The enum _declaration_ stays ungated deliberately: it names
   no core path, and gating it would require gating every class registration in the module
   initialiser as well.
 
@@ -6587,14 +6594,14 @@ a version missing one of the three contributions.
   segment to narrow to. A resolver models those two accessor shapes and answers `None` for
   anything else, and the refusal now consults it before firing.
 - **The generated Ruby binding did not compile under any reduced feature set.** The Magnus backend
-  gated a type's and a field's *declaration* on its `#[cfg(...)]` but emitted every *reference* to
+  gated a type's and a field's _declaration_ on its `#[cfg(...)]` but emitted every _reference_ to
   them unconditionally, so the item was configured out while the references remained. Three
   emission sites needed the gate, not one: `ruby_init`'s registrations name `{Type}::{member}`
   paths that `method!`/`function!` resolve at compile time (a hard `E0433`/`E0425`, not a missing
   Ruby method, and `#[magnus::init]`'s body is a flat statement list so the gate must sit on the
   individual statement); the shared core→binding and binding→core renderers listed every field in
   their `Self { .. }` literals, which is `E0560`/`E0609` once a field's declaration is gated away;
-  and a field whose *type* is gated carries no `cfg` of its own, so nothing connected "field
+  and a field whose _type_ is gated carries no `cfg` of its own, so nothing connected "field
   references type X" to X's gate. In one consumer this was 425 compile errors on the one release
   job that builds with `--no-default-features`, which had failed four consecutive release runs.
   `FieldDef::cfg_within` mirrors the existing `MethodDef::cfg_within` so the owner/member
@@ -6733,8 +6740,8 @@ a version missing one of the three contributions.
   with `TypeError: 'LlmConfig' object is not an instance of 'LlmConfig'`, a public API break in
   the generated Python package.** Whether a type gets a pure-Python `options.py` dataclass twin
   (vs. staying the native `#[pyclass]`) is decided per type by whether its core Rust type derives
-  `Default`. A type that cannot derive `Default` *only* because it has a required field stayed
-  native, even when that field's own type *did* get a dataclass twin -- so the public name
+  `Default`. A type that cannot derive `Default` _only_ because it has a required field stayed
+  native, even when that field's own type _did_ get a dataclass twin -- so the public name
   `LlmConfig` resolved to the dataclass while the native parent's `#[new]` constructor still
   demanded a native `LlmConfig` instance. Affected pairs: `CaptioningConfig.llm`,
   `ChunkClassificationConfig.llm`, `PageClassificationConfig.llm`,
@@ -6745,7 +6752,7 @@ a version missing one of the three contributions.
   `gen_options_py`/`gen_init_py` now consult that same closure instead of re-deriving their own
   (and disagreeing) answer.
 - **Go e2e tests for a call whose only return is `error` asserted the error was non-nil**,
-  inverting `not_error`'s meaning and passing only when the call *failed*. The wrapper-shape
+  inverting `not_error`'s meaning and passing only when the call _failed_. The wrapper-shape
   selector in `test_function.rs` let `result_is_simple` take a branch meant for functions that
   return a plain value, even when `returns_void` (the call's only return is `error`, where `nil`
   is success) was also set. `returns_void` now wins over `result_is_simple`; 21 call blocks in
@@ -6770,7 +6777,7 @@ a version missing one of the three contributions.
   tuple-variant enum field** (e.g. `metadata.format.excel` for
   `FormatMetadata::Excel(ExcelMetadata)`). `is_declared_union_crossing` only matched a crossing by
   the payload's field name, but a tuple variant's single field has no source-level name -- it is
-  synthesized as `_0` -- so config entries and generated accessors spell it after the *variant*
+  synthesized as `_0` -- so config entries and generated accessors spell it after the _variant_
   name instead, which the check never compared against. It now also accepts
   `variant_name.to_snake_case() == leaf`, restricted to the variant that owns the matched payload
   entry, so a genuinely misspelled leaf still warns.
@@ -6780,12 +6787,12 @@ a version missing one of the three contributions.
   bare `#[serde(default)]` onto the PHP mirror (`codegen::generators::structs::
   serde_default_field_attr`). On the core type the field is an enum whose `Default` is a real
   variant; on the mirror PHP lowers it to `String`, where the same attribute means
-  `String::default()` — `""`, which is not a variant of anything. Worse, a *field*-level
+  `String::default()` — `""`, which is not a variant of anything. Worse, a _field_-level
   `serde(default)` overrides the container-level one, so the correct `impl Default` that delegates
   to the core type was never consulted. The PHP backend now emits a named
   `#[serde(default = "crate::serde_defaults::…")]` returning the enum's wire value (`"plain"`),
   which also suppresses the harmful bare mirror because the shared generator skips its own
-  attribute once a valued one is present. Unknown values still throw, as before — only *absent*
+  attribute once a valued one is present. Unknown values still throw, as before — only _absent_
   ones now default.
 - **NAPI tagged enums synthesized `impl Default` with an empty discriminant.** The tagged-object
   path hardcoded `{tag}_tag: String::new()` and never consulted `is_default`, so
@@ -6798,7 +6805,7 @@ a version missing one of the three contributions.
   binary that crashed on the JSON hop (`Jason.EncodeError: invalid byte 0xC4`, alef#308).** Both
   the file-read and base64 paths now emit a byte-integer list via `:binary.bin_to_list/1`, the
   shape the already-working inline-array path produces. This is not only a test-harness concern:
-  `Xberg.extract/1` passes a raw binary through untouched but sends a *struct* through
+  `Xberg.extract/1` passes a raw binary through untouched but sends a _struct_ through
   `Jason.encode!`, so a user following the generated snippet with any non-UTF-8 file hit the same
   crash — the snippet documented code that could not run.
 - **The TypeScript/wasm e2e emitter destroyed class instances when substituting a mock URL.** A
@@ -6811,10 +6818,10 @@ a version missing one of the three contributions.
   now carries its `Wasm` prefix.
 - **Magnus (Ruby) visitor-bridge structs (e.g. a `visitor` callback parameter) emitted a one-arg,
   infallible constructor while every call site called it with two arguments and a `?`, which does
-  not compile (E0061).** PR #292 changed the trait-bridge constructor *call site* in
+  not compile (E0061).** PR #292 changed the trait-bridge constructor _call site_ in
   `gen_bridge_function` to unconditionally emit `{struct}::new(value, name)?` for every magnus
   bridge parameter; PR #316 (0.82.2) then made the wrapper function's return type `Result`-shaped
-  to match. Neither PR touched the separate constructor *definition* emitter for the
+  to match. Neither PR touched the separate constructor _definition_ emitter for the
   visitor-bridge shape (`is_visitor_bridge` in `gen_trait_bridge`: a `type_alias`-only bridge with
   no `register_fn`/`super_trait`, every trait method carrying a Rust default impl) — its
   `visitor_bridge.rs.jinja` template kept rendering the pre-#292 `pub fn new(rb_obj:
@@ -6828,7 +6835,7 @@ a version missing one of the three contributions.
 - **Generated `test_apps/<lang>/go.mod` listed only testify's own transitive dependencies, so
   `go test -mod=readonly ./...` failed on an incomplete module graph while `go build
   -mod=readonly` passed.** Go's module-graph pruning (go >= 1.17,
-  <https://go.dev/ref/mod#graph-pruning>) requires the *importing* module's own `go.mod` to carry
+  <https://go.dev/ref/mod#graph-pruning>) requires the _importing_ module's own `go.mod` to carry
   an explicit `// indirect` requirement for every module providing a package transitively
   imported through a directly required module. The generator emitted the hardcoded
   `TESTIFY_INDIRECT_DEPS` set and nothing else, silently dropping the module-under-test's own
@@ -6843,7 +6850,7 @@ a version missing one of the three contributions.
 - **The generated `require (...)` block was not in the order `gofmt`/`go mod tidy` produce**, so
   even a complete `go.mod` came back dirty from `go mod tidy`. The module-under-test was written
   first and testify second; every consumer's module path is `github.com/xberg-io/...`, which
-  sorts *after* `github.com/stretchr/testify`, so the hand-written order was wrong for every
+  sorts _after_ `github.com/stretchr/testify`, so the hand-written order was wrong for every
   consumer, always. Direct requires are now sorted by module path.
 - **A node e2e/snippet object literal whose field is a tagged-data enum lost its discriminant's
   literal type, so the value stopped matching the union the napi binding declares (`TS2345`).**
@@ -6873,7 +6880,7 @@ a version missing one of the three contributions.
 - **The Go e2e generator compared a `*uint32` against an untyped int when the guarded field sat
   behind an internally tagged union**, producing `invalid operation: mismatched types *uint32 and
   untyped int` in the generated `greater_than`/`less_than` family. PR #305 taught the result-field
-  walk to cross an *externally* tagged union's variant boundary
+  walk to cross an _externally_ tagged union's variant boundary
   (`GoEnumRepresentation::ExternallyTaggedStruct`) but left out the internally tagged form
   (`#[serde(tag = "...")]`, which Go classifies as `TupleTaggedStruct`) -- even though both
   generators render the identical one-pointer-per-variant struct template, so the pointer
@@ -6890,14 +6897,14 @@ a version missing one of the three contributions.
   regeneration then proved ownership from a marker some earlier out-of-band edit had left on
   disk, authorised the write, and replaced that marker with a rendering carrying none, so the
   next run found an unmarked file and refused to touch it forever. `ensure_generated_header` now
-  positions the header on the line *after* `// swift-tools-version:`, the same way it already
+  positions the header on the line _after_ `// swift-tools-version:`, the same way it already
   handles a shebang, `<?php` and an XML declaration, and the manifest is emitted with
   `generated_header: true`. Observed in `html-to-markdown`, where the marker survived a
   version-sync rewrite (which only edits the `branch:` pin) and then vanished on the next full
   render -- two lines deleted, nothing added.
 - **The python e2e generator emitted `Type.from_json(...)` for types whose public name resolves
   to `options.py`'s method-less dataclass, not the native `#[pyclass]`.** The eligibility check
-  asked pyo3's Rust-codegen gate whether the *native* class carries `from_json` -- a true answer
+  asked pyo3's Rust-codegen gate whether the _native_ class carries `from_json` -- a true answer
   that says nothing about which class the package actually exports under that name. When a type
   is options-wrapped, `__init__.py` imports it from `.options`, and `gen_options_py` never emits
   a method on any dataclass it writes, so `from_json` is unreachable through the public name
@@ -6915,7 +6922,7 @@ a version missing one of the three contributions.
   `codegen::generators::structs::serde_default_field_attr` fallback correctly declines to copy an
   unresolvable path onto the mirror rather than emit code that fails to compile -- but that left
   the field required, so `ExtractionConfig.from_json('{"chunking": {...}}')` raised where the core
-  type would have defaulted it. A separate gap left `Option<T>` scalar fields with a *resolved*
+  type would have defaulted it. A separate gap left `Option<T>` scalar fields with a _resolved_
   function default (e.g. `ExtractionConfig::extraction_timeout_secs`) uncovered too: the
   function's folded body is a call expression like `Some(600)`, not a literal, so no existing path
   could re-wrap it. The pyo3 backend now synthesizes its own `crate::serde_defaults::…` function
@@ -7026,11 +7033,11 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
 
 - **wasm entry points took `JsValue` for parameters that have a typed wrapper, silently dropping
   every multi-word field.** `serde_wasm_bindgen::from_value` deserializes by asking the JS object
-  for each of the core type's *snake_case* serde field names, which never match the *camelCase*
+  for each of the core type's _snake_case_ serde field names, which never match the _camelCase_
   getters wasm-bindgen emits for the wrapper. Single-word fields matched, so the walk descended far
   enough to look plausible and lost the leaves — a config arriving as all-defaults with no error.
   `#[serde(deny_unknown_fields)]` cannot catch it, because serde never enumerates the object's own
-  keys and so never sees `__wbg_ptr`: deserialization *succeeds*. The typed path was already proven
+  keys and so never sees `__wbg_ptr`: deserialization _succeeds_. The typed path was already proven
   in the same signature, where a batch entry point took `Vec<Wasm…>` and mapped `Into::into` while
   its config argument did not; parameters with a wrapper and a `From` impl now take the wrapper.
 
@@ -7095,7 +7102,7 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
 - **Operational note: any generated file restored from an older commit is sticky, and re-running
   `alef generate` will not repair it.** The `alef:hash:` stamp makes a regeneration skip a file
   whose recorded hash matches its current content, which is what keeps an unchanged tree cheap. The
-  consequence is that *any* route which puts stamp-valid stale content on disk defeats the next
+  consequence is that _any_ route which puts stamp-valid stale content on disk defeats the next
   generate: `git restore`, `git checkout`, a branch switch, a revert, a cherry-pick, an interrupted
   run, or two runs racing the same tree. Each leaves a file whose stamp agrees with its own content
   while disagreeing with what the current generator would write, so the up-to-date check passes on
@@ -7108,7 +7115,7 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
 
 - **`alef update` now runs `gradle dependencyUpdates` for Kotlin/Android where four of five
   consumer repos had overridden it to a no-op.** 0.82.0 removed `[crates.update.<lang>]` on the
-  premise that every override restated a default, but an override can also exist to *suppress* one,
+  premise that every override restated a default, but an override can also exist to _suppress_ one,
   and this table was the case: xberg, liter-llm and html-to-markdown each echoed a skip message and
   crawlberg set a permanently-false `precondition`. Three of the four cited the ben-manes
   gradle-versions-plugin's incompatibility with Gradle 9, which `b24f563c1` fixed in this same
@@ -7123,13 +7130,13 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
 
 - **`alef e2e generate` emitted a different field accessor from run to run.** Ruby and R rendered
   a wildcard fixture's element half through `FieldResolver::accessor`, which re-anchors a path
-  against the call's *result* type — but the block variable is already a collection element, so the
+  against the call's _result_ type — but the block variable is already a collection element, so the
   container path was prefixed back on: `e.imports[0].source` against an `ImportInfo` that declares
   `source` and has no `imports` field. Ten backends had already been migrated to
   `element_accessor`, which takes an element path literally; ruby and r were missed. The rescue
   path they wrongly reached was itself hash-order dependent — it scanned `result_fields`, a
-  `HashSet` whose `RandomState` is reseeded per process, and stopped at the first *permissively*
-  accepting prefix, while the caller re-confirmed with a *stricter* check. A prefix passing the
+  `HashSet` whose `RandomState` is reseeded per process, and stopped at the first _permissively_
+  accepting prefix, while the caller re-confirmed with a _stricter_ check. A prefix passing the
   first gate and failing the second aborted the whole rescue, so the previously-correct output was
   a lucky short-circuit rather than a correct answer. The scan now visits every prefix in sorted
   order, confirms each with the strict check the caller applies, and requires exactly one
@@ -7160,8 +7167,8 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
   For a zero-chunk stream the derived accessor is false, so the generator synthesised an
   expectation the fixture not only never asked for but explicitly contradicts — its own `count_min`
   of 0 states that zero chunks is acceptable. The gate had been tightened once already, from an
-  unconditional `true` to "only where derived"; it asked whether the value *could* be derived when
-  the question is whether the fixture *asked* for it. A census across the other fifteen languages
+  unconditional `true` to "only where derived"; it asked whether the value _could_ be derived when
+  the question is whether the fixture _asked_ for it. A census across the other fifteen languages
   found no equivalent fabrication.
 
 - **Magnus async free-function wrappers no longer retain Ruby's GVL while blocking on Rust
@@ -7239,10 +7246,10 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
   rendering path at all: a selected return type now always renders as `@dataclass`, exactly like
   every other type it defines, restoring the attribute access the `.pyi` stub, every consumer
   README, and the pre-1.16 runtime all already agreed on. `python_output = "typed-dict"` is not a
-  no-op: it still decides *which* return types `options.py` publishes as `@dataclass` (versus
+  no-op: it still decides _which_ return types `options.py` publishes as `@dataclass` (versus
   leaving them to the native `#[pyclass]`, unconditionally on `reexported_types` as the per-type
   escape hatch — `xberg-io/alef#134`) — a real difference in generated imports, converters, and
-  class identity. It no longer decides field-access *syntax*: both outcomes are now attribute
+  class identity. It no longer decides field-access _syntax_: both outcomes are now attribute
   access, where before only the native-`#[pyclass]` outcome was. Affects any crate configuring
   `python_output = "typed-dict"`; the default (`dataclass`) output style was never affected.
 
@@ -7277,7 +7284,7 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
     timeout_seconds = 600` (lowering the ceiling to fail faster — a preference, not a
     requirement). Only the Ruby case was load-bearing, so **`setup_defaults.rs`'s built-in Ruby
     ceiling is now 3000s** (see `ruby_gets_a_longer_timeout_than_every_other_language_for_native_extension_builds`)
-    — every language that had a *lowered* ceiling reverts to the 1800s default instead, which
+    — every language that had a _lowered_ ceiling reverts to the 1800s default instead, which
     only delays failure detection, never causes a spurious timeout.
 
   The full non-command-string surface across all five removed types was walked field by field,
@@ -7297,7 +7304,7 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
     -- the same "where does this language's tooling run" answer setup/build/clean all share --
     also ignores `[crates.output]` for those three, so the hardcoded literal can never disagree
     with where the language's own tooling actually looks. **Kotlin Android is the exception**:
-    `package_dir(KotlinAndroid)` *does* honor an explicit `[crates.output].kotlin_android`
+    `package_dir(KotlinAndroid)` _does_ honor an explicit `[crates.output].kotlin_android`
     (`kotlin_android::project_root`), while `default_setup_workdir` cannot see that override at
     all and always returns the hardcoded `packages/kotlin-android`. A crate that both targets
     `kotlin_android` and sets a custom `[crates.output].kotlin_android` would already have gotten
@@ -7433,7 +7440,7 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
   so reverting it fails a test rather than silently reintroducing the four workarounds.
 
 - **e2e (C#/Dart): a doc snippet stepping into a tagged-union payload emitted a field chain
-  neither binding can spell.** C# rendered `.Format!.Html!.Title`, naming the variant *type* where
+  neither binding can spell.** C# rendered `.Format!.Html!.Title`, naming the variant _type_ where
   a property is required (CS0572), and Dart rendered `.format?.html?.title` against a freezed
   sealed class that has no such getter. Both failed to compile in the consumer. The assertion
   emitters have always crossed these correctly; only the presentation path did not, because it
@@ -7509,7 +7516,7 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
   for this platform" -- after Apple dropped Intel in macOS 27, so that leg cannot build and no
   change in this repo can fix it. Leaving it in the matrix was not harmless: its failure
   propagated into the aggregate release-status job, which reverts the GitHub release to a DRAFT
-  *after* every registry has already received its packages. liter-llm 1.19.1 and crawlberg 1.5.0
+  _after_ every registry has already received its packages. liter-llm 1.19.1 and crawlberg 1.5.0
   both shipped and both were invisible until manually un-drafted. The bottle matrix is now
   arm64 macOS plus x86_64 Linux, and the dropped entry is documented in place with a `~keep`
   comment so re-adding it is a decision rather than an oversight.
@@ -7689,7 +7696,7 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
   emitting. The C# check required a `runtimes/**` item that was deliberately removed to keep the
   NuGet meta-package under the size limit that returns HTTP 413, and the Elixir check matched a
   `targets: ~w(...)` sigil that the scaffold replaced with a multi-line list -- so every generated
-  repository failed both. The C# check now also reports a csproj that *does* pack the native
+  repository failed both. The C# check now also reports a csproj that _does_ pack the native
   payload, and the Elixir check compares the parsed target list against the configured
   `nif_targets` rather than a literal spelling.
 - **Publish:** refuse ambiguity instead of guessing when selecting release artifacts. Picking the
@@ -7717,7 +7724,7 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
   always installed, so it failed with `SIG_IGN` against the handler address. The preserved
   signals are now recorded, which also covers the preservation branch that had no test at all.
 
-- **Tests:** decide toolchain skips on whether the tool *runs*, not on whether it resolves. A
+- **Tests:** decide toolchain skips on whether the tool _runs_, not on whether it resolves. A
   version-manager shim (asdf, mise, rbenv, nvm, pyenv) is always on `PATH` and always spawns, then
   exits non-zero because the real toolchain is not installed -- so `which::which(tool).is_ok()`,
   `Command::new(tool).spawn().is_ok()`, and `.output().is_ok()` all reported "available" and left
@@ -7749,7 +7756,7 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
 
 ### Fixed
 
-- **PHP:** emit the *binding* element type, not the core one, when a constructor decodes a
+- **PHP:** emit the _binding_ element type, not the core one, when a constructor decodes a
   `Vec<Named>` parameter from a `ZendHashTable`. `php_vec_named_struct_let_binding.jinja` is shared
   with the function-argument path, which hands its decoded vector straight to a core API call and
   so must collect `Vec<{core_import}::T>` via `parsed.clone().into()`. A constructor is the
@@ -7777,12 +7784,12 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
   before returning it. `find_struct_expr` scanned the `fn default()` body backwards and took the
   first struct literal it met -- including one sitting in a `let` it had no reason to believe was
   returned -- so `let mut p = Self { max_depth: 0, deny_list: Vec::new() }; p.deny_list.push(..);
-  p.max_depth = 9; p` recorded `IntLiteral(0)` and `Empty`: the values the type held *before*
+  p.max_depth = 9; p` recorded `IntLiteral(0)` and `Empty`: the values the type held _before_
   every mutation. `Empty` asserts "the value is exactly this type's zero", so the per-field-literal
   backends emitted their own zero for a deny-list that is not empty and a limit that is not zero,
   substituting a permissive value for a restrictive one with nothing to distinguish it from a
   value alef had actually read. The same backwards scan could cross bindings entirely and report
-  a struct literal belonging to a *different* type as this one's default. Straight-line mutation
+  a struct literal belonging to a _different_ type as this one's default. Straight-line mutation
   is now lowered instead of ignored -- scalar assignment, `Vec::push` and `Vec::extend` yield the
   post-mutation value -- while a map or set `insert`, which `DefaultValue` has no variant for,
   leaves that field `Unresolved` rather than claiming the collection is empty.
@@ -7794,7 +7801,7 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
   `Unresolved`, which `alef generate` reports rather than silently lowering. Attributed statements
   are refused on the same ground and are the sharpest case: `#[cfg(feature = "x")]
   prefs.tags.push(..)` yields a different default in each build configuration, and which features
-  a consumer enables is not knowable from the source alef reads, so the mutation's *existence* --
+  a consumer enables is not knowable from the source alef reads, so the mutation's _existence_ --
   not merely its value -- is undetermined. Every attribute is refused rather than an allow-list of
   the ones believed inert, since the allow-list is the part that goes stale. The check tests the
   statement's rendered tokens rather than a `syn` `attrs` field, because `syn` parks a statement
@@ -7830,7 +7837,7 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
   A `Vec`/`Map` field was covered by an unrelated rule (every collection already gets
   `,omitempty`), but a `string`/number/`bool` field marshaled `""`/`0`/`false` onto the wire as
   though the caller had chosen it, and the named default function never ran. Alef records the
-  function's *name*, never its return value, so that zero was a claim about a value alef does
+  function's _name_, never its return value, so that zero was a claim about a value alef does
   not have. These now take pointer+`omitempty`, the same deferral `Unresolved` already uses: an
   unset value drops the key, which is exactly the condition under which serde runs the named
   default. The `New()` constructor agrees, seeding `nil` rather than the fabricated zero — which
@@ -7927,7 +7934,7 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
   `&ZendHashTable`/`String` parameter directly where the field's real type is `Vec<T>`/`Value`,
   which does not compile.
 - Read a `cfg`-gated struct-literal initializer in `impl Default` instead of refusing it. Every
-  initializer carrying *any* attribute was recorded as `Unresolved`, without the expression ever
+  initializer carrying _any_ attribute was recorded as `Unresolved`, without the expression ever
   being evaluated, so `unreadable_field_default` fired on the ordinary way to spell an
   optional-feature config field -- `Self { #[cfg(feature = "pdf")] pdf_options: None, .. }` -- and
   blocked generation for consumers whose only offence was gating a field behind a feature. The
@@ -7938,7 +7945,7 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
   initializer now resolves exactly as its bare counterpart does, down to a call alef cannot fold
   yielding `FunctionCall` rather than `Unresolved`. A non-`cfg` attribute (`cfg_attr`, an attribute
   macro) keeps the wholesale refusal, since its effect on the initializer's presence is genuinely
-  unknowable from source. A `..base` rest expression also keeps it: the rest lets an *ungated*
+  unknowable from source. A `..base` rest expression also keeps it: the rest lets an _ungated_
   field carry a `cfg`-gated initializer and take its value from a base this pass never read, which
   is the one shape where the compile-or-gate argument does not hold.
 - Pick the native arm, deterministically, when one field has two mutually exclusive `cfg`
@@ -7965,7 +7972,7 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
   have substituted an unrelated value indistinguishable from one alef genuinely read.
 - Exclude the field being solved for from its own generated JSON probe in
   `rust_default_via_source_deserialize`. The mechanism depends on that field's wire key being
-  *absent*, so serde fills it with the real source-computed value; instead the field fell through
+  _absent_, so serde fills it with the real source-computed value; instead the field fell through
   to the same `has_own_default`/`is_optional` test as every other sibling, and neither holds for a
   `FunctionCall` read from a manual `impl Default` call expression, whose `field.default` stays
   `None`. It therefore looked like a genuinely required sibling and had a type-zero placeholder
@@ -8003,7 +8010,7 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
   (`import 'package:{pubspec}/{lib_name}.dart'`), not a pub.dev package identifier, and
   `dart_bridge_class_name` already documents and normalizes a hyphenated `lib_name` into
   PascalCase as a supported input shape. Coordinate validation was applying the strict
-  `lowercase_with_underscores` pub.dev *package*-name grammar to it instead, turning a
+  `lowercase_with_underscores` pub.dev _package_-name grammar to it instead, turning a
   previously-working config into a hard resolve error. It now gets a grammar scoped to what it
   actually is: a path segment that must not escape its position or the string literal it sits in.
 - Wire `[crates.swift].package_name` into the generated `Package(name: ...)` argument in both the
@@ -8358,7 +8365,7 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
 - fix(cache): guarantee that `.alef/` itself carries a `CACHEDIR.TAG`, not only the cache
   directories nested inside it. Several sites created a child such as `.alef/<crate>/` and tagged
   only that child, so on a run that created a child first the root was left untagged. External
-  catalogues probe for a tag *directly inside* the directory they are examining -- a tag found
+  catalogues probe for a tag _directly inside_ the directory they are examining -- a tag found
   higher up is deliberately not accepted, since that would let one tag license everything beneath
   it -- so an untagged root is invisible to them, silently and in a way that looks identical to a
   tree that was never alef's.
@@ -8448,11 +8455,11 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
 - fix(snippets): refuse a validation level whose build artifacts do not exist instead of spawning a toolchain process per snippet against them. `alef all` never builds the full per-language artifacts that the `typecheck`/`compile`/`run` levels need -- only `alef build` does -- so a consumer with `docs.snippets.validation_level = "compile"` reached that stage on the default path with the artifacts absent and paid one real process per snippet that could not produce a true positive, only wall clock. The artifacts are now probed once per session, before anything is spawned, and a single `WARN` names the language, the level, the snippet count, the missing artifacts, and the remedy. The per-snippet fallback also stopped rediscovering one shared missing artifact once per snippet that depends on it.
 - fix(snippets): report snippets skipped by that preflight rather than absorbing them. They carry `SnippetStatus::Unavailable` with `unresolved_dependency` -- bit for bit the classification the per-snippet path already produced on discovering the same missing artifact the expensive way -- plus a `preflight_skipped` count printed as its own line. They stay out of `fully_verified`, still trip `checked_nothing()`, and still pass or fail `--strict` exactly where they did before: detecting the fact earlier changes what a run costs, never what it concludes.
 - fix(snippets): count a validation timeout separately from a validation failure. A timeout still lands in `Errors` and still fails the run -- an unbounded toolchain is a real problem -- but is now named in the summary and the strict-bail message, so a reported "411 failed" can be read as what it is. A batch timeout, which charges one expired stopwatch to every snippet in the group, is the case this matters most for.
-- fix(generate): stop `alef generate`/`alef all` warning that a Go, Java or C# native library could not be staged and advising `alef build --release`. Those commands never build the `-ffi` cdylib, so on any unbuilt checkout the warning fired once per FFI-dependent language for a condition the invoked command never intended to satisfy. `StagingProfile` gained a third variant because one value was answering two questions -- *which* artifact to stage, and whether a miss is news; `alef test --e2e`, which is about to link that library, keeps the warning and the build hint.
-- fix(verify): distinguish a frozen file whose withheld content has DRIFTED from one alef would have written byte-for-byte. Both the write-time refusal tally and `alef verify`'s frozen report treated every withheld write identically, so a consumer could not tell a file that had genuinely fallen behind from one that was already current and merely unmarked -- the ordinary state of a tree predating alef stamping an extension. The comparison is one predicate shared by both, and it asks `ensure_generated_header` itself rather than stripping a provenance prefix: alef's header is a three-line block inserted *below* a shebang or `<?php`, so a prefix strip reported every body-identical generated shell script as stale on every run.
+- fix(generate): stop `alef generate`/`alef all` warning that a Go, Java or C# native library could not be staged and advising `alef build --release`. Those commands never build the `-ffi` cdylib, so on any unbuilt checkout the warning fired once per FFI-dependent language for a condition the invoked command never intended to satisfy. `StagingProfile` gained a third variant because one value was answering two questions -- _which_ artifact to stage, and whether a miss is news; `alef test --e2e`, which is about to link that library, keeps the warning and the build hint.
+- fix(verify): distinguish a frozen file whose withheld content has DRIFTED from one alef would have written byte-for-byte. Both the write-time refusal tally and `alef verify`'s frozen report treated every withheld write identically, so a consumer could not tell a file that had genuinely fallen behind from one that was already current and merely unmarked -- the ordinary state of a tree predating alef stamping an extension. The comparison is one predicate shared by both, and it asks `ensure_generated_header` itself rather than stripping a provenance prefix: alef's header is a three-line block inserted _below_ a shebang or `<?php`, so a prefix strip reported every body-identical generated shell script as stale on every run.
 - fix(verify): report markable-but-unmarked files under a rewritten e2e root, which fell through every existing set. `test_apps/php/install.sh` is `generated_header: false` with no marker, so the managed walk skipped it; `.sh` is markable, so the unmarkable walk skipped it too. It appeared in no finding and no count, while the e2e writers' `overwrite = true` meant the guard refused that differing write on every run -- which is how three consumer repos shipped PHP installers one to two releases stale. The verify coverage block also no longer calls those files "the documented user-owned steady state, not drift" over files it had compared none of.
 - fix(e2e,wasm): import the enum classes the generated test body references. Two wasm emission sites wrote `{var}.{field} = {EnumType}.{Member}` without recording the enum, while four sibling sites did, and the recorded set was consumed only under a `lang == "node"` guard -- so the wasm import list never looked at it at all. The import source was hand-written `enum_fields` config, which no IR-typed enum field ever appears in, giving a reference with no import. Emission now records as it emits, so the import set and the body share one derivation rather than two.
-- fix(e2e,wasm): import the *prefixed* class name in the handle-config path. The membership guard was `String::contains`, a substring test that let `WasmExtractInputKind` satisfy a check for `ExtractInputKind` -- which is why the existing nested-types test passed over the drift instead of catching it. The guard now compares whole tokens.
+- fix(e2e,wasm): import the _prefixed_ class name in the handle-config path. The membership guard was `String::contains`, a substring test that let `WasmExtractInputKind` satisfy a check for `ExtractInputKind` -- which is why the existing nested-types test passed over the drift instead of catching it. The guard now compares whole tokens.
 - fix(hash): stamp an INI-syntax file with its own comment character. `.npmrc` carried a `; alef:...` prose marker and a `// alef:hash:...` stamp directly beneath it -- two comment syntaxes in one file, the second of which npm does not parse as a comment. "Which comment character does this format use" was derived twice: `render_header` had a `Semicolon` style, while the injectors and parsers each re-sniffed the marker line against their own hardcoded list with no `;` arm, so INI fell to the `//` default. One table now serves emission and read-back, so a shape alef can write is by construction one it can read. Existing `//` stamps stay recognised and migrate on the next generate with an unchanged hash value.
 - fix(php): restore the visitor docblock prose dropped as collateral by the generic-visitor refactor in v0.22.33 -- the parameter's own rustdoc summary, the list of values the callback may return, and what the default implementations return. All three come from the IR (the context type's doc, the result enum's variants, `default_result_expr`) rather than the hardcoded type names the refactor correctly removed, and the default-implementation sentence is gated on asking the trait whether every method has one.
 - fix(verify): report a vendored `schemas/alef.schema.json` that has fallen behind. The file is alef's own `alef.toml` schema, vendored by consumers for editor validation; nothing wrote it, and `alef verify` structurally could not see it, since JSON cannot carry the `alef:hash:` marker its walk keys on. The verdict is split rather than byte-exact: a copy describing a different config surface fails the run, while one differing only in version stamp or formatting is informational -- because the version is embedded in three root keys, so every alef release makes every vendored copy byte-stale whether or not the config surface moved, and a gate that reddens on every release is one operators route around.
@@ -8460,7 +8467,7 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
 ### Added
 
 - `classify_alef_config_schema` and `SchemaDrift`, the one classifier behind both policies. `alef schema --check` stays byte-exact with its existing message (any drift is stale); `alef verify` applies the looser rule. One implementation, two policies, rather than two derivations of "has this schema drifted".
-- `alef all --skip-compile` and `alef generate --skip-compile` write and post-process source without invoking a compiler. Generation's post-build pass holds two steps that shell out to cargo -- Swift's swift-bridge `cargo check` (still a whole-dependency-graph compile, measured at over 17 minutes on a consumer workspace) and the cbindgen header refresh's `-ffi` build. The flag drops exactly those two and nothing else. It is off by default, so a workflow that relies on `alef all` producing those artifacts keeps getting them; when passed, every skipped step names itself in the log along with the `alef build` that will refresh what it derives. It suppresses the header *rebuild*, never the header check: a missing header is still a warning and a stale one still fails the run, since a stale header describes an ABI the generated source no longer has.
+- `alef all --skip-compile` and `alef generate --skip-compile` write and post-process source without invoking a compiler. Generation's post-build pass holds two steps that shell out to cargo -- Swift's swift-bridge `cargo check` (still a whole-dependency-graph compile, measured at over 17 minutes on a consumer workspace) and the cbindgen header refresh's `-ffi` build. The flag drops exactly those two and nothing else. It is off by default, so a workflow that relies on `alef all` producing those artifacts keeps getting them; when passed, every skipped step names itself in the log along with the `alef build` that will refresh what it derives. It suppresses the header _rebuild_, never the header check: a missing header is still a warning and a stale one still fails the run, since a stale header describes an ABI the generated source no longer has.
 - `SnippetValidator::missing_session_artifacts`, the per-language hook the snippet preflight reads. The default is "nothing missing", so a validator that builds its snippets from source, or one whose requirement cannot be read off a manifest, validates exactly as before. Implemented for TypeScript (the `types`/`typings` declaration a `package.json` session publishes), Zig (the FFI library a scaffolded `build.zig` links, on neither the release nor the debug search path), and Go (a `${SRCDIR}`-relative cgo `-L` directory that does not exist).
 
 ## [0.73.0] - 2026-08-28
@@ -8543,7 +8550,7 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
 - fix(swift): declare a `Result`-wrapped return in the bridge whenever a fieldless enum parameter forces the shim to be fallible. swift-bridge splits every function into an `extern "Rust"` declaration and the `pub fn` that implements it, and the two computed their return types independently: the shim already knew that a unit enum crosses the boundary as a wire string and is reconstructed with `?`, so an otherwise-infallible function became `Result<_, String>`, while the declaration looked only at the function's own `error_type` and declared the bare type. swift-bridge's macro checks one against the other, so the emitted crate failed `E0308`. The declaration now consults the same unit-enum set the shim trusts rather than re-deriving a second, incomplete answer. Not specific to a foreign or cfg-gated enum -- any fieldless enum parameter on a function with no error type of its own reproduces it; a dependency-owned enum was simply the first shape to pair the two.
 - fix(snippets): declare the `Buffer` global in the TypeScript session's ambient declaration. The base64 branch of the generated bytes expression emits a bare `Buffer.from(value, "base64")`, which the declaration covered for `node:fs/promises` but not for `Buffer`, failing `TS2591` in alef's own generated snippets.
 
-- fix(snippets): recognize the standard documentation fence labels `html`/`htm`, `css`, `ini`, `makefile`/`make`, `mdx`, `nginx`, `groovy`, `sql`, `diff`, `md`, `svg`, `gradle` and the rest of the display vocabulary in `alef snippets audit`. `097724925` deleted the `is_known_display_tag` allowlist while fixing a different bug -- it was being used to *error* on any tag absent from it, which failed a run on a legitimate ```astro fence -- and once `a83a1ce44` added the warning tier, every name that list had covered started emitting a false-positive `UnrecognizedFenceLanguage`. The vocabulary is restored in a tier that only suppresses a finding, so it can no longer fail anything, and the names `Language::from_fence_tag` already resolves are left out rather than duplicated as dead arms. A tag alef genuinely cannot identify (a typo like `pyhton`) still warns.
+- fix(snippets): recognize the standard documentation fence labels `html`/`htm`, `css`, `ini`, `makefile`/`make`, `mdx`, `nginx`, `groovy`, `sql`, `diff`, `md`, `svg`, `gradle` and the rest of the display vocabulary in `alef snippets audit`. `097724925` deleted the `is_known_display_tag` allowlist while fixing a different bug -- it was being used to _error_ on any tag absent from it, which failed a run on a legitimate ```astro fence -- and once `a83a1ce44` added the warning tier, every name that list had covered started emitting a false-positive `UnrecognizedFenceLanguage`. The vocabulary is restored in a tier that only suppresses a finding, so it can no longer fail anything, and the names `Language::from_fence_tag` already resolves are left out rather than duplicated as dead arms. A tag alef genuinely cannot identify (a typo like `pyhton`) still warns.
 - fix(csharp): four defects in generated doc snippets — a fixture-authored `iterate` item name is now disambiguated against the names already bound in the snippet's scope (CS0136); an optional collection consumed by a `foreach` gets the null-forgiving operator at the point of consumption rather than in the shared accessor (CS8602); a `bytes` struct field resolves its `u8` element type and renders `new byte[] { }` instead of falling through to an untyped `List<string>` (CS0029); and a trait-bridge stub returning a non-nullable type no longer returns a bare `null` (CS8603).
 - fix(swift): normalize the materialized swift-bridge trio before writing it. `PostBuildStep::MaterializeSwiftBridge` wrote swift-bridge's own output through a raw `fs::write`, the one path in `alef build`/`all`/`generate` that bypassed `normalize_content`, so whatever trailing whitespace that external codegen emitted shipped uncorrected into every consumer tree.
 - fix(cli): fold a post-build step's `owned_paths()` into `alef all`'s ownership bookkeeping, as `alef generate` and `alef verify` already did. Without it the materialized swift-bridge files were written every run but never recorded, so the next run's previous-paths manifest read empty while the current run recorded kept files -- the asymmetry that blocks safe stale-output reclamation.
@@ -8631,10 +8638,10 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
 - Fix the TypeScript e2e generator (both the napi/node object-literal path and the wasm setter path) emitting a struct field's wire/serde name where the host public identifier belongs. When a fixture keys a field by its wire spelling and that field's `#[serde(rename)]` diverges from its napi/wasm-bindgen `js_name`, the generated test emitted the wire name and failed at runtime with `Missing field '<jsName>'`. Both paths now resolve the public key through `codegen::naming::to_node_name`, the same formula the backends use to emit `js_name`, instead of running the fixture key through a generic `snake_to_camel`.
 - Add `FieldResolver::with_result_is_byte_payload`, the single oracle `is_valid_for_result` / `result_field_oracle_knows` now consult to reject every field path against a call whose declared Rust return type is a raw byte payload (`bytes::Bytes` / `Vec<u8>` / `[u8]` / `[u8; N]`), and wire it into the Rust and Go e2e generators. A byte-returning call's anchored root type is `None` for the same reason it is `None` when no IR was wired in at all, so both oracles' permissive default previously accepted the fixture's declared struct field path against a value that has no fields -- generating `result.audio.is_some()` against `Bytes` (E0609) and `result.Content` against `[]byte`.
 - Remove an unused `PathBuf` import in `src/publish/package/php.rs` that failed the build under `-D warnings`.
-- fix(wasm): stop `ApiSurface::with_deduped_functions` from tautologically re-enabling a cfg-gated free function's call. Dedup collapses a same-named real-impl/stub pair (mutually-exclusive `feature = "X"` / `not(feature = "X")` gates) into one entry whose `cfg` is the OR of both, which for such a pair is always true -- so the merged entry survived the wasm backend's cfg exclusion regardless of which feature the binding actually enabled, while still calling the *real* variant's deep, feature-gated `rust_path`. `WasmBackend::generate_bindings` now drops any function whose own cfg gate is unsatisfied by the binding's configured features *before* dedup runs, so at most one mutually-exclusive variant ever reaches it.
+- fix(wasm): stop `ApiSurface::with_deduped_functions` from tautologically re-enabling a cfg-gated free function's call. Dedup collapses a same-named real-impl/stub pair (mutually-exclusive `feature = "X"` / `not(feature = "X")` gates) into one entry whose `cfg` is the OR of both, which for such a pair is always true -- so the merged entry survived the wasm backend's cfg exclusion regardless of which feature the binding actually enabled, while still calling the _real_ variant's deep, feature-gated `rust_path`. `WasmBackend::generate_bindings` now drops any function whose own cfg gate is unsatisfied by the binding's configured features _before_ dedup runs, so at most one mutually-exclusive variant ever reaches it.
 - fix(cli): `run_command_captured_with_env` -- the runner every per-language backend build command (`cargo build`, `wasm-pack build`, `napi build`, `maturin develop`, ...) goes through -- used `Command::output()`, which blocks reading each pipe to end-of-stream. A leaked descendant that outlives the direct child (a background job started with `&` and never waited on) kept the pipe open indefinitely, so a build that failed after minutes of real compiler output could surface nothing at all. It now streams both pipes on background threads, mirroring each chunk to alef's own stderr live and draining for at most `OUTPUT_DRAIN_GRACE` after the direct child exits, matching the fix already applied to post-build `RunCommand` steps.
 - refactor(e2e/go): extract the per-call `FieldResolver` construction out of `test_function.rs` into `test_function/call_resolver.rs`, keeping the over-cap file below its ratchet ceiling.
-- fix(zig): a function whose own error type fails to name-match a declared error set no longer silently resolves to the *first* declared set. With two unrelated error enums in a crate, whichever was declared first became the answer for every mismatch involving the other, and the generated decoder then collapsed all of the real error codes into `UnknownFfiError`. A mismatch now resolves to an anonymous `error{OutOfMemory,UnknownFfiError}` rather than claiming a specific wrong identity.
+- fix(zig): a function whose own error type fails to name-match a declared error set no longer silently resolves to the _first_ declared set. With two unrelated error enums in a crate, whichever was declared first became the answer for every mismatch involving the other, and the generated decoder then collapsed all of the real error codes into `UnknownFfiError`. A mismatch now resolves to an anonymous `error{OutOfMemory,UnknownFfiError}` rather than claiming a specific wrong identity.
 - fix(codegen): enum conversion initializers no longer emit `Self::Variant { field: field }` where the field needs no conversion, which failed `clippy::redundant_field_names` under `-D warnings` (129 occurrences in one generated crate). A third site in the reverse conversion direction had the same root cause; all three now share one helper.
 - fix(cli): warn when a declared `workspace.sync.text_replacements` target is left unwritten -- by an ownership refusal, a git-ignored path, an unreadable file, an invalid regex, or a write failure. Previously only the ownership case logged anything, and only a generic "carries no alef marker" line that never connected the refusal to the unfulfilled version-sync contract; the repo was left internally inconsistent in a way that failed a release gate much later, far from the cause.
 - fix(cli): the orphan-reclaim bookkeeping diagnostic ("kept output this run, zero manifest entries last run") now fires for every swept root. It previously inspected only roots passed via `disk_scan_roots`, which the scaffold and README/docs/e2e/test-apps sweeps deliberately leave empty, so those sweeps never reported the condition for any cause.
@@ -8647,7 +8654,7 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
 
 - **Four independent trait-bridge stub defects, one per backend.** Go emitted a bare identifier as
   an enum's default return, which is valid only for a constant-backed enum — a sealed-interface or
-  struct-shaped enum has no such constant, so the identifier named a *type* and the compiler
+  struct-shaped enum has no such constant, so the identifier named a _type_ and the compiler
   rejected it as "not an expression"; the default is now constructed according to the enum's real
   Go representation. Java computed its excluded-type set with an empty enum registry, which cannot
   tell a real enum from one the crate's own `exclude_types` marshals as `String`; it now passes the
@@ -8655,7 +8662,7 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
   but the production backend declares every trait method as a required protocol member (alef cannot
   carry a Rust default body through the IR), so the stub never conformed — and its
   `import Foundation` heuristic matched only a constructor call, missing a bare type annotation.
-  TypeScript gated every import on a plain substring test, so an enum whose name is a *prefix* of
+  TypeScript gated every import on a plain substring test, so an enum whose name is a _prefix_ of
   another correctly-used name was spuriously imported; import gating is now word-boundary aware.
 
 - **Zig snippet validation could not reach a debug-profile FFI library.** Zig snippets are built
@@ -8670,7 +8677,7 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
   guessing a path.
 
 - **An `Iterate` docs operation resolved its per-item fields against the call's result type
-  instead of the collection's element type.** When a per-item field name was *also* reachable as a
+  instead of the collection's element type.** When a per-item field name was _also_ reachable as a
   nested path from the result — e.g. `content`, reachable as `results[].content` — the
   result-anchored resolver reproduced that whole path underneath the already-peeled loop variable,
   emitting `for result in result.results.iter() { println!("{}", result.results[0].content) }`.
@@ -8686,12 +8693,12 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
 
 - **`alef build` staged an FFI library from a profile it never built.** `find_built_artifact`
   hardcoded the `release` profile, so a plain `alef build` — which runs `cargo build` and produces
-  the *debug* artifact — could not find what it had just built. It instead fell through to
+  the _debug_ artifact — could not find what it had just built. It instead fell through to
   `target/release/deps/`, whose contents come from whatever other cargo invocation happened to
   compile that crate, under that invocation's feature unification. The staged library was fresh but
   feature-incomplete: linking a consumer program against it failed with dozens of undefined symbols.
   `find_built_artifact` now takes an explicit `BuildProfile` and searches only the two uplifted,
-  profile-scoped directories; `deps/` is consulted solely to *name* a rejected copy in the error.
+  profile-scoped directories; `deps/` is consulted solely to _name_ a rejected copy in the error.
   `StageFfiLibrary` passes the profile the current invocation actually built. Callers with no build
   of their own (`alef generate`'s post-build pass, `alef test`'s e2e staging) try release then debug
   explicitly. Packaging passes `Release`, matching its always-release contract.
@@ -8704,7 +8711,7 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
   same condition instead of bailing, because that pipeline cannot guarantee a build ran in the same
   invocation. Related: the Java validator no longer counts a `package does not exist` symbol cascade
   as real failures when the package was simply never built, the "no snippet session configured"
-  diagnostic now names the session *target* rather than the language, and Python `typecheck` runs
+  diagnostic now names the session _target_ rather than the language, and Python `typecheck` runs
   the interpreter's own compile check ahead of `pyrefly`, so a hard `IndentationError` can no longer
   pass.
 
@@ -8723,14 +8730,14 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
   `if err != nil { panic(err) }` checks, a one-line `go func() { for … } }()` drain, and
   gofmt-incorrect `+` spacing; and the Elixir `GenServer` template carried a double blank line and a
   pre-joined `when` clause one column past `mix format`'s limit. Each drift let a consumer's
-  `gofmt -w` or `mix format` rewrite the file *after* alef hashed and stamped it, permanently
+  `gofmt -w` or `mix format` rewrite the file _after_ alef hashed and stamped it, permanently
   stranding it outside alef's ownership. All three now round-trip byte-identically through the real
   formatter, asserted by tests that invoke `gofmt`/`mix format` and self-skip when absent.
 
 - **Ownership markers alef itself refused to recognise.** The PHP `install.sh`, R `install.R`, and
   Node/napi e2e `.npmrc` emitters hand-spelled an `alef-generated` marker string that alef's own
   `content_has_alef_marker` guard does not match. All three are `generated_header: false`, so the
-  hand-written text was the *only* ownership signal — these files were permanently stranded as
+  hand-written text was the _only_ ownership signal — these files were permanently stranded as
   unowned. They now source their marker from `hash::header`/`hash::STANDARD_HEADER_LINE`, and each
   has a test asserting through the real guard rather than a copied literal.
 
@@ -8756,9 +8763,9 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
     enum registry and emits `Type.CONSTANT` or `Type.Variant` as appropriate.
   - Dart took the first variant unconditionally and naively lowercased it, producing a constructor
     tear-off when that variant carried fields and the wrong casing regardless.
-  The dispatcher also passed an empty enum slice to the Dart and Swift emitters, so their existing
-  enum-default lookups could never succeed at all. Where no fieldless variant exists, the stub now
-  warns naming the type and language instead of guessing a value the target compiler rejects.
+    The dispatcher also passed an empty enum slice to the Dart and Swift emitters, so their existing
+    enum-default lookups could never succeed at all. Where no fieldless variant exists, the stub now
+    warns naming the type and language instead of guessing a value the target compiler rejects.
 
 - **Snippet session locks are keyed by fingerprint, not by config name.** `alef.toml` can point two
   differently-named sessions (a language fallback such as `typescript` and an explicit
@@ -8917,7 +8924,7 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
   commented out, so no `contains()` assertion could see the defect; the regression test parses the
   output with `syn` instead.
 - **Generated e2e tests and doc snippets unwrap an `Option<Vec<T>>` field reached through an
-  array-projected path.** `FieldResolver::ir_field_sets` only ever proves a *bare* field name
+  array-projected path.** `FieldResolver::ir_field_sets` only ever proves a _bare_ field name
   optional, by unanimity across every declaration of that name in the crate, while the
   `_with_optionals` accessor renderers key their per-segment unwrap check by the full cumulative
   path walked so far. A bare name therefore never matched once the path crossed more than one
@@ -9437,7 +9444,7 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
 - Fixed: C snippets no longer wrap a batch input in an `AlefHandle`. An `args` entry typed `json_object` describes the fixture value, not the parameter's C shape, and `c.rs`'s `element_type` backfill unwraps `Vec<T>` to `T` — so a `Vec<ItemInput>` batch parameter, which the FFI backend declares as `const char *`, had a handle built from its element type and passed where a pointer was expected (`incompatible integer to pointer conversion passing '{PREFIX}AlefHandle' to parameter of type 'const char *'`). Handle construction now consults the declared parameter through the same `handle_param_type_name` seam the omitted-optional sentinel uses: only a bare `Named`/`Optional<Named>` becomes a handle; `Vec<_>`, `Map<_, _>` and `Json` receive the serialized JSON string.
 - Fixed: a `serde_json::Value` (`TypeRef::Json`) parameter mapped to a `json_object` arg no longer aborts C e2e generation with "no resolvable type". `named_type` answers `None` for it, leaving `element_type` unset, which tripped the typed-handle panic whenever no `options_type` fallback was configured; it now renders as the JSON string the C ABI declares.
 - Fixed: the IR cache (`.alef/<crate>/ir.json`) was keyed on the Rust sources, the consumer crate's own version and the config, but never on alef itself, so upgrading alef did not invalidate it. A newer alef replayed an older alef's extracted `ApiSurface` verbatim and generated from it, and `alef verify` — which re-enters the same extraction — agreed. Because most `ApiSurface` fields are `#[serde(default)]`, a field an older extractor never wrote came back as its default rather than as an error, so the replayed surface could be wrong rather than merely old. The alef build identity is now part of the key.
-- Fixed: a per-language cache hit only checked that each recorded output file still *existed*. A generated file edited by hand stayed a hit, the language was dropped from the generation set before anything read it, and `alef generate` reported `Generated 0 files` while leaving the edit in place; deleting `.alef/` made the same command restore the file. A hit now also requires every recorded output carrying an `alef:hash:` stamp to still agree with that stamp — the same comparison `alef verify` makes. Outputs with no stamp (`generated_header: false`, create-once seeds) keep the existence-only rule.
+- Fixed: a per-language cache hit only checked that each recorded output file still _existed_. A generated file edited by hand stayed a hit, the language was dropped from the generation set before anything read it, and `alef generate` reported `Generated 0 files` while leaving the edit in place; deleting `.alef/` made the same command restore the file. A hit now also requires every recorded output carrying an `alef:hash:` stamp to still agree with that stamp — the same comparison `alef verify` makes. Outputs with no stamp (`generated_header: false`, create-once seeds) keep the existence-only rule.
 - Fixed `alef all` deleting a cache-hit language's still-valid binding output as a false orphan: the manifest-based route in `sweep_manifest_orphans` compared against a `keep` set (`current_gen_paths`) that was populated only from languages actually regenerated this run, so a language skipped via the per-language cache counted as having emitted nothing and its previously-generated files were swept. This produced an unbroken hit/miss/hit/miss cycle across repeated `alef all` runs, since the next run found a manifested output missing and regenerated, and the run after that deleted it again. Fixed by folding the already-correctly-seeded `binding_ownership` map into `current_gen_paths` before the sweep runs.
 - Closed the existence-only weakness in `is_stage_cached` (e2e, test-apps, scaffold, readme, docs stages): it now also requires every manifested output carrying an `alef:hash:` stamp to agree with that stamp under the run's `inputs_hash`, mirroring the fix already shipped for `is_lang_cached`. A consumer who hand-edits a generated e2e test, README, scaffold file, or docs page no longer gets a silent cache-hit skip. `is_stage_cached` now takes an `inputs_hash: &str` parameter; all 7 production call sites in `src/bin_cli/` were updated to compute it from the same `sources_hash`/`alef_toml_bytes` used to stamp those outputs, hoisted ahead of the cache check where needed.
 - The four `CHUNKS_RECIPE` synthetic assertion handlers (`chunks_have_content`, `chunks_have_embeddings`, `chunks_have_heading_context`, `first_chunk_starts_with_heading`) hardcoded `{result_var}.chunks` and intercepted ahead of any field validation, across all seven wired backends (Rust, Python, TypeScript, Go, Java, C#, Elixir). A crate where `chunks` is declared on a nested IR type (e.g. `Document`) but not on the call's own root type (e.g. `Envelope { results: Vec<Document> }`) generated a `result.chunks` accessor that does not compile.
@@ -9464,7 +9471,7 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
 - **`[crates.include].types` accepts the same qualified paths as `[crates.exclude].types`**: include entries are now resolved through the shared type-identity matcher instead of being compared against the short name only.
 - **One matcher decides whether a configured entry names a type**: `[crates.exclude].types` demanded an exact `rust_path`, while `[crates.exclude].fields` and `[[crates.source_crates]].roots` also accepted the two-segment `crate::Type` shorthand — so `exclude.types = ["c::Foo"]` was a silent no-op for `c::inner::Foo` while `exclude.fields = ["c::Foo.bar"]` matched it. All three now share one rule. Exact-path entries still disambiguate two same-named types.
 - **Unmatched `[crates.exclude]` entries are reported**: `exclude.types`, `exclude.functions`, and `exclude.methods` entries that match nothing now warn, as `exclude.fields` already did. An exclusion is only observable through what it removes, so a typo'd entry previously excluded nothing and said nothing.
-- Fixed: a configured core-crate *aggregate* feature (the `android-target` / `wasm-target` shape, where the core crate declares `bundle-target = ["gated", ...]`) is now resolved through the core crate's own `[features]` table before it is used as an enabled-feature set. `cfg_feature_satisfied` matches `feature = "X"` leaves literally and treats only `full` as a universal umbrella, so every other aggregate name satisfied no gate at all: the Go, Java, C#, Kotlin, Zig, WASM and R backends silently dropped every `#[cfg(feature = "<member>")]` item from their surface even though cargo compiles it. The JNI shim gate was fixed earlier; this closes the same defect at every remaining site.
+- Fixed: a configured core-crate _aggregate_ feature (the `android-target` / `wasm-target` shape, where the core crate declares `bundle-target = ["gated", ...]`) is now resolved through the core crate's own `[features]` table before it is used as an enabled-feature set. `cfg_feature_satisfied` matches `feature = "X"` leaves literally and treats only `full` as a universal umbrella, so every other aggregate name satisfied no gate at all: the Go, Java, C#, Kotlin, Zig, WASM and R backends silently dropped every `#[cfg(feature = "<member>")]` item from their surface even though cargo compiles it. The JNI shim gate was fixed earlier; this closes the same defect at every remaining site.
 - Fixed: the generated WASM crate's `[features] default = [...]` list is derived from the expanded configured feature set, so a configured aggregate now turns the binding crate's own passthrough rows on. Matching the literal aggregate against the cfg-referenced names produced `default = []` — every passthrough declared and none enabled — which compiled the gated items out of the wasm artifact even after codegen kept them.
 - Fixed: language reference docs (and the README function list, which shares the same derivation) expand a configured aggregate the same way the backends do. `effective_docs_features` matched the aggregate literally, so a page documented strictly less API than the binding beside it.
 - Fixed: the JNI shim's default (non-overridden) target branch now counts the core crate's own `default = [...]` features. `scaffold::languages::jni` emits that branch's core dependency with no `default-features = false`, so those features are always active there; deriving the branch's enabled set from the configured `features` list alone dropped every shim behind a default-enabled gate.
@@ -9681,10 +9688,9 @@ the last 200, and the Go compile fixtures had been failing on macOS since the da
 
 Investigated whether `alef adopt`'s `--clobber-create-once-seeds` over-gates an
 **unmarkable** create-once seed. It does not: the gate is correctly protective. Only the
-*timing* stated in the warning was wrong. Bullets below, for `### Fixed`.
+_timing_ stated in the warning was wrong. Bullets below, for `### Fixed`.
 
 ```markdown
-
 - `alef adopt`'s create-once-seed warning no longer names the wrong command as the moment of
   loss. It said adopting a seed consents to alef "replacing its contents with a placeholder
   seed on the next generate", but `write_scaffold_files_report`'s `can_skip`
@@ -9719,7 +9725,7 @@ and it never claimed the flag was unnecessary.
 - poly fmt no longer demotes every heading in a Markdown file that contains a stray second
   level-1 heading. The generated `poly.toml` now disables rumdl's `MD025` for `fmt` only: the
   rule still lints, so a stray `#` heading is reported, but its autofix demotes the offending
-  H1 *and every heading after it*, which reparents an entire CHANGELOG under `## [Unreleased]`
+  H1 _and every heading after it_, which reparents an entire CHANGELOG under `## [Unreleased]`
   and makes heading-scoped release-note extraction emit the wrong section. Observed on this
   repo's own CHANGELOG: 338 lines rewritten, all 122 version sections pushed to H3.
 
@@ -9878,7 +9884,7 @@ and it never claimed the flag was unnecessary.
   unit tests actually compile and run. Fixed 14 stale `FieldDef`/`TypeDef` struct literals
   predating the `version` and `has_private_fields` IR fields, and one test function missing its
   own `#[test]` attribute -- all silently dead until now (#211).
-- Fix a stale assertion in the Rustler kwargs-constructor test, which asserted the *pre-fix*
+- Fix a stale assertion in the Rustler kwargs-constructor test, which asserted the _pre-fix_
   buggy output (`unwrap_or_default()`, silently producing `""` for a `String` field with a real
   default) rather than the already-correct `unwrap_or("default".to_string())`. The generator was
   right; only the expectation was wrong.
@@ -9934,7 +9940,7 @@ and it never claimed the flag was unnecessary.
 - **Vendoring no longer strips a crate's inherited lint configuration.** `alef publish prepare`
   (both `VendorMode::CoreOnly` and `VendorMode::Full`, the latter being R/CRAN's default) copied
   the core crate out of its workspace and deleted its `[lints]\nworkspace = true` without
-  inlining anything, so the vendored crate compiled under a *different* lint configuration than
+  inlining anything, so the vendored crate compiled under a _different_ lint configuration than
   the sources it was copied from. The `[workspace.lints.rust]` `unexpected_cfgs` check-cfg
   allowlist went with it, which is what declares the crate's own `#[cfg(...)]` gates as expected
   cfg names — every gate in the vendored copy then became an `unexpected_cfgs` diagnostic. That
@@ -9998,7 +10004,7 @@ and it never claimed the flag was unnecessary.
   directions of that asymmetry are covered by tests.
 
 - **java**: An adjacently tagged enum (`#[serde(tag, content)]`) now puts its payload under serde's
-  content key. The Jackson serializer flattened the payload beside the tag — serde's *internal*
+  content key. The Jackson serializer flattened the payload beside the tag — serde's _internal_
   shape, which Rust rejects — and only did so when the payload happened to be a JSON object, so a
   newtype variant's scalar payload was dropped outright and crossed the FFI boundary as
   `{"tag":"variant"}` with the data gone. Both codecs now classify through
@@ -10363,7 +10369,7 @@ releasing a consumer package.
 - **dart**: the generated bridge crate's `build.rs` re-applied flutter_rust_bridge's missing
   `#[cfg(...)]` gates only from the success arm of the `flutter_rust_bridge_codegen` spawn, itself
   behind the opt-in `ALEF_FRB_REGENERATE_ON_BUILD` early return. Every build that needs the repair
-  — a plain build of the *committed* bridge on a machine without FRB installed, i.e. CI — returned
+  — a plain build of the _committed_ bridge on a machine without FRB installed, i.e. CI — returned
   before reaching it (`E0425: cannot find function ... in the crate root`, on both Android ABIs).
   The repair now runs unconditionally at the top of `main()`, derives the gates from `lib.rs` on
   every build, needs no external tool, and is idempotent.
@@ -10443,7 +10449,7 @@ releasing a consumer package.
 - Rustdoc headings alef does not rewrite to a bold label could escape above the section they were
   spliced under, in the worst case as a bare `#` H1 inside a page rooted at `##` — tripping rumdl
   MD001/MD025 and turning `poly lint` red in consumer repos. Two independent causes: the language
-  pages anchored the doc's *first* heading at the target level, and the shared pages shifted by a
+  pages anchored the doc's _first_ heading at the target level, and the shared pages shifted by a
   fixed number of levels, which is only correct for a doc opening at `#`. Headings are now
   re-levelled by mapping the doc's distinct levels onto consecutive levels from the target, which
   is order-independent and gap-free. No section name was added to an allowlist.
@@ -10800,7 +10806,7 @@ review the diff before releasing a consumer package.
   status (`--strict` fails a run on zero `Unavailable`). A real content failure -- e.g. TS2322,
   TS2304 -- was laundered into the environment bucket, sending the reader to rebuild toolchains
   for a defect no rebuild could fix. `is_dependency_error` now matches only the 7 codes `tsc`
-  emits when it could not *locate* a module, namespace, or declaration file (TS2307, TS2305,
+  emits when it could not _locate_ a module, namespace, or declaration file (TS2307, TS2305,
   TS2306, TS7016, TS2792, TS2503, TS2580) -- the shape that actually means "this run's
   environment lacks a dependency or build artifact". Every other `tsc` failure stays `Fail`
   with the compiler's own message verbatim, so an unrecognized or ordinary failure is always
@@ -10897,7 +10903,7 @@ review the diff before releasing a consumer package.
   fixture-level assertion-kind heuristic that never covered the declared-error-value path
   (`strings.Contains(err.Error(), ...)`), producing files that failed with `undefined: strings`.
 - Elixir e2e codegen: the `tool_calls` streaming accessor no longer crashes on a content-only
-  delta chunk. `Map.get(_, :tool_calls, [])`'s default only substitutes for an *absent* key, so a
+  delta chunk. `Map.get(_, :tool_calls, [])`'s default only substitutes for an _absent_ key, so a
   present-but-`nil` field returned `nil` into `Enum.flat_map`'s callback. Normalised with `|| []`.
 - NAPI string enums compute each variant's runtime wire value with the same `convert_case`
   algorithm `napi-derive-backend` uses instead of `heck`, which diverges from it for variant names
@@ -10912,7 +10918,7 @@ review the diff before releasing a consumer package.
 
 ### Changed (BREAKING)
 
-- **Generated Ruby, Dart and Elixir bindings now expose the serde *wire* value for enum
+- **Generated Ruby, Dart and Elixir bindings now expose the serde _wire_ value for enum
   variants, matching what the Go, Java, C#, Node and Python backends have always emitted.**
   Previously these three backends surfaced a host-idiomatic spelling with no way to reach the
   wire value, so a caller comparing a returned enum against a real JSON payload — or an e2e
@@ -10922,7 +10928,7 @@ review the diff before releasing a consumer package.
   - **Ruby**: a unit-variant enum now converts to the real wire symbol (`:KeyValue` where the
     Rust enum declares no `rename_all`), not an unconditionally snake_cased one (`:key_value`).
     `TryConvert` still accepts the legacy always-snake_case spelling, the verbatim Rust name and
-    the wire value, so existing input code keeps working; code that *compares* a returned symbol
+    the wire value, so existing input code keeps working; code that _compares_ a returned symbol
     against a snake_case literal must be updated. RBS/Sorbet stubs regenerate to match.
   - **Dart**: enum members keep their idiomatic lowerCamelCase names — nothing to change there.
     A new `wireValue` getter returns the wire spelling. Compare against `x.wireValue`, not
@@ -11000,7 +11006,7 @@ review the diff before releasing a consumer package.
   expects an error.
 - Fixed a load-dependent `lib` test flake. `get_host_target_survives_a_deleted_ambient_cwd`
   deleted the directory backing the live process cwd while holding the shared `CWD_LOCK`, which
-  corrupts `std::env::current_dir()` for *every* thread in the test binary, not just its own —
+  corrupts `std::env::current_dir()` for _every_ thread in the test binary, not just its own —
   `CWD_LOCK` serializes only against other lock-holders and cannot protect the crate's many
   unguarded `current_dir()` readers. The reproduction is now a deterministic assertion on the
   built `Command`'s `current_dir`, so the corrupting window is gone rather than merely rarer.
@@ -11043,7 +11049,7 @@ review the diff before releasing a consumer package.
   `fields_c_types` entry still wins.
 
   Fixing this also surfaced a second, narrower defect in the same `equals` arm: once a `bool`
-  field's inferred type spells `int32_t` rather than the literal string `"bool"`, an *optional*
+  field's inferred type spells `int32_t` rather than the literal string `"bool"`, an _optional_
   bool field's `equals` assertion degraded into the "0 means unset" numeric-optional widening
   (`assert(field == 0 || field == 1)`) — vacuously true for either boolean value. `is_numeric`
   now also excludes any assertion whose fixture value is a JSON boolean, regardless of which
@@ -11131,7 +11137,7 @@ review the diff before releasing a consumer package.
   `fields_c_types` entry still wins.
 
   Fixing this also surfaced a second, narrower defect in the same `equals` arm: once a `bool`
-  field's inferred type spells `int32_t` rather than the literal string `"bool"`, an *optional*
+  field's inferred type spells `int32_t` rather than the literal string `"bool"`, an _optional_
   bool field's `equals` assertion degraded into the "0 means unset" numeric-optional widening
   (`assert(field == 0 || field == 1)`) — vacuously true for either boolean value. `is_numeric`
   now also excludes any assertion whose fixture value is a JSON boolean, regardless of which
@@ -11148,6 +11154,7 @@ review the diff before releasing a consumer package.
   Regression coverage: `src/e2e/codegen/c/primitive_field_inference.rs`'s `tests` module —
   asserts on the C TEXT `render_test_file` actually emits (not a hand-written mirror of the
   intended semantics), including the optional-bool-widening regression.
+
 - **A collection-typed e2e result field with no per-element path declared anywhere in the
   fixture suite (nothing ever indexes into it, e.g. a recursive `List<DataNode> Children`) had
   no config signal telling `FieldResolver::is_array`/`is_collection_root` it was a collection at
@@ -11192,6 +11199,7 @@ review the diff before releasing a consumer package.
   IR-anchored resolver, matching `assertion_containment_tests.rs`'s existing style for that
   backend). A second, narrower unit test in `csharp/collection_is_empty_tests.rs` covers
   `is_collection_root`'s IR fallback directly.
+
 - **The PHP php_ext e2e smoke-app generator probed a global `<extension>_<function>()` symbol
   for crate-level free functions, but the PHP ext backend never emits one.** The php-ext
   backend (`src/backends/php/gen_bindings/rust_bindings.rs`) always places free functions as
@@ -11210,10 +11218,11 @@ review the diff before releasing a consumer package.
   Regression coverage: `tests/backends_php_ext_facade_symbol_subset.rs`. It diffs the facade
   method set the php-ext backend actually emits against the callable the smoke-app generator
   actually calls, rather than pinning one symbol name.
+
 - **An already-scaffolded consumer's `poly.toml` kept re-merging the `alef-snippets`
   pre-commit hook forever, after alef itself stopped emitting it in 0.61.1.**
-  `merge_managed_toml_core`'s prune pass removes only array *values* it tracked itself; it has
-  no counterpart that retracts a whole *table* alef stops emitting, so the union pass kept
+  `merge_managed_toml_core`'s prune pass removes only array _values_ it tracked itself; it has
+  no counterpart that retracts a whole _table_ alef stops emitting, so the union pass kept
   re-adding a table already present on disk. Every commit shelled out to an `alef` binary the
   consumer's lint job never installs, failing `poly lint`/pre-commit with `alef-snippets: 1:
   alef: not found`. Added `migrate_poly_toml_drop_snippet_hook`
@@ -11274,6 +11283,7 @@ review the diff before releasing a consumer package.
   `src/e2e/codegen/c/collection_empty_assertion_tests.rs` (two tests). Both new sibling
   modules, not additions to `assertions.rs`/`test_function.rs` (already over the 1,000-line
   file cap).
+
 - **A release-asset upload whose glob matched zero files reported success, so a release could be
   published carrying no CLI binaries with no red X anywhere.** `upload-release-assets` in
   `.github/workflows/publish.yaml` downloaded the `cli-*` artifacts into `dist/cli` and handed
@@ -11286,7 +11296,7 @@ review the diff before releasing a consumer package.
   nothing, before the upload step runs.
 
   Regression coverage: `src/publish/release_asset_guard_tests.rs` parses the real
-  `.github/workflows/publish.yaml` and asserts that *every* glob handed to an upload action is
+  `.github/workflows/publish.yaml` and asserts that _every_ glob handed to an upload action is
   guarded — either by `if-no-files-found: error` on the step or by a same-job `run:` step that
   names the glob and `exit 1`s. It fails on a new unguarded upload step, not just on this one,
   and refuses to pass vacuously if the scan matches no upload steps at all. The sibling
@@ -11357,7 +11367,7 @@ review the diff before releasing a consumer package.
   cleanly, so every parse-based gate passed. The loop now skips scalar-crossing named types
   outright, using `backends::ffi::type_map::scalar_c_abi_named_types` — the module whose own
   documentation already designates it the single source for this decision and names the C#
-  `[DllImport]` emitters as required consumers. A scalar type that is also *returned* still
+  `[DllImport]` emitters as required consumers. A scalar type that is also _returned_ still
   gets its `Free` from the return loop, which mirrors the FFI's returned-enum condition.
 
   Surfaced by html-to-markdown, where the 0.62.9 regen re-introduced a
@@ -11371,6 +11381,7 @@ review the diff before releasing a consumer package.
   repo previously diffed the two symbol sets;
   `backends_csharp_native_method_declaration_coverage` checks only the opposite direction
   (every call site has a declaration), so a declared-but-uncalled extern passed it trivially.
+
 - **`alef all` / `alef generate` swallowed the one diagnostic that explains a Dart FRB post-build
   failure caused by a frozen manifest, leaving operators chasing the wrong fix.** A Dart FRB
   facade (`packages/dart/rust/src/lib.rs`) self-marks and so always regenerates freely, but its
@@ -11450,6 +11461,7 @@ review the diff before releasing a consumer package.
   kept separate from `regressions.rs` to avoid growing it past the file-modularization line
   cap) and a fourth test in `tests/backends_csharp_ffi_symbol_subset.rs` asserting the FFI
   export and the C# P/Invoke agree for a method-only-parameter data-carrying enum.
+
 - **The Dart FRB bridge crate's `Cargo.toml` could permanently miss a `#[cfg(feature = "X")]`
   gate its own `lib.rs` already forwards, producing `unexpected cfg condition value` once
   `flutter_rust_bridge_codegen` re-emitted that gate on the wire wrapper (alef #154).**
@@ -11494,7 +11506,7 @@ review the diff before releasing a consumer package.
   `render_cargo_toml`) happened to land before crawlberg's did. The downstream consequence:
   the stale requirement leaves `cargo update --offline -w` unable to resolve against the crate's
   newly-bumped (not-yet-published) version, and `blocked_on_publish` detection — which keys off
-  the *expected* version matching the requirement — doesn't recognize the mismatch as "blocked
+  the _expected_ version matching the requirement — doesn't recognize the mismatch as "blocked
   on this release," so the release gate fails with a confusing message instead of the intended
   graceful skip. `sync_rust_harness_cargo_toml` now calls `patch_workspace_dep_versions` with
   the crate's own name for every Rust e2e harness manifest it owns, alongside the existing
@@ -11535,8 +11547,8 @@ review the diff before releasing a consumer package.
   `Option<T>` (a legitimate `None` on success) or when a sibling assertion already gives the
   fixture non-vacuous coverage. Converted csharp, typescript, elixir, java, and kotlin to call
   it once per fixture and thread the single resulting boolean into `render_assertion` (backends
-  keep control of *how* to render the check; the shared function decides only *whether*).
-  Closes a real, previously-unfixed gap in csharp/typescript/elixir: a fixture whose *sole*
+  keep control of _how_ to render the check; the shared function decides only _whether_).
+  Closes a real, previously-unfixed gap in csharp/typescript/elixir: a fixture whose _sole_
   assertion was `not_error` on an `Option<T>`-returning call still asserted presence
   unconditionally there (their `has_other_assertions` guards only fired beside a sibling
   assertion), which fails whenever the call's success path legitimately returns `None`. Also
@@ -11636,7 +11648,7 @@ review the diff before releasing a consumer package.
   of a `const` whose type Zig infers from the optional's own payload, but the bare `.null` enum
   literal has no result-type context the moment the guarded expression is chained straight into
   more field access with no intervening declaration — exactly what happens when the wire-optional
-  key sits in the *middle* of a field path (`a.b.c` where `b` is wire-optional) rather than at the
+  key sits in the _middle_ of a field path (`a.b.c` where `b` is wire-optional) rather than at the
   leaf. `zig` rejected it with "incompatible types: '*const json.dynamic.Value' and '*const
   @EnumLiteral()'", and this shipped uncaught because snapshot tests only assert on emitted text,
   never that it compiles. `json_get` now emits the fully-qualified `std.json.Value{ .null = {} }`
@@ -11810,12 +11822,13 @@ review the diff before releasing a consumer package.
   (`src/cli/pipeline/version_tests/e2e_manifests.rs`), which cross-checks the identifiers
   extracted from both files against each other and against an independently computed
   `to_go_version_ident`, not just two hardcoded literals.
+
 - **A fieldless-only enum return broke the C# build with CS1503 (`ulong` to `nint`), same family
   as the JNI/FFI cast bugs fixed in 0.62.7 (alef #155).** `liter-llm` v1.17.3's `RefreshCatalog`
   free function returns `RefreshOutcome`, a fieldless-only enum (`Disabled`, `FromCache`,
   `Fetched` — no variant carries data). The FFI crate's `gen_owned_value_to_c`
   (`backends::ffi::gen_bindings::helpers`) has no enum-ness branch, and no
-  fieldless-vs-data-carrying branch either, for owned return conversion: *every* enum return boxes
+  fieldless-vs-data-carrying branch either, for owned return conversion: _every_ enum return boxes
   as `AlefHandle` via `insert_handle`, exactly like a struct, and its FFI header unconditionally
   exports `{prefix}_{enum}_to_json`/`{prefix}_{enum}_free`. Two C# backend predicates disagreed
   with that reality by filtering enums to "has at least one data-carrying variant":
@@ -11844,7 +11857,7 @@ review the diff before releasing a consumer package.
   Rust e2e trailing-newline reports (alef #162).** 12+ generated Rust `equals` assertions were
   failing in CI (`test_conversion_autolink_https_url` and others) because the library's actual
   output carries a trailing `\n` that the fixture's `expected` literal lacks. Comparing actual CI
-  runs for the *same* commit across languages (Python, Ruby) showed the identical mismatch failing
+  runs for the _same_ commit across languages (Python, Ruby) showed the identical mismatch failing
   there too — `equals` assertions are rendered as an exact, unnormalized literal comparison in
   every backend, Rust included (`render_equals_assertion`,
   `src/e2e/codegen/rust/assertion_helpers.rs`), so no backend "passes for the wrong reason" here.
@@ -11894,7 +11907,7 @@ review the diff before releasing a consumer package.
   latter back in. `typescript/test_function.jinja` then emitted
   `await expect(..).resolves.not.toThrow()` into that non-async callback. Because `alef all`
   formats every language in one phase, `oxfmt` rejecting the generated file aborted formatting for
-  *all* languages, leaving the whole tree unformatted and unstamped; the failure presented as a
+  _all_ languages, leaving the whole tree unformatted and unstamped; the failure presented as a
   repo-wide formatting error rather than as one bad test. `void_not_error` is now computed before
   `async_kw` and folded into `test_is_async`. Affects the `wasm` backend too, which shares the
   template. Regression coverage: `sync_void_not_error_marks_the_test_callback_async`.
@@ -11976,7 +11989,7 @@ review the diff before releasing a consumer package.
   a workspace member using `version.workspace = true`) — refusing it changed nothing on disk
   either way, so it was never the alarming case the warning is for.
 
-- **The publish workflow's GitHub-release guard now checks the release's *assets*, not the
+- **The publish workflow's GitHub-release guard now checks the release's _assets_, not the
   release object.** `check-github-release` passed `asset-prefix: alef-`, which the homebrew
   bottles (`alef-<version>.<bottle_tag>.bottle.tar.gz`) also match — so the v0.62.6 re-run, on a
   release that carried two bottles and no CLI archive, read "already published" and skipped both
@@ -12049,7 +12062,7 @@ review the diff before releasing a consumer package.
   with no `not_error` fixture, or only streaming ones, got an import they never used.
 
 - **A docs-stage failure no longer blames the ownership guard for unrelated refusals.** The error
-  context fired whenever *any* write anywhere in the run was refused, so a refused scaffold or
+  context fired whenever _any_ write anywhere in the run was refused, so a refused scaffold or
   README write attached an "ownership guard" excuse to a validation failure it had nothing to do
   with — wrong attribution that sent investigators chasing the guard for a plain checkstyle
   defect. It now fires only on refusals inside the crate's `docs.snippets` roots, matching the
@@ -12065,7 +12078,7 @@ review the diff before releasing a consumer package.
   `Assert.DoesNotThrow`), `expectLater(…, completes)` (Dart), `expect(…).resolves.not.toThrow()`
   (TypeScript, and WASM through the same renderer), and `expect_no_error(…)` (R).
 
-  Three backends were emitting an assertion that *fails on every successful void call*, because
+  Three backends were emitting an assertion that _fails on every successful void call_, because
   each binding maps Rust `()` to that language's null: `assertNotNull($result)` in PHP, `assert
   result is not None` in Python, and `refute is_nil(result)` in Elixir. Those are replaced by a
   check the success path can pass — PHP asserts the call did not throw, Python emits the bare
@@ -12424,7 +12437,7 @@ review the diff before releasing a consumer package.
   unconditionally, so the sweep never mistakes a build tool's own output for an orphan.
 - **`alef scaffold` no longer silently skips recreating a deleted create-once seed file
   (e.g. a language's `<crate>_test.zig`/`.dart` sample suite).** Its stage cache
-  (`cache::is_stage_cached`) is a hit only when the input hash matches *and* every path in
+  (`cache::is_stage_cached`) is a hit only when the input hash matches _and_ every path in
   the recorded manifest still exists on disk — but the manifest passed to `write_stage_hash`
   was filtered to marker-carrying files only, and a create-once seed is deliberately emitted
   unmarked (`generated_header: false`) so a hand-grown suite is never clobbered on a later
@@ -12482,7 +12495,7 @@ review the diff before releasing a consumer package.
   trait-bridge pattern whenever its configured `context_type` had a lifetime parameter:
   `resolve_visitor_generation` could no longer find the type in the filtered surface, so
   `VisitorBridge.java` and its sibling files stopped being generated with no error surfaced.
-  Java now only excludes a lifetime-bound type from a *service*'s constructor, configurators,
+  Java now only excludes a lifetime-bound type from a _service_'s constructor, configurators,
   registrations, and entrypoints — the one place the IR can't prove borrowed data outlives a
   long-running `run`/`finalize` call — leaving ordinary types, functions, and the visitor
   pattern unaffected.
@@ -12503,7 +12516,7 @@ review the diff before releasing a consumer package.
   shape every consumer repo spells out. On a stock scaffold the wasm `Cargo.toml` landed at
   `packages/Cargo.toml` (declaring a library whose `lib.rs` sat one level below it), ffi's
   `build.rs` and `cbindgen.toml` beside it, and php's stubs at `packages/stubs/`. Cargo walks
-  upward looking for a workspace, so the stray manifest failed the *sibling* languages' builds:
+  upward looking for a workspace, so the stray manifest failed the _sibling_ languages' builds:
   swift's post-build step was the one that went red. The crate root is now derived from the path's
   shape by `OutputLayout` -- parent of a `src`-suffixed path, the path itself otherwise, with
   sources under `<root>/src` -- so the manifest always contains the sources it declares, and every
@@ -12564,7 +12577,7 @@ review the diff before releasing a consumer package.
   broken on every Windows host, not just CI.
 
 - **The Windows test suite no longer fails on its own fixtures' path quoting.** Six tests built
-  an `alef.toml` fixture by interpolating a `tempfile` directory into a TOML *basic* string. A
+  an `alef.toml` fixture by interpolating a `tempfile` directory into a TOML _basic_ string. A
   Windows tempdir is `C:\Users\RUNNER~1\...`, where `\U` opens a unicode escape, so `toml`
   rejected the whole document ("too few unicode value digits") and the FFI custom-module and
   kotlin-android gradle walk-up tests died before reaching what they assert. The fixtures now use
@@ -12593,7 +12606,7 @@ review the diff before releasing a consumer package.
   `package_metadata.repository`/`.license` are unset.** `gen_build_gradle::emit` called
   `panic!` for each, which is unrecoverable and — unlike every sibling scaffolder (`java`,
   `kotlin`, `r`, `gleam`, which return a clean `anyhow` error from `alef scaffold`, a one-time
-  step) — fires on *every* `alef generate`, since `build.gradle.kts` is rebuilt on every run.
+  step) — fires on _every_ `alef generate`, since `build.gradle.kts` is rebuilt on every run.
   Repository and license only feed the published POM's optional URL/SCM/license sections, so
   generation now degrades gracefully — matching the "must not invent repository metadata"
   convention the C#, WASM and npm scaffolders already follow — by omitting those sections and
@@ -13130,7 +13143,7 @@ review the diff before releasing a consumer package.
   behaviour.
 
 - **The subprocess-polling regression test no longer fails under load.** It asserted that 20
-  trivial commands finish in under *half* the 1s the old unconditional 50ms-per-subprocess sleep
+  trivial commands finish in under _half_ the 1s the old unconditional 50ms-per-subprocess sleep
   cost. That sleep ran before the first `try_wait` regardless of command speed, so any amortised
   cost below 50ms/command already proves it is gone on any machine at any load; the extra halving
   proved nothing and instead measured process-spawn overhead, which legitimately reaches 25ms+ per
@@ -13199,7 +13212,7 @@ review the diff before releasing a consumer package.
 - **Whitespace-control tags no longer eat the indentation of generated e2e code.** The e2e
   template environment already sets `trim_blocks` and `lstrip_blocks`, so a plain `{% %}` tag
   strips exactly the one newline that separates it from its content. An explicit `-` on top of
-  that strips *all* whitespace to the next non-whitespace character, which deletes the emitted
+  that strips _all_ whitespace to the next non-whitespace character, which deletes the emitted
   statement's own indentation and, on a `{% for %}`/`{% endfor %}` pair, the newline between
   iterations. Two of the results were not cosmetic: `python/app_harness.py.jinja` glued an
   assignment onto the preceding comment line, so `_config` was never defined and the next
@@ -13222,7 +13235,7 @@ review the diff before releasing a consumer package.
   now also derives an optional-field set and `with_ir_fields` merges it into the config-declared
   one, so `fields_optional` remains an override for what the IR cannot see rather than the only
   source of truth. Derivation is deliberately unanimous — a bare field name counts as optional only
-  when *every* type declaring it marks it `Option<T>` — because a false positive here emits code
+  when _every_ type declaring it marks it `Option<T>` — because a false positive here emits code
   that does not compile, whereas a false negative merely reproduces the previous behaviour.
   Alongside it, `is_true`/`is_false` now mean "present"/"absent" for an optional field in rust, go,
   java, python, kotlin, kotlin_android, dart, swift, php, ruby, elixir, typescript and zig, matching
@@ -13248,7 +13261,7 @@ review the diff before releasing a consumer package.
 
 - **`cargo publish` runs again.** The publish workflow gated every downstream job on a
   `validate-versions` step that ran `alef validate versions` against alef itself. That check
-  exists to confirm a *consumer's* package manifests agree with the crate version; alef is the
+  exists to confirm a _consumer's_ package manifests agree with the crate version; alef is the
   generator — a single Rust crate with no target-language packages — so it had nothing to
   validate, and crate resolution rejected the config outright with "crate `alef` has no target
   languages". Because `publish-crates` required `needs.validate-versions.result == 'success'`,
@@ -13296,7 +13309,7 @@ review the diff before releasing a consumer package.
   `build/intermediates/javac/debug/classes`) plus `build/libs/*.jar`, falling back to the project
   root when none existed. AGP's actual compiled-output path is variant- and version-dependent (AGP
   9.x lands classes at `build/intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes`,
-  matching none of the three probes), and directory probing can never see a project's *dependency*
+  matching none of the three probes), and directory probing can never see a project's _dependency_
   classpath at all -- so every snippet touching a dependency-typed symbol (kotlinx-coroutines,
   Jackson DTOs, ...) failed with `unresolved reference`, and the fallback-to-root path made every
   other snippet fail too. A Gradle manifest (`build.gradle.kts` / `build.gradle`) with a `gradlew`
@@ -13320,7 +13333,7 @@ review the diff before releasing a consumer package.
   A per-language `exclude_functions = ["visitor"]` drops the fixture engine's trait-bridge entry point,
   and `e2e::codegen::kotlin_android::project` already fell back to an excluded-bindings placeholder for
   it. The snippet generator applied no such rule, because `exclude_functions` normally names a real Rust
-  function while a visitor fixture's *call* resolves to an ordinary one (`convert`) and the visitor
+  function while a visitor fixture's _call_ resolves to an ordinary one (`convert`) and the visitor
   itself attaches through an options field that has no IR function name of its own. The two generators
   therefore disagreed about the same config, and every visitor fixture was rendered as a real snippet
   against an API the binding never exposed -- 46 of them for one consumer, each importing a visitor
@@ -13352,7 +13365,7 @@ review the diff before releasing a consumer package.
   while the C FFI crate declares `i32` and cbindgen emits `int32_t`. The callee reads four bytes, so the
   upper three were whatever the calling convention left there — reachable in practice for any argument
   passed on the stack rather than in a register. Every other boundary in the same backend already
-  agreed on `int` (trait-bridge delegates, the service-API map, and the `bool` *return* mapping), so the
+  agreed on `int` (trait-bridge delegates, the service-API map, and the `bool` _return_ mapping), so the
   P/Invoke declaration was the outlier; the wrapper now passes `(value ? 1 : 0)` to match.
 
 - **`alef snippets check --lang` accepts the session names a user actually has.** The filter resolved
@@ -13439,7 +13452,7 @@ review the diff before releasing a consumer package.
   per snippet into one. Measured on 20 snippets: `javac` 5.44s to 0.23s, `kotlinc` ~76s to 4.86s,
   `dotnet build` 15.7s to 1.36s against an already-warm project directory. Each snippet is given a unique
   synthetic package/namespace so two snippets declaring the same top-level name cannot fail each other —
-  a batch is declined outright when two snippets declare the *same* explicit package, since that
+  a batch is declined outright when two snippets declare the _same_ explicit package, since that
   collision is real and only the compiler can tell it apart from the synthetic case. One consequence is
   deliberate: entry-point-ness is a project-level property in C#, so a batched project builds as a
   library and a snippet that used to fail `CS5001` (no static `Main`) now passes.
@@ -13511,11 +13524,11 @@ review the diff before releasing a consumer package.
   message.** Only `Fail` and `Error` were tallied, but `Unavailable` fails the run under `strict`, and the
   `unresolved_dependency` reclassification turns a real validator failure — diagnostic and all — into one.
   That is how 566 snippets across two languages reached the final summary as "283 unresolved dependency"
-  apiece without one line anywhere saying *which* dependency, while the message sat unread on every
+  apiece without one line anywhere saying _which_ dependency, while the message sat unread on every
   result. A language whose every result came back unvalidated also no longer logs like a clean pass.
 - **Go snippets pass an absent options object by address when the binding takes a pointer.** Six of the seven
   `json_object` branches in the Go snippet argument builder consult `options_ptr`; the native-DTO branch that
-  handles a fixture supplying *no* options never did. On any crate whose options parameter is `Option<T>` — a
+  handles a fixture supplying _no_ options never did. On any crate whose options parameter is `Option<T>` — a
   `*T` in the emitted Go signature — every optionless fixture, which is most of them, produced
   `Convert(html, options)` against `func Convert(html string, options *ConversionOptions)` and failed to compile.
 - **Generated snippet bodies no longer open a blank line before the closing fence.** Generators hand the renderer
@@ -13559,10 +13572,10 @@ review the diff before releasing a consumer package.
   too), so the distinction lives in the value. The extractor now follows `Self::new(<literals>)` delegation to
   recover real values, and refuses at validation time when it cannot, with `suppress_validation_codes` as the
   release valve. This is the shape that shipped `DetDbThresh = 0.0f` into generated C# beneath a doc comment
-  reading "default: 0.3". Still conflated: a field initializer that cannot be read *inside* an otherwise-readable
+  reading "default: 0.3". Still conflated: a field initializer that cannot be read _inside_ an otherwise-readable
   struct literal, which remains `Empty`.
 - **`validate versions` distinguishes unresolvable-until-publish drift from stale manifests.** A `Cargo.lock` whose
-  own manifest depends on a workspace crate *from the registry* at exactly the version being released cannot be
+  own manifest depends on a workspace crate _from the registry_ at exactly the version being released cannot be
   refreshed at all until that release is published — cargo cannot resolve `x = "1.15.1"` while the index tops out
   at `1.15.0` — so the lockfile stays pinned to the last published version. That row used to be indistinguishable
   from a chore somebody forgot. It is still a mismatch and still fails `--exit-code`, but it now prints as
@@ -13579,7 +13592,7 @@ review the diff before releasing a consumer package.
   not-found-message entries) and Ruby (`.rbs` signatures). If your `exclude_functions` was silently a no-op, the
   named functions disappear from the generated surface on the next regeneration. That is the configured behaviour,
   but it arrives as a breaking change to the emitted API. **Why it hid for a month**: where a C ABI exposes only
-  the async variant of a function, the async pair is the *only* observable test of the exclusion, so entries naming
+  the async variant of a function, the async pair is the _only_ observable test of the exclusion, so entries naming
   a non-existent sync symbol are unfalsifiable.
 - **Generated binding crates now always carry a `[lints.clippy]` deny block** (`dbg_macro`, `print_stderr`,
   `print_stdout`), instead of emitting one only when a consumer declared `[crates.cargo_lints.clippy]`. Binding
@@ -13596,17 +13609,17 @@ review the diff before releasing a consumer package.
   regeneration. Before a rendered manifest is returned, each requirement is now compared against the one the
   committed manifest declares for the same crate and the higher lower-bound wins. **This makes emitted manifests a
   function of disk state, not of config alone** — deliberately, and it converges in one pass. It also means a
-  consumer pinned *ahead* of what a generated shim compiles against now gets a compile error at the version they
+  consumer pinned _ahead_ of what a generated shim compiles against now gets a compile error at the version they
   chose rather than a silent downgrade. The floor declines to rule rather than guess: a requirement with no lower
   bound (`*`, `<2`), an entry with no `version` key (`foo.workspace = true`, path-only deps), an unparseable
   requirement, or a manifest that is not valid TOML all leave the emitted value untouched.
 
 - **scaffold**: the `[lints.clippy]` rationale alef stamps into every generated binding manifest now carries a
-  `~keep` marker. It did not, so poly's uncomment pass — which runs *between* regenerations and strips any
+  `~keep` marker. It did not, so poly's uncomment pass — which runs _between_ regenerations and strips any
   comment without a marker — deleted it, and the deletion landed in a commit that read as unrelated formatting.
   Where alef overwrites a consumer's own `~keep`-marked rationale above that block (it does; these manifests have
   no comment-preserving merge, unlike `poly.toml`), what replaces it is now at least as durable as what it
-  displaced. This is the mirror image of 0.61.0's fix for alef *leaking* `~keep` into generated output, and does
+  displaced. This is the mirror image of 0.61.0's fix for alef _leaking_ `~keep` into generated output, and does
   not collide with it: `strip_internal_doc_markers` runs only inside `normalize_rustdoc`, on doc comments harvested
   from a consumer's Rust source, never on scaffold-emitted TOML. The literal also no longer carries trailing
   whitespace on every line, which made the in-memory `GeneratedFile` content disagree with the whitespace-normalised
@@ -13629,10 +13642,10 @@ review the diff before releasing a consumer package.
 - **validate**: `alef validate versions` now discovers manifests through git, not through a disk walk, and reports
   which mismatches cannot be fixed in-tree. A consumer at `1.15.1` got five mismatches of which two were real. Two
   rows described `packages/ruby/tmp/ruby/stage/**` — gem-build staging, `tracked=no, ignored=yes` — whose tracked
-  originals were correct. The third was worse: a *tracked* `Cargo.lock` reading `1.15.1` was reported as a
+  originals were correct. The third was worse: a _tracked_ `Cargo.lock` reading `1.15.1` was reported as a
   mismatch while every other `1.15.1` row printed `ok`, because the staged copy of that crate's `Cargo.toml`
   declares the same package name at the previous version, and `cargo_manifest_versions` keys its map by name alone
-  — glob order puts the staged copy last, so it became the *expected* value for the live lockfile. This is the
+  — glob order puts the staged copy last, so it became the _expected_ value for the live lockfile. This is the
   third instance of the same shape (`vendor/`, `deps/`, now build staging), and directory-name blocklists cannot
   close it: `tmp`/`dist`/`build`/`stage` are per-tool names, whereas "not committed" is the property that
   actually separates a consumer's manifests from a build tool's copies. Both the `Cargo.toml` scan and the
@@ -13736,7 +13749,7 @@ fixes are local and the failures are not.
   The fix direction is that the docs renderer must read the emitted binding rather than recompute it.
 - **The remedy, which this codebase already applies well where it applies it at all.** Derive once rather than
   restate — `codegen::c_consumer::export_type_prefix` is the model. Where duplication is unavoidable, pin it with a
-  test that drives *both* derivations and compares the composed output: `assert_error_set_covers_body` scans the Zig
+  test that drives _both_ derivations and compares the composed output: `assert_error_set_covers_body` scans the Zig
   body that was just emitted, and the cgo feature-macro test parses the real generated `cbindgen.toml` rather than a
   copy of it. Enumerate from a registry rather than a hand-written list, and add a control assertion so the test
   cannot pass vacuously. A prose comment asserting that two modules agree cannot fail, and several such comments in
@@ -14019,13 +14032,13 @@ as well as this one; read both.
   stated grounds that `readme::template` and `docs::render` both route content through
   `docs::render::with_html_header`; that is true of READMEs and docs pages and false of fixture snippets, which are
   assembled in `render_snippet_markdown` and never touch `docs::render`. The header now comes from that same
-  emitter rather than a second producer. `marker_comment_style` is untouched — `.md` stays out of the *ownership*
+  emitter rather than a second producer. `marker_comment_style` is untouched — `.md` stays out of the _ownership_
   predicate, since adding it there would freeze every unmarked `.md` in every consumer repo. Note the placement has
   zero slack: front matter is 8 lines, the header lands on line 10, and the marker scan window is 10, so a ninth
   front-matter field would silently restore the deadlock with the marker still in the file. Files already committed
   without a marker are not unfrozen by this and still need adoption or regeneration from absent.
 - **scaffold/ownership**: stop minting ownership from byte-equality alone. Four write paths recorded a file as
-  alef-owned whenever its bytes already matched generated output, *before* any ownership check ran — the rejected
+  alef-owned whenever its bytes already matched generated output, _before_ any ownership check ran — the rejected
   content-equivalence predicate, relocated from a predicate into the record. A hand-written file that coincided with
   generated output silently acquired permanent overwrite permission, and the run that granted it changed nothing
   observable, which is why a test asserting only on file contents and the changed count passed throughout.
@@ -14082,7 +14095,7 @@ as well as this one; read both.
 - **backends/php**: emit `from_json` and the flat-field accessors in `.phpstub` output for tagged data enums. The
   runtime emits `from_json` unconditionally for every such enum plus a readonly property per flat field, while the
   stub declared neither — six enums in one consumer repo, three in another, two of them rendering as literally
-  empty classes. The stub gate is `is_tagged_data_enum` alone and deliberately *not* the crate-level serde probe
+  empty classes. The stub gate is `is_tagged_data_enum` alone and deliberately _not_ the crate-level serde probe
   used for structs: the flat-enum mirror's serde derives are hardcoded in its template rather than gated, so keying
   the stub on the probe would reintroduce the same divergence in serde-less crates. Accessors are declared as
   properties rather than methods because ext-php-rs registers `#[php(getter)] fn get_x` as a property named `x`
@@ -14181,11 +14194,11 @@ as well as this one; read both.
   bailed before the failure check further down was ever reached — a consumer investigating "N downgraded" never
   learned the run had failed outright. Every `ValidationResult` now carries a `downgrade_reason`
   (`Declared`/`Annotation`/`ValidatorCapability`/`Environment`), and the strict-failure and capability-capped-warning
-  messages group by that reason as well as by language, so a consumer sees *why* a level differs, not just that it
+  messages group by that reason as well as by language, so a consumer sees _why_ a level differs, not just that it
   does.
 - **snippets/sessions**: log a `tracing::error!` naming the target and language whenever
   `prepare_sessions_isolated` fails to prepare a validation session. Every snippet aimed at a failed target silently
-  became a `SnippetStatus::Error` downstream with no other signal that the *target*, not the individual snippets, was
+  became a `SnippetStatus::Error` downstream with no other signal that the _target_, not the individual snippets, was
   what broke — this module had no `tracing::` calls at all before.
 - **snippets/batching**: make the batch/fallback dispatch path observable. A language whose validator never overrides
   `validate_batch_in_session` (the default implementation always returns `None`) was still logged
@@ -14206,7 +14219,7 @@ as well as this one; read both.
   writes at its top level, so it accumulated one leftover file per distinct snippet ever validated under that
   fingerprint. A consumer-configured `before` command that builds the whole module from `working_directory` (`mvn
   package`, for a Java session) runs once per session, before any of that run's own snippets are written, so the only
-  way it could trip over bad scratch content was a leftover from a *previous* run — and one bad leftover then failed
+  way it could trip over bad scratch content was a leftover from a _previous_ run — and one bad leftover then failed
   session preparation and stamped every snippet in the session `SnippetStatus::Error`, turning one bad snippet into
   an entire language going dark.
 - **docs**: stop discarding every already-rendered API reference page when a later docs-stage step fails.
@@ -14219,7 +14232,7 @@ as well as this one; read both.
   `generate_docs_stage` now returns `(Vec<GeneratedFile>, anyhow::Result<()>)`: callers write the pages unconditionally
   and only then propagate the error.
 - **scaffold**: fix `detect_workspace_inheritance`, which never detected anything. It used
-  `contents.parse::<toml::Value>()`, but `toml` 1.x's `FromStr for Value` parses a bare *value*, not a document, so
+  `contents.parse::<toml::Value>()`, but `toml` 1.x's `FromStr for Value` parses a bare _value_, not a document, so
   it failed at `[workspace]` on every real Cargo.toml and silently returned an all-false result. Every binding-crate
   emitter that consults it (ffi, php, ruby, node, python, dart) therefore emitted a literal `version = "…"` instead
   of `version.workspace = true`, and likewise dropped `readme`/`keywords`/`categories`/`license` inheritance, so
@@ -14443,7 +14456,7 @@ as well as this one; read both.
   defined." Snippets now build the client with just the API key, matching the PHP, Ruby, Go, and TypeScript emitters,
   which likewise omit the mock-server `baseUrl` from their doc snippets.
 - **Python snippets**: import every symbol the emitted snippet body references. Import candidates were
-  computed only when a fixture group held at least one fixture *not* skipped for Python, but a docs
+  computed only when a fixture group held at least one fixture _not_ skipped for Python, but a docs
   snippet is emitted for every fixture regardless of skip status and lifts its import block out of that
   same rendered test file. A Python-skipped fixture therefore produced a snippet whose body called the
   configured client factory and constructed the request type while importing neither, and snippet
@@ -14475,7 +14488,7 @@ as well as this one; read both.
   when the compiled `#[napi(object)]` struct is actually one type with every variant's field present as an
   optional property (e.g. `{ role: 'system' | 'user'; system?: SystemMessage; user?: UserMessage }`).
 - **napi**: dispatch the `.d.ts` enum arm on the enum's actual serde representation rather than on
-  whether any variant carries a payload. `is_data_enum` gated on `serde_tag.is_some()` *and* at least
+  whether any variant carries a payload. `is_data_enum` gated on `serde_tag.is_some()` _and_ at least
   one variant having fields, and was the arm's only switch, so two representations fell through to the
   plain string-enum branch and silently lost their wire shape. An internally-tagged enum whose variants
   are all unit variants serializes as `{"kind":"A"}`, not the bare string `"A"`; the glue generator
@@ -14489,7 +14502,7 @@ as well as this one; read both.
   (`php -l`, `ruby -c`, `Code.string_to_quoted`) while the validator declared `max_level: Run`, so a
   snippet referencing an undefined class, constant, or module passed as a `typecheck` result — the entire
   population of typecheck passes for these three languages was unverified. A validator can now report,
-  through a new `achievable_level` hook, the deepest level its *current environment* actually backs,
+  through a new `achievable_level` hook, the deepest level its _current environment_ actually backs,
   separately from `max_level`'s fixed per-language ceiling; a `typecheck` request for these three
   languages now reports `effective_level: syntax` and counts as `downgraded`, which a strict run treats
   as incomplete coverage instead of a pass. No zero-config real type-checker exists for any of the three
@@ -14583,7 +14596,7 @@ as well as this one; read both.
   while the per-fixture branch in `spec_file.rs` decided what to put in it using one that included it. A category
   whose fixtures were all streaming was therefore dropped whole — no file — even though the ruby streaming emitter
   renders those fixtures fully. Nothing downstream notices an absent category: `alef verify` walks emitted markers,
-  the empty-category check in `e2e/validate.rs` only fires when *every* configured language skips a category, and
+  the empty-category check in `e2e/validate.rs` only fires when _every_ configured language skips a category, and
   `fixture_inclusion` never consults an emitter's capability. Both callers now share one predicate so they cannot
   drift apart again, and a category that genuinely renders nothing executable is logged instead of vanishing.
 - **generate**: run the converging formatting pass on `alef all`, so a full regen lands committable. `alef all`
@@ -14674,12 +14687,12 @@ as well as this one; read both.
   snippets regressed or from what level. A real run reported 261 downgrades with no entry point to any of them.
   Strict failures (downgraded, unavailable, and failed/errored) now append a per-language tally with up to three
   sample ids and their `requested -> effective` transition, and say how many were elided. The validation report
-  configured by `report_output` is also written *before* the strict bails rather than after: a run that fails
+  configured by `report_output` is also written _before_ the strict bails rather than after: a run that fails
   strict mode is precisely the run whose report is needed, and emitting it afterwards meant the artifact was never
   produced in that case.
 - **e2e/format**: make generated output reproducible when a formatter fails. Languages were collected into a
   `HashSet` and formatted in its iteration order, which is randomly seeded per instance, and the loop aborted on
-  the first failure with `?`. Together those meant one failing language left a *different, arbitrary* subset of
+  the first failure with `?`. Together those meant one failing language left a _different, arbitrary_ subset of
   the remaining languages unformatted on every run: regenerating an unchanged tree produced different bytes.
   Observed on a consumer whose registry-mode Go test app cannot pass `go mod tidy` before its version is
   published — two consecutive `alef all --clean` runs differed in 143 files, the next pair in 47, all under
@@ -14692,7 +14705,7 @@ as well as this one; read both.
 - **ffi/scaffold**: declare every feature named by a `#[cfg(feature = "X")]` gate the codegen emits into the
   generated FFI crate. Cargo features are per-crate, so a wrapper whose `[features]` table forwards only
   `full = ["<core>/full"]` never defines `X` itself, even when `full` enables `X` on the core dependency. The
-  emitted gate was therefore unsatisfiable under *every* feature selection: `rustc` reported it as an
+  emitted gate was therefore unsatisfiable under _every_ feature selection: `rustc` reported it as an
   `unexpected cfg condition value` warning and silently dropped the item, while `cbindgen` — which does not
   evaluate the gate — kept declaring it in the header. The crate still built with exit 0, so the failure surfaced
   only downstream, as a link error or `dlsym` miss for every C-ABI consumer against a header that promises symbols
@@ -15094,7 +15107,7 @@ as well as this one; read both.
   pass.
 - **docs**: stop idiom-translating rustdoc intra-doc link targets. `rust_links_to_plain` only degraded links whose
   text began with a backtick, so a plain-text intra-doc link fell through to `rust_paths_to_dot_notation`, whose
-  blanket `::` → `.` substitution rewrote the link *target* into a relative Markdown link that resolves nowhere: 26
+  blanket `::` → `.` substitution rewrote the link _target_ into a relative Markdown link that resolves nowhere: 26
   MD057 errors across 13 reference pages on one consumer. Both passes were individually reasonable and wrong in
   composition. Links are now degraded only when the target is identifier-shaped and is not anchored, schemed,
   slash-bearing or `.md`/`.html`-suffixed, and tests pin both directions.
@@ -15886,7 +15899,7 @@ as well as this one; read both.
   Because `swift test` runs every class in one process and `setUp` only spawns when `SUT_URL` is
   unset, the spawning class also clears `SUT_URL` on teardown so the next class spawns its own
   harness rather than addressing the one just killed; an externally supplied `SUT_URL` is left
-  untouched. An orphan surviving on the fixed port also silently redirected *other* languages' e2e
+  untouched. An orphan surviving on the fixed port also silently redirected _other_ languages' e2e
   suites at the wrong server, since every generated suite probes the port without verifying
   ownership. (`src/e2e/codegen/swift/test_file.rs`)
 
@@ -15991,7 +16004,7 @@ as well as this one; read both.
 
 - **MSRV raised to 1.88.** The declared 1.85 floor was never real: `zip` 8.6 requires 1.88 and
   `criterion` 0.8.2 requires 1.86. Because `cargo upgrade` is MSRV-aware, the false floor made it
-  propose *downgrades* (`libloading` 0.9→0.8, `zip` 8→7, `criterion` 0.8→0.7) instead of upgrades,
+  propose _downgrades_ (`libloading` 0.9→0.8, `zip` 8→7, `criterion` 0.8→0.7) instead of upgrades,
   so dependency maintenance had to route around it with `--ignore-rust-version`. Raising the floor
   also unlocks clippy's let-chain `collapsible_if` suggestions, applied across 868 sites in 250
   files. Consumers building alef from source now need Rust 1.88 or newer. (`Cargo.toml`)
@@ -16133,13 +16146,13 @@ as well as this one; read both.
   recipes ran bare `pnpm up -r` (and `pnpm up --latest -r -w`). With pnpm's default
   `auto-install-peers`/`dedupe-peer-dependents`, `pnpm up` promotes the optional peer deps of
   installed packages (e.g. napi-rs's `@emnapi/core`, `@emnapi/runtime`, `@octokit/core`, `typanion`)
-  into the project's own `dependencies` and stamps them with the *workspace* version — so every
+  into the project's own `dependencies` and stamps them with the _workspace_ version — so every
   update rewrote `package.json` with bogus, version-mismatched dependencies. Both recipes now pass
   `--config.auto-install-peers=false --config.dedupe-peer-dependents=false`, so only the real,
   declared dependency ranges are bumped. (`src/core/config/update_defaults.rs`)
 
 - **PHP streaming methods are emitted in adapter-declaration order.** The PHP backend collected the
-  streaming method keys into an `AHashSet` and then *iterated* it to emit the `#[php_impl]` methods —
+  streaming method keys into an `AHashSet` and then _iterated_ it to emit the `#[php_impl]` methods —
   the only place in the backend where a hash container drove output order. ahash seeds itself per
   process, so regenerating an unchanged tree could swap two streaming methods in the generated Rust
   binding, producing a spurious diff and an intermittently red `alef verify` freshness gate. The keys
@@ -16280,7 +16293,7 @@ as well as this one; read both.
   `dart_init_prologue_replacement.jinja`, rendered into the generated bridge crate's `build.rs`.
   Within alef's own pipeline the `format!` variant always wins — a `post_build` FRB regeneration
   clobbers `build.rs`'s patch before `FrbDartSealedVariants` runs — and that variant only ever
-  *read* the versioned cache, so a cache miss threw `StateError` even though
+  _read_ the versioned cache, so a cache miss threw `StateError` even though
   `nativeDownloadAndCacheLibrary()` was defined and exported for exactly that case. Both call
   sites now render the one template, which keeps the `format!` variant's improvements
   (absolute-path `dlopen`, the `Platform.script` package-root fallback, the descriptive miss) and
@@ -16381,7 +16394,7 @@ could actually install.
 
 - **Python: a field whose name matches a method is an attribute again, not a bound method.** When a
   core type declared both a public field and a same-named inherent method, the PyO3 backend emitted
-  a `#[pyo3(get)]` getter *and* a `#[pymethods]` wrapper. The wrapper is registered last and kills
+  a `#[pyo3(get)]` getter _and_ a `#[pymethods]` wrapper. The wrapper is registered last and kills
   the getter, so `config.providers` silently returned a bound method while the generated stub and
   the constructor keyword both promised a list. The method wrapper is now skipped and the attribute
   wins, matching every other binding. Any caller written against the accidental `config.providers()`
@@ -16455,7 +16468,7 @@ could actually install.
 ### Fixed
 
 - **The generated PHP e2e `composer.json` uses the configured namespace verbatim as its PSR-4
-  prefix.** The autoload key was re-derived from the *composer package name* by splitting it on
+  prefix.** The autoload key was re-derived from the _composer package name_ by splitting it on
   `-` and upper-camel-casing each part, so `xberg/html-to-markdown` produced the three-segment
   prefix `Html\To\Markdown\` while the emitted PHP declared the one-segment `namespace
   HtmlToMarkdown;`. The prefix never matched, Composer never autoloaded the facade class, and
@@ -17193,7 +17206,7 @@ could actually install.
   binding — `wasm-target`, which does not enable `tree-sitter`) still documented the gated types,
   struct fields, enum variants, and functions, diverging from the surface the binding actually
   compiles. `generate_lang_doc` now filters the surface through the new
-  `ApiSurface::with_cfg_filtered_deep` — which drops cfg-gated *members* (fields, enum variants,
+  `ApiSurface::with_cfg_filtered_deep` — which drops cfg-gated _members_ (fields, enum variants,
   variant fields), not just top-level items — using each backend's real effective feature set
   (Swift/Dart force-enable every cfg-referenced feature minus `excluded_default_features`; other
   backends use their configured feature list). `cfg_feature_satisfied` gains three-valued (Kleene)
@@ -18261,7 +18274,7 @@ could actually install.
 - **extendr (R): skip per-variant factory constructors whose fields cannot cross the extendr input boundary.**
   A tagged data enum (e.g. `NodeContent`) generates a `_factory_<variant>` `#[extendr]` constructor per
   struct variant. When a variant field was a Named DTO (`grid: TableGrid`) or `Vec<DTO>`
-  (`entries: Vec<MetadataEntry>`), the constructor took it *by value*, which the `#[extendr]` proc-macro
+  (`entries: Vec<MetadataEntry>`), the constructor took it _by value_, which the `#[extendr]` proc-macro
   cannot accept (`error[E0277]: T: TryFrom<&Robj> not satisfied`) — extendr derives `TryFrom<&Robj>` only
   for `&T`, never owned `T`, and has no R-list conversion for `Vec<DTO>`. `gen_extendr_enum_variant_constructors`
   and `extendr_enum_variant_constructor_registrations` now skip such variants (predicate
@@ -18312,17 +18325,17 @@ could actually install.
 
 ### Trait-callback host returns accept the native binding object across the dynamic backends
 
-  (pyo3, magnus, php, extendr).** Host-implementable trait callbacks already received native
-  arguments (#142/#143), but the return value was still marshalled through a mapping/JSON path that
-  rejected the binding's native result object even though the generated host interface advertised
-  that type. Each dynamic backend's return path now tries the native object first
-  (`extract::<Binding>()` / `TryConvert` / `FromZval` / `ExternalPtr` unwrap) and converts via
-  `From<Binding> for Core`, falling back to the existing dict/array/hash/JSON path. The native path
-  is gated on the binding→core conversion actually being generated (`convertible_types`), and extendr
-  additionally gates on extendr-representability so non-representable rich types keep the JSON path. A
-  shared `native_marshalled_struct_returns` classifier mirrors the param-side allowlist. On pyo3 the
-  Protocol method also changes from `async def` to `def`, matching the `spawn_blocking` bridge that
-  never awaited it. Resolves #153.
+(pyo3, magnus, php, extendr).** Host-implementable trait callbacks already received native
+arguments (#142/#143), but the return value was still marshalled through a mapping/JSON path that
+rejected the binding's native result object even though the generated host interface advertised
+that type. Each dynamic backend's return path now tries the native object first
+(`extract::<Binding>()` / `TryConvert` / `FromZval` / `ExternalPtr` unwrap) and converts via
+`From<Binding> for Core`, falling back to the existing dict/array/hash/JSON path. The native path
+is gated on the binding→core conversion actually being generated (`convertible_types`), and extendr
+additionally gates on extendr-representability so non-representable rich types keep the JSON path. A
+shared `native_marshalled_struct_returns` classifier mirrors the param-side allowlist. On pyo3 the
+Protocol method also changes from `async def` to `def`, matching the `spawn_blocking` bridge that
+never awaited it. Resolves #153.
 
 ### Fixed
 

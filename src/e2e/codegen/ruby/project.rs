@@ -214,8 +214,6 @@ pub(super) fn render_gemfile(
         crate::alef_context! {
             gem_line => gem_line,
             rspec => tv::gem::RSPEC_E2E,
-            rubocop => tv::gem::RUBOCOP_E2E,
-            rubocop_rspec => tv::gem::RUBOCOP_RSPEC_E2E,
             faraday => tv::gem::FARADAY,
         },
     )
@@ -372,7 +370,7 @@ mod tests {
     use crate::e2e::config::DependencyMode;
 
     // `render_gemfile` returns the *whole* rendered Gemfile, including dev
-    // dependencies (rspec/rubocop/rubocop-rspec) that legitimately use `~>`
+    // dependencies (rspec, faraday) that legitimately use `~>`
     // pessimistic ranges from `tv::gem::*_E2E`. Scan for the target gem's own
     // line rather than the full output, or those dev-dep pins always trip a
     // whole-file `~>` check regardless of what the target gem's line says. ~keep
@@ -412,5 +410,19 @@ mod tests {
     fn render_gemfile_local_uses_path_dependency() {
         let out = render_gemfile("my_gem", "../my_gem", "1.2.3", DependencyMode::Local);
         assert!(out.contains("gem 'my_gem', path: '../my_gem'"), "got: {out}");
+    }
+
+    #[test]
+    fn render_gemfile_leaves_ruby_linting_to_poly() {
+        let out = render_gemfile("my_gem", "", "1.2.3", DependencyMode::Registry);
+        assert!(!out.contains("rubocop"), "got: {out}");
+    }
+
+    #[test]
+    fn rubocop_config_turns_off_metrics_and_fixture_bound_cops_for_generated_specs() {
+        let config: serde_json::Value = serde_saphyr::from_str(&render_rubocop_yaml()).expect("valid YAML");
+        for cop in ["Metrics", "Style/NumericPredicate", "Layout/LineLength"] {
+            assert_eq!(config[cop]["Enabled"].as_bool(), Some(false), "{cop}");
+        }
     }
 }
