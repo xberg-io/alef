@@ -53,6 +53,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   their receiver (the handle counts as consumed once the call is made, cancelled or not), async functions
   returning an optional scalar, and split-byte `_owned` and batch wrappers (#1244). The C ABI gains
   `_owned_cancellable` and `_cancellable_has_result` symbols.
+  Still without one: Node streaming calls and service entry points; the Node `*Async` variants of synchronous
+  functions, whose Rust call cannot be stopped once it runs; and Java and C# options-field-bridge and
+  trait-bridge wrappers.
 
 ### Fixed
 
