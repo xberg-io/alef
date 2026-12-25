@@ -754,6 +754,13 @@ fn build_primitive_result_cast(ty: &TypeRef, returns_ref: bool) -> String {
             }
         }
         TypeRef::Path => ".display().to_string()".to_string(),
+        TypeRef::Duration => ".as_millis() as i64".to_string(),
+        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Duration) => {
+            ".map(|d| d.as_millis() as i64)".to_string()
+        }
+        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Vec(element) if matches!(element.as_ref(), TypeRef::Duration)) => {
+            ".map(|v| v.iter().map(|d| d.as_millis() as i64).collect::<Vec<_>>())".to_string()
+        }
         TypeRef::String | TypeRef::Char => ".to_string()".to_string(),
         TypeRef::Optional(inner)
             if matches!(inner.as_ref(), TypeRef::String | TypeRef::Path | TypeRef::Char) && returns_ref =>
@@ -776,6 +783,7 @@ fn build_primitive_result_cast(ty: &TypeRef, returns_ref: bool) -> String {
                 TypeRef::Path => {
                     format!(".{iter_method}().map(|p| p.to_string_lossy().into_owned()).collect::<Vec<_>>()")
                 }
+                TypeRef::Duration => format!(".{iter_method}().map(|d| d.as_millis() as i64).collect::<Vec<_>>()"),
                 TypeRef::String | TypeRef::Char => {
                     format!(".{iter_method}().map(|s| s.to_string()).collect::<Vec<_>>()")
                 }

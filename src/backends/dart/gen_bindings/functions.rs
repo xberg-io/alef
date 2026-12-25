@@ -135,19 +135,21 @@ pub(super) fn emit_function(
             },
         ));
         super::unsigned::emit_checks(f, type_defs, enums, out);
+        let call = format!("await rust_bridge.{fn_name}({call_args_str})");
+        let (optional_call, expression) = returned_value(&effective_return_type(f, type_defs), call);
         out.push_str(&template_env::render(
             "function_await_return.jinja",
             crate::alef_context! {
-                fn_name => fn_name.as_str(),
-                call_args_str => call_args_str.as_str(),
+                optional_call => optional_call,
+                expression => expression,
             },
         ));
         out.push_str("  }\n");
     }
 }
 
-/// The `Future<T>` return type of a facade function.
-fn future_return_type(f: &FunctionDef, type_defs: &[TypeDef], imports: &mut BTreeSet<String>) -> String {
+/// The type the bridge function returns.
+fn effective_return_type(f: &FunctionDef, type_defs: &[TypeDef]) -> TypeRef {
     // A `&mut T` DTO writeback function's IR `return_type` still records the original
     // `Unit` -- extraction is unchanged -- but the FRB bridge fn this facade method
     // delegates to now returns `T` (see `gen_rust_crate::bridge_fn`). The facade must
@@ -158,9 +160,34 @@ fn future_return_type(f: &FunctionDef, type_defs: &[TypeDef], imports: &mut BTre
         .filter(|t| t.is_opaque)
         .map(|t| t.name.clone())
         .collect();
-    let effective_return_type =
-        crate::codegen::mut_writeback::effective_return_type(&f.params, &f.return_type, &opaque_types)
-            .unwrap_or_else(|| f.return_type.clone());
+    crate::codegen::mut_writeback::effective_return_type(&f.params, &f.return_type, &opaque_types)
+        .unwrap_or_else(|| f.return_type.clone())
+}
+
+/// The facade's `return` expression for the bridge `call`, converting the bridge's milliseconds back
+/// into `Duration`. The first element is the call to bind to `alefMillis` when it may be null.
+fn returned_value(ty: &TypeRef, call: String) -> (Option<String>, String) {
+    let is_duration_list =
+        |ty: &TypeRef| matches!(ty, TypeRef::Vec(element) if matches!(element.as_ref(), TypeRef::Duration));
+    let list = |value: &str| format!("[for (final ms in {value}) Duration(milliseconds: ms.toInt())]");
+    match ty {
+        TypeRef::Duration => (None, format!("Duration(milliseconds: {call})")),
+        ty if is_duration_list(ty) => (None, list(&call)),
+        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Duration) => (
+            Some(call),
+            "alefMillis == null ? null : Duration(milliseconds: alefMillis)".to_string(),
+        ),
+        TypeRef::Optional(inner) if is_duration_list(inner) => (
+            Some(call),
+            format!("alefMillis == null ? null : {}", list("alefMillis")),
+        ),
+        _ => (None, call),
+    }
+}
+
+/// The `Future<T>` return type of a facade function.
+fn future_return_type(f: &FunctionDef, type_defs: &[TypeDef], imports: &mut BTreeSet<String>) -> String {
+    let effective_return_type = effective_return_type(f, type_defs);
     if matches!(effective_return_type, TypeRef::Unit) {
         "Future<void>".to_string()
     } else {

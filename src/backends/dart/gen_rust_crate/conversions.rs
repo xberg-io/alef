@@ -174,7 +174,7 @@ pub(crate) fn frb_rust_type_inner_with_source(
 
 /// A `Duration` parameter, or a vector of them, arrives as signed milliseconds. `None` for any
 /// other parameter.
-fn duration_call_arg(p: &ParamDef) -> Option<String> {
+pub(super) fn duration_call_arg(p: &ParamDef) -> Option<String> {
     let name = &p.name;
     let (ty, optional) = match &p.ty {
         TypeRef::Optional(inner) => (inner.as_ref(), true),

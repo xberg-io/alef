@@ -1,1 +1,2 @@
-    return await rust_bridge.{{ fn_name }}({{ call_args_str }});
+{% if optional_call %}    final alefMillis = {{ optional_call }};
+{% endif %}    return {{ expression }};

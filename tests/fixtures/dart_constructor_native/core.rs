@@ -126,3 +126,48 @@ pub fn echo_waits(waits: Vec<Duration>) -> String {
 pub fn echo_borrowed_waits(waits: &[Duration]) -> String {
     format!("{:?}", waits.iter().map(Duration::as_millis).collect::<Vec<_>>())
 }
+
+pub fn twice(wait: Duration) -> Duration {
+    wait * 2
+}
+
+pub async fn twice_later(wait: Duration) -> Duration {
+    wait * 2
+}
+
+pub fn checked_twice(wait: Duration) -> Result<Duration, String> {
+    Ok(wait * 2)
+}
+
+pub fn maybe_twice(wait: Option<Duration>) -> Option<Duration> {
+    wait.map(|wait| wait * 2)
+}
+
+pub fn each_twice(waits: Vec<Duration>) -> Vec<Duration> {
+    waits.into_iter().map(|wait| wait * 2).collect()
+}
+
+pub struct Stopwatch {
+    lap: Duration,
+}
+
+impl Stopwatch {
+    pub fn lap(&self) -> Duration {
+        self.lap
+    }
+    pub fn lap_after(&self, extra: Duration) -> Duration {
+        self.lap + extra
+    }
+    pub fn maybe_lap(&self) -> Option<Duration> {
+        Some(self.lap)
+    }
+    pub fn laps(&self) -> Vec<Duration> {
+        vec![self.lap, self.lap * 2]
+    }
+}
+
+pub fn open_stopwatch() -> Stopwatch {
+    Stopwatch {
+        lap: Duration::from_millis(5),
+    }
+}

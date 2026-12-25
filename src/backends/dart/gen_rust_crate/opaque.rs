@@ -366,6 +366,9 @@ fn emit_static_opaque_method_body(
         .params
         .iter()
         .map(|p| {
+            if let Some(argument) = conversions::duration_call_arg(p) {
+                return argument;
+            }
             let param_name = &p.name;
             match &p.ty {
                 TypeRef::Named(mirror_name) => {
@@ -542,6 +545,9 @@ fn emit_opaque_method_body(
         .params
         .iter()
         .map(|p| {
+            if let Some(argument) = conversions::duration_call_arg(p) {
+                return argument;
+            }
             let param_name = &p.name;
             match &p.ty {
                 TypeRef::Named(mirror_name) => {
@@ -709,6 +715,7 @@ fn build_opaque_return_wrap(ty: &TypeRef, returns_ref: bool) -> String {
             }
         }
         TypeRef::Bytes => "|v| v.to_vec()".to_string(),
+        TypeRef::Duration => "|v| v.as_millis() as i64".to_string(),
         TypeRef::String if returns_ref => "|v: &str| v.to_string()".to_string(),
         TypeRef::Path => {
             if returns_ref {
@@ -724,6 +731,7 @@ fn build_opaque_return_wrap(ty: &TypeRef, returns_ref: bool) -> String {
             TypeRef::Named(mirror_name) => {
                 format!("|v| v.into_iter().map({mirror_name}::from).collect::<Vec<_>>()")
             }
+            TypeRef::Duration => "|v| v.iter().map(|d| d.as_millis() as i64).collect::<Vec<_>>()".to_string(),
             TypeRef::String if returns_ref => {
                 "|v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>()".to_string()
             }
@@ -738,6 +746,7 @@ fn build_opaque_return_wrap(ty: &TypeRef, returns_ref: bool) -> String {
             }
             TypeRef::String if returns_ref => "|v: Option<&str>| v.map(|s| s.to_string())".to_string(),
             TypeRef::Bytes => "|v: Option<_>| v.map(|b| b.to_vec())".to_string(),
+            TypeRef::Duration => "|v: Option<_>| v.map(|d| d.as_millis() as i64)".to_string(),
             _ => String::new(),
         },
         TypeRef::Primitive(prim) => match prim {

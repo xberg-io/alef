@@ -1,3 +1,5 @@
+import 'dart:io' show exit;
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart' show ExternalLibrary, Int64List;
 import 'lib/src/range_sample.dart';
 import 'lib/src/range_sample_bridge_generated/frb_generated.dart';
@@ -60,6 +62,22 @@ Future<void> main(List<String> args) async {
   await accepts('duration list', () => RangeSampleBridge.echoWaits([const Duration(milliseconds: 12)]), '[12]');
   await accepts('borrowed duration list', () => RangeSampleBridge.echoBorrowedWaits([const Duration(milliseconds: 13)]), '[13]');
 
+  Duration ms(int count) => Duration(milliseconds: count);
+  String inMs(Iterable<Duration> durations) => durations.map((duration) => duration.inMilliseconds).join(',');
+  await accepts('duration return', () async => inMs([await RangeSampleBridge.twice(ms(3))]), '6');
+  await accepts('async duration return', () async => inMs([await RangeSampleBridge.twiceLater(ms(4))]), '8');
+  await accepts('fallible duration return', () async => inMs([await RangeSampleBridge.checkedTwice(ms(5))]), '10');
+  await accepts('optional duration return', () async => inMs([(await RangeSampleBridge.maybeTwice(wait: ms(6)))!]), '12');
+  await accepts('absent duration return', () async => '${await RangeSampleBridge.maybeTwice()}', 'null');
+  await accepts('duration list return', () async => inMs(await RangeSampleBridge.eachTwice([ms(7), ms(8)])), '14,16');
+
+  // A handle's methods are flutter_rust_bridge's own and count in milliseconds.
+  final watch = await RangeSampleBridge.openStopwatch();
+  await accepts('method duration return', () async => '${await watch.lap()}', '5');
+  await accepts('method duration argument', () async => '${await watch.lapAfter(extra: 4)}', '9');
+  await accepts('method optional duration return', () async => '${await watch.maybeLap()}', '5');
+  await accepts('method duration list return', () async => '${await watch.laps()}', '[5, 10]');
+
   String usize(String name) => '`$name` is outside the valid usize range';
   String millis(String name) => '`$name` is outside the valid u64 range';
   await rejects('usize field', () => RangeSampleBridge.describeLimits(limits(maxItems: -1)), usize('max_items'));
@@ -89,7 +107,14 @@ Future<void> main(List<String> args) async {
   await rejects('nested u64', () => RangeSampleBridge.describeJob(Job(limits: limits(maxBytes: -BigInt.one))), '`max_bytes`');
   await rejects('u64 argument', () => RangeSampleBridge.echoWide(-BigInt.one), '`wide`');
 
+  // The flutter_rust_bridge functions under the facade report the name too.
+  await rejects('raw u64 argument', () => echoWide(wide: -BigInt.one), '`wide`');
+  await rejects('raw u64 field', () => describeLimits(limits: limits(maxBytes: -BigInt.one)), '`maxBytes`');
+
   print(failures.join('\n'));
   if (failures.isNotEmpty) throw StateError('${failures.length} of $checked range cases failed');
   print('range_cases=$checked');
+  // A raw call that fails while encoding leaves flutter_rust_bridge's reply port open, which would
+  // keep the VM alive.
+  exit(0);
 }

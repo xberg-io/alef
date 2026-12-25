@@ -16,8 +16,28 @@ pub(super) fn check_unsigned_before_encoding(source: &str) -> String {
     {
         return rewritten;
     }
+    let rewritten = name_encoded_values(&rewritten);
     let helper = crate::backends::dart::template_env::render("dart_u64_codec_guard.jinja", crate::alef_context! {});
     format!("{rewritten}\n{helper}")
+}
+
+/// FRB's generated encoders pass each argument and field to the writer anonymously. Check it at the
+/// call, where its name is still known, so a raw bridge call reports which value was out of range.
+fn name_encoded_values(source: &str) -> String {
+    static ENCODE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"sse_encode_(u_64|usize)\((self\.)?([A-Za-z_]\w*), serializer\)")
+            .expect("valid encoder pattern")
+    });
+    ENCODE
+        .replace_all(source, |found: &regex::Captures<'_>| {
+            let (writer, owner, name) = (&found[1], found.get(2).map_or("", |m| m.as_str()), &found[3]);
+            // A list element or a writer's own value has no name a caller would know.
+            if owner.is_empty() && matches!(name, "self" | "item") {
+                return found[0].to_string();
+            }
+            format!("sse_encode_{writer}(_alefCheckNamedU64({owner}{name}, '{name}'), serializer)")
+        })
+        .into_owned()
 }
 
 #[cfg(test)]
@@ -39,5 +59,20 @@ mod tests {
         assert!(guarded.contains(signed));
         assert_eq!(check_unsigned_before_encoding(&guarded), guarded);
         assert_eq!(check_unsigned_before_encoding(signed), signed);
+    }
+
+    #[test]
+    fn should_name_the_argument_or_field_when_a_raw_call_encodes_a_u64() {
+        let source = "serializer.buffer.putBigUint64(self);\n\
+            sse_encode_u_64(wide, serializer);\n\
+            sse_encode_u_64(self.maxBytes, serializer);\n\
+            sse_encode_u_64(self, serializer);\n\
+            sse_encode_u_64(item, serializer);\n";
+        let guarded = check_unsigned_before_encoding(source);
+        assert!(guarded.contains("sse_encode_u_64(_alefCheckNamedU64(wide, 'wide'), serializer);"));
+        assert!(guarded.contains("sse_encode_u_64(_alefCheckNamedU64(self.maxBytes, 'maxBytes'), serializer);"));
+        assert!(guarded.contains("sse_encode_u_64(self, serializer);"));
+        assert!(guarded.contains("sse_encode_u_64(item, serializer);"));
+        assert_eq!(check_unsigned_before_encoding(&guarded), guarded);
     }
 }

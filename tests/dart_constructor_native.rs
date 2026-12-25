@@ -133,7 +133,7 @@ fn drive(script: &str) -> String {
 #[ignore = "requires Dart and flutter_rust_bridge_codegen 2.13.0"]
 fn should_reject_out_of_range_numbers_from_dart_naming_the_field() {
     let output = drive(include_str!("fixtures/dart_constructor_native/range.dart"));
-    assert!(output.ends_with("range_cases=28\n"), "{output}");
+    assert!(output.ends_with("range_cases=40\n"), "{output}");
 }
 
 #[test]
