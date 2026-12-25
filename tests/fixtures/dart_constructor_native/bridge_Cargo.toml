@@ -1,0 +1,11 @@
+[package]
+name = "range-sample-dart"
+version = "1.0.0"
+edition = "2024"
+[lib]
+crate-type = ["cdylib"]
+[dependencies]
+flutter_rust_bridge = "=2.13.0"
+serde_json = "1"
+range_sample = { package = "range-sample", path = "../core" }
+[workspace]

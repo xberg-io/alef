@@ -438,7 +438,7 @@ fn dart_call_arg_with_mirror_transmute(
     if let TypeRef::Vec(inner) = &p.ty
         && p.is_ref
         && !p.optional
-        && !matches!(inner.as_ref(), TypeRef::Named(_))
+        && !matches!(inner.as_ref(), TypeRef::Named(_) | TypeRef::Duration)
     {
         if matches!(inner.as_ref(), TypeRef::String) && p.vec_inner_is_ref {
             return format!("&{name}.iter().map(|s| s.as_str()).collect::<Vec<_>>()");

@@ -221,10 +221,7 @@ fn function_call_args(
             .params
             .iter()
             .filter(|p| !is_optional_config_param(p, type_defs, enums))
-            .map(|p| {
-                let ident = dart_safe_ident(&p.name.to_lower_camel_case());
-                format!("{ident}: {ident}")
-            })
+            .map(forwarded_arg)
             .collect();
         let config_arg = format!("config: config ?? {default_expr}");
         if non_config.is_empty() {
@@ -233,14 +230,32 @@ fn function_call_args(
             format!("{}, {config_arg}", non_config.join(", "))
         }
     } else {
-        f.params
-            .iter()
-            .map(|p| {
-                let ident = dart_safe_ident(&p.name.to_lower_camel_case());
-                format!("{ident}: {ident}")
-            })
-            .collect::<Vec<_>>()
-            .join(", ")
+        f.params.iter().map(forwarded_arg).collect::<Vec<_>>().join(", ")
+    }
+}
+
+/// The argument the facade forwards to the FRB function for `p`, under the same name.
+///
+/// The facade takes a `Duration`, but FRB's function takes the signed milliseconds the bridge
+/// crate declares.
+fn forwarded_arg(p: &crate::core::ir::ParamDef) -> String {
+    let ident = dart_safe_ident(&p.name.to_lower_camel_case());
+    let (ty, optional) = match &p.ty {
+        TypeRef::Optional(inner) => (inner.as_ref(), true),
+        ty => (ty, p.optional),
+    };
+    let access = if optional { "?." } else { "." };
+    match ty {
+        TypeRef::Duration => format!("{ident}: {ident}{access}inMilliseconds"),
+        TypeRef::Vec(element) if matches!(element.as_ref(), TypeRef::Duration) => {
+            let list = format!("Int64List.fromList([for (final d in {ident}) d.inMilliseconds])");
+            if optional {
+                format!("{ident}: {ident} == null ? null : {list}")
+            } else {
+                format!("{ident}: {list}")
+            }
+        }
+        _ => format!("{ident}: {ident}"),
     }
 }
 

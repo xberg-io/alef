@@ -56,6 +56,7 @@ pub(super) fn emit_checks(f: &FunctionDef, types: &[TypeDef], enums: &[EnumDef],
                 crate::alef_context! {
                     name => dart_safe_ident(&param.name.to_lower_camel_case()),
                     shape => shape,
+                    label => param.name.as_str(),
                 },
             ));
         }
@@ -71,6 +72,7 @@ pub(super) fn emit_helpers(api: &ApiSurface, excluded: &std::collections::HashSe
             .map(|(index, field)| serde_json::json!({
                 "name": if tuple { format!("field{index}") } else { dart_safe_ident(&field.name.to_lower_camel_case()) },
                 "shape": shape(&field.ty, &api.types, &api.enums).expect("selected unsigned field"),
+                "label": if tuple { format!("field{index}") } else { field.name.clone() },
             }))
             .collect::<Vec<_>>()
     };

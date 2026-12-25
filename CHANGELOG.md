@@ -132,6 +132,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Kotlin/Native: a function with a struct, data-enum or other unsupported parameter or return is now omitted, with a
   comment in the generated source naming the reason. Instance methods are no longer emitted: they called a
   `nativeInterop` object that nothing defined.
+### Fixed
+
+- Dart: a bridge function taking a `Duration` directly (also `&Duration`, `Option<Duration>`, `Vec<Duration>` or
+  `&[Duration]`) did not compile, because the milliseconds FRB carries were passed on unconverted. They are now
+  converted, and a negative value fails with the parameter name. The Dart facade, which takes a `Duration`, did not
+  compile either and now passes milliseconds (#1241).
+- Dart: the `RangeError` for a `u64` outside its range now names the field or parameter (#1241).
 
 ## [1.1.0] - 2026-12-25
 

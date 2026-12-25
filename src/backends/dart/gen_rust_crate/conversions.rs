@@ -175,6 +175,36 @@ pub(crate) fn frb_rust_type_inner_with_source(
 /// Build the call-site expression for a single parameter. The IR's
 /// `original_type` field carries the Rust type the source function expects;
 /// when present, we cast/convert the FRB-widened parameter to match.
+/// A `Duration` parameter, or a vector of them, arrives as signed milliseconds. `None` for any
+/// other parameter.
+fn duration_call_arg(p: &ParamDef) -> Option<String> {
+    let name = &p.name;
+    let (ty, optional) = match &p.ty {
+        TypeRef::Optional(inner) => (inner.as_ref(), true),
+        ty => (ty, p.optional),
+    };
+    let convert = |value: &str| crate::codegen::checked_int::checked_millis_expr(value, name);
+    match ty {
+        TypeRef::Duration => Some(match (optional, p.is_ref) {
+            (false, false) => convert(name),
+            (false, true) => format!("&{}", convert(name)),
+            (true, false) => format!("{name}.map(|v| {})", convert("v")),
+            // The borrow ends with the call, which the temporary outlives. ~keep
+            (true, true) => format!("{name}.map(|v| {}).as_ref()", convert("v")),
+        }),
+        TypeRef::Vec(element) if matches!(element.as_ref(), TypeRef::Duration) => {
+            let owned = format!("into_iter().map(|x| {}).collect::<Vec<_>>()", convert("x"));
+            Some(match (optional, p.is_ref) {
+                (false, false) => format!("{name}.{owned}"),
+                (false, true) => format!("&{name}.{owned}"),
+                (true, false) => format!("{name}.map(|v| v.{owned})"),
+                (true, true) => format!("{name}.map(|v| v.{owned}).as_deref()"),
+            })
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn dart_call_arg(p: &ParamDef) -> String {
     dart_call_arg_checked(p, false)
 }
@@ -218,6 +248,10 @@ pub(crate) fn dart_call_arg_checked(p: &ParamDef, checked: bool) -> String {
             return format!("std::path::Path::new(&{name})");
         }
         return format!("std::path::PathBuf::from({name})");
+    }
+
+    if let Some(converted) = duration_call_arg(p) {
+        return converted;
     }
 
     if let TypeRef::Primitive(prim) = &p.ty {

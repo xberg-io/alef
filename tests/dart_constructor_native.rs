@@ -1,0 +1,144 @@
+//! alef#1241: the flutter_rust_bridge bindings alef generates, compiled and driven from Dart.
+//! A number the Rust type cannot hold fails naming the field, and with `constructor_defaults` a
+//! constructor without arguments builds the Rust default.
+
+use alef::backends::dart::{
+    DartBackend, apply_constructor_defaults, fix_handler_executor_calls, repair_undefined_dart_fn_decoders,
+    rewrite_frb_sealed_variants,
+};
+use alef::core::backend::Backend;
+use alef::core::config::NewAlefConfig;
+use std::path::Path;
+use std::process::Command;
+
+const CORE: &str = include_str!("fixtures/dart_constructor_native/core.rs");
+
+fn write(path: &Path, content: &str) {
+    std::fs::create_dir_all(path.parent().expect("parent")).expect("fixture directories");
+    std::fs::write(path, content).expect("fixture file");
+}
+
+fn rewrite(path: &Path, apply: impl FnOnce(&str) -> String) {
+    let source = std::fs::read_to_string(path).expect("FRB output");
+    write(path, &apply(&source));
+}
+
+fn run(root: &Path, program: &str, arguments: &[&str]) -> String {
+    let output = Command::new(program)
+        .args(arguments)
+        .current_dir(root)
+        .env("CARGO_TARGET_DIR", root.join("rust/target"))
+        .output()
+        .unwrap_or_else(|error| panic!("{program}: {error}"));
+    assert!(
+        output.status.success(),
+        "{program} {arguments:?}: {}\n{}\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+    String::from_utf8(output.stdout).expect("UTF-8 output")
+}
+
+/// Generate the bridge and facade, run FRB codegen, apply the rewrites `alef build` applies to its
+/// output, compile the native library and run `script` against it.
+fn drive(script: &str) -> String {
+    let directory = tempfile::Builder::new()
+        .prefix("alef-dart-constructor-")
+        .tempdir()
+        .expect("tempdir");
+    let root = directory.path();
+    let source = root.join("core/src/lib.rs");
+    write(&source, CORE);
+    write(
+        &root.join("core/Cargo.toml"),
+        include_str!("fixtures/dart_constructor_native/core_Cargo.toml"),
+    );
+    write(
+        &root.join("rust/Cargo.toml"),
+        include_str!("fixtures/dart_constructor_native/bridge_Cargo.toml"),
+    );
+    write(
+        &root.join("pubspec.yaml"),
+        include_str!("fixtures/dart_constructor_native/pubspec.yaml"),
+    );
+    write(&root.join("check.dart"), script);
+
+    let api = alef::extract::extractor::extract(&[&source], "range-sample", "1.0.0", None).expect("extracts");
+    let raw: NewAlefConfig = toml::from_str(
+        "[workspace]\nlanguages = [\"dart\"]\n[[crates]]\nname = \"range-sample\"\nsources = [\"src/lib.rs\"]\n\
+         [crates.dart]\nconstructor_defaults = true\n",
+    )
+    .expect("configuration");
+    let config = raw.resolve().expect("resolves").remove(0);
+    let mut mirror = None;
+    for file in DartBackend.generate_bindings(&api, &config).expect("generates") {
+        let relative = file.path.strip_prefix("packages/dart").expect("Dart package file");
+        if relative == Path::new("rust/src/lib.rs") {
+            mirror = Some(file.content.clone());
+        } else if !relative.starts_with("lib") {
+            continue;
+        }
+        write(&root.join(relative), &file.content);
+    }
+    let mirror = mirror.expect("bridge source");
+
+    run(root, "dart", &["pub", "get"]);
+    run(
+        root,
+        "flutter_rust_bridge_codegen",
+        &[
+            "generate",
+            "--rust-root",
+            "rust",
+            "--rust-input",
+            "crate",
+            "--rust-output",
+            "rust/src/frb_generated.rs",
+            "--dart-root",
+            ".",
+            "--dart-output",
+            "lib/src/range_sample_bridge_generated",
+            "--no-add-mod-to-lib",
+            "--no-web",
+            "--no-deps-check",
+            "--no-auto-upgrade-dependency",
+            "--stop-on-error",
+        ],
+    );
+    let bridge = root.join("lib/src/range_sample_bridge_generated");
+    rewrite(&bridge.join("lib.dart"), |source| {
+        let source = rewrite_frb_sealed_variants(source, &config.dart_pubspec_name());
+        apply_constructor_defaults(&source, &mirror).expect("constructor defaults")
+    });
+    rewrite(&bridge.join("frb_generated.dart"), |source| {
+        let source = rewrite_frb_sealed_variants(source, &config.dart_pubspec_name());
+        repair_undefined_dart_fn_decoders(&fix_handler_executor_calls(&source))
+    });
+
+    run(root, "cargo", &["build", "--manifest-path", "rust/Cargo.toml"]);
+    let library = root.join("rust/target/debug").join(format!(
+        "{}range_sample_dart{}",
+        std::env::consts::DLL_PREFIX,
+        std::env::consts::DLL_SUFFIX
+    ));
+    run(
+        root,
+        "dart",
+        &["run", "check.dart", library.to_str().expect("UTF-8 path")],
+    )
+}
+
+#[test]
+#[ignore = "requires Dart and flutter_rust_bridge_codegen 2.13.0"]
+fn should_reject_out_of_range_numbers_from_dart_naming_the_field() {
+    let output = drive(include_str!("fixtures/dart_constructor_native/range.dart"));
+    assert!(output.ends_with("range_cases=28\n"), "{output}");
+}
+
+#[test]
+#[ignore = "requires Dart and flutter_rust_bridge_codegen 2.13.0"]
+fn should_construct_the_rust_default_from_dart_without_arguments() {
+    let output = drive(include_str!("fixtures/dart_constructor_native/defaults.dart"));
+    assert!(output.ends_with("default_cases=3\n"), "{output}");
+}
