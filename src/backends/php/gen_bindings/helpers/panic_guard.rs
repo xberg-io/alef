@@ -57,7 +57,9 @@ pub(crate) fn guard_panics(
 /// Whether a parameter of this type goes through a binding-to-core `From` impl.
 fn converts_binding_value(ty: &TypeRef, opaque_types: &AHashSet<String>, enum_names: &AHashSet<String>) -> bool {
     match ty {
-        TypeRef::Named(name) => !opaque_types.contains(name) && !enum_names.contains(name),
+        TypeRef::Named(name) => {
+            !opaque_types.contains(name) && (!enum_names.contains(name) || super::lacks_default(name))
+        }
         TypeRef::Optional(inner) | TypeRef::Vec(inner) => converts_binding_value(inner, opaque_types, enum_names),
         TypeRef::Map(_, value) => converts_binding_value(value, opaque_types, enum_names),
         _ => false,

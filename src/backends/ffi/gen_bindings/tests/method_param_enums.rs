@@ -32,6 +32,7 @@ fn method_param_only_enum_api() -> ApiSurface {
             },
         ],
         has_serde: true,
+        is_clone: true,
         ..EnumDef::default()
     };
     let reviewer = TypeDef {

@@ -68,7 +68,7 @@ pub fn python_exception_name(variant_name: &str, error_name: &str) -> String {
         format!("{}Error", variant_name)
     };
 
-    if PYTHON_BUILTIN_EXCEPTIONS.contains(&candidate.as_str()) {
+    let name = if PYTHON_BUILTIN_EXCEPTIONS.contains(&candidate.as_str()) {
         let prefix = error_base_prefix(error_name);
         if candidate.starts_with(prefix) {
             candidate
@@ -77,7 +77,21 @@ pub fn python_exception_name(variant_name: &str, error_name: &str) -> String {
         }
     } else {
         candidate
+    };
+    unclaimed_exception_name(name, error_base_prefix(error_name))
+}
+
+/// Move an exception class off a name a generated type already holds, prefixing the error type's
+/// base name: `RunError::Config` beside an enum `ConfigError` becomes `RunConfigError`.
+fn unclaimed_exception_name(name: String, prefix: &str) -> String {
+    if !super::python_names::is_taken(&name) {
+        return name;
     }
+    let mut renamed = format!("{prefix}{name}");
+    while super::python_names::is_taken(&renamed) {
+        renamed = format!("{}VariantError", renamed.trim_end_matches("Error"));
+    }
+    renamed
 }
 
 /// Snake-case an error or variant name for use in generated symbol names.

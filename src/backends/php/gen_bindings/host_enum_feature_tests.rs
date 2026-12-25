@@ -105,6 +105,7 @@ pub(super) fn surface(shared_function: bool) -> ApiSurface {
                         ..Default::default()
                     },
                 ],
+                has_serde: true,
                 ..Default::default()
             },
         ],

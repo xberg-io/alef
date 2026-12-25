@@ -457,6 +457,10 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
                     continue;
                 }
             }
+            if !method.sanitized {
+                let item = format!("{}::{}", typ.name, method.name);
+                reject_moved_enum_params(api, ffi_param_enums, &item, &method.params)?;
+            }
             builder.add_item(&gen_method_wrapper(
                 typ,
                 method,
@@ -741,6 +745,9 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
         } else {
             None
         };
+        if !func.sanitized {
+            reject_moved_enum_params(api, ffi_param_enums, &func.name, &func.params)?;
+        }
         builder.add_item(&gen_free_function(
             func,
             prefix,
@@ -1004,4 +1011,29 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
         crate::core::hash::HANDLE_ABI_STAMP_KEY,
         crate::core::template_versions::abi::HANDLE_ABI_VERSION,
     ))
+}
+
+/// A handle parameter taken by value is cloned out of the registry, which an enum without `Clone`
+/// cannot do: fail here instead of emitting a wrapper that does not compile.
+fn reject_moved_enum_params(
+    api: &ApiSurface,
+    discriminant_enums: &ahash::AHashSet<String>,
+    item: &str,
+    params: &[crate::core::ir::ParamDef],
+) -> anyhow::Result<()> {
+    for param in params.iter().filter(|param| !param.is_ref && !param.is_mut) {
+        let name = match &param.ty {
+            TypeRef::Optional(inner) => inner.as_ref(),
+            ty => ty,
+        };
+        let TypeRef::Named(name) = name else { continue };
+        let moved = !discriminant_enums.contains(name)
+            && api.enums.iter().any(|e| &e.name == name && !e.is_clone && !e.is_copy);
+        anyhow::ensure!(
+            !moved,
+            "the C ABI cannot pass `{name}` by value to `{item}`: derive `Clone` for `{name}`, \
+             take `&{name}`, or add `{item}` to `[crates.ffi] exclude_functions`"
+        );
+    }
+    Ok(())
 }

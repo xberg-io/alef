@@ -118,6 +118,8 @@ pub(super) fn render_error(err: &ErrorDef, api: &ApiSurface, lang: Language, ffi
         out.push('\n');
         out.push_str("| Exception | Description |\n");
         out.push_str("|-----------|-------------|\n");
+        let _class_names =
+            crate::codegen::error_gen::reserve_python_class_names(&Default::default(), &api.types, &api.enums);
         for variant in err.variants.iter().filter(|variant| !variant.doc_hidden) {
             let vname = python_exception_name(&variant.name, &err.name);
             let vdoc = if !variant.doc.is_empty() {

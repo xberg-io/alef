@@ -50,6 +50,7 @@ impl super::E2eCodegen for PythonE2eCodegen {
         functions: &[crate::core::ir::FunctionDef],
         errors: &[crate::core::ir::ErrorDef],
     ) -> Result<Vec<GeneratedFile>> {
+        let _class_names = crate::codegen::error_gen::reserve_python_class_names(config, type_defs, enums);
         let mut files = Vec::new();
         let output_base = PathBuf::from(e2e_config.effective_output()).join("python");
 

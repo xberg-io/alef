@@ -271,6 +271,8 @@ pub(crate) fn gen_php_call_args_vec(
                         format!(
                             "{php_name}.as_deref().and_then(|s| serde_json::from_str(&serde_json::to_string(s).unwrap_or_default()).ok())"
                         )
+                    } else if super::lacks_default(name) {
+                        super::required_enum_expr(name, &php_name)
                     } else {
                         format!(
                             "serde_json::from_str(&serde_json::to_string(&{php_name}).unwrap_or_default()).unwrap_or_default()"
@@ -434,6 +436,7 @@ pub(crate) fn gen_php_named_let_bindings(
                 out.push_str(&crate::backends::php::template_env::render(
                     "php_named_enum_serde_let_binding.jinja",
                     crate::alef_context! {
+                        required_expr => super::lacks_default(name).then(|| super::required_enum_expr(name, &php_param_name)),
                         php_name => &php_param_name,
                         core_import => core_import,
                         type_name => name.as_str(),

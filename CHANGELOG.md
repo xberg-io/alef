@@ -215,6 +215,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dart: a raw flutter_rust_bridge call with an out-of-range `u64` now names the argument or field, including
   `Option<u64>` and `Vec<Option<u64>>`. A `Vec<u64>` is a `Uint64List` that flutter_rust_bridge fills before
   the binding sees it, so it is not checked.
+- PHP: a function taking an enum whose core type has no `Default` compiles. The argument is read as a variant name,
+  then as a JSON document, and anything else throws. An enum that also lacks serde now fails generation, naming the
+  function.
+- C ABI: a function taking an enum without `Clone` by value now fails generation, naming the function, instead of
+  emitting a wrapper that does not compile.
+- Python and PHP: an exception class whose name a type already holds is prefixed with its error's name
+  (`RunConfigError`), so the two no longer collide. Other exception names are unchanged.
+- Zig: a parameter named after a keyword, such as `error`, is escaped (`error_`).
+
 - Swift: a DTO with `#[serde(skip)]` fields no longer fails generation because of private fields serde never reads
   (every one `#[serde(skip)]` and `alef(skip)`, no container `into`) (#1248).
 - Extraction: a field holding a `thiserror` enum no longer fails with `lossy_sanitized_surface`. Where another

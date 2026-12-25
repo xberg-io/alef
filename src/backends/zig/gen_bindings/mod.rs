@@ -14,6 +14,7 @@ mod function_null_tests;
 mod functions;
 mod helpers;
 mod opaque_handles;
+mod param_names;
 mod result_presence;
 mod service_api;
 mod types;
@@ -269,7 +270,8 @@ impl Backend for ZigBackend {
         // dropping cfg-gated fields/variants on surviving types) keeps the generated module
         // consistent with the linked native library, mirroring `with_cfg_filtered_deep`'s
         // existing use in Swift, Kotlin Android, and JNI. ~keep
-        let api = api.with_cfg_filtered_deep(&enabled_features);
+        let mut api = api.with_cfg_filtered_deep(&enabled_features);
+        param_names::escape_keyword_params(&mut api);
         let module_name = zig_module_name(&config.name);
         let header = config.ffi_header_name();
         let prefix = config.ffi_prefix();

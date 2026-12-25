@@ -102,6 +102,7 @@ fn surface_with(types: Vec<crate::core::ir::TypeDef>, functions: Vec<crate::core
     }
 }
 
+mod binding_gaps;
 mod config_entry_matching;
 mod docs_only;
 mod error_payloads;

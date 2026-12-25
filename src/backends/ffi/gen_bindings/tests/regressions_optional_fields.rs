@@ -338,6 +338,7 @@ fn scalar_handle_enum_api() -> ApiSurface {
             },
         ],
         has_serde: true,
+        is_clone: true,
         ..EnumDef::default()
     };
     ApiSurface {

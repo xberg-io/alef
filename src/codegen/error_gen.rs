@@ -14,6 +14,7 @@ mod napi_wasm;
 mod native;
 mod php;
 mod pyo3;
+mod python_names;
 mod ruby;
 mod rustler;
 pub use php::{
@@ -54,6 +55,7 @@ pub use pyo3::{
     pyo3_error_attribute_fields, pyo3_error_has_methods, pyo3_error_info_field_specs, pyo3_error_info_fn_name,
     pyo3_error_info_struct_name,
 };
+pub(crate) use python_names::{reserve_php_class_names, reserve_python_class_names};
 pub use rustler::{
     gen_rustler_error_converter, gen_rustler_error_support, rustler_converter_fn_name, rustler_error_module_name,
     rustler_typed_errors,
