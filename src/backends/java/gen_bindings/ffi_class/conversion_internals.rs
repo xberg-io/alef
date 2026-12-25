@@ -5,6 +5,7 @@ use ahash::AHashSet;
 use heck::ToSnakeCase;
 use std::collections::HashSet;
 
+use super::super::cancellation;
 use super::super::helpers::{is_bridge_param_java, render_nullable_type};
 use super::super::marshal::{SplitBytesTypes, ffi_param_args, marshal_param_to_ffi, opaque_lease_resource};
 use super::params_returns::return_type_name;
@@ -208,13 +209,19 @@ fn emit_visitor_method_open(
     exception_class: &str,
     params: &BridgeParamContext<'_>,
     bridge: &VisitorFunctionBridge,
+    cancellable: bool,
 ) {
+    let mut signature = visitor_method_params(func, params.bridge_param_names, params.bridge_type_aliases);
+    if cancellable {
+        signature.push_str(", ");
+        signature.push_str(cancellation::PARAMETER);
+    }
     out.push_str(&crate::backends::java::template_env::render(
         "convert_with_visitor_signature.jinja",
         crate::alef_context! {
             return_type => java_return_type(&func.return_type),
             method_name => &bridge.internal_method_name,
-            params => visitor_method_params(func, params.bridge_param_names, params.bridge_type_aliases),
+            params => signature,
             exception_class,
         },
     ));
@@ -242,19 +249,33 @@ fn emit_visitor_operation(
     options_set_handle: &str,
     params: &BridgeParamContext<'_>,
     bridge: &VisitorFunctionBridge,
+    cancellable: bool,
 ) {
     out.push_str(&crate::backends::java::template_env::render(
         "ffi_options_set_visitor.jinja",
         crate::alef_context! { handle_name => options_set_handle, options_ptr => &bridge.options_param_c },
     ));
-    let ffi_handle = format!("NativeLib.{}_{}", prefix_upper, func.name.to_uppercase());
+    let mut ffi_handle = format!("NativeLib.{}_{}", prefix_upper, func.name.to_uppercase());
+    let mut args = visitor_call_args(
+        func,
+        params.opaque_types,
+        params.bridge_param_names,
+        params.bridge_type_aliases,
+    );
+    if cancellable {
+        ffi_handle.push_str(cancellation::HANDLE_SUFFIX);
+        args.push_str(", ");
+        args.push_str(cancellation::ARGUMENT);
+    }
     out.push_str(&crate::backends::java::template_env::render(
         "ffi_result_ptr_call.jinja",
         crate::alef_context! {
             ffi_handle,
-            args => visitor_call_args(func, params.opaque_types, params.bridge_param_names, params.bridge_type_aliases),
+            args,
         },
     ));
+    // Freeing the options clears the last error, so a failed call is reported first. ~keep
+    out.push_str("                if (resultPtr.equals(MemorySegment.NULL)) {\n                    checkLastError();\n                }\n");
     out.push_str(&crate::backends::java::template_env::render(
         "ffi_options_free_conditional.jinja",
         crate::alef_context! { pu => prefix_upper, options_ptr => &bridge.options_param_c, options_type_handle => &bridge.options_type_handle },
@@ -268,6 +289,7 @@ pub(super) fn gen_convert_with_visitor_internal_method(
     prefix: &str,
     params: &BridgeParamContext<'_>,
     visitor_bridge: &VisitorFunctionBridge,
+    cancellable: bool,
 ) -> String {
     let mut out = String::with_capacity(2048);
     let pu = prefix.to_uppercase();
@@ -277,11 +299,19 @@ pub(super) fn gen_convert_with_visitor_internal_method(
         visitor_bridge.options_field_native.to_uppercase()
     );
     let exc = format!("{class_name}Exception");
-    emit_visitor_method_open(&mut out, func, prefix, &exc, params, visitor_bridge);
+    emit_visitor_method_open(&mut out, func, prefix, &exc, params, visitor_bridge, cancellable);
     out.push('\n');
     emit_visitor_handle_setup(&mut out, &pu, &exc, visitor_bridge);
     super::error_catch::emit_visitor_operation_open(&mut out, &exc);
-    emit_visitor_operation(&mut out, func, &pu, &options_set_handle, params, visitor_bridge);
+    emit_visitor_operation(
+        &mut out,
+        func,
+        &pu,
+        &options_set_handle,
+        params,
+        visitor_bridge,
+        cancellable,
+    );
     emit_visitor_cleanup(&mut out, &pu, &exc);
 
     out
@@ -313,7 +343,7 @@ mod tests {
             split_bytes: &SplitBytesTypes::default(),
             scalar_enums: &AHashSet::new(),
         };
-        let generated = gen_convert_with_visitor_internal_method(&func, "SampleRs", "sample", &params, &bridge);
+        let generated = gen_convert_with_visitor_internal_method(&func, "SampleRs", "sample", &params, &bridge, false);
 
         let visitor_free = generated.find("SAMPLE_VISITOR_FREE.invoke").unwrap();
         let bridge_error = generated.find("bridge.rethrowVisitorError()").unwrap();
@@ -365,7 +395,7 @@ mod tests {
             split_bytes: &split_bytes,
             scalar_enums: &AHashSet::new(),
         };
-        let generated = gen_convert_with_visitor_internal_method(&func, "SampleRs", "sample", &params, &bridge);
+        let generated = gen_convert_with_visitor_internal_method(&func, "SampleRs", "sample", &params, &bridge, false);
 
         assert!(
             generated.contains(

@@ -10,7 +10,7 @@
 
 use super::super::template_env::render;
 use super::files::csharp_file_header;
-use crate::codegen::generators::trait_bridge::{find_bridge_field, is_trait_bridge_managed_fn};
+use crate::codegen::generators::trait_bridge::is_trait_bridge_managed_fn;
 use crate::core::config::TraitBridgeConfig;
 use crate::core::ir::{ApiSurface, FunctionDef, MethodDef, ParamDef};
 use heck::ToLowerCamelCase;
@@ -49,17 +49,12 @@ pub(super) fn method_is_cancellable(method: &MethodDef) -> bool {
     method.is_async && names_are_free(&method.params)
 }
 
-/// Owned-buffer and options-field-bridge wrappers are built on other call paths and get no overload.
-pub(super) fn function_is_cancellable(
-    func: &FunctionDef,
-    api: &ApiSurface,
-    trait_bridges: &[TraitBridgeConfig],
-) -> bool {
+/// Whether a free function gets an overload. Trait registration functions are not calls to cancel.
+pub(super) fn function_is_cancellable(func: &FunctionDef, trait_bridges: &[TraitBridgeConfig]) -> bool {
     func.is_async
         && names_are_free(&func.params)
         && !func.sanitized
         && !is_trait_bridge_managed_fn(&func.name, trait_bridges)
-        && find_bridge_field(func, &api.types, trait_bridges).is_none()
 }
 
 /// Whether any wrapper in the package gets an overload, and so needs the token API.
@@ -71,7 +66,7 @@ pub(super) fn has_cancellable_calls(
 ) -> bool {
     api.functions
         .iter()
-        .any(|func| !exclude_functions.contains(&func.name) && function_is_cancellable(func, api, trait_bridges))
+        .any(|func| !exclude_functions.contains(&func.name) && function_is_cancellable(func, trait_bridges))
         || api
             .types
             .iter()

@@ -101,14 +101,18 @@ pub(in crate::backends::csharp::gen_bindings) fn gen_wrapper_class(
     }) {
         let bridge_field = find_bridge_field(func, &api.types, trait_bridges);
         if let Some(bm) = bridge_field {
-            out.push_str(&gen_bridge_field_wrapper_function(
-                func,
-                &bm,
-                exception_name,
-                &enum_names,
-                &true_opaque_types,
-                &handle_returned_types,
-            ));
+            let cancellable = super::super::cancellation::function_is_cancellable(func, trait_bridges);
+            for cancellable in std::iter::once(false).chain(cancellable.then_some(true)) {
+                out.push_str(&gen_bridge_field_wrapper_function(
+                    func,
+                    &bm,
+                    exception_name,
+                    &enum_names,
+                    &true_opaque_types,
+                    &handle_returned_types,
+                    cancellable,
+                ));
+            }
         } else if is_capsule_function(func, capsule_types) {
             if let Some(cfg) = get_capsule_config(func, capsule_types) {
                 let capsule = |cancellable| {
@@ -124,7 +128,7 @@ pub(in crate::backends::csharp::gen_bindings) fn gen_wrapper_class(
                     )
                 };
                 out.push_str(&capsule(false));
-                if super::super::cancellation::function_is_cancellable(func, api, trait_bridges) {
+                if super::super::cancellation::function_is_cancellable(func, trait_bridges) {
                     out.push_str(&capsule(true));
                 }
             }
@@ -144,7 +148,7 @@ pub(in crate::backends::csharp::gen_bindings) fn gen_wrapper_class(
                 crate::codegen::shared::split_bytes_owned_param(func, api, prefix),
                 native_decode_plan,
             ));
-            if super::super::cancellation::function_is_cancellable(func, api, trait_bridges) {
+            if super::super::cancellation::function_is_cancellable(func, trait_bridges) {
                 out.push_str(&gen_wrapper_function_variant(
                     func,
                     exception_name,

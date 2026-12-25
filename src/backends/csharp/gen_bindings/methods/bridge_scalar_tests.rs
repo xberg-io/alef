@@ -33,7 +33,7 @@ fn wrapper(optional: bool) -> String {
         ..Default::default()
     };
     let empty = HashSet::new();
-    gen_bridge_field_wrapper_function(&func, &matched, "SampleException", &empty, &empty, &empty)
+    gen_bridge_field_wrapper_function(&func, &matched, "SampleException", &empty, &empty, &empty, false)
 }
 
 fn param(name: &str, ty: TypeRef, optional: bool) -> ParamDef {

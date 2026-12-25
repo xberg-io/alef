@@ -1,3 +1,4 @@
+use super::super::cancellation;
 use super::super::{HANDLE_PINVOKE_TYPE, native_call_arg, zero_sentinel, zero_sentinel_for_pinvoke_type};
 use crate::backends::csharp::type_map::csharp_type;
 use crate::codegen::doc_emission;
@@ -16,6 +17,7 @@ pub(super) fn gen_bridge_field_wrapper_function(
     _enum_names: &HashSet<String>,
     true_opaque_types: &HashSet<String>,
     _handle_returned_types: &HashSet<String>,
+    cancellable: bool,
 ) -> String {
     use crate::backends::csharp::template_env::render;
 
@@ -87,7 +89,17 @@ pub(super) fn gen_bridge_field_wrapper_function(
             out.push_str(", ");
         }
     }
+    if cancellable {
+        if !visible_params.is_empty() {
+            out.push_str(", ");
+        }
+        out.push_str(cancellation::PARAMETER);
+    }
     out.push_str(")\n    {\n");
+    let body_start = out.len();
+    if cancellable {
+        out.push_str(&cancellation::scope_statement("        "));
+    }
 
     let options_param = &bridge_match.param_name;
     let options_param_camel = options_param.to_lower_camel_case();
@@ -140,7 +152,10 @@ pub(super) fn gen_bridge_field_wrapper_function(
     ));
     out.push_str("                try\n                {\n");
 
-    let cs_native_name = to_csharp_name(&func.name);
+    let mut cs_native_name = to_csharp_name(&func.name);
+    if cancellable {
+        cs_native_name.push_str(cancellation::NATIVE_SUFFIX);
+    }
     out.push_str(&render(
         "bridge_field_inject.jinja",
         crate::alef_context! { options_pascal, field_name_pascal, options_param_camel },
@@ -175,6 +190,7 @@ pub(super) fn gen_bridge_field_wrapper_function(
                 }
             }
         })
+        .chain(cancellable.then(|| cancellation::TOKEN_ARGUMENT.to_string()))
         .collect();
 
     for (i, arg) in call_args.iter().enumerate() {
@@ -184,6 +200,9 @@ pub(super) fn gen_bridge_field_wrapper_function(
         out.push_str(arg);
     }
     out.push_str(");\n");
+    if cancellable {
+        out.push_str(&cancellation::check_statement("                "));
+    }
 
     if func.return_type == TypeRef::Unit && func.error_type.is_some() {
         out.push_str(&render(
@@ -240,6 +259,9 @@ pub(super) fn gen_bridge_field_wrapper_function(
         out.push_str(arg);
     }
     out.push_str(");\n");
+    if cancellable {
+        out.push_str(&cancellation::check_statement("                "));
+    }
 
     if func.return_type == TypeRef::Unit && func.error_type.is_some() {
         out.push_str(&render(
@@ -268,6 +290,21 @@ pub(super) fn gen_bridge_field_wrapper_function(
         crate::alef_context! { options_pascal, options_param_camel },
     ));
     out.push_str("        }\n");
+    // The native call blocks, so an async wrapper runs the whole body off the caller's thread. ~keep
+    if func.is_async {
+        let body = out.split_off(body_start);
+        out.push_str(if func.return_type == TypeRef::Unit {
+            "        await Task.Run(() =>\n        {\n"
+        } else {
+            "        return await Task.Run(() =>\n        {\n"
+        });
+        for line in body.lines() {
+            out.push_str("    ");
+            out.push_str(line);
+            out.push('\n');
+        }
+        out.push_str("        });\n");
+    }
     out.push_str("    }\n\n");
 
     out

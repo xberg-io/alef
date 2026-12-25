@@ -232,7 +232,7 @@ pub(crate) fn gen_native_lib(
         };
         function_handles.push(handle_code);
 
-        if function_is_cancellable(func, api, config) {
+        if function_is_cancellable(func, config) {
             optional_symbols.insert(crate::codegen::c_consumer::cancellable_symbol(&ffi_name));
             function_handles.push(sibling_handle(&handle_name, &ffi_name, &return_layout, &param_layouts));
             let mut token_layouts = param_layouts.clone();
@@ -273,7 +273,7 @@ pub(crate) fn gen_native_lib(
                 gen_return_layout(&func.return_type)
             };
             let owned_layout = gen_function_descriptor(&owned_return_layout, &owned_param_layouts);
-            if function_is_cancellable(func, api, config) {
+            if function_is_cancellable(func, config) {
                 optional_symbols.insert(crate::codegen::c_consumer::cancellable_symbol(&owned_ffi_name));
                 function_handles.push(sibling_handle(
                     &owned_handle_name,

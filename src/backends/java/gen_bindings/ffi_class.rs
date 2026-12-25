@@ -139,7 +139,7 @@ pub(crate) fn gen_main_class(
         );
         body.push('\n');
 
-        if super::cancellation::function_is_cancellable(func, api, config) {
+        if super::cancellation::function_is_cancellable(func, config) {
             sync_functions::gen_cancellable_sync_function_method(
                 &mut body,
                 SyncFunctionMethodWithVisitorParams {
@@ -149,14 +149,14 @@ pub(crate) fn gen_main_class(
                     opaque_types: &opaque_types,
                     bridge_param_names,
                     bridge_type_aliases,
-                    has_visitor_bridge: false,
+                    has_visitor_bridge,
                     clear_fn_handles: &clear_fn_handles,
                     large_types: &native_plan.types,
-                    visitor_bridge: None,
+                    visitor_bridge: visitor_bridge_for_function(func, config).as_ref(),
                     capsule_types,
                     split_bytes: &split_bytes,
                     scalar_enums: &scalar_enums,
-                    owned_batch_param: None,
+                    owned_batch_param: crate::codegen::shared::split_bytes_batch_param(func, api, prefix),
                 },
             );
             body.push('\n');
@@ -190,14 +190,18 @@ pub(crate) fn gen_main_class(
                     split_bytes: &split_bytes,
                     scalar_enums: &scalar_enums,
                 };
-                body.push_str(&gen_convert_with_visitor_internal_method(
-                    func,
-                    class_name,
-                    prefix,
-                    &params,
-                    &visitor_bridge,
-                ));
-                body.push('\n');
+                let cancellable = super::cancellation::function_is_cancellable(func, config);
+                for cancellable in std::iter::once(false).chain(cancellable.then_some(true)) {
+                    body.push_str(&gen_convert_with_visitor_internal_method(
+                        func,
+                        class_name,
+                        prefix,
+                        &params,
+                        &visitor_bridge,
+                        cancellable,
+                    ));
+                    body.push('\n');
+                }
             }
         }
     }

@@ -720,9 +720,20 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
                 func,
                 options_param,
                 options_type_name,
+                false,
             )
         {
             builder.add_item(&wrapper);
+            if let Some(cancellable) = crate::backends::ffi::gen_bridge_field::gen_function_with_options_field_bridge(
+                prefix,
+                &core_import,
+                func,
+                options_param,
+                options_type_name,
+                true,
+            ) {
+                builder.add_item(&cancellable);
+            }
             continue;
         }
         let capsule_cfg = if matches!(func.return_type, crate::core::ir::TypeRef::Named(_)) {

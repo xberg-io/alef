@@ -114,8 +114,17 @@ pub fn gen_function_with_options_field_bridge(
     func: &FunctionDef,
     options_param: &ParamDef,
     options_type_name: &str,
+    cancellable: bool,
 ) -> Option<String> {
-    let ffi_function_name = format!("{prefix}_{}", ffi_symbol_component(&func.name));
+    if cancellable && !func.is_async {
+        return None;
+    }
+    let base_name = format!("{prefix}_{}", ffi_symbol_component(&func.name));
+    let ffi_function_name = if cancellable {
+        crate::codegen::c_consumer::cancellable_symbol(&base_name)
+    } else {
+        base_name
+    };
     let core_fn_path = {
         let path = func.rust_path.replace('-', "_");
         if path.starts_with(core_import) {
@@ -133,7 +142,10 @@ pub fn gen_function_with_options_field_bridge(
     {
         return None;
     }
-    let params = render_bridge_params(&non_options_params, options_param);
+    let mut params = render_bridge_params(&non_options_params, options_param);
+    if cancellable {
+        params.push_str(",\n    alef_cancel_token: AlefHandle");
+    }
     let null_checks = render_bridge_null_checks(&non_options_params);
     let conversions = render_bridge_param_conversions(&non_options_params);
     let call_args = render_bridge_call_args(&func.params, options_param_name);
@@ -155,6 +167,8 @@ pub fn gen_function_with_options_field_bridge(
             options_type_name,
             return_type_name,
             return_type_snake,
+            is_async => func.is_async,
+            cancellable,
         },
     ))
 }

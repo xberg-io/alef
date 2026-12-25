@@ -154,7 +154,15 @@ fn wrap_bridge_function(fallible: bool) -> String {
         ty: TypeRef::Named("Options".into()),
         ..Default::default()
     });
-    super::bridge_fields::gen_bridge_field_wrapper_function(&func, &matched, "SampleException", &empty, &empty, &empty)
+    super::bridge_fields::gen_bridge_field_wrapper_function(
+        &func,
+        &matched,
+        "SampleException",
+        &empty,
+        &empty,
+        &empty,
+        false,
+    )
 }
 
 #[test]

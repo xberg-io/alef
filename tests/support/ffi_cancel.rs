@@ -29,7 +29,13 @@ pub(crate) fn run(command: &mut Command) -> String {
 
 /// Write the core crate, with `extra` appended to its source, under `root` and return its extracted
 /// surface and configuration.
+#[allow(dead_code)] // Each test binary uses one of the two entry points.
 pub(crate) fn prepare(root: &Path, extra: &str) -> (ApiSurface, ResolvedCrateConfig) {
+    prepare_with(root, extra, "")
+}
+
+/// [`prepare`] with more configuration for the one crate.
+pub(crate) fn prepare_with(root: &Path, extra: &str, extra_config: &str) -> (ApiSurface, ResolvedCrateConfig) {
     let source = root.join("crates/sample-core/src/lib.rs");
     write(&source, &format!("use std::path::PathBuf;\n{CORE}{extra}"));
     write(
@@ -38,8 +44,7 @@ pub(crate) fn prepare(root: &Path, extra: &str) -> (ApiSurface, ResolvedCrateCon
          [dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\nthiserror = \"2\"\ntokio = { version = \"1\", features = [\"time\"] }\n",
     );
     let api = alef::extract::extractor::extract(&[source.as_path()], "sample_core", "0.1.0", None).expect("extracts");
-    let raw: NewAlefConfig = toml::from_str(
-        r#"
+    let base = r#"
 [workspace]
 languages = ["ffi", "java", "csharp", "kotlin"]
 
@@ -76,9 +81,8 @@ abi_compatible = true
 
 [crates.kotlin]
 target = "native"
-"#,
-    )
-    .expect("configuration");
+"#;
+    let raw: NewAlefConfig = toml::from_str(&format!("{base}{extra_config}")).expect("configuration");
     let mut config = raw.resolve().expect("resolves").remove(0);
     config.workspace_root = Some(root.to_path_buf());
     (api, config)

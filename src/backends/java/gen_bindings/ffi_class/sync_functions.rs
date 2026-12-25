@@ -171,6 +171,7 @@ fn emit_visitor_dispatch(
     bridge_param_names: &HashSet<String>,
     bridge_type_aliases: &HashSet<String>,
     visitor_bridge: Option<&VisitorFunctionBridge>,
+    cancellable: bool,
 ) {
     let Some(visitor_bridge) = visitor_bridge else {
         return;
@@ -185,7 +186,11 @@ fn emit_visitor_dispatch(
     out.push_str("            return ");
     out.push_str(&visitor_bridge.internal_method_name);
     out.push('(');
-    out.push_str(&public_arg_names(func, bridge_param_names, bridge_type_aliases).join(", "));
+    let mut args = public_arg_names(func, bridge_param_names, bridge_type_aliases);
+    if cancellable {
+        args.push(cancellation::PARAMETER_NAME.to_string());
+    }
+    out.push_str(&args.join(", "));
     out.push_str(");\n        }\n\n");
 }
 
@@ -537,7 +542,14 @@ fn emit_regular_sync_method(out: &mut String, params: RegularSyncMethodParams<'_
     }
     emit_method_header(out, func, class_name, &return_type_str, &signature);
     if has_visitor_bridge {
-        emit_visitor_dispatch(out, func, bridge_param_names, bridge_type_aliases, visitor_bridge);
+        emit_visitor_dispatch(
+            out,
+            func,
+            bridge_param_names,
+            bridge_type_aliases,
+            visitor_bridge,
+            cancellable,
+        );
     }
     emit_try_and_marshalling(
         out,

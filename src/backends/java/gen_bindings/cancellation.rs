@@ -11,9 +11,8 @@
 use super::marshal::gen_function_descriptor;
 use crate::backends::java::template_env::render;
 use crate::codegen::c_consumer;
-use crate::codegen::generators::trait_bridge::find_bridge_field;
-use crate::core::config::{AdapterPattern, BridgeBinding, Language, ResolvedCrateConfig};
-use crate::core::ir::{ApiSurface, FunctionDef, MethodDef, ParamDef, TypeRef};
+use crate::core::config::{AdapterPattern, ResolvedCrateConfig};
+use crate::core::ir::{ApiSurface, FunctionDef, MethodDef, ParamDef};
 use heck::{ToLowerCamelCase, ToSnakeCase};
 
 /// The trailing parameter of a cancellable overload.
@@ -47,29 +46,12 @@ pub(super) fn method_is_cancellable(method: &MethodDef) -> bool {
 }
 
 /// Whether a free function gets an overload, in the FFI class and in the facade alike.
-/// Options-field-bridge and owned-batch wrappers are built on other call paths and get none.
-pub(super) fn function_is_cancellable(func: &FunctionDef, api: &ApiSurface, config: &ResolvedCrateConfig) -> bool {
+pub(super) fn function_is_cancellable(func: &FunctionDef, config: &ResolvedCrateConfig) -> bool {
     let ffi_excluded = config
         .ffi
         .as_ref()
         .is_some_and(|ffi| ffi.exclude_functions.contains(&func.name));
-    let bridges: Vec<_> = config.trait_bridges_for(Language::Java).cloned().collect();
-    let takes_bridge_options = bridges.iter().any(|bridge| {
-        bridge.bind_via == BridgeBinding::OptionsField
-            && bridge.options_type.as_deref().is_some_and(|options| {
-                func.params.iter().any(|param| match &param.ty {
-                    TypeRef::Named(name) => name == options,
-                    TypeRef::Optional(inner) => matches!(inner.as_ref(), TypeRef::Named(name) if name == options),
-                    _ => false,
-                })
-            })
-    });
-    function_has_sibling(func)
-        && name_is_free(&func.params)
-        && !func.sanitized
-        && !ffi_excluded
-        && !takes_bridge_options
-        && find_bridge_field(func, &api.types, &bridges).is_none()
+    function_has_sibling(func) && name_is_free(&func.params) && !func.sanitized && !ffi_excluded
 }
 
 /// Whether the package needs the token class and its native handles.

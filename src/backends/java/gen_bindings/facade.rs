@@ -123,7 +123,7 @@ pub(crate) fn gen_facade_class(
                 vec![]
             };
 
-            let cancellable = super::cancellation::function_is_cancellable(func, api, config).then(|| {
+            let cancellable = super::cancellation::function_is_cancellable(func, config).then(|| {
                 let mut params = params.clone();
                 params.push(super::cancellation::PARAMETER.to_string());
                 let mut call_args = call_args.clone();

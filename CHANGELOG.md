@@ -51,6 +51,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a field.
 - Python: a runtime test that cancelling an asyncio task drops the Rust future, for functions, methods and streams on
   both async runtimes. The bridge already did so (#1244).
+  functions, whose Rust call cannot be stopped once it runs. Trait registration functions are synchronous and
+  have nothing to cancel.
+- Java and C#: async functions whose options carry a callback (`bind_via = "options_field"`) gain the
+  cancellable overload, with and without a callback attached (#1244).
 
 ### Changed
 
@@ -92,6 +96,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking** (Go): a method that returns no `error` now panics on an unknown optional enum string. It used to
   send the value as absent.
 - Java: a class with only static factories, one of them async, did not compile.
+- An async function with an options-field bridge did not compile in the C ABI. It now runs the future, and C#
+  runs it off the caller's thread.
+- Java: a failed call with a callback attached returned `null` instead of throwing.
+- A visitor context with a required string field did not compile in the C ABI when the argument type was
+  ambiguous.
 - C#: a static constructor released its parameter handles only on success.
 - Go: a streaming method failed on an omitted optional data enum, and static methods returning their own type
   were silently left out.

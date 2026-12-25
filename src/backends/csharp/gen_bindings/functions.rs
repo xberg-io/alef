@@ -407,7 +407,7 @@ pub(super) fn gen_native_methods_with_dto_constructors(
                     Some(&param.name),
                 ));
             }
-            if super::cancellation::function_is_cancellable(func, api, trait_bridges) {
+            if super::cancellation::function_is_cancellable(func, trait_bridges) {
                 let mut cancellable = func.clone();
                 cancellable.name.push_str("_cancellable");
                 out.push_str(&super::cancellation::with_token_parameter(&gen_pinvoke_for_func(

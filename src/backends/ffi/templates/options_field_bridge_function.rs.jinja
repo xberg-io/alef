@@ -4,6 +4,10 @@
 /// `{{ prefix }}_last_error_code` / `{{ prefix }}_last_error_context` for error details. Free
 /// the returned handle with `{{ prefix }}_{{ return_type_snake }}_free`.
 ///
+{% if cancellable %}
+/// Takes a trailing cancel token; tripping it aborts the call, which fails with the `Cancelled` code.
+///
+{% endif %}
 /// If a bridge was attached to `{{ options_param_name }}`, it is cloned into the core call.
 ///
 /// # Safety
@@ -15,6 +19,15 @@ pub unsafe extern "C" fn {{ ffi_function_name }}(
 ) -> AlefHandle {
     catch_ffi_panic(0, || {
         clear_last_error();
+{% if cancellable %}
+        let alef_cancel = match alef_cancel_state(alef_cancel_token) {
+            Ok(state) => state,
+            Err(error) => {
+                set_handle_error(&error);
+                return 0;
+            }
+        };
+{% endif %}
 {{ null_checks }}{{ conversions }}
         let {{ options_param_name }}_rs: Option<{{ core_import }}::{{ options_type_name }}> =
             if {{ options_param_name }} == 0 {
@@ -32,7 +45,17 @@ pub unsafe extern "C" fn {{ ffi_function_name }}(
                 }
             };
 
+{% if cancellable %}
+        let future = async { {{ core_function_path }}({{ call_args }}).await };
+        let Some(outcome) = alef_block_on_in(get_ffi_runtime(), alef_cancel.as_ref(), future) else {
+            return 0;
+        };
+        match outcome {
+{% elif is_async %}
+        match alef_block_on(get_ffi_runtime(), async { {{ core_function_path }}({{ call_args }}).await }) {
+{% else %}
         match {{ core_function_path }}({{ call_args }}) {
+{% endif %}
             Ok(result) => match insert_handle(result) {
                 Ok(handle) => handle,
                 Err(error) => {

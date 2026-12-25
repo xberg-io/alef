@@ -1,0 +1,64 @@
+/// An async function whose options carry a callback.
+// The C# visitor bridge knows these shapes by name.
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub enum NodeType {
+    #[default]
+    Text,
+    Element,
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct NodeContext {
+    pub node_type: NodeType,
+    pub tag_name: String,
+    pub depth: usize,
+    pub index_in_parent: usize,
+    pub parent_tag: Option<String>,
+    pub is_inline: bool,
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub enum VisitResult {
+    #[default]
+    Continue,
+    Custom(String),
+    Skip,
+    PreserveHtml,
+    Error(String),
+}
+
+pub trait Callback: std::fmt::Debug + Send {
+    fn inspect(&mut self, context: &NodeContext) -> VisitResult {
+        let _ = context;
+        VisitResult::Continue
+    }
+}
+
+pub type CallbackHandle = std::sync::Arc<std::sync::Mutex<dyn Callback>>;
+
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct WorkConfig {
+    pub millis: u32,
+    #[serde(skip)]
+    pub hook: Option<CallbackHandle>,
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct WorkResult {
+    pub text: String,
+}
+
+pub async fn process(label: String, config: Option<WorkConfig>) -> Result<WorkResult, NapError> {
+    let config = config.unwrap_or_default();
+    run(config.millis).await;
+    let decision = config.hook.map(|hook| {
+        let context = NodeContext {
+            tag_name: label.clone(),
+            ..NodeContext::default()
+        };
+        hook.lock().map(|mut hook| hook.inspect(&context)).unwrap_or_default()
+    });
+    Ok(WorkResult {
+        text: format!("{label} {decision:?}"),
+    })
+}
