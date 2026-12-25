@@ -9,4 +9,7 @@ flutter_rust_bridge = "=2.13.0"
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread"] }
 range_sample = { package = "range-sample", path = "../core" }
+# As in the manifest alef scaffolds: flutter_rust_bridge uses `cfg(frb_expand)` in macro expansion.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
 [workspace]
