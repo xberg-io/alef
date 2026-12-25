@@ -3,7 +3,8 @@
 //! The binding emitter and the e2e generator both call [`FirstClassClassifier`], so they cannot
 //! disagree about which serde types become Codable structs and which stay `RustBridge` aliases.
 
-use super::{InlineRecursion, is_self_reference_through_indirection};
+use super::{InlineRecursion, is_self_reference_through_indirection, serde_policy};
+use crate::codegen::conversions::private_state_is_unserialized;
 use crate::codegen::shared::binding_fields;
 use crate::core::ir::{EnumDef, FieldDef, TypeDef, TypeRef};
 use std::collections::HashSet;
@@ -94,12 +95,11 @@ impl FirstClassClassifier {
         if !policy.deny_unknown_fields {
             return false;
         }
-        let has_skipped_fields = ty.fields.iter().any(|field| field.serde_skip);
         let unsupported_attribute = policy
             .unsupported_field_attributes
             .iter()
-            .any(|attribute| attribute.as_str() != "skip" || !has_skipped_fields);
-        let unexposed_field = ty.has_private_fields
+            .any(|attribute| attribute.as_str() != "skip" || !serde_policy::skips_a_field(ty));
+        let unexposed_field = !private_state_is_unserialized(ty)
             || ty
                 .fields
                 .iter()

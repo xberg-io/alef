@@ -187,13 +187,35 @@ fn should_generate_first_class_struct_when_private_fields_never_reach_serde() {
 }
 
 #[test]
-fn should_keep_opaque_alias_for_strict_dto_with_unobserved_private_fields() {
-    let source = private_cache_source(
+fn should_generate_first_class_struct_for_strict_dto_with_unobserved_private_fields() {
+    let public_cache = private_cache_source(
         "#[serde(deny_unknown_fields)]",
         "#[serde(skip)] #[cfg_attr(alef, alef(skip))]",
     );
+    let private_cache_only = "#[derive(Default, serde::Serialize, serde::Deserialize)] #[serde(deny_unknown_fields)] \
+         pub struct Document { pub content: String, \
+         #[serde(skip)] #[cfg_attr(alef, alef(skip))] pub(crate) internal: Option<Internal>, }";
 
-    let generated = generate_document(&source).expect("strict DTO with unobserved private state must generate");
+    for source in [public_cache.as_str(), private_cache_only] {
+        let generated = generate_document(source).expect("strict DTO with unobserved private state must generate");
+
+        assert!(generated.contains("public struct Document:"), "{generated}");
+        assert!(
+            !generated.contains("typealias Document = RustBridge.Document"),
+            "{generated}"
+        );
+        assert!(
+            generated.contains("AlefWireKey"),
+            "strict keys must still be enforced:\n{generated}"
+        );
+    }
+}
+
+#[test]
+fn should_keep_opaque_alias_for_strict_dto_when_serde_reads_a_private_field() {
+    let source = private_cache_source("#[serde(deny_unknown_fields)]", "");
+
+    let generated = generate_document(&source).expect("strict DTO with serialized private state must generate");
 
     assert!(
         generated.contains("typealias Document = RustBridge.Document"),

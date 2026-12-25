@@ -21,7 +21,7 @@ pub(super) fn validate(ty: &TypeDef, exclude_fields: &HashSet<String>) -> anyhow
         let unsupported: Vec<_> = policy
             .unsupported_field_attributes
             .iter()
-            .filter(|attribute| attribute.as_str() != "skip" || !has_skipped_fields)
+            .filter(|attribute| attribute.as_str() != "skip" || !skips_a_field(ty))
             .cloned()
             .collect();
         if !unsupported.is_empty() {
@@ -43,6 +43,11 @@ pub(super) fn validate(ty: &TypeDef, exclude_fields: &HashSet<String>) -> anyhow
         anyhow::bail!("Swift DTO '{}' has an unsupported strict serde(flatten) field", ty.name);
     }
     Ok(())
+}
+
+/// Whether a field the extractor recorded, public or private, explains a `skip` attribute.
+pub(super) fn skips_a_field(ty: &TypeDef) -> bool {
+    ty.fields.iter().chain(&ty.private_fields).any(|field| field.serde_skip)
 }
 
 /// The Swift forms a `#[serde(flatten)]` field takes. Each can hold any sibling key the struct
