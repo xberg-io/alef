@@ -13,6 +13,16 @@ pub fn generate(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
 
     use crate::core::config::resolve_output_dir;
 
+    for service in &api.services {
+        for entrypoint in service.entrypoints.iter().filter(|entrypoint| entrypoint.is_async) {
+            tracing::warn!(
+                "node: service entrypoint `{}.{}` takes no `AbortSignal`; a call cannot be cancelled",
+                service.name,
+                entrypoint.method
+            );
+        }
+    }
+
     let output_dir = resolve_output_dir(config.output_paths.get("node"), &config.name, "crates/{name}-node/src/");
     let crate_root = crate::core::config::OutputLayout::from_output_dir(&output_dir).root;
     let package_name = config.name.replace('-', "_");
