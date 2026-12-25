@@ -39,10 +39,9 @@ pub(super) fn gen_from_term(
 
     let reads_serde =
         enum_def.has_serde && crate::codegen::conversions::can_generate_enum_conversion_from_core(enum_def);
-    // serde reads a bare string as data only for an untagged enum or variant. An untagged enum ~keep
-    // writes its unit variants as `null`, so there every string belongs to serde. ~keep
-    let strings_reach_serde =
-        reads_serde && (enum_def.serde_untagged || data.iter().any(|variant| variant.serde_untagged));
+    // serde reads a bare string or boolean as data only for an untagged enum or variant. An ~keep
+    // untagged enum writes its unit variants as `null`, so there every string belongs to serde. ~keep
+    let reads_untagged = reads_serde && (enum_def.serde_untagged || data.iter().any(|variant| variant.serde_untagged));
     let match_strings = !arms.is_empty() && !(reads_serde && enum_def.serde_untagged);
 
     template_env::render(
@@ -60,7 +59,7 @@ pub(super) fn gen_from_term(
             accepted => format!("{accepted:?}"),
             reads_serde => reads_serde,
             match_strings => match_strings,
-            strings_reach_serde => strings_reach_serde,
+            reads_untagged => reads_untagged,
             json_helper => tagged_codec::JSON_VALUE_HELPER,
         },
     )
@@ -160,6 +159,24 @@ mod tests {
         assert_eq!(render(&enum_def), WITHOUT_SERDE);
     }
 
+    /// With no untagged data, serde reads neither strings nor booleans, so an unknown atom is an
+    /// unknown variant.
+    #[test]
+    fn tagged_data_keeps_unknown_atoms_out_of_serde() {
+        let enum_def = output_enum(true, vec![variant("Plain"), custom(false)]);
+
+        let rendered = render(&enum_def);
+
+        assert!(!rendered.contains("_ => from_serde(value),"), "{rendered}");
+        assert_eq!(
+            rendered
+                .matches("other => Err(format!(\"unknown variant `{other}`, expected one of: {}\", \"plain; data variants: custom\")),")
+                .count(),
+            3,
+            "the struct, atom and string matches each reject: {rendered}"
+        );
+    }
+
     /// An untagged enum writes unit variants as `null`, so every string is payload data.
     #[test]
     fn untagged_enum_hands_every_string_to_serde() {
@@ -171,6 +188,17 @@ mod tests {
         let rendered = render(&enum_def);
 
         assert!(!rendered.contains("value.decode::<String>()"), "{rendered}");
+        assert!(
+            rendered.contains(
+                "                    r#type: \"plain\".to_string(),\n                    ..Default::default()\n                \
+                 }),\n                _ => from_serde(value),\n            };"
+            ),
+            "`true` and `false` must reach serde: {rendered}"
+        );
+        assert!(
+            rendered.contains("if value.atom_to_string().is_ok_and(|atom| atom == \"nil\") {"),
+            "{rendered}"
+        );
         assert!(
             rendered.ends_with(
                 "        from_serde(value)\n    }\n}\n\nimpl<'a> ::rustler::Decoder<'a> for Output {\n    \
@@ -187,6 +215,10 @@ mod tests {
 "##;
 
     const AFTER_HELPER: &str = r##"        let from_serde = |value: ::rustler::Term<'_>| -> Result<Self, String> {
+            // `nil` is an absent value: failing here lets `Option<Self>` decode it as `None`.
+            if value.atom_to_string().is_ok_and(|atom| atom == "nil") {
+                return Err(format!("expected one of: {}", "plain, doctags; data variants: custom"));
+            }
             let json = alef_json_value(value).ok_or_else(|| format!("expected one of: {}", "plain, doctags; data variants: custom"))?;
             let parsed = serde_json::from_value::<my_lib::Output>(json)
                 .map_err(|error| format!("{error}; expected one of: {}", "plain, doctags; data variants: custom"))?;
@@ -236,7 +268,7 @@ mod tests {
                     r#type: "doctags".to_string(),
                     ..Default::default()
                 }),
-                other => Err(format!("unknown variant `{other}`, expected one of: {}", "plain, doctags; data variants: custom")),
+                _ => from_serde(value),
             };
         }
         if let Ok(wire) = value.decode::<String>() {

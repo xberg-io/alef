@@ -3,6 +3,10 @@ impl {{ name }} {
     pub fn from_term(value: ::rustler::Term<'_>) -> Result<Self, String> {
 {% if reads_serde %}
 {{ json_helper }}        let from_serde = |value: ::rustler::Term<'_>| -> Result<Self, String> {
+            // `nil` is an absent value: failing here lets `Option<Self>` decode it as `None`. ~keep
+            if value.atom_to_string().is_ok_and(|atom| atom == "nil") {
+                return Err(format!("expected one of: {}", {{ accepted }}));
+            }
             let json = alef_json_value(value).ok_or_else(|| format!("expected one of: {}", {{ accepted }}))?;
             let parsed = serde_json::from_value::<{{ core_path }}>(json)
                 .map_err(|error| format!("{error}; expected one of: {}", {{ accepted }}))?;
@@ -57,7 +61,11 @@ impl {{ name }} {
                     ..Default::default()
                 }),
 {% endfor %}
+{% if reads_untagged %}
+                _ => from_serde(value),
+{% else %}
                 other => Err(format!("unknown variant `{other}`, expected one of: {}", {{ accepted }})),
+{% endif %}
             };
         }
 {% endif %}
@@ -73,7 +81,7 @@ impl {{ name }} {
                     ..Default::default()
                 }),
 {% endfor %}
-{% if strings_reach_serde %}
+{% if reads_untagged %}
                 _ => from_serde(value),
 {% else %}
                 other => Err(format!("unknown variant `{other}`, expected one of: {}", {{ accepted }})),
