@@ -10,7 +10,7 @@ use crate::docs::examples::{render_function_example_with_api, render_positional_
 use crate::docs::formatting::{doc_type_with_optional, escape_table_cell, format_error_phrase};
 use crate::docs::naming::{field_name, func_name, lang_code_fence};
 use crate::docs::rust_types::{rust_param_type_in, rust_return_type_in};
-use crate::docs::signatures::{render_elixir_fn_sig, render_function_signature};
+use crate::docs::signatures::{render_elixir_fn_sig, render_function_signature, takes_abort_signal};
 use crate::docs::{doc_type, template_env, version_labels};
 
 pub(super) fn push_version_annotation(out: &mut String, version: &VersionAnnotation) {
@@ -127,7 +127,8 @@ pub(super) fn render_function(
         render_function_example_with_api(func, lang, ffi_prefix, &api.crate_name, api, &dart_bridge_class(config))
     });
 
-    push_parameters_table(&mut out, &func.params, &param_docs, lang, ffi_prefix, api, true);
+    let signal = takes_abort_signal(lang, func.is_async);
+    push_parameters_table(&mut out, &func.params, &param_docs, lang, ffi_prefix, api, true, signal);
 
     push_returns(
         &mut out,
@@ -149,6 +150,7 @@ pub(super) fn render_function(
     out
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn push_parameters_table(
     out: &mut String,
     params: &[ParamDef],
@@ -157,8 +159,9 @@ pub(super) fn push_parameters_table(
     ffi_prefix: &str,
     api: &ApiSurface,
     free_function: bool,
+    abort_signal: bool,
 ) {
-    if params.is_empty() {
+    if params.is_empty() && !abort_signal {
         return;
     }
     out.push_str("**Parameters:**\n\n");
@@ -196,6 +199,17 @@ pub(super) fn push_parameters_table(
                 ty => escape_table_cell(&pty),
                 required => required,
                 doc => escape_table_cell(&pdoc),
+            },
+        ));
+    }
+    if abort_signal {
+        out.push_str(&template_env::render(
+            "param_row.jinja",
+            crate::alef_context! {
+                name => "signal",
+                ty => "AbortSignal",
+                required => "No",
+                doc => "Cancels the call when aborted.",
             },
         ));
     }

@@ -354,7 +354,7 @@ fn streaming_adapter_docs_use_language_native_stream_types() {
 
     let typescript = doc_content(&files, "api-typescript");
     assert!(typescript.contains(
-        "chatStream(req: ChatCompletionRequest): Promise<AsyncGenerator<ChatCompletionChunk, void, undefined>>"
+        "chatStream(req: ChatCompletionRequest, signal?: AbortSignal): Promise<AsyncGenerator<ChatCompletionChunk, void, undefined>>"
     ));
     assert!(typescript.contains("for await (const chunk of stream)"));
     assert!(!typescript.contains("Promise<string>"));

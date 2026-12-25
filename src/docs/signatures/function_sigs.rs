@@ -36,7 +36,15 @@ pub(crate) fn render_python_fn_sig(func: &FunctionDef, ffi_prefix: &str) -> Stri
     format!("def {}({}) -> {}", name, params.join(", "), ret)
 }
 
-pub(crate) fn render_typescript_fn_sig(func: &FunctionDef, ffi_prefix: &str) -> String {
+/// The trailing parameter every async Node export accepts; `wasm-bindgen` exports take none.
+pub(crate) const ABORT_SIGNAL_PARAM: &str = "signal?: AbortSignal";
+
+/// Whether the binding of a call with this asyncness accepts an `AbortSignal`.
+pub(crate) fn takes_abort_signal(lang: Language, is_async: bool) -> bool {
+    lang == Language::Node && is_async
+}
+
+pub(crate) fn render_typescript_fn_sig(func: &FunctionDef, lang: Language, ffi_prefix: &str) -> String {
     // ~keep Routed through `func_name` (Declaration position, checked below) rather than a
     // bare `to_camel_case` -- `func_name` never renames anything for Node/Wasm (the member-
     // position relaxation those two languages get depends on the raw word surviving), so this
@@ -51,7 +59,7 @@ pub(crate) fn render_typescript_fn_sig(func: &FunctionDef, ffi_prefix: &str) -> 
         IdentifierPosition::Declaration,
         "a function signature",
     );
-    let params: Vec<String> = func
+    let mut params: Vec<String> = func
         .params
         .iter()
         .map(|p| {
@@ -64,6 +72,9 @@ pub(crate) fn render_typescript_fn_sig(func: &FunctionDef, ffi_prefix: &str) -> 
             }
         })
         .collect();
+    if takes_abort_signal(lang, func.is_async) {
+        params.push(ABORT_SIGNAL_PARAM.to_string());
+    }
     let ret = doc_type(&func.return_type, Language::Node, ffi_prefix);
     if func.is_async {
         format!("function {}({}): Promise<{}>", name, params.join(", "), ret)

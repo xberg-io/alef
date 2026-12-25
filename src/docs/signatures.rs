@@ -17,7 +17,7 @@ pub(crate) fn render_function_signature(
 ) -> String {
     match lang {
         Language::Python => render_python_fn_sig(func, ffi_prefix),
-        Language::Node | Language::Wasm => render_typescript_fn_sig(func, ffi_prefix),
+        Language::Node | Language::Wasm => render_typescript_fn_sig(func, lang, ffi_prefix),
         Language::Go => render_go_fn_sig(func, ffi_prefix),
         Language::Java => render_java_fn_sig(func, ffi_prefix, crate_name),
         Language::Ruby => render_ruby_fn_sig(func),
@@ -201,7 +201,7 @@ pub(crate) fn render_method_signature_with_override(
             }
         }
         Language::Node | Language::Wasm => {
-            let params: Vec<String> = method
+            let mut params: Vec<String> = method
                 .params
                 .iter()
                 .map(|p| {
@@ -210,6 +210,9 @@ pub(crate) fn render_method_signature_with_override(
                     format!("{pname}: {pty}")
                 })
                 .collect();
+            if takes_abort_signal(lang, method.is_async) {
+                params.push(ABORT_SIGNAL_PARAM.to_string());
+            }
             let ret = if method.is_async {
                 format!("Promise<{ret}>")
             } else {

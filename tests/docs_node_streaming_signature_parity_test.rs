@@ -221,11 +221,10 @@ fn node_streaming_signature_matches_backend_emitted_shape() {
         backend_shape.method_name, docs_shape.method_name,
         "method name must match between backend and docs.\nbackend:\n{index_d_ts}\ndocs:\n{api_node_md}"
     );
-    // The reference pages document a call's own parameters. The optional `AbortSignal` every
-    // cancellable export also accepts is in `index.d.ts` only, for streams as for other calls. ~keep
+    // `index.d.ts` also admits `undefined` and `null` for the signal.
     assert_eq!(
         backend_shape.params,
-        format!("{}, signal?: AbortSignal | undefined | null", docs_shape.params),
+        format!("{} | undefined | null", docs_shape.params),
         "parameter list must match between backend and docs"
     );
     assert_eq!(
@@ -235,7 +234,7 @@ fn node_streaming_signature_matches_backend_emitted_shape() {
 
     // Pin the real backend value too, not just cross-side equality -- so a change that moves
     // both sides in lockstep to some other WRONG shape still fails.
-    assert_eq!(docs_shape.params, "req: CrawlRequest");
+    assert_eq!(docs_shape.params, "req: CrawlRequest, signal?: AbortSignal");
     assert_eq!(
         backend_shape.return_type,
         "Promise<AsyncGenerator<CrawlEvent, void, undefined>>"

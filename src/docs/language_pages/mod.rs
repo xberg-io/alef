@@ -34,7 +34,7 @@ pub(crate) fn push_parameters_table_for_test(
     api: &ApiSurface,
     free_function: bool,
 ) {
-    function_render::push_parameters_table(out, params, param_docs, lang, ffi_prefix, api, free_function);
+    function_render::push_parameters_table(out, params, param_docs, lang, ffi_prefix, api, free_function, false);
 }
 
 #[cfg(test)]

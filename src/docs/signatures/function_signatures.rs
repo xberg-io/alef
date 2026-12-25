@@ -348,7 +348,7 @@ fn test_param_list_node_optional_uses_question_mark() {
         false,
         None,
     );
-    let sig = render_typescript_fn_sig(&func, TEST_PREFIX);
+    let sig = render_typescript_fn_sig(&func, Language::Node, TEST_PREFIX);
     assert_eq!(sig, "function run(input: string, config?: Config): void");
 }
 

@@ -85,7 +85,7 @@ fn test_render_method_signature_node_sync_with_params_and_return() {
 fn test_render_method_signature_node_async() {
     let method = make_method("process", vec![], TypeRef::String, true, false, None);
     let sig = render_method_signature(&method, "Document", Language::Node, TEST_PREFIX);
-    assert_eq!(sig, "process(): Promise<string>");
+    assert_eq!(sig, "process(signal?: AbortSignal): Promise<string>");
 }
 
 #[test]

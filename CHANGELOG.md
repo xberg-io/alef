@@ -70,6 +70,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Docs: the Node reference shows the optional `signal?: AbortSignal` parameter of every async call, in the signature
+  and in the parameter table.
+
 - C ABI: the wrappers of a function taking its visitor as a parameter (`visitor_callbacks`) compile. A `String`
   result is returned as a C string instead of being typed `*mut ()`, a named result and every struct parameter
   are handles like on every other export, and a visitor passed by handle can be called. Any other return type, or
