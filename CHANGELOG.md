@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - FFI: a visitor context with a `String` field now compiles. The generated `ctx.{field}.as_ref()` was ambiguous for
   `String`; only types such as `Cow<str>` built.
+- Java: a failure while loading the native library, such as an ABI version mismatch or missing symbols, is now the
+  cause of the `ExceptionInInitializerError`. It was replaced by `IllegalStateException: Can't overwrite cause`.
 
 ## [1.1.0] - 2026-12-25
 

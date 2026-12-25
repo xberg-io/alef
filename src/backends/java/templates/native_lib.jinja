@@ -41,10 +41,7 @@ final class {{ class_name }} {
             verifyAbiVersion();
 {% endif %}
         } catch (RuntimeException | Error e) {
-            ExceptionInInitializerError error = new ExceptionInInitializerError(
-                "Failed to initialize library symbols: " + e.getMessage());
-            error.initCause(e);
-            throw error;
+            throw new ExceptionInInitializerError(e);
         }
     }
 
