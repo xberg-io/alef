@@ -1,10 +1,20 @@
 import unconfigured.alef.Beside
+import unconfigured.alef.Counter
 import unconfigured.alef.Inline
 import unconfigured.alef.Outer
 import unconfigured.alef.Pace
 import unconfigured.alef.SampleCore as api
 import unconfigured.alef.Settings
 import unconfigured.alef.Shelf
+import unconfigured.alef.add
+import unconfigured.alef.checkedTake
+import unconfigured.alef.count
+import unconfigured.alef.doubled
+import unconfigured.alef.labelled
+import unconfigured.alef.new
+import unconfigured.alef.nonzero
+import unconfigured.alef.plus
+import unconfigured.alef.preset
 import unconfigured.alef.Tone
 
 private var checks = 0
@@ -100,6 +110,21 @@ fun main() {
         .forEach { check(api.echoOuter(it), it) }
     listOf(Inline.Nothing, Inline.Wrapped(Settings(4)), Inline.Spelled("w")).forEach { check(api.echoInline(it), it) }
     listOf(Beside.Off, Beside.Level(-1), Beside.Both(Long.MIN_VALUE, false)).forEach { check(api.echoBeside(it), it) }
+
+    // Methods, on a struct value and on a handle.
+    check(Settings.preset(3), Settings(3))
+    check(Settings(4).doubled(), 8)
+    check(Settings(1).plus(Settings(2)), Settings(3))
+    Counter.new(5).use { counter ->
+        check(counter.count(), 5)
+        counter.add(2).use { check(it.count(), 7) }
+        check(counter.nonzero(), 5)
+        check(api.countOf(counter), 5)
+        check(counter.checkedTake(1), 4)
+        throws { counter.checkedTake(9) }
+        check(counter.labelled(shelf, Pace.FAST), "a \"b\"\nc é 5 Fast")
+    }
+    Counter.new(0).use { check(it.nonzero(), null) }
 
     println("kotlin/native: $checks checks passed")
 }

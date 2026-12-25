@@ -24,6 +24,8 @@ pub(crate) struct Records<'a> {
     records: BTreeMap<&'a str, Record>,
     types: BTreeMap<&'a str, &'a TypeDef>,
     enums: BTreeMap<&'a str, &'a EnumDef>,
+    opaques: BTreeSet<&'a str>,
+    exports: BTreeSet<String>,
     prefix: String,
 }
 
@@ -71,16 +73,35 @@ impl<'a> Records<'a> {
                 (*name, record)
             })
             .collect();
+        let opaques = api
+            .types
+            .iter()
+            .filter(|ty| ty.is_opaque && !ty.is_trait && !excluded.contains(&ty.name))
+            .filter(|ty| exports.contains(&format!("{prefix}_{}_free", pascal_to_snake(&ty.name))))
+            .map(|ty| ty.name.as_str())
+            .collect();
         Self {
             records,
             types,
             enums: codable_enums,
+            opaques,
+            exports: exports.clone(),
             prefix: prefix.to_owned(),
         }
     }
 
     pub(crate) fn get(&self, name: &str) -> Option<Record> {
         self.records.get(name).copied()
+    }
+
+    /// Whether `name` is a type Kotlin holds by its handle.
+    pub(crate) fn is_opaque(&self, name: &str) -> bool {
+        self.opaques.contains(name)
+    }
+
+    /// Whether the FFI crate defines the function `symbol`.
+    pub(crate) fn exports(&self, symbol: &str) -> bool {
+        self.exports.contains(symbol)
     }
 
     /// `{prefix}_{type}_{suffix}`.

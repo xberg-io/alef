@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   serde JSON through codecs written into the bindings, with no new dependency. A type whose JSON shape the generator
   cannot reproduce (`serde(flatten)`, `serde(with)`, `serde(skip)`, untagged enums, container conversions, private or
   cfg-stripped fields) is still left out, as is a mutated struct parameter. Multiplatform bindings are unchanged.
+- Kotlin/Native: instance and static methods are generated as extension functions. Opaque types are now classes that
+  hold their handle and are `AutoCloseable`; they no longer have a public no-argument constructor. A method on a struct
+  runs on a copy of the value, so a `&mut self` method on one is left out, as is a method named like a class member or
+  a field.
 
 ### Fixed
 

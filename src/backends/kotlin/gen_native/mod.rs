@@ -8,6 +8,7 @@
 pub(crate) mod cinterop_def;
 mod codec;
 mod marshal;
+mod methods;
 pub(crate) mod native_build_gradle;
 pub(crate) mod native_types;
 mod result_presence;
@@ -18,7 +19,7 @@ pub(crate) use marshal::{ReturnKind, classify_return, enum_variants, peel};
 use crate::codegen::c_consumer;
 use crate::core::backend::GeneratedFile;
 use crate::core::config::ResolvedCrateConfig;
-use crate::core::ir::{ApiSurface, EnumDef, FunctionDef, ParamDef, TypeRef};
+use crate::core::ir::{ApiSurface, EnumDef, FunctionDef, ParamDef, TypeDef, TypeRef};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -86,10 +87,28 @@ fn emit_kotlin_source(api: &ApiSurface, config: &ResolvedCrateConfig) -> String 
     imports.insert("import kotlinx.cinterop.*".to_string());
     imports.insert(format!("import {}.*", cinterop_def::package_name(config)));
 
+    let enums = visible_enums(api, config);
+    let exports = crate::backends::ffi::gen_bindings::exported_symbols(api, config).unwrap_or_else(|error| {
+        tracing::warn!(%error, "no FFI symbols: structs, data enums and methods are left out of the bindings");
+        Default::default()
+    });
+    let excluded: Vec<String> = exclude_types.iter().map(|name| (*name).to_owned()).collect();
+    let prefix = config.ffi_prefix();
+    let records = Records::new(api, &enums, &excluded, &prefix, &exports);
+    let taxonomy = api.error_taxonomy();
+    let target = Crate {
+        prefix: &prefix,
+        errors: &api.errors,
+        taxonomy: &taxonomy,
+        enums: &enums,
+        records: &records,
+    };
+    let methods = methods::emit(api, &excluded, &config.adapters, target);
+
     let mut body = String::new();
 
     for ty in api.types.iter().filter(|t| !exclude_types.contains(t.name.as_str())) {
-        native_types::emit_native_type(ty, &mut body);
+        emit_class(ty, &records, methods.statics.contains(&ty.name), &mut body);
         body.push('\n');
     }
 
@@ -109,20 +128,12 @@ fn emit_kotlin_source(api: &ApiSurface, config: &ResolvedCrateConfig) -> String 
         .filter(|f| !exclude_functions.contains(f.name.as_str()))
         .collect();
 
-    let enums = visible_enums(api, config);
-    let exports = crate::backends::ffi::gen_bindings::exported_symbols(api, config).unwrap_or_else(|error| {
-        tracing::warn!(%error, "no FFI symbols: structs and data enums are left out of the Kotlin/Native bindings");
-        Default::default()
-    });
-    let excluded: Vec<String> = exclude_types.iter().map(|name| (*name).to_owned()).collect();
-    let records = Records::new(api, &enums, &excluded, &config.ffi_prefix(), &exports);
     body.push_str(&emit_native_object(
         "object_declaration.jinja",
         "",
         &visible_functions,
-        &enums,
-        &records,
-        api,
+        &methods,
+        target,
         config,
     ));
 
@@ -186,45 +197,66 @@ pub(crate) fn wrapper_signature(f: &FunctionDef, enums: &[EnumDef]) -> Result<(V
     Ok((f.params.iter().map(format_native_param).collect(), ret.kotlin_type))
 }
 
-/// Emit the object holding the wrapper functions, followed by the enum converters they call.
+/// A handle class for an opaque type, else the data class.
+fn emit_class(ty: &TypeDef, records: &Records<'_>, has_statics: bool, out: &mut String) {
+    if records.is_opaque(&ty.name) {
+        let companion = if has_statics { "    companion object {}\n\n" } else { "" };
+        out.push_str(&format!(
+            "class {name} internal constructor(internal val handle: ULong) : AutoCloseable {{\n{companion}    \
+             override fun close() {{\n        {free}(handle)\n    }}\n}}\n",
+            name = ty.name,
+            free = records.symbol(&ty.name, "free"),
+        ));
+        return;
+    }
+    if records.get(&ty.name).is_none() {
+        native_types::emit_native_type(ty, out);
+        return;
+    }
+    // Its methods are generated as extensions, so the class names none as missing.
+    let data = TypeDef {
+        methods: Vec::new(),
+        ..ty.clone()
+    };
+    native_types::emit_native_type(&data, out);
+    if has_statics {
+        let end = out.trim_end().trim_end_matches(" {}").len();
+        out.truncate(end);
+        out.push_str(" {\n    companion object\n}\n");
+    }
+}
+
+/// Emit the object holding the wrapper functions, the extension functions of `methods`, and the
+/// converters all of them call.
 ///
 /// A function with a shape that has no C conversion is omitted and named in a comment.
-pub(crate) fn emit_native_object(
+fn emit_native_object(
     declaration_template: &str,
     modifier: &str,
     functions: &[&FunctionDef],
-    enums: &[EnumDef],
-    records: &Records<'_>,
-    api: &ApiSurface,
+    methods: &methods::Methods,
+    target: Crate<'_>,
     config: &ResolvedCrateConfig,
 ) -> String {
-    if functions.is_empty() {
+    if functions.is_empty() && methods.code.is_empty() {
         return String::new();
     }
-    let prefix = config.ffi_prefix();
-    let taxonomy = api.error_taxonomy();
     let ffi_excluded: &[String] = config.ffi.as_ref().map_or(&[], |ffi| &ffi.exclude_functions);
-    let mut out = crate::backends::kotlin::template_env::render(
-        declaration_template,
-        crate::alef_context! {
-            name => to_pascal_case(&config.name),
-        },
-    );
+    let mut out = String::new();
     let mut emitted = Vec::new();
+    if !functions.is_empty() {
+        out = crate::backends::kotlin::template_env::render(
+            declaration_template,
+            crate::alef_context! {
+                name => to_pascal_case(&config.name),
+            },
+        );
+    }
     for &f in functions {
         let result = if ffi_excluded.contains(&f.name) {
             Err("the FFI crate excludes it".to_owned())
         } else {
-            {
-                let target = Crate {
-                    prefix: &prefix,
-                    errors: &api.errors,
-                    taxonomy: &taxonomy,
-                    enums,
-                    records,
-                };
-                emit_native_function(f, modifier, target, &mut out)
-            }
+            emit_native_function(f, modifier, target, &mut out)
         };
         match result {
             Ok(()) => emitted.push(f),
@@ -235,10 +267,44 @@ pub(crate) fn emit_native_object(
         }
         out.push('\n');
     }
-    out.push_str("}\n\n");
-    out.push_str(&marshal::enum_helpers(emitted.iter().copied(), enums, &prefix));
-    out.push_str(&records.emit(&used_records(&emitted, records)));
+    if !functions.is_empty() {
+        out.push_str("}\n\n");
+    }
+    out.push_str(&methods.code);
+    let all: Vec<&FunctionDef> = emitted.into_iter().chain(&methods.signatures).collect();
+    out.push_str(&marshal::enum_helpers(all.iter().copied(), target.enums, target.prefix));
+    let mut used = used_records(&all, target.records);
+    used.extend(methods.receivers.iter().cloned());
+    out.push_str(&target.records.emit(&used));
     out
+}
+
+/// Emit the Multiplatform `actual object`, whose functions take no structs, data enums or handles.
+pub(crate) fn emit_actual_object(
+    functions: &[&FunctionDef],
+    enums: &[EnumDef],
+    api: &ApiSurface,
+    config: &ResolvedCrateConfig,
+) -> String {
+    let prefix = config.ffi_prefix();
+    let taxonomy = api.error_taxonomy();
+    let records = Records::default();
+    let target = Crate {
+        prefix: &prefix,
+        errors: &api.errors,
+        taxonomy: &taxonomy,
+        enums,
+        records: &records,
+    };
+    let methods = methods::Methods::default();
+    emit_native_object(
+        "actual_object_declaration.jinja",
+        "actual",
+        functions,
+        &methods,
+        target,
+        config,
+    )
 }
 
 /// What every wrapper of one crate is emitted against.
@@ -253,6 +319,43 @@ struct Crate<'a> {
 
 /// `modifier` precedes `fun`: empty, or `actual` with `suspend` where the function is async.
 fn emit_native_function(f: &FunctionDef, modifier: &str, target: Crate<'_>, out: &mut String) -> Result<(), String> {
+    let modifiers = if modifier.is_empty() {
+        String::new()
+    } else if f.is_async {
+        format!("{modifier} suspend ")
+    } else {
+        format!("{modifier} ")
+    };
+    let callable = Callable {
+        f,
+        modifiers,
+        name: to_lower_camel(&f.name),
+        c_fn: c_consumer::free_function_symbol(target.prefix, &f.name),
+        receiver: None,
+        presence: true,
+    };
+    emit_wrapper(callable, target, out)
+}
+
+/// The receiver of an instance method: its C argument, and for a struct the statements building
+/// and freeing its handle.
+struct Receiver {
+    arg: String,
+    handle: Option<(String, String)>,
+}
+
+/// One C function and the Kotlin declaration that calls it.
+struct Callable<'a> {
+    f: &'a FunctionDef,
+    modifiers: String,
+    name: String,
+    c_fn: String,
+    receiver: Option<Receiver>,
+    /// Whether the FFI crate may export a presence companion for it.
+    presence: bool,
+}
+
+fn emit_wrapper(callable: Callable<'_>, target: Crate<'_>, out: &mut String) -> Result<(), String> {
     let Crate {
         prefix,
         errors,
@@ -260,41 +363,47 @@ fn emit_native_function(f: &FunctionDef, modifier: &str, target: Crate<'_>, out:
         enums,
         records,
     } = target;
-    let mut c_args = Vec::new();
+    let Callable {
+        f,
+        modifiers,
+        name,
+        c_fn,
+        receiver,
+        presence,
+    } = callable;
+    let has_receiver = receiver.is_some();
+    let mut c_args: Vec<String> = receiver.iter().map(|r| r.arg.clone()).collect();
     for p in &f.params {
         c_args.extend(marshal::c_args(p, enums, records)?);
     }
     let ret = marshal::classify_return(&f.return_type, enums, records)?;
-    let handles: Vec<(String, String)> = f
-        .params
-        .iter()
-        .filter_map(|p| marshal::handle_setup(p, enums, records))
+    let handles: Vec<(String, String)> = receiver
+        .into_iter()
+        .filter_map(|r| r.handle)
+        .chain(f.params.iter().filter_map(|p| marshal::handle_setup(p, enums, records)))
         .collect();
 
     emit_function_doc(f, out);
     let params: Vec<String> = f.params.iter().map(format_native_param).collect();
-    let c_fn = c_consumer::free_function_symbol(prefix, &f.name);
     out.push_str(&crate::backends::kotlin::template_env::render(
         "native_function_header.jinja",
         crate::alef_context! {
-            modifiers => if modifier.is_empty() {
-                String::new()
-            } else if f.is_async {
-                format!("{modifier} suspend ")
-            } else {
-                format!("{modifier} ")
-            },
-            name => to_lower_camel(&f.name),
+            modifiers => modifiers,
+            name => name,
             params => params.join(", "),
             return_type => &ret.kotlin_type,
         },
     ));
+    // Inside `memScoped`, `this` is the scope.
+    if has_receiver {
+        out.push_str("        val _self = this\n");
+    }
     out.push_str("        return memScoped {\n");
     for (setup, _) in &handles {
         out.push_str(&format!("            {setup}\n            try {{\n"));
     }
 
-    let presence = result_presence::presence_capture(&f.return_type, &c_fn, &c_args);
+    let presence = result_presence::presence_capture(&f.return_type, &c_fn, &c_args).filter(|_| presence);
     if let Some(capture) = &presence {
         out.push_str(capture);
     }

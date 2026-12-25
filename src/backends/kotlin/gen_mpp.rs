@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use crate::backends::kotlin::gen_bindings::{to_lower_camel, to_pascal_case};
 use crate::backends::kotlin::gen_mpp_jvm;
 use crate::backends::kotlin::gen_native::{
-    FILE_OPT_IN, Records, cinterop_def, emit_native_object, native_build_gradle, native_types, peel, visible_enums,
+    FILE_OPT_IN, cinterop_def, emit_actual_object, native_build_gradle, native_types, peel, visible_enums,
     wrapper_signature,
 };
 
@@ -280,15 +280,7 @@ fn emit_native_actual(api: &ApiSurface, config: &ResolvedCrateConfig) -> String 
     imports.insert("import kotlinx.cinterop.*".to_string());
     imports.insert(format!("import {}.*", cinterop_def::package_name(config)));
 
-    let body = emit_native_object(
-        "actual_object_declaration.jinja",
-        "actual",
-        &functions,
-        &enums,
-        &Records::default(),
-        api,
-        config,
-    );
+    let body = emit_actual_object(&functions, &enums, api, config);
 
     // The opt-ins go below the generated-file marker, which must stay the first line.
     let mut content = render_kt_file(&mpp_package(config), &imports, &body);

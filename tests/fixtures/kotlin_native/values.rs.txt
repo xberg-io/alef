@@ -222,3 +222,53 @@ pub fn echo_inline(value: Inline) -> Inline {
 pub fn echo_beside(value: Beside) -> Beside {
     value
 }
+
+impl Settings {
+    pub fn preset(level: u32) -> Settings {
+        Settings { level }
+    }
+
+    pub fn doubled(&self) -> u32 {
+        self.level * 2
+    }
+
+    pub fn plus(&self, other: Settings) -> Settings {
+        Settings { level: self.level + other.level }
+    }
+}
+
+/// Opaque: only its handle crosses.
+#[derive(Clone)]
+pub struct Counter {
+    count: u32,
+}
+
+impl Counter {
+    pub fn new(count: u32) -> Counter {
+        Counter { count }
+    }
+
+    pub fn count(&self) -> u32 {
+        self.count
+    }
+
+    pub fn add(&self, by: u32) -> Counter {
+        Counter { count: self.count + by }
+    }
+
+    pub fn nonzero(&self) -> Option<u32> {
+        (self.count != 0).then_some(self.count)
+    }
+
+    pub fn checked_take(&self, by: u32) -> Result<u32, NapError> {
+        self.count.checked_sub(by).ok_or(NapError::Failed)
+    }
+
+    pub fn labelled(&self, shelf: Shelf, pace: Pace) -> String {
+        format!("{} {} {:?}", shelf.title, self.count, pace)
+    }
+}
+
+pub fn count_of(counter: &Counter) -> u32 {
+    counter.count
+}

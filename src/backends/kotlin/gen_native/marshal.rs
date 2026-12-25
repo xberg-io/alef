@@ -65,6 +65,13 @@ pub(super) fn c_args(p: &ParamDef, enums: &[EnumDef], records: &Records<'_>) -> 
             }
             handle_local(p)
         }
+        TypeRef::Named(type_name) if records.is_opaque(type_name) => {
+            if optional {
+                format!("{name}?.handle ?: 0uL")
+            } else {
+                format!("{name}.handle")
+            }
+        }
         _ => return Err(format!("parameter `{}` has a type with no C conversion", p.name)),
     };
     Ok(vec![arg])
@@ -137,6 +144,8 @@ pub(crate) enum ReturnKind<'a> {
     Enum(&'a EnumDef),
     /// A handle to a struct or data enum, read through its JSON.
     Record(String),
+    /// A handle Kotlin keeps, wrapped in the class of this name.
+    Opaque(String),
 }
 
 pub(crate) struct Return<'a> {
@@ -167,6 +176,7 @@ pub(crate) fn classify_return<'a>(
             None if records.get(name).is_some_and(|record| record.to_json) => {
                 (ReturnKind::Record(name.clone()), name.clone())
             }
+            None if records.is_opaque(name) => (ReturnKind::Opaque(name.clone()), name.clone()),
             None => return Err(format!("return type `{name}` has no C conversion")),
         },
         _ => return Err("the return type has no C conversion".to_owned()),
@@ -217,6 +227,10 @@ pub(super) fn return_expr(ret: &Return<'_>, prefix: &str, records: &Records<'_>)
             dot = if ret.optional { "?." } else { "." },
         ),
         ReturnKind::Enum(en) => format!("{}(_result){required}", from_c_name(&en.name)),
+        ReturnKind::Opaque(name) if ret.optional => {
+            format!("_result.takeIf {{ it != 0uL }}?.let {{ {name}(it) }}")
+        }
+        ReturnKind::Opaque(name) => format!("{name}(_result.also {{ check(it != 0uL) }})"),
         ReturnKind::Record(name) => {
             let decoded = format!(
                 "alefTake(_result, {{ {}(it) }}, {{ {}(it) }})?.let {{ alefDecode{name}(it) }}",
