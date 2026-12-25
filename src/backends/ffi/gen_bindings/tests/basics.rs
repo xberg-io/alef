@@ -6,8 +6,16 @@ use crate::core::ir::*;
 #[test]
 fn test_generates_lib_rs() {
     let mut api = sample_api();
+    // The type's own `from_json` provides the symbol the serde constructor would.
     api.types[0].methods.push(MethodDef {
         name: "from_json".into(),
+        is_static: true,
+        params: vec![ParamDef {
+            name: "json".into(),
+            ty: TypeRef::String,
+            ..ParamDef::default()
+        }],
+        return_type: TypeRef::Named("Config".into()),
         ..MethodDef::default()
     });
     let config = sample_config();
@@ -19,7 +27,7 @@ fn test_generates_lib_rs() {
     let lib = files.iter().find(|f| f.path.ends_with("lib.rs")).unwrap();
     assert!(lib.content.contains("extern \"C\""));
     assert!(lib.content.contains("my_lib_last_error_code"));
-    assert!(lib.content.contains("my_lib_config_from_json"));
+    assert_eq!(lib.content.matches("fn my_lib_config_from_json(").count(), 1);
     assert!(lib.content.contains("my_lib_config_free"));
     assert!(lib.content.contains("my_lib_config_timeout"));
     assert!(lib.content.contains("my_lib_config_name"));

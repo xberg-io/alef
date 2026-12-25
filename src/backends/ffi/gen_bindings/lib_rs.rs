@@ -18,7 +18,7 @@ use crate::backends::ffi::gen_bindings::types::{
     gen_enum_free, gen_enum_from_i32, gen_enum_from_i32_rs_helper, gen_enum_from_json, gen_enum_to_i32,
     gen_enum_to_json, gen_enum_to_string, gen_field_accessor, gen_field_presence_accessor,
     gen_opaque_static_constructor, gen_type_free, gen_type_from_json, gen_type_new, gen_type_to_json,
-    gen_vec_element_accessors, is_static_constructor,
+    gen_vec_element_accessors, is_static_constructor, method_replaces_from_json,
 };
 use crate::backends::ffi::type_map::optional_leaf_needs_presence_signal;
 use crate::codegen::builder::RustFileBuilder;
@@ -320,7 +320,20 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
         .filter(|typ| !typ.is_trait && !ffi_exclude_types.contains(typ.name.as_str()))
     {
         if !typ.is_opaque && typ.has_serde {
-            builder.add_item(&gen_type_from_json(typ, prefix, &core_import));
+            // A `from_json` method whose wrapper is emitted below takes this symbol. ~keep
+            let own_from_json = typ.methods.iter().find(|method| {
+                method.name == "from_json"
+                    && !config.exclude.methods.contains(&format!("{}.from_json", typ.name))
+                    && !method
+                        .params
+                        .iter()
+                        .any(|param| crosses_borrowed_handle_boundary(&param.ty, &borrowed_handle_types))
+                    && !should_skip_method_wrapper(method, typ, path_map, &ahash::AHashSet::default())
+            });
+            match own_from_json {
+                Some(method) => method_replaces_from_json(typ, method, prefix)?,
+                None => builder.add_item(&gen_type_from_json(typ, prefix, &core_import)),
+            }
             let has_to_json_method = typ.methods.iter().any(|m| m.name == "to_json");
             if !typ.name.ends_with("Update") && !has_to_json_method {
                 builder.add_item(&gen_type_to_json(typ, prefix, &core_import));

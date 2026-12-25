@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exception. It threw the first declared type's exception, whichever type had failed. A crate with one error type is
   unaffected. Code catching the first type's exception for unknown failures, or reading its error properties, must
   catch the base exception.
+- FFI: a serde type with its own `from_json` method no longer defines `{prefix}_{type}_from_json` twice. A method
+  from one JSON string to `Self` now provides that symbol, so bindings that pass the type as JSON parse it with the
+  method. Any other shape fails generation and says how to resolve it.
 - Zig: with `[crates.ffi] abi_version` set, every function that calls into the library now checks the loaded
   library's version and panics on a mismatch. Only an explicit `checkAbiVersion()` call did; it still returns
   `error.AbiVersionMismatch`, and no public error set changed.

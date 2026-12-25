@@ -80,6 +80,7 @@ impl Fixture {
     }
 
     /// The header cbindgen wrote into the FFI crate.
+    #[allow(dead_code)] // Only the consumers that read the header's text use this. ~keep
     pub fn header_path(&self) -> PathBuf {
         let include = self.ffi_crate_dir().join("include");
         let mut headers: Vec<_> = std::fs::read_dir(&include)

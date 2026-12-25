@@ -73,6 +73,34 @@ pub(super) fn gen_type_from_json(typ: &TypeDef, prefix: &str, core_import: &str)
     )
 }
 
+/// Whether the wrapper of `typ`'s own `from_json` method provides the serde constructor's symbol, which
+/// it can only with the same C signature under the same `cfg`. Fails when the method needs the symbol
+/// with any other shape.
+pub(super) fn method_replaces_from_json(
+    typ: &TypeDef,
+    method: &crate::core::ir::MethodDef,
+    prefix: &str,
+) -> anyhow::Result<()> {
+    let takes_one_string =
+        matches!(method.params.as_slice(), [param] if param.ty == TypeRef::String && !param.optional);
+    let returns_self = matches!(&method.return_type, TypeRef::Named(name) if name == &typ.name);
+    let compatible = method.is_static
+        && takes_one_string
+        && returns_self
+        && !method.returns_ref
+        && !method.sanitized
+        && method.cfg_within(typ.cfg.as_deref()).as_deref() == typ.cfg.as_deref();
+    anyhow::ensure!(
+        compatible,
+        "`{name}.from_json` needs the symbol `{prefix}_{snake}_from_json`, which the serde constructor of \
+         `{name}` uses. Make it an associated function from one JSON string to `Self`, rename it, or add \
+         \"{name}.from_json\" to `[crates.exclude] methods`.",
+        name = typ.name,
+        snake = c_symbol_component(&typ.name),
+    );
+    Ok(())
+}
+
 pub(super) fn gen_type_to_json(typ: &TypeDef, prefix: &str, core_import: &str) -> String {
     let type_snake = c_symbol_component(&typ.name);
     let type_name = &typ.name;
