@@ -727,22 +727,31 @@ pub(super) fn csharp_object_initializer_with_enums(
                         .as_str()
                         .map(|s| s.to_upper_camel_case())
                         .unwrap_or_else(|| "null".to_string());
-                    let unit_record = enums
-                        .iter()
-                        .find(|enum_def| {
-                            csharp_type_name(&enum_def.name) == enum_type
-                                && crate::backends::csharp::gen_bindings::emits_tagged_union(enum_def)
+                    let union = enums.iter().find(|enum_def| {
+                        csharp_type_name(&enum_def.name) == enum_type
+                            && crate::backends::csharp::gen_bindings::emits_tagged_union(enum_def)
+                    });
+                    let unit_record = union.and_then(|enum_def| {
+                        enum_def.variants.iter().find(|variant| {
+                            variant.fields.is_empty()
+                                && val
+                                    .as_str()
+                                    .is_some_and(|text| csharp_enum_wire_value(enum_def, variant) == text)
                         })
-                        .and_then(|enum_def| {
-                            enum_def.variants.iter().find(|variant| {
-                                variant.fields.is_empty()
-                                    && val
-                                        .as_str()
-                                        .is_some_and(|text| csharp_enum_wire_value(enum_def, variant) == text)
-                            })
-                        });
+                    });
+                    // A value that names no unit variant is the payload of the `#[serde(untagged)]`
+                    // string variant, the value serde would read it as. ~keep
+                    let string_record = union.zip(val.as_str()).and_then(|(enum_def, text)| {
+                        let variant = enum_def.variants.iter().find(|variant| {
+                            variant.serde_untagged
+                                && matches!(variant.fields.as_slice(), [field] if field.ty == TypeRef::String)
+                        })?;
+                        Some((variant, escape_csharp(text)))
+                    });
                     if let Some(variant) = unit_record {
                         format!("new {enum_type}.{}()", csharp_variant_name(&variant.name))
+                    } else if let Some((variant, text)) = string_record {
+                        format!("new {enum_type}.{}(\"{text}\")", csharp_variant_name(&variant.name))
                     } else {
                         format!("{enum_type}.{member}")
                     }
@@ -829,6 +838,53 @@ fn normalize_csharp_enum_values(value: &serde_json::Value, enum_fields: &HashMap
 mod tests {
     use super::*;
     use crate::core::ir::{FieldDef, TypeDef, TypeRef};
+
+    /// `OutputFormat` takes any renderer name through its `#[serde(untagged)]` string variant. A
+    /// name that is no unit variant was written as a member the C# record does not have.
+    #[test]
+    fn an_unknown_name_of_a_string_union_field_constructs_the_string_variant() {
+        let output_format = EnumDef {
+            name: "OutputFormat".to_string(),
+            serde_rename_all: Some("lowercase".to_string()),
+            variants: vec![
+                crate::core::ir::EnumVariant {
+                    name: "Plain".to_string(),
+                    ..Default::default()
+                },
+                crate::core::ir::EnumVariant {
+                    name: "Custom".to_string(),
+                    fields: vec![FieldDef {
+                        name: "_0".to_string(),
+                        ty: TypeRef::String,
+                        ..FieldDef::default()
+                    }],
+                    is_tuple: true,
+                    serde_untagged: true,
+                    ..Default::default()
+                },
+            ],
+            ..EnumDef::default()
+        };
+        for (value, expected) in [
+            ("markdwon", "new OutputFormat.Custom(\"markdwon\")"),
+            ("plain", "new OutputFormat.Plain()"),
+        ] {
+            let obj = serde_json::json!({ "output_format": value });
+
+            let rendered = csharp_object_initializer_with_enums(
+                obj.as_object().expect("object"),
+                "ExtractConfig",
+                &HashMap::new(),
+                &HashMap::new(),
+                &[],
+                std::slice::from_ref(&output_format),
+                &[],
+                "",
+            );
+
+            assert_eq!(rendered, format!("new ExtractConfig {{ OutputFormat = {expected} }}"));
+        }
+    }
 
     /// End-to-end regression through the real object-initializer entry point (not just the
     /// element-type resolver in isolation): a `Vec<u8>` struct field given an empty fixture
