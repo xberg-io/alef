@@ -23,6 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (regenerate the Go `cmd/setup` so that it unpacks it). Java and C# open the library by path and are unaffected.
   Android keeps the unversioned SONAME `lib<name>.so`, the only kind of name an APK loads (#1266).
 
+- **Breaking** (C#): `linux-musl-x64` and `linux-musl-arm64` depend on their own `<PackageId>.runtime.<rid>`
+  packages and are listed in `<RuntimeIdentifiers>`, instead of importing the glibc ones, which do not load on musl.
+  Build (a musl `cdylib` needs `-C target-feature=-crt-static`) and publish the musl natives, or set `linux_x64_musl`/`linux_arm64_musl` to `false` under `[targets]`
+  (#1268).
+
 ### Added
 
 - `[crates.ffi] stable_exports` lists the C functions consumers may rely on. Every other generated export is

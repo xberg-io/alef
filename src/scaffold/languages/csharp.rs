@@ -54,6 +54,8 @@ pub const PUBLISHED_RUNTIME_IDENTIFIERS: &[(&str, &str)] = &[
     ("win-arm64", "aarch64-pc-windows-msvc"),
     ("linux-x64", "x86_64-unknown-linux-gnu"),
     ("linux-arm64", "aarch64-unknown-linux-gnu"),
+    ("linux-musl-x64", "x86_64-unknown-linux-musl"),
+    ("linux-musl-arm64", "aarch64-unknown-linux-musl"),
     ("osx-arm64", "aarch64-apple-darwin"),
 ];
 
@@ -207,8 +209,8 @@ fn capsule_package_refs(config: &ResolvedCrateConfig) -> String {
 /// beside the csproj before `dotnet pack`. The csproj's `RequireRuntimeJson` target
 /// hard-errors when `runtime.json` is absent, so this template must exist for packing
 /// to succeed. It drives NuGet's RID-fallback graph: each enabled published RID pulls
-/// in its per-RID `<PackageId>.runtime.<rid>` native package, and musl RIDs fall back
-/// to their glibc counterparts via `#import`.
+/// in its per-RID `<PackageId>.runtime.<rid>` native package. A musl RID has its own
+/// package and never imports a glibc one, which a musl host cannot load.
 pub fn render_csharp_runtime_json_template(config: &ResolvedCrateConfig) -> String {
     use serde_json::{Map, Value};
 
@@ -229,20 +231,6 @@ pub fn render_csharp_runtime_json_template(config: &ResolvedCrateConfig) -> Stri
         let mut package = Map::new();
         package.insert(package_id.clone(), Value::Object(dependency));
         runtimes.insert((*rid).to_string(), Value::Object(package));
-    }
-
-    // musl RIDs ship no native package of their own; fall back to the glibc RID's
-    // native asset via NuGet's `#import` chain. Only emit a fallback when its glibc
-    // target is enabled so the import target always resolves.
-    for (musl_rid, glibc_rid) in [("linux-musl-x64", "linux-x64"), ("linux-musl-arm64", "linux-arm64")] {
-        if enabled.contains(&glibc_rid) {
-            let mut import = Map::new();
-            import.insert(
-                "#import".to_string(),
-                Value::Array(vec![Value::String(glibc_rid.to_string())]),
-            );
-            runtimes.insert(musl_rid.to_string(), Value::Object(import));
-        }
     }
 
     let mut document = Map::new();

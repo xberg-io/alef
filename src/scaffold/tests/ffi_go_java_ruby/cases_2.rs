@@ -133,9 +133,17 @@ fn test_scaffold_csharp_emits_runtime_json_template() {
         .as_object()
         .expect("runtime.json must have a runtimes object");
 
-    // Each enabled glibc/windows/macos RID pulls in its per-RID native package pinned
+    // Each enabled RID pulls in its per-RID native package pinned
     // to the placeholder. Assert against the actual package id so the test tracks config.
-    for rid in ["win-x64", "win-arm64", "linux-x64", "linux-arm64", "osx-arm64"] {
+    for rid in [
+        "win-x64",
+        "win-arm64",
+        "linux-x64",
+        "linux-arm64",
+        "linux-musl-x64",
+        "linux-musl-arm64",
+        "osx-arm64",
+    ] {
         let rid_entry = runtimes[rid]
             .as_object()
             .unwrap_or_else(|| panic!("RID {rid} entry must be an object"));
@@ -154,20 +162,6 @@ fn test_scaffold_csharp_emits_runtime_json_template() {
             template.content
         );
     }
-
-    // musl RIDs ship no native package of their own; they fall back to the glibc asset.
-    assert_eq!(
-        runtimes["linux-musl-x64"]["#import"][0].as_str(),
-        Some("linux-x64"),
-        "linux-musl-x64 must #import linux-x64: {}",
-        template.content
-    );
-    assert_eq!(
-        runtimes["linux-musl-arm64"]["#import"][0].as_str(),
-        Some("linux-arm64"),
-        "linux-musl-arm64 must #import linux-arm64: {}",
-        template.content
-    );
 }
 
 #[test]
