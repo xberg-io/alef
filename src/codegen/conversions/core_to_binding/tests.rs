@@ -48,7 +48,7 @@ fn bare_field_default_on_non_default_owner_wraps_only_that_binding_field() {
     ]);
     let config = ConversionConfig {
         type_name_prefix: "Js",
-        optionalize_bare_field_defaults: true,
+        optionalize_serde_defaults: true,
         ..Default::default()
     };
 

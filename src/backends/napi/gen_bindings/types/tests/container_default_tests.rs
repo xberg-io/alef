@@ -99,7 +99,7 @@ fn generated_source(api: &ApiSurface) -> String {
     let config = ConversionConfig {
         type_name_prefix: "Js",
         optionalize_defaults: true,
-        optionalize_bare_field_defaults: true,
+        optionalize_serde_defaults: true,
         option_duration_on_defaults: true,
         cast_large_ints_to_i64: true,
         cast_f32_to_f64: true,

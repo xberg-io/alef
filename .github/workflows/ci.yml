@@ -350,6 +350,8 @@ jobs:
         run: mise run test:run -- --test napi_capsule_native -- --ignored --exact generated_tagged_capsule_builds_and_loads_in_node --nocapture
       - name: u64 results and arguments in Node
         run: mise run test:run -- --test napi_u64_native -- --ignored --test-threads=1 --nocapture
+      - name: Omitted serde-default fields in Node
+        run: mise run test:run -- --test napi_serde_default_native -- --ignored --nocapture
       - name: AbortSignal cancellation in Node
         run: mise run test:run -- --test napi_cancel_native -- --ignored --nocapture
       - name: Optional enum and borrowed parameters compile in the C ABI
@@ -402,6 +404,9 @@ jobs:
       - name: Class arguments and options constructors from JavaScript (wasm)
         timeout-minutes: 20
         run: mise run test:run -- --test wasm_class_arguments_native -- --ignored --test-threads=1 --nocapture
+      - name: Omitted serde-default constructor arguments from JavaScript (wasm)
+        timeout-minutes: 20
+        run: mise run test:run -- --test wasm_serde_default_native -- --ignored --nocapture
       # R stays on its setup action (toolchain-management rule). ~keep
       - name: Set up R for the borrowed opaque handle fixtures
         if: runner.os == 'Linux'

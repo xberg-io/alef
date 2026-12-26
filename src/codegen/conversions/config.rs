@@ -84,10 +84,10 @@ pub struct ConversionConfig<'a> {
     /// in the binding struct and need `.unwrap_or_default()` in binding→core From.
     /// Used by NAPI to make JS-facing structs fully optional.
     pub optionalize_defaults: bool,
-    /// When true, a non-optional field carrying a bare `#[serde(default)]` resolved to an enum
-    /// variant is represented as `Option<T>` and converted with the enum type's `Default`.
-    /// NAPI uses this on owners that do not implement `Default`. ~keep
-    pub optionalize_bare_field_defaults: bool,
+    /// When true, a field with a serde default the binding can name, on an owner without
+    /// `Default`, is represented as `Option<T>` and filled with that default when omitted.
+    /// See `codegen::serde_default`. Used by NAPI. ~keep
+    pub optionalize_serde_defaults: bool,
     /// When true, Json (serde_json::Value) fields are mapped to String in the binding layer.
     /// Core→binding uses `.to_string()`, binding→core uses `Default::default()` (lossy).
     /// Used by PHP where serde_json::Value can't cross the extension boundary.
@@ -325,10 +325,23 @@ impl<'a> ConversionConfig<'a> {
             // may omit: a recorded field that carries its own default stays optional, only a
             // recorded field with no default keeps the requiredness it had before `Default`.
             let defaulted = owner.has_default && (field.default.is_some() || field.typed_default.is_some());
-            return self.optionalize_defaults && (owner.is_constructor_extension(field) || defaulted);
+            return (self.optionalize_defaults && (owner.is_constructor_extension(field) || defaulted))
+                || (self.optionalize_serde_defaults && self.serde_default(owner, field).is_some());
         }
         (self.optionalize_defaults && owner.has_default)
-            || (self.optionalize_bare_field_defaults && field.has_bare_serde_enum_default())
+            || (self.optionalize_serde_defaults && self.serde_default(owner, field).is_some())
+    }
+
+    /// What fills `field` when a caller omits it and `owner` has no `Default` to supply it.
+    pub(crate) fn serde_default(
+        &self,
+        owner: &crate::core::ir::TypeDef,
+        field: &crate::core::ir::FieldDef,
+    ) -> Option<crate::codegen::serde_default::RustDefault> {
+        if !self.optionalize_serde_defaults {
+            return None;
+        }
+        crate::codegen::serde_default::rust_default(owner, field, self.type_name_prefix)
     }
 
     /// NAPI follows regular field optionality; Duration-only policies retain defaulted timeouts. ~keep

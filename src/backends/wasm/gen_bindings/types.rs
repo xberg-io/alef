@@ -442,6 +442,7 @@ fn gen_new_method(
     value_name: &str,
 ) -> String {
     use super::field_references_excluded_type;
+    use crate::codegen::serde_default;
     use crate::codegen::shared::constructor_parts;
 
     let map_fn = |ty: &crate::core::ir::TypeRef| {
@@ -467,11 +468,27 @@ fn gen_new_method(
 
     let field_names: Vec<String> = filtered_fields.iter().map(|f| f.name.clone()).collect();
 
-    let has_field_defaults = filtered_fields.iter().any(|field| field.has_bare_serde_enum_default());
+    let fallbacks: Vec<(String, String)> = filtered_fields
+        .iter()
+        .filter(|field| field.cfg.is_none())
+        .filter_map(|field| {
+            let mapped = map_fn(&field.ty);
+            let default = serde_default::wasm_default(typ, field, prefix, &mapped, class_type_names)?;
+            let suffix = if field.optional {
+                default.or_suffix()?
+            } else {
+                default.unwrap_suffix()
+            };
+            Some((field.name.clone(), suffix))
+        })
+        .collect();
+    let fallback_names: AHashSet<String> = fallbacks.iter().map(|(name, _)| name.clone()).collect();
+    let has_field_defaults =
+        !fallbacks.is_empty() || filtered_fields.iter().any(|field| field.has_bare_serde_enum_default());
     let (param_list, _, assignments) = if typ.has_default {
         crate::codegen::shared::config_constructor_parts_with_options(&filtered_fields, &map_fn, true, typ)
     } else if has_field_defaults {
-        crate::codegen::shared::constructor_parts_with_field_defaults(&filtered_fields, &map_fn, typ)
+        crate::codegen::shared::constructor_parts_with_fallbacks(&filtered_fields, &map_fn, typ, &fallback_names)
     } else {
         constructor_parts(&filtered_fields, &map_fn)
     };
@@ -485,6 +502,9 @@ fn gen_new_method(
     let borrowed = borrowable_constructor_fields(typ, &filtered_fields, mapper, class_type_names);
     let (param_list_camel, assignments_camel) =
         convert_constructor_params_to_camel_case(&param_list, &assignments, &field_names, &borrowed);
+    let assignments_camel = fallbacks.iter().fold(assignments_camel, |assignments, (name, suffix)| {
+        assignments.replace(&serde_default::fallback_marker(name), suffix)
+    });
     // ~keep The constructor takes the display text only, so the lossless companion starts empty
     // and its getter reads the text back until the core value fills it.
     let assignments_camel = filtered_fields

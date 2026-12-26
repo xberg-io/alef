@@ -1,6 +1,7 @@
 use crate::codegen::naming::{
     PublicIdentifierKind, pascal_to_snake, public_field_name, public_host_identifier, wire_variant_value,
 };
+use crate::codegen::serde_default::{OmittedDefault, omitted_default};
 use crate::codegen::shared::binding_fields;
 use crate::codegen::type_mapper::TypeMapper;
 use crate::core::config::{Language, ResolvedCrateConfig};
@@ -43,7 +44,7 @@ pub(crate) fn emit_type(
             })?;
             format!(" = {value}")
         } else {
-            let default = zig_field_default(field, enums);
+            let default = zig_field_default(ty, field, enums);
             if default.is_empty() {
                 zig_null_default(&ty_str)
             } else {
@@ -93,20 +94,40 @@ fn zig_null_default(field_type: &str) -> String {
     }
 }
 
-fn zig_field_default(field: &crate::core::ir::FieldDef, enums: &[EnumDef]) -> String {
+fn zig_field_default(owner: &TypeDef, field: &crate::core::ir::FieldDef, enums: &[EnumDef]) -> String {
+    zig_enum_field_default(field, enums)
+        .or_else(|| zig_serde_default(owner, field, enums))
+        .map_or_else(String::new, |value| format!(" = {value}"))
+}
+
+fn zig_enum_field_default(field: &crate::core::ir::FieldDef, enums: &[EnumDef]) -> Option<String> {
     if !field.has_bare_serde_enum_default() {
-        return String::new();
+        return None;
     }
     let Some(DefaultValue::EnumVariant(variant_ref)) = field.typed_default.as_ref() else {
-        return String::new();
+        return None;
     };
     let TypeRef::Named(enum_name) = &field.ty else {
-        return String::new();
+        return None;
     };
-    let Some(enum_def) = enums.iter().find(|candidate| candidate.name == *enum_name) else {
-        return String::new();
+    let enum_def = enums.iter().find(|candidate| candidate.name == *enum_name)?;
+    zig_enum_default(enum_def, variant_ref)
+}
+
+/// The serde default of a field whose struct has no `Default`, when Zig can spell it.
+///
+/// An optional member keeps its `null`: serde omits `None` keys, so any other default would be read
+/// back from a payload that means `None`. ~keep
+fn zig_serde_default(owner: &TypeDef, field: &crate::core::ir::FieldDef, enums: &[EnumDef]) -> Option<String> {
+    if field.optional {
+        return None;
+    }
+    let value = match omitted_default(owner, field)? {
+        OmittedDefault::Trait => &DefaultValue::Empty,
+        OmittedDefault::Value(value) => value,
+        OmittedDefault::Call(_) => return None,
     };
-    zig_enum_default(enum_def, variant_ref).map_or_else(String::new, |value| format!(" = {value}"))
+    super::constructor_defaults::render(&field.ty, value, enums)
 }
 
 /// Resolve a Zig struct member identifier, applying `[crates.zig] rename_fields` before casing.

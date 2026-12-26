@@ -194,10 +194,10 @@ fn defaulted_legacy_cell(has_default: bool) -> TypeDef {
 }
 
 /// Recording constructor history must not turn a field that has its own default into a
-/// required one; the control (`has_default = false`) keeps the recorded fields required.
+/// required one, with a struct `Default` or with only the field's serde default.
 #[test]
 fn legacy_constructor_fields_with_defaults_stay_optional_in_napi_structs() {
-    for (has_default, expected) in [(true, [true, true, true, true]), (false, [false, false, true, true])] {
+    for (has_default, expected) in [(true, [true; 4]), (false, [true; 4])] {
         let typ = defaulted_legacy_cell(has_default);
         for (field, expected) in typ.fields.iter().zip(expected) {
             assert_eq!(
@@ -233,7 +233,7 @@ fn legacy_constructor_fields_with_defaults_stay_optional_in_napi_structs() {
 fn legacy_constructor_fields_with_defaults_stay_optional_in_napi_declarations() {
     for (has_default, content, row) in [
         (true, "readonly content?:", "readonly row?:"),
-        (false, "readonly content: string", "readonly row: number"),
+        (false, "readonly content?:", "readonly row?:"),
     ] {
         let api = crate::core::ir::ApiSurface {
             types: vec![defaulted_legacy_cell(has_default)],
@@ -277,7 +277,7 @@ fn default_without_legacy_constructor_keeps_optional_napi_fields() {
 }
 
 #[test]
-fn non_enum_bare_default_preserves_required_field_shape() {
+fn non_enum_bare_default_is_optional() {
     let field = FieldDef {
         name: "quality_thresholds".to_string(),
         ty: TypeRef::Named("OcrQualityThresholds".to_string()),
@@ -291,7 +291,7 @@ fn non_enum_bare_default_preserves_required_field_shape() {
         ..Default::default()
     };
 
-    assert!(!napi_field_is_optional(&field, &typ));
+    assert!(napi_field_is_optional(&field, &typ));
 }
 
 /// A field's `#[napi(js_name = ...)]` must come from casing policy alone, never from
@@ -995,7 +995,7 @@ fn carried_skipped_fields_use_core_types_not_napi_boundary_rewrites() {
         type_name_prefix: "Js",
         cast_large_ints_to_i64: true,
         optionalize_defaults: true,
-        optionalize_bare_field_defaults: true,
+        optionalize_serde_defaults: true,
         json_as_value: true,
         ..Default::default()
     };

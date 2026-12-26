@@ -11,10 +11,11 @@ mod sanitized_tuples;
 
 /// How napi optionalized one field: whether the core type is itself optional, and whether the
 /// binding declaration adds an `Option` layer beyond the core type.
-#[derive(Clone, Copy)]
 struct FieldOptionality {
     nested: bool,
     binding: bool,
+    /// The `Option` method that fills an omitted value.
+    unwrap: String,
 }
 
 pub(in crate::backends::napi) struct ContainerContext {
@@ -336,7 +337,11 @@ impl ContainerContext {
             field.ty.clone()
         };
         let conversion = transparent_newtypes::convert_expression(&source, &ty, &[], direction, Some(&self.policy()));
+        let serde_default = matches!(direction, Direction::ToCore)
+            .then(|| config.serde_default(typ, field))
+            .flatten();
         if missing_default {
+            let unwrap = serde_default.map_or_else(|| "unwrap_or_default()".to_string(), |d| d.unwrap_suffix());
             self.missing_default_expression(
                 conversion,
                 &ty,
@@ -345,17 +350,22 @@ impl ContainerContext {
                 FieldOptionality {
                     nested: nested_optional,
                     binding: binding_optional,
+                    unwrap,
                 },
                 direction,
             )
         } else {
-            finish_field_conversion(
+            let converted = finish_field_conversion(
                 conversion.into_value(),
                 field,
                 nested_optional,
                 binding_optional,
                 direction,
-            )
+            );
+            match serde_default.and_then(|d| d.or_suffix()).filter(|_| field.optional) {
+                Some(or) => format!("({converted}).{or}"),
+                None => converted,
+            }
         }
     }
 
@@ -374,6 +384,7 @@ impl ContainerContext {
         let FieldOptionality {
             nested: nested_optional,
             binding: binding_optional,
+            unwrap,
         } = optionality;
         if !self.is_fallible(ty) {
             let value = finish_field_conversion(
@@ -383,7 +394,7 @@ impl ContainerContext {
                 binding_optional,
                 direction,
             );
-            return format!("val.{binding_name}.map(|value| {value}).unwrap_or_default()");
+            return format!("val.{binding_name}.map(|value| {value}).{unwrap}");
         }
         let result = match conversion {
             // Only core wrapping can apply here; when it leaves the value untouched, the
@@ -405,7 +416,7 @@ impl ContainerContext {
             ),
         };
         format!(
-            "val.{binding_name}.map(|value| -> std::result::Result<_, serde_json::Error> {{ {result} }}).transpose()?.unwrap_or_default()"
+            "val.{binding_name}.map(|value| -> std::result::Result<_, serde_json::Error> {{ {result} }}).transpose()?.{unwrap}"
         )
     }
 

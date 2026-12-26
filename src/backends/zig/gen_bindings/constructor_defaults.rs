@@ -10,7 +10,7 @@ pub(super) fn literal(field: &FieldDef, enums: &[crate::core::ir::EnumDef]) -> O
     render(&field.ty, value, enums)
 }
 
-fn render(ty: &TypeRef, value: &DefaultValue, enums: &[crate::core::ir::EnumDef]) -> Option<String> {
+pub(super) fn render(ty: &TypeRef, value: &DefaultValue, enums: &[crate::core::ir::EnumDef]) -> Option<String> {
     if let TypeRef::Optional(inner) = ty
         && !matches!(value, DefaultValue::None | DefaultValue::Empty)
     {

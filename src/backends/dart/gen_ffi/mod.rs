@@ -160,14 +160,11 @@ fn emit_declarations(
         .map(|c| c.capsule_types.clone())
         .unwrap_or_default();
 
-    let field_defaults = config
-        .dart
-        .as_ref()
-        .is_some_and(|dart| dart.constructor_defaults)
-        .then(|| FieldDefaults::new(api, Surface::Ffi, &exclude_types));
+    let rust_defaults = config.dart.as_ref().is_some_and(|dart| dart.constructor_defaults);
+    let field_defaults = FieldDefaults::new(api, Surface::Ffi, &exclude_types, rust_defaults);
 
     for ty in api.types.iter().filter(|t| !exclude_types.contains(t.name.as_str())) {
-        emit_type(ty, config, field_defaults.as_ref(), content);
+        emit_type(ty, config, Some(&field_defaults), content);
         content.push('\n');
     }
 

@@ -102,7 +102,7 @@ fn adapter_params(
                     ];
 
                     let js_struct_name = format!("Js{param_ty_name}");
-                    let is_field_optional_in_js = (first_field.optional || ty_def.has_default)
+                    let is_field_optional_in_js = crate::backends::napi::napi_field_is_optional(first_field, ty_def)
                         && !matches!(&first_field.ty, crate::core::ir::TypeRef::Optional(_));
                     let wrapped_field_value = if is_field_optional_in_js {
                         format!("Some({})", field_name)

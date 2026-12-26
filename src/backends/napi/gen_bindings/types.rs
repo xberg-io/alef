@@ -37,7 +37,7 @@ pub(super) use opaque_methods::{
 pub(crate) fn napi_field_is_optional(field: &FieldDef, owner: &TypeDef) -> bool {
     let policy = crate::codegen::conversions::ConversionConfig {
         optionalize_defaults: true,
-        optionalize_bare_field_defaults: true,
+        optionalize_serde_defaults: true,
         ..Default::default()
     };
     matches!(field.ty, TypeRef::Optional(_)) || field.optional || policy.field_is_optionalized(owner, field)
@@ -373,6 +373,9 @@ pub(super) fn gen_struct(
         let skip_cfg_bridge_field = field.cfg.is_some() && !never_skip_cfg_field_names.contains(&field.name);
         if has_serde && (is_opaque_field || skip_cfg_bridge_field) {
             attrs.push("serde(skip)".to_string());
+        } else if has_serde && crate::codegen::serde_default::rust_default(typ, field, prefix).is_some() {
+            // A struct that reaches the core as JSON must leave the key out, not send `null`.
+            attrs.push("serde(skip_serializing_if = \"Option::is_none\")".to_string());
         }
         let sanitized_field_doc = if field.doc.is_empty() {
             String::new()

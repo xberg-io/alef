@@ -55,7 +55,7 @@ fn napi_config() -> ConversionConfig<'static> {
     ConversionConfig {
         type_name_prefix: "Js",
         optionalize_defaults: true,
-        optionalize_bare_field_defaults: true,
+        optionalize_serde_defaults: true,
         ..Default::default()
     }
 }

@@ -642,7 +642,7 @@ impl Backend for NapiBackend {
             // conversion must not copy the payload a second time with `to_vec()`. ~keep
             bytes_fields_are_owned_vec: true,
             optionalize_defaults: true,
-            optionalize_bare_field_defaults: true,
+            optionalize_serde_defaults: true,
             option_duration_on_defaults: true,
             include_cfg_metadata: true,
             opaque_types: Some(&opaque_types),

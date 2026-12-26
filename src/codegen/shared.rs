@@ -774,10 +774,21 @@ pub fn constructor_parts_with_field_defaults(
     type_mapper: &dyn Fn(&TypeRef) -> String,
     typ: &TypeDef,
 ) -> (String, String, String) {
+    constructor_parts_with_fallbacks(fields, type_mapper, typ, &AHashSet::new())
+}
+
+/// [`constructor_parts_with_field_defaults`], also optionalizing the fields in `fallbacks`. Each of
+/// those is assigned `<param>.<marker>`, see [`crate::codegen::serde_default::fallback_marker`].
+pub(crate) fn constructor_parts_with_fallbacks(
+    fields: &[FieldDef],
+    type_mapper: &dyn Fn(&TypeRef) -> String,
+    typ: &TypeDef,
+    fallbacks: &AHashSet<String>,
+) -> (String, String, String) {
     config_constructor_parts_inner(
         fields,
         type_mapper,
-        ConstructorOptionality::FieldDefaults,
+        ConstructorOptionality::FieldDefaults(fallbacks),
         None,
         &[],
         typ,
@@ -785,12 +796,12 @@ pub fn constructor_parts_with_field_defaults(
 }
 
 #[derive(Clone, Copy)]
-enum ConstructorOptionality {
+enum ConstructorOptionality<'a> {
     All {
         option_duration_on_defaults: bool,
         optionalize_all_defaults: bool,
     },
-    FieldDefaults,
+    FieldDefaults(&'a AHashSet<String>),
 }
 
 pub fn config_constructor_parts_with_options_cfg(
@@ -878,7 +889,7 @@ pub fn config_constructor_parts(
 fn config_constructor_parts_inner(
     fields: &[FieldDef],
     type_mapper: &dyn Fn(&TypeRef) -> String,
-    optionality: ConstructorOptionality,
+    optionality: ConstructorOptionality<'_>,
     field_renames: Option<&HashMap<String, String>>,
     never_skip_cfg_field_names: &[String],
     typ: &TypeDef,
@@ -888,8 +899,9 @@ fn config_constructor_parts_inner(
             option_duration_on_defaults,
             optionalize_all_defaults,
         } => (option_duration_on_defaults, optionalize_all_defaults, true),
-        ConstructorOptionality::FieldDefaults => (false, false, false),
+        ConstructorOptionality::FieldDefaults(_) => (false, false, false),
     };
+    let has_fallback = |field: &FieldDef| matches!(optionality, ConstructorOptionality::FieldDefaults(names) if names.contains(&field.name));
     let mut sorted_fields: Vec<&FieldDef> = fields
         .iter()
         .filter(|f| !f.binding_excluded)
@@ -901,7 +913,8 @@ fn config_constructor_parts_inner(
         .iter()
         .map(|f| {
             let ty = type_mapper(&f.ty);
-            let is_optional = optionalize_all_fields || f.optional || f.has_bare_serde_enum_default();
+            let is_optional =
+                optionalize_all_fields || f.optional || f.has_bare_serde_enum_default() || has_fallback(f);
             if is_optional && !matches!(f.ty, TypeRef::Optional(_)) {
                 format!("{}: Option<{}>", f.name, ty)
             } else {
@@ -912,7 +925,7 @@ fn config_constructor_parts_inner(
 
     let defaults = sorted_fields
         .iter()
-        .filter(|f| optionalize_all_fields || f.optional || f.has_bare_serde_enum_default())
+        .filter(|f| optionalize_all_fields || f.optional || f.has_bare_serde_enum_default() || has_fallback(f))
         .map(|f| format!("{}=None", f.name))
         .collect::<Vec<_>>()
         .join(", ");
@@ -929,7 +942,17 @@ fn config_constructor_parts_inner(
     let assignments: Vec<String> = fields
         .iter()
         .filter(|f| !f.binding_excluded)
-        .map(|f| assignment_ctx.assignment(f))
+        .map(|f| {
+            if has_fallback(f) && f.cfg.is_none() {
+                format!(
+                    "{0}: {0}.{1}",
+                    f.name,
+                    crate::codegen::serde_default::fallback_marker(&f.name)
+                )
+            } else {
+                assignment_ctx.assignment(f)
+            }
+        })
         .collect();
 
     let single_line = params.join(", ");

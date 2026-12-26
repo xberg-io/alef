@@ -7,11 +7,15 @@
 //! flutter_rust_bridge, a value only Rust can compute comes from a synchronous call into the crate;
 //! the `dart:ffi` style has no such call and keeps that argument required. A nested struct default
 //! is `Name()`, which is only valid when every argument of `Name` itself has a default.
+//!
+//! Without the option, and for a type without `Default` either way, the arguments of fields with a
+//! serde default still default to it, as far as Dart can write the value itself.
 
 use std::collections::HashSet;
 
 use crate::backends::dart::type_map::dart_primitive_is_bigint;
 use crate::codegen::naming::{dart_value_identifier, pascal_to_camel, public_field_name};
+use crate::codegen::serde_default::{OmittedDefault, omitted_default};
 use crate::codegen::shared::binding_fields;
 use crate::core::config::Language;
 use crate::core::ir::{ApiSurface, DefaultValue, FieldDef, PrimitiveType, TypeDef, TypeRef};
@@ -65,6 +69,8 @@ impl FieldDefault {
 pub(super) struct FieldDefaults<'a> {
     api: &'a ApiSurface,
     surface: Surface,
+    /// `[crates.dart] constructor_defaults`: cover the types with a Rust `Default`.
+    rust_defaults: bool,
     /// Types whose constructor accepts no arguments.
     constructible: HashSet<&'a str>,
     /// The constructible types whose constructor stays `const`.
@@ -72,10 +78,16 @@ pub(super) struct FieldDefaults<'a> {
 }
 
 impl<'a> FieldDefaults<'a> {
-    pub(super) fn new(api: &'a ApiSurface, surface: Surface, exclude_types: &HashSet<&str>) -> Self {
+    pub(super) fn new(
+        api: &'a ApiSurface,
+        surface: Surface,
+        exclude_types: &HashSet<&str>,
+        rust_defaults: bool,
+    ) -> Self {
         let mut defaults = Self {
             api,
             surface,
+            rust_defaults,
             constructible: HashSet::new(),
             const_constructible: HashSet::new(),
         };
@@ -105,17 +117,45 @@ impl<'a> FieldDefaults<'a> {
 
     fn may_be_constructible(&self, ty: &TypeDef, exclude_types: &HashSet<&str>) -> bool {
         // The FFI style emits a field-less type as an opaque handle class, which needs a pointer.
-        has_constructor_defaults(ty)
+        self.covers(ty)
             && !exclude_types.contains(ty.name.as_str())
             && (self.surface == Surface::Frb || binding_fields(&ty.fields).next().is_some())
     }
 
+    /// Whether any argument of `ty` can have a default.
+    fn covers(&self, ty: &TypeDef) -> bool {
+        if ty.is_opaque || ty.is_trait || ty.binding_excluded {
+            return false;
+        }
+        if ty.has_default {
+            return self.rust_defaults;
+        }
+        binding_fields(&ty.fields).any(|field| omitted_default(ty, field).is_some())
+    }
+
     /// The default of the argument of `field`, or `None` when it must stay required.
     pub(super) fn default_for(&self, owner: &TypeDef, field: &FieldDef) -> Option<FieldDefault> {
-        if !has_constructor_defaults(owner) || field.sanitized || field.cfg.is_some() || field.name.starts_with('_') {
+        if !self.covers(owner) || field.sanitized || field.cfg.is_some() || field.name.starts_with('_') {
             return None;
         }
-        let value = field.typed_default.as_ref()?;
+        if owner.has_default {
+            return self.value_default(field, field.typed_default.as_ref()?);
+        }
+        let value = match omitted_default(owner, field)? {
+            OmittedDefault::Trait => &DefaultValue::Empty,
+            OmittedDefault::Value(value) => value,
+            OmittedDefault::Call(_) => return None,
+        };
+        match self.value_default(field, value)? {
+            // There is no Rust `Default` of the owner to read the value from.
+            FieldDefault::Rust => None,
+            // A `dart:ffi` class with a fallback is written out without `@freezed`. ~keep
+            FieldDefault::Dart(_) if self.surface == Surface::Ffi => None,
+            default => Some(default),
+        }
+    }
+
+    fn value_default(&self, field: &FieldDef, value: &DefaultValue) -> Option<FieldDefault> {
         let (ty, optional) = match &field.ty {
             TypeRef::Optional(inner) => (inner.as_ref(), true),
             ty => (ty, field.optional),
@@ -248,7 +288,7 @@ impl<'a> FieldDefaults<'a> {
             .api
             .types
             .iter()
-            .filter(|ty| has_constructor_defaults(ty) && !exclude_types.contains(ty.name.as_str()))
+            .filter(|ty| self.covers(ty) && !exclude_types.contains(ty.name.as_str()))
         {
             let mut calls_rust = false;
             for field in binding_fields(&ty.fields) {
@@ -267,7 +307,10 @@ impl<'a> FieldDefaults<'a> {
                 push_marker(&mut items, kind, &ty.name, &name, &value);
             }
             // A carried field is nullable, and `null` means "built in Dart".
-            for field in crate::codegen::skipped_fields::carried_skipped_fields(ty) {
+            let carried = ty
+                .has_default
+                .then(|| crate::codegen::skipped_fields::carried_skipped_fields(ty));
+            for field in carried.into_iter().flatten() {
                 let storage = crate::codegen::skipped_fields::carried_field_name(&field.name);
                 let name = storage.trim_start_matches('_').to_lower_camel_case();
                 push_marker(&mut items, "default", &ty.name, &name, "null");
@@ -331,10 +374,6 @@ fn push_default_function(items: &mut String, ty: &TypeDef, source_crate_name: &s
         "\n{cfg}#[frb(sync, name = \"alefDefault{name}\")]\npub fn alef_default_{function}() -> {name} {{\n    \
          {name}::from(<{core_ty} as ::core::default::Default>::default())\n}}\n"
     ));
-}
-
-fn has_constructor_defaults(ty: &TypeDef) -> bool {
-    ty.has_default && !ty.is_opaque && !ty.is_trait && !ty.binding_excluded
 }
 
 fn push_marker(markers: &mut String, kind: &str, owner: &str, field: &str, value: &str) {

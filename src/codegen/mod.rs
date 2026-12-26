@@ -33,6 +33,7 @@ pub mod keywords;
 pub mod mut_writeback;
 pub mod naming;
 pub mod private_accessors;
+pub(crate) mod serde_default;
 pub mod serde_enum_repr;
 pub mod shared;
 pub mod skipped_fields;

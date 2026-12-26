@@ -1,7 +1,9 @@
 //! Binding -> core construction for a core type with private fields: seed `Default`, then assign
 //! the public fields.
 
-use super::render::{carried_restore_statement, carries_skipped, cfg_gated_statement, field_core_conversion};
+use super::render::{
+    carried_restore_statement, carries_skipped, cfg_gated_statement, field_core_conversion, fill_omitted_field,
+};
 use crate::codegen::conversions::ConversionConfig;
 use crate::codegen::conversions::helpers::{field_references_excluded_type, needs_clippy_allow};
 use crate::core::ir::TypeDef;
@@ -43,7 +45,9 @@ pub(super) fn gen_private_field_construction(
         {
             continue;
         }
-        let conversion = field_core_conversion(field, typ, config, false, references_excluded);
+        let optionalized = config.field_is_optionalized(typ, field);
+        let conversion = field_core_conversion(field, typ, config, optionalized, references_excluded);
+        let conversion = fill_omitted_field(conversion, field, typ, config);
         let Some(expr) = conversion.strip_prefix(&format!("{}: ", field.name)) else {
             continue;
         };

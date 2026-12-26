@@ -349,7 +349,7 @@ fn flattened_optional_transparent_wrapper_uses_one_binding_option_layer() {
         cast_large_ints_to_i64: true,
         cast_f32_to_f64: true,
         optionalize_defaults: true,
-        optionalize_bare_field_defaults: true,
+        optionalize_serde_defaults: true,
         ..Default::default()
     };
 
@@ -577,7 +577,7 @@ fn flattened_optional_wrapper_recurses_through_vec_map_and_named_sibling() {
         cast_large_ints_to_i64: true,
         cast_f32_to_f64: true,
         optionalize_defaults: true,
-        optionalize_bare_field_defaults: true,
+        optionalize_serde_defaults: true,
         ..Default::default()
     };
 
@@ -968,7 +968,7 @@ fn core_to_binding_moves_owned_strings_and_keeps_cow_to_string() {
     let config = ConversionConfig {
         type_name_prefix: "Js",
         optionalize_defaults: true,
-        optionalize_bare_field_defaults: true,
+        optionalize_serde_defaults: true,
         ..Default::default()
     };
 

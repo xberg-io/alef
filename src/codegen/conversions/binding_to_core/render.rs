@@ -328,18 +328,11 @@ fn gen_from_binding_to_core_cfg_inner(
         let field_was_optionalized = config.field_is_optionalized(typ, field);
         let binding_name_field = config.binding_field_name_owned(&typ.name, &field.name);
         let conversion = field_core_conversion(field, typ, config, field_was_optionalized, references_excluded);
-        let conversion = if field_was_optionalized && !optionalized {
-            if let Some(expr) = conversion.strip_prefix(&format!("{}: ", field.name)) {
-                format!(
-                    "{}: val.{binding_name_field}.map(|__v| {}).unwrap_or_default()",
-                    field.name,
-                    expr.replace(&format!("val.{binding_name_field}"), "__v")
-                )
-            } else {
-                conversion
-            }
-        } else {
+        // In builder mode an absent value keeps what the core `Default` already set.
+        let conversion = if optionalized {
             conversion
+        } else {
+            fill_omitted_field(conversion, field, typ, config)
         };
         // A cfg-gated field (`field.cfg`) that was NOT stripped from the binding struct (the
         // `strip_cfg_fields_from_binding_struct` branch above) still needs its own gate repeated
@@ -633,23 +626,35 @@ pub(super) fn field_core_conversion(
     }
 }
 
-fn constructor_field_default_expr(
+/// Fill a `"name: expr"` conversion whose binding value can be absent: a field optionalized over a
+/// required core field, or an optional one with a serde default. The fill is the serde default when
+/// `codegen::serde_default` names one, and the type's `Default` otherwise.
+pub(super) fn fill_omitted_field(
+    conversion: String,
     field: &FieldDef,
-    binding_field: &str,
-    expr: String,
+    typ: &TypeDef,
     config: &ConversionConfig,
 ) -> String {
-    if config.optionalize_bare_field_defaults
-        && field.has_bare_serde_enum_default()
-        && !field.optional
-        && !matches!(field.ty, TypeRef::Optional(_))
-    {
+    let default = config.serde_default(typ, field);
+    let Some(expr) = conversion.strip_prefix(&format!("{}: ", field.name)) else {
+        return conversion;
+    };
+    if config.field_is_optionalized(typ, field) {
+        let binding_field = config.binding_field_name_owned(&typ.name, &field.name);
+        let unwrap = default.map_or_else(|| "unwrap_or_default()".to_string(), |default| default.unwrap_suffix());
         return format!(
-            "val.{binding_field}.map(|__v| {}).unwrap_or_default()",
+            "{}: val.{binding_field}.map(|__v| {}).{unwrap}",
+            field.name,
             expr.replace(&format!("val.{binding_field}"), "__v")
         );
     }
-    expr
+    match default
+        .and_then(|default| default.or_suffix())
+        .filter(|_| field.optional)
+    {
+        Some(suffix) => format!("{}: {expr}.{suffix}", field.name),
+        None => conversion,
+    }
 }
 
 /// The static constructor a binding-to-core conversion of a private-field type calls: the first
@@ -704,7 +709,11 @@ pub fn gen_from_explicit_new_constructor(
             } else {
                 expr
             };
-            args.push(constructor_field_default_expr(field, &binding_field, expr, config));
+            let conversion = fill_omitted_field(format!("{}: {expr}", field.name), field, typ, config);
+            args.push(match conversion.strip_prefix(&format!("{}: ", field.name)) {
+                Some(filled) => filled.to_string(),
+                None => conversion,
+            });
         } else {
             match &param.ty {
                 TypeRef::Map(_, _) => args.push("Default::default()".to_string()),
@@ -891,7 +900,11 @@ pub fn gen_from_lifetime_type_constructor(
                     _ => format!("val.{binding_field}.into()"),
                 }
             };
-            args.push(constructor_field_default_expr(field, &binding_field, expr, config));
+            let conversion = fill_omitted_field(format!("{}: {expr}", field.name), field, typ, config);
+            args.push(match conversion.strip_prefix(&format!("{}: ", field.name)) {
+                Some(filled) => filled.to_string(),
+                None => conversion,
+            });
         } else {
             match &param.ty {
                 TypeRef::Map(_, _) => {
