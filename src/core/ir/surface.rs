@@ -60,7 +60,11 @@ fn cfg_expr_satisfied(cfg_str: &str, enabled_features: &HashSet<&str>, full_sati
     if let Some(rest) = cfg_str.strip_prefix("feature = \"")
         && let Some(feature_name) = rest.strip_suffix('"')
     {
-        return Some(full_satisfies_features || enabled_features.contains(feature_name));
+        // `!name` marks a feature that stays off even under `full`.
+        let switched_off = enabled_features
+            .iter()
+            .any(|entry| entry.strip_prefix('!') == Some(feature_name));
+        return Some(!switched_off && (full_satisfies_features || enabled_features.contains(feature_name)));
     }
 
     if cfg_str == "test" {

@@ -70,6 +70,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Swift:** a function or type behind a feature listed in `[crates.swift] excluded_default_features`
+  is no longer declared in the bridge module, also when `full` or the configured feature list names it.
+  swift-bridge ignores `#[cfg]` on an `extern` block, so the generated crate did not compile (#1254).
 - Node: a `u64` field whose name ends another field's name (`count` beside `spatial_count`) no longer overwrites that
   field's conversion. The longer field silently returned the shorter one's value, or the binding did not compile.
 - PHP: a function that takes a borrowed struct and an enum decodes the enum and refuses an unknown value. The binding

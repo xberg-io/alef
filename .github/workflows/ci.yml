@@ -356,6 +356,9 @@ jobs:
         run: mise run test:run -- --test ffi_optional_params_native -- --ignored --nocapture
       - name: C wrappers of a function-parameter visitor compile
         run: mise run test:run -- --test ffi_visitor_param_native -- --ignored --test-threads=1 --nocapture
+      - name: Swift crate builds with an excluded default feature
+        if: runner.os != 'Windows'
+        run: mise run test:run -- --test backends_swift_excluded_feature_native -- --ignored --nocapture
       - name: Generated Ruby specs pass poly lint
         run: mise run test:run -- --test e2e_ruby_lint_native -- --ignored --nocapture
       - name: NativeCancellationToken cancellation in Java
