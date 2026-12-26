@@ -197,8 +197,13 @@ pub fn run(options: MigrateOptions) -> Result<()> {
 }
 
 /// Remove the obsolete tables from the `poly.toml` beside `alef.toml`, or print the diff on a dry run.
+/// A `poly.toml` declared in `[workspace.ownership] user_owned` is left alone.
 fn migrate_poly_config(options: &MigrateOptions) -> Result<bool> {
     let path = options.path.with_file_name("poly.toml");
+    let base_dir = options.path.parent().unwrap_or_else(|| std::path::Path::new(""));
+    if crate::cli::pipeline::declared_user_owned(base_dir)?.matches(base_dir, &path) {
+        return Ok(false);
+    }
     let Ok(original) = std::fs::read_to_string(&path) else {
         return Ok(false);
     };
@@ -412,26 +417,49 @@ mod tests {
         Ok(fs::read_to_string(path)?)
     }
 
+    const STALE_POLY: &str = "[engines.rumdl.lang.markdown.format]\ndisable = [\"MD013\", \"MD025\"]\n";
+
     #[test]
     fn migrate_write_drops_obsolete_poly_tables_beside_a_current_alef_toml() -> Result<()> {
         let dir = TempDir::new()?;
         let alef = dir.path().join("alef.toml");
         fs::write(&alef, "[workspace]\n")?;
         let poly = dir.path().join("poly.toml");
-        let stale = "[tools.rubocop]\n\n[tools.shfmt]\n";
-        fs::write(&poly, stale)?;
+        fs::write(&poly, STALE_POLY)?;
 
         run(MigrateOptions {
             path: alef.clone(),
             write: false,
         })?;
-        assert_eq!(fs::read_to_string(&poly)?, stale, "a dry run writes nothing");
+        assert_eq!(fs::read_to_string(&poly)?, STALE_POLY, "a dry run writes nothing");
 
         run(MigrateOptions {
             path: alef,
             write: true,
         })?;
-        assert!(!fs::read_to_string(&poly)?.contains("rubocop"));
+        assert!(!fs::read_to_string(&poly)?.contains("MD025"));
+        Ok(())
+    }
+
+    #[test]
+    fn migrate_leaves_a_declared_user_owned_poly_toml_alone() -> Result<()> {
+        let dir = TempDir::new()?;
+        let alef = dir.path().join("alef.toml");
+        fs::write(
+            &alef,
+            "[workspace]\nlanguages = [\"python\"]\n\n[workspace.ownership]\nuser_owned = [\"poly.toml\"]\n\n\
+             [[crates]]\nname = \"sample\"\nsources = [\"src/lib.rs\"]\n",
+        )?;
+        let poly = dir.path().join("poly.toml");
+        fs::write(&poly, STALE_POLY)?;
+
+        let result = run(MigrateOptions {
+            path: alef,
+            write: true,
+        });
+
+        assert!(result.is_err(), "nothing was left to migrate");
+        assert_eq!(fs::read_to_string(&poly)?, STALE_POLY);
         Ok(())
     }
 
