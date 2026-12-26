@@ -121,8 +121,12 @@ where
 
 /// The function whose `{prefix}_{name}` symbol the function-parameter visitor wrapper defines, so the
 /// free function loop must not define it too.
-pub(super) fn visitor_wrapped_function<'a>(api: &'a ApiSurface, bridges: &'a [TraitBridgeConfig]) -> Option<&'a str> {
-    let (bridge, function) = function_param_bridge_for_visitor_callbacks(api, bridges)?;
+pub(super) fn visitor_wrapped_function<'a>(
+    api: &'a ApiSurface,
+    bridges: &'a [TraitBridgeConfig],
+    excluded: &ahash::AHashSet<String>,
+) -> Option<&'a str> {
+    let (bridge, function) = function_param_bridge_for_visitor_callbacks(api, bridges, excluded)?;
     let has_trait = api.types.iter().any(|t| t.is_trait && t.name == bridge.trait_name);
     has_trait.then_some(function.name.as_str())
 }
@@ -130,6 +134,7 @@ pub(super) fn visitor_wrapped_function<'a>(api: &'a ApiSurface, bridges: &'a [Tr
 pub(super) fn function_param_bridge_for_visitor_callbacks<'a>(
     api: &'a ApiSurface,
     trait_bridges: &'a [TraitBridgeConfig],
+    excluded: &ahash::AHashSet<String>,
 ) -> Option<(&'a TraitBridgeConfig, &'a FunctionDef)> {
     trait_bridges
         .iter()
@@ -137,7 +142,9 @@ pub(super) fn function_param_bridge_for_visitor_callbacks<'a>(
         .find_map(|bridge| {
             api.functions
                 .iter()
-                .find(|func| has_trait_bridge_param(func, std::slice::from_ref(bridge)))
+                .find(|func| {
+                    !excluded.contains(&func.name) && has_trait_bridge_param(func, std::slice::from_ref(bridge))
+                })
                 .map(|func| (bridge, func))
         })
 }

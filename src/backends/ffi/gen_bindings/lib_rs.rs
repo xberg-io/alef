@@ -693,7 +693,7 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
     // `#[cfg(all(feature = "X-presets", not(feature = "X")))]`) are collapsed locally for the
     let ffi_functions = crate::backends::ffi::gen_bindings::functions::dedup_same_name_functions(&api.functions);
     let wrapped_function = (visitor_callbacks_enabled && !has_options_field_bridge)
-        .then(|| visitor_wrapped_function(api, &active_trait_bridges))
+        .then(|| visitor_wrapped_function(api, &active_trait_bridges, &ffi_exclude_functions))
         .flatten();
     for func in &ffi_functions {
         if ffi_exclude_functions.contains(&func.name) || wrapped_function == Some(func.name.as_str()) {
@@ -914,7 +914,8 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
             }
         }
     } else if visitor_callbacks_enabled {
-        let configured_bridge = function_param_bridge_for_visitor_callbacks(api, &active_trait_bridges);
+        let configured_bridge =
+            function_param_bridge_for_visitor_callbacks(api, &active_trait_bridges, &ffi_exclude_functions);
         if let Some((bridge_cfg, visitor_function)) = configured_bridge {
             let visitor_trait_def = api.types.iter().find(|t| t.is_trait && t.name == bridge_cfg.trait_name);
             if let Some(vtd) = visitor_trait_def {
