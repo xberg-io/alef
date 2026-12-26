@@ -21,7 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking** (generated repos): the generated `poly.toml` requires poly 0.40.0 and formats and lints Ruby with its
   in-process rbcop (`[engines.rbcop] formatter = "rbcop"`). rbcop offences are errors.
 - **Breaking** (Ruby): the generated `Gemfile`s no longer depend on `rubocop`, `rubocop-performance` or
-  `rubocop-rspec`, and the `gem:rubocop*` version overrides are gone. The default `alef lint` commands for Ruby are
+  `rubocop-rspec`, and the `gem:rubocop*` version overrides are gone; a leftover override is ignored with a
+  warning. The default `alef lint` commands for Ruby are
   `poly lint` and `poly fmt --fix`. `packages/ruby/Gemfile` is written only once, so an existing repo removes those
   gems itself and runs `bundle install`.
 - The generated `.rubocop.yml` no longer disables `Layout`, and the e2e and test-app configs are named
@@ -269,6 +270,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Extraction: a field holding a `thiserror` enum no longer fails with `lossy_sanitized_surface`. Where another
   error wraps an enum that is also returned as an error, the wrapping field is left out of that exception; an enum
   both returned as an error and stored in a DTO is still rejected, now with an explanation (#1247).
+- Python, PHP: a data enum whose serde implementations come from `serde_with`'s `SerializeDisplay` and
+  `DeserializeFromStr`, or are written in another module, keeps its constructor, `to_json` and getters in Python and
+  no longer fails PHP generation.
 - Python: a data enum whose core type is not `Clone`, or has no serde implementations, now compiles. Without serde
   the class has no constructor from strings or dicts and no `to_json`, and `str()` gives the variant name.
 - Node, wasm and Elixir: a tagged enum carrying a unit enum without `Default` (or, in Elixir, itself lacking
@@ -277,7 +281,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   then replaced it with the type's default, so an `output_format` given in a config struct, or in a list of them,
   was silently ignored. Fields typed as such an enum directly or in an `Option` were affected (#1246).
 - `alef generate` and `alef migrate` remove `[engines.rumdl.lang.markdown.format]`, which made poly warn and skip code
-  fences and front matter, and `[tools.rubocop]` from an existing `poly.toml`.
+  fences and front matter, from an existing `poly.toml`.
 - Dart: an error type with a method returning a number FRB widens, inside an `Option`, a list or a map (such as
   `Option<usize>`), did not compile.
 - FFI: a `function_param` visitor bridge on a function whose bridge parameter is a type alias defined
