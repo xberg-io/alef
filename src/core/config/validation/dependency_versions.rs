@@ -11,6 +11,10 @@ use crate::core::config::resolved::ResolvedCrateConfig;
 use crate::core::error::AlefError;
 use crate::core::managed_versions;
 
+/// Keys alef emitted in an earlier release. A leftover override for one has nothing to apply to,
+/// which is no reason to stop a consumer's config from loading. ~keep
+const RETIRED_RUBY_KEYS: [&str; 3] = ["gem:rubocop", "gem:rubocop-performance", "gem:rubocop-rspec"];
+
 /// Reject every declared override key that is not registered for its own language.
 ///
 /// ~keep Scoped per language, not against the union of every language's keys: `cargo:rustler`
@@ -23,6 +27,18 @@ pub(super) fn validate_dependency_version_overrides(config: &ResolvedCrateConfig
             .keys()
             .map(String::as_str)
             .filter(|key| managed_versions::lookup(language, key).is_none())
+            .filter(|key| {
+                let retired = language == Language::Ruby && RETIRED_RUBY_KEYS.contains(key);
+                if retired {
+                    tracing::warn!(
+                        crate_name = %config.name,
+                        key,
+                        "ignoring a `[crates.ruby.dependency_versions]` override for a gem alef no \
+                         longer emits; remove it from alef.toml"
+                    );
+                }
+                !retired
+            })
             .collect();
         if unknown.is_empty() {
             continue;
@@ -130,5 +146,24 @@ sources = ["src/lib.rs"]
             error.contains("maven:junit"),
             "the error must name the foreign key, got: {error}"
         );
+    }
+
+    /// A consumer who pinned a RuboCop gem on 1.1.0 must still load after alef stopped emitting it.
+    #[test]
+    fn a_retired_rubocop_override_does_not_fail_the_config() {
+        let config = r#"
+[workspace]
+languages = ["ruby"]
+
+[[crates]]
+name = "sample-lib"
+sources = ["src/lib.rs"]
+
+[crates.ruby.dependency_versions]
+"gem:rubocop" = "~> 1.0"
+"gem:rubocop-performance" = "~> 1.0"
+"gem:rubocop-rspec" = "~> 3.0"
+"#;
+        resolve(config).expect("retired keys are ignored with a warning");
     }
 }
