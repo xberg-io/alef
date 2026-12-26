@@ -1,5 +1,6 @@
 use super::field_defaults::non_optional_fallback;
 use super::{swift_field_type, swift_typed_default_literal};
+use crate::backends::swift::gen_bindings::bytes_wire::{self, WireForm};
 use crate::backends::swift::naming::swift_source_ident as swift_case_ident;
 use crate::backends::swift::type_map::SwiftMapper;
 use crate::core::ir::{FieldDef, TypeRef};
@@ -116,6 +117,30 @@ pub(super) fn emit_decoder_init_with_aliases(
         let swift_ty = swift_field_type(mapper, &field.ty);
 
         let literal = field.typed_default.as_ref().and_then(swift_typed_default_literal);
+
+        if bytes_wire::contains_bytes(&field.ty) {
+            let wire = WireForm::new(mapper, &field.ty, field.optional);
+            let (method, fallback) = if is_optional {
+                ("decodeIfPresent", literal)
+            } else {
+                let fallback = non_optional_fallback(
+                    field,
+                    &swift_ty,
+                    zero_arg_constructible_names,
+                    every_field_may_be_absent,
+                );
+                ("decode", fallback)
+            };
+            let expr = format!(
+                "try container.{method}({}.self, forKey: {key}){}",
+                wire.decoded, wire.read
+            );
+            out.push_str(&crate::backends::swift::template_env::render(
+                "swift_decode_wire_assignment.swift.jinja",
+                crate::alef_context! { field => camel, key => key, expr => expr, fallback => fallback },
+            ));
+            continue;
+        }
 
         if is_optional {
             let inner_ty = swift_ty.strip_suffix('?').unwrap_or(&swift_ty);

@@ -187,6 +187,22 @@ pub(super) fn render_assertion_with_usage_accessors(
         return;
     }
 
+    // ~keep `Data` compares with no fixture literal; only its presence and length are spellable.
+    if let Some(f) = &assertion.field
+        && !matches!(
+            assertion.assertion_type.as_str(),
+            "not_empty" | "is_empty" | "count_equals" | "count_min" | "min_length" | "max_length"
+        )
+        && field_resolver.swift_leaf_is_data(f)
+    {
+        let _ = writeln!(
+            out,
+            "        // skipped: {}",
+            FieldSkip::ByteBufferValueInSwift.message(f)
+        );
+        return;
+    }
+
     if super::structured_text::render(out, assertion, field_resolver, result_var) {
         return;
     }

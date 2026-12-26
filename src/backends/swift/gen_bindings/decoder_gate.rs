@@ -1,5 +1,7 @@
 //! Decides whether an emitted Swift DTO needs an explicit `init(from decoder:)`.
 //!
+//! A byte-buffer field needs one too: the synthesized decoder reads `Data` as base64.
+//!
 //! Lives in its own file rather than in `gen_bindings/dto.rs` because that file is over the
 //! `file-modularization` cap and its ratchet ceiling (`tests/file_size_baseline.txt`), so it may
 //! not grow. ~keep
@@ -25,7 +27,8 @@ pub(crate) fn needs_decoder_init(ty: &TypeDef) -> bool {
         || ty.serde_deserialization.deny_unknown_fields
         || !ty.serde_deserialization.field_aliases.is_empty()
         || binding_fields(&ty.fields).any(|field| {
-            field.serde_skip
+            super::bytes_wire::contains_bytes(&field.ty)
+                || field.serde_skip
                 || field.serde_skip_serializing_if
                 || field.serde_flatten
                 || field.has_bare_serde_default()

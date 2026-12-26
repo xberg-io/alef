@@ -40,9 +40,9 @@ fn mixed_ir() -> (Vec<TypeDef>, Vec<FunctionDef>) {
             has_serde: true,
             fields: vec![FieldDef {
                 name: "payload".to_string(),
-                // `Bytes` is rejected by `first_class_field_supported` unconditionally, so this
+                // `Duration` is rejected by `first_class_field_supported` unconditionally, so this
                 // type can never be promoted -- the reliable "stays opaque" control.
-                ty: TypeRef::Bytes,
+                ty: TypeRef::Duration,
                 ..FieldDef::default()
             }],
             ..TypeDef::default()
@@ -146,7 +146,7 @@ fn the_classifier_disagrees_about_the_two_types_in_the_same_module() {
     );
     assert!(
         !map.is_first_class(Some("OpaqueResult")),
-        "OpaqueResult (a Bytes field) must stay opaque"
+        "OpaqueResult (a Duration field) must stay opaque"
     );
 }
 

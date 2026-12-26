@@ -44,7 +44,7 @@ fn type_defs() -> Vec<TypeDef> {
         TypeDef {
             name: "OpaqueMarker".to_string(),
             has_serde: true,
-            fields: vec![field("payload", TypeRef::Bytes)],
+            fields: vec![field("payload", TypeRef::Duration)],
             ..TypeDef::default()
         },
     ]
@@ -144,7 +144,7 @@ fn the_representable_field_keeps_the_owner_first_class_on_both_sides() {
     );
     assert!(
         !map.is_first_class(Some("OpaqueMarker")),
-        "the Bytes-only marker type is not a struct"
+        "the Duration-only marker type is not a struct"
     );
 }
 

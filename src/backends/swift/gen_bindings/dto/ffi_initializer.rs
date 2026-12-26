@@ -1,4 +1,5 @@
 use super::*;
+use crate::backends::swift::gen_bindings::bytes_wire::{self, WireForm};
 use crate::core::config::ResolvedCrateConfig;
 use std::collections::HashMap;
 
@@ -83,6 +84,8 @@ pub(super) struct Initializer<'a> {
     pub(super) serde_struct_names: &'a HashSet<String>,
     pub(super) error_type_name: &'a str,
     pub(super) text_variants: &'a TextVariants,
+    /// Names of the fields held as `JSONValue?`, read through their JSON getter.
+    pub(super) untyped: &'a HashSet<&'a str>,
 }
 
 impl Initializer<'_> {
@@ -91,6 +94,13 @@ impl Initializer<'_> {
         if is_field_unbridgeable_for_init(self.ty, field, self.exclude_fields, self.known_dto_names) {
             return if optional {
                 "nil".to_string()
+            } else if bytes_wire::contains_bytes(&field.ty) {
+                // An excluded byte buffer is not read from the bridge; `null` would not decode. ~keep
+                match field.ty {
+                    TypeRef::Vec(_) => "[]".to_string(),
+                    TypeRef::Map(_, _) => "[:]".to_string(),
+                    _ => "Data()".to_string(),
+                }
             } else {
                 format!(
                     "try JSONDecoder().decode({}.self, from: Data(\"null\".utf8))",
@@ -98,7 +108,14 @@ impl Initializer<'_> {
                 )
             };
         }
+        if self.untyped.contains(field.name.as_str()) {
+            let getter = crate::backends::swift::gen_rust_crate::text_projection::json_getter_name(&field.name);
+            return json_read(&getter, "JSONValue?", false);
+        }
         let accessor = swift_ident(&field.name.to_lower_camel_case());
+        if bytes_wire::contains_bytes(&field.ty) {
+            return self.bytes_read(field, &accessor, optional);
+        }
         // ~keep A bare `Json` field is a first-class `JSONValue`; its bridge getter returns the
         // ~keep raw JSON text, so decode it structurally instead of reading a String leaf.
         if matches!(field.ty, TypeRef::Json) {
@@ -143,6 +160,30 @@ impl Initializer<'_> {
             self.untagged_enum_names,
             self.error_type_name,
         )
+    }
+
+    /// A byte buffer crosses the bridge as a byte vector; a container of them as a JSON string.
+    fn bytes_read(&self, field: &FieldDef, accessor: &str, optional: bool) -> String {
+        let value = match &field.ty {
+            TypeRef::Optional(inner) => inner.as_ref(),
+            other => other,
+        };
+        let json_getter =
+            crate::backends::swift::gen_rust_crate::type_bridge::field_needs_json_bridge(&field.ty, field.optional);
+        if matches!(value, TypeRef::Bytes) && !json_getter {
+            return if optional {
+                format!("rb.{accessor}().map {{ Data($0) }}")
+            } else {
+                format!("Data(rb.{accessor}())")
+            };
+        }
+        let wire = WireForm::new(self.mapper, &field.ty, field.optional);
+        let decoded = if optional {
+            format!("{}?", wire.decoded)
+        } else {
+            wire.decoded.clone()
+        };
+        format!("{}{}", json_read(accessor, &decoded, false), wire.read)
     }
 
     fn projected_text(&self, field: &FieldDef, accessor: &str) -> Option<String> {

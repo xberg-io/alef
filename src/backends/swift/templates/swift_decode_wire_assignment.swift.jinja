@@ -1,0 +1,9 @@
+{% if fallback %}
+        if container.contains({{ key }}) {
+            self.{{ field }} = {{ expr }}
+        } else {
+            self.{{ field }} = {{ fallback }}
+        }
+{% else %}
+        self.{{ field }} = {{ expr }}
+{% endif %}

@@ -128,7 +128,7 @@ pub(crate) fn effective_swift_codegen_features(
 /// Thin wrapper over [`crate::core::ir::cfg_feature_satisfied`] so the Rust
 /// bridge crate and the high-level Swift facade share one cfg-matching
 /// implementation (keeping their `visible_*` sets in lockstep).
-pub(super) fn cfg_satisfied(cfg: Option<&str>, configured_features: &HashSet<&str>) -> bool {
+pub(crate) fn cfg_satisfied(cfg: Option<&str>, configured_features: &HashSet<&str>) -> bool {
     crate::core::ir::cfg_feature_satisfied(cfg, configured_features)
 }
 

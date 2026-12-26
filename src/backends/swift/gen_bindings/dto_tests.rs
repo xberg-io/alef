@@ -353,7 +353,7 @@ fn should_reject_a_string_keyed_map_when_the_value_type_is_unknown() {
     );
     assert!(
         !first_class_field_supported(
-            &TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::Bytes)),
+            &TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::Duration)),
             &known
         ),
         "the value side must keep the same rejections as any other field position"
@@ -363,15 +363,13 @@ fn should_reject_a_string_keyed_map_when_the_value_type_is_unknown() {
 /// Apparatus check for the two tests above: widening `Map` must not have widened anything
 /// else. Without this, an emitter that had started accepting every type would pass them.
 #[test]
-fn should_still_reject_path_bytes_duration_char_and_unit_fields() {
+fn should_still_reject_path_duration_char_and_unit_fields() {
     let known = HashSet::new();
-    for ty in [
-        TypeRef::Path,
-        TypeRef::Bytes,
-        TypeRef::Duration,
-        TypeRef::Char,
-        TypeRef::Unit,
-    ] {
+    assert!(
+        first_class_field_supported(&TypeRef::Bytes, &known),
+        "a byte buffer is a Data property"
+    );
+    for ty in [TypeRef::Path, TypeRef::Duration, TypeRef::Char, TypeRef::Unit] {
         assert!(
             !first_class_field_supported(&ty, &known),
             "{ty:?} has no idiomatic Swift stored-property form and must still fall back"
@@ -698,11 +696,11 @@ fn a_required_bare_json_field_keeps_its_enum_and_holder_codable() {
 /// The shipped defect: one `serde_json::Value` field made the whole containing type fall through
 /// to `public typealias AssistantMessage = RustBridge.AssistantMessage`, silently dropping
 /// `Codable`/`Hashable`/`Sendable`, every stored property and the initializer signature for it and
-/// every type embedding it. An unrepresentable field must be skipped instead, with a warning
+/// every type embedding it. An unrepresentable field must be held untyped instead, with a warning
 /// naming the owner and the field, while the type stays a normal first-class struct.
 #[tracing_test::traced_test]
 #[test]
-fn an_unrepresentable_field_is_skipped_without_aliasing_the_containing_struct() {
+fn an_unrepresentable_field_is_held_untyped_without_aliasing_the_containing_struct() {
     let ty = serde_struct(
         "AssistantMessage",
         vec![
@@ -761,8 +759,8 @@ fn an_unrepresentable_field_is_skipped_without_aliasing_the_containing_struct() 
         "the representable field must survive:\n{out}"
     );
     assert!(
-        !out.contains("citations"),
-        "the unrepresentable field must be omitted from properties, init and FFI conversions:\n{out}"
+        out.contains("public let citations: JSONValue?") && out.contains("rb.__alef_json_citations()"),
+        "the unrepresentable field must stay reachable, read from its JSON getter:\n{out}"
     );
 
     let module = generated_swift_module(&api, "public struct AssistantMessage");
@@ -838,7 +836,7 @@ fn a_type_whose_only_field_is_unrepresentable_keeps_the_bridge_typealias() {
 /// it independently of first-class membership.
 #[tracing_test::traced_test]
 #[test]
-fn an_inline_self_reference_is_omitted_not_bound_as_a_recursive_value() {
+fn an_inline_self_reference_is_held_untyped_not_bound_as_a_recursive_value() {
     let ty = serde_struct(
         "Node",
         vec![
@@ -899,8 +897,8 @@ fn an_inline_self_reference_is_omitted_not_bound_as_a_recursive_value() {
         "the representable field must survive:\n{out}"
     );
     assert!(
-        !out.contains("let next"),
-        "the inline self-reference must not become a recursive stored property:\n{out}"
+        out.contains("public let next: JSONValue?") && !out.contains("let next: Node"),
+        "the inline self-reference must be reachable without a recursive stored property:\n{out}"
     );
     logs_assert(|lines: &[&str]| {
         if lines

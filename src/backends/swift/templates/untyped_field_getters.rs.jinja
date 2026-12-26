@@ -1,0 +1,12 @@
+{% if cfg %}
+#[cfg({{ cfg }})]
+{% endif %}
+impl {{ type_name }} {
+{% for getter in getters %}
+    pub fn {{ getter.getter_name }}(&self) -> {{ return_type }} {
+        serde_json::to_value(&self.0)
+            .and_then(|value| serde_json::to_string(value.get({{ getter.wire_key }}).unwrap_or(&serde_json::Value::Null)))
+            .map_err(|error| alef_bridge_error(format!("serializing {{ getter.name }}: {error}")))
+    }
+{% endfor %}
+}

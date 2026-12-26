@@ -7,6 +7,7 @@ use crate::core::ir::{FieldDef, TypeDef, TypeRef};
 use anyhow::Context;
 use heck::ToLowerCamelCase;
 use serde::Serialize;
+use std::collections::HashSet;
 
 pub(super) fn parameters(
     owner: &TypeDef,
@@ -48,6 +49,7 @@ pub(super) fn recorded_initializers(
     owner: &TypeDef,
     fields: &[&FieldDef],
     parameters: &[String],
+    untyped: &HashSet<&str>,
 ) -> anyhow::Result<Vec<LegacyInitializer>> {
     let signatures = std::iter::once(owner.legacy_constructor_fields())
         .filter(|signature| !signature.is_empty())
@@ -59,18 +61,19 @@ pub(super) fn recorded_initializers(
         // already absent from `fields` (the first-class emitter warned about it), so keeping the
         // name here would fail generation on a signature that can no longer be expressed. ~keep
         for name in signature {
-            if !fields.iter().any(|field| &field.name == name) && warned.insert(name.as_str()) {
+            let typed = fields.iter().any(|field| &field.name == name) && !untyped.contains(name.as_str());
+            if !typed && warned.insert(name.as_str()) {
                 tracing::warn!(
                     owner = %owner.name,
                     field = %name,
-                    "Swift DTO '{}' recorded initializer field '{}' is not a representable Swift \
-                     stored property; dropping it from the recorded signature",
+                    "Swift DTO '{}' recorded initializer field '{}' has no typed Swift stored \
+                     property; dropping it from the recorded signature",
                     owner.name,
                     name
                 );
             }
         }
-        if let Some(initializer) = recorded_initializer(owner, signature, fields, parameters)?
+        if let Some(initializer) = recorded_initializer(owner, signature, fields, parameters, untyped)?
             && !initializers.contains(&initializer)
         {
             initializers.push(initializer);
@@ -84,12 +87,16 @@ fn recorded_initializer(
     legacy: &[String],
     fields: &[&FieldDef],
     parameters: &[String],
+    untyped: &HashSet<&str>,
 ) -> anyhow::Result<Option<LegacyInitializer>> {
+    // An untyped field was never an argument of a recorded signature's Swift form, and it always
+    // defaults to nil, so the signature keeps omitting it. ~keep
+    let typed = fields.iter().filter(|field| !untyped.contains(field.name.as_str()));
     let recorded: Vec<&String> = legacy
         .iter()
-        .filter(|name| fields.iter().any(|field| &field.name == *name))
+        .filter(|name| typed.clone().any(|field| &field.name == *name))
         .collect();
-    if recorded.is_empty() || fields.iter().map(|field| &field.name).eq(recorded.iter().copied()) {
+    if recorded.is_empty() || typed.map(|field| &field.name).eq(recorded.iter().copied()) {
         return Ok(None);
     }
     let params = recorded
@@ -113,7 +120,7 @@ fn recorded_initializer(
         .iter()
         .map(|field| {
             let name = swift_source_ident(&field.name.to_lower_camel_case());
-            let value = if legacy.contains(&field.name) {
+            let value = if recorded.contains(&&field.name) {
                 name.clone()
             } else {
                 field_default(owner, field).with_context(|| {
@@ -143,7 +150,7 @@ mod tests {
             ..Default::default()
         };
         owner.version.legacy_constructor_fields = vec!["missing".into()];
-        let initializers = recorded_initializers(&owner, &[], &[]).unwrap();
+        let initializers = recorded_initializers(&owner, &[], &[], &HashSet::new()).unwrap();
         assert!(
             initializers.is_empty(),
             "a signature left with no visible field must not emit an initializer"

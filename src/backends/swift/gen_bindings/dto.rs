@@ -8,9 +8,11 @@ mod serde_policy;
 mod skipped_fields;
 #[cfg(test)]
 mod strict_codec_tests;
+mod untyped;
 #[cfg(test)]
 pub(crate) use decoder::emit_decoder_init;
 
+use crate::backends::swift::gen_bindings::bytes_wire::{self, WireForm};
 use crate::backends::swift::gen_rust_crate::default_construction::EnumKinds;
 use crate::backends::swift::naming::{swift_rust_shim_ident as swift_ident, swift_source_ident as swift_case_ident};
 use crate::backends::swift::type_map::SwiftMapper;
@@ -107,6 +109,7 @@ pub(crate) use classifier::first_class_field_emitted;
 #[cfg(test)]
 pub(crate) use classifier::{field_requires_opaque_bridge, first_class_field_supported};
 pub(super) use classifier::{first_class_visible_fields, has_no_representable_fields};
+pub(crate) use untyped::untyped_fields;
 
 /// Swift-side type string for a field, substituting the Codable `JSONValue` stand-in wherever a
 /// `Map<String, Json>` value position appears.
@@ -135,7 +138,14 @@ pub(super) fn swift_field_type(mapper: &SwiftMapper, ty: &TypeRef) -> String {
 /// into the module (see `swift_field_type`). Gated on this rather than emitting `JSONValue`
 /// unconditionally: a crate with no `Map<String, Json>` field must stay byte-identical to its
 /// pre-existing output, or every crate's snapshot moves for support code nothing calls. ~keep
-pub(crate) fn api_needs_json_value_type(api: &ApiSurface, known_dto_names: &HashSet<String>) -> bool {
+pub(crate) fn api_needs_json_value_type(
+    api: &ApiSurface,
+    classifier: &FirstClassClassifier,
+    recursion: &InlineRecursion,
+    exclude_fields: &HashSet<String>,
+    configured_features: &HashSet<&str>,
+) -> bool {
+    let known_dto_names = classifier.known();
     fn contains_json_map_value(ty: &TypeRef) -> bool {
         match ty {
             TypeRef::Map(_, value) => matches!(value.as_ref(), TypeRef::Json) || contains_json_map_value(value),
@@ -143,11 +153,17 @@ pub(crate) fn api_needs_json_value_type(api: &ApiSurface, known_dto_names: &Hash
             _ => false,
         }
     }
-    api.types
+    let holds_untyped_field = api
+        .types
         .iter()
-        .filter(|t| known_dto_names.contains(&t.name))
-        .flat_map(|t| binding_fields(&t.fields))
-        .any(|field| matches!(field.ty, TypeRef::Json) || contains_json_map_value(&field.ty))
+        .any(|ty| !untyped_fields(ty, classifier, recursion, exclude_fields, configured_features).is_empty());
+    holds_untyped_field
+        || api
+            .types
+            .iter()
+            .filter(|t| known_dto_names.contains(&t.name))
+            .flat_map(|t| binding_fields(&t.fields))
+            .any(|field| matches!(field.ty, TypeRef::Json) || contains_json_map_value(&field.ty))
 }
 
 /// The `#[serde(flatten)]` field of a struct, if it has one.
@@ -304,7 +320,19 @@ pub(super) fn emit_first_class_struct(
     let type_snake = AsSnakeCase(type_name.as_str()).to_string();
     let known_dto_names = classifier.known();
 
-    let visible_fields = first_class_visible_fields(ty, classifier, recursion);
+    let untyped = untyped_fields(ty, classifier, recursion, exclude_fields, configured_features);
+    let stand_ins: Vec<FieldDef> = untyped.iter().map(|field| untyped::stand_in(field)).collect();
+    let untyped_names: HashSet<&str> = stand_ins.iter().map(|field| field.name.as_str()).collect();
+    let typed_fields = first_class_visible_fields(ty, classifier, recursion);
+    let visible_fields: Vec<&FieldDef> = binding_fields(&ty.fields)
+        .filter_map(|field| {
+            stand_ins
+                .iter()
+                .find(|stand_in| stand_in.name == field.name)
+                .or_else(|| typed_fields.iter().copied().find(|typed| typed.name == field.name))
+        })
+        .collect();
+    let has_bytes = visible_fields.iter().any(|field| bytes_wire::contains_bytes(&field.ty));
     let flatten = flatten_spec(ty, &visible_fields);
     let skipped_fields: Vec<&FieldDef> = binding_fields(&ty.fields)
         .filter(|field| !first_class_field_emitted(field, &ty.name, classifier, recursion))
@@ -326,14 +354,19 @@ pub(super) fn emit_first_class_struct(
         );
     }
     for field in skipped_fields {
+        let outcome = if untyped_names.contains(field.name.as_str()) {
+            "holding it as an untyped JSONValue"
+        } else {
+            "omitting it from the generated struct"
+        };
         tracing::warn!(
             owner = %ty.name,
             field = %field.name,
             field_type = ?field.ty,
-            "Swift DTO '{}' field '{}' has no representable Swift stored-property form; \
-             omitting it from the generated struct and keeping the type a first-class Codable struct",
+            "Swift DTO '{}' field '{}' has no typed Swift stored-property form; {}",
             ty.name,
-            field.name
+            field.name,
+            outcome
         );
     }
     let mut properties = String::new();
@@ -366,7 +399,7 @@ pub(super) fn emit_first_class_struct(
     let legacy_init = if initializer_defaults && params.iter().all(|param| param.contains(" = ")) {
         Vec::new()
     } else {
-        super::constructors::recorded_initializers(ty, &visible_fields, &params)?
+        super::constructors::recorded_initializers(ty, &visible_fields, &params, &untyped_names)?
     };
     let mut init_assignments = String::new();
     for field in &visible_fields {
@@ -448,7 +481,14 @@ pub(super) fn emit_first_class_struct(
                 .filter(|field| !field.serde_skip && !field.serde_flatten)
             {
                 let camel = swift_case_ident(&field.name.to_lower_camel_case());
-                encoded.push_str(&format!("        try __alef_named.encode({camel}, forKey: .{camel})\n"));
+                let value = WireForm::new(mapper, &field.ty, field.optional).write(&camel);
+                let omits_nil = untyped_names.contains(field.name.as_str())
+                    || (bytes_wire::contains_bytes(&field.ty)
+                        && (field.optional || matches!(field.ty, TypeRef::Optional(_))));
+                let method = if omits_nil { "encodeIfPresent" } else { "encode" };
+                encoded.push_str(&format!(
+                    "        try __alef_named.{method}({value}, forKey: .{camel})\n"
+                ));
             }
             crate::backends::swift::template_env::render(
                 "swift_structural_flatten_encode.swift.jinja",
@@ -460,7 +500,13 @@ pub(super) fn emit_first_class_struct(
                 },
             )
         })
-        .unwrap_or_default();
+        .unwrap_or_else(|| {
+            if has_bytes {
+                wire_encoder(mapper, &visible_fields)
+            } else {
+                String::new()
+            }
+        });
 
     let ffi_init_assignments = ffi_initializer::assignments(
         ffi_initializer::Initializer {
@@ -473,6 +519,7 @@ pub(super) fn emit_first_class_struct(
             serde_struct_names,
             error_type_name,
             text_variants,
+            untyped: &untyped_names,
         },
         &visible_fields,
     );
@@ -485,15 +532,18 @@ pub(super) fn emit_first_class_struct(
         .map(String::as_str)
         .collect();
     let unit_enum_names: HashSet<&str> = unit_enum_names.iter().map(String::as_str).collect();
-    let direct_call = emit_into_rust_direct_call(
-        ty,
-        mapper,
-        exclude_fields,
-        type_name,
-        configured_features,
-        EnumKinds::new(&all_enum_names, &unit_enum_names),
-    );
-    match direct_call {
+    // The constructor extern takes the Rust field types, which an untyped value is not. ~keep
+    let direct_call = untyped_names.is_empty().then(|| {
+        emit_into_rust_direct_call(
+            ty,
+            mapper,
+            exclude_fields,
+            type_name,
+            configured_features,
+            EnumKinds::new(&all_enum_names, &unit_enum_names),
+        )
+    });
+    match direct_call.flatten() {
         Some(call) => into_rust_body.push_str(&call),
         None => {
             let from_json_fn = format!("{type_snake}_from_json").to_lower_camel_case();
@@ -548,6 +598,26 @@ pub(super) fn emit_first_class_struct(
         },
     ));
     Ok(())
+}
+
+/// `encode(to:)` for a struct holding `Data`, which the synthesized conformance would write as
+/// base64. Optional values use `encodeIfPresent`, as the synthesized conformance does.
+fn wire_encoder(mapper: &SwiftMapper, visible_fields: &[&FieldDef]) -> String {
+    let encoded_fields: String = visible_fields
+        .iter()
+        .filter(|field| !field.serde_skip)
+        .map(|field| {
+            let camel = swift_case_ident(&field.name.to_lower_camel_case());
+            let optional = field.optional || matches!(field.ty, TypeRef::Optional(_));
+            let method = if optional { "encodeIfPresent" } else { "encode" };
+            let value = WireForm::new(mapper, &field.ty, field.optional).write(&format!("self.{camel}"));
+            format!("        try container.{method}({value}, forKey: .{camel})\n")
+        })
+        .collect();
+    crate::backends::swift::template_env::render(
+        "swift_struct_encode.swift.jinja",
+        crate::alef_context! { encoded_fields => encoded_fields },
+    )
 }
 
 /// Renders a typed `DefaultValue` into a Swift literal expression suitable for use as
@@ -613,7 +683,7 @@ pub(crate) fn swift_typed_default_literal(dv: &DefaultValue) -> Option<String> {
 /// as a fallback when the field has `typed_default = Empty/None` or no typed default
 /// at all.
 ///
-/// Returns `None` for `Named(_)`, `Bytes`, `Path`, `Duration`, `Json`, `Char`, `Unit` —
+/// Returns `None` for `Named(_)`, `Path`, `Duration`, `Json`, `Char`, `Unit` —
 /// the caller then emits a plain `decode(T.self, ...)` which relies on the nested
 /// type's own decoder.
 pub(crate) fn swift_type_based_default(ty: &TypeRef) -> Option<String> {
@@ -636,6 +706,7 @@ pub(crate) fn swift_type_based_default(ty: &TypeRef) -> Option<String> {
         TypeRef::Vec(_) => Some("[]".to_string()),
         TypeRef::Map(_, _) => Some("[:]".to_string()),
         TypeRef::Optional(_) => Some("nil".to_string()),
+        TypeRef::Bytes => Some("Data()".to_string()),
         _ => None,
     }
 }
@@ -1060,9 +1131,20 @@ fn emit_instance_method_for_first_class_struct(
             "        let resultJson = try alefBridgedCall {{ try RustBridge.{extern_swift_name}({call_args}) }}.toString()\n"
         ));
         out.push_str("        let data = resultJson.data(using: .utf8) ?? Data()\n");
+        let (decoded, read) = if bytes_wire::contains_bytes(&method.return_type) {
+            let wire = WireForm::new(mapper, &method.return_type, false);
+            let optional = matches!(method.return_type, TypeRef::Optional(_));
+            let decoded = if optional {
+                format!("{}?", wire.decoded)
+            } else {
+                wire.decoded
+            };
+            (decoded, wire.read)
+        } else {
+            (return_swift_type, String::new())
+        };
         out.push_str(&format!(
-            "        return try JSONDecoder().decode({}.self, from: data)\n",
-            return_swift_type
+            "        return try JSONDecoder().decode({decoded}.self, from: data){read}\n"
         ));
     }
 

@@ -98,6 +98,7 @@ impl FieldResolver {
             swift_first_class_map: AnchoredMap::default(),
             swift_lossless_text_fields: HashMap::new(),
             json_value_fields: HashMap::new(),
+            byte_fields: HashMap::new(),
             dart_first_class_map: DartFirstClassMap::default(),
             display_as_text_fields: HashSet::new(),
             ir_reachable_fields: Arc::default(),
@@ -151,6 +152,7 @@ impl FieldResolver {
             swift_first_class_map: AnchoredMap::default(),
             swift_lossless_text_fields: HashMap::new(),
             json_value_fields: HashMap::new(),
+            byte_fields: HashMap::new(),
             dart_first_class_map: DartFirstClassMap::default(),
             display_as_text_fields: HashSet::new(),
             ir_reachable_fields: Arc::default(),
@@ -252,6 +254,27 @@ impl FieldResolver {
             }
         }
         fields
+    }
+
+    /// `byte_fields[type_name]` — fields holding a byte buffer or a container of them.
+    pub fn swift_byte_fields(type_defs: &[crate::core::ir::TypeDef]) -> HashMap<String, HashSet<String>> {
+        type_defs
+            .iter()
+            .map(|type_def| {
+                let names = type_def
+                    .fields
+                    .iter()
+                    .filter(|field| crate::backends::swift::gen_bindings::bytes_wire::contains_bytes(&field.ty))
+                    .map(|field| field.name.clone())
+                    .collect();
+                (type_def.name.clone(), names)
+            })
+            .collect()
+    }
+
+    pub fn with_swift_byte_fields(mut self, fields: HashMap<String, HashSet<String>>) -> Self {
+        self.byte_fields = fields;
+        self
     }
 
     pub fn with_swift_json_value_fields(mut self, fields: HashMap<String, HashSet<String>>) -> Self {

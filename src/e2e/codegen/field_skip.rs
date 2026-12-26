@@ -141,6 +141,10 @@ field_skip_variants! {
         "field ",
         " crosses a tagged-union variant boundary (not expressible in Dart)",
     ),
+    ByteBufferValueInSwift: LanguageLimitation => (
+        "field ",
+        " is a byte buffer, which Swift `Data` cannot compare with a fixture value",
+    ),
     CrossesTaggedUnionBoundaryInSwift: LanguageLimitation => (
         "field ",
         " crosses a tagged-union variant boundary (not expressible in Swift)",

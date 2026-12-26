@@ -419,6 +419,13 @@ jobs:
         if: runner.os == 'macOS'
         timeout-minutes: 10
         run: mise run gate:swift-callback-policy
+      - name: Verify Swift DTO fields survive a native round trip
+        if: runner.os == 'macOS'
+        timeout-minutes: 15
+        run: >-
+          mise run test:run -- --lib
+          backends::swift::gen_rust_crate::lossless_fields_tests::fields_without_a_typed_form_survive_a_native_round_trip
+          -- --ignored --exact --nocapture
       - name: Verify Swift opaque vector input ownership
         if: runner.os == 'macOS'
         timeout-minutes: 10

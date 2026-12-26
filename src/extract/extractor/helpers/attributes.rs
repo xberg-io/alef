@@ -570,8 +570,23 @@ pub(crate) fn extract_serde_with(attrs: &[syn::Attribute]) -> Option<String> {
                 return Some(value[..end].to_string());
             }
         }
-        None
+        serde_as_codec(&attr_str)
     })
+}
+
+/// `#[serde_as(as = "...")]` (or `serialize_as`) replaces the field's codec without naming a
+/// module, so it is recorded as the marker `serde_as`.
+fn serde_as_codec(attr_str: &str) -> Option<String> {
+    let arguments = &attr_str[attr_str.find("serde_as (")?..];
+    ["serialize_as =", "as ="]
+        .iter()
+        .any(|needle| {
+            arguments.match_indices(needle).any(|(pos, _)| {
+                let before = arguments[..pos].chars().last();
+                !before.is_some_and(|c| c.is_alphanumeric() || c == '_')
+            })
+        })
+        .then(|| "serde_as".to_owned())
 }
 
 /// Extract a `#[serde(rename = "...")]` value from a list of attributes (also

@@ -587,4 +587,16 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
         "swift_ref_extension_inheritance_comment.swift.jinja",
         include_str!("../templates/swift_ref_extension_inheritance_comment.swift.jinja"),
     ),
+    (
+        "swift_bytes_wire_type.swift.jinja",
+        include_str!("../templates/swift_bytes_wire_type.swift.jinja"),
+    ),
+    (
+        "swift_decode_wire_assignment.swift.jinja",
+        include_str!("../templates/swift_decode_wire_assignment.swift.jinja"),
+    ),
+    (
+        "swift_struct_encode.swift.jinja",
+        include_str!("../templates/swift_struct_encode.swift.jinja"),
+    ),
 ];

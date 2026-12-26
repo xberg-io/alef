@@ -541,6 +541,19 @@ fn serde_with_captures_the_path_when_preceded_by_another_key() {
 }
 
 #[test]
+fn serde_with_marks_a_serde_as_codec_that_changes_the_written_form() {
+    for attribute in [
+        r#"#[serde_as(as = "Base64")]"#,
+        r#"#[serde_as(serialize_as = "DisplayFromStr")]"#,
+    ] {
+        let attrs = parse_attrs(attribute);
+        assert_eq!(extract_serde_with(&attrs).as_deref(), Some("serde_as"), "{attribute}");
+    }
+    let read_only = parse_attrs(r#"#[serde_as(deserialize_as = "DefaultOnError")]"#);
+    assert_eq!(extract_serde_with(&read_only), None);
+}
+
+#[test]
 fn serde_with_captures_serialize_with() {
     let attrs = parse_attrs(r#"#[serde(serialize_with = "ordered_map")]"#);
     assert_eq!(extract_serde_with(&attrs).as_deref(), Some("ordered_map"));

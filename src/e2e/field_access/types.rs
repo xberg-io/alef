@@ -78,6 +78,8 @@ pub struct FieldResolver {
     /// and `.toString()` already yields something assertable. Here the property is a typed enum,
     /// so a string assertion must render its JSON text instead of coalescing it to `""`.
     pub(super) json_value_fields: HashMap<String, HashSet<String>>,
+    /// `byte_fields[type_name]` — fields holding byte buffers, `Data` on a first-class struct.
+    pub(super) byte_fields: HashMap<String, HashSet<String>>,
     /// Per-type Dart stringy field classification, populated by the Dart e2e
     /// codegen. Used to aggregate every readable text accessor on a `Vec<T>`
     /// element type for `contains` assertions.

@@ -570,13 +570,13 @@ mod tests {
                 is_opaque: false,
                 has_serde: true,
                 cfg: cfg.map(str::to_string),
-                // `Bytes`, not `Map`: the helper's whole premise is a BRIDGE type, i.e. one that is
+                // `Duration`, not `Map`: the helper's whole premise is a BRIDGE type, i.e. one that is
                 // not first-class, and a `[String: String]` stopped meaning that once Swift
-                // dictionaries became legal stored properties. `Bytes` still has no idiomatic
+                // dictionaries became legal stored properties. `Duration` still has no idiomatic
                 // stored-property spelling. ~keep
                 fields: vec![FieldDef {
                     name: "table".to_string(),
-                    ty: TypeRef::Bytes,
+                    ty: TypeRef::Duration,
                     ..FieldDef::default()
                 }],
                 ..TypeDef::default()

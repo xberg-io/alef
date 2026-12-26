@@ -1,0 +1,19 @@
+/// The wire form of a Rust byte buffer: serde writes an array of numbers, while Foundation codes
+/// `Data` as a base64 string. ~keep
+struct AlefBytes: Codable {
+    let data: Data
+
+    init(_ data: Data) {
+        self.data = data
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        data = Data(try container.decode([UInt8].self))
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode([UInt8](data))
+    }
+}

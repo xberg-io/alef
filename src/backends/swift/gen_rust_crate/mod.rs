@@ -28,6 +28,8 @@ pub(crate) mod extern_block;
 pub(crate) mod feature_gate;
 mod json_bridge;
 #[cfg(test)]
+mod lossless_fields_tests;
+#[cfg(test)]
 mod owned_inputs_tests;
 #[cfg(test)]
 mod owned_values_tests;
@@ -44,6 +46,7 @@ mod tagged_enum_wiring_tests;
 pub(crate) mod text_projection;
 pub mod trait_bridge;
 pub(crate) mod type_bridge;
+mod untyped_fields;
 pub(crate) mod wrappers;
 
 use crate::backends::swift::gen_bindings::swift_package_root;
@@ -248,6 +251,7 @@ fn emit_lib_rs(
     let first_class_owned =
         crate::backends::swift::gen_bindings::dto::compute_first_class_dto_names(api, exclude_types);
     let first_class_names: HashSet<&str> = first_class_owned.iter().map(|s| s.as_str()).collect();
+    let untyped = untyped_fields::by_type(api, exclude_types, exclude_fields, configured_features);
 
     let handle_returned_types: HashSet<String> = type_bridge::compute_handle_returned_types(api);
 
@@ -321,7 +325,7 @@ fn emit_lib_rs(
             .as_deref()
             .map(|c| format!("    #[cfg({c})]\n"))
             .unwrap_or_default();
-        let raw_block = extern_block::emit_extern_block_for_type(
+        let mut raw_block = extern_block::emit_extern_block_for_type(
             ty,
             exclude_fields,
             &type_paths,
@@ -332,6 +336,9 @@ fn emit_lib_rs(
             &text_projection::serde_text_types(api, &config.untagged_union_text_types),
             configured_features,
         );
+        if let Some(fields) = untyped.get(ty.name.as_str()) {
+            untyped_fields::extend_extern_block(&mut raw_block, fields);
+        }
         extern_blocks.push(format!("{cfg_open}{raw_block}"));
         owned_vec_accessors.types.push((
             ty.name.clone(),
@@ -647,6 +654,10 @@ fn emit_lib_rs(
             configured_features,
             &text_types,
             &text_projection::serde_text_types(api, &config.untagged_union_text_types),
+        ));
+        out.push_str(&untyped_fields::getters(
+            ty,
+            untyped.get(ty.name.as_str()).map_or(&[], Vec::as_slice),
         ));
         out.push('\n');
         if ty.is_opaque && !ty.methods.iter().all(|m| m.sanitized) && !ty.methods.is_empty() {

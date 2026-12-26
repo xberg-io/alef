@@ -103,6 +103,20 @@ impl FieldResolver {
         .unwrap_or(false)
     }
 
+    /// Whether `field`'s leaf, or the collection it subscripts, is a first-class Swift stored
+    /// property holding `Data`.
+    pub fn swift_leaf_is_data(&self, field: &str) -> bool {
+        let relative = self.result_relative_path(field);
+        let leaf_path = match relative.rsplit_once('[') {
+            Some((head, tail)) if tail.ends_with(']') => head,
+            _ => &relative,
+        };
+        self.swift_leaf_fact(leaf_path, |_, owner, leaf, opaque| {
+            (!opaque).then(|| self.byte_fields.get(owner).is_some_and(|fields| fields.contains(leaf)))
+        })
+        .unwrap_or(false)
+    }
+
     /// Walk the Swift type cursor to `field`'s leaf owner and ask `fact` about that one getter.
     ///
     /// ~keep Seeded from `ir_collection_map`'s root, not the Swift map's own: the latter is the

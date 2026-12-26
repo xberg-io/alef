@@ -298,4 +298,8 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
         "rust_writeback_body.rs.jinja",
         include_str!("../templates/rust_writeback_body.rs.jinja"),
     ),
+    (
+        "untyped_field_getters.rs.jinja",
+        include_str!("../templates/untyped_field_getters.rs.jinja"),
+    ),
 ];

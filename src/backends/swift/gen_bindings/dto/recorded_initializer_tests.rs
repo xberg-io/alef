@@ -66,13 +66,13 @@ fn browser_config() -> TypeDef {
 
 /// #1013: a recorded constructor signature still names a field that the first-class classifier
 /// omits (`Duration`). The real `BrowserConfig` carries `#[serde(default)]`, so an absent
-/// `timeout` key is legal and the type stays first-class. The field is already gone from every
-/// emitter layer, so the recorded signature must drop it too instead of failing generation. Both
+/// `timeout` key is legal and the type stays first-class. The struct holds the field untyped, which
+/// no recorded signature can name, so the recorded signature must drop it instead of failing. Both
 /// the legacy and the history signature reduce to the same visible prefix, so exactly one overload
 /// may be emitted — a second identical `init` is a redeclaration in Swift.
 #[tracing_test::traced_test]
 #[test]
-fn a_recorded_field_omitted_from_the_first_class_struct_is_dropped_from_its_initializer() {
+fn a_recorded_field_without_a_typed_form_is_dropped_from_the_recorded_initializers() {
     let mut ty = browser_config();
     ty.serde_container_default = true;
     let api = ApiSurface {
@@ -90,11 +90,13 @@ fn a_recorded_field_omitted_from_the_first_class_struct_is_dropped_from_its_init
     );
     assert!(module.contains("public let name: String"), "{module}");
     assert!(
-        !module.contains("timeout:") && !module.contains("overallTimeout:"),
-        "the unrepresentable fields must not become stored properties, init parameters or arguments:\n{module}"
+        module.contains("public let timeout: JSONValue?") && module.contains("public let overallTimeout: JSONValue?"),
+        "the fields without a typed form must be held untyped:\n{module}"
     );
     assert!(
-        module.contains("public init(name: String, retries: UInt32 = 3)"),
+        module.contains(
+            "public init(name: String, timeout: JSONValue? = nil, overallTimeout: JSONValue? = nil, retries: UInt32 = 3)"
+        ),
         "the canonical initializer keeps the representable extension field:\n{module}"
     );
     assert_eq!(
@@ -103,14 +105,14 @@ fn a_recorded_field_omitted_from_the_first_class_struct_is_dropped_from_its_init
         "the legacy and history signatures both reduce to `name` and must emit exactly one overload:\n{module}"
     );
     assert!(
-        module.contains("self.init(name: name, retries: 3)"),
+        module.contains("self.init(name: name, timeout: nil, overallTimeout: nil, retries: 3)"),
         "the surviving recorded field must forward to the canonical initializer:\n{module}"
     );
 
     let mut initializers: Vec<&str> = module
         .lines()
         .map(str::trim)
-        .filter(|line| line.starts_with("public init("))
+        .filter(|line| line.starts_with("public init(") && !line.starts_with("public init(from "))
         .collect();
     let emitted = initializers.len();
     initializers.sort_unstable();

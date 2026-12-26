@@ -7,6 +7,7 @@
 //! both attributes needs its own encoder and decoder — otherwise Rust rejects every value with
 //! `invalid type: ..., expected adjacently tagged enum ...`.
 
+use crate::backends::swift::gen_bindings::bytes_wire;
 use crate::backends::swift::gen_bindings::enums::{swift_associated_label, swift_variant_case};
 use crate::backends::swift::naming::swift_source_ident as swift_case_ident;
 use crate::backends::swift::type_map::SwiftMapper;
@@ -44,6 +45,7 @@ pub(super) fn emit_serde_adjacent_codable(
             &mut decode_cases,
         );
         emit_encode_case(
+            mapper,
             variant,
             &variant_wire,
             &case_name,
@@ -137,13 +139,15 @@ fn emit_decode_case(
     if is_newtype_variant(variant) {
         let field = &variant.fields[0];
         let optional = is_optional_field(field);
+        let (payload_type, read, _) = bytes_wire::payload_parts(mapper, field, mapper.map_type(&field.ty), "");
         out.push_str(&crate::backends::swift::template_env::render(
             "swift_adjacent_decode_newtype_case.swift.jinja",
             crate::alef_context! {
                 variant_wire => variant_wire,
                 case_name => case_name,
                 label => swift_associated_label(&field.name, 0),
-                payload_type => mapper.map_type(&field.ty),
+                payload_type => payload_type,
+                read => read,
                 decode_method => if optional { "decodeIfPresent" } else { "decode" },
                 content_ident => content_ident,
             },
@@ -163,10 +167,8 @@ fn emit_decode_case(
             } else {
                 "decode"
             };
-            format!(
-                "{label}: try payload.{method}({}.self, forKey: .{label})",
-                mapper.map_type(&field.ty)
-            )
+            let (ty, read, _) = bytes_wire::payload_parts(mapper, field, mapper.map_type(&field.ty), &label);
+            format!("{label}: try payload.{method}({ty}.self, forKey: .{label}){read}")
         })
         .collect();
     out.push_str(&crate::backends::swift::template_env::render(
@@ -180,7 +182,12 @@ fn emit_decode_case(
     ));
 }
 
+fn encoded_value(mapper: &SwiftMapper, field: &crate::core::ir::FieldDef, value: &str) -> String {
+    bytes_wire::payload(mapper, field).map_or_else(|| value.to_string(), |wire| wire.write(value))
+}
+
 fn emit_encode_case(
+    mapper: &SwiftMapper,
     variant: &EnumVariant,
     variant_wire: &str,
     case_name: &str,
@@ -210,6 +217,7 @@ fn emit_encode_case(
                 tag_ident => tag_ident,
                 content_ident => content_ident,
                 label => swift_associated_label(&field.name, 0),
+                value => encoded_value(mapper, field, &swift_associated_label(&field.name, 0)),
                 encode_method => if is_optional_field(field) { "encodeIfPresent" } else { "encode" },
             },
         ));
@@ -227,6 +235,7 @@ fn emit_encode_case(
             crate::alef_context! {
                 label => &label,
                 key => &label,
+                value => encoded_value(mapper, field, &label),
                 encode_method => if is_optional_field(field) { "encodeIfPresent" } else { "encode" },
             },
         ));

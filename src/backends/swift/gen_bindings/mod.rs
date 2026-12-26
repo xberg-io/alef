@@ -15,6 +15,7 @@ mod adjacent_codable;
 pub(super) mod boxes;
 pub(crate) mod bridge_artifacts;
 mod bridged_call;
+pub(crate) mod bytes_wire;
 mod client;
 mod components;
 mod constructors;
@@ -339,7 +340,7 @@ impl Backend for SwiftBackend {
         let wire_key_type = dto::decoder_key_name(api, &exclude_types, &module_name);
         // Emitted once, before any DTO that might reference it, and only for crates that
         // actually have a `Map<String, Json>` field -- see `dto::api_needs_json_value_type`. ~keep
-        if dto::api_needs_json_value_type(api, &known_dto_names) {
+        if dto::api_needs_json_value_type(api, &classifier, &recursion, &exclude_fields, &configured_features) {
             body.push_str(&crate::backends::swift::template_env::render(
                 "swift_json_value_type.swift.jinja",
                 crate::alef_context! {},
@@ -667,6 +668,10 @@ impl Backend for SwiftBackend {
                     );
                 }
             }
+        }
+
+        if body.contains(bytes_wire::WIRE_TYPE) {
+            body.push_str(&bytes_wire::declaration());
         }
 
         let imports = imports.iter().cloned().collect::<Vec<_>>().join("\n");

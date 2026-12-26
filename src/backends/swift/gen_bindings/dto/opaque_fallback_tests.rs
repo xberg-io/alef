@@ -100,9 +100,9 @@ fn an_opaque_trait_reference_keeps_the_type_alias_instead_of_failing() {
 }
 
 /// The #988 behaviour must survive: an optional skippable leaf (`Option<serde_json::Value>`) next
-/// to a representable field is omitted while the type stays a first-class Codable struct.
+/// to a representable field is held untyped while the type stays a first-class Codable struct.
 #[test]
-fn a_string_and_json_struct_stays_first_class_and_skips_the_json_field() {
+fn a_string_and_json_struct_stays_first_class_and_holds_the_json_field_untyped() {
     let ty = serde_struct(
         "PageMeta",
         vec![
@@ -133,8 +133,8 @@ fn a_string_and_json_struct_stays_first_class_and_skips_the_json_field() {
         "the representable field must survive:\n{module}"
     );
     assert!(
-        !module.contains("payload"),
-        "the `Json` field must be omitted from every emitted layer:\n{module}"
+        module.contains("public let payload: JSONValue?"),
+        "the optional `Json` field must stay reachable:\n{module}"
     );
     assert!(
         !module.contains("public typealias PageMeta = "),

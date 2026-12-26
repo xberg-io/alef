@@ -1,0 +1,194 @@
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::Duration;
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct Image {
+    pub data: bytes::Bytes,
+    pub width: u32,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct Attachment {
+    pub data: bytes::Bytes,
+    pub mask: Option<bytes::Bytes>,
+}
+
+/// No typed Swift form: the required duration keeps this a bridge alias.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct Stamp {
+    pub at: Duration,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct Node {
+    pub value: u32,
+    pub next: Option<Box<Node>>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub enum External {
+    Blob(Vec<u8>),
+    Pair { data: Vec<u8>, extra: Option<Vec<u8>> },
+    Nothing,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(tag = "kind")]
+pub enum Internal {
+    Raw { data: bytes::Bytes },
+    Picture { image: Image },
+    Nothing,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "body")]
+pub enum Adjacent {
+    Blob(bytes::Bytes),
+    Chunks { parts: Vec<Vec<u8>> },
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Loose {
+    Blob(Vec<u8>),
+    Text(String),
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Maybe {
+    Blob(Option<Vec<u8>>),
+}
+
+mod reversed {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(value: &Option<Vec<u8>>, serializer: S) -> Result<S::Ok, S::Error> {
+        let text: Option<String> = value
+            .as_ref()
+            .map(|bytes| bytes.iter().rev().map(|byte| format!("{byte:02x}")).collect());
+        serde::Serialize::serialize(&text, serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Vec<u8>>, D::Error> {
+        let text = Option::<String>::deserialize(deserializer)?;
+        Ok(text.map(|text| {
+            (0..text.len())
+                .step_by(2)
+                .rev()
+                .map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap_or_default())
+                .collect()
+        }))
+    }
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct Document {
+    pub content: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub images: Option<Vec<Image>>,
+    pub attachment: Option<Attachment>,
+    pub thumbnail: Option<Vec<u8>>,
+    pub pages: Option<Vec<Vec<u8>>>,
+    pub named: Option<HashMap<String, Vec<u8>>>,
+    #[serde(rename = "sourcePath")]
+    pub source: Option<PathBuf>,
+    #[serde(default)]
+    pub elapsed: Duration,
+    pub initial: Option<char>,
+    pub matrix: Option<Vec<serde_json::Value>>,
+    pub ports: Option<HashMap<u32, String>>,
+    #[serde(default, with = "reversed")]
+    pub coded: Option<Vec<u8>>,
+    pub stamped: Option<Stamp>,
+    #[serde(default)]
+    pub history: Vec<Stamp>,
+    pub chain: Option<Box<Node>>,
+    pub externals: Vec<External>,
+    pub internals: Vec<Internal>,
+    pub adjacents: Vec<Adjacent>,
+    pub loose: Vec<Loose>,
+    pub maybe: Vec<Maybe>,
+}
+
+fn image() -> Image {
+    Image {
+        data: bytes::Bytes::from_static(&[0, 1, 255]),
+        width: 3,
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Bag {
+    pub name: String,
+    #[serde(default)]
+    pub elapsed: Duration,
+    #[serde(flatten)]
+    pub extra: HashMap<String, serde_json::Value>,
+}
+
+/// A stand-in left nil beside a flattened bag writes no key, so the default applies.
+pub fn accepts(bag: Bag) -> bool {
+    bag.name == "n" && bag.elapsed == Duration::ZERO
+}
+
+pub fn extract() -> Document {
+    let stamp = Stamp {
+        at: Duration::new(7, 9),
+    };
+    Document {
+        content: "text".into(),
+        images: Some(vec![image()]),
+        attachment: Some(Attachment {
+            data: bytes::Bytes::from_static(b"raw"),
+            mask: Some(bytes::Bytes::from_static(&[4])),
+        }),
+        thumbnail: Some(vec![5, 6]),
+        pages: Some(vec![vec![1], Vec::new()]),
+        named: Some(HashMap::from([("a".into(), vec![2])])),
+        source: Some(PathBuf::from("/tmp/source.pdf")),
+        elapsed: Duration::new(3, 4),
+        initial: Some('x'),
+        matrix: Some(vec![serde_json::json!({"a": [1, null]})]),
+        ports: Some(HashMap::from([(80, "http".into())])),
+        coded: Some(vec![1, 2]),
+        stamped: Some(stamp.clone()),
+        history: vec![stamp],
+        chain: Some(Box::new(Node {
+            value: 1,
+            next: Some(Box::new(Node { value: 2, next: None })),
+        })),
+        externals: vec![
+            External::Blob(vec![8]),
+            External::Pair {
+                data: vec![9],
+                extra: Some(vec![10]),
+            },
+            External::Nothing,
+        ],
+        internals: vec![
+            Internal::Raw {
+                data: bytes::Bytes::from_static(&[11]),
+            },
+            Internal::Picture { image: image() },
+            Internal::Nothing,
+        ],
+        adjacents: vec![
+            Adjacent::Blob(bytes::Bytes::from_static(&[12])),
+            Adjacent::Chunks { parts: vec![vec![13]] },
+        ],
+        loose: vec![Loose::Blob(vec![14]), Loose::Text("plain".into())],
+        maybe: vec![Maybe::Blob(Some(vec![15]))],
+    }
+}
+
+pub fn wire() -> String {
+    serde_json::to_string(&extract()).unwrap_or_default()
+}
+
+/// Whether Rust reads back from Swift exactly what `extract` returned.
+pub fn unchanged(document: Document) -> bool {
+    serde_json::to_value(&document).ok() == serde_json::to_value(extract()).ok()
+}

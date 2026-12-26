@@ -1,0 +1,11 @@
+[tasks.rust]
+run = "cargo build --workspace"
+
+[tasks.materialize]
+run = '"$TEST_BINARY" --exact backends::swift::gen_rust_crate::lossless_fields_tests::fields_without_a_typed_form_survive_a_native_round_trip --ignored --nocapture'
+
+[tasks.swift]
+run = "swift run --package-path . Probe"
+
+[tasks.suite]
+run = "swift test --package-path ."

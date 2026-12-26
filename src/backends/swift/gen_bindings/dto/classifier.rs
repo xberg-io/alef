@@ -4,6 +4,7 @@
 //! disagree about which serde types become Codable structs and which stay `RustBridge` aliases.
 
 use super::{InlineRecursion, is_self_reference_through_indirection, serde_policy};
+use crate::backends::swift::gen_bindings::bytes_wire::has_plain_wire_form;
 use crate::codegen::conversions::private_state_is_unserialized;
 use crate::codegen::shared::binding_fields;
 use crate::core::ir::{EnumDef, FieldDef, TypeDef, TypeRef};
@@ -25,7 +26,7 @@ use std::collections::HashSet;
 ///   opaque reference reached through `Optional`, `Vec` or `Map` — including one whose element is
 ///   a non-`String`-keyed map value — never disappears behind a skipped field;
 /// - **leaf-only**: neither value nor alias, because every visible field is a skippable leaf
-///   (`Json`, `Bytes`, `Path`, `Duration`, `Char`, a non-`String`-keyed `Map`, inline recursion).
+///   (`Path`, `Duration`, `Char`, a non-`String`-keyed `Map`, inline recursion).
 ///   Such a type keeps the `RustBridge` typealias so it stays reachable, with a warning naming the
 ///   omitted fields (see `has_no_representable_fields`), and a field of this type is skipped rather
 ///   than treated as an opaque reference.
@@ -319,6 +320,7 @@ impl FirstClassClassifier {
         recursion: &InlineRecursion,
     ) -> bool {
         !recursion.field_is_inline_recursive(&field.ty, owner_name)
+            && has_plain_wire_form(field)
             && (first_class_field_supported(&field.ty, known)
                 || is_self_reference_through_indirection(&field.ty, owner_name))
     }
@@ -464,6 +466,7 @@ pub(crate) fn has_no_representable_fields(
 ///
 /// Accepted:
 /// - Primitives and Bool
+/// - Bytes, as `Data` coded through `AlefBytes`
 /// - String
 /// - Named(S) where S is a known DTO or enum in the same API
 /// - Vec<T> where T is itself accepted (Vec<Primitive>, Vec<String>, Vec<Named(S)>)
@@ -490,14 +493,15 @@ pub(crate) fn has_no_representable_fields(
 ///   `SwiftMapper::json()` uses everywhere else. Optional/Vec<Json> stay rejected: the leaf-JSON
 ///   String convention is not Codable for a nested value, and no substitute is wired for those
 ///   positions. ~keep
-/// - Path, Bytes, Duration, Char — not representable as idiomatic Swift stored props without
-///   additional infra. An optional or defaulted such field is omitted while the type stays
+/// - Path, Duration, Char, and a byte buffer with a custom codec (see
+///   [`has_plain_wire_form`]) — no typed Swift stored property. An optional or defaulted such
+///   field is held as an untyped `JSONValue` (see [`super::untyped`]) while the type stays
 ///   first-class; a required one prunes the whole type to the opaque `RustBridge.X` alias (see
 ///   [`FirstClassClassifier::required_unrepresentable_fields`]). A type left with no
 ///   representable field keeps that alias too, so it stays reachable.
 pub(crate) fn first_class_field_supported(ty: &TypeRef, known_dto_names: &HashSet<String>) -> bool {
     match ty {
-        TypeRef::Primitive(_) | TypeRef::String | TypeRef::Json => true,
+        TypeRef::Primitive(_) | TypeRef::String | TypeRef::Json | TypeRef::Bytes => true,
         TypeRef::Named(name) => known_dto_names.contains(name),
         TypeRef::Vec(inner) => {
             !matches!(inner.as_ref(), TypeRef::Json) && first_class_field_supported(inner, known_dto_names)
