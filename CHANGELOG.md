@@ -44,9 +44,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   result on an opaque type is now the declared `Optional<Long>`, not `OptionalLong`.
 - **Breaking** (PHP): a required enum argument whose enum has `Default` is read as a variant name or a JSON document and otherwise
   throws, instead of being replaced by the default. An enum outside the crate root is named by its full path.
+- **Breaking** (Node typings, Dart): a field with an explicit serde default on a struct without `Default` is now
+  optional, also on returned values in TypeScript (`T | undefined`); a flutter_rust_bridge constructor that needs a
+  fallback is no longer `const` (#1257).
+- **Breaking** (Node, wasm): for such a struct, an omitted `Option` field with a `Some` serde default now receives the
+  default instead of `None` (#1257).
+- **Breaking** (Rust library API): `ConversionConfig::optionalize_bare_field_defaults` is renamed to
+  `optionalize_serde_defaults` (#1257).
 
 ### Added
 
+- Node, wasm, Dart and Zig: callers can omit a field with an explicit serde default even when its struct has no
+  `Default`, and get that default (#1257).
 - e2e: assertions on an element of a list result (`[0]`, `[0].index`, nested lists) resolve against the element type
   instead of being refused, in every backend except Gleam, which has no index syntax (#1256).
 - Java: async static factories and async functions returning a capsule type gain the `NativeCancellationToken`
