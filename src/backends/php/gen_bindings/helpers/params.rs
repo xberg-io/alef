@@ -435,6 +435,7 @@ pub(crate) fn gen_php_named_let_bindings(
                         php_name => &php_param_name,
                         core_path => crate::codegen::generators::type_paths::resolve_type_path_opt(name, core_import, type_paths),
                         is_optional => p.optional,
+                        is_mut => p.is_ref && p.is_mut,
                     },
                 ));
             }
