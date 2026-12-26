@@ -53,7 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   number array serde writes. Every other such field (a path, duration, char, JSON array, integer-keyed map,
   custom-codec bytes, inline recursion, or a child type that stays a `RustBridge` alias) is a `JSONValue?` property
   holding the serialized value. `JSONValue` numbers are `Double`, so integers above 2^53 are not exact.
-  `serde(skip)` and flattened fields of these kinds are still omitted.
+  `serde(skip)` fields are still omitted. A `serde(flatten)` field that is not a `serde_json::Value` or a map of
+  them still stops generation with an error.
 - Swift: a `Vec<u8>` or `bytes::Bytes` enum payload was coded as base64. Decoding Rust's JSON threw, and a
   `bytes::Bytes` payload sent to Rust silently arrived as the base64 text.
 - Node: a crate whose stream bodies are all rewritten for fallible inputs no longer refers to an undeclared
@@ -66,6 +67,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Extraction records `#[serde_as]` on a field as a custom codec, so its wire form is no longer assumed.
 - Swift e2e: byte-buffer fields are asserted for presence and count instead of being skipped; comparing one with a
   fixture value is skipped, since `Data` cannot express it.
+- Swift: a `JSONValue?` getter serializes only its own field, so one field `serde_json` cannot write no longer makes
+  every other such getter throw (#1274).
+- Swift: an `Option` field with a `with` codec and no serde default is encoded as `null` when nil. The key was
+  omitted, which Rust rejects (#1274).
+- Swift: a `Duration` enum payload or method result is coded as `{secs, nanos}`, the form serde writes, instead of
+  Swift's own `Duration` coding (#1274).
+- Swift e2e: `equals`, `not_empty` and `is_empty` assertions on a `JSONValue?` field are emitted instead of skipped
+  (#1274).
+- Java: a trait-bridge upcall describes each parameter at its C width, so a callback with `bool` or small integer
+  parameters no longer fails with `IllegalArgumentException`. The `register` wrapper of a trait without a super
+  trait takes a `name`, without which the generated package did not compile (#1271).
+- Java: a parameter named like a local of the generated body (`e`, `arena`, `result`, `handle` and others) is
+  renamed with a `Value` suffix instead of producing a package that does not compile (#1272).
+- Node: a trait bridge held in an options field is passed through the converted options for sync functions, instance
+  methods and fallible conversions, where the generated crate kept the field's default or did not compile (#1273).
+- A generated Rust file is formatted with the edition of the crate that compiles it, so `alef verify` no longer
+  reports drift after `cargo fmt` in a Ruby extension whose manifest is in `native/`, and `edition.workspace = true`
+  is honoured (#1275).
 
 ## [1.2.0] - 2026-12-26
 
