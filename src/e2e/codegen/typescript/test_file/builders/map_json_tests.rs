@@ -49,6 +49,7 @@ fn node_expression() -> String {
         &value(),
         "FixtureRequest",
         &Default::default(),
+        &Default::default(),
         &types(),
         &[],
         &mut Default::default(),
@@ -155,6 +156,7 @@ fn map_entry_names_do_not_trigger_struct_field_enum_overrides() {
         &value,
         "FixtureRequest",
         &enum_fields,
+        &Default::default(),
         &types(),
         &[],
         &mut Default::default(),
@@ -195,6 +197,7 @@ fn map_container_values_retain_struct_types_and_optional_json_identity() {
             &value,
             "Containers",
             &Default::default(),
+            &Default::default(),
             &definitions,
             &[],
             &mut Default::default()
@@ -226,6 +229,7 @@ fn typed_map_enum_values_keep_declared_members_and_imports() {
     let expression = node_typed_value_expression(
         &serde_json::json!({"values": {"entry_key": "safe"}}),
         "EnumValues",
+        &Default::default(),
         &Default::default(),
         &definitions,
         &enums,

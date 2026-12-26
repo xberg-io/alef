@@ -86,6 +86,7 @@ fn a_passthrough_tagged_enum_is_keyed_the_way_its_typings_declare_it() {
         &value,
         "messages",
         &Default::default(),
+        &Default::default(),
         &[],
         "",
         Some(&TypeRef::Vec(Box::new(TypeRef::Named("Message".into())))),
@@ -130,6 +131,7 @@ fn message_literal(payload: TypeDef, extra_types: Vec<TypeDef>, value: serde_jso
     node_value_expression(
         &value,
         "message",
+        &Default::default(),
         &Default::default(),
         &[],
         "",

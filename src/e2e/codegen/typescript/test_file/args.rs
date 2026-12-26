@@ -352,6 +352,7 @@ pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
                         config_value,
                         config_type,
                         enum_fields,
+                        bigint_fields,
                         type_defs,
                         enums,
                         &mut *referenced_enums,
@@ -646,6 +647,7 @@ pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
                                     v,
                                     type_name,
                                     enum_fields,
+                                    bigint_fields,
                                     type_defs,
                                     enums,
                                     referenced_enums,
@@ -660,7 +662,11 @@ pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
                     }
                     continue;
                 } else {
-                    parts.push(json_to_js(v));
+                    let declared = target.param_for(&arg.name, idx).map(|param| match &param.ty {
+                        TypeRef::Optional(inner) => inner.as_ref(),
+                        ty => ty,
+                    });
+                    parts.push(node_bigint_literal(v, declared, bigint_fields).unwrap_or_else(|| json_to_js(v)));
                 }
             }
         }

@@ -190,3 +190,27 @@ fn node_big_integer_collections_remain_plain_number_arrays() {
         "the wasm-only lowering must not leak into Node: {expression}"
     );
 }
+
+#[test]
+fn node_u64_fields_take_bigint_literals_when_the_binding_declares_bigint() {
+    let render = |bigint_fields: &std::collections::BTreeSet<String>| {
+        node_typed_value_expression(
+            &serde_json::json!({"max_tokens": 60, "retries": 3, "unsigned_values": [1, 9007199254740993_u64]}),
+            "Limits",
+            &Default::default(),
+            bigint_fields,
+            &[limits_type_def()],
+            &[],
+            &mut Default::default(),
+        )
+    };
+
+    assert_eq!(
+        render(&std::collections::BTreeSet::from([NODE_U64_AS_BIGINT.to_string()])),
+        "{ maxTokens: 60n, retries: 3, unsignedValues: [1n, 9007199254740993n] }"
+    );
+    assert_eq!(
+        render(&Default::default()),
+        "{ maxTokens: 60, retries: 3, unsignedValues: [1, Number(\"9007199254740993\")] }"
+    );
+}

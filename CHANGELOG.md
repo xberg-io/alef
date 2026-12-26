@@ -44,6 +44,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- WASM: the setter of a `u64` or `i64` property, and so the init object, refuses a BigInt outside the field's range with
+  a `RangeError`. wasm-bindgen took it modulo 2^64, so `2n ** 64n + 1n` was read as `1` (#1276).
+- TypeScript e2e tests and snippets write a `u64` input as a `bigint` literal when `[crates.node] u64_as_bigint` is set
+  (#1276).
+- Dart e2e tests and snippets pass a string argument whose `element_type` is an enum; it was dropped from the call
+  (#1276).
+- Dart e2e tests and snippets leave out an assertion the fixture declares skipped for Dart (#1276).
 - **Go bindings pass a split-byte input as pointer and length (#1269).** A record with one optional `Bytes` field and
   a `from_json_with_bytes` constructor was still marshalled whole, so every document was copied and Base64-encoded
   before it reached Rust. Go now sends the bytes directly and the metadata JSON without them, unless the record names a

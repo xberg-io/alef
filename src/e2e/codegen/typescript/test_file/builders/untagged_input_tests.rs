@@ -118,6 +118,7 @@ fn node_untagged_object_payload_keeps_all_serde_wire_keys() {
         &serde_json::json!({"type":"required", "postal_code":"12345"}),
         "Choice",
         &Default::default(),
+        &Default::default(),
         &api.types,
         &api.enums,
         &mut Default::default(),
@@ -131,6 +132,7 @@ fn node_direct_flattened_json_is_nested_without_recasing_data() {
     let expr = node_typed_value_expression(
         &serde_json::json!({"type":"function", "postal_code":"12345", "":"empty", "__proto__":{"marker":"own"}}),
         "Tool",
+        &Default::default(),
         &Default::default(),
         &api.types,
         &api.enums,

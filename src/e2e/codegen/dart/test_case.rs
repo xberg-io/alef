@@ -5,7 +5,7 @@ use crate::e2e::config::E2eConfig;
 use crate::e2e::fixture::Fixture;
 use std::fmt::Write as FmtWrite;
 
-use super::assertions::{render_assertion_dart, render_streaming_assertion_dart_with_usage_ir};
+use super::assertions::{render_assertion_dart, render_declared_skip, render_streaming_assertion_dart_with_usage_ir};
 use super::error_assertions::CAUGHT_ERROR;
 use super::values::{escape_dart, mime_from_extension, type_name_to_create_from_json_dart};
 
@@ -695,6 +695,9 @@ fn emit_call_and_assertions(out: &mut String, ctx: &CallEmissionContext<'_>) {
         }
         let assertions_start = out.len();
         for assertion in &fixture.assertions {
+            if render_declared_skip(out, assertion) {
+                continue;
+            }
             if is_streaming {
                 render_streaming_assertion_dart_with_usage_ir(out, assertion, result_var, ctx.usage_context.as_ref());
             } else {

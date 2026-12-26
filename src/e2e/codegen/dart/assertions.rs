@@ -53,6 +53,26 @@ pub(super) fn dart_format_value(val: &serde_json::Value) -> String {
     }
 }
 
+/// Write the skip marker for an assertion the fixture declares skipped for Dart, and say so.
+///
+/// Without this a declaration only acknowledges a marker the renderer wrote by itself, so an
+/// assertion the renderer can spell (`[0]` on a list result) was written anyway. ~keep
+pub(super) fn render_declared_skip(out: &mut String, assertion: &Assertion) -> bool {
+    if !assertion.skip.as_ref().is_some_and(|skip| skip.should_skip("dart")) {
+        return false;
+    }
+    match assertion.field.as_deref().filter(|field| !field.is_empty()) {
+        Some(field) => {
+            let marker = FieldSkip::NotAvailableOnDartResultType.message(field);
+            let _ = writeln!(out, "    // skipped: {marker}");
+        }
+        None => {
+            let _ = writeln!(out, "    // assertion skipped by the fixture");
+        }
+    }
+    true
+}
+
 /// Render a single fixture assertion as a Dart `package:test` `expect(...)` call.
 ///
 /// Field paths are converted per-segment to camelCase (FRB v2 convention) using

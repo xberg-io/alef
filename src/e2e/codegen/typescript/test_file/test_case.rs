@@ -185,6 +185,7 @@ pub(in crate::e2e::codegen::typescript::test_file) fn render_test_case(
             effective_bigint_fields.insert(f.clone());
         }
     }
+    effective_bigint_fields.extend(builders::node_bigint_marker(lang, config));
 
     // Force test to async if we need to read files for bytes args or have trait bridge tests
     let has_trait_bridge = has_trait_bridge_args(args);

@@ -145,6 +145,7 @@ pub(crate) fn render_in_session(
         enum_fields.extend(value.enum_fields.clone());
         bigint_fields.extend(value.bigint_fields.iter().cloned());
     }
+    bigint_fields.extend(super::builders::node_bigint_marker(lang, config));
     infer_enum_fields(recipe.options_type, type_defs, enums, &mut enum_fields);
     for argument in recipe.args {
         infer_enum_fields(argument.element_type.as_deref(), type_defs, enums, &mut enum_fields);

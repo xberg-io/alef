@@ -680,6 +680,84 @@ fn render_dart_enum_arg_fixture(
     )
 }
 
+/// A `json_object` arg whose `element_type` is an enum takes a fixture string, which was
+/// dropped from the call. ~keep
+#[test]
+fn a_string_under_an_enum_element_type_is_passed_as_the_variant() {
+    let mut fixture = make_fixture("upload");
+    fixture.input = serde_json::json!({ "purpose": "fine-tune" });
+    let mut e2e_config = crate::e2e::config::E2eConfig::default();
+    e2e_config.call.function = "upload_file".into();
+    e2e_config.call.args = vec![crate::e2e::config::ArgMapping {
+        name: "purpose".to_string(),
+        field: "input.purpose".to_string(),
+        arg_type: "json_object".to_string(),
+        optional: false,
+        owned: false,
+        element_type: Some("FilePurpose".to_string()),
+        go_type: None,
+        vec_inner_is_ref: false,
+        trait_name: None,
+    }];
+
+    let output = super::test_file::render_test_file(
+        "smoke",
+        &[&fixture],
+        &e2e_config,
+        "dart",
+        "samplecli",
+        "RustLib",
+        "RustLibBridge",
+        &crate::e2e::field_access::DartFirstClassMap::default(),
+        &[],
+        &crate::core::config::ResolvedCrateConfig::default(),
+        &[],
+        &[file_purpose_enum()],
+        &[],
+        &[],
+    );
+
+    assert!(output.contains(".uploadFile(FilePurpose.fineTune)"), "{output}");
+}
+
+/// An assertion the fixture declares skipped for Dart is not written, even when the renderer
+/// could spell it. ~keep
+#[test]
+fn a_declared_assertion_skip_writes_a_marker_instead_of_the_expectation() {
+    let assertion: crate::e2e::fixture::Assertion = serde_json::from_value(serde_json::json!({
+        "type": "equals",
+        "field": "[0]",
+        "value": 384,
+        "skip": {"kind": "not_representable"},
+    }))
+    .expect("assertion");
+    let mut fixture = make_fixture("embed");
+    fixture.assertions = vec![assertion];
+    let mut e2e_config = crate::e2e::config::E2eConfig::default();
+    e2e_config.call.function = "embed_texts".into();
+    e2e_config.call.result_is_simple = true;
+
+    let output = super::test_file::render_test_file(
+        "smoke",
+        &[&fixture],
+        &e2e_config,
+        "dart",
+        "samplecli",
+        "RustLib",
+        "RustLibBridge",
+        &crate::e2e::field_access::DartFirstClassMap::default(),
+        &[],
+        &crate::core::config::ResolvedCrateConfig::default(),
+        &[],
+        &[],
+        &[],
+        &[],
+    );
+
+    assert!(output.contains("// skipped: field '[0]'"), "{output}");
+    assert!(!output.contains("equals(384)"), "{output}");
+}
+
 fn file_purpose_enum() -> crate::core::ir::EnumDef {
     crate::core::ir::EnumDef {
         name: "FilePurpose".to_string(),

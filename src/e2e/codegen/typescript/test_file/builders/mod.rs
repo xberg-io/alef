@@ -224,6 +224,7 @@ fn node_tagged_struct_variant_literal(
     enum_def: &EnumDef,
     obj: &serde_json::Map<String, serde_json::Value>,
     enum_fields: &std::collections::HashMap<String, String>,
+    bigint_fields: &std::collections::BTreeSet<String>,
     docs_files: &[crate::e2e::fixture::FixtureDocsFileInput],
     pointer: &str,
     type_defs: &[TypeDef],
@@ -257,6 +258,7 @@ fn node_tagged_struct_variant_literal(
                     val,
                     key,
                     enum_fields,
+                    bigint_fields,
                     docs_files,
                     &json_pointer_child(pointer, key),
                     nested_field_type,
@@ -681,6 +683,7 @@ pub(in crate::e2e::codegen::typescript::test_file) fn ts_builder_expression_inne
             &serde_json::Value::Object(obj.clone()),
             "",
             enum_fields,
+            bigint_fields,
             docs_files,
             pointer,
             Some(&TypeRef::Named(type_name.into())),
@@ -793,6 +796,7 @@ pub(in crate::e2e::codegen::typescript::test_file) fn ts_builder_expression_inne
                         &preprocessed,
                         key,
                         enum_fields,
+                        bigint_fields,
                         docs_files,
                         &field_pointer,
                         field_type,
@@ -1022,6 +1026,7 @@ fn node_value_expression(
     value: &serde_json::Value,
     field: &str,
     enum_fields: &std::collections::HashMap<String, String>,
+    bigint_fields: &std::collections::BTreeSet<String>,
     docs_files: &[crate::e2e::fixture::FixtureDocsFileInput],
     pointer: &str,
     field_type: Option<&crate::core::ir::TypeRef>,
@@ -1084,7 +1089,7 @@ fn node_value_expression(
             enum_def,
             &Default::default(),
             enum_fields,
-            &Default::default(),
+            bigint_fields,
             type_defs,
             enums,
             docs_files,
@@ -1103,6 +1108,7 @@ fn node_value_expression(
             enum_def,
             object,
             enum_fields,
+            bigint_fields,
             docs_files,
             pointer,
             type_defs,
@@ -1153,6 +1159,7 @@ fn node_value_expression(
                             value,
                             if map_value_type.is_some() { "" } else { name },
                             enum_fields,
+                            bigint_fields,
                             docs_files,
                             &json_pointer_child(pointer, name),
                             nested_field_type,
@@ -1169,6 +1176,7 @@ fn node_value_expression(
                     &serde_json::Value::Object(values),
                     "",
                     enum_fields,
+                    bigint_fields,
                     docs_files,
                     pointer,
                     Some(&field.ty),
@@ -1201,6 +1209,7 @@ fn node_value_expression(
                         value,
                         "",
                         enum_fields,
+                        bigint_fields,
                         docs_files,
                         &json_pointer_child(pointer, &index.to_string()),
                         element_type,
@@ -1213,8 +1222,34 @@ fn node_value_expression(
                 .collect::<Vec<_>>();
             format!("[{}]", values.join(", "))
         }
-        _ => json_to_js(value),
+        _ => node_bigint_literal(value, field_type, bigint_fields).unwrap_or_else(|| json_to_js(value)),
     }
+}
+
+/// The entry of `bigint_fields` that stands for `[crates.node] u64_as_bigint`. The colon keeps it
+/// apart from every field name the set otherwise holds. ~keep
+const NODE_U64_AS_BIGINT: &str = "node:u64_as_bigint";
+
+/// [`NODE_U64_AS_BIGINT`] when the Node binding being written for declares `u64` as `bigint`.
+pub(in crate::e2e::codegen::typescript::test_file) fn node_bigint_marker(
+    lang: &str,
+    config: &crate::core::config::ResolvedCrateConfig,
+) -> Option<String> {
+    (lang == "node" && crate::backends::napi::wide_ints::u64_as_bigint(config)).then(|| NODE_U64_AS_BIGINT.to_string())
+}
+
+/// The `bigint` literal for a number the napi binding declares as `bigint`: a `u64` when
+/// `[crates.node] u64_as_bigint` is set. `None` leaves the value to the ordinary writer.
+pub(in crate::e2e::codegen::typescript::test_file) fn node_bigint_literal(
+    value: &serde_json::Value,
+    field_type: Option<&TypeRef>,
+    bigint_fields: &std::collections::BTreeSet<String>,
+) -> Option<String> {
+    let u64_value = matches!(
+        field_type,
+        Some(TypeRef::Primitive(crate::core::ir::PrimitiveType::U64))
+    );
+    (u64_value && value.is_number() && bigint_fields.contains(NODE_U64_AS_BIGINT)).then(|| bigint_value_literal(value))
 }
 
 /// The node expression for a fixture value the core IR types as `type_name`.
@@ -1237,6 +1272,7 @@ pub(in crate::e2e::codegen::typescript::test_file) fn node_typed_value_expressio
     value: &serde_json::Value,
     type_name: &str,
     enum_fields: &std::collections::HashMap<String, String>,
+    bigint_fields: &std::collections::BTreeSet<String>,
     type_defs: &[TypeDef],
     enums: &[EnumDef],
     referenced_enums: &mut std::collections::BTreeSet<String>,
@@ -1246,6 +1282,7 @@ pub(in crate::e2e::codegen::typescript::test_file) fn node_typed_value_expressio
         value,
         "",
         enum_fields,
+        bigint_fields,
         &[],
         "",
         Some(&field_type),

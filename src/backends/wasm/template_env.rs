@@ -199,6 +199,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/gen_text_value_getter.jinja"),
     ),
     (
+        "gen_wide_integer_setter",
+        include_str!("templates/gen_wide_integer_setter.jinja"),
+    ),
+    (
         "gen_text_value_setter",
         include_str!("templates/gen_text_value_setter.jinja"),
     ),

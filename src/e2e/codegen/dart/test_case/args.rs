@@ -71,7 +71,7 @@ pub(super) fn build_args_and_setup(setup_lines: &mut Vec<String>, args: &mut Vec
             "float" | "number" => render_float_arg(args, arg_def, arg_value, ctx),
             "bool" | "boolean" => render_bool_arg(args, arg_def, arg_value, ctx),
             "string" => render_string_arg(args, arg_def, arg_index, arg_value, ctx),
-            "json_object" => render_json_object_arg(setup_lines, args, arg_def, arg_value, ctx),
+            "json_object" => render_json_object_arg(setup_lines, args, arg_def, arg_index, arg_value, ctx),
             _ => {}
         }
     }
@@ -407,6 +407,7 @@ fn render_string_arg(
             // parameter rejects a string literal outright. Falls back to the literal
             // for every other declared type and for an absent IR. ~keep
             let literal = ir_typed_dart_expression(arg_def, arg_index, arg_value, ctx.target_params, ctx.enums)
+                .or_else(|| flat_enum_literal(arg_def.element_type.as_deref()?, s, ctx.enums))
                 .unwrap_or_else(|| format!("'{}'", escape_dart(s)));
             // Direct FRB bridge calls: all parameters are named-required.
             // Client factory methods: all non-config parameters are named-required.
@@ -450,10 +451,17 @@ fn render_json_object_arg(
     setup_lines: &mut Vec<String>,
     args: &mut Vec<String>,
     arg_def: &ArgMapping,
+    arg_index: usize,
     arg_value: &serde_json::Value,
     ctx: &DartArgContext<'_>,
 ) {
     if let Some(elem_type) = &arg_def.element_type {
+        // ~keep A string under an enum `element_type` is that enum's value, passed like any
+        // other scalar. Nothing else lowers a string here, and dropping it left the call short.
+        if arg_value.is_string() && ctx.enums.iter().any(|definition| &definition.name == elem_type) {
+            render_string_arg(args, arg_def, arg_index, arg_value, ctx);
+            return;
+        }
         render_json_object_with_element_type(setup_lines, args, arg_def, elem_type, arg_value, ctx);
     } else if ctx.options_via == "from_json" {
         render_json_object_from_json_options(setup_lines, args, arg_def, arg_value, ctx);
@@ -910,10 +918,14 @@ fn ir_typed_dart_expression(
     let TypeRef::Named(declared) = &target_params.param_for(&arg.name, index)?.ty else {
         return None;
     };
-    let text = value.as_str()?;
+    flat_enum_literal(declared, value.as_str()?, enums)
+}
+
+/// `Enum.variant` for the serde wire value `text` of the all-unit enum named `declared`.
+fn flat_enum_literal(declared: &str, text: &str, enums: &[EnumDef]) -> Option<String> {
     let enum_def = enums
         .iter()
-        .find(|enum_def| &enum_def.name == declared && enum_def.variants.iter().all(|v| v.fields.is_empty()))?;
+        .find(|enum_def| enum_def.name == declared && enum_def.variants.iter().all(|v| v.fields.is_empty()))?;
     let variant = enum_def.variants.iter().find(|variant| {
         crate::codegen::naming::wire_variant_value(
             &variant.name,

@@ -407,9 +407,38 @@ pub(super) fn gen_setter(field: &FieldDef, env: &AccessorEnv<'_>, has_default: b
     } else {
         String::new()
     };
+    if let Some(setter) = wide_integer_setter(field, &js_name_attr, &field_type) {
+        return setter;
+    }
     format!(
         "{ownership_doc}#[wasm_bindgen(setter{js_name_attr})]\npub fn set_{}(&mut self, value: {}) {{\n    self.{} = value;\n}}",
         field.name, field_type, field.name
+    )
+}
+
+/// The setter of a `u64` or `i64` field. wasm-bindgen takes a BigInt argument of either type modulo
+/// 2^64, so `2n ** 64n + 1n` would arrive as `1`; the BigInt is converted here instead, which
+/// refuses a value outside the range and anything that is not a BigInt. ~keep
+fn wide_integer_setter(field: &FieldDef, js_name_attr: &str, field_type: &str) -> Option<String> {
+    let (integer, optional) = match field_type {
+        "u64" | "i64" => (field_type, false),
+        "Option<u64>" => ("u64", true),
+        "Option<i64>" => ("i64", true),
+        _ => return None,
+    };
+    Some(
+        crate::backends::wasm::template_env::render(
+            "gen_wide_integer_setter",
+            minijinja::context! {
+                name => &field.name,
+                js_name => to_node_name(&field.name),
+                js_name_attr => js_name_attr,
+                integer => integer,
+                optional => optional,
+            },
+        )
+        .trim_end()
+        .to_string(),
     )
 }
 

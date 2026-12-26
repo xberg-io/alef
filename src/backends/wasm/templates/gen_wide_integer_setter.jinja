@@ -1,0 +1,10 @@
+#[wasm_bindgen(setter{{ js_name_attr }})]
+pub fn set_{{ name }}(&mut self, value: {% if optional %}Option<js_sys::BigInt>{% else %}js_sys::BigInt{% endif %}) -> Result<(), wasm_bindgen::JsValue> {
+    let convert = |value: js_sys::BigInt| {
+        <{{ integer }}>::try_from(wasm_bindgen::JsValue::from(value)).map_err(|_| {
+            js_sys::RangeError::new("`{{ js_name }}` takes a BigInt in the range of {{ integer }}")
+        })
+    };
+    self.{{ name }} = {% if optional %}value.map(convert).transpose()?{% else %}convert(value)?{% endif %};
+    Ok(())
+}
