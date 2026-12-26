@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-26
+
 ### Changed (BREAKING)
 
 - **Breaking** (Rust library API): `backends::csharp::gen_visitor_bridge::gen_visitor_bridge` takes the bridge
@@ -59,7 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Node, wasm, Dart and Zig: callers can omit a field with an explicit serde default even when its struct has no
   `Default`, and get that default (#1257). A default naming a variant of a tagged or data-carrying enum, or a
   constant such as `Limits::SMALL`, cannot be spelled by Node or wasm, so that field stays required (in wasm, so does
-  one whose enum is passed as a string).
+  one naming a variant of an enum passed as a string).
 - e2e: assertions on an element of a list result (`[0]`, `[0].index`, nested lists) resolve against the element type
   instead of being refused, in every backend except Gleam, which has no index syntax (#1256).
 - Java: async static factories and async functions returning a capsule type gain the `NativeCancellationToken`
