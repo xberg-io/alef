@@ -36,7 +36,16 @@ fn async_method(name: &str, params: Vec<ParamDef>, return_type: TypeRef) -> Meth
 fn render_method(method: &MethodDef) -> String {
     let empty_refs: HashSet<&str> = HashSet::new();
     let empty: HashSet<String> = HashSet::new();
-    gen_method_wrapper(&client(), method, "demo", &empty_refs, &empty, &empty, &empty)
+    gen_method_wrapper(
+        &client(),
+        method,
+        "demo",
+        &empty_refs,
+        &empty,
+        &empty,
+        &empty,
+        &Default::default(),
+    )
 }
 
 fn render_function(func: &FunctionDef) -> String {
@@ -51,6 +60,7 @@ fn render_function(func: &FunctionDef) -> String {
         &empty,
         &empty,
         &empty,
+        &Default::default(),
         &empty,
         &std::collections::HashSet::new(),
     )

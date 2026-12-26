@@ -136,6 +136,7 @@ pub(super) fn gen_method_wrapper(
     value_only_types: &std::collections::HashSet<String>,
     enum_names: &std::collections::HashSet<String>,
     ffi_param_enum_names: &std::collections::HashSet<String>,
+    split_bytes: &SplitBytesInputs,
 ) -> String {
     let signature = MethodSignature::new(typ, method, opaque_names);
     if !signature.is_cancellable(method) {
@@ -147,6 +148,7 @@ pub(super) fn gen_method_wrapper(
             value_only_types,
             enum_names,
             ffi_param_enum_names,
+            split_bytes,
             false,
         );
     }
@@ -172,6 +174,7 @@ pub(super) fn gen_method_wrapper(
         value_only_types,
         enum_names,
         ffi_param_enum_names,
+        split_bytes,
         true,
     ));
     out
@@ -186,6 +189,7 @@ fn gen_method_wrapper_impl(
     value_only_types: &std::collections::HashSet<String>,
     enum_names: &std::collections::HashSet<String>,
     ffi_param_enum_names: &std::collections::HashSet<String>,
+    split_bytes: &SplitBytesInputs,
     with_context: bool,
 ) -> String {
     let mut out = String::with_capacity(2048);
@@ -243,6 +247,7 @@ fn gen_method_wrapper_impl(
                     ffi_prefix,
                     opaque_names,
                     ffi_param_enum_names,
+                    split_bytes,
                     enum_names,
                 },
             ));
@@ -541,7 +546,7 @@ fn gen_method_wrapper_impl(
 mod params;
 mod streaming;
 
-pub(super) use params::{GoParamCtx, gen_param_to_c};
+pub(super) use params::{GoParamCtx, SplitBytesInputs, gen_param_to_c, split_bytes_inputs};
 pub(super) use streaming::{StreamingWrapperCtx, gen_streaming_method_wrapper};
 
 #[cfg(test)]

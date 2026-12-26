@@ -165,6 +165,7 @@ fn test_gen_function_wrapper_named_handle_error_path_uses_zero_sentinel() {
         &empty_strings,
         &empty_strings,
         &empty_strings,
+        &Default::default(),
         &empty_strings,
         &std::collections::HashSet::new(),
     );
@@ -223,6 +224,7 @@ fn test_gen_function_wrapper_bytes_result_emits_out_params() {
         &value_only_types,
         &enum_names,
         &ffi_param_enum_names,
+        &Default::default(),
         &reserved_type_names,
         &std::collections::HashSet::new(),
     );
@@ -261,6 +263,7 @@ fn test_gen_function_wrapper_bytes_result_defers_free_before_conversion() {
         &value_only_types,
         &enum_names,
         &ffi_param_enum_names,
+        &Default::default(),
         &reserved_type_names,
         &std::collections::HashSet::new(),
     );
@@ -292,6 +295,7 @@ fn test_gen_function_wrapper_infallible_bytes_uses_owned_buffer_abi() {
         &empty_strings,
         &empty_strings,
         &empty_strings,
+        &Default::default(),
         &empty_strings,
         &std::collections::HashSet::new(),
     );

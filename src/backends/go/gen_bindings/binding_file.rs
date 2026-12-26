@@ -2,7 +2,7 @@ use super::constructors::gen_go_opaque_constructor;
 use super::functions::{
     gen_adapter_wrapper, gen_capsule_function_wrapper, gen_convert_with_visitor_wrapper, gen_function_wrapper,
 };
-use super::methods::{StreamingWrapperCtx, gen_method_wrapper, gen_streaming_method_wrapper};
+use super::methods::{StreamingWrapperCtx, gen_method_wrapper, gen_streaming_method_wrapper, split_bytes_inputs};
 use super::types::{
     gen_c_string_bytes_helper, gen_config_options, gen_duration_millis_helper, gen_enum_type, gen_last_error_helper,
     gen_last_error_wrap_helper, gen_opaque_type, gen_opaque_type_free_only, gen_ptr_helper, gen_struct_type,
@@ -357,6 +357,8 @@ pub(super) fn gen_go_file(
         .map(|e| e.name.clone())
         .collect();
 
+    let split_bytes = split_bytes_inputs(api);
+
     let ffi_param_enum_names: HashSet<String> = api
         .enums
         .iter()
@@ -478,6 +480,7 @@ pub(super) fn gen_go_file(
                 value_only_types,
                 &ffi_enum_names,
                 &ffi_param_enum_names,
+                &split_bytes,
                 &reserved_type_names,
                 &native_plan.types,
             ));
@@ -561,6 +564,7 @@ pub(super) fn gen_go_file(
                 value_only_types,
                 &ffi_enum_names,
                 &ffi_param_enum_names,
+                &split_bytes,
             ));
             body.push_str("\n\n");
         }

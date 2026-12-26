@@ -75,6 +75,7 @@ fn render_free_function(func: &FunctionDef) -> String {
         &HashSet::new(),
         &HashSet::new(),
         &HashSet::new(),
+        &Default::default(),
         &HashSet::new(),
         &std::collections::HashSet::new(),
     )
@@ -94,6 +95,7 @@ fn render_method(typ: &TypeDef, method: &MethodDef) -> String {
         &HashSet::new(),
         &HashSet::new(),
         &HashSet::new(),
+        &Default::default(),
     )
 }
 

@@ -72,6 +72,7 @@ fn owned_receiver_is_not_freed_after_ffi_consumes_it() {
         &std::collections::HashSet::new(),
         &std::collections::HashSet::new(),
         &std::collections::HashSet::new(),
+        &Default::default(),
     );
 
     assert!(generated.contains("C.sample_example_into_owned(cRecv)"));
@@ -93,6 +94,7 @@ fn borrowed_value_receiver_marshalling_is_valid_go() {
         &std::collections::HashSet::new(),
         &std::collections::HashSet::new(),
         &std::collections::HashSet::new(),
+        &Default::default(),
     );
 
     assert!(generated.contains("if cRecv == 0"));
@@ -194,6 +196,7 @@ fn test_gen_method_wrapper_opaque_free_method_emits_ptr_cast() {
         &value_only_types,
         &enum_names,
         &ffi_param_enum_names,
+        &Default::default(),
     );
     assert!(
         out.contains("func (h *Client) Close("),
@@ -216,6 +219,7 @@ fn test_gen_param_to_c_string_param_emits_cstring() {
             opaque_names: &opaque,
             ffi_param_enum_names: &ffi_param_enum_names,
             enum_names: &std::collections::HashSet::new(),
+            split_bytes: &Default::default(),
         },
     );
     assert!(out.contains("C.CString("));
@@ -236,6 +240,7 @@ fn test_gen_param_to_c_primitive_u64_emits_cgo_cast() {
             opaque_names: &opaque,
             ffi_param_enum_names: &ffi_param_enum_names,
             enum_names: &std::collections::HashSet::new(),
+            split_bytes: &Default::default(),
         },
     );
     assert!(out.contains("C.uint64_t("));
@@ -253,6 +258,7 @@ fn test_gen_param_to_c_named_handle_uses_zero_sentinel() {
             opaque_names: &std::collections::HashSet::new(),
             ffi_param_enum_names: &std::collections::HashSet::new(),
             enum_names: &std::collections::HashSet::new(),
+            split_bytes: &Default::default(),
         },
     );
 
@@ -278,6 +284,7 @@ fn test_gen_method_wrapper_non_opaque_static_emisample_package_func() {
         &value_only_types,
         &enum_names,
         &ffi_param_enum_names,
+        &Default::default(),
     );
     assert!(out.contains("func Config"));
 }
@@ -298,6 +305,7 @@ fn test_gen_method_wrapper_optional_string_getter_emits_nil_check_and_address() 
         &value_only_types,
         &enum_names,
         &ffi_param_enum_names,
+        &Default::default(),
     );
     assert!(out.contains(") *string {"), "expected *string return in:\n{out}");
     assert!(
@@ -366,6 +374,7 @@ fn test_gen_method_wrapper_bytes_result_emits_out_params() {
         &value_only_types,
         &enum_names,
         &ffi_param_enum_names,
+        &Default::default(),
     );
     assert!(out.contains("([]byte, error)"), "missing bytes return type in:\n{out}");
     assert!(out.contains("var outPtr"), "missing outPtr in:\n{out}");
@@ -388,6 +397,7 @@ fn test_gen_method_wrapper_infallible_bytes_uses_owned_buffer_abi() {
         &std::collections::HashSet::new(),
         &std::collections::HashSet::new(),
         &std::collections::HashSet::new(),
+        &Default::default(),
     );
 
     assert!(out.contains("&outPtr, &outLen, &outCap"));
@@ -414,6 +424,7 @@ fn optional_bytes_method_reads_the_three_out_params_and_maps_null_to_nil() {
         &std::collections::HashSet::new(),
         &std::collections::HashSet::new(),
         &std::collections::HashSet::new(),
+        &Default::default(),
     );
 
     // Positive control: the fixture must actually render a method body, so the ABI
@@ -454,6 +465,7 @@ fn optional_string_method_keeps_the_direct_pointer_shape() {
         &std::collections::HashSet::new(),
         &std::collections::HashSet::new(),
         &std::collections::HashSet::new(),
+        &Default::default(),
     );
 
     assert!(
@@ -494,6 +506,7 @@ fn a_vec_param_normalizes_a_nil_slice_to_the_empty_array_rust_emits() {
             opaque_names: &opaque,
             ffi_param_enum_names: &ffi_param_enum_names,
             enum_names: &std::collections::HashSet::new(),
+            split_bytes: &Default::default(),
         },
     );
 
@@ -531,6 +544,7 @@ fn a_map_param_normalizes_a_nil_map_to_the_empty_object_rust_emits() {
             opaque_names: &opaque,
             ffi_param_enum_names: &ffi_param_enum_names,
             enum_names: &std::collections::HashSet::new(),
+            split_bytes: &Default::default(),
         },
     );
 
@@ -561,6 +575,7 @@ fn an_optional_vec_param_preserves_a_nil_value_as_json_null() {
             opaque_names: &opaque,
             ffi_param_enum_names: &ffi_param_enum_names,
             enum_names: &std::collections::HashSet::new(),
+            split_bytes: &Default::default(),
         },
     );
 
@@ -594,6 +609,7 @@ fn an_optional_map_param_preserves_a_nil_value_as_json_null() {
             opaque_names: &opaque,
             ffi_param_enum_names: &ffi_param_enum_names,
             enum_names: &std::collections::HashSet::new(),
+            split_bytes: &Default::default(),
         },
     );
 
@@ -625,6 +641,7 @@ fn a_json_param_keeps_a_null_value_intact() {
             opaque_names: &opaque,
             ffi_param_enum_names: &ffi_param_enum_names,
             enum_names: &std::collections::HashSet::new(),
+            split_bytes: &Default::default(),
         },
     );
 
@@ -664,6 +681,7 @@ fn test_gen_method_wrapper_locks_os_thread_across_call_read_and_convert() {
         &value_only_types,
         &enum_names,
         &ffi_param_enum_names,
+        &Default::default(),
     );
 
     let signature_pos = out.find("func (h *Engine) Scale(").expect("signature must be emitted");
@@ -829,6 +847,7 @@ fn a_request_that_fails_to_convert_returns_the_typed_native_error() {
         &std::collections::HashSet::new(),
         &std::collections::HashSet::new(),
         &std::collections::HashSet::new(),
+        &Default::default(),
     );
 
     assert!(
@@ -856,6 +875,7 @@ fn a_value_receiver_that_fails_to_convert_returns_the_typed_native_error() {
         &std::collections::HashSet::new(),
         &std::collections::HashSet::new(),
         &std::collections::HashSet::new(),
+        &Default::default(),
     );
 
     assert!(

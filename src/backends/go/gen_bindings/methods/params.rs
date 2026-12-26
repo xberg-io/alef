@@ -2,9 +2,10 @@ use super::super::types::{cgo_type_for_primitive, primitive_max_sentinel};
 use crate::backends::go::c_symbols;
 use crate::backends::go::type_map::go_type;
 use crate::codegen::c_consumer;
-use crate::codegen::naming::go_param_name;
-use crate::core::ir::{ParamDef, PrimitiveType, TypeRef};
-use std::collections::HashSet;
+use crate::codegen::naming::{go_param_name, to_go_name, wire_field_name};
+use crate::codegen::shared::{binding_fields, split_bytes_field};
+use crate::core::ir::{ApiSurface, ParamDef, PrimitiveType, TypeRef};
+use std::collections::{HashMap, HashSet};
 
 /// The JSON text `serde_json` writes for an EMPTY value of `param.ty`, for collection types whose
 /// Go counterpart has a nil form that marshals to `null` instead.
@@ -33,6 +34,38 @@ fn empty_collection_wire_literal(param: &ParamDef) -> Option<&'static str> {
     }
 }
 
+/// A record whose bytes can cross the C ABI as pointer and length through `_from_json_with_bytes`.
+pub(in crate::backends::go::gen_bindings) struct SplitBytesInput {
+    bytes_field: String,
+    wire_key: String,
+    /// The Go `Uri` field and its absent value; a record naming a URI goes through JSON whole.
+    uri: Option<(String, &'static str)>,
+}
+
+pub(in crate::backends::go::gen_bindings) type SplitBytesInputs = HashMap<String, SplitBytesInput>;
+
+pub(in crate::backends::go::gen_bindings) fn split_bytes_inputs(api: &ApiSurface) -> SplitBytesInputs {
+    api.types
+        .iter()
+        .filter_map(|typ| {
+            let field = split_bytes_field(typ)?;
+            let uri = binding_fields(&typ.fields)
+                .find(|field| field.name == "uri" && field.ty == TypeRef::String && !field.serde_skip)
+                .map(|field| (to_go_name(&field.name), if field.optional { "nil" } else { "\"\"" }));
+            let input = SplitBytesInput {
+                bytes_field: to_go_name(&field.name),
+                wire_key: wire_field_name(
+                    &field.name,
+                    field.serde_rename.as_deref(),
+                    typ.serde_rename_all.as_deref(),
+                ),
+                uri,
+            };
+            Some((typ.name.clone(), input))
+        })
+        .collect()
+}
+
 /// Everything `gen_param_to_c` needs to know about the enclosing function besides the parameter.
 ///
 /// `err_return_prefix` is the leading `"<zero>, "` (or `""` for value-less returns) prepended to
@@ -49,6 +82,7 @@ pub(in crate::backends::go::gen_bindings) struct GoParamCtx<'a> {
     pub(in crate::backends::go::gen_bindings) ffi_param_enum_names: &'a HashSet<String>,
     /// Every enum; those not passed by value are handles, where an absent one is zero.
     pub(in crate::backends::go::gen_bindings) enum_names: &'a HashSet<String>,
+    pub(in crate::backends::go::gen_bindings) split_bytes: &'a SplitBytesInputs,
 }
 
 fn emit(out: &mut String, template: &str, context: minijinja::Value) {
@@ -127,6 +161,27 @@ fn emit_named_param(out: &mut String, name: &str, optional: bool, c_name: &str, 
         } else {
             format!("panic(\"failed to create {type_snake}: \" + C.GoString(C.{last_error_context_fn}()))")
         };
+        if let Some(split) = ctx.split_bytes.get(name) {
+            emit(
+                out,
+                "param_split_bytes_type.jinja",
+                crate::alef_context! {
+                    alef_handle => c_consumer::handle_type(ctx.ffi_prefix),
+                    c_name => c_name,
+                    go_param => go_param,
+                    pointer => optional,
+                    bytes_field => &split.bytes_field,
+                    wire_key => &split.wire_key,
+                    uri_field => split.uri.as_ref().map(|(field, _)| field),
+                    uri_zero => split.uri.as_ref().map(|(_, zero)| zero),
+                    err_action => &marshal_err_action(ctx),
+                    from_json_err_action => &from_json_err_action,
+                    ffi_prefix => ctx.ffi_prefix,
+                    type_snake => &type_snake,
+                },
+            );
+            return;
+        }
         emit(
             out,
             "param_named_type.jinja",

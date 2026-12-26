@@ -205,6 +205,7 @@ pub(in crate::backends::go::gen_bindings) fn gen_streaming_method_wrapper(
         opaque_names: ctx.opaque_names,
         ffi_param_enum_names: ctx.ffi_param_enum_names,
         enum_names: ctx.enum_names,
+        split_bytes: &Default::default(),
     };
     for param in &method.params {
         out.push_str(&gen_param_to_c(param, &param_ctx));

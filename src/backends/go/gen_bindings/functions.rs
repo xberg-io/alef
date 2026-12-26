@@ -1,5 +1,5 @@
 use super::cancellation;
-use super::methods::{GoParamCtx, gen_param_to_c};
+use super::methods::{GoParamCtx, SplitBytesInputs, gen_param_to_c};
 use super::result_presence::result_presence_gate;
 use super::types::{emit_type_doc, go_return_expr, go_return_values_with_error};
 use crate::backends::go::c_symbols;
@@ -216,6 +216,7 @@ pub(super) fn gen_function_wrapper(
     value_only_types: &std::collections::HashSet<String>,
     enum_names: &std::collections::HashSet<String>,
     ffi_param_enum_names: &std::collections::HashSet<String>,
+    split_bytes: &SplitBytesInputs,
     reserved_type_names: &HashSet<String>,
     large_types: &std::collections::HashSet<String>,
 ) -> String {
@@ -236,6 +237,7 @@ pub(super) fn gen_function_wrapper(
             value_only_types,
             enum_names,
             ffi_param_enum_names,
+            split_bytes,
             reserved_type_names,
             large_types,
             with_context,
@@ -267,6 +269,7 @@ fn gen_function_wrapper_impl(
     value_only_types: &std::collections::HashSet<String>,
     enum_names: &std::collections::HashSet<String>,
     ffi_param_enum_names: &std::collections::HashSet<String>,
+    split_bytes: &SplitBytesInputs,
     reserved_type_names: &HashSet<String>,
     large_types: &std::collections::HashSet<String>,
     with_context: bool,
@@ -343,6 +346,7 @@ fn gen_function_wrapper_impl(
                 ffi_prefix,
                 opaque_names,
                 ffi_param_enum_names,
+                split_bytes,
                 enum_names,
             },
         ));

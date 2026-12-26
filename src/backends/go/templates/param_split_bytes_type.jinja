@@ -1,0 +1,41 @@
+	var {{ c_name }} C.{{ alef_handle }}
+	if {% if pointer %}{{ go_param }} != nil && {% endif %}{{ go_param }}.{{ bytes_field }} != nil{% if uri_field %} && {{ go_param }}.{{ uri_field }} == {{ uri_zero }}{% endif %} {
+		// The bytes cross as pointer and length, so the metadata JSON must not repeat them.
+		metadata := {% if pointer %}*{% endif %}{{ go_param }}
+		metadata.{{ bytes_field }} = nil
+		jsonBytes{{ c_name }}, err := json.Marshal(metadata)
+		var fields map[string]json.RawMessage
+		if err == nil {
+			err = json.Unmarshal(jsonBytes{{ c_name }}, &fields)
+		}
+		if err == nil {
+			delete(fields, "{{ wire_key }}")
+			jsonBytes{{ c_name }}, err = json.Marshal(fields)
+		}
+		if err != nil {
+			{{ err_action }}
+		}
+		var bytesPointer *C.uint8_t
+		if len({{ go_param }}.{{ bytes_field }}) > 0 {
+			bytesPointer = (*C.uint8_t)(unsafe.Pointer(&{{ go_param }}.{{ bytes_field }}[0]))
+		}
+		tmpStr{{ c_name }} := C.CString(string(jsonBytes{{ c_name }}))
+		{{ c_name }} = C.{{ ffi_prefix }}_{{ type_snake }}_from_json_with_bytes(bytesPointer, C.uintptr_t(len({{ go_param }}.{{ bytes_field }})), tmpStr{{ c_name }})
+		C.free(unsafe.Pointer(tmpStr{{ c_name }}))
+	} else {
+		jsonBytes{{ c_name }}, err := json.Marshal({{ go_param }})
+		if err != nil {
+			{{ err_action }}
+		}
+		// A nil pointer marshals to "null", which `_from_json` rejects; "{}" builds the default.
+		if string(jsonBytes{{ c_name }}) == "null" {
+			jsonBytes{{ c_name }} = []byte("{}")
+		}
+		tmpStr{{ c_name }} := C.CString(string(jsonBytes{{ c_name }}))
+		{{ c_name }} = C.{{ ffi_prefix }}_{{ type_snake }}_from_json(tmpStr{{ c_name }})
+		C.free(unsafe.Pointer(tmpStr{{ c_name }}))
+	}
+	if {{ c_name }} == 0 {
+		{{ from_json_err_action }}
+	}
+	defer C.{{ ffi_prefix }}_{{ type_snake }}_free({{ c_name }})

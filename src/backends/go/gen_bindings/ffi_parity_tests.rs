@@ -65,7 +65,16 @@ fn free_function(name: &str, return_type: TypeRef) -> FunctionDef {
 fn generate_method(typ: &TypeDef, method: &MethodDef) -> String {
     let opaque: HashSet<&str> = HashSet::new();
     let names: HashSet<String> = HashSet::new();
-    gen_method_wrapper(typ, method, PREFIX, &opaque, &names, &names, &names)
+    gen_method_wrapper(
+        typ,
+        method,
+        PREFIX,
+        &opaque,
+        &names,
+        &names,
+        &names,
+        &Default::default(),
+    )
 }
 
 fn generate_function(func: &FunctionDef) -> String {
@@ -80,6 +89,7 @@ fn generate_function(func: &FunctionDef) -> String {
         &names,
         &names,
         &names,
+        &Default::default(),
         &names,
         &std::collections::HashSet::new(),
     )

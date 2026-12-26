@@ -741,6 +741,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/param_named_type.jinja"),
     ),
     (
+        "param_split_bytes_type.jinja",
+        include_str!("templates/param_split_bytes_type.jinja"),
+    ),
+    (
         "param_vec_or_map.jinja",
         include_str!("templates/param_vec_or_map.jinja"),
     ),

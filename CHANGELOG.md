@@ -38,6 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Go bindings pass a split-byte input as pointer and length (#1269).** A record with one optional `Bytes` field and
+  a `from_json_with_bytes` constructor was still marshalled whole, so every document was copied and Base64-encoded
+  before it reached Rust. Go now sends the bytes directly and the metadata JSON without them, unless the record names a
+  `uri`. C# already did this; a test now covers both against the built library.
 - Swift: a field with no typed Swift form is no longer dropped from its DTO, which left returned data unreadable
   (#1260). Byte buffers are now `Data` properties (also inside arrays, dictionaries and enum payloads), coded as the
   number array serde writes. Every other such field (a path, duration, char, JSON array, integer-keyed map,
