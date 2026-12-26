@@ -147,6 +147,8 @@ raw_c_result_type = "uint64_t"
 "#;
 
 const BRIDGE_CONSUMER: &str = r#"
+// `strdup` is POSIX, which `-std=c11` hides on Linux.
+#define _POSIX_C_SOURCE 200809L
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
