@@ -35,6 +35,16 @@ public final class Probe {
         try (var token = new NativeCancellationToken(); var scale = Scale.tunedLater(true, (byte) 7, token)) {
             check(scale.label(), "true 7");
         }
+        check(SampleCoreRs.collide(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28), 406);
+        check(SampleCoreRs.collideLater(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28), "406");
+        try (var token = new NativeCancellationToken()) {
+            check(SampleCoreRs.collideLater(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, token), "406");
+        }
+        check(SampleCoreRs.collideText("a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "A", "B"), "abcdefghijklmnopqrstuvwxyzAB");
+        try (var scale = Scale.collideWith(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28)) {
+            check(scale.label(), "406");
+            check(scale.collideMethod("a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "A", "B"), "abcdefghijklmnopqrstuvwxyzAB");
+        }
         System.out.println("parameter widths: " + checks + " checks passed");
     }
 

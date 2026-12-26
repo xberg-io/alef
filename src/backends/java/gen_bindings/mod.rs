@@ -21,6 +21,7 @@ mod native_decode;
 #[cfg(test)]
 mod native_decode_tests;
 mod native_lib;
+mod reserved_names;
 mod result_presence;
 mod service_api;
 pub mod trait_bridge;
@@ -215,6 +216,7 @@ impl Backend for JavaBackend {
         // one call. Drop whatever this binding's feature set does not satisfy — cfg-gated methods
         // included — before anything reads the surface. Mirrors `filtered_jni_api`. ~keep
         crate::codegen::cfg::warn_on_ffi_feature_drift(api, config, Language::Java);
+        let api = &reserved_names::rename_reserved_parameters(api);
         let expanded_java_features = crate::codegen::cfg::enabled_features_for_language(config, Language::Java);
         let java_features: HashSet<&str> = expanded_java_features.iter().map(String::as_str).collect();
         let api = &crate::backends::ir_order::with_sorted_items(api).with_cfg_filtered_deep(&java_features);
@@ -698,6 +700,7 @@ impl Backend for JavaBackend {
         api: &ApiSurface,
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
+        let api = &reserved_names::rename_reserved_parameters(api);
         let api = &crate::backends::ir_order::with_sorted_items(api);
         let exclude_types = effective_exclude_types(api, config);
         let type_filtered_api;
@@ -781,6 +784,7 @@ impl Backend for JavaBackend {
         api: &ApiSurface,
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
+        let api = &reserved_names::rename_reserved_parameters(api);
         let api = &crate::backends::ir_order::with_sorted_items(api);
         let exclude_types = effective_exclude_types(api, config);
         if should_filter_excluded_types(api, &exclude_types) {

@@ -95,11 +95,11 @@ pub(crate) fn gen_ffi_layout_with_enums(ty: &TypeRef, enum_names: &AHashSet<Stri
     }
 }
 
-/// The layout of a downcall parameter: exactly the width of the C type the FFI crate exports.
+/// The layout of a downcall or upcall parameter: exactly the width of the C type the FFI crate exports.
 ///
 /// Return layouts stay widened for JBR. A parameter cannot be: a slot passed on the stack is read
 /// at its C width and packed offset, so a wider one shifts every argument after it. ~keep
-fn gen_ffi_param_layout_with_enums(ty: &TypeRef, enum_names: &AHashSet<String>) -> String {
+pub(crate) fn gen_ffi_param_layout_with_enums(ty: &TypeRef, enum_names: &AHashSet<String>) -> String {
     match ty {
         TypeRef::Primitive(PrimitiveType::U8 | PrimitiveType::I8) => "ValueLayout.JAVA_BYTE".to_string(),
         TypeRef::Primitive(PrimitiveType::U16 | PrimitiveType::I16) => "ValueLayout.JAVA_SHORT".to_string(),

@@ -171,9 +171,21 @@ pub(crate) fn gen_facade_class(
             let java_register_fn = to_java_name(register_fn);
             if !api_function_names.contains(&java_register_fn) {
                 let trait_ident = format!("I{}", trait_pascal);
+                // Only a plugin bridge can ask the implementation for its name. ~keep
+                let (name_param, name_arg) = match bridge.super_trait {
+                    Some(_) => ("", ""),
+                    None => (", final String name", ", name"),
+                };
                 let method_code = format!(
-                    "    public static void {}(final {} impl) throws {}Exception {{\n        try {{\n            {}.{}(impl);\n        }} catch (Exception e) {{\n            throw new {}Exception(e.getMessage(), e);\n        }}\n    }}\n\n",
-                    java_register_fn, trait_ident, raw_class, bridge_class, java_register_fn, raw_class
+                    "    public static void {}(final {} impl{}) throws {}Exception {{\n        try {{\n            {}.{}(impl{});\n        }} catch (Exception e) {{\n            throw new {}Exception(e.getMessage(), e);\n        }}\n    }}\n\n",
+                    java_register_fn,
+                    trait_ident,
+                    name_param,
+                    raw_class,
+                    bridge_class,
+                    java_register_fn,
+                    name_arg,
+                    raw_class
                 );
                 trait_bridge_wrappers.push_str(&method_code);
             }

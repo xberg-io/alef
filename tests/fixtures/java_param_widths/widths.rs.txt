@@ -28,6 +28,22 @@ pub fn absent_widths(
     format!("{flag:?} {tiny:?} {medium:?} {role:?} {count:?}")
 }
 
+// Parameters named like the locals and catch variables of generated bodies (#1272).
+#[allow(clippy::too_many_arguments)]
+pub fn collide(e: u32, ex: u32, t: u32, error: u32, failure: u32, cleanup_failure: u32, cleanup_error: u32, operation_failure: u32, arena: u32, call_arena: u32, native_resources: u32, result_ptr: u32, primitive_result: u32, json_ptr: u32, handle_transfer: u32, callback_result: u32, json: u32, result: u32, user_data: u32, out_result: u32, out_error: u32, call_token: u32, handle: u32, out_len: u32, response: u32, owner: u32, lease: u32, message: u32) -> u32 {
+    e + ex + t + error + failure + cleanup_failure + cleanup_error + operation_failure + arena + call_arena + native_resources + result_ptr + primitive_result + json_ptr + handle_transfer + callback_result + json + result + user_data + out_result + out_error + call_token + handle + out_len + response + owner + lease + message
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn collide_later(e: u32, ex: u32, t: u32, error: u32, failure: u32, cleanup_failure: u32, cleanup_error: u32, operation_failure: u32, arena: u32, call_arena: u32, native_resources: u32, result_ptr: u32, primitive_result: u32, json_ptr: u32, handle_transfer: u32, callback_result: u32, json: u32, result: u32, user_data: u32, out_result: u32, out_error: u32, call_token: u32, handle: u32, out_len: u32, response: u32, owner: u32, lease: u32, message: u32) -> Result<String, NapError> {
+    Ok(format!("{}", e + ex + t + error + failure + cleanup_failure + cleanup_error + operation_failure + arena + call_arena + native_resources + result_ptr + primitive_result + json_ptr + handle_transfer + callback_result + json + result + user_data + out_result + out_error + call_token + handle + out_len + response + owner + lease + message))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn collide_text(e: String, ex: String, t: String, error: String, failure: String, cleanup_failure: String, cleanup_error: String, operation_failure: String, arena: String, call_arena: String, native_resources: String, result_ptr: String, primitive_result: String, json_ptr: String, handle_transfer: String, callback_result: String, json: String, result: String, user_data: String, out_result: String, out_error: String, call_token: String, handle: String, out_len: String, response: String, owner: String, lease: String, message: String) -> String {
+    [e, ex, t, error, failure, cleanup_failure, cleanup_error, operation_failure, arena, call_arena, native_resources, result_ptr, primitive_result, json_ptr, handle_transfer, callback_result, json, result, user_data, out_result, out_error, call_token, handle, out_len, response, owner, lease, message].concat()
+}
+
 pub struct Scale {
     label: String,
 }
@@ -43,6 +59,16 @@ impl Scale {
 
     pub async fn tuned_later(flag: bool, tiny: u8) -> Result<Scale, NapError> {
         Ok(Scale { label: format!("{flag} {tiny}") })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn collide_with(e: u32, ex: u32, t: u32, error: u32, failure: u32, cleanup_failure: u32, cleanup_error: u32, operation_failure: u32, arena: u32, call_arena: u32, native_resources: u32, result_ptr: u32, primitive_result: u32, json_ptr: u32, handle_transfer: u32, callback_result: u32, json: u32, result: u32, user_data: u32, out_result: u32, out_error: u32, call_token: u32, handle: u32, out_len: u32, response: u32, owner: u32, lease: u32, message: u32) -> Scale {
+        Scale { label: format!("{}", e + ex + t + error + failure + cleanup_failure + cleanup_error + operation_failure + arena + call_arena + native_resources + result_ptr + primitive_result + json_ptr + handle_transfer + callback_result + json + result + user_data + out_result + out_error + call_token + handle + out_len + response + owner + lease + message) }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn collide_method(&self, e: String, ex: String, t: String, error: String, failure: String, cleanup_failure: String, cleanup_error: String, operation_failure: String, arena: String, call_arena: String, native_resources: String, result_ptr: String, primitive_result: String, json_ptr: String, handle_transfer: String, callback_result: String, json: String, result: String, user_data: String, out_result: String, out_error: String, call_token: String, handle: String, out_len: String, response: String, owner: String, lease: String, message: String) -> String {
+        [e, ex, t, error, failure, cleanup_failure, cleanup_error, operation_failure, arena, call_arena, native_resources, result_ptr, primitive_result, json_ptr, handle_transfer, callback_result, json, result, user_data, out_result, out_error, call_token, handle, out_len, response, owner, lease, message].concat()
     }
 
     pub fn label(&self) -> String {

@@ -15,13 +15,15 @@
 //! how the FFI vtable receives values from native callers.
 
 use crate::core::ir::{MethodDef, PrimitiveType, TypeDef, TypeRef};
+use ahash::AHashSet;
 use heck::{ToPascalCase, ToSnakeCase};
 use minijinja::Value;
 use std::collections::HashSet;
 
+use crate::backends::java::gen_bindings::marshal::gen_ffi_param_layout_with_enums;
 use crate::backends::java::gen_bindings::trait_bridge_naming as naming;
 use crate::backends::java::template_env;
-use crate::backends::java::type_map::{java_ffi_type, java_type};
+use crate::backends::java::type_map::java_type;
 
 mod slots;
 use slots::{
@@ -601,7 +603,8 @@ fn gen_bridge_file(
         let mut func_desc_params = vec!["ValueLayout.ADDRESS".to_string()];
         for param in &method.params {
             let ffi_layout = match &param.ty {
-                TypeRef::Primitive(p) => java_ffi_type(p).to_string(),
+                // `upcallStub` requires the method type to be exactly the descriptor's carriers. ~keep
+                TypeRef::Primitive(_) => gen_ffi_param_layout_with_enums(&param.ty, &AHashSet::new()),
                 _ => "ValueLayout.ADDRESS".to_string(),
             };
             func_desc_params.push(ffi_layout);

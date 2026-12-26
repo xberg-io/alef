@@ -47,13 +47,28 @@ const POM: &str = r#"<project xmlns="http://maven.apache.org/POM/4.0.0">
 
 const WIDTHS: &str = include_str!("fixtures/java_param_widths/widths.rs.txt");
 const WIDTHS_PROBE: &str = include_str!("fixtures/java_param_widths/Probe.java");
+const UPCALLS: &str = include_str!("fixtures/java_upcall_widths/core.rs.txt");
+const UPCALLS_PROBE: &str = include_str!("fixtures/java_upcall_widths/Probe.java");
+const UPCALLS_CONFIG: &str = r#"
+[[crates.trait_bridges]]
+trait_name = "Scorer"
+register_fn = "register_scorer"
+registry_getter = "sample_core::registry"
+"#;
 
 /// Generate and compile the Java package over `sources`, run `probe` against the FFI library and
 /// return what it printed.
-fn run_probe(sources: &str, probe: &str) -> String {
+fn run_probe(sources: &str, extra_config: &str, probe: &str) -> String {
     let directory = tempfile::tempdir().expect("native fixture");
     let root = directory.path();
-    let (api, config) = ffi_cancel::prepare(root, sources);
+    let (mut api, mut config) = ffi_cancel::prepare_with(root, sources, extra_config);
+    if !extra_config.is_empty() {
+        // The registry is the Rust side of the trait bridge, not part of the bound surface.
+        config.error_type = Some("ScoreError".to_string());
+        api.types
+            .retain(|typ| !["Lock", "Registry"].contains(&typ.name.as_str()));
+        api.functions.retain(|function| function.name != "registry");
+    }
     let library = ffi_cancel::build_library(root, &api, &config);
 
     let project = root.join("probe");
@@ -87,7 +102,7 @@ fn run_probe(sources: &str, probe: &str) -> String {
 #[ignore = "requires Cargo FFI dependencies, a JDK 25 and Maven"]
 fn native_cancellation_token_cancels_running_calls_in_java() {
     // The probe starts calls that run for a minute unless cancellation works, and gives up sooner.
-    let output = run_probe(&format!("{SHAPES}{WRAPPERS}"), PROBE);
+    let output = run_probe(&format!("{SHAPES}{WRAPPERS}"), "", PROBE);
     assert_eq!(output.trim_end(), "cancellation: 207 checks passed");
 }
 
@@ -95,6 +110,14 @@ fn native_cancellation_token_cancels_running_calls_in_java() {
 #[test]
 #[ignore = "requires Cargo FFI dependencies, a JDK 25 and Maven"]
 fn native_parameters_arrive_at_their_c_width_in_java() {
-    let output = run_probe(WIDTHS, WIDTHS_PROBE);
-    assert_eq!(output.trim_end(), "parameter widths: 9 checks passed");
+    let output = run_probe(WIDTHS, "", WIDTHS_PROBE);
+    assert_eq!(output.trim_end(), "parameter widths: 15 checks passed");
+}
+
+/// Rust calls a Java trait implementation with each narrow parameter intact (#1271).
+#[test]
+#[ignore = "requires Cargo FFI dependencies, a JDK 25 and Maven"]
+fn native_upcalls_arrive_at_their_c_width_in_java() {
+    let output = run_probe(UPCALLS, UPCALLS_CONFIG, UPCALLS_PROBE);
+    assert_eq!(output.trim_end(), "upcall widths: passed");
 }
