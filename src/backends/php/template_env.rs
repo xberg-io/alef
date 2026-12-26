@@ -762,10 +762,6 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/php_ahash_cow_value_let_binding.jinja"),
     ),
     (
-        "php_optional_mut_unwrap_binding.jinja",
-        include_str!("templates/php_optional_mut_unwrap_binding.jinja"),
-    ),
-    (
         "php_service_handler_bridge.jinja",
         include_str!("templates/php_service_handler_bridge.jinja"),
     ),

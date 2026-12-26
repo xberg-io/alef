@@ -451,12 +451,6 @@ pub(crate) fn gen_php_named_let_bindings(
                         is_mut => p.is_mut,
                     },
                 ));
-                if p.optional && p.is_mut {
-                    out.push_str(&crate::backends::php::template_env::render(
-                        "php_optional_mut_unwrap_binding.jinja",
-                        crate::alef_context! { php_name => &php_param_name },
-                    ));
-                }
             }
             TypeRef::Vec(inner) => {
                 if let Some(name) = nested_vec_plain_struct_name(&p.ty, opaque_types, enum_names) {
@@ -566,7 +560,7 @@ pub(crate) fn gen_php_call_args_with_let_bindings_vec(
                     if p.is_ref {
                         if p.optional {
                             if p.is_mut {
-                                format!("&mut {php_name}_unwrapped")
+                                format!("{php_name}_core.as_mut()")
                             } else {
                                 format!("{php_name}_core.as_ref()")
                             }
