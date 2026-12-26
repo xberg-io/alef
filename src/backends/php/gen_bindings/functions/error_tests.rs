@@ -156,3 +156,77 @@ fn should_refuse_invalid_json_in_php_static_method_params() {
     assert!(output.contains("invalid JSON in `payload`"), "{output}");
     assert!(output.contains("PhpResult<String>"), "{output}");
 }
+
+/// A borrowed struct argument selects the serde bindings. An enum beside it is a string in PHP and has no
+/// `From<String>`, so it is decoded as it is without the struct, and an unknown value is refused.
+#[test]
+fn an_enum_beside_a_borrowed_struct_is_decoded_instead_of_converted() {
+    use super::{PhpFunctionTarget, PhpParamTypeSets, gen_function_as_static_method};
+    use crate::backends::php::type_map::PhpMapper;
+    use crate::core::ir::{FunctionDef, ParamDef, TypeRef};
+    use ahash::AHashSet;
+
+    let empty = AHashSet::new();
+    let enums: AHashSet<String> = ["Role".to_string()].into_iter().collect();
+    let mapper = PhpMapper {
+        enum_names: enums.clone(),
+        data_enum_names: empty.clone(),
+        untagged_data_enum_names: empty.clone(),
+        json_string_enum_names: empty.clone(),
+    };
+    let role = |name: &str, optional: bool, is_ref: bool| ParamDef {
+        name: name.into(),
+        ty: TypeRef::Named("Role".into()),
+        optional,
+        is_ref,
+        ..Default::default()
+    };
+    let function = FunctionDef {
+        name: "embed".into(),
+        rust_path: "sample::embed".into(),
+        params: vec![
+            ParamDef {
+                name: "config".into(),
+                ty: TypeRef::Named("Config".into()),
+                is_ref: true,
+                ..Default::default()
+            },
+            role("role", false, false),
+            role("fallback", true, false),
+            role("borrowed", false, true),
+        ],
+        return_type: TypeRef::String,
+        error_type: Some("SampleError".into()),
+        ..Default::default()
+    };
+    let output = gen_function_as_static_method(
+        &function,
+        &mapper,
+        PhpParamTypeSets {
+            opaque: &empty,
+            default: &empty,
+            enums: &enums,
+            type_paths: None,
+        },
+        PhpFunctionTarget {
+            core_import: "sample",
+            error_converter: None,
+        },
+        &[],
+        true,
+        &empty,
+    );
+    for name in ["role", "fallback", "borrowed"] {
+        assert!(!output.contains(&format!("{name}.clone().into()")), "{output}");
+        assert!(output.contains(&format!("invalid `{name}`")), "{output}");
+    }
+    assert!(
+        output.contains("let role_core: sample::Role = serde_json::from_str"),
+        "{output}"
+    );
+    assert!(
+        output.contains("let fallback_core: Option<sample::Role> = "),
+        "{output}"
+    );
+    assert!(output.contains("config_core"), "{output}");
+}
