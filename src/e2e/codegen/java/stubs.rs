@@ -502,6 +502,7 @@ mod test_backend_tests {
 
     fn make_fixture(id: &str) -> Fixture {
         Fixture {
+            follow_up: Vec::new(),
             repeat: None,
             docs: None,
             requirements: Vec::new(),
@@ -631,6 +632,7 @@ mod test_backend_tests {
         name_method.trait_source = Some("Plugin".to_string());
         let methods = [&name_method];
         let fixture = Fixture {
+            follow_up: Vec::new(),
             repeat: None,
             docs: None,
             requirements: Vec::new(),
@@ -843,6 +845,7 @@ mod test_backend_tests {
 
         let methods = [&method];
         let fixture = Fixture {
+            follow_up: Vec::new(),
             repeat: None,
             docs: None,
             requirements: Vec::new(),

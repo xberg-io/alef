@@ -477,6 +477,7 @@ mod tests {
 
     fn fixture() -> Fixture {
         Fixture {
+            follow_up: Vec::new(),
             repeat: None,
             docs: None,
             requirements: Vec::new(),

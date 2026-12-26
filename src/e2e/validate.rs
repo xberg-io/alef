@@ -77,6 +77,26 @@ pub fn validate_fixtures(fixtures_dir: &Path) -> Result<Vec<ValidationError>> {
     Ok(errors)
 }
 
+/// Every `follow_up` step needs a call of its own; the default call would silently repeat the
+/// wrong function.
+fn check_follow_up(fixture: &Fixture, e2e_config: &E2eConfig, errors: &mut Vec<ValidationError>) {
+    let unknown = fixture
+        .follow_up
+        .iter()
+        .filter(|step| !e2e_config.calls.contains_key(&step.call));
+    let mut problems: Vec<String> = unknown
+        .map(|step| format!("`follow_up` references unknown call '{}'", step.call))
+        .collect();
+    if !fixture.follow_up.is_empty() && fixture.assertions.iter().any(|a| a.assertion_type == "error") {
+        problems.push("`follow_up` cannot follow a call that asserts an `error`".to_string());
+    }
+    errors.extend(problems.into_iter().map(|problem| ValidationError {
+        file: fixture.source.clone(),
+        message: format!("fixture '{}': {problem}", fixture.id),
+        severity: Severity::Error,
+    }));
+}
+
 /// `repeat` renders as extra bare calls before the asserted one, so it needs a call that can be
 /// made twice and assertions about its result.
 fn check_repeat(fixture: &Fixture, call_config: &crate::e2e::config::CallConfig, errors: &mut Vec<ValidationError>) {
@@ -242,6 +262,7 @@ pub fn validate_fixtures_semantic_with_configured_languages(
         url_preservation::check_preserve_input_urls(fixture, call_config, &mut errors);
 
         check_repeat(fixture, call_config, &mut errors);
+        check_follow_up(fixture, e2e_config, &mut errors);
     }
 
     // Check 3: empty categories (all fixtures skipped for all languages)
@@ -1030,6 +1051,7 @@ mod tests {
 
     fn make_fixture(id: &str, source: &str, skip: Option<SkipDirective>, call: Option<&str>) -> Fixture {
         Fixture {
+            follow_up: Vec::new(),
             repeat: None,
             docs: None,
             requirements: Vec::new(),
@@ -1273,6 +1295,7 @@ mod tests {
     #[test]
     fn test_missing_required_input_field() {
         let fixture = Fixture {
+            follow_up: Vec::new(),
             repeat: None,
             docs: None,
             requirements: Vec::new(),
@@ -1352,6 +1375,7 @@ mod tests {
         use crate::core::config::e2e::ArgMapping;
 
         let fixture = Fixture {
+            follow_up: Vec::new(),
             repeat: None,
             docs: None,
             requirements: Vec::new(),
@@ -1409,6 +1433,7 @@ mod tests {
         use crate::core::config::e2e::ArgMapping;
 
         let fixture = Fixture {
+            follow_up: Vec::new(),
             repeat: None,
             docs: None,
             requirements: Vec::new(),
@@ -1478,6 +1503,7 @@ mod tests {
         use std::collections::HashSet;
 
         let fixture = Fixture {
+            follow_up: Vec::new(),
             repeat: None,
             docs: None,
             requirements: Vec::new(),

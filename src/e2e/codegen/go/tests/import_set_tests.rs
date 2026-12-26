@@ -44,6 +44,7 @@ fn declared_api_key_var_without_mock_or_client_factory_still_imports_os() {
     };
 
     let fixture = Fixture {
+        follow_up: Vec::new(),
         repeat: None,
         docs: None,
         requirements: Vec::new(),

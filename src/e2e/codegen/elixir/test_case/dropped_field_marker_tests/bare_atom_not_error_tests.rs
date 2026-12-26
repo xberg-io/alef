@@ -23,6 +23,7 @@ use std::collections::{HashMap, HashSet};
 
 fn not_error_fixture(id: &str) -> Fixture {
     Fixture {
+        follow_up: Vec::new(),
         repeat: None,
         docs: None,
         requirements: Vec::new(),

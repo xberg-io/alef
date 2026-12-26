@@ -23,6 +23,7 @@ use std::collections::{HashMap, HashSet};
 #[test]
 fn void_not_error_fixture_binds_underscored_and_emits_no_failing_assertion() {
     let fixture = Fixture {
+        follow_up: Vec::new(),
         repeat: None,
         docs: None,
         requirements: Vec::new(),

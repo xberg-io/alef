@@ -224,6 +224,7 @@ mod tests {
 
     fn fixture_with_error(value: Option<serde_json::Value>) -> Fixture {
         Fixture {
+            follow_up: Vec::new(),
             repeat: None,
             docs: None,
             requirements: Vec::new(),

@@ -58,6 +58,12 @@ pub(super) fn render_test_file(
         ("", class_name)
     };
 
+    // A follow-up call needs the same imports as a fixture of its own.
+    let rendered_fixtures = fixtures;
+    let follow_ups: Vec<Fixture> = fixtures.iter().flat_map(|f| f.follow_up_fixtures()).collect();
+    let fixtures: Vec<&Fixture> = fixtures.iter().copied().chain(&follow_ups).collect();
+    let fixtures = fixtures.as_slice();
+
     // Check if any fixture (with its resolved call) will emit MAPPER usage.
     let lang_for_om = "java";
     let needs_object_mapper_for_handle = fixtures.iter().any(|f| {
@@ -266,7 +272,7 @@ pub(super) fn render_test_file(
 
     // Render all test methods
     let mut fixtures_body = String::new();
-    for (i, fixture) in fixtures.iter().enumerate() {
+    for (i, fixture) in rendered_fixtures.iter().enumerate() {
         render_test_method(
             &mut fixtures_body,
             fixture,
@@ -286,7 +292,7 @@ pub(super) fn render_test_file(
             functions,
             errors,
         );
-        if i + 1 < fixtures.len() {
+        if i + 1 < rendered_fixtures.len() {
             fixtures_body.push('\n');
         }
     }

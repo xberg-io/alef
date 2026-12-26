@@ -83,6 +83,10 @@ fn ensure_assertion_line_ending(assertions: &mut String) {
     }
 }
 
+fn follow_up_method_name(method_name: &str, step: usize) -> String {
+    format!("test{method_name}Then{step}")
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_test_method(
     out: &mut String,
@@ -570,6 +574,9 @@ pub(super) fn render_test_method(
             method_name => method_name,
             description => description,
             builder_expressions => builder_expressions,
+            follow_up_methods => (1..=fixture.follow_up.len())
+                .map(|step| follow_up_method_name(&method_name, step))
+                .collect::<Vec<_>>(),
             setup_lines => combined_setup,
             throws_clause => throws_clause,
             expects_error => expects_error,
@@ -588,6 +595,34 @@ pub(super) fn render_test_method(
         },
     );
     out.push_str(&rendered);
+
+    // Each follow-up call renders as a test of its own, then becomes a private method the test
+    // above calls, so its locals cannot collide with the main call's. ~keep
+    for (index, step) in fixture.follow_up_fixtures().enumerate() {
+        let mut rendered = String::new();
+        render_test_method(
+            &mut rendered,
+            &step,
+            class_name,
+            _function_name,
+            _result_var,
+            _args,
+            options_type,
+            result_is_simple,
+            e2e_config,
+            nested_types,
+            nested_types_optional,
+            adapters,
+            config,
+            type_defs,
+            enums,
+            functions,
+            errors,
+        );
+        let declaration = format!("    @Test\n    void test{method_name}(");
+        let helper = format!("    private void {}(", follow_up_method_name(&method_name, index + 1));
+        out.push_str(&rendered.replacen(&declaration, &helper, 1));
+    }
 }
 
 #[cfg(test)]
@@ -714,6 +749,7 @@ mod dropped_field_marker_tests {
 
     fn make_fixture(id: &str, field: &str) -> Fixture {
         Fixture {
+            follow_up: Vec::new(),
             repeat: None,
             docs: None,
             requirements: Vec::new(),

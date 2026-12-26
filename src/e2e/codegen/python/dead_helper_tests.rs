@@ -9,6 +9,7 @@ use super::*;
 
 fn minimal_fixture(id: &str, assertions: Vec<crate::e2e::fixture::Assertion>) -> crate::e2e::fixture::Fixture {
     crate::e2e::fixture::Fixture {
+        follow_up: Vec::new(),
         repeat: None,
         docs: None,
         requirements: Vec::new(),

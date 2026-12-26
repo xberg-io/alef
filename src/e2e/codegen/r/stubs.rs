@@ -213,6 +213,7 @@ mod tests {
         };
 
         let fixture = Fixture {
+            follow_up: Vec::new(),
             repeat: None,
             docs: None,
             requirements: Vec::new(),

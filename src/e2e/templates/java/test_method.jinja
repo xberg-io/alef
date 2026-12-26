@@ -81,5 +81,8 @@
 {% if coverage_warning %}
 {{ coverage_warning }}
 {% endif %}
+{% for step in follow_up_methods %}
+        {{ step }}();
+{% endfor %}
 {{ teardown_block }}
     }

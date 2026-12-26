@@ -147,6 +147,11 @@ pub struct Fixture {
     /// time. Assertions apply to the last result. A generator without support excludes the fixture.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repeat: Option<u32>,
+    /// Calls made after the main call, in order, each with its own input and assertions; for
+    /// example to drive a backend the main call registered. A generator without support excludes
+    /// the fixture.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub follow_up: Vec<FollowUpCall>,
     /// Named call config to use (references `[e2e.calls.<name>]`).
     /// When omitted, uses the default `[e2e.call]`.
     #[serde(default)]
@@ -215,7 +220,38 @@ pub struct Fixture {
     pub client_options: Option<BTreeMap<String, serde_json::Value>>,
 }
 
+/// One call of a fixture's `follow_up` list.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FollowUpCall {
+    /// A `[e2e.calls.<name>]` entry.
+    pub call: String,
+    #[serde(default)]
+    pub input: serde_json::Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<serde_json::Value>,
+    #[serde(default)]
+    pub assertions: Vec<Assertion>,
+}
+
 impl Fixture {
+    /// Each follow-up call as a fixture of its own, so it renders like any other call.
+    pub(crate) fn follow_up_fixtures(&self) -> impl Iterator<Item = Fixture> + '_ {
+        self.follow_up.iter().map(|step| Fixture {
+            call: Some(step.call.clone()),
+            input: step.input.clone(),
+            config: step.config.clone(),
+            assertions: step.assertions.clone(),
+            args: Vec::new(),
+            setup: Vec::new(),
+            follow_up: Vec::new(),
+            repeat: None,
+            visitor: None,
+            mock_response: None,
+            ..self.clone()
+        })
+    }
+
     /// The calls made before the one the assertions read.
     pub(crate) fn repeated_calls(&self) -> usize {
         self.repeat.map_or(0, |repeat| repeat.saturating_sub(1) as usize)
@@ -455,6 +491,7 @@ fn is_host_root_path(path: &str) -> bool {
 impl Default for Fixture {
     fn default() -> Self {
         Fixture {
+            follow_up: Vec::new(),
             repeat: None,
             id: String::new(),
             category: None,

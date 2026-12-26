@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A fixture can drive what its call registered (#1264).** `follow_up` lists further calls, each with its own input and
+  assertions, made after the main call: register a backend, extract through it, unregister it, extract again. Java only
+  so far; the other targets leave such a fixture out.
 - **A fixture can call twice with one config object (#1263).** `"repeat": 2` emits the call twice with the same input
   and config objects and asserts on the second result, so an e2e suite can catch a binding that consumes a handle.
   Rendered for Node, WASM, Swift, Python, Java, C#, Go, Ruby and PHP; the other targets leave the fixture out.

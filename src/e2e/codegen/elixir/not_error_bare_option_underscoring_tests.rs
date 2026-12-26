@@ -21,6 +21,7 @@ use std::collections::{HashMap, HashSet};
 #[test]
 fn not_error_on_a_bare_option_result_binds_underscored_and_emits_no_assertion() {
     let fixture = Fixture {
+        follow_up: Vec::new(),
         repeat: None,
         docs: None,
         requirements: Vec::new(),

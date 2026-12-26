@@ -267,6 +267,7 @@ mod zig_visitor_tests {
             ..Default::default()
         };
         let fixture = crate::e2e::fixture::Fixture {
+            follow_up: Vec::new(),
             repeat: None,
             docs: None,
             requirements: Vec::new(),
@@ -501,6 +502,7 @@ mod zig_visitor_tests {
             ..Default::default()
         };
         let fixture = crate::e2e::fixture::Fixture {
+            follow_up: Vec::new(),
             repeat: None,
             docs: None,
             requirements: Vec::new(),
@@ -635,6 +637,7 @@ mod tests_trait_bridge {
         };
 
         let fixture = Fixture {
+            follow_up: Vec::new(),
             repeat: None,
             docs: None,
             requirements: Vec::new(),

@@ -66,6 +66,7 @@ use test_file::{is_skipped, render_test_file};
 fn rust_skips(fixture: &Fixture, e2e_config: &E2eConfig) -> bool {
     is_skipped(fixture, "rust")
         || fixture.repeated_calls() > 0
+        || !fixture.follow_up.is_empty()
         || crate::e2e::codegen::client_factory::client_options_exclusion(fixture, e2e_config, "rust").is_some()
 }
 

@@ -534,6 +534,7 @@ mod tests {
     fn render_test_function_skipped_fixture_emits_skip_decorator() {
         use crate::e2e::fixture::{Fixture, SkipDirective};
         let fixture = Fixture {
+            follow_up: Vec::new(),
             repeat: None,
             docs: None,
             requirements: Vec::new(),
@@ -601,6 +602,7 @@ mod tests {
         use crate::e2e::fixture::Fixture;
 
         let fixture = Fixture {
+            follow_up: Vec::new(),
             repeat: None,
             docs: None,
             requirements: Vec::new(),

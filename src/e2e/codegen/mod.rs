@@ -172,6 +172,9 @@ const REPEAT_LANGUAGES: &[&str] = &[
     "wasm",
 ];
 
+/// The generators that render a fixture's `follow_up` calls.
+const FOLLOW_UP_LANGUAGES: &[&str] = &["java"];
+
 pub fn fixture_inclusion(fixture: &Fixture, language: &str, e2e_config: &E2eConfig) -> InclusionDecision {
     if !e2e_config.exclude_categories.is_empty() && e2e_config.exclude_categories.contains(&fixture.resolved_category())
     {
@@ -193,6 +196,9 @@ pub fn fixture_inclusion(fixture: &Fixture, language: &str, e2e_config: &E2eConf
     }
     if fixture.repeated_calls() > 0 && !REPEAT_LANGUAGES.contains(&language) {
         return InclusionDecision::Exclude("`repeat` is not rendered for this language");
+    }
+    if !fixture.follow_up.is_empty() && !FOLLOW_UP_LANGUAGES.contains(&language) {
+        return InclusionDecision::Exclude("`follow_up` is not rendered for this language");
     }
     let call_config = e2e_config.resolve_call_for_fixture(
         fixture.call.as_deref(),

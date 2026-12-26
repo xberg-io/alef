@@ -40,6 +40,7 @@ fn make_method(name: &str, required: bool) -> MethodDef {
 
 fn make_fixture(id: &str) -> Fixture {
     Fixture {
+        follow_up: Vec::new(),
         repeat: None,
         docs: None,
         requirements: Vec::new(),

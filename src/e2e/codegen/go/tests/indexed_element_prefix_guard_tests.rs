@@ -33,6 +33,7 @@ fn test_indexed_element_prefix_guard_uses_array_not_element() {
     };
 
     let fixture = Fixture {
+        follow_up: Vec::new(),
         repeat: None,
         docs: None,
         requirements: Vec::new(),

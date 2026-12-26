@@ -12,6 +12,7 @@ use crate::e2e::fixture::Fixture;
 
 fn fixture() -> Fixture {
     Fixture {
+        follow_up: Vec::new(),
         repeat: None,
         docs: None,
         requirements: Vec::new(),

@@ -52,6 +52,7 @@ fn fields_array_binding_emitted_before_count_min_assertion_for_non_streaming_fix
     };
 
     let fixture = Fixture {
+        follow_up: Vec::new(),
         repeat: None,
         docs: None,
         requirements: Vec::new(),
@@ -153,6 +154,7 @@ fn dropped_field_assertion_carries_the_marker_that_arms_the_strict_mode() {
         ..Default::default()
     };
     let fixture = Fixture {
+        follow_up: Vec::new(),
         repeat: None,
         docs: None,
         requirements: Vec::new(),
@@ -246,6 +248,7 @@ fn enum_typed_field_stringifies_via_debug_with_no_fields_enum_config_at_all() {
         ..Default::default()
     };
     let fixture = Fixture {
+        follow_up: Vec::new(),
         repeat: None,
         docs: None,
         requirements: Vec::new(),
@@ -431,6 +434,7 @@ fn result_is_simple_count_assertion_binds_to_result_variable() {
     };
 
     let fixture = Fixture {
+        follow_up: Vec::new(),
         repeat: None,
         docs: None,
         requirements: Vec::new(),
@@ -552,6 +556,7 @@ fn handle_config_import_uses_resolved_options_type() {
         ..Default::default()
     };
     let fixture = Fixture {
+        follow_up: Vec::new(),
         repeat: None,
         docs: None,
         requirements: Vec::new(),

@@ -62,6 +62,7 @@ mod tests {
     #[test]
     fn stub_driver_emits_no_test() {
         let fixture = Fixture {
+            follow_up: Vec::new(),
             repeat: None,
             docs: None,
             requirements: Vec::new(),

@@ -9,6 +9,7 @@ use super::stubs::emit_test_backend_with_class_name;
 
 fn make_fixture_with_input(id: &str, input: serde_json::Value) -> Fixture {
     Fixture {
+        follow_up: Vec::new(),
         repeat: None,
         docs: None,
         requirements: Vec::new(),
@@ -183,6 +184,7 @@ fn test_emit_test_backend_is_generic_no_domain_names() {
     };
 
     let fixture = Fixture {
+        follow_up: Vec::new(),
         repeat: None,
         docs: None,
         requirements: Vec::new(),
@@ -291,6 +293,7 @@ fn test_emit_test_backend_includes_name_version_properties_with_super_trait() {
     };
 
     let fixture = Fixture {
+        follow_up: Vec::new(),
         repeat: None,
         docs: None,
         requirements: Vec::new(),

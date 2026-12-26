@@ -104,6 +104,7 @@ fn render(assertions: Vec<Assertion>) -> String {
         ..Default::default()
     };
     let fixture = Fixture {
+        follow_up: Vec::new(),
         repeat: None,
         docs: None,
         requirements: Vec::new(),

@@ -262,6 +262,11 @@ the assertions to the second result; use it to catch a binding that consumes a h
 Swift, Python, Java, C#, Go, Ruby and PHP, and the other targets leave such a fixture out. It cannot be combined with
 an `error` assertion, a streaming call or an `http` fixture.
 
+`follow_up` lists calls made after the main one, each naming a `[e2e.calls.<name>]` entry with its own `input`,
+`config` and `assertions`; for example register a `test_backend` stub, call through it, unregister it and call again.
+Only Java renders it; the other targets leave such a fixture out. A `test_backend` stub is still unregistered when the
+test ends, so unregistering a name that is already gone must succeed.
+
 ## Snippets
 
 Use snippets as maintained examples, not generated filler. Configure validation
