@@ -414,10 +414,14 @@ fn build_extension(directory: &Path, source: &str) -> PathBuf {
     )
     .unwrap();
     std::fs::write(directory.join("src/lib.rs"), source).unwrap();
-    std::fs::write(
-        directory.join("Cargo.toml"),
-        CARGO_MANIFEST.replace("{ext_php_rs}", alef::core::template_versions::cargo::EXT_PHP_RS),
-    )
+    std::fs::write(directory.join("Cargo.toml"), {
+        let mut manifest = CARGO_MANIFEST.replace("{ext_php_rs}", alef::core::template_versions::cargo::EXT_PHP_RS);
+        // Only one fixture uses it, and CI denies the warning cargo gives for an unused one. ~keep
+        if source.contains("serde_with::") {
+            manifest = manifest.replace("[dependencies]\n", "[dependencies]\nserde_with = \"3\"\n");
+        }
+        manifest
+    })
     .unwrap();
     std::fs::write(
         directory.join("mise.toml"),
@@ -450,7 +454,6 @@ crate-type = ["cdylib"]
 ext-php-rs = "={ext_php_rs}"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-serde_with = "3"
 "#;
 
 fn core_source() -> &'static str {
