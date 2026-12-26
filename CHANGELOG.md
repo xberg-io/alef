@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `[crates.ffi] stable_exports` lists the C functions consumers may rely on. Every other generated export is
+  declared with `{PREFIX}_INTERNAL` in the header (empty unless the including program defines it), and generation
+  fails on a listed name the FFI crate does not export (#1267).
 - `[crates.scaffold] publish = false` (or `[workspace.scaffold]`) writes `publish = false` into every generated
   binding crate's `Cargo.toml`, and `alef sync-versions` keeps stamping the version into those crates (#1270).
 

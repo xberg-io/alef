@@ -118,6 +118,11 @@ impl ResolvedCrateConfig {
         self.ffi.as_ref().and_then(|f| f.abi_version)
     }
 
+    /// Get `[ffi] stable_exports`.
+    pub fn ffi_stable_exports(&self) -> Option<&[String]> {
+        self.ffi.as_ref().and_then(|f| f.stable_exports.as_deref())
+    }
+
     /// Get the FFI header name.
     ///
     /// Returns `[ffi] header_name` if set, otherwise `"{ffi_prefix}.h"`.

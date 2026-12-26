@@ -10,6 +10,7 @@ mod lib_rs;
 mod lib_setup;
 mod rust_literal;
 pub(crate) mod service_api;
+mod stable_exports;
 mod types;
 
 pub(crate) use legacy_params::{LegacyParamEnv, legacy_param_marshalling};
@@ -98,7 +99,7 @@ impl Backend for FfiBackend {
             .collect();
         duplicate_exports::ensure_unique_exports(&lib_rs_content, &free_symbols)?;
 
-        let files = vec![
+        let mut files = vec![
             GeneratedFile {
                 path: PathBuf::from(&output_dir).join("lib.rs"),
                 content: lib_rs_content,
@@ -112,6 +113,9 @@ impl Backend for FfiBackend {
                     &ffi_capsule_types,
                     &cbindgen_exclude_types,
                     config.ffi_abi_version(),
+                    config
+                        .ffi_stable_exports()
+                        .map(|_| stable_exports::internal_macro(&prefix)),
                 ),
                 generated_header: false,
             },
@@ -130,6 +134,32 @@ impl Backend for FfiBackend {
             },
         ];
 
+        if config.ffi_stable_exports().is_some() {
+            // The service API is written by its own pass, and a hand-written custom module may
+            // export a listed function: both count as existing. ~keep
+            let service = service_api::generate(api, config)?;
+            let custom: Vec<String> = config
+                .custom_modules
+                .for_language(Language::Ffi)
+                .iter()
+                .filter_map(|module| {
+                    let directory = std::path::Path::new(&output_dir);
+                    std::fs::read_to_string(directory.join(format!("{module}.rs")))
+                        .or_else(|_| std::fs::read_to_string(directory.join(module).join("mod.rs")))
+                        .ok()
+                })
+                .collect();
+            stable_exports::ensure_listed_exports_exist(
+                config,
+                files
+                    .iter()
+                    .chain(&service)
+                    .map(|file| file.content.as_str())
+                    .chain(custom.iter().map(String::as_str)),
+            )?;
+            stable_exports::apply(&mut files, config);
+        }
+
         Ok(files)
     }
 
@@ -142,7 +172,9 @@ impl Backend for FfiBackend {
         // api.types/enums/functions/errors into a single generated file in Vec order. ~keep
         let sorted_api = crate::backends::ir_order::with_sorted_items(api);
         let api = &sorted_api;
-        service_api::generate(api, config)
+        let mut files = service_api::generate(api, config)?;
+        stable_exports::apply(&mut files, config);
+        Ok(files)
     }
 
     fn build_config(&self) -> Option<BuildConfig> {

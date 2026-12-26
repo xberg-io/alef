@@ -476,6 +476,7 @@ fn kotlin_android_test_file_loads_resolved_jni_lib_name_not_crate_name() {
         ..ResolvedCrateConfig::default()
     };
     config.ffi = Some(FfiConfig {
+        stable_exports: None,
         prefix: Some("custom_runtime".to_string()),
         error_style: "last_error".to_string(),
         header_name: None,

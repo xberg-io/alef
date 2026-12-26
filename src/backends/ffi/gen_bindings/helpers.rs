@@ -418,6 +418,7 @@ pub(super) fn gen_cbindgen_toml(
     capsule_types: &std::collections::HashMap<String, crate::core::config::FfiCapsuleTypeConfig>,
     exclude_types: &std::collections::BTreeSet<String>,
     abi_version: Option<u32>,
+    internal_macro: Option<String>,
 ) -> String {
     // The literal string written here becomes cbindgen's `[export] prefix`, which cbindgen then
     // prepends verbatim to every exported type name. Shouty-snake is the idiomatic C symbol
@@ -498,6 +499,12 @@ pub(super) fn gen_cbindgen_toml(
     if let Some(version) = abi_version {
         preamble.push_str(&format!(
             "/* C ABI version this header was generated for */\n#define {prefix_upper}_ABI_VERSION {version}\n"
+        ));
+    }
+    if let Some(name) = internal_macro {
+        preamble.push_str(&format!(
+            "/* Marks a function outside the stable API. Define it before including this header to\n \
+             * diagnose a use of one. */\n#ifndef {name}\n#define {name}\n#endif\n"
         ));
     }
     if !forward_decls.is_empty() {
@@ -902,6 +909,7 @@ mod tests {
             &api,
             &capsule_types,
             &std::collections::BTreeSet::new(),
+            None,
             None,
         );
         let build = gen_build_rs(

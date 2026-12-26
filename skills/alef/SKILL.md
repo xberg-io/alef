@@ -277,6 +277,10 @@ Set `[crates.scaffold] publish = false` to write `publish = false` into every bi
 
 ## C ABI
 
+`[crates.ffi] stable_exports = ["demo_convert", ...]` names the supported functions by symbol; every other export
+is declared `DEMO_INTERNAL` in the header. A program can define that macro (to `__attribute__((deprecated))`, say)
+before including the header. Exports of `custom_modules` are hand-written and never marked.
+
 With `abi_version`, the Linux library's SONAME is `lib<name>.so.<abi_version>`: ship that name beside
 `lib<name>.so` in any package of your own that a program links against.
 

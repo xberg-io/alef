@@ -166,6 +166,7 @@ fn visitor_config() -> ResolvedCrateConfig {
     let mut config = ResolvedCrateConfig {
         name: CRATE_NAME.to_owned(),
         ffi: Some(FfiConfig {
+            stable_exports: None,
             prefix: None,
             error_style: "last_error".to_owned(),
             header_name: None,

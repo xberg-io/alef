@@ -64,6 +64,12 @@ pub struct FfiConfig {
     /// the two when they load the library. Raise it on every incompatible ABI change.
     #[serde(default)]
     pub abi_version: Option<u32>,
+    /// The C functions consumers may rely on, by symbol name. When set, every other export the
+    /// generator writes is declared with `{PREFIX}_INTERNAL` in the header, and generation fails
+    /// if a listed function does not exist. The macro expands to nothing unless the including
+    /// program defines it first.
+    #[serde(default)]
+    pub stable_exports: Option<Vec<String>>,
     /// Native library name for Go cgo/Java Panama/C# P/Invoke (e.g., "sample_pack_ffi").
     /// Defaults to `{prefix}_ffi`.
     #[serde(default)]

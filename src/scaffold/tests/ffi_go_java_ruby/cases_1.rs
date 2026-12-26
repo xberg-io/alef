@@ -172,6 +172,7 @@ fn test_scaffold_ffi_target_dep_overrides_emit_cfg_blocks() {
     let mut config = test_config();
     config.features = vec!["full".to_string(), "ocr".to_string()];
     config.ffi = Some(FfiConfig {
+        stable_exports: None,
         prefix: None,
         error_style: "last_error".to_string(),
         header_name: None,
@@ -241,6 +242,7 @@ fn test_scaffold_ffi_target_dep_overrides_default_features_false_drops_defaults(
     let mut config = test_config();
     config.features = vec!["full".to_string(), "ocr".to_string()];
     config.ffi = Some(FfiConfig {
+        stable_exports: None,
         prefix: None,
         error_style: "last_error".to_string(),
         header_name: None,
@@ -303,6 +305,7 @@ fn test_scaffold_ffi_target_dep_overrides_sort_all_before_not() {
     let mut config = test_config();
     config.features = vec!["full".to_string(), "ocr".to_string()];
     config.ffi = Some(FfiConfig {
+        stable_exports: None,
         prefix: None,
         error_style: "last_error".to_string(),
         header_name: None,
