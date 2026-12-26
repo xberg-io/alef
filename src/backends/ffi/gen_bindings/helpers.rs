@@ -675,6 +675,7 @@ pub(super) fn gen_build_rs(
     go_output_dir: Option<&str>,
     prefix: &str,
     capsule_types: &std::collections::HashMap<String, crate::core::config::FfiCapsuleTypeConfig>,
+    abi_version: Option<u32>,
 ) -> anyhow::Result<String> {
     // Must match `gen_cbindgen_toml`'s `prefix_upper` above. The capsule fixup rewrites capsule
     // pointee type names as they literally appear in the generated header text, and the feature
@@ -708,6 +709,7 @@ pub(super) fn gen_build_rs(
         crate::alef_context! {
             header_name => &escaped_header_name,
             lib_name => lib_name,
+            versioned_soname => abi_version.map(|version| c_consumer::versioned_so_name(lib_name, version)),
             prefix_upper => &prefix_upper,
             go_header_destination => go_header_destination,
             capsule_header_fixup => capsule_header_fixup,
@@ -853,6 +855,35 @@ mod tests {
     /// (`SAMPLECORE`) diverge on it, so a re-derivation that drifts is visible here and invisible
     /// for an already-underscored prefix like `ts_pack`. ~keep
     #[test]
+    fn build_rs_writes_a_versioned_soname_only_with_an_abi_version() {
+        let build = |abi_version| {
+            gen_build_rs(
+                "demo.h",
+                "libdemo_ffi",
+                "crates/demo-ffi",
+                None,
+                "demo",
+                &std::collections::HashMap::new(),
+                abi_version,
+            )
+            .expect("valid build.rs paths")
+        };
+        let versioned = build(Some(1));
+        assert!(
+            versioned.contains("cargo:rustc-link-arg-cdylib=-Wl,-soname,libdemo_ffi.so.1\""),
+            "{versioned}"
+        );
+        assert!(
+            versioned.contains("cargo:rustc-link-arg-cdylib=-Wl,-soname,libdemo_ffi.so\""),
+            "{versioned}"
+        );
+        assert!(versioned.contains("fn link_versioned_name()"), "{versioned}");
+        let unversioned = build(None);
+        assert!(!unversioned.contains("soname"), "{unversioned}");
+        assert!(!unversioned.contains("link_versioned_name"), "{unversioned}");
+    }
+
+    #[test]
     fn build_rs_feature_stamp_matches_the_cbindgen_defines_and_include_guard() {
         let api = crate::core::ir::ApiSurface {
             crate_name: "sample_core".to_string(),
@@ -880,6 +911,7 @@ mod tests {
             None,
             "SampleCore",
             &capsule_types,
+            None,
         )
         .expect("valid build.rs paths");
 

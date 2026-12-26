@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its own name (`XbergError`, no longer `XBERGXbergError`). C code naming the old typedef must be updated (#1265).
 - The trailing token parameter of cancellable C exports is named `cancel_token` (`cancellation_token` when the
   function already has a `cancel_token` parameter), no longer `alef_cancel_token` (#1265).
+- **Breaking** (Linux, only with `[crates.ffi] abi_version`): the C FFI library has the SONAME
+  `lib<name>.so.<abi_version>`, so a program linked against it (C, Go, Zig) looks for that file at run time. A
+  packaging step of your own that copies only `lib<name>.so` must ship the versioned name too. The generated
+  `build.rs` links it into the cargo target directory, and `alef publish` puts it in the C, Go and Zig packages
+  (regenerate the Go `cmd/setup` so that it unpacks it). Java and C# open the library by path and are unaffected.
+  Android keeps the unversioned SONAME `lib<name>.so`, the only kind of name an APK loads (#1266).
 
 ### Added
 

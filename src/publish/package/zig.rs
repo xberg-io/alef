@@ -57,6 +57,8 @@ pub fn package_zig(
     fs::copy(&shared_src, &shared_dst).context("copying FFI .so into Zig package")?;
 
     super::util::fix_macos_dylib_id(target, &shared_dst, &shared_lib)?;
+    // A copy, not a symlink: `zig fetch` on Windows cannot unpack one. ~keep
+    super::util::add_soname_alias(target, config.ffi_abi_version(), &shared_dst, false)?;
 
     let ffi_crate_dir = crate::publish::ffi_stage::find_ffi_crate_dir_pub(config, workspace_root);
     let header_src = ffi_crate_dir.join("include").join(&header_name);

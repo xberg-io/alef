@@ -441,6 +441,7 @@ fn go_header_destination_escapes_the_composed_rust_path() {
         Some("packages/go/evil\"; panic!(\"pwned\"); //"),
         "sample",
         &HashMap::new(),
+        None,
     )
     .expect("valid build.rs paths");
     let syntax = syn::parse_file(&build).expect("generated build.rs remains valid Rust");
@@ -468,6 +469,7 @@ fn go_header_destination_is_relative_to_ffi_crate_root() {
         Some("packages/go"),
         "sample",
         &HashMap::new(),
+        None,
     )
     .expect("valid build.rs paths");
     assert!(
@@ -485,6 +487,7 @@ fn go_header_destination_rejects_non_relative_output() {
         Some("C:tmp/go"),
         "sample",
         &HashMap::new(),
+        None,
     )
     .expect_err("drive-relative output must be rejected");
     assert!(

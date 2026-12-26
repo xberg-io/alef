@@ -103,6 +103,12 @@ pub fn error_type_name(prefix: &str, name: &str) -> String {
     }
 }
 
+/// The file name an ELF program looks up at run time for a library with `[crates.ffi]
+/// abi_version`: `lib{name}.so.{abi_version}`. `library` is the name including its `lib` prefix.
+pub fn versioned_so_name(library: &str, abi_version: u32) -> String {
+    format!("{library}.so.{abi_version}")
+}
+
 /// Return the C symbol name of a generated free function.
 ///
 /// Format: `{prefix}_{function_snake}` — the shape `gen_free_function`

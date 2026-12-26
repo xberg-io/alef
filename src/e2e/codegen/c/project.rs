@@ -407,11 +407,11 @@ pub(super) fn render_download_script(github_repo: &str, version: &str, ffi_pkg_n
     let _ = writeln!(out, "    cp -a \"$LOCAL_INCLUDE_DIR\"/. \"$FFI_DIR/include/\"");
     let _ = writeln!(
         out,
-        "    for libpat in \"lib${{FFI_PKG_NAME}}.so\" \"lib${{FFI_PKG_NAME}}.dylib\" \"lib${{FFI_PKG_NAME}}.a\" \"${{FFI_PKG_NAME}}.dll\" \"${{FFI_PKG_NAME}}.dll.a\" \"${{FFI_PKG_NAME}}.lib\"; do"
+        "    for libpat in \"lib${{FFI_PKG_NAME}}.so\" \"lib${{FFI_PKG_NAME}}\".so.* \"lib${{FFI_PKG_NAME}}.dylib\" \"lib${{FFI_PKG_NAME}}.a\" \"${{FFI_PKG_NAME}}.dll\" \"${{FFI_PKG_NAME}}.dll.a\" \"${{FFI_PKG_NAME}}.lib\"; do"
     );
     let _ = writeln!(
         out,
-        "      if [ -f \"$LOCAL_TARGET_DIR/$libpat\" ]; then cp -a \"$LOCAL_TARGET_DIR/$libpat\" \"$FFI_DIR/lib/\"; fi"
+        "      for lib in \"$LOCAL_TARGET_DIR\"/$libpat; do if [ -f \"$lib\" ]; then cp -a \"$lib\" \"$FFI_DIR/lib/\"; fi; done"
     );
     let _ = writeln!(out, "    done");
     let _ = writeln!(out, "    echo \"$EXPECTED\" >\"$MARKER\"");

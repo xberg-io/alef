@@ -323,6 +323,16 @@ func extractTarGz(src io.Reader, dstDir string) error {
 			if err := os.MkdirAll(targetPath, os.FileMode(header.Mode)); err != nil {
 				return err
 			}
+{% if versioned_library %}
+		case tar.TypeSymlink:
+			// The library's SONAME, which the linked program looks up at run time.
+			if err := os.Remove(targetPath); err != nil && !os.IsNotExist(err) {
+				return err
+			}
+			if err := os.Symlink(filepath.Base(header.Linkname), targetPath); err != nil {
+				return err
+			}
+{% endif %}
 		}
 	}
 	return nil

@@ -46,6 +46,7 @@ pub fn package_c_ffi(
     fs::copy(&shared_src, &shared_dst)?;
 
     super::util::fix_macos_dylib_id(target, &shared_dst, &shared_lib)?;
+    super::util::add_soname_alias(target, config.ffi_abi_version(), &shared_dst, true)?;
 
     super::copy_static_ffi_artifacts(workspace_root, target, &lib_name, &lib_dir, false)?;
 

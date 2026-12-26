@@ -224,6 +224,12 @@ fn should_compile_and_run_a_c_consumer_that_uses_the_renamed_header_types() {
     fixture.generate(Language::Ffi, &FfiBackend);
     let library_dir = fixture.build_ffi("ffi-renamed-header-probe");
 
+    if cfg!(target_os = "linux") {
+        let library = library_dir.join("libsample_core_ffi.so");
+        let dynamic = ffi_fixture::run(std::process::Command::new("readelf").arg("-d").arg(&library));
+        assert!(dynamic.contains("soname: [libsample_core_ffi.so.7]"), "{dynamic}");
+    }
+
     let header_path = fixture.header_path();
     let header = std::fs::read_to_string(&header_path).expect("generated header");
     for generator_name in [

@@ -508,6 +508,7 @@ fn test_build_rs_rewrites_prefixed_capsule_return_type() {
         None,
         "ts_pack",
         &capsule_types,
+        None,
     )
     .expect("valid build.rs paths");
     assert!(
@@ -529,6 +530,7 @@ fn test_build_rs_omits_capsule_fixup_when_no_capsule_types() {
         None,
         "ts_pack",
         &std::collections::HashMap::new(),
+        None,
     )
     .expect("valid build.rs paths");
     assert!(
@@ -563,6 +565,7 @@ fn test_build_rs_capsule_fixup_uses_shouty_snake_case_prefix() {
         None,
         "SampleCore",
         &capsule_types,
+        None,
     )
     .expect("valid build.rs paths");
     assert!(

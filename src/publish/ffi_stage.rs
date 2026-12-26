@@ -46,6 +46,10 @@ pub fn stage_ffi(
     let dest_path = dest_dir.join(&shared_lib);
     fs::copy(&lib_path, &dest_path)
         .with_context(|| format!("copying {} to {}", lib_path.display(), dest_path.display()))?;
+    // Java and C# open the library by its path, so only linked consumers need the SONAME. ~keep
+    if matches!(lang, Language::Go | Language::Ffi | Language::Zig) {
+        crate::publish::package::util::add_soname_alias(target, config.ffi_abi_version(), &dest_path, true)?;
+    }
 
     tracing::info!(
         lang = %lang,
