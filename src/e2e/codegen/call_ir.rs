@@ -252,6 +252,21 @@ pub(crate) fn resolve_declared_result_type(call: &CallConfig, lang: &str, ir: Ca
     named_type(signature.return_type).map(str::to_string)
 }
 
+/// How many `Vec` layers the call's declared success type has, looking through `Option`. Zero for
+/// a non-list result and for a call the IR cannot resolve.
+pub(crate) fn declared_result_list_depth(call: &CallConfig, lang: &str, ir: CallIr<'_>) -> usize {
+    fn depth(type_ref: &crate::core::ir::TypeRef) -> usize {
+        match type_ref {
+            crate::core::ir::TypeRef::Optional(inner) => depth(inner),
+            crate::core::ir::TypeRef::Vec(inner) => 1 + depth(inner),
+            _ => 0,
+        }
+    }
+    call.core_lookup_name(lang)
+        .and_then(|name| ir.signature(&name))
+        .map_or(0, |signature| depth(signature.return_type))
+}
+
 /// Whether the core IR declares this call's success value to be the unit type `()`.
 ///
 /// ~keep Deliberately NOT answerable from [`resolve_declared_result_type`]: that returns `None`

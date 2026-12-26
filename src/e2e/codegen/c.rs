@@ -428,6 +428,7 @@ fn render_c_snippet(
         e2e_config.effective_fields_array(call),
         e2e_config.effective_fields_method_calls(call),
     )
+    .with_list_result(call, "c", ir)
     .with_ir_fields(ir_reachable_fields, ir_known_excluded_fields, ir_optional_fields);
     test_function::render_snippet_body(test_function::SnippetContext {
         fixture,
@@ -1057,6 +1058,7 @@ mod enum_field_inference;
 #[cfg(test)]
 mod error_status_code_tests;
 mod ffi_constructors;
+mod list_element;
 #[cfg(test)]
 mod mock_capture_gate_tests;
 mod optional_arg;

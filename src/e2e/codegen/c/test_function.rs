@@ -1272,6 +1272,9 @@ pub(super) fn render_test_function_impl(
             if super::assertion_mock_capture::try_render_mock_capture_assertion(out, assertion) {
                 continue;
             }
+            if raw_type == "char*" && super::list_element::try_render(out, assertion, result_var, field_resolver) {
+                continue;
+            }
             match assertion.assertion_type.as_str() {
                 "not_error" | "error" => {} // handled above / not applicable
                 "not_empty" => {

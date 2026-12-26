@@ -127,6 +127,29 @@ pub(super) fn segment_name(segment: &PathSegment) -> Option<&str> {
     }
 }
 
+/// Split a path that starts at an element of the result itself (`[0]`, `[0].name`, `[1][0]`) into
+/// its leading indices and the element-relative remainder, which is empty for a bare element.
+pub(super) fn split_root_indices(path: &str) -> Option<(&str, &str)> {
+    let mut end = 0;
+    while let Some(after_open) = path[end..].strip_prefix('[') {
+        let Some(close) = after_open.find(']') else { break };
+        if !is_numeric_key(&after_open[..close]) {
+            break;
+        }
+        end += close + 2;
+    }
+    let (indices, rest) = path.split_at(end);
+    (end > 0).then(|| (indices, rest.strip_prefix('.').unwrap_or(rest)))
+}
+
+/// The segments an IR walker advances its type cursor through.
+///
+/// ~keep The call's IR root type is resolved through `Vec`, so it already names a list result's
+/// ELEMENT type: a leading `[0]` moves the accessor, never the type cursor.
+pub(super) fn walk_path(path: &str) -> Vec<PathSegment> {
+    parse_path(split_root_indices(path).map_or(path, |(_, rest)| rest))
+}
+
 pub(super) fn parse_path(path: &str) -> Vec<PathSegment> {
     let mut segments = Vec::new();
     for part in path.split('.') {

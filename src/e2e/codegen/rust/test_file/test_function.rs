@@ -111,7 +111,7 @@ pub fn render_test_function(
         e2e_config.effective_fields_array(call_config),
         e2e_config.effective_fields_method_calls(call_config),
         &e2e_config.error_field_aliases,
-    )
+    ).with_list_result(call_config, "rust", call_ir)
     .with_display_as_text_fields(e2e_config.effective_fields_display_as_text(call_config).clone())
     .with_enum_fields(e2e_config.effective_fields_enum(call_config).clone())
     .with_ir_enum_map(FieldResolver::ir_enum_fields(type_defs, enums), call_root_type.clone())

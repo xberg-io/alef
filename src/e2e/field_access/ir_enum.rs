@@ -20,7 +20,7 @@ use std::collections::{HashMap, HashSet};
 use crate::core::ir::{EnumDef, TypeDef};
 use crate::e2e::codegen::call_ir::named_type;
 
-use super::parse::{parse_path, segment_name};
+use super::parse::{segment_name, walk_path};
 use super::types::PathSegment;
 use super::types::{IrEnumMap, TaggedEnumWire, VariantShape};
 
@@ -323,7 +323,7 @@ pub(super) fn is_enum_path(map: &impl MetadataView<IrEnumMap>, path: &str) -> bo
     let Some(root) = map.root() else {
         return false;
     };
-    let segments = parse_path(path);
+    let segments = walk_path(path);
     let Some((last, prefix)) = segments.split_last() else {
         return false;
     };
@@ -353,7 +353,7 @@ pub(super) fn enum_type_at_path(map: &impl MetadataView<IrEnumMap>, path: &str) 
 /// `map.field_types` the way [`enum_type_at_path_from`] does. `None` when the walk leaves the IR.
 pub(super) fn leaf_owner_type_at_path(map: &impl MetadataView<IrEnumMap>, path: &str) -> Option<String> {
     let root = map.root()?;
-    let segments = parse_path(path);
+    let segments = walk_path(path);
     let (_, prefix) = segments.split_last()?;
     resolve_owner(map, root, prefix).map(str::to_string)
 }
@@ -365,7 +365,7 @@ pub(super) fn leaf_owner_type_at_path(map: &impl MetadataView<IrEnumMap>, path: 
 /// this walk. [`enum_type_at_path`] delegates here with `map.root_type` so both callers share one
 /// walk and can never disagree about which type a path reaches. ~keep
 pub(super) fn enum_type_at_path_from(map: &impl MetadataView<IrEnumMap>, owner: &str, path: &str) -> Option<String> {
-    let segments = parse_path(path);
+    let segments = walk_path(path);
     let (last, prefix) = segments.split_last()?;
     let owner = resolve_owner(map, owner, prefix)?;
     let name = segment_name(last)?;

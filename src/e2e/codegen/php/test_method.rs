@@ -439,6 +439,9 @@ pub(super) fn render_test_method(
             && !f.is_empty()
             && !variant_access.is_unavailable(f)
             && field_resolver.is_array(f)
+            // An element path has no PHP variable spelling (`[0]` would bind `$0`); the
+            // assertion indexes the result inline instead. ~keep
+            && field_resolver.list_element_split(f).is_none()
             // Only collect bindings for fields that are valid on the result type
             && field_resolver.is_valid_for_result(f)
             && !fields_array_bindings.contains_key(f.as_str())

@@ -35,6 +35,16 @@ impl FieldResolver {
     /// `string(result.ActionResults)` — `is_array` consulted the shared answer, this method did
     /// not, and the generated Go package stopped compiling.
     pub fn accessor(&self, fixture_field: &str, language: &str, result_var: &str) -> String {
+        // An element of a list result: index first, then render the rest against the element,
+        // which is what every type cursor is already anchored at.
+        if let Some((indices, rest)) = self.list_element_split(self.resolve(fixture_field)) {
+            let element = self.render_relative_to(indices, language, result_var);
+            return if rest.is_empty() {
+                element
+            } else {
+                self.accessor(rest, language, &element)
+            };
+        }
         let effective = self.result_relative_path(fixture_field);
         self.render_relative_to(&effective, language, result_var)
     }

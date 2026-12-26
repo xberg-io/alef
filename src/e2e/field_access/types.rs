@@ -218,6 +218,8 @@ pub struct FieldResolver {
     /// site now has to opt into by passing this flag at construction rather than reimplementing
     /// its own check.
     pub(super) result_is_byte_payload: bool,
+    /// How many `Vec` layers the call's result has, so `[0]` paths can address its elements.
+    pub(super) list_result_depth: usize,
     /// Per-type Python `TypedDict`-vs-attribute-access classification, populated by the Python
     /// e2e codegen. When empty, [`PythonTypedDictMap::is_typeddict`] answers `false` for every
     /// type, which is exactly the pre-existing behaviour (attribute access everywhere) for any

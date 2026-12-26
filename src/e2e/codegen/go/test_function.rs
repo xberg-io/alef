@@ -572,7 +572,12 @@ pub(super) fn render_test_function_with_facts(
                 }
                 let is_dat = field_resolver.is_display_as_text(f);
                 let field_expr = field_resolver.accessor(f, "go", &effective_result_var);
-                let local_var = go_param_name(&resolved.replace(['.', '[', ']'], "_"));
+                // An element path starts at `[0]`, which would name the local `0Note`. ~keep
+                let local_path = match field_resolver.list_element_split(resolved) {
+                    Some(_) => format!("element{resolved}"),
+                    None => resolved.to_string(),
+                };
+                let local_var = go_param_name(&local_path.replace(['.', '[', ']'], "_"));
                 if field_resolver.has_map_access(f) {
                     let _ = writeln!(out, "\t{local_var} := {field_expr}");
                 } else if is_dat {

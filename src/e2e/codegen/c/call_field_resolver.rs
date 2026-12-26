@@ -18,6 +18,7 @@ pub(super) fn build(
         config.effective_fields_array(call),
         &std::collections::HashSet::new(),
     )
+    .with_list_result(call, language, ir)
     .with_ir_fields(reachable, excluded, optional)
     .with_ir_enum_map(
         FieldResolver::ir_enum_fields(ir.type_defs, enums),

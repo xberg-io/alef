@@ -332,7 +332,11 @@ pub(super) fn render_assertion(
     let is_no_field = assertion.field.is_none() || assertion.field.as_ref().is_some_and(|f| f.is_empty());
     let use_list_directly = result_is_vec && is_count_assertion && is_no_field;
 
-    let effective_result_var: String = if result_is_vec && !use_list_directly {
+    let names_element = assertion
+        .field
+        .as_deref()
+        .is_some_and(|f| field_resolver.list_element_split(field_resolver.resolve(f)).is_some());
+    let effective_result_var: String = if result_is_vec && !use_list_directly && !names_element {
         format!("{result_var}[0]")
     } else {
         result_var.to_string()

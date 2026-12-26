@@ -284,7 +284,7 @@ fn render_test_fn(
         e2e_config.effective_result_fields(call_config),
         e2e_config.effective_fields_array(call_config),
         e2e_config.effective_fields_method_calls(call_config),
-    )
+    ).with_list_result(call_config, lang, ir)
     .with_ir_fields(ir_reachable_fields, ir_known_excluded_fields, ir_optional_fields)
     .with_wire_optional_fields(FieldResolver::ir_wire_optional_fields(type_defs))
     .with_enum_fields(super::enum_field_config::effective_enum_fields(
@@ -355,7 +355,12 @@ fn render_test_fn(
     let result_is_json_struct = !call_result_is_bytes
         && (call_overrides.is_some_and(|o| o.result_is_json_struct)
             || client_factory.is_some()
-            || super::result_shape::ir_says_json_struct(call_config, lang, ir, type_defs));
+            || super::result_shape::ir_says_json_struct(call_config, lang, ir, type_defs)
+            // The wrapper returns every `Vec<T>` as JSON, so an element can only be reached by
+            // parsing it. ~keep
+            || fixture.assertions.iter().filter_map(|a| a.field.as_deref()).any(|f| {
+                field_resolver.list_element_split(field_resolver.resolve(f)).is_some()
+            }));
 
     // Whether the bare wrapper return type is `?T` (Optional). The zig backend
     // emits `?[]u8` for nullable JSON results and `?<Primitive>` for nullable

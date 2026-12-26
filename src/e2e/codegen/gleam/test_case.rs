@@ -89,6 +89,7 @@ pub(super) fn render_test_case(
         e2e_config.effective_fields_array(call_config),
         e2e_config.effective_fields_method_calls(call_config),
     )
+    .with_list_result(call_config, lang, ir)
     .with_enum_fields(effective_enum_fields)
     .with_ir_enum_map(
         FieldResolver::ir_enum_fields(ir.type_defs, enums),

@@ -226,6 +226,11 @@ impl<'a> ResolverFactory<'a> {
         call: &crate::core::config::e2e::CallConfig,
         language: &str,
     ) -> FieldResolver {
+        let ir = crate::e2e::codegen::call_ir::CallIr {
+            functions: self.functions,
+            type_defs: self.types,
+        };
+        let resolver = resolver.with_list_result(call, language, ir);
         let facts = self.crate_facts();
         let mut results = self
             .result_fields

@@ -33,7 +33,7 @@ use crate::codegen::shared::binding_fields;
 use crate::core::ir::{EnumDef, FieldDef, TypeDef, TypeRef};
 use crate::e2e::codegen::call_ir::named_type;
 
-use super::parse::{parse_path, segment_name};
+use super::parse::{segment_name, walk_path};
 use super::types::{IrResultFieldMap, PathSegment};
 
 /// Which "this field may be absent" rule the target language's binding applies.
@@ -411,7 +411,7 @@ pub(super) fn value_type_at_path_from<'a>(
     root: &str,
     path: &str,
 ) -> Option<&'a TypeRef> {
-    let segments = parse_path(path);
+    let segments = walk_path(path);
     let last = segments.last()?;
     if matches!(last, PathSegment::Length) {
         return declared_counter_field_type(map, root, path);
@@ -556,7 +556,7 @@ pub(super) fn type_declares_path(
     owner_type: &str,
     path: &str,
 ) -> Option<bool> {
-    let segments = parse_path(path);
+    let segments = walk_path(path);
     let (last, prefix) = segments.split_last()?;
 
     let mut owner = owner_type;
@@ -591,7 +591,7 @@ pub(super) fn path_crosses_unwalkable_field(map: &impl MetadataView<IrResultFiel
     let Some(root) = map.root() else {
         return false;
     };
-    let segments = parse_path(path);
+    let segments = walk_path(path);
     let Some((_last, prefix)) = segments.split_last() else {
         return false;
     };
@@ -644,7 +644,7 @@ fn walk_to_owner_from<'a>(
     root: &'a str,
     path: &str,
 ) -> Option<(&'a str, String)> {
-    let segments = parse_path(path);
+    let segments = walk_path(path);
     let (last, prefix) = segments.split_last()?;
 
     let mut owner = root;

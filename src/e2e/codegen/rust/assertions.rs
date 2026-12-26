@@ -102,7 +102,12 @@ pub fn render_assertion_with_streaming(
     // Length-style assertions on the Vec itself (no field path) operate on the
     // Vec directly.
     let has_field = assertion.field.as_ref().is_some_and(|f| !f.is_empty());
-    if result_is_vec && has_field && !is_error_context {
+    // A path that names its own element (`[0].x`) is asserted once, against the list.
+    let names_element = assertion
+        .field
+        .as_deref()
+        .is_some_and(|f| field_resolver.list_element_split(field_resolver.resolve(f)).is_some());
+    if result_is_vec && has_field && !names_element && !is_error_context {
         let _ = writeln!(out, "    for r in &{result_var} {{");
         render_assertion_with_streaming(
             out,

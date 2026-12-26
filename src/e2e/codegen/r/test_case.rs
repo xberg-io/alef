@@ -71,6 +71,14 @@ pub(super) fn render_test_case(
         e2e_config.effective_fields_array(call_config),
         &std::collections::HashSet::new(),
     )
+    .with_list_result(
+        call_config,
+        "r",
+        crate::e2e::codegen::call_ir::CallIr {
+            functions: &[],
+            type_defs,
+        },
+    )
     .with_ir_fields(ir_reachable_fields, ir_known_excluded_fields, ir_optional_fields);
     let field_resolver = &call_field_resolver;
     // Resolve `function` via the R override when present. The default

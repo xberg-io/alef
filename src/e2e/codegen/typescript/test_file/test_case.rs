@@ -92,7 +92,7 @@ pub(in crate::e2e::codegen::typescript::test_file) fn render_test_case(
         // detector and the `is_known_via_sibling_field_config` acceptance it feeds — it cannot
         // change an emitted accessor. ~keep
         e2e_config.effective_fields_method_calls(call_config),
-    )
+    ).with_list_result(call_config, lang, crate::e2e::codegen::call_ir::CallIr { functions, type_defs })
     .with_ir_result_fields(FieldResolver::ir_result_field_facts(type_defs, lang), call_root_type.clone())
     // Anchored at the same declared return type, so a crossing this generator refuses can be
     // named against the IR's real union type rather than re-derived from the path's shape.

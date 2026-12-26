@@ -21,8 +21,19 @@ pub(super) fn json_path_expr_with(
     {
         return expression;
     }
-    let segments: Vec<&str> = field_path.split('.').collect();
     let mut expr = result_var.to_string();
+    let mut field_path = field_path;
+    // An element of a list result: index the parsed root array before walking any keys.
+    if let Some((indices, rest)) = field_resolver.list_element_split(field_path) {
+        for index in indices.split(['[', ']']).filter(|part| !part.is_empty()) {
+            expr = format!("{expr}.array.items[{index}]");
+        }
+        if rest.is_empty() {
+            return expr;
+        }
+        field_path = rest;
+    }
+    let segments: Vec<&str> = field_path.split('.').collect();
     let mut owner_path = anchor_prefix.to_string();
     for seg in &segments {
         let bare = seg.split('[').next().unwrap_or(seg);

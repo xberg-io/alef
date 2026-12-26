@@ -117,6 +117,11 @@ pub(in crate::e2e::codegen::go) fn build_call_field_resolver_with_facts(
         e2e_config.effective_fields_array(call_config),
         &std::collections::HashSet::new(),
     )
+    .with_list_result(
+        call_config,
+        LANG,
+        crate::e2e::codegen::call_ir::CallIr { functions, type_defs },
+    )
     .with_display_as_text_fields(e2e_config.effective_fields_display_as_text(call_config).clone())
     .with_ir_collection_map(facts.ir_collection_fields.clone(), call_root_type.clone())
     .with_ir_enum_map(facts.ir_enum_fields.clone(), call_root_type.clone())

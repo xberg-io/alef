@@ -140,6 +140,14 @@ fn render_test_function(
         e2e_config.effective_result_fields(call_config),
         e2e_config.effective_fields_array(call_config),
         &std::collections::HashSet::new(),
+    )
+    .with_list_result(
+        call_config,
+        "brew",
+        crate::e2e::codegen::call_ir::CallIr {
+            functions: &[],
+            type_defs: &[],
+        },
     );
     let field_resolver = &call_field_resolver;
 

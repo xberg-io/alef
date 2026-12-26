@@ -24,7 +24,7 @@ use std::collections::{HashMap, HashSet};
 use crate::core::ir::TypeDef;
 use crate::e2e::codegen::call_ir::named_type;
 
-use super::parse::{parse_path, segment_name};
+use super::parse::{segment_name, walk_path};
 use super::types::IrCollectionMap;
 
 /// Build the `(type, field) -> is-Vec` / `(type, field) -> next type` maps [`IrCollectionMap`]
@@ -132,7 +132,7 @@ pub(super) fn is_collection_path(map: &impl MetadataView<IrCollectionMap>, path:
 /// Tagged-union renderers use this after narrowing a variant to its payload type, since a
 /// struct-only walk from `root_type` cannot cross the enum boundary itself. ~keep
 pub(super) fn is_collection_path_from(map: &impl MetadataView<IrCollectionMap>, root: &str, path: &str) -> bool {
-    let segments = parse_path(path);
+    let segments = walk_path(path);
     let Some((last, prefix)) = segments.split_last() else {
         return false;
     };
@@ -170,7 +170,7 @@ pub(super) fn is_collection_path_from(map: &impl MetadataView<IrCollectionMap>, 
 /// reject" — exactly the same fallback every other IR oracle in this module uses.
 pub(super) fn element_type_at_path(map: &impl MetadataView<IrCollectionMap>, path: &str) -> Option<String> {
     let root = map.root()?;
-    let segments = parse_path(path);
+    let segments = walk_path(path);
     let mut owner = root;
     for segment in &segments {
         let name = segment_name(segment)?;
@@ -209,7 +209,7 @@ pub(super) fn has_non_string_scalar_elements_at_path(
     let Some(root) = map.root() else {
         return false;
     };
-    let segments = parse_path(path);
+    let segments = walk_path(path);
     let Some((last, prefix)) = segments.split_last() else {
         return false;
     };

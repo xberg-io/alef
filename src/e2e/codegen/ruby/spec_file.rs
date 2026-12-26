@@ -112,6 +112,11 @@ pub(super) fn render_spec_file(
                 e2e_config.effective_fields_array(fixture_call),
                 &std::collections::HashSet::new(),
             )
+            .with_list_result(
+                fixture_call,
+                "ruby",
+                crate::e2e::codegen::call_ir::CallIr { functions, type_defs },
+            )
             .with_enum_fields(e2e_config.effective_fields_enum(fixture_call).clone())
             .with_display_as_text_fields(e2e_config.effective_fields_display_as_text(fixture_call).clone())
             .with_ir_enum_map(FieldResolver::ir_enum_fields(type_defs, enums), call_root_type.clone())

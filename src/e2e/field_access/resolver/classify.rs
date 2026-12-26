@@ -8,7 +8,7 @@ use super::super::ir_collection::is_collection_path;
 use super::super::leaf_anchor::LeafAnchor;
 use super::super::optional_fields::OptionalFieldSet;
 use super::super::parse::{
-    normalize_indices_to_wildcards, normalize_numeric_indices, parse_path, strip_numeric_indices,
+    normalize_indices_to_wildcards, normalize_numeric_indices, parse_path, split_root_indices, strip_numeric_indices,
 };
 use super::super::types::{FieldResolver, JsonNavStep, PathSegment, StringyField};
 use std::borrow::Cow;
@@ -29,6 +29,12 @@ impl FieldResolver {
         }
         let resolved = self.resolve(fixture_field);
         self.display_as_text_fields.contains(resolved)
+    }
+
+    /// The leading indices and element-relative remainder of a path that starts at an element of
+    /// a list result. `None` for every other path, and for more indices than the list nests.
+    pub(crate) fn list_element_split<'a>(&self, path: &'a str) -> Option<(&'a str, &'a str)> {
+        split_root_indices(path).filter(|(indices, _)| indices.matches('[').count() <= self.list_result_depth)
     }
 
     /// Resolve a fixture field path to the actual struct path.
@@ -473,6 +479,9 @@ impl FieldResolver {
             return false;
         }
         let resolved = self.resolve(fixture_field);
+        if let Some((_, rest)) = self.list_element_split(resolved) {
+            return rest.is_empty() || self.is_valid_for_result(rest);
+        }
         let first_segment = resolved.split('.').next().unwrap_or(resolved);
         let first_segment = first_segment.split('[').next().unwrap_or(first_segment);
 
@@ -558,6 +567,13 @@ impl FieldResolver {
             return None;
         }
         let resolved = self.resolve(fixture_field);
+        if let Some((_, rest)) = self.list_element_split(resolved) {
+            return if rest.is_empty() {
+                Some(true)
+            } else {
+                self.result_field_oracle_knows(rest)
+            };
+        }
         let first_segment = resolved.split('.').next().unwrap_or(resolved);
         let first_segment = first_segment.split('[').next().unwrap_or(first_segment);
         // The anchored oracle answers first and last: when the call's own result type is known,
@@ -836,6 +852,12 @@ impl FieldResolver {
     /// removes the need for that workaround everywhere.
     pub fn is_array(&self, field: &str) -> bool {
         if self.array_fields.contains(field) {
+            return true;
+        }
+        // An element of a nested list is itself a list.
+        if let Some((indices, "")) = self.list_element_split(self.resolve(field))
+            && indices.matches('[').count() < self.list_result_depth
+        {
             return true;
         }
         let relative = self.result_relative_path(field);

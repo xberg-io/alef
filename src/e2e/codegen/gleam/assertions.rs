@@ -302,7 +302,9 @@ pub(super) fn render_assertion(
             }
             found
         };
-        if has_index {
+        // Gleam has no index syntax, so a bare element of a list result is as inexpressible as
+        // a field below one. ~keep
+        if has_index || field_resolver.list_element_split(f).is_some() {
             let _ = writeln!(
                 out,
                 "  // skipped: {}",

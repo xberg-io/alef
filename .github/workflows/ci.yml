@@ -371,6 +371,9 @@ jobs:
       - name: Typed enum and config arguments in C and Zig snippets
         if: runner.os != 'Windows'
         run: mise run test:run -- --test snippet_typed_args_native -- --ignored --nocapture
+      - name: Generated assertions on list elements run in C, Go, Python, Rust and Zig
+        if: runner.os != 'Windows'
+        run: mise run test:run -- --test e2e_list_element_assertions -- --ignored --nocapture
       # The generated Kotlin/Native bindings are compiled and run with the compiler version their
       # Gradle build asks for. Installed here, after "Run tests", because the action also replaces
       # `kotlinc`, which that step pins separately. The two versions must differ: the action reuses a cached
