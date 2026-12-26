@@ -421,6 +421,7 @@ impl FfiBridgeGenerator {
                             "ffi_serde_from_str_err.jinja",
                             crate::alef_context! {
                                 ret_ty => &ret_ty,
+                                bare_name => matches!(&method.return_type, TypeRef::Named(_)),
                             },
                         ));
                     } else {
@@ -429,6 +430,7 @@ impl FfiBridgeGenerator {
                             "ffi_sync_serde_from_str_err.jinja",
                             crate::alef_context! {
                                 ret_ty => &ret_ty,
+                                bare_name => matches!(&method.return_type, TypeRef::Named(_)),
                                 err_constructor => &err_constructor,
                             },
                         ));
@@ -499,6 +501,7 @@ impl FfiBridgeGenerator {
                             wrapper => spec.wrapper_name(),
                             method_name => name,
                             ret_ty => &ret_ty,
+                                bare_name => matches!(&method.return_type, TypeRef::Named(_)),
                         },
                     ));
                 }

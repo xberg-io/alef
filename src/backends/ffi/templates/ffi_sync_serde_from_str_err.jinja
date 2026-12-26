@@ -1,1 +1,7 @@
-serde_json::from_str::<{{ ret_ty }}>(&json).map_err(|e| {{ err_constructor }})
+serde_json::from_str::<{{ ret_ty }}>(&json){% if bare_name %}.or_else(|error| {
+    // A host may return an enum's bare variant name, which is not JSON text.
+    if json.starts_with(['{', '[', '"']) || serde_json::from_str::<serde_json::Value>(&json).is_ok() {
+        return Err(error);
+    }
+    serde_json::from_value::<{{ ret_ty }}>(serde_json::Value::String(json.clone())).map_err(|_| error)
+}){% endif %}.map_err(|e| {{ err_constructor }})
