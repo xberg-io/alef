@@ -240,8 +240,8 @@ fn an_enum_beside_a_borrowed_struct_is_decoded_instead_of_converted() {
     for binding in [
         "let mut changed_core: sample::Role = ",
         "&mut changed_core",
-        "let mut cleared_unwrapped = cleared_core.unwrap_or_default();",
-        "&mut cleared_unwrapped",
+        "let mut cleared_core: Option<sample::Role> = ",
+        "cleared_core.as_mut()",
     ] {
         assert!(output.contains(binding), "{binding} is missing from {output}");
     }

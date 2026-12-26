@@ -147,7 +147,7 @@ pub(super) fn apply_default_param_substitutions(
                 let php_name = crate::codegen::naming::to_php_name(&param.name);
                 if param.is_ref {
                     if param.is_mut {
-                        format!("&mut {php_name}_unwrapped")
+                        format!("{php_name}_core.get_or_insert_default()")
                     } else {
                         format!("&{php_name}_core.unwrap_or_default()")
                     }
@@ -222,14 +222,9 @@ pub(super) fn gen_php_serde_let_bindings(
                                 core_path => crate::codegen::generators::type_paths::resolve_type_path_opt(name, core_import, type_paths),
                                 core_import => core_import,
                                 name => name,
+                                is_mut => p.is_mut,
                             },
                         ));
-                        if p.is_mut {
-                            out.push_str(&crate::backends::php::template_env::render(
-                                "php_optional_mut_unwrap_binding.jinja",
-                                crate::alef_context! { php_name => &php_param_name },
-                            ));
-                        }
                     } else {
                         out.push_str(&crate::backends::php::template_env::render(
                             "php_serde_ref_named_let_binding.jinja",
