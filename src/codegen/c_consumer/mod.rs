@@ -87,7 +87,7 @@ pub fn error_code_type(prefix: &str) -> String {
 }
 
 /// Whether a Rust type name already starts with the PascalCase `[ffi] prefix`, so prepending the
-/// export prefix would spell it twice (`XBERGXbergError`).
+/// export prefix would spell it twice (`KITKitError`).
 pub fn carries_type_prefix(prefix: &str, name: &str) -> bool {
     name.strip_prefix(&prefix.to_pascal_case())
         .is_some_and(|rest| !rest.starts_with(|next: char| next.is_lowercase()))
