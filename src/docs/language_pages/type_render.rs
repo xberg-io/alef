@@ -122,7 +122,7 @@ fn push_field_table(out: &mut String, ty: &TypeDef, lang: Language, api: &ApiSur
             } else if lang == Language::Node {
                 // ~keep napi declares an optional object property as `name?: T`; `doc_type`'s
                 // `T | null` describes an `Option`'s value, not this property's optionality.
-                let (base, optional) = node_field_type(field, ty, ffi_prefix);
+                let (base, optional) = node_field_type(field, ty, &api.enums, ffi_prefix);
                 if optional {
                     fname.push('?');
                 }

@@ -473,7 +473,7 @@ fn gen_new_method(
         .filter(|field| field.cfg.is_none())
         .filter_map(|field| {
             let mapped = map_fn(&field.ty);
-            let default = serde_default::wasm_default(typ, field, prefix, &mapped, class_type_names)?;
+            let default = serde_default::wasm_default(typ, field, prefix, &mapped, class_type_names, &mapper.enums)?;
             let suffix = if field.optional {
                 default.or_suffix()?
             } else {

@@ -88,6 +88,8 @@ pub struct ConversionConfig<'a> {
     /// `Default`, is represented as `Option<T>` and filled with that default when omitted.
     /// See `codegen::serde_default`. Used by NAPI. ~keep
     pub optionalize_serde_defaults: bool,
+    /// The enums a serde default may name a variant of; without them such a field stays required.
+    pub serde_default_enums: &'a [crate::core::ir::EnumDef],
     /// When true, Json (serde_json::Value) fields are mapped to String in the binding layer.
     /// Core→binding uses `.to_string()`, binding→core uses `Default::default()` (lossy).
     /// Used by PHP where serde_json::Value can't cross the extension boundary.
@@ -341,7 +343,7 @@ impl<'a> ConversionConfig<'a> {
         if !self.optionalize_serde_defaults {
             return None;
         }
-        crate::codegen::serde_default::rust_default(owner, field, self.type_name_prefix)
+        crate::codegen::serde_default::rust_default(owner, field, self.type_name_prefix, self.serde_default_enums)
     }
 
     /// NAPI follows regular field optionality; Duration-only policies retain defaulted timeouts. ~keep

@@ -71,8 +71,8 @@ fn bare_serde_default_is_optional_without_optionalizing_required_sibling() {
         ..Default::default()
     };
 
-    assert!(!napi_field_is_optional(&llm, &typ));
-    assert!(napi_field_is_optional(&alt_text, &typ));
+    assert!(!napi_field_is_optional(&llm, &typ, &[]));
+    assert!(napi_field_is_optional(&alt_text, &typ, &[]));
 
     let rendered = gen_struct(
         &typ,
@@ -124,7 +124,7 @@ fn legacy_constructor_fields_preserve_required_napi_fields() {
         let typ = legacy_cell(has_default);
         for (field, expected) in typ.fields.iter().zip([false, false, true, true]) {
             assert_eq!(
-                napi_field_is_optional(field, &typ),
+                napi_field_is_optional(field, &typ, &[]),
                 expected,
                 "{} default={has_default}",
                 field.name
@@ -201,7 +201,7 @@ fn legacy_constructor_fields_with_defaults_stay_optional_in_napi_structs() {
         let typ = defaulted_legacy_cell(has_default);
         for (field, expected) in typ.fields.iter().zip(expected) {
             assert_eq!(
-                napi_field_is_optional(field, &typ),
+                napi_field_is_optional(field, &typ, &[]),
                 expected,
                 "{} default={has_default}",
                 field.name
@@ -272,7 +272,7 @@ fn default_without_legacy_constructor_keeps_optional_napi_fields() {
             has_default,
             ..Default::default()
         };
-        assert_eq!(napi_field_is_optional(&field, &owner), has_default);
+        assert_eq!(napi_field_is_optional(&field, &owner, &[]), has_default);
     }
 }
 
@@ -291,7 +291,7 @@ fn non_enum_bare_default_is_optional() {
         ..Default::default()
     };
 
-    assert!(napi_field_is_optional(&field, &typ));
+    assert!(napi_field_is_optional(&field, &typ, &[]));
 }
 
 /// A field's `#[napi(js_name = ...)]` must come from casing policy alone, never from

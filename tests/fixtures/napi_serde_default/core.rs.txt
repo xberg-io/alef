@@ -78,3 +78,73 @@ pub fn from_serde(target_lang: String) -> String {
     let payload = serde_json::json!({ "target_lang": target_lang });
     serde_json::from_value::<TranslationConfig>(payload).map(describe).unwrap_or_default()
 }
+
+/// Default functions naming values a binding cannot spell as `Enum::Variant`: the fields stay
+/// required and the crate still compiles.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum Mixed {
+    Fast,
+    Custom { name: String },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type")]
+pub enum Tagged {
+    Fast,
+    Slow,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Loose {
+    Nothing,
+    Text(String),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ShapedConfig {
+    #[serde(default = "default_mixed")]
+    pub mixed: Mixed,
+    #[serde(default = "default_tagged")]
+    pub tagged: Tagged,
+    #[serde(default = "default_loose")]
+    pub loose: Loose,
+    #[serde(default = "default_mixed_list")]
+    pub mixed_list: Vec<Mixed>,
+    #[serde(default = "default_mode_list")]
+    pub mode_list: Vec<Mode>,
+    #[serde(default = "default_small")]
+    pub small: Limits,
+}
+
+impl Limits {
+    pub const SMALL: Limits = Limits { depth: 1 };
+}
+
+fn default_mixed() -> Mixed {
+    Mixed::Fast
+}
+
+fn default_tagged() -> Tagged {
+    Tagged::Fast
+}
+
+fn default_loose() -> Loose {
+    Loose::Nothing
+}
+
+fn default_mixed_list() -> Vec<Mixed> {
+    vec![Mixed::Fast]
+}
+
+fn default_mode_list() -> Vec<Mode> {
+    vec![Mode::Fast]
+}
+
+fn default_small() -> Limits {
+    Limits::SMALL
+}
+
+pub fn describe_shaped(config: ShapedConfig) -> String {
+    serde_json::to_string(&config).unwrap_or_default()
+}

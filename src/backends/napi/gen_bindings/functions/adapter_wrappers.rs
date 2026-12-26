@@ -43,6 +43,7 @@ fn adapter_params(
     adapter: &crate::core::config::AdapterConfig,
     core_crate: &str,
     types: &[crate::core::ir::TypeDef],
+    enums: &[crate::core::ir::EnumDef],
 ) -> (Vec<String>, Vec<String>, String) {
     let owner_type = adapter.owner_type.as_deref().unwrap_or_default();
     let js_owner_type = format!("Js{owner_type}");
@@ -102,8 +103,9 @@ fn adapter_params(
                     ];
 
                     let js_struct_name = format!("Js{param_ty_name}");
-                    let is_field_optional_in_js = crate::backends::napi::napi_field_is_optional(first_field, ty_def)
-                        && !matches!(&first_field.ty, crate::core::ir::TypeRef::Optional(_));
+                    let is_field_optional_in_js =
+                        crate::backends::napi::napi_field_is_optional(first_field, ty_def, enums)
+                            && !matches!(&first_field.ty, crate::core::ir::TypeRef::Optional(_));
                     let wrapped_field_value = if is_field_optional_in_js {
                         format!("Some({})", field_name)
                     } else {
@@ -209,6 +211,7 @@ fn adapter_params(
 pub(in crate::backends::napi::gen_bindings) fn gen_adapter_declarations(
     adapters: &[crate::core::config::AdapterConfig],
     types: &[crate::core::ir::TypeDef],
+    enums: &[crate::core::ir::EnumDef],
     bigint: bool,
 ) -> String {
     adapters
@@ -218,7 +221,7 @@ pub(in crate::backends::napi::gen_bindings) fn gen_adapter_declarations(
         })
         .map(|adapter| {
             // Only the parameter list is used, which does not depend on the core crate name.
-            let (params, _, _) = adapter_params(adapter, "core", types);
+            let (params, _, _) = adapter_params(adapter, "core", types, enums);
             let params: Vec<String> = params
                 .iter()
                 .filter_map(|param| param.split_once(": "))
@@ -257,6 +260,7 @@ pub(in crate::backends::napi::gen_bindings) fn gen_adapter_wrapper(
     adapter: &crate::core::config::AdapterConfig,
     core_crate: &str,
     types: &[crate::core::ir::TypeDef],
+    enums: &[crate::core::ir::EnumDef],
     inputs: Option<&crate::backends::napi::gen_bindings::containers::ContainerContext>,
 ) -> anyhow::Result<String> {
     use crate::core::config::AdapterPattern;
@@ -269,7 +273,7 @@ pub(in crate::backends::napi::gen_bindings) fn gen_adapter_wrapper(
         )
     });
 
-    let (param_parts, param_conversions, core_params_list) = adapter_params(adapter, core_crate, types);
+    let (param_parts, param_conversions, core_params_list) = adapter_params(adapter, core_crate, types, enums);
 
     let param_conversions = param_conversions
         .into_iter()
@@ -374,7 +378,7 @@ mod tests {
     fn streaming_wrapper_selects_on_consumer_close() {
         let adapter = streaming_adapter();
 
-        let body = gen_adapter_wrapper(&adapter, "my_crate", &[], None).expect("valid adapter");
+        let body = gen_adapter_wrapper(&adapter, "my_crate", &[], &[], None).expect("valid adapter");
 
         assert!(
             body.contains("_ = tx.closed() => break,"),

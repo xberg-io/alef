@@ -323,7 +323,8 @@ impl ContainerContext {
         if nested_optional && matches!(direction, Direction::FromCore) {
             source = format!("({source}).flatten()");
         }
-        let binding_optional = !provided && super::types::napi_field_is_optional(field, typ);
+        let binding_optional =
+            !provided && super::types::napi_field_is_optional(field, typ, config.serde_default_enums);
         let missing_default = !field.optional
             && !matches!(field.ty, TypeRef::Optional(_))
             && binding_optional

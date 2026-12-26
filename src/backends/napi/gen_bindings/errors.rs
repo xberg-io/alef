@@ -309,7 +309,7 @@ pub(super) fn gen_dts(
                         other => other,
                     });
                     lines.extend(format_jsdoc(&field.doc, "  "));
-                    let is_optional = super::types::napi_field_is_optional(field, typ);
+                    let is_optional = super::types::napi_field_is_optional(field, typ, &api.enums);
                     if is_optional {
                         lines.push(format!("  readonly {js_name}?: {ts_ty}"));
                     } else {

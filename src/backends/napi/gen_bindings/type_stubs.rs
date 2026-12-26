@@ -63,6 +63,7 @@ pub(super) fn generate(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow
     content.push_str(&super::functions::gen_adapter_declarations(
         &config.adapters,
         &api.types,
+        &api.enums,
         bigint,
     ));
     if !config.components.is_empty() {

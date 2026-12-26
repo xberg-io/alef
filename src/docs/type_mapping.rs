@@ -553,8 +553,13 @@ pub(crate) fn doc_primitive(p: &PrimitiveType, lang: Language) -> String {
 /// `gen_dts`/`gen_struct` use, so the page cannot mark a property optional that the binding
 /// declares required, or vice versa. Returns the base value type (with one `Optional` layer
 /// stripped, matching that emitter) and whether the name carries the `?` marker. ~keep
-pub(crate) fn node_field_type(field: &FieldDef, owner: &TypeDef, ffi_prefix: &str) -> (String, bool) {
-    let optional = crate::backends::napi::napi_field_is_optional(field, owner);
+pub(crate) fn node_field_type(
+    field: &FieldDef,
+    owner: &TypeDef,
+    enums: &[crate::core::ir::EnumDef],
+    ffi_prefix: &str,
+) -> (String, bool) {
+    let optional = crate::backends::napi::napi_field_is_optional(field, owner, enums);
     let base = match &field.ty {
         TypeRef::Optional(inner) => doc_type(inner, Language::Node, ffi_prefix),
         other => doc_type(other, Language::Node, ffi_prefix),

@@ -33,4 +33,6 @@ assert.deepStrictEqual(set, {
   tags: [],
   limits: { depth: 4 },
 });
+// A default the binding cannot spell leaves the field required.
+assert.throws(() => binding.describeShaped({}), /mixed/i);
 console.log("serde defaults: passed");

@@ -128,6 +128,7 @@ impl Backend for WasmBackend {
         );
         let mapper = WasmMapper::new(type_overrides, prefix.clone())
             .with_text_value_enums(text_value_enum_names.clone())
+            .with_enums(api.enums.clone())
             .with_class_types(helpers::class_type_names(api, &exclude_types))
             .with_options_constructors(wasm_config.is_some_and(|c| c.options_constructors));
         let core_import = config.core_import_for_language(Language::Wasm);

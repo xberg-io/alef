@@ -74,7 +74,7 @@ fn container_default_keeps_legacy_config_fields_optional() {
     for typ in &api.types {
         for field in &typ.fields {
             assert_eq!(
-                super::napi_field_is_optional(field, typ),
+                super::napi_field_is_optional(field, typ, &[]),
                 typ.serde_container_default,
                 "{}.{}",
                 typ.name,

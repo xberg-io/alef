@@ -34,10 +34,11 @@ pub(super) use opaque_methods::{
 /// optional. Explicit container defaults and types without constructor history still permit
 /// sparse input fields.
 /// e2e field resolution shares this predicate so its property accesses agree with the binding.
-pub(crate) fn napi_field_is_optional(field: &FieldDef, owner: &TypeDef) -> bool {
+pub(crate) fn napi_field_is_optional(field: &FieldDef, owner: &TypeDef, enums: &[EnumDef]) -> bool {
     let policy = crate::codegen::conversions::ConversionConfig {
         optionalize_defaults: true,
         optionalize_serde_defaults: true,
+        serde_default_enums: enums,
         ..Default::default()
     };
     matches!(field.ty, TypeRef::Optional(_)) || field.optional || policy.field_is_optionalized(owner, field)
@@ -128,12 +129,12 @@ enum Float32Field {
     OptionalVec,
 }
 
-fn float32_field_shape(field: &FieldDef, owner: &TypeDef) -> Option<Float32Field> {
+fn float32_field_shape(field: &FieldDef, owner: &TypeDef, enums: &[EnumDef]) -> Option<Float32Field> {
     let inner = match &field.ty {
         TypeRef::Optional(inner) => inner.as_ref(),
         other => other,
     };
-    let optional = napi_field_is_optional(field, owner);
+    let optional = napi_field_is_optional(field, owner, enums);
     if let TypeRef::Vec(vi) = inner
         && crate::backends::napi::type_map::is_f32_vec(vi)
     {
@@ -207,7 +208,7 @@ pub(super) fn gen_struct(
             _ => false,
         });
 
-    let has_float32_field = binding_fields(&typ.fields).any(|f| float32_field_shape(f, typ).is_some());
+    let has_float32_field = binding_fields(&typ.fields).any(|f| float32_field_shape(f, typ, enums).is_some());
     let carried_fields: Vec<&FieldDef> = crate::codegen::skipped_fields::carried_skipped_fields(typ).collect();
     let manual_object = !carried_fields.is_empty();
 
@@ -286,7 +287,7 @@ pub(super) fn gen_struct(
             }
             _ => (map_bytes_field_type(&field.ty), false),
         };
-        let field_type = if napi_field_is_optional(field, typ) && !already_optional {
+        let field_type = if napi_field_is_optional(field, typ, enums) && !already_optional {
             format!("Option<{base_type}>")
         } else {
             base_type
@@ -322,7 +323,7 @@ pub(super) fn gen_struct(
             }
             v
         };
-        let float32_shape = float32_field_shape(field, typ);
+        let float32_shape = float32_field_shape(field, typ, enums);
         let mut attrs = if !napi_attr_inner.is_empty() {
             vec![format!("napi({})", napi_attr_inner.join(", "))]
         } else {
@@ -373,7 +374,7 @@ pub(super) fn gen_struct(
         let skip_cfg_bridge_field = field.cfg.is_some() && !never_skip_cfg_field_names.contains(&field.name);
         if has_serde && (is_opaque_field || skip_cfg_bridge_field) {
             attrs.push("serde(skip)".to_string());
-        } else if has_serde && crate::codegen::serde_default::rust_default(typ, field, prefix).is_some() {
+        } else if has_serde && crate::codegen::serde_default::rust_default(typ, field, prefix, enums).is_some() {
             // A struct that reaches the core as JSON must leave the key out, not send `null`.
             attrs.push("serde(skip_serializing_if = \"Option::is_none\")".to_string());
         }
@@ -447,7 +448,7 @@ pub(super) fn gen_struct(
         let mut clone_fields: Vec<String> = fields
             .iter()
             .map(|field| {
-                let expr = float32_field_shape(field, typ).map_or_else(
+                let expr = float32_field_shape(field, typ, enums).map_or_else(
                     || format!("self.{}.clone()", field.name),
                     |shape| float32_clone_expr(&field.name, shape),
                 );
@@ -457,7 +458,7 @@ pub(super) fn gen_struct(
         let mut default_fields: Vec<String> = fields
             .iter()
             .map(|field| {
-                let expr = float32_field_shape(field, typ)
+                let expr = float32_field_shape(field, typ, enums)
                     .map_or_else(|| "Default::default()".to_string(), float32_default_expr);
                 format!("            {}: {expr},", field.name)
             })

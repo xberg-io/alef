@@ -60,10 +60,10 @@ impl OptionalityRule {
         }
     }
 
-    fn applies_to(self, field: &FieldDef, owner: &TypeDef) -> bool {
+    fn applies_to(self, field: &FieldDef, owner: &TypeDef, enums: &[EnumDef]) -> bool {
         match self {
             Self::DeclaredType => field.optional,
-            Self::Napi => crate::backends::napi::napi_field_is_optional(field, owner),
+            Self::Napi => crate::backends::napi::napi_field_is_optional(field, owner, enums),
         }
     }
 }
@@ -107,7 +107,7 @@ pub(super) fn build_go_ir_result_field_map(
         .filter(|definition| emitted.structs.contains(definition.name.as_str()))
     {
         for field in binding_fields(&type_def.fields) {
-            record_ir_result_field(&mut map, type_def, field, rule, &names);
+            record_ir_result_field(&mut map, type_def, field, rule, &names, enums);
         }
     }
     for enum_def in enums
@@ -179,6 +179,7 @@ fn record_ir_result_field(
     field: &FieldDef,
     rule: OptionalityRule,
     names: &GoFieldTypeNames<'_>,
+    enum_defs: &[EnumDef],
 ) {
     map.declared_fields
         .entry(type_def.name.clone())
@@ -194,7 +195,7 @@ fn record_ir_result_field(
             .or_default()
             .insert(field.name.clone());
     }
-    if rule.applies_to(field, type_def) {
+    if rule.applies_to(field, type_def, enum_defs) {
         map.optional_fields
             .entry(type_def.name.clone())
             .or_default()

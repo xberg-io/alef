@@ -572,6 +572,7 @@ impl Backend for NapiBackend {
                 adapter,
                 &core_import,
                 &api.types,
+                &api.enums,
                 Some(&containers),
             )?);
         }
@@ -643,6 +644,7 @@ impl Backend for NapiBackend {
             bytes_fields_are_owned_vec: true,
             optionalize_defaults: true,
             optionalize_serde_defaults: true,
+            serde_default_enums: &api.enums,
             option_duration_on_defaults: true,
             include_cfg_metadata: true,
             opaque_types: Some(&opaque_types),

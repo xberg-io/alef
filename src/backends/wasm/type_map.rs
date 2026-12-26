@@ -10,6 +10,8 @@ pub struct WasmMapper {
     /// Display-text unions that also keep a lossless `JsValue` companion on every field that
     /// holds one. See `crate::codegen::conversions::helpers::text_value_companion`.
     pub text_value_enums: AHashSet<String>,
+    /// The public enums, so a constructor default can tell which variants it may name.
+    pub enums: Vec<crate::core::ir::EnumDef>,
     /// Struct types emitted as classes. An argument of one of them does not take the caller's handle.
     pub class_types: AHashSet<String>,
     /// `[crates.wasm] options_constructors`: a type with a `Default` is constructed from one object.
@@ -24,7 +26,13 @@ impl WasmMapper {
             text_value_enums: AHashSet::new(),
             class_types: AHashSet::new(),
             options_constructors: false,
+            enums: Vec::new(),
         }
+    }
+
+    pub fn with_enums(mut self, enums: Vec<crate::core::ir::EnumDef>) -> Self {
+        self.enums = enums;
+        self
     }
 
     pub fn with_class_types(mut self, names: AHashSet<String>) -> Self {

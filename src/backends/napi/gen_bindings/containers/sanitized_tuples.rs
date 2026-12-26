@@ -40,7 +40,7 @@ pub(super) fn wrap_elements(mut generated: String, typ: &TypeDef, config: &Conve
                 source => format!("val.{}{flattened}", field.name),
                 wrapper => wrapper,
                 optional => field.optional || nullable,
-                some => !field.optional && !nullable && napi_field_is_optional(field, typ),
+                some => !field.optional && !nullable && napi_field_is_optional(field, typ, config.serde_default_enums),
             },
         );
         let binding_name = config.binding_field_name_owned(&typ.name, &field.name);
