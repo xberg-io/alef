@@ -363,7 +363,7 @@ jobs:
         run: mise run test:run -- --test backends_swift_excluded_feature_native -- --ignored --nocapture
       - name: Generated Ruby specs pass poly lint
         run: mise run test:run -- --test e2e_ruby_lint_native -- --ignored --nocapture
-      - name: NativeCancellationToken cancellation in Java
+      - name: NativeCancellationToken cancellation and parameter widths in Java
         run: mise run test:run -- --test java_cancel_native -- --ignored --nocapture
       - name: CancellationToken cancellation in C#
         run: mise run test:run -- --test csharp_cancel_native -- --ignored --nocapture

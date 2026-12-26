@@ -1,0 +1,41 @@
+
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+pub enum Role {
+    Query,
+    Passage,
+}
+
+// More integer arguments than there are registers, so the last ones are read off the stack.
+#[allow(clippy::too_many_arguments)]
+pub fn widths(
+    n1: u64, n2: u64, n3: u64, n4: u64, n5: u64, n6: u64, n7: u64, n8: u64,
+    flag: bool, tiny: u8, signed: i8, medium: u16, short_one: i16, count: u32, role: Role, last: u32,
+) -> String {
+    format!("{n1}{n2}{n3}{n4}{n5}{n6}{n7}{n8} {flag} {tiny} {signed} {medium} {short_one} {count} {role:?} {last}")
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn widths_later(
+    n1: u64, n2: u64, n3: u64, n4: u64, n5: u64, n6: u64, n7: u64, n8: u64,
+    flag: bool, tiny: u8, medium: u16, role: Role, last: u32,
+) -> Result<String, NapError> {
+    Ok(format!("{n1}{n2}{n3}{n4}{n5}{n6}{n7}{n8} {flag} {tiny} {medium} {role:?} {last}"))
+}
+
+pub fn absent_widths(
+    flag: Option<bool>, tiny: Option<u8>, medium: Option<u16>, role: Option<Role>, count: Option<u32>,
+) -> String {
+    format!("{flag:?} {tiny:?} {medium:?} {role:?} {count:?}")
+}
+
+pub struct Scale;
+
+impl Scale {
+    pub fn new() -> Self {
+        Scale
+    }
+
+    pub fn weigh(&self, flag: bool, tiny: u8, medium: u16, role: Role) -> String {
+        format!("{flag} {tiny} {medium} {role:?}")
+    }
+}

@@ -45,12 +45,15 @@ const POM: &str = r#"<project xmlns="http://maven.apache.org/POM/4.0.0">
 </project>
 "#;
 
-#[test]
-#[ignore = "requires Cargo FFI dependencies, a JDK 25 and Maven"]
-fn native_cancellation_token_cancels_running_calls_in_java() {
+const WIDTHS: &str = include_str!("fixtures/java_param_widths/widths.rs.txt");
+const WIDTHS_PROBE: &str = include_str!("fixtures/java_param_widths/Probe.java");
+
+/// Generate and compile the Java package over `sources`, run `probe` against the FFI library and
+/// return what it printed.
+fn run_probe(sources: &str, probe: &str) -> String {
     let directory = tempfile::tempdir().expect("native fixture");
     let root = directory.path();
-    let (api, config) = ffi_cancel::prepare(root, &format!("{SHAPES}{WRAPPERS}"));
+    let (api, config) = ffi_cancel::prepare(root, sources);
     let library = ffi_cancel::build_library(root, &api, &config);
 
     let project = root.join("probe");
@@ -60,7 +63,7 @@ fn native_cancellation_token_cancels_running_calls_in_java() {
         let name = file.path.file_name().expect("Java file name");
         write(&project.join("src/sample").join(name), &file.content);
     }
-    write(&project.join("src/Probe.java"), PROBE);
+    write(&project.join("src/Probe.java"), probe);
     write(&project.join("pom.xml"), POM);
     run(alef::core::tool_command("mvn")
         .args(["--batch-mode", "--quiet", "compile", "dependency:build-classpath"])
@@ -72,12 +75,26 @@ fn native_cancellation_token_cancels_running_calls_in_java() {
         std::iter::once(project.join("target/classes")).chain(std::env::split_paths(dependencies.trim())),
     )
     .expect("classpath entries");
-    // The probe starts calls that run for a minute unless cancellation works, and gives up sooner.
-    let output = run(alef::core::tool_command("java")
+    run(alef::core::tool_command("java")
         .arg("--enable-native-access=ALL-UNNAMED")
         .arg(format!("-Dsample_ffi.library.path={}", library.display()))
         .arg("-cp")
         .arg(classpath)
-        .arg("Probe"));
+        .arg("Probe"))
+}
+
+#[test]
+#[ignore = "requires Cargo FFI dependencies, a JDK 25 and Maven"]
+fn native_cancellation_token_cancels_running_calls_in_java() {
+    // The probe starts calls that run for a minute unless cancellation works, and gives up sooner.
+    let output = run_probe(&format!("{SHAPES}{WRAPPERS}"), PROBE);
     assert_eq!(output.trim_end(), "cancellation: 207 checks passed");
+}
+
+/// Sync, async, cancellable and instance calls receive each narrow parameter intact (#1262).
+#[test]
+#[ignore = "requires Cargo FFI dependencies, a JDK 25 and Maven"]
+fn native_parameters_arrive_at_their_c_width_in_java() {
+    let output = run_probe(WIDTHS, WIDTHS_PROBE);
+    assert_eq!(output.trim_end(), "parameter widths: 6 checks passed");
 }

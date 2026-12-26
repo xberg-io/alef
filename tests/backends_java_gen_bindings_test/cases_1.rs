@@ -188,7 +188,7 @@ fn trait_bridge_register_downcall_passes_vtable_address() {
 }
 
 #[test]
-fn bool_function_uses_widened_long_ffi_layout_and_boolean_wrapper_result() {
+fn bool_function_passes_int_takes_a_widened_return_and_yields_boolean() {
     let api = ApiSurface {
         docs_only: Default::default(),
         unresolved_modules: Vec::new(),
@@ -257,8 +257,8 @@ fn bool_function_uses_widened_long_ffi_layout_and_boolean_wrapper_result() {
         .as_str();
 
     assert!(
-        native_lib.contains("FunctionDescriptor.of(ValueLayout.JAVA_LONG, ValueLayout.JAVA_LONG)"),
-        "bool FFI params and returns must use the widened JAVA_LONG layout, got:\n{native_lib}"
+        native_lib.contains("FunctionDescriptor.of(ValueLayout.JAVA_LONG, ValueLayout.JAVA_INT)"),
+        "a bool parameter is a C int32_t and its return stays widened to JAVA_LONG, got:\n{native_lib}"
     );
     assert!(!native_lib.contains("ValueLayout.JAVA_BOOLEAN"));
     assert!(

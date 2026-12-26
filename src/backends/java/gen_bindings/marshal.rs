@@ -95,10 +95,18 @@ pub(crate) fn gen_ffi_layout_with_enums(ty: &TypeRef, enum_names: &AHashSet<Stri
     }
 }
 
-/// C 32-bit integer parameters require `JAVA_INT`; return layouts stay widened for JBR. ~keep
+/// The layout of a downcall parameter: exactly the width of the C type the FFI crate exports.
+///
+/// Return layouts stay widened for JBR. A parameter cannot be: a slot passed on the stack is read
+/// at its C width and packed offset, so a wider one shifts every argument after it. ~keep
 fn gen_ffi_param_layout_with_enums(ty: &TypeRef, enum_names: &AHashSet<String>) -> String {
     match ty {
-        TypeRef::Primitive(PrimitiveType::U32 | PrimitiveType::I32) => "ValueLayout.JAVA_INT".to_string(),
+        TypeRef::Primitive(PrimitiveType::U8 | PrimitiveType::I8) => "ValueLayout.JAVA_BYTE".to_string(),
+        TypeRef::Primitive(PrimitiveType::U16 | PrimitiveType::I16) => "ValueLayout.JAVA_SHORT".to_string(),
+        TypeRef::Primitive(PrimitiveType::Bool | PrimitiveType::U32 | PrimitiveType::I32) => {
+            "ValueLayout.JAVA_INT".to_string()
+        }
+        TypeRef::Named(name) if enum_names.contains(name) => "ValueLayout.JAVA_INT".to_string(),
         TypeRef::Optional(inner) => gen_ffi_param_layout_with_enums(inner, enum_names),
         other => gen_ffi_layout_with_enums(other, enum_names),
     }

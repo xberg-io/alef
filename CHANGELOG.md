@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `bytes::Bytes` payload sent to Rust silently arrived as the base64 text.
 - Node: a crate whose stream bodies are all rewritten for fallible inputs no longer refers to an undeclared
   `ALEF_STREAM` and `alef_stream_cancellation` (#1261).
+- Java: downcall parameters are described at the width of the C type: `JAVA_INT` for unit enums and `bool`,
+  `JAVA_BYTE` for `u8`/`i8` and `JAVA_SHORT` for `u16`/`i16`, where they were all `JAVA_LONG` (#1262). Past the
+  argument registers a wider slot shifted every later argument.
+- Java: an instance method with a `bool` parameter passes `0`/`1` instead of failing with
+  `WrongMethodTypeException`.
 - Extraction records `#[serde_as]` on a field as a custom codec, so its wire form is no longer assumed.
 - Swift e2e: byte-buffer fields are asserted for presence and count instead of being skipped; comparing one with a
   fixture value is skipped, since `Data` cannot express it.

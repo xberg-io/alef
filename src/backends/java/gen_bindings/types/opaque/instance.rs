@@ -238,6 +238,7 @@ fn marshal_instance_param(
         }
         TypeRef::Named(type_name) => marshal_named_instance_param(out, param, type_name, context),
         TypeRef::Optional(inner) => marshal_optional_instance_param(out, inner, &param_name, &c_name, context),
+        TypeRef::Primitive(PrimitiveType::Bool) => Some(format!("({param_name} ? 1 : 0)")),
         TypeRef::Primitive(_) | TypeRef::Duration => Some(param_name),
         _ => emit_unsupported_param(out, &param_name, context),
     }
