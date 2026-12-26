@@ -26,6 +26,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gems itself and runs `bundle install`.
 - The generated `.rubocop.yml` no longer disables `Layout`, and the e2e and test-app configs are named
   `.rubocop.yml`, the only name rbcop and RuboCop read.
+- **Breaking** (Swift): a `#[serde(deny_unknown_fields)]` DTO whose private fields serde never reads (every one
+  `#[serde(skip)]` and `alef(skip)`) is now a first-class `Codable` struct instead of a `RustBridge` typealias.
+  Its strict key check is enforced by the generated decoder. Code using the opaque type's methods or passing it
+  where the `RustBridge` type is named must be updated (#1248).
+- **Breaking** (all bindings): a `thiserror` enum that is only stored as data (a field, variant payload, parameter or return
+  value, never the error type of a function) is now bound as a value enum, exactly as without the derive. It is no
+  longer emitted as an exception or error type (#1247).
+- **Breaking** (Go): a method that returns no `error` now panics on an unknown optional enum string. It used to
+  send the value as absent.
+- **Breaking** (C#): with more than one declared error type, a native failure with code 2 (unknown) now throws the crate's base
+  exception. It threw the first declared type's exception, whichever type had failed. A crate with one error type is
+  unaffected. Code catching the first type's exception for unknown failures, or reading its error properties, must
+  catch the base exception.
+- **Breaking** (Java): an `Option<u64>`, `Option<i64>`, `Option<usize>`, `Option<isize>` or `Option<Duration>` method
+  result on an opaque type is now the declared `Optional<Long>`, not `OptionalLong`.
+- **Breaking** (PHP): a required enum argument whose enum has `Default` is read as a variant name or a JSON document and otherwise
+  throws, instead of being replaced by the default. An enum outside the crate root is named by its full path.
 
 ### Added
 
@@ -58,16 +75,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Python: a runtime test that cancelling an asyncio task drops the Rust future, for functions, methods and streams on
   both async runtimes. The bridge already did so (#1244).
 
-### Changed
-
-- **Breaking** — Swift: a `#[serde(deny_unknown_fields)]` DTO whose private fields serde never reads (every one
-  `#[serde(skip)]` and `alef(skip)`) is now a first-class `Codable` struct instead of a `RustBridge` typealias.
-  Its strict key check is enforced by the generated decoder. Code using the opaque type's methods or passing it
-  where the `RustBridge` type is named must be updated (#1248).
-- **Breaking** — a `thiserror` enum that is only stored as data (a field, variant payload, parameter or return
-  value, never the error type of a function) is now bound as a value enum, exactly as without the derive. It is no
-  longer emitted as an exception or error type (#1247).
-
 ### Fixed
 
 - **Swift:** a function or type behind a feature listed in `[crates.swift] excluded_default_features`
@@ -95,18 +102,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - C ABI: the wrappers of a function taking its visitor as a parameter (`visitor_callbacks`) compile. A `String`
   result is returned as a C string instead of being typed `*mut ()`, a named result and every struct parameter
   are handles like on every other export, and a visitor passed by handle can be called. Any other return type, or
-  an async function, now fails generation.
-
-- PHP: a required enum argument whose enum has `Default` is read as a variant name or a JSON document and otherwise
-  throws, instead of being replaced by the default. An enum outside the crate root is named by its full path.
+  an async function, now fails generation
+  unless `[crates.ffi] exclude_functions` names the function.
 
 - C ABI: functions, methods and constructors taking an optional borrowed handle or enum (`Option<&T>`,
   `Option<&mut T>`) now compile, and so do constructors taking any handle.
 
-- C#: with more than one declared error type, a native failure with code 2 (unknown) now throws the crate's base
-  exception. It threw the first declared type's exception, whichever type had failed. A crate with one error type is
-  unaffected. Code catching the first type's exception for unknown failures, or reading its error properties, must
-  catch the base exception.
 - FFI: a serde type with its own `from_json` method no longer defines `{prefix}_{type}_from_json` twice. A method
   from one JSON string to `Self` now provides that symbol, so bindings that pass the type as JSON parse it with the
   method. Any other shape fails generation and says how to resolve it.
@@ -128,8 +129,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   emitting the options setter and no visitor: a result enum with no default, a context with no field that crosses the
   C ABI, a trait with no usable callback, and (Go, Java, C#) a function returning something the wrapper cannot decode.
   Go keeps its plain wrapper for such a function, with a warning, when another function runs the visitor.
-- **Breaking** (Go): a method that returns no `error` now panics on an unknown optional enum string. It used to
-  send the value as absent.
 - Java: a class with only static factories, one of them async, did not compile.
 - Node: the service API did not work. Entry points and registrations no longer also appear on the owner's class
   in `lib.rs`, so they need no `exclude` entry; `nativeRun` and friends exist without
@@ -167,9 +166,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was declared to return the type and failed when called. It now returns its own type, and a fallible async one gains
   the `NativeCancellationToken` overload (part of #1244).
 - Java: methods of opaque types did not compile, or failed when called, for an enum or optional enum parameter, an
-  optional number, `Duration` or `PathBuf` parameter, a `PathBuf` return and an optional integer return. An
-  `Option<u64>`, `Option<i64>`, `Option<usize>`, `Option<isize>` or `Option<Duration>` method result is now the declared
-  `Optional<Long>`, not `OptionalLong`.
+  optional number, `Duration` or `PathBuf` parameter, a `PathBuf` return and an optional integer return.
 - FFI: the generated crate did not compile for an optional enum parameter, an optional `Duration` parameter, or an
   async static method returning an optional number. A missing enum is `-1` and a missing duration is `u64::MAX`.
 - Java: a free function with a unit-variant enum parameter failed to load, looking for `_from_json` and `_free`
