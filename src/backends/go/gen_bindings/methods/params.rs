@@ -1,4 +1,4 @@
-use super::super::types::{cgo_type_for_primitive, primitive_max_sentinel};
+use super::super::types::{cgo_type_for_primitive, needs_omitempty_pointer, primitive_max_sentinel};
 use crate::backends::go::c_symbols;
 use crate::backends::go::type_map::go_type;
 use crate::codegen::c_consumer;
@@ -51,7 +51,11 @@ pub(in crate::backends::go::gen_bindings) fn split_bytes_inputs(api: &ApiSurface
             let field = split_bytes_field(typ)?;
             let uri = binding_fields(&typ.fields)
                 .find(|field| field.name == "uri" && field.ty == TypeRef::String && !field.serde_skip)
-                .map(|field| (to_go_name(&field.name), if field.optional { "nil" } else { "\"\"" }));
+                .map(|uri| {
+                    // The same decision the struct emitter makes; a `String` is never a struct name. ~keep
+                    let pointer = uri.optional || needs_omitempty_pointer(typ, uri, &HashSet::new());
+                    (to_go_name(&uri.name), if pointer { "nil" } else { "\"\"" })
+                });
             let input = SplitBytesInput {
                 bytes_field: to_go_name(&field.name),
                 wire_key: wire_field_name(
@@ -103,14 +107,14 @@ fn emit_string_param(out: &mut String, optional: bool, c_name: &str, go_param: &
     );
 }
 
-fn marshal_err_action(ctx: &GoParamCtx<'_>) -> String {
+fn marshal_err_action(ctx: &GoParamCtx<'_>, error_var: &str) -> String {
     if ctx.can_return_error {
         format!(
-            "return {}fmt.Errorf(\"failed to marshal: %w\", err)",
+            "return {}fmt.Errorf(\"failed to marshal: %w\", {error_var})",
             ctx.err_return_prefix
         )
     } else {
-        "panic(fmt.Sprintf(\"failed to marshal: %v\", err))".to_string()
+        format!("panic(fmt.Sprintf(\"failed to marshal: %v\", {error_var}))")
     }
 }
 
@@ -174,7 +178,7 @@ fn emit_named_param(out: &mut String, name: &str, optional: bool, c_name: &str, 
                     wire_key => &split.wire_key,
                     uri_field => split.uri.as_ref().map(|(field, _)| field),
                     uri_zero => split.uri.as_ref().map(|(_, zero)| zero),
-                    err_action => &marshal_err_action(ctx),
+                    err_action => &marshal_err_action(ctx, "alefErr"),
                     from_json_err_action => &from_json_err_action,
                     ffi_prefix => ctx.ffi_prefix,
                     type_snake => &type_snake,
@@ -190,7 +194,7 @@ fn emit_named_param(out: &mut String, name: &str, optional: bool, c_name: &str, 
                 alef_handle => c_consumer::handle_type(ctx.ffi_prefix),
                 c_name => c_name,
                 go_param => go_param,
-                err_action => &marshal_err_action(ctx),
+                err_action => &marshal_err_action(ctx, "err"),
                 from_json_err_action => &from_json_err_action,
                 ffi_prefix => ctx.ffi_prefix,
                 type_snake => &type_snake,
@@ -287,7 +291,7 @@ pub(in crate::backends::go::gen_bindings) fn gen_param_to_c(param: &ParamDef, ct
             crate::alef_context! {
                 c_name => &c_name,
                 go_param => &go_param,
-                err_action => &marshal_err_action(ctx),
+                err_action => &marshal_err_action(ctx, "err"),
                 empty_literal => empty_collection_wire_literal(param),
             },
         ),

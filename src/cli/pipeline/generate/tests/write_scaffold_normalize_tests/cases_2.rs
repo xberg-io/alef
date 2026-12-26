@@ -276,6 +276,12 @@ fn test_detect_crate_edition_defaults_to_2024_when_edition_absent_from_cargo_tom
     assert_eq!(edition, "2024", "should default to 2024 when edition field absent");
 }
 
+/// `write_scaffold_files_with_overwrite` must set the executable bit on files
+/// whose content begins with a shebang line, matching the behaviour of
+/// `write_files`. Previously the scaffold writer lacked the chmod call, so
+/// generated shell scripts (e.g. `download_ffi.sh`, `run_tests.sh`) landed
+/// as `-rw-r--r--` and consumers could not execute them.
+#[cfg(unix)]
 #[test]
 fn test_scaffold_write_sets_executable_bit_for_shebang_files() {
     use std::os::unix::fs::PermissionsExt;

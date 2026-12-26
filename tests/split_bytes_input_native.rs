@@ -41,6 +41,56 @@ pub struct Input {
     pub bytes: Option<bytes::Bytes>,
     #[serde(default)]
     pub mime_type: Option<String>,
+    #[serde(default = "no_uri")]
+    pub uri: String,
+}
+
+fn no_uri() -> String {
+    String::new()
+}
+
+/// The URI's default comes from the container, not the field.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Located {
+    #[serde(with = "base64_bytes")]
+    pub bytes: Option<bytes::Bytes>,
+    pub uri: String,
+}
+
+impl Default for Located {
+    fn default() -> Self {
+        Self {
+            bytes: None,
+            uri: "memory:".to_string(),
+        }
+    }
+}
+
+impl Located {
+    pub fn from_json_with_bytes(bytes: bytes::Bytes, metadata_json: String) -> Result<Self, String> {
+        let mut located: Self = serde_json::from_str(&metadata_json).map_err(|error| error.to_string())?;
+        located.bytes = Some(bytes);
+        Ok(located)
+    }
+}
+
+pub async fn locate(input: Located) -> Result<String, String> {
+    Ok(format!("{} {}", input.bytes.map_or(0, |bytes| bytes.len()), input.uri))
+}
+
+/// Parameters named like the locals of the split transport.
+pub async fn extract_each(
+    metadata: Input,
+    fields: Input,
+    err: Input,
+    bytes_pointer: Input,
+) -> Result<String, String> {
+    let lengths: Vec<String> = [metadata, fields, err, bytes_pointer]
+        .into_iter()
+        .map(|input| input.bytes.map_or(0, |bytes| bytes.len()).to_string())
+        .collect();
+    Ok(lengths.join(","))
 }
 
 impl Input {
@@ -125,6 +175,25 @@ func TestExtractPassesBytesSplit(t *testing.T) {
 	}
 	if got != "EXPECTED" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestSplitBytesLocalsDoNotShadowParameters(t *testing.T) {
+	one := Input{Bytes: []byte{1}}
+	two := Input{Bytes: []byte{1, 2}}
+	lengths, err := ExtractEach(one, two, one, two)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lengths != "1,2,1,2" {
+		t.Fatalf("got %q", lengths)
+	}
+	located, err := Locate(Located{Bytes: []byte{1, 2, 3}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if located != "3 memory:" {
+		t.Fatalf("got %q", located)
 	}
 }
 "#;
