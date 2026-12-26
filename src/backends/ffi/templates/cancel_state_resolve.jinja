@@ -1,4 +1,4 @@
-    let alef_cancel = match alef_cancel_state(alef_cancel_token) {
+    let alef_cancel = match alef_cancel_state({{ token }}) {
         Ok(state) => state,
         Err(error) => {
             set_handle_error(&error);

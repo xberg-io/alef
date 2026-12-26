@@ -121,7 +121,7 @@ fn should_await_an_async_static_constructor_and_export_its_cancellable_sibling()
         "the constructor must await its future:\n{source}"
     );
     assert!(
-        signature_of(&source, "ml_default_client_connect_cancellable").contains("alef_cancel_token: AlefHandle"),
+        signature_of(&source, "ml_default_client_connect_cancellable").contains("cancel_token: AlefHandle"),
         "the sibling must take a cancel token:\n{source}"
     );
 }
@@ -160,24 +160,24 @@ fn async_exports_gain_a_cancellable_sibling_with_a_trailing_token_and_the_primar
 
     let primary = signature_of(&source, "ml_default_client_fetch");
     let cancellable = signature_of(&source, "ml_default_client_fetch_cancellable");
-    assert!(!primary.contains("alef_cancel_token"), "{primary}");
+    assert!(!primary.contains("cancel_token"), "{primary}");
     assert_eq!(
         cancellable
-            .replace(",\n    alef_cancel_token: AlefHandle", "")
+            .replace(",\n    cancel_token: AlefHandle", "")
             .replace("_cancellable", ""),
         primary,
         "the sibling must be the primary's exact signature plus one trailing token"
     );
     assert!(
-        cancellable.trim_end().ends_with("alef_cancel_token: AlefHandle"),
+        cancellable.trim_end().ends_with("cancel_token: AlefHandle"),
         "{cancellable}"
     );
 
     let free_primary = signature_of(&source, "ml_download");
     let free_cancellable = signature_of(&source, "ml_download_cancellable");
-    assert!(!free_primary.contains("alef_cancel_token"), "{free_primary}");
+    assert!(!free_primary.contains("cancel_token"), "{free_primary}");
     assert!(
-        free_cancellable.contains("alef_cancel_token: AlefHandle"),
+        free_cancellable.contains("cancel_token: AlefHandle"),
         "{free_cancellable}"
     );
 
@@ -220,7 +220,7 @@ fn a_cancellable_export_waits_for_its_receiver_lock_through_the_token_and_the_pr
     let primary = body_of(&source, "ml_default_client_fetch");
 
     let resolve = cancellable
-        .find("alef_cancel_state(alef_cancel_token)")
+        .find("alef_cancel_state(cancel_token)")
         .expect("the token is resolved up front");
     let acquire = cancellable.find("acquire_handles(").expect("handles are acquired");
     let lock = cancellable
@@ -259,9 +259,9 @@ fn streaming_adapter_gains_a_cancellable_start_that_the_handle_remembers() {
     let source = generated_lib(&async_api(false), true);
 
     let start = signature_of(&source, "ml_default_client_chat_stream_start_cancellable");
-    assert!(start.contains("alef_cancel_token: AlefHandle"), "{start}");
+    assert!(start.contains("cancel_token: AlefHandle"), "{start}");
     assert!(
-        !signature_of(&source, "ml_default_client_chat_stream_start").contains("alef_cancel_token"),
+        !signature_of(&source, "ml_default_client_chat_stream_start").contains("cancel_token"),
         "the primary start keeps its signature"
     );
     assert!(

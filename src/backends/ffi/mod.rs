@@ -13,3 +13,13 @@ pub mod trait_bridge;
 pub mod type_map;
 
 pub use gen_bindings::FfiBackend;
+
+/// The name of the trailing cancel-token parameter of a cancellable export. It steps aside when
+/// the wrapped function already takes a `cancel_token` of its own.
+pub(crate) fn cancel_token_param(params: &[crate::core::ir::ParamDef]) -> &'static str {
+    if params.iter().any(|param| param.name == "cancel_token") {
+        "cancellation_token"
+    } else {
+        "cancel_token"
+    }
+}

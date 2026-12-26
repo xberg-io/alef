@@ -20,7 +20,7 @@ pub unsafe extern "C" fn {{ ffi_function_name }}(
     catch_ffi_panic(0, || {
         clear_last_error();
 {% if cancellable %}
-        let alef_cancel = match alef_cancel_state(alef_cancel_token) {
+        let alef_cancel = match alef_cancel_state({{ cancel_token }}) {
             Ok(state) => state,
             Err(error) => {
                 set_handle_error(&error);

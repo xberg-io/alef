@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking** (Swift): a serde DTO with a required byte-buffer field is now a first-class `Codable` struct instead of
   a `RustBridge` typealias, and so are the types that contain it. Getter calls become properties
   (`attachment.data()` is `attachment.data`).
+- **Breaking** (C header): an error type whose name already starts with the `[crates.ffi] prefix` is declared under
+  its own name (`XbergError`, no longer `XBERGXbergError`). C code naming the old typedef must be updated (#1265).
+- The trailing token parameter of cancellable C exports is named `cancel_token` (`cancellation_token` when the
+  function already has a `cancel_token` parameter), no longer `alef_cancel_token` (#1265).
 
 ### Added
 

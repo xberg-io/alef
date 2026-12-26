@@ -144,7 +144,8 @@ pub fn gen_function_with_options_field_bridge(
     }
     let mut params = render_bridge_params(&non_options_params, options_param);
     if cancellable {
-        params.push_str(",\n    alef_cancel_token: AlefHandle");
+        let token = crate::backends::ffi::cancel_token_param(&func.params);
+        params.push_str(&format!(",\n    {token}: AlefHandle"));
     }
     let null_checks = render_bridge_null_checks(&non_options_params);
     let conversions = render_bridge_param_conversions(&non_options_params);
@@ -169,6 +170,7 @@ pub fn gen_function_with_options_field_bridge(
             return_type_snake,
             is_async => func.is_async,
             cancellable,
+            cancel_token => crate::backends::ffi::cancel_token_param(&func.params),
         },
     ))
 }

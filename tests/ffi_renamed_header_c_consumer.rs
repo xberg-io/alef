@@ -99,6 +99,28 @@ pub fn inspect(settings: RunOptions) -> Result<String, String> {
     Ok(settings.retries.to_string())
 }
 
+/// An error type that already carries the prefix, with a method so the header declares it.
+#[derive(Debug, thiserror::Error)]
+pub enum DemoKitError {
+    #[error("unavailable")]
+    Unavailable,
+}
+
+impl DemoKitError {
+    pub fn status_code(&self) -> u16 {
+        503
+    }
+}
+
+pub async fn fetch(url: String) -> Result<String, DemoKitError> {
+    Ok(url)
+}
+
+/// Its parameter already takes the name the cancellable variant would use.
+pub async fn resume(cancel_token: String) -> Result<String, DemoKitError> {
+    Ok(cancel_token)
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Input {
     #[serde(skip_serializing_if = "Option::is_none", serialize_with = "serialize_bytes")]
@@ -123,7 +145,8 @@ impl Input {
 "#;
 
 const DEPENDENCIES: &str = "bytes = { version = \"1\", features = [\"serde\"] }\nfutures-util = \"0.3\"\n\
-serde = { version = \"1\", features = [\"derive\"] }\nserde_json = \"1\"\n";
+serde = { version = \"1\", features = [\"derive\"] }\nserde_json = \"1\"\n\
+thiserror = \"2\"\n";
 
 /// The two-word prefix keeps `DemoKit` (type names) and `DEMO_KIT` (export prefix) distinct.
 const ALEF_TOML: &str = r#"
@@ -181,11 +204,13 @@ int main(void) {
     DemoKitContext *context = NULL;
     DemoKitVisitorCallbacks callbacks = {0};
     DemoKitOcrBackendVTable vtable = {0};
+    DemoKitError *error = NULL;
     vtable.struct_size = sizeof vtable;
     (void)handle;
     (void)stream_callback;
     (void)context;
     (void)callbacks;
+    (void)error;
     printf("%d %u %u %d\n", (int)code, (unsigned)DEMO_KIT_ABI_VERSION, (unsigned)demo_kit_abi_version(),
            (int)DemoKitErrorCodeInvalidJson);
     return 0;
@@ -212,6 +237,17 @@ fn should_compile_and_run_a_c_consumer_that_uses_the_renamed_header_types() {
             "header still says {generator_name}:\n{header}"
         );
     }
+    assert!(!header.to_lowercase().contains("alef_"), "{header}");
+    assert!(
+        !header
+            .lines()
+            .any(|line| line.to_lowercase().contains("alef") && !line.contains("auto-generated")),
+        "{header}"
+    );
+    assert!(header.contains("cancel_token"), "{header}");
+    assert!(header.contains("cancellation_token"), "{header}");
+    assert!(header.contains("typedef struct DemoKitError DemoKitError;"), "{header}");
+    assert!(!header.contains("DEMO_KITDemoKit"), "{header}");
     // Types the user declared keep the export prefix.
     assert!(header.contains("DEMO_KITRunOptions"), "{header}");
 

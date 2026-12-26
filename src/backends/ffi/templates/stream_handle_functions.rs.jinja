@@ -40,7 +40,7 @@ pub unsafe extern "C" fn {{ fn_start }}(
 
 /// Start a streaming chat completion that a cancel token can abort, and return an opaque iterator handle.
 ///
-/// Behaves exactly like `{{ fn_start }}`, and additionally tripping `alef_cancel_token` (created by
+/// Behaves exactly like `{{ fn_start }}`, and additionally tripping `cancel_token` (created by
 /// `{{ prefix }}_cancel_token_new`, `0` for none) aborts both the stream-open request and any later
 /// blocking `{{ fn_next }}` call on the returned handle: each returns null with last-error code
 /// `Cancelled`. The handle keeps its own reference to the token, so the token may be freed
@@ -52,11 +52,11 @@ pub unsafe extern "C" fn {{ fn_start }}(
 pub unsafe extern "C" fn {{ fn_start }}_cancellable(
     client: AlefHandle,
     req: AlefHandle,
-    alef_cancel_token: AlefHandle,
+    cancel_token: AlefHandle,
 ) -> AlefHandle {
     catch_ffi_panic(0, || {
     clear_last_error();
-    let cancel = match alef_cancel_state(alef_cancel_token) {
+    let cancel = match alef_cancel_state(cancel_token) {
         Ok(state) => state,
         Err(error) => { set_handle_error(&error); return 0; }
     };

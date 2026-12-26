@@ -312,10 +312,13 @@ fn render_handle_acquisition(
     ));
 }
 
-fn push_cancel_state(out: &mut String) {
+fn push_cancel_state(out: &mut String, params: &[ParamDef]) {
     out.push_str(&crate::backends::ffi::template_env::render(
         "cancel_state_resolve.jinja",
-        crate::alef_context! { fail_ret => PRESENCE_FAIL_RET },
+        crate::alef_context! {
+            fail_ret => PRESENCE_FAIL_RET,
+            token => crate::backends::ffi::cancel_token_param(params),
+        },
     ));
 }
 
@@ -388,7 +391,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_method_result_presence_wrapper
          invalid handle or a call error (see `{prefix}_last_error_code`)."
     );
     let doc_comment = ffi_doxygen_block(&if cancellable {
-        cancellable_doc(&doc, &presence_name, prefix)
+        cancellable_doc(&doc, &presence_name, prefix, &method.params)
     } else {
         doc
     });
@@ -405,12 +408,9 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_method_result_presence_wrapper
     );
     let mut c_params = c_params;
     if cancellable {
-        let token = if will_be_unimplemented {
-            "_alef_cancel_token"
-        } else {
-            "alef_cancel_token"
-        };
-        c_params.push(format!("    {token}: AlefHandle"));
+        let token = crate::backends::ffi::cancel_token_param(&method.params);
+        let unused = if will_be_unimplemented { "_" } else { "" };
+        c_params.push(format!("    {unused}{token}: AlefHandle"));
     }
     let mut out = presence_header(&fn_name, &doc_comment, c_params, &source_cfg);
 
@@ -419,7 +419,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_method_result_presence_wrapper
         return Some(out);
     }
     if cancellable {
-        push_cancel_state(&mut out);
+        push_cancel_state(&mut out, &method.params);
     }
 
     let qualified = core_type_path(typ, core_import);
@@ -576,7 +576,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_free_function_result_presence_
          invalid handle or a call error (see `{prefix}_last_error_code`)."
     );
     let doc_comment = ffi_doxygen_block(&if cancellable {
-        cancellable_doc(&doc, &presence_name, prefix)
+        cancellable_doc(&doc, &presence_name, prefix, &func.params)
     } else {
         doc
     });
@@ -592,12 +592,9 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_free_function_result_presence_
     );
     let mut c_params = c_params;
     if cancellable {
-        let token = if will_be_unimplemented {
-            "_alef_cancel_token"
-        } else {
-            "alef_cancel_token"
-        };
-        c_params.push(format!("    {token}: AlefHandle"));
+        let token = crate::backends::ffi::cancel_token_param(&func.params);
+        let unused = if will_be_unimplemented { "_" } else { "" };
+        c_params.push(format!("    {unused}{token}: AlefHandle"));
     }
     let mut out = presence_header(&fn_name, &doc_comment, c_params, &source_cfg);
 
@@ -606,7 +603,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_free_function_result_presence_
         return Some(out);
     }
     if cancellable {
-        push_cancel_state(&mut out);
+        push_cancel_state(&mut out, &func.params);
     }
 
     let core_fn_path = {

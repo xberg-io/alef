@@ -86,6 +86,23 @@ pub fn error_code_type(prefix: &str) -> String {
     format!("{}ErrorCode", prefix.to_pascal_case())
 }
 
+/// Whether a Rust type name already starts with the PascalCase `[ffi] prefix`, so prepending the
+/// export prefix would spell it twice (`XBERGXbergError`).
+pub fn carries_type_prefix(prefix: &str, name: &str) -> bool {
+    name.strip_prefix(&prefix.to_pascal_case())
+        .is_some_and(|rest| !rest.starts_with(|next: char| next.is_lowercase()))
+}
+
+/// Return the header spelling of an error type: the export prefix is left off a name that
+/// already carries it.
+pub fn error_type_name(prefix: &str, name: &str) -> String {
+    if carries_type_prefix(prefix, name) {
+        name.to_string()
+    } else {
+        format!("{}{name}", export_type_prefix(prefix))
+    }
+}
+
 /// Return the C symbol name of a generated free function.
 ///
 /// Format: `{prefix}_{function_snake}` — the shape `gen_free_function`

@@ -464,7 +464,7 @@ pub(super) fn gen_cbindgen_toml(
 
     for err in api.errors.iter().filter(|err| !exclude_types.contains(&err.name)) {
         if !err.methods.is_empty() {
-            let c_name = format!("{prefix_upper}{}", err.name);
+            let c_name = c_consumer::error_type_name(prefix, &err.name);
             if !entries.iter().any(|(name, _, _)| name == &c_name) {
                 entries.push((c_name, err.doc.clone(), false));
             }
@@ -558,6 +558,12 @@ fn cbindgen_renames(prefix: &str, api: &crate::core::ir::ApiSurface) -> Vec<(Str
     own_names.retain(|name| {
         !api.types.iter().any(|typ| !typ.is_trait && typ.name == *name) && !api.enums.iter().any(|e| e.name == *name)
     });
+    own_names.extend(
+        api.errors
+            .iter()
+            .filter(|error| c_consumer::carries_type_prefix(prefix, &error.name))
+            .map(|error| error.name.clone()),
+    );
     renames.extend(own_names.into_iter().map(|name| (name.clone(), name)));
     renames
 }

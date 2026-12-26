@@ -81,7 +81,10 @@ fn family_interface_note(family: &str, lang: Language) -> Option<String> {
 
 pub(super) fn render_error(err: &ErrorDef, api: &ApiSurface, lang: Language, ffi_prefix: &str) -> String {
     let mut out = String::new();
-    let ename = type_name(&err.name, lang, ffi_prefix);
+    let ename = match lang {
+        Language::Ffi | Language::C => crate::codegen::c_consumer::error_type_name(ffi_prefix, &err.name),
+        _ => type_name(&err.name, lang, ffi_prefix),
+    };
 
     out.push_str(&template_env::render(
         "heading.jinja",

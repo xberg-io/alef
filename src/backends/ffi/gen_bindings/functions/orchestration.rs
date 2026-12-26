@@ -212,7 +212,7 @@ fn gen_method_wrapper_impl(
     };
 
     let doc_comment = ffi_doxygen_block(&if cancellable {
-        cancellable_doc(&method.doc, &base_fn_name, prefix)
+        cancellable_doc(&method.doc, &base_fn_name, prefix, &method.params)
     } else {
         method.doc.clone()
     });
@@ -337,7 +337,8 @@ fn gen_method_wrapper_impl(
     }
     if cancellable {
         let pfx = if will_be_unimplemented { "_" } else { "" };
-        params.push(format!("    {pfx}alef_cancel_token: AlefHandle"));
+        let token = crate::backends::ffi::cancel_token_param(&method.params);
+        params.push(format!("    {pfx}{token}: AlefHandle"));
     }
 
     let return_type = if is_void_return(&method.return_type) && !has_error {
@@ -402,7 +403,10 @@ fn gen_method_wrapper_impl(
     if cancellable {
         out.push_str(&crate::backends::ffi::template_env::render(
             "cancel_state_resolve.jinja",
-            crate::alef_context! { fail_ret => &fail_ret },
+            crate::alef_context! {
+                fail_ret => &fail_ret,
+                token => crate::backends::ffi::cancel_token_param(&method.params),
+            },
         ));
     }
 
@@ -812,11 +816,12 @@ pub(super) fn cancellable_block_on(future: &str, fail_ret: &str) -> String {
     )
 }
 
-pub(super) fn cancellable_doc(doc: &str, base_symbol: &str, prefix: &str) -> String {
+pub(super) fn cancellable_doc(doc: &str, base_symbol: &str, prefix: &str, params: &[ParamDef]) -> String {
+    let token = crate::backends::ffi::cancel_token_param(params);
     let new_symbol = c_consumer::cancel_token_new_symbol(prefix);
     let cancel_symbol = c_consumer::cancel_token_cancel_symbol(prefix);
     let note = format!(
-        "Cancellable variant of `{base_symbol}`.\n\nTakes a trailing `alef_cancel_token` created by \
+        "Cancellable variant of `{base_symbol}`.\n\nTakes a trailing `{token}` created by \
          `{new_symbol}`. Tripping it with `{cancel_symbol}` from any thread aborts the blocking call, \
          which then fails with the `Cancelled` error code. Pass `0` for a call that is never cancelled."
     );
@@ -1019,7 +1024,7 @@ fn gen_free_function_impl(
     let func_name = &func.name;
 
     let doc_comment = ffi_doxygen_block(&if cancellable {
-        cancellable_doc(&func.doc, &base_ffi_name, prefix)
+        cancellable_doc(&func.doc, &base_ffi_name, prefix, &func.params)
     } else if let Some(param) = owned_param {
         format!(
             "{}\n\nThe {param} pointer must address a writable handle. The slot is cleared when ownership transfers, even if extraction fails. A nonzero handle remains caller-owned.",
@@ -1129,7 +1134,8 @@ fn gen_free_function_impl(
     }
     if cancellable {
         let pfx = if will_be_unimplemented { "_" } else { "" };
-        params.push(format!("    {pfx}alef_cancel_token: AlefHandle"));
+        let token = crate::backends::ffi::cancel_token_param(&func.params);
+        params.push(format!("    {pfx}{token}: AlefHandle"));
     }
 
     let return_type = if is_void_return(&func.return_type) && !has_error {
@@ -1195,7 +1201,10 @@ fn gen_free_function_impl(
     if cancellable {
         out.push_str(&crate::backends::ffi::template_env::render(
             "cancel_state_resolve.jinja",
-            crate::alef_context! { fail_ret => &fail_ret },
+            crate::alef_context! {
+                fail_ret => &fail_ret,
+                token => crate::backends::ffi::cancel_token_param(&func.params),
+            },
         ));
     }
     // See the mirrored method-wrapper block above: entries are `Option<HandleRequest>` array
