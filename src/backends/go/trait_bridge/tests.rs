@@ -671,7 +671,9 @@ fn gen_trait_bridges_file_casts_the_registered_handle_in_c() {
     let bridge_cfg = TraitBridgeConfig {
         trait_name: "OcrBackend".to_string(),
         super_trait: Some("Plugin".to_string()),
-        register_fn: Some("register_ocr_backend".to_string()),
+        // The name the helper would take if it were spelled `{prefix}_{trait_snake}_user_data`:
+        // the helper must not redeclare this exported registration symbol.
+        register_fn: Some("ocr_backend_user_data".to_string()),
         ..Default::default()
     };
     let api = ApiSurface {
@@ -695,12 +697,16 @@ fn gen_trait_bridges_file_casts_the_registered_handle_in_c() {
         "the preamble must include the header that declares uintptr_t;\nactual:\n{out}"
     );
     assert!(
-        out.contains("static inline void* sc_ocr_backend_user_data(uintptr_t handle) {"),
+        out.contains("static inline void* goOcrBackendUserData(uintptr_t handle) {"),
         "the preamble must declare the helper the registration calls;\nactual:\n{out}"
     );
     assert!(
-        out.contains("C.sc_ocr_backend_user_data(C.uintptr_t(handle)),"),
+        out.contains("C.goOcrBackendUserData(C.uintptr_t(handle)),"),
         "the registration must pass the handle through the helper;\nactual:\n{out}"
+    );
+    assert!(
+        !out.contains("void* sc_ocr_backend_user_data("),
+        "the helper must not take the name of the exported registration symbol;\nactual:\n{out}"
     );
 }
 

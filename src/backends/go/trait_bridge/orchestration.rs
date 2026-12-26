@@ -183,7 +183,7 @@ pub fn gen_trait_bridges_file(
                     ctor_params => &ctor_params,
                     trait_pascal => &trait_pascal,
                     vtable_constructor => &vtable_constructor,
-                    user_data_helper => c_symbols::go_user_data_symbol(ffi_prefix, &trait_def.name),
+                    user_data_helper => c_symbols::go_user_data_symbol(&trait_def.name),
                 },
             ));
         }
@@ -468,7 +468,7 @@ pub(super) fn gen_trait_bridge(
         "register_c_call.jinja",
         crate::alef_context! {
             c_function => register_symbol(bridge_cfg, ffi_prefix, trait_name),
-            user_data_helper => c_symbols::go_user_data_symbol(ffi_prefix, trait_name),
+            user_data_helper => c_symbols::go_user_data_symbol(trait_name),
             free_string_fn => c_symbols::free_string_symbol(ffi_prefix),
             trait_name => trait_name,
             trait_snake => trait_snake,
