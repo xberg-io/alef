@@ -78,6 +78,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Go: a function that returns a serde data enum without a `Result`, or in an `Option`, returns the variant instead of
+  always `nil`.
+- Node: regenerating repairs an `index.js` that still requires `service.cjs`, including one an earlier repair had
+  already routed through `binding.cjs`.
 - **Swift:** a function or type behind a feature listed in `[crates.swift] excluded_default_features`
   is no longer declared in the bridge module, also when `full` or the configured feature list names it.
   swift-bridge ignores `#[cfg]` on an `extern` block, so the generated crate did not compile (#1254).
