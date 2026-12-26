@@ -47,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- e2e: assertions on an element of a list result (`[0]`, `[0].index`, nested lists) resolve against the element type
+  instead of being refused, in every backend except Gleam, which has no index syntax (#1256).
 - Java: async static factories and async functions returning a capsule type gain the `NativeCancellationToken`
   overload (#1244).
 - C#: async functions returning `byte[]` or a capsule type, and async static `new` constructors, gain a
@@ -78,6 +80,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- C and Zig snippets and e2e calls pass enum arguments as typed values (a discriminant in C, a member in Zig), C
+  raw-result calls build their config handles instead of passing JSON text, and Zig snippets no longer write `try`
+  before a free function that cannot fail (#1258).
+- The C ABI trait bridge accepts a bare enum name, as well as a JSON string, from a callback that returns an enum (#1258).
+- C# snippets construct the custom string variant for a value that names no unit variant (#1258).
 - Go: a function that returns a serde data enum without a `Result`, or in an `Option`, returns the variant instead of
   always `nil`.
 - Node: regenerating repairs an `index.js` that still requires `service.cjs`, including one an earlier repair had
