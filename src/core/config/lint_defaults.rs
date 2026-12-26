@@ -64,12 +64,25 @@ pub fn default_lint_config(lang: Language, output_dir: &str, ctx: &LangContext) 
             typecheck: None,
         },
         Language::Ruby => {
+            // Relative extra paths resolve inside the package directory, as they did when this
+            // step ran `cd <package> && rubocop . <extra>`. ~keep
+            let extra_paths: Vec<String> = ctx
+                .extra_lint_paths
+                .iter()
+                .map(|path| {
+                    if path.starts_with('/') {
+                        path.clone()
+                    } else {
+                        format!("{output_dir}/{path}")
+                    }
+                })
+                .collect();
             let format_cmd = wrap(
-                append_paths(format!("poly fmt --fix {output_dir}"), ctx.extra_lint_paths),
+                append_paths(format!("poly fmt --fix {output_dir}"), &extra_paths),
                 ctx.run_wrapper,
             );
             let check_cmd = wrap(
-                append_paths(format!("poly lint {output_dir}"), ctx.extra_lint_paths),
+                append_paths(format!("poly lint {output_dir}"), &extra_paths),
                 ctx.run_wrapper,
             );
             LintConfig {
@@ -569,6 +582,27 @@ mod tests {
         assert!(
             fmt.contains(&format!("{} scripts", quoted("packages/python"))),
             "format should include both paths: {fmt}"
+        );
+    }
+
+    /// Ruby's extra paths are relative to the package directory, as in 1.1.0.
+    #[test]
+    fn ruby_extra_lint_paths_are_relative_to_the_package_dir() {
+        let ctx = LangContext {
+            tools: &ToolsConfig::default(),
+            run_wrapper: None,
+            extra_lint_paths: &["../../scripts".to_string(), "/opt/ruby".to_string()],
+            project_file: None,
+        };
+        let c = default_lint_config(Language::Ruby, "packages/ruby", &ctx);
+        let package = quoted("packages/ruby");
+        assert_eq!(
+            c.check.expect("check").commands().join(" "),
+            format!("poly lint {package} {package}/../../scripts /opt/ruby")
+        );
+        assert_eq!(
+            c.format.expect("format").commands().join(" "),
+            format!("poly fmt --fix {package} {package}/../../scripts /opt/ruby")
         );
     }
 
