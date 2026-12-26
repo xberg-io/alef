@@ -169,6 +169,45 @@ echo "enum arguments passed\n";
 
 #[test]
 #[ignore = "requires PHP development headers and PHP"]
+fn should_decode_php_enum_arguments_whose_serde_impls_are_elsewhere() {
+    let fixture = tempfile::tempdir().unwrap();
+    let core = format!("{}\n{}", core_source(), DISTANT_SERDE_CORE);
+    let generated = generate(fixture.path(), &core, true, "");
+    let library = build_extension(
+        fixture.path(),
+        &format!(
+            "{generated}\npub mod fixture {{ pub mod core {{ {} }} }}",
+            core.replace("#[alef(legacy_constructor_fields = [\"url\"])]", "")
+        ),
+    );
+    let output = Command::new("php")
+        .arg("-d")
+        .arg(format!("extension={}", library.display()))
+        .arg("-r")
+        .arg(DISTANT_SERDE_PROBE)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "distant serde passed\n");
+}
+
+const DISTANT_SERDE_CORE: &str = include_str!("fixtures/distant_serde/core.rs.txt");
+
+const DISTANT_SERDE_PROBE: &str = r#"
+function check(bool $ok, string $case): void { if (!$ok) { throw new Exception($case); } }
+$api = Fixture\FixtureApi::class;
+check($api::describe('named:x') === 'named:x', 'serde_with derives');
+check($api::measure('7') === 7, 'impls in another module');
+echo "distant serde passed\n";
+"#;
+
+#[test]
+#[ignore = "requires PHP development headers and PHP"]
 fn should_reject_out_of_range_numbers_from_php_naming_the_field() {
     let fixture = tempfile::tempdir().unwrap();
     let core = format!("{}\n{}", core_source(), RANGE_CORE);
@@ -411,6 +450,7 @@ crate-type = ["cdylib"]
 ext-php-rs = "={ext_php_rs}"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+serde_with = "3"
 "#;
 
 fn core_source() -> &'static str {
