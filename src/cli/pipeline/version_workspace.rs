@@ -111,6 +111,7 @@ pub(super) fn sync_workspace_cargo_toml_versions(
 
     let version_family = selected_version_family(config, selected_core.as_ref(), &cargo_toml_paths);
     let components_only = config.is_components_only();
+    let unpublished_bindings = config.scaffold.as_ref().is_some_and(|s| s.binding_crates_unpublished());
     for path_str in &cargo_toml_paths {
         // A components-only crate owns just the producer crates it generated; every other
         // workspace member (the core crate included) keeps its own version and dependency
@@ -122,8 +123,11 @@ pub(super) fn sync_workspace_cargo_toml_versions(
         if Path::new(path_str)
             .canonicalize()
             .is_ok_and(|path| version_family.manifests.contains(&path))
-            // Producer crates are `publish = false` yet alef-owned, so they are stamped regardless. ~keep
-            && (components_only || crate::publish::workspace::manifest_is_publishable(Path::new(path_str)))
+            // Producer crates, and binding crates under `[crates.scaffold] publish = false`, are
+            // `publish = false` yet alef-owned, so they are stamped regardless. ~keep
+            && (components_only
+                || (unpublished_bindings && manifest_carries_alef_marker(path_str))
+                || crate::publish::workspace::manifest_is_publishable(Path::new(path_str)))
         {
             if write_version_to_cargo_toml(path_str, version).unwrap_or(false) && !updated.contains(path_str) {
                 updated.push(path_str.clone());

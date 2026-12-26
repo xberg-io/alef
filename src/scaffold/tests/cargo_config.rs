@@ -5,6 +5,7 @@ use crate::scaffold::languages::STALE_WASM_CARGO_CONFIG;
 fn cargo_only_config(cargo: ScaffoldCargo) -> ResolvedCrateConfig {
     let mut cfg = test_config();
     cfg.scaffold = Some(ScaffoldConfig {
+        publish: None,
         description: Some("Test library".to_string()),
         license: Some("MIT".to_string()),
         repository: Some("https://github.com/test/my-lib".to_string()),

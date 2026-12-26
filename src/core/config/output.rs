@@ -78,6 +78,18 @@ pub struct ScaffoldConfig {
     /// the full file with hash-based drift detection. Absent = legacy behavior
     /// (wasm32 block only, create-if-missing, unmanaged).
     pub cargo: Option<ScaffoldCargo>,
+    /// Set to `false` to write `publish = false` into every generated binding crate's
+    /// `Cargo.toml`, so `cargo publish` cannot upload a binding crate by mistake.
+    /// Absent or `true` leaves the key out.
+    #[serde(default)]
+    pub publish: Option<bool>,
+}
+
+impl ScaffoldConfig {
+    /// Whether generated binding manifests must refuse `cargo publish`.
+    pub fn binding_crates_unpublished(&self) -> bool {
+        self.publish == Some(false)
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, JsonSchema)]

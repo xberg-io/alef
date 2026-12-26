@@ -7139,6 +7139,14 @@
             "null"
           ]
         },
+        "publish": {
+          "default": null,
+          "description": "Set to `false` to write `publish = false` into every generated binding crate's\n`Cargo.toml`, so `cargo publish` cannot upload a binding crate by mistake.\nAbsent or `true` leaves the key out.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "repository": {
           "type": [
             "string",

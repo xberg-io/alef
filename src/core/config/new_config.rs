@@ -733,6 +733,9 @@ fn merge_scaffold(
         cargo: krate
             .and_then(|s| s.cargo.clone())
             .or_else(|| workspace.and_then(|s| s.cargo.clone())),
+        publish: krate
+            .and_then(|s| s.publish)
+            .or_else(|| workspace.and_then(|s| s.publish)),
     })
 }
 

@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a `RustBridge` typealias, and so are the types that contain it. Getter calls become properties
   (`attachment.data()` is `attachment.data`).
 
+### Added
+
+- `[crates.scaffold] publish = false` (or `[workspace.scaffold]`) writes `publish = false` into every generated
+  binding crate's `Cargo.toml`, and `alef sync-versions` keeps stamping the version into those crates (#1270).
+
 ### Fixed
 
 - Swift: a field with no typed Swift form is no longer dropped from its DTO, which left returned data unreadable

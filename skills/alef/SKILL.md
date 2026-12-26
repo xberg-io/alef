@@ -270,6 +270,11 @@ Unreferenced snippets should normally warn, not fail. Missing references,
 missing required language variants, unknown languages, and skip annotations
 without reasons should fail.
 
+## Binding crates
+
+Set `[crates.scaffold] publish = false` to write `publish = false` into every binding crate's `Cargo.toml`, so
+`cargo publish` cannot upload one by mistake.
+
 ## C ABI
 
 Set `[crates.ffi] abi_version` to stamp the header and library with a version that Go, Java and C# check on load.

@@ -488,6 +488,7 @@ pub(crate) fn emit_cargo_toml(
             crate_name => crate_name,
             version_line => version_line.as_str(),
             license => license,
+            unpublished => config.scaffold.as_ref().is_some_and(|s| s.binding_crates_unpublished()),
             package_file_filters => package_file_filters.as_str(),
             machete_ignored_list => machete_ignored_list.as_str(),
             core_dep_line => core_dep_line.as_str(),

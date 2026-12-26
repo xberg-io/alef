@@ -305,7 +305,7 @@ edition = "2024"
 license = "{license}"
 {authors_line}description = "{description}"
 repository = "{repository}"
-{keywords_toml}
+{publish_line}{keywords_toml}
 {package_file_filters_line}
 [package.metadata.cargo-machete]
 ignored = [
@@ -338,6 +338,11 @@ getrandom = {{ version = "0.4", features = ["wasm_js"] }}
         authors_line = authors_line,
         description = description,
         repository = repository,
+        publish_line = if scaffold.is_some_and(|s| s.binding_crates_unpublished()) {
+            "publish = false\n"
+        } else {
+            ""
+        },
         keywords_toml = keywords_toml,
         package_file_filters_line = package_file_filters_line,
         lints_section = lints_section,

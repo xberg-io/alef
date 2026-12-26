@@ -175,16 +175,18 @@ fn package_metadata(config: &ResolvedCrateConfig) -> String {
             .as_ref()
             .and_then(|metadata| metadata.cargo.as_ref()),
     );
-    let authors = crate::scaffold::scaffold_meta(config).authors;
+    let meta = crate::scaffold::scaffold_meta(config);
+    let publish = if meta.unpublished { "publish = false\n" } else { "" };
+    let authors = meta.authors;
     if authors.is_empty() {
-        return filters;
+        return format!("{publish}{filters}").trim_end().to_string();
     }
     let table = toml::Table::from_iter([(
         "authors".to_string(),
         toml::Value::Array(authors.into_iter().map(toml::Value::String).collect()),
     )]);
     let authors = toml::to_string(&table).expect("author metadata serializes to TOML");
-    format!("{authors}{filters}")
+    format!("{publish}{authors}{filters}")
 }
 
 fn base_files(base: &Path, manifest: String, source: String) -> Vec<GeneratedFile> {
