@@ -13,6 +13,8 @@ const CORE: &str = include_str!("fixtures/napi_cancel/core.rs.txt");
 const PROBE: &str = include_str!("fixtures/napi_cancel/probe.cjs");
 const CONVERTED_CORE: &str = include_str!("fixtures/napi_cancel/converted_stream_core.rs.txt");
 const CONVERTED_PROBE: &str = include_str!("fixtures/napi_cancel/converted_stream_probe.cjs");
+const BRIDGE_CORE: &str = include_str!("fixtures/napi_cancel/converted_bridge_core.rs.txt");
+const BRIDGE_PROBE: &str = include_str!("fixtures/napi_cancel/converted_bridge_probe.cjs");
 const SERVICE_CORE: &str = include_str!("fixtures/napi_cancel/service_core.rs.txt");
 const SERVICE_PROBE: &str = include_str!("fixtures/napi_cancel/service_probe.cjs");
 const SYNC_SERVICE_CORE: &str = include_str!("fixtures/napi_cancel/service_sync_core.rs.txt");
@@ -241,6 +243,72 @@ fn a_stream_with_a_converted_parameter_builds_and_cancels_in_node() {
     let binding = directory.path().join("crates/sample-core-node");
     build_addon(&binding, "index.node");
     assert_eq!(run_probe(&binding, CONVERTED_PROBE), "converted stream: cancelled\n");
+}
+
+fn prepare_converted_bridge(root: &Path) {
+    write(root, Path::new("crates/sample-core/src/lib.rs"), BRIDGE_CORE);
+    write(
+        root,
+        Path::new("crates/sample-core/Cargo.toml"),
+        "[package]\nname='sample-core'\nversion='0.1.0'\nedition='2024'\n\
+         [dependencies]\ntokio={version='1',features=['time']}\n\
+         futures-util='0.3'\nserde={version='1',features=['derive']}\n",
+    );
+    let raw: NewAlefConfig = toml::from_str(
+        r#"
+[workspace]
+languages = ["node"]
+
+[[crates]]
+name = "sample-core"
+sources = ["crates/sample-core/src/lib.rs"]
+
+[[crates.trait_bridges]]
+trait_name = "Callback"
+type_alias = "CallbackHandle"
+bind_via = "options_field"
+options_type = "WorkConfig"
+options_field = "hook"
+context_type = "NodeContext"
+result_type = "VisitResult"
+"#,
+    )
+    .expect("configuration");
+    let mut config = raw.resolve().expect("resolved configuration").remove(0);
+    config.workspace_root = Some(root.to_path_buf());
+    config
+        .output_paths
+        .insert("node".into(), root.join("crates/sample-core-node/src"));
+    let source = root.join("crates/sample-core/src/lib.rs");
+    let api = alef::extract::extractor::extract(&[&source], "sample_core", "0.1.0", None).expect("public extraction");
+    write(
+        root,
+        Path::new("crates/sample-core-node/build.rs"),
+        "fn main() { napi_build::setup(); }\n",
+    );
+    for file in alef::scaffold::scaffold(&api, &config, &[Language::Node]).expect("canonical scaffold") {
+        if file.path.starts_with("crates/sample-core-node")
+            || file.path.starts_with(root.join("crates/sample-core-node"))
+        {
+            write(root, &file.path, &file.content);
+        }
+    }
+    let mut files = NapiBackend.generate_bindings(&api, &config).expect("complete bindings");
+    files.extend(NapiBackend.generate_type_stubs(&api, &config).expect("type stubs"));
+    for file in files {
+        write(root, &file.path, &file.content);
+    }
+    write_tasks(root);
+}
+
+#[test]
+#[ignore = "requires cached Cargo NAPI dependencies, Node and mise"]
+fn a_callback_in_converted_options_is_called_in_node() {
+    let directory = tempfile::tempdir().expect("native fixture");
+    prepare_converted_bridge(directory.path());
+    let binding = directory.path().join("crates/sample-core-node");
+    build_addon(&binding, "index.node");
+    assert_eq!(run_probe(&binding, BRIDGE_PROBE), "converted bridge: called\n");
 }
 
 /// The generated service package as Node loads it: `index-wrapper.cjs`, `index.js`, `service.cjs`.

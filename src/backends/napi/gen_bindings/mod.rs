@@ -23,6 +23,7 @@ mod locked_handles;
 pub mod methods;
 #[cfg(test)]
 mod native_wrapper_regression_tests;
+mod options_field_patch;
 pub mod service_api;
 mod static_members;
 mod support;
@@ -896,57 +897,22 @@ impl Backend for NapiBackend {
                     continue;
                 }
 
-                let prefix = config.node_type_prefix();
-                let js_type_name = format!("{prefix}{options_type}");
-                let impl_marker = format!("impl From<{js_type_name}> for {core_import}");
-
-                if let Some(impl_start) = content.find(&impl_marker) {
-                    let from_impl_start = impl_start;
-                    let impl_body = &content[from_impl_start..];
-
-                    let mut brace_depth = 0;
-                    let mut impl_end = 0;
-                    let mut found_fn_from = false;
-                    for (i, ch) in impl_body.char_indices() {
-                        if ch == '{' {
-                            brace_depth += 1;
-                            if impl_body[..i].contains("fn from") {
-                                found_fn_from = true;
-                            }
-                        } else if ch == '}' {
-                            brace_depth -= 1;
-                            if brace_depth == 0 && found_fn_from {
-                                impl_end = i;
-                                break;
-                            }
-                        }
-                    }
-
-                    if impl_end > 0 {
-                        let impl_block = &impl_body[..impl_end];
-                        let pattern = format!("__result.{field_name} = Default::default();");
-
-                        if let Some(rel_pos) = impl_block.find(&pattern) {
-                            let pos = from_impl_start + rel_pos;
-                            let before = &content[..pos];
-                            let after = &content[pos + pattern.len()..];
-
-                            let handle_path =
-                                crate::codegen::generators::trait_bridge::bridge_handle_path(api, bridge, &core_import);
-                            let struct_name =
-                                crate::codegen::generators::trait_bridge::bridge_wrapper_name("Js", bridge);
-                            let replacement = format!(
-                                "__result.{field_name} = val.{field_name}.and_then(|obj| {{\n            \
-                                    {struct_name}::new(obj).ok().map(|bridge| {{\n                \
-                                        std::sync::Arc::new(std::sync::Mutex::new(bridge)) as {handle_path}\n            \
-                                    }})\n        \
-                                }});"
-                            );
-
-                            content = format!("{}{}{}", before, replacement, after);
-                        }
-                    }
-                }
+                let handle_path =
+                    crate::codegen::generators::trait_bridge::bridge_handle_path(api, bridge, &core_import);
+                let struct_name = crate::codegen::generators::trait_bridge::bridge_wrapper_name("Js", bridge);
+                options_field_patch::use_bridge_for_field(
+                    &mut content,
+                    &format!("{}{options_type}", config.node_type_prefix()),
+                    options_type,
+                    field_name,
+                    &format!(
+                        "val.{field_name}.and_then(|obj| {{\n            \
+                            {struct_name}::new(obj).ok().map(|bridge| {{\n                \
+                                std::sync::Arc::new(std::sync::Mutex::new(bridge)) as {handle_path}\n            \
+                            }})\n        \
+                        }})"
+                    ),
+                )?;
             }
         }
 

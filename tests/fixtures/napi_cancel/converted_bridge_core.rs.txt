@@ -1,0 +1,82 @@
+// The enum-keyed map in the options type makes its conversion from JavaScript fallible.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum Kind {
+    Page,
+}
+
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub enum NodeType {
+    #[default]
+    Text,
+    Element,
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct NodeContext {
+    pub node_type: NodeType,
+    pub tag_name: String,
+    pub depth: usize,
+    pub index_in_parent: usize,
+    pub parent_tag: Option<String>,
+    pub is_inline: bool,
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub enum VisitResult {
+    #[default]
+    Continue,
+    Custom(String),
+    Skip,
+    PreserveHtml,
+    Error(String),
+}
+
+pub trait Callback: std::fmt::Debug + Send {
+    fn inspect(&mut self, context: &NodeContext) -> VisitResult {
+        let _ = context;
+        VisitResult::Continue
+    }
+}
+
+pub type CallbackHandle = std::sync::Arc<std::sync::Mutex<dyn Callback>>;
+
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct WorkConfig {
+    pub budget: u32,
+    pub weights: std::collections::HashMap<Kind, u32>,
+    #[serde(skip)]
+    pub hook: Option<CallbackHandle>,
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct WorkResult {
+    pub text: String,
+}
+
+pub fn process(label: String, config: Option<WorkConfig>) -> WorkResult {
+    let config = config.unwrap_or_default();
+    if let Some(hook) = config.hook {
+        let context = NodeContext {
+            tag_name: label.clone(),
+            ..NodeContext::default()
+        };
+        let _ = hook.lock().map(|mut hook| hook.inspect(&context));
+    }
+    WorkResult {
+        text: format!("{label} {}", config.budget),
+    }
+}
+
+#[derive(Default)]
+pub struct Engine;
+
+impl Engine {
+    pub fn new() -> Self {
+        Engine
+    }
+
+    /// Takes the options through their own conversion, not through the bridge function.
+    pub fn run(&self, label: String, config: WorkConfig) -> WorkResult {
+        process(label, Some(config))
+    }
+}
