@@ -157,6 +157,8 @@ fn build_fixture_with_trailing_newline_equals() -> FixtureGroup {
     FixtureGroup {
         category: "conversion".to_string(),
         fixtures: vec![Fixture {
+            follow_up: Vec::new(),
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "equals_trailing_newline".to_string(),

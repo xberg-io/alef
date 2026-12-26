@@ -13,6 +13,8 @@ use alef::e2e::fixture::{Assertion, Fixture, FixtureGroup};
 
 fn make_fixture(id: &str, input: serde_json::Value) -> Fixture {
     Fixture {
+        follow_up: Vec::new(),
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: id.to_string(),

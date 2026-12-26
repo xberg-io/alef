@@ -13,6 +13,8 @@ use alef::e2e::fixture::{Assertion, Fixture, FixtureGroup};
 
 fn make_fixture(id: &str) -> Fixture {
     Fixture {
+        follow_up: Vec::new(),
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: id.to_string(),
@@ -153,6 +155,8 @@ args = [{ name = "name", field = "language", type = "string" }]
     let e2e = cfg.crates[0].e2e.clone().expect("e2e config present");
 
     let fixture = Fixture {
+        follow_up: Vec::new(),
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: "registry_has_language_true".to_string(),

@@ -79,6 +79,8 @@ fn build_validation_fixture() -> FixtureGroup {
     FixtureGroup {
         category: "validation".to_string(),
         fixtures: vec![Fixture {
+            follow_up: Vec::new(),
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "validation_max_depth_too_high".to_string(),

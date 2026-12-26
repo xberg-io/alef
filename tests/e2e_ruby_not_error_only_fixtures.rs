@@ -44,6 +44,8 @@ fn not_error_only_fixture_group() -> FixtureGroup {
     FixtureGroup {
         category: "smoke".to_string(),
         fixtures: vec![Fixture {
+            follow_up: Vec::new(),
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "smoke_not_error_only".to_string(),

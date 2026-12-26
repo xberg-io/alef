@@ -45,6 +45,8 @@ fn fixture_with_input(input: serde_json::Value) -> FixtureGroup {
     FixtureGroup {
         category: "test".to_string(),
         fixtures: vec![Fixture {
+            follow_up: Vec::new(),
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "test_fixture".to_string(),

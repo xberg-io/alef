@@ -97,6 +97,8 @@ fn render(fixture: Fixture) -> String {
 #[test]
 fn not_error_alone_does_not_emit_not_null_check() {
     let fixture = Fixture {
+        follow_up: Vec::new(),
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: "error_detect_content_empty".to_string(),
@@ -140,6 +142,8 @@ fn not_error_alone_does_not_emit_not_null_check() {
 #[test]
 fn not_error_with_is_empty_does_not_contradict() {
     let fixture = Fixture {
+        follow_up: Vec::new(),
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: "error_detect_content_empty_pair".to_string(),

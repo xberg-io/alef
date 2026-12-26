@@ -77,6 +77,8 @@ fn build_batch_scrape_fixture() -> FixtureGroup {
     FixtureGroup {
         category: "batch".to_string(),
         fixtures: vec![Fixture {
+            follow_up: Vec::new(),
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "scrape_batch_basic".to_string(),
@@ -121,6 +123,8 @@ fn build_batch_crawl_fixture() -> FixtureGroup {
     FixtureGroup {
         category: "crawl".to_string(),
         fixtures: vec![Fixture {
+            follow_up: Vec::new(),
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "crawl_batch_depth".to_string(),

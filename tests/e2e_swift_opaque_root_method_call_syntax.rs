@@ -126,6 +126,8 @@ type = "file_path"
 
 fn make_contains_fixture(id: &str, field: &str, value: &str) -> Fixture {
     Fixture {
+        follow_up: Vec::new(),
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: id.to_string(),

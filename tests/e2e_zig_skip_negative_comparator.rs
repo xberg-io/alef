@@ -61,6 +61,8 @@ fn render_with_fixture(fixture: Fixture) -> String {
 #[test]
 fn greater_than_negative_one_is_skipped() {
     let fixture = Fixture {
+        follow_up: Vec::new(),
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: "links_greater_than_negative".to_string(),
@@ -128,6 +130,8 @@ fn greater_than_negative_one_is_skipped() {
 #[test]
 fn greater_than_or_equal_negative_one_is_skipped() {
     let fixture = Fixture {
+        follow_up: Vec::new(),
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: "items_gte_negative".to_string(),
@@ -190,6 +194,8 @@ fn greater_than_or_equal_negative_one_is_skipped() {
 #[test]
 fn greater_than_positive_value_is_emitted() {
     let fixture = Fixture {
+        follow_up: Vec::new(),
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: "links_greater_than_zero".to_string(),
@@ -253,6 +259,8 @@ fn greater_than_positive_value_is_emitted() {
 #[test]
 fn less_than_negative_value_is_emitted() {
     let fixture = Fixture {
+        follow_up: Vec::new(),
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: "count_less_than_negative".to_string(),

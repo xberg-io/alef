@@ -85,6 +85,8 @@ fn render(call: &str) -> String {
 
 fn chunks_count_min_fixture(call: &str) -> Fixture {
     Fixture {
+        follow_up: Vec::new(),
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: format!("{call}_case"),

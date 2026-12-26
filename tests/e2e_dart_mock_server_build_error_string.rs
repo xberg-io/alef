@@ -19,6 +19,8 @@ use std::collections::BTreeMap;
 
 fn make_http_fixture(id: &str, description: &str) -> Fixture {
     Fixture {
+        follow_up: Vec::new(),
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: id.to_string(),

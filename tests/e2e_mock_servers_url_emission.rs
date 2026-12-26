@@ -20,6 +20,8 @@ use alef::e2e::fixture::{Assertion, Fixture, FixtureGroup};
 
 fn make_host_root_fixture(id: &str) -> Fixture {
     Fixture {
+        follow_up: Vec::new(),
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: id.to_string(),
@@ -64,6 +66,8 @@ fn make_host_root_fixture(id: &str) -> Fixture {
 
 fn make_plain_fixture(id: &str) -> Fixture {
     Fixture {
+        follow_up: Vec::new(),
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: id.to_string(),
@@ -102,6 +106,8 @@ fn make_plain_fixture(id: &str) -> Fixture {
 
 fn make_typed_url_fixture(id: &str) -> Fixture {
     Fixture {
+        follow_up: Vec::new(),
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: id.to_string(),

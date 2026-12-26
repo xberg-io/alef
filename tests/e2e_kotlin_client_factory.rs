@@ -15,6 +15,8 @@ use std::collections::BTreeMap;
 
 fn make_fixture(id: &str) -> Fixture {
     Fixture {
+        follow_up: Vec::new(),
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: id.to_string(),

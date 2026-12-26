@@ -59,6 +59,7 @@ impl Fixture {
 
     /// Build the generated FFI crate with header export on and return the directory holding the
     /// library. `probe` names the cargo target directory, kept across runs to reuse dependencies.
+    #[allow(dead_code, reason = "not every test that includes this fixture builds the library")]
     pub fn build_ffi(&self, probe: &str) -> PathBuf {
         let crate_dir = self.ffi_crate_dir();
         let manifest = crate_dir.join("Cargo.toml");

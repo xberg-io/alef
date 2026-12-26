@@ -80,6 +80,8 @@ fn build_function_call_fixture(id: &str) -> FixtureGroup {
     FixtureGroup {
         category: "smoke".to_string(),
         fixtures: vec![Fixture {
+            follow_up: Vec::new(),
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: id.to_string(),
@@ -179,6 +181,8 @@ result_is_simple = true
     let groups = vec![FixtureGroup {
         category: "smoke".to_string(),
         fixtures: vec![Fixture {
+            follow_up: Vec::new(),
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "load_pdf".to_string(),
@@ -275,6 +279,8 @@ result_is_simple = true
     let groups = vec![FixtureGroup {
         category: "smoke".to_string(),
         fixtures: vec![Fixture {
+            follow_up: Vec::new(),
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "owned_bytes_filepath".to_string(),
@@ -369,6 +375,8 @@ result_is_simple = true
     let groups = vec![FixtureGroup {
         category: "smoke".to_string(),
         fixtures: vec![Fixture {
+            follow_up: Vec::new(),
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "owned_string_arg".to_string(),
@@ -498,6 +506,8 @@ function = "process"
     let group = FixtureGroup {
         category: "smoke".to_string(),
         fixtures: vec![Fixture {
+            follow_up: Vec::new(),
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "chunking_non_streaming".to_string(),
@@ -641,6 +651,8 @@ result_is_simple = true
     let group = FixtureGroup {
         category: "smoke".to_string(),
         fixtures: vec![Fixture {
+            follow_up: Vec::new(),
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "handle_teardown".to_string(),
@@ -853,6 +865,8 @@ args = [{{ name = "engine", field = "config", type = "handle" }}]
     let group = FixtureGroup {
         category: "crawl".to_string(),
         fixtures: vec![Fixture {
+            follow_up: Vec::new(),
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "named_crawl".to_string(),

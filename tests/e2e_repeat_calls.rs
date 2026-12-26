@@ -105,7 +105,6 @@ fn every_supporting_target_calls_twice_with_the_same_arguments() {
             .filter(|line| line.to_lowercase().contains("markdown"))
             .count();
         assert_eq!(constructions, 1, "{language}:\n{twice}");
-        println!("== {language}\n{twice}");
     }
 }
 

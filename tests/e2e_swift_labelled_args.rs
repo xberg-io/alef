@@ -48,6 +48,8 @@ fn swift_emits_labelled_arguments_on_free_function_calls() {
     let (e2e_config, crate_config) = build_swift_config();
 
     let fixture = Fixture {
+        follow_up: Vec::new(),
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: "test_process_basic".to_string(),
@@ -144,6 +146,8 @@ name = "SampleLanguagePack"
     let crate_config = cfg.resolve().expect("resolves").remove(0);
 
     let fixture = Fixture {
+        follow_up: Vec::new(),
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: "test_language_count".to_string(),

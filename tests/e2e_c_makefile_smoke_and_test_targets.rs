@@ -65,6 +65,8 @@ fn build_fixture_with_http() -> FixtureGroup {
     FixtureGroup {
         category: "chat".to_string(),
         fixtures: vec![Fixture {
+            follow_up: Vec::new(),
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "chat_basic".to_string(),
@@ -237,6 +239,8 @@ prefix = "htm"
     let groups = vec![FixtureGroup {
         category: "smoke".to_string(),
         fixtures: vec![Fixture {
+            follow_up: Vec::new(),
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "smoke_basic".to_string(),

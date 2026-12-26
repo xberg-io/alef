@@ -64,6 +64,8 @@ fn make_bool_fixture() -> FixtureGroup {
     FixtureGroup {
         category: "test".to_string(),
         fixtures: vec![Fixture {
+            follow_up: Vec::new(),
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "test_has_language_bool".to_string(),
@@ -105,6 +107,8 @@ fn make_uint_fixture() -> FixtureGroup {
     FixtureGroup {
         category: "test".to_string(),
         fixtures: vec![Fixture {
+            follow_up: Vec::new(),
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "test_language_count".to_string(),

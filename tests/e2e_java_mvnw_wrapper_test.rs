@@ -31,6 +31,7 @@ result_var = "result"
 
 fn make_fixture(id: &str) -> Fixture {
     Fixture {
+        follow_up: Vec::new(),
         repeat: None,
         docs: None,
         requirements: Vec::new(),

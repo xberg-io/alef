@@ -56,6 +56,8 @@ fn render(toml_src: &str, fixture: Fixture) -> String {
 
 fn smoke_fixture(input: serde_json::Value) -> Fixture {
     Fixture {
+        follow_up: Vec::new(),
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: "smoke_case".to_string(),

@@ -89,6 +89,8 @@ args = [
 
 fn fixture_for(category: &str, id: &str) -> Fixture {
     Fixture {
+        follow_up: Vec::new(),
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: id.to_string(),
@@ -134,6 +136,8 @@ fn fixture_for(category: &str, id: &str) -> Fixture {
 
 fn fixture_for_file(category: &str, id: &str) -> Fixture {
     Fixture {
+        follow_up: Vec::new(),
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: id.to_string(),

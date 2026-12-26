@@ -61,6 +61,8 @@ fn build_interact_fixture() -> FixtureGroup {
     FixtureGroup {
         category: "interaction".to_string(),
         fixtures: vec![Fixture {
+            follow_up: Vec::new(),
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "interact_click".to_string(),

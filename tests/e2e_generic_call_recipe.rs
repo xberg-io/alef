@@ -43,6 +43,8 @@ fn fixture() -> FixtureGroup {
     FixtureGroup {
         category: "sample".to_string(),
         fixtures: vec![Fixture {
+            follow_up: Vec::new(),
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "sample_default_settings".to_string(),

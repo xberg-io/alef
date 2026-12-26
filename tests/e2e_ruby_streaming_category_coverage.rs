@@ -55,6 +55,8 @@ fn assertionless_fixture_group() -> FixtureGroup {
     FixtureGroup {
         category: "stream".to_string(),
         fixtures: vec![Fixture {
+            follow_up: Vec::new(),
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "stream_emits_events".to_string(),

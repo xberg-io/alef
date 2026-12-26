@@ -24,6 +24,8 @@ use alef::e2e::fixture::{
 /// via `MOCK_SERVER_URL/fixtures/<id>`).
 fn make_http_fixture(id: &str) -> Fixture {
     Fixture {
+        follow_up: Vec::new(),
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: id.to_string(),

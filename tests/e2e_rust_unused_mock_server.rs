@@ -28,6 +28,8 @@ fn error_fixture_with_mock() -> FixtureGroup {
     FixtureGroup {
         category: "error".to_string(),
         fixtures: vec![Fixture {
+            follow_up: Vec::new(),
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "request_returns_500".to_string(),

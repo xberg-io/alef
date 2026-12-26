@@ -68,6 +68,8 @@ fn fully_excluded_group() -> FixtureGroup {
     FixtureGroup {
         category: EXCLUDED_CATEGORY.to_string(),
         fixtures: vec![Fixture {
+            follow_up: Vec::new(),
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: EXCLUDED_FIXTURE.to_string(),

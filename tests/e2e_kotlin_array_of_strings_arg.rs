@@ -23,6 +23,8 @@ fn make_fixture_with_string_array() -> FixtureGroup {
     FixtureGroup {
         category: "embed_texts".to_string(),
         fixtures: vec![Fixture {
+            follow_up: Vec::new(),
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "string_array_basic".to_string(),

@@ -45,6 +45,8 @@ fn string_array_fixture_group() -> FixtureGroup {
     FixtureGroup {
         category: "embeddings".to_string(),
         fixtures: vec![Fixture {
+            follow_up: Vec::new(),
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "embed_strings_happy".to_string(),

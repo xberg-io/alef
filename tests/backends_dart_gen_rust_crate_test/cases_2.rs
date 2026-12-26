@@ -709,6 +709,7 @@ fn cargo_toml_has_license_field() {
 
     let mut config = make_config();
     config.scaffold = Some(ScaffoldConfig {
+        publish: None,
         description: Some("Demo library".to_string()),
         license: Some("Apache-2.0".to_string()),
         repository: None,

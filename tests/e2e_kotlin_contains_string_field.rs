@@ -22,6 +22,8 @@ fn make_fixture_with_contains_on_string() -> FixtureGroup {
     FixtureGroup {
         category: "transcribe".to_string(),
         fixtures: vec![Fixture {
+            follow_up: Vec::new(),
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "basic_audio".to_string(),
@@ -209,6 +211,8 @@ type = "json_object"
     let groups = vec![FixtureGroup {
         category: "tags".to_string(),
         fixtures: vec![Fixture {
+            follow_up: Vec::new(),
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "basic".to_string(),

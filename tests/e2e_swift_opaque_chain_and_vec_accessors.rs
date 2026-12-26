@@ -154,6 +154,8 @@ fn process_result_ir() -> Vec<TypeDef> {
 
 fn make_fixture(id: &str, assertion_type: &str, field: &str, value: serde_json::Value) -> Fixture {
     Fixture {
+        follow_up: Vec::new(),
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: id.to_string(),

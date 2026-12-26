@@ -65,6 +65,8 @@ fn fixture_group_with_assertion_type(assertion_type: &str) -> FixtureGroup {
     FixtureGroup {
         category: "conversion".to_string(),
         fixtures: vec![Fixture {
+            follow_up: Vec::new(),
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: FIXTURE_ID.to_string(),

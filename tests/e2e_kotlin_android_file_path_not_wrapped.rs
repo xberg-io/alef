@@ -61,6 +61,8 @@ name = "sample_crate"
 
 fn extract_file_fixture() -> Fixture {
     Fixture {
+        follow_up: Vec::new(),
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: "async_extract_file".to_string(),

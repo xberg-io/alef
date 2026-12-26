@@ -23,6 +23,8 @@ fn error_assertion(value: Option<&str>) -> Assertion {
 
 fn fixture(id: &str, value: Option<&str>) -> Fixture {
     Fixture {
+        follow_up: Vec::new(),
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: id.to_string(),

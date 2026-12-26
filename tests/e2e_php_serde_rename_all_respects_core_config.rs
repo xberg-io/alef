@@ -36,6 +36,8 @@ fn render_with_type_defs(toml_src: &str, type_defs: Vec<TypeDef>, fixture: Fixtu
 
 fn test_fixture(input: serde_json::Value) -> Fixture {
     Fixture {
+        follow_up: Vec::new(),
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: "test_case".to_string(),
