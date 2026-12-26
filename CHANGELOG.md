@@ -74,6 +74,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   field's conversion. The longer field silently returned the shorter one's value, or the binding did not compile.
 - PHP: a function that takes a borrowed struct and an enum decodes the enum and refuses an unknown value. The binding
   did not compile, because it converted the PHP string with a `From<String>` the enum does not have.
+- E2e (Swift, PHP): a `json_object` argument whose `element_type` is an enum is passed as the enum value. Swift passed
+  `[]` and PHP called a `from_json` the enum does not have.
 - Go: the generated trait-bridge registration passes `go vet`. It no longer converts a `cgo.Handle` to
   `unsafe.Pointer` in Go; a `static inline` helper in the file's cgo preamble does the cast in C (#1251).
 

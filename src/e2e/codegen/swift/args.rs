@@ -377,9 +377,10 @@ pub(super) fn build_args_and_setup(
                     // Required but missing — emit empty array
                     parts.push((idx, "[]".to_string()));
                 }
-                _other => {
-                    // Non-array value — emit empty array (shouldn't happen)
-                    parts.push((idx, "[]".to_string()));
+                other => {
+                    // A lone value is an enum's wire name; anything else has no expression here.
+                    let expression = ir_typed_swift_expression(arg, idx, other, target_params, enums);
+                    parts.push((idx, expression.unwrap_or_else(|| "[]".to_string())));
                 }
             }
             continue;
@@ -691,7 +692,11 @@ mod tests {
     }
 
     fn swift_args_for_value(enums: &[EnumDef], target_params: TargetParams<'_>, value: &str) -> String {
-        let args = vec![default_typed_arg("purpose")];
+        swift_args_for_arg(default_typed_arg("purpose"), enums, target_params, value)
+    }
+
+    fn swift_args_for_arg(arg: ArgMapping, enums: &[EnumDef], target_params: TargetParams<'_>, value: &str) -> String {
+        let args = vec![arg];
         let fixture = Fixture {
             id: "typed".to_string(),
             input: serde_json::json!({ "purpose": value }),
@@ -733,6 +738,26 @@ mod tests {
         }];
         assert_eq!(
             swift_args_for(&[mode_enum()], TargetParams::Known(&params)),
+            "FilePurpose.fineTune"
+        );
+    }
+
+    /// An enum argument may be declared as a typed `json_object`. Its lone value names the case too;
+    /// it came out as an empty array.
+    #[test]
+    fn a_typed_json_object_enum_argument_names_the_generated_case() {
+        let params = [ParamDef {
+            name: "purpose".to_string(),
+            ty: TypeRef::Named("FilePurpose".to_string()),
+            ..ParamDef::default()
+        }];
+        let arg = ArgMapping {
+            arg_type: "json_object".to_string(),
+            element_type: Some("FilePurpose".to_string()),
+            ..default_typed_arg("purpose")
+        };
+        assert_eq!(
+            swift_args_for_arg(arg, &[mode_enum()], TargetParams::Known(&params), "fine-tune"),
             "FilePurpose.fineTune"
         );
     }

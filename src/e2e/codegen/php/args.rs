@@ -395,6 +395,13 @@ pub(super) fn build_args_and_setup(
                             ));
                             continue;
                         }
+                        // An enum is a plain string in PHP and has no `from_json`.
+                        _ if v.is_string()
+                            && json_object_type.is_some_and(|name| type_defs.iter().all(|def| def.name != name)) =>
+                        {
+                            parts.push(super::values::json_to_php(v));
+                            continue;
+                        }
                         _ => {
                             if let Some(type_name) = json_object_type {
                                 if native_typed_dtos
@@ -482,4 +489,52 @@ pub(super) fn build_args_and_setup(
     }
 
     (setup_lines, parts.join(", "), teardown_block)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::build_args_and_setup;
+    use crate::core::config::ResolvedCrateConfig;
+    use crate::e2e::config::ArgMapping;
+    use crate::e2e::fixture::Fixture;
+    use std::collections::HashMap;
+
+    /// PHP takes an enum as its wire name, so a typed enum argument is passed as the string. It was
+    /// built with a `from_json` the enum does not have.
+    #[test]
+    fn a_typed_json_object_enum_argument_is_passed_as_its_wire_name() {
+        let args = [ArgMapping {
+            name: "role".to_string(),
+            field: "input.role".to_string(),
+            arg_type: "json_object".to_string(),
+            optional: false,
+            owned: true,
+            element_type: Some("EmbedRole".to_string()),
+            go_type: None,
+            vec_inner_is_ref: false,
+            trait_name: None,
+        }];
+        let fixture = Fixture {
+            id: "typed".to_string(),
+            input: serde_json::json!({ "role": "document" }),
+            ..Fixture::default()
+        };
+        let (setup, call_args, _) = build_args_and_setup(
+            &args,
+            "Sample",
+            &HashMap::new(),
+            &fixture,
+            "from_json",
+            Some("EmbeddingConfig"),
+            None,
+            "Sample",
+            false,
+            &[],
+            "camelCase",
+            &ResolvedCrateConfig::default(),
+            &mut Vec::new(),
+            false,
+        );
+        assert_eq!((setup, call_args.as_str()), (Vec::new(), "\"document\""));
+    }
 }
