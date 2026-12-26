@@ -183,6 +183,11 @@ field_skip_variants! {
         "field ",
         " references a field or type excluded from the Swift binding",
     ),
+    /// ~keep The field is a `JSONValue?` stand-in, which only equality and emptiness can read.
+    UntypedValueInSwift: LanguageLimitation => (
+        "field ",
+        " is an untyped JSONValue in Swift",
+    ),
     /// ~keep swift-bridge JSON-bridges `Option<Vec<T>>`, `Vec<Vec<_>>` and map getters to a single
     /// `RustString`, which has no `.count`, so a trailing `.length`/`.count`/`.size` on such a leaf
     /// cannot be expressed. `swift/assertions.rs` is right to refuse it — but it used to refuse

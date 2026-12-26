@@ -846,6 +846,10 @@ fn emit_lib_rs(
         out.push_str(bridge_error::CATCH_PANIC_DEFINITION);
     }
 
+    if out.contains("alef_field::to_json") {
+        out.push_str(&untyped_fields::picker());
+    }
+
     Ok((out, owned_vec_accessors))
 }
 

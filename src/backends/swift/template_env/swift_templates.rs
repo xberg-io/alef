@@ -592,6 +592,10 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
         include_str!("../templates/swift_bytes_wire_type.swift.jinja"),
     ),
     (
+        "swift_duration_wire_type.swift.jinja",
+        include_str!("../templates/swift_duration_wire_type.swift.jinja"),
+    ),
+    (
         "swift_decode_wire_assignment.swift.jinja",
         include_str!("../templates/swift_decode_wire_assignment.swift.jinja"),
     ),

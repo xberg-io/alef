@@ -5,6 +5,7 @@ let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
 let native = root + "/native-target/debug"
 let package = Package(
   name: "LosslessFieldsProbe",
+  platforms: [.macOS(.v13)],
   targets: [
     .systemLibrary(name: "RustBridgeC", path: "packages/swift/Sources/RustBridgeC"),
     .target(name: "RustBridge", dependencies: ["RustBridgeC"], path: "packages/swift/Sources/RustBridge"),

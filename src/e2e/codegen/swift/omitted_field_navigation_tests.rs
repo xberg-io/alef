@@ -4,8 +4,8 @@
 //! the containing type a struct (see `gen_bindings::dto::first_class_field_emitted`). The e2e
 //! navigation map must learn the same fact: `result.marker` against `struct Envelope { let label:
 //! String }` is a Swift compile error, and the omitted field is not a getter either. This file
-//! pins the shared omitted-field set, the filtered navigation edge, and the assertion skip that
-//! consumes both.
+//! pins the shared omitted-field set, the filtered navigation edge, and the assertions on the
+//! `JSONValue?` that stands in for such a field.
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::{ApiSurface, FieldDef, FunctionDef, TypeDef, TypeRef};
 use crate::e2e::config::{CallConfig, E2eConfig};
@@ -180,19 +180,22 @@ fn the_navigation_map_and_omitted_field_set_drop_both_unrepresentable_fields() {
     );
 }
 
+/// The struct holds both as `JSONValue?`, so the whole value is asserted and a path into it is not.
 #[test]
-fn assertions_on_omitted_fields_are_skipped_instead_of_addressing_a_missing_property() {
-    for omitted in ["marker", "citations"] {
-        let out = render(omitted);
+fn assertions_read_the_stand_in_value_and_skip_paths_into_it() {
+    for stand_in in ["marker", "citations"] {
+        let out = render(stand_in);
         assert!(
             out.contains(&format!(
-                "skipped: field '{omitted}' references a field or type excluded from the Swift binding"
+                "XCTAssertEqual(result.{stand_in}, try JSONDecoder().decode(JSONValue.self"
             )),
-            "the assertion on `{omitted}` must be skipped, got:\n{out}"
-        );
-        assert!(
-            !out.contains(&format!("result.{omitted}")),
-            "no property access may be emitted for omitted `{omitted}`, got:\n{out}"
+            "`{stand_in}` must be compared as a JSONValue, got:\n{out}"
         );
     }
+    let out = render("marker.payload");
+    assert!(
+        out.contains("skipped: field 'marker.payload' references a field or type excluded from the Swift binding"),
+        "{out}"
+    );
+    assert!(!out.contains("result.marker"), "{out}");
 }

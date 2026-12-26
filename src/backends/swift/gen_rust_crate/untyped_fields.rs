@@ -1,6 +1,6 @@
 //! JSON getters for the fields a first-class Swift struct holds as `JSONValue?`.
 //!
-//! The value is read out of the serialized owner, so it has exactly the wire form of the field
+//! The value is serialized by the owner, so it has exactly the wire form of the field
 //! (`serialize_with`, `serde_as`) and the field type needs no serde impl of its own.
 
 use crate::backends::swift::gen_bindings::dto::{FirstClassClassifier, InlineRecursion, untyped_fields};
@@ -47,6 +47,11 @@ pub(super) fn extend_extern_block(block: &mut String, fields: &[&FieldDef]) {
     block.insert_str(end, &declarations);
 }
 
+/// The serializer every getter reads its field through; emitted once per crate.
+pub(super) fn picker() -> String {
+    crate::backends::swift::template_env::render("untyped_field_picker.rs.jinja", crate::alef_context! {})
+}
+
 /// The wrapper `impl` holding the getters, empty when there are none.
 pub(super) fn getters(ty: &TypeDef, fields: &[&FieldDef]) -> String {
     if fields.is_empty() {
@@ -76,4 +81,40 @@ pub(super) fn getters(ty: &TypeDef, fields: &[&FieldDef]) -> String {
             getters => getters,
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    //! Runs the emitted picker itself: the template holds no template syntax.
+
+    include!("../templates/untyped_field_picker.rs.jinja");
+
+    #[derive(serde::Serialize)]
+    struct Owner {
+        /// serde_json cannot write a map with tuple keys.
+        unwritable: std::collections::HashMap<(u8, u8), u8>,
+        #[serde(serialize_with = "doubled")]
+        coded: u32,
+        #[serde(flatten)]
+        rest: std::collections::BTreeMap<String, u32>,
+    }
+
+    fn doubled<S: serde::Serializer>(value: &u32, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u32(value * 2)
+    }
+
+    #[test]
+    fn one_unwritable_field_does_not_fail_its_siblings() {
+        let owner = Owner {
+            unwritable: [((1, 2), 3)].into(),
+            coded: 4,
+            rest: [("extra".to_string(), 5)].into(),
+        };
+
+        assert!(serde_json::to_string(&owner).is_err());
+        assert_eq!(alef_field::to_json(&owner, "coded").unwrap(), "8");
+        assert_eq!(alef_field::to_json(&owner, "extra").unwrap(), "5");
+        assert_eq!(alef_field::to_json(&owner, "absent").unwrap(), "null");
+        assert!(alef_field::to_json(&owner, "unwritable").is_err());
+    }
 }

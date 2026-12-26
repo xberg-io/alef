@@ -333,6 +333,7 @@ pub(super) fn emit_first_class_struct(
         })
         .collect();
     let has_bytes = visible_fields.iter().any(|field| bytes_wire::contains_bytes(&field.ty));
+    let explicit_nulls = serde_policy::explicit_null_fields(ty);
     let flatten = flatten_spec(ty, &visible_fields);
     let skipped_fields: Vec<&FieldDef> = binding_fields(&ty.fields)
         .filter(|field| !first_class_field_emitted(field, &ty.name, classifier, recursion))
@@ -482,9 +483,10 @@ pub(super) fn emit_first_class_struct(
             {
                 let camel = swift_case_ident(&field.name.to_lower_camel_case());
                 let value = WireForm::new(mapper, &field.ty, field.optional).write(&camel);
-                let omits_nil = untyped_names.contains(field.name.as_str())
-                    || (bytes_wire::contains_bytes(&field.ty)
-                        && (field.optional || matches!(field.ty, TypeRef::Optional(_))));
+                let omits_nil = !explicit_nulls.contains(field.name.as_str())
+                    && (untyped_names.contains(field.name.as_str())
+                        || (bytes_wire::contains_bytes(&field.ty)
+                            && (field.optional || matches!(field.ty, TypeRef::Optional(_)))));
                 let method = if omits_nil { "encodeIfPresent" } else { "encode" };
                 encoded.push_str(&format!(
                     "        try __alef_named.{method}({value}, forKey: .{camel})\n"
@@ -501,8 +503,12 @@ pub(super) fn emit_first_class_struct(
             )
         })
         .unwrap_or_else(|| {
-            if has_bytes {
-                wire_encoder(mapper, &visible_fields)
+            if has_bytes
+                || visible_fields
+                    .iter()
+                    .any(|field| explicit_nulls.contains(field.name.as_str()))
+            {
+                wire_encoder(mapper, &visible_fields, &explicit_nulls)
             } else {
                 String::new()
             }
@@ -601,15 +607,17 @@ pub(super) fn emit_first_class_struct(
 }
 
 /// `encode(to:)` for a struct holding `Data`, which the synthesized conformance would write as
-/// base64. Optional values use `encodeIfPresent`, as the synthesized conformance does.
-fn wire_encoder(mapper: &SwiftMapper, visible_fields: &[&FieldDef]) -> String {
+/// base64. Optional values use `encodeIfPresent`, as the synthesized conformance does, except the
+/// `explicit_nulls` Rust requires a key for.
+fn wire_encoder(mapper: &SwiftMapper, visible_fields: &[&FieldDef], explicit_nulls: &HashSet<&str>) -> String {
     let encoded_fields: String = visible_fields
         .iter()
         .filter(|field| !field.serde_skip)
         .map(|field| {
             let camel = swift_case_ident(&field.name.to_lower_camel_case());
             let optional = field.optional || matches!(field.ty, TypeRef::Optional(_));
-            let method = if optional { "encodeIfPresent" } else { "encode" };
+            let omits_nil = optional && !explicit_nulls.contains(field.name.as_str());
+            let method = if omits_nil { "encodeIfPresent" } else { "encode" };
             let value = WireForm::new(mapper, &field.ty, field.optional).write(&format!("self.{camel}"));
             format!("        try container.{method}({value}, forKey: .{camel})\n")
         })
@@ -1131,7 +1139,7 @@ fn emit_instance_method_for_first_class_struct(
             "        let resultJson = try alefBridgedCall {{ try RustBridge.{extern_swift_name}({call_args}) }}.toString()\n"
         ));
         out.push_str("        let data = resultJson.data(using: .utf8) ?? Data()\n");
-        let (decoded, read) = if bytes_wire::contains_bytes(&method.return_type) {
+        let (decoded, read) = if bytes_wire::needs_wire(&method.return_type) {
             let wire = WireForm::new(mapper, &method.return_type, false);
             let optional = matches!(method.return_type, TypeRef::Optional(_));
             let decoded = if optional {

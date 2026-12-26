@@ -670,9 +670,8 @@ impl Backend for SwiftBackend {
             }
         }
 
-        if body.contains(bytes_wire::WIRE_TYPE) {
-            body.push_str(&bytes_wire::declaration());
-        }
+        let wire_types = bytes_wire::declarations(&body);
+        body.push_str(&wire_types);
 
         let imports = imports.iter().cloned().collect::<Vec<_>>().join("\n");
         let mut content = crate::backends::swift::template_env::render(

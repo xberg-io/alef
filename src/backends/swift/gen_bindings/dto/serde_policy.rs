@@ -50,6 +50,29 @@ pub(super) fn skips_a_field(ty: &TypeDef) -> bool {
     ty.fields.iter().chain(&ty.private_fields).any(|field| field.serde_skip)
 }
 
+/// The `Option` fields whose key Rust requires even for `None`: serde only tolerates a missing
+/// `Option` when it chooses the codec itself or the field has a default.
+pub(super) fn explicit_null_fields(ty: &TypeDef) -> HashSet<&str> {
+    let deserialize_with = ty
+        .serde_deserialization
+        .unsupported_field_attributes
+        .iter()
+        .any(|attribute| attribute == "deserialize_with");
+    ty.fields
+        .iter()
+        .filter(|field| !field.serde_skip && !field.serde_flatten)
+        .filter(|field| field.optional || matches!(field.ty, TypeRef::Optional(_)))
+        .filter(|field| {
+            !field
+                .default
+                .as_deref()
+                .is_some_and(|default| default.contains("serde(default"))
+        })
+        .filter(|field| deserialize_with || field.serde_with.is_some())
+        .map(|field| field.name.as_str())
+        .collect()
+}
+
 /// The Swift forms a `#[serde(flatten)]` field takes. Each can hold any sibling key the struct
 /// does not name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

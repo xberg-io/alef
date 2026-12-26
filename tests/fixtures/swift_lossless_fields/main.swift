@@ -19,6 +19,8 @@ check(returned.initial == .string("x"), "char")
 check(returned.matrix == .array([.object(["a": .array([.number(1), .null])])]), "json-array")
 check(returned.ports == .object(["80": .string("http")]), "integer-keyed-map")
 check(returned.coded == .string("0201"), "custom-codec")
+check(returned.externals.contains(.timed(field0: .seconds(5) + .nanoseconds(6))), "duration-payload")
+check(returned.checksum == nil, "codec-option-without-default")
 check(returned.stamped != nil && returned.history != nil, "bridge-alias-children")
 check(returned.chain?.value == 1 && returned.chain?.next != nil, "inline-recursion")
 

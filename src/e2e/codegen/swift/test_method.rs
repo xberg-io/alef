@@ -520,6 +520,8 @@ pub(super) fn render_test_method(
     let swift_omitted_fields_by_type =
         super::values::omitted_fields_by_type(type_defs, &swift_first_class_map.first_class_types, enums);
 
+    let swift_stand_ins_by_type = super::stand_in::fields_by_type(config, type_defs, enums);
+
     // Buffer assertions and collect snippet to determine if result_var is referenced.
     let mut body_buffer = String::new();
 
@@ -603,6 +605,16 @@ pub(super) fn render_test_method(
             && !f.is_empty()
         {
             let resolved_f = fixture_resolver.resolve(f);
+            if super::stand_in::is_leaf(
+                resolved_f,
+                exclusion_root_type.as_deref(),
+                &swift_first_class_map.field_types,
+                &swift_stand_ins_by_type,
+            ) {
+                let expr = fixture_resolver.accessor(f, "swift", result_var);
+                super::stand_in::render(&mut body_buffer, assertion, f, &expr);
+                continue;
+            }
             if is_assertion_field_swift_excluded(
                 resolved_f,
                 exclusion_root_type.as_deref(),

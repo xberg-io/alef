@@ -12,6 +12,27 @@ use crate::core::ir::{FieldDef, TypeRef};
 /// Name of the generated wire type; `gen_bindings` appends it to a module that refers to it.
 pub(super) const WIRE_TYPE: &str = "AlefBytes";
 
+/// The wire type of a `Duration`, appended the same way.
+pub(super) const DURATION_WIRE_TYPE: &str = "AlefDuration";
+
+/// Whether Swift's own coding of `ty` differs from what serde writes.
+pub(super) fn needs_wire(ty: &TypeRef) -> bool {
+    match ty {
+        TypeRef::Bytes | TypeRef::Duration => true,
+        TypeRef::Optional(inner) | TypeRef::Vec(inner) => needs_wire(inner),
+        TypeRef::Map(_, value) => needs_wire(value),
+        _ => false,
+    }
+}
+
+/// Whether no custom codec or resolved-away newtype decides what the field writes.
+fn is_codec_free(field: &FieldDef) -> bool {
+    !field.serde_skip
+        && !field.sanitized
+        && field.newtype_wrapper.is_none()
+        && matches!(field.serde_with.as_deref(), None | Some("serde_bytes"))
+}
+
 pub(crate) fn contains_bytes(ty: &TypeRef) -> bool {
     match ty {
         TypeRef::Bytes => true,
@@ -26,11 +47,7 @@ pub(crate) fn contains_bytes(ty: &TypeRef) -> bool {
 /// A custom codec (`with`, `serialize_with`, `serde_as`) or a resolved-away newtype can write any
 /// shape, so such a field has no typed Swift form. `serde_bytes` writes the same array in JSON.
 pub(crate) fn has_plain_wire_form(field: &FieldDef) -> bool {
-    !contains_bytes(&field.ty)
-        || (!field.serde_skip
-            && !field.sanitized
-            && field.newtype_wrapper.is_none()
-            && matches!(field.serde_with.as_deref(), None | Some("serde_bytes")))
+    !contains_bytes(&field.ty) || is_codec_free(field)
 }
 
 /// The declared type of a field, with the extractor's `optional` flag folded in.
@@ -45,9 +62,10 @@ fn declared(field_ty: &TypeRef, optional: bool) -> TypeRef {
 fn wire_type(mapper: &SwiftMapper, ty: &TypeRef) -> String {
     match ty {
         TypeRef::Bytes => WIRE_TYPE.to_string(),
+        TypeRef::Duration => DURATION_WIRE_TYPE.to_string(),
         TypeRef::Optional(inner) => format!("{}?", wire_type(mapper, inner)),
         TypeRef::Vec(inner) => format!("[{}]", wire_type(mapper, inner)),
-        TypeRef::Map(key, value) if contains_bytes(value) => {
+        TypeRef::Map(key, value) if needs_wire(value) => {
             format!("[{}: {}]", swift_field_type(mapper, key), wire_type(mapper, value))
         }
         other => swift_field_type(mapper, other),
@@ -56,11 +74,12 @@ fn wire_type(mapper: &SwiftMapper, ty: &TypeRef) -> String {
 
 /// The method chain turning a decoded wire value of `ty` into its `Data`-holding form.
 fn read_suffix(ty: &TypeRef) -> String {
-    if !contains_bytes(ty) {
+    if !needs_wire(ty) {
         return String::new();
     }
     match ty {
         TypeRef::Bytes => ".data".to_string(),
+        TypeRef::Duration => ".value".to_string(),
         TypeRef::Optional(inner) | TypeRef::Vec(inner) => format!(".map {{ $0{} }}", read_suffix(inner)),
         TypeRef::Map(_, value) => format!(".mapValues {{ $0{} }}", read_suffix(value)),
         _ => String::new(),
@@ -69,11 +88,12 @@ fn read_suffix(ty: &TypeRef) -> String {
 
 /// `expr`, a value of `ty`, converted to the value the encoder must be handed.
 fn write_value(expr: &str, ty: &TypeRef) -> String {
-    if !contains_bytes(ty) {
+    if !needs_wire(ty) {
         return expr.to_string();
     }
     match ty {
         TypeRef::Bytes => format!("{WIRE_TYPE}({expr})"),
+        TypeRef::Duration => format!("{DURATION_WIRE_TYPE}({expr})"),
         TypeRef::Optional(inner) | TypeRef::Vec(inner) => {
             format!("{expr}.map {{ {} }}", write_value("$0", inner))
         }
@@ -112,10 +132,10 @@ impl WireForm {
     }
 }
 
-/// The wire form of an enum payload field that holds bytes, or `None` when Swift's own coding of
-/// its type is left in place: no bytes, or a custom codec with no known wire form.
+/// The wire form of an enum payload field that holds bytes or durations, or `None` when Swift's own
+/// coding of its type is left in place: neither, or a custom codec with no known wire form.
 pub(super) fn payload(mapper: &SwiftMapper, field: &FieldDef) -> Option<WireForm> {
-    (contains_bytes(&field.ty) && has_plain_wire_form(field)).then(|| WireForm::new(mapper, &field.ty, field.optional))
+    (needs_wire(&field.ty) && is_codec_free(field)).then(|| WireForm::new(mapper, &field.ty, field.optional))
 }
 
 /// `(type to decode, decode suffix)` for an untagged payload. `try?` flattens a nested optional,
@@ -149,9 +169,16 @@ pub(super) fn payload_parts(
     }
 }
 
-/// The wire type's declaration.
-pub(super) fn declaration() -> String {
-    crate::backends::swift::template_env::render("swift_bytes_wire_type.swift.jinja", crate::alef_context! {})
+/// The declarations of the wire types `body` refers to.
+pub(super) fn declarations(body: &str) -> String {
+    [
+        (WIRE_TYPE, "swift_bytes_wire_type.swift.jinja"),
+        (DURATION_WIRE_TYPE, "swift_duration_wire_type.swift.jinja"),
+    ]
+    .into_iter()
+    .filter(|(name, _)| body.contains(name))
+    .map(|(_, template)| crate::backends::swift::template_env::render(template, crate::alef_context! {}))
+    .collect()
 }
 
 #[cfg(test)]

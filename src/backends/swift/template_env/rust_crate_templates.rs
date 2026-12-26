@@ -299,6 +299,10 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
         include_str!("../templates/rust_writeback_body.rs.jinja"),
     ),
     (
+        "untyped_field_picker.rs.jinja",
+        include_str!("../templates/untyped_field_picker.rs.jinja"),
+    ),
+    (
         "untyped_field_getters.rs.jinja",
         include_str!("../templates/untyped_field_getters.rs.jinja"),
     ),

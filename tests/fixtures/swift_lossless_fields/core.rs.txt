@@ -31,6 +31,8 @@ pub struct Node {
 pub enum External {
     Blob(Vec<u8>),
     Pair { data: Vec<u8>, extra: Option<Vec<u8>> },
+    Timed(Duration),
+    Window { open: Duration, grace: Option<Duration> },
     Nothing,
 }
 
@@ -102,6 +104,9 @@ pub struct Document {
     pub ports: Option<HashMap<u32, String>>,
     #[serde(default, with = "reversed")]
     pub coded: Option<Vec<u8>>,
+    /// No default: Rust requires the key even for `None`.
+    #[serde(with = "reversed")]
+    pub checksum: Option<Vec<u8>>,
     pub stamped: Option<Stamp>,
     #[serde(default)]
     pub history: Vec<Stamp>,
@@ -154,6 +159,7 @@ pub fn extract() -> Document {
         matrix: Some(vec![serde_json::json!({"a": [1, null]})]),
         ports: Some(HashMap::from([(80, "http".into())])),
         coded: Some(vec![1, 2]),
+        checksum: None,
         stamped: Some(stamp.clone()),
         history: vec![stamp],
         chain: Some(Box::new(Node {
@@ -165,6 +171,11 @@ pub fn extract() -> Document {
             External::Pair {
                 data: vec![9],
                 extra: Some(vec![10]),
+            },
+            External::Timed(Duration::new(5, 6)),
+            External::Window {
+                open: Duration::from_millis(1500),
+                grace: None,
             },
             External::Nothing,
         ],

@@ -100,6 +100,24 @@ fn the_e2e_suite_asserts_the_byte_fields_instead_of_skipping_them() {
 }
 
 #[test]
+fn the_e2e_suite_asserts_the_stand_in_fields_instead_of_skipping_them() {
+    let root = tempfile::tempdir().unwrap();
+    let (api, config) = fixture(root.path());
+    let suite = suite_for(
+        &api,
+        &config,
+        &[
+            ("equals", "initial", serde_json::json!("x")),
+            ("not_empty", "elapsed", serde_json::Value::Null),
+            ("is_empty", "checksum", serde_json::Value::Null),
+        ],
+    );
+    assert!(!suite.contains("skipped:"), "{suite}");
+    assert!(suite.contains("decode(JSONValue.self"), "{suite}");
+    assert_eq!(suite.matches(".object([:])].contains(result.").count(), 2, "{suite}");
+}
+
+#[test]
 fn the_e2e_suite_never_compares_data_with_a_fixture_value() {
     let root = tempfile::tempdir().unwrap();
     let (api, config) = fixture(root.path());
@@ -142,6 +160,7 @@ fn every_serialized_field_is_a_stored_property() {
         "public let matrix: JSONValue?",
         "public let ports: JSONValue?",
         "public let coded: JSONValue?",
+        "public let checksum: JSONValue?",
         "public let stamped: JSONValue?",
         "public let history: JSONValue?",
         "public let chain: Node?",
@@ -215,7 +234,7 @@ fn fields_without_a_typed_form_survive_a_native_round_trip() {
         if task == "swift" {
             assert_eq!(
                 output.stdout.matches("lossless_field_verified=").count(),
-                17,
+                19,
                 "{}",
                 output.stdout
             );

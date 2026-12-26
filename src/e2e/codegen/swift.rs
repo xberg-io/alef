@@ -314,6 +314,7 @@ mod leaf_shape;
 mod not_error_assertion;
 mod project;
 mod snippet;
+mod stand_in;
 mod structured_text;
 mod stubs;
 mod test_file;

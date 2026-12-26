@@ -1,0 +1,26 @@
+/// The wire form of a Rust `Duration`: serde writes `{secs, nanos}`, while Swift codes its own
+/// `Duration` as a pair of attosecond words. ~keep
+struct AlefDuration: Codable {
+    let value: Duration
+
+    private enum CodingKeys: String, CodingKey {
+        case secs, nanos
+    }
+
+    init(_ value: Duration) {
+        self.value = value
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let secs = try container.decode(Int64.self, forKey: .secs)
+        let nanos = try container.decode(Int64.self, forKey: .nanos)
+        value = .seconds(secs) + .nanoseconds(nanos)
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(value.components.seconds, forKey: .secs)
+        try container.encode(value.components.attoseconds / 1_000_000_000, forKey: .nanos)
+    }
+}
