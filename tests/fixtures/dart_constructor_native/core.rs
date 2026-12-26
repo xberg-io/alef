@@ -82,6 +82,7 @@ fn host_name() -> String {
 /// No field has a Dart constant every platform accepts, or only Rust knows the value.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Computed {
+    /// Size of the final output.
     pub limit: u64,
     pub huge: u64,
     pub wide: i64,
@@ -94,6 +95,8 @@ pub struct Computed {
     pub weights: Vec<f64>,
     pub host: String,
     pub label: Option<String>,
+    pub scale: Option<f64>,
+    pub names: Option<Vec<String>>,
     pub nested: Inner,
 }
 
@@ -112,6 +115,8 @@ impl Default for Computed {
             weights: vec![0.5],
             host: host_name(),
             label: Some(host_name()),
+            scale: Some(f64::from(host_name().len() as u32)),
+            names: Some(vec![host_name()]),
             nested: Inner::default(),
         }
     }
@@ -133,6 +138,10 @@ pub fn is_default_wrapper(wrapper: Wrapper) -> bool {
 
 pub fn describe_optionals(computed: Computed) -> String {
     format!("{:?} {:?} {:?}", computed.maybe, computed.depth, computed.label)
+}
+
+pub fn describe_scaled(computed: Computed) -> String {
+    format!("{:?} {:?}", computed.scale, computed.names)
 }
 
 pub fn is_default_settings(settings: Settings) -> bool {

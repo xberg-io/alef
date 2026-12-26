@@ -3,6 +3,7 @@ use anyhow::Context as _;
 /// Apply only defaults explicitly carried by the generated mirror. FRB attributes cannot express enum or null defaults. ~keep
 pub fn apply_constructor_defaults(source: &str, mirror: &str) -> anyhow::Result<String> {
     let mut result = source.to_string();
+    let mut fallback_owners = std::collections::BTreeSet::new();
     for line in mirror.lines() {
         let Some(comment) = line.trim_start().strip_prefix("// ") else {
             continue;
@@ -31,12 +32,19 @@ pub fn apply_constructor_defaults(source: &str, mirror: &str) -> anyhow::Result<
         }
         if fallback {
             apply_fallback(&mut result, &owner, &field, &value)?;
+            fallback_owners.insert(owner);
         } else {
             apply_default(&mut result, &owner, &field, &value)?;
         }
     }
+    for owner in fallback_owners {
+        type_sentinel_parameters(&mut result, &owner)?;
+    }
     Ok(result)
 }
+
+/// The private name of a constructor that sits behind a typed redirecting factory.
+const SENTINEL_CONSTRUCTOR: &str = "_alefDefaults";
 
 fn class_pattern(owner: &str) -> anyhow::Result<regex::Regex> {
     Ok(regex::Regex::new(&format!(
@@ -65,9 +73,16 @@ fn constructor(source: &str, owner: &str) -> anyhow::Result<Constructor> {
         .copied()
         .context("FRB class has no closing brace")?
         + class_start;
+    // The typed factory in front of a sentinel constructor declares no `this.` parameters. ~keep
+    let private = regex::Regex::new(&format!(
+        r"\b{}\.{SENTINEL_CONSTRUCTOR}\s*\(\s*\{{",
+        regex::escape(owner)
+    ))?;
     let pattern = regex::Regex::new(&format!(r"\b{}\s*\(\s*\{{", regex::escape(owner)))?;
-    let found = pattern
-        .find(&source[class_start..class_end])
+    let class = &source[class_start..class_end];
+    let found = private
+        .find(class)
+        .or_else(|| pattern.find(class))
         .ok_or_else(|| anyhow::anyhow!("FRB constructor {owner} is missing"))?;
     Ok(Constructor {
         class_start,
@@ -122,11 +137,7 @@ fn has_fallback(source: &str, owner: &str, field: &str) -> anyhow::Result<bool> 
 /// A nullable field takes a sentinel instead of `null`, so that an explicit `null` stays `null`.
 fn apply_fallback(source: &mut String, owner: &str, field: &str, value: &str) -> anyhow::Result<()> {
     let found = constructor(source, owner)?;
-    let declaration = regex::Regex::new(&format!(r"\bfinal\s+([^;=]+?)\s+{}\s*;", regex::escape(field)))?;
-    let ty = declaration
-        .captures(&source[found.class_start..found.class_end])
-        .map(|captures| captures[1].to_string())
-        .ok_or_else(|| anyhow::anyhow!("FRB field {owner}.{field} is missing"))?;
+    let ty = field_type(&source[found.class_start..found.class_end], owner, field)?;
     let nullable = ty.ends_with('?');
     let (parameter, initializer) = if nullable {
         (
@@ -169,6 +180,68 @@ fn apply_fallback(source: &mut String, owner: &str, field: &str, value: &str) ->
     if nullable && !source.contains("class _AlefUnset") {
         source.push_str("\nclass _AlefUnset {\n  const _AlefUnset();\n}\n");
     }
+    Ok(())
+}
+
+fn field_type(class: &str, owner: &str, field: &str) -> anyhow::Result<String> {
+    // Anchored to a line of its own, so that "final" in a doc comment is not read as one. ~keep
+    let declaration = regex::Regex::new(&format!(r"(?m)^\s*final\s+([^;=]+?)\s+{}\s*;", regex::escape(field)))?;
+    declaration
+        .captures(class)
+        .map(|captures| captures[1].to_string())
+        .ok_or_else(|| anyhow::anyhow!("FRB field {owner}.{field} is missing"))
+}
+
+/// A sentinel parameter has to be `Object?`, which would reject `1` for a `double?` and `[]` for a
+/// `List<String>?` at run time. Callers therefore reach it through a redirecting factory with the
+/// field types, which forwards exactly the arguments it was given.
+fn type_sentinel_parameters(source: &mut String, owner: &str) -> anyhow::Result<()> {
+    let found = constructor(source, owner)?;
+    let body = &source[found.parameters..found.class_end];
+    let ends = delimiters(body, '}');
+    let close = ends.last().copied().context("FRB constructor has no closing brace")?;
+    let private = format!("{owner}.{SENTINEL_CONSTRUCTOR}");
+    if !body[..close].contains("const _AlefUnset()") || source[found.name..].starts_with(&private) {
+        return Ok(());
+    }
+
+    let class = &source[found.class_start..found.class_end];
+    let mut parameters = Vec::new();
+    let mut pending = String::new();
+    let mut previous = 0;
+    for end in ends {
+        pending.push_str(&body[previous..end]);
+        previous = end + 1;
+        // `delimiters` also splits at the comma inside `Map<K, V>`. ~keep
+        if end != close && pending.matches('<').count() > pending.matches('>').count() {
+            pending.push(',');
+            continue;
+        }
+        let parameter = pending
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.starts_with("//"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        pending.clear();
+        let declared = parameter.split(" = ").next().unwrap_or_default().trim();
+        let Some((kind, name)) = declared.rsplit_once([' ', '.']) else {
+            continue;
+        };
+        let required = if kind.starts_with("required") { "required " } else { "" };
+        let kind = kind.trim_start_matches("required").trim();
+        parameters.push(if kind == "this" || kind == "Object?" {
+            format!("{required}{} {name}", field_type(class, owner, name)?)
+        } else {
+            declared.to_string()
+        });
+    }
+
+    let factory = format!(
+        "factory {owner}({{{}}}) = {private};\n\n  {private}",
+        parameters.join(", ")
+    );
+    source.replace_range(found.name..found.name + owner.len(), &factory);
     Ok(())
 }
 

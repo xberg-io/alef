@@ -31,6 +31,13 @@ Future<void> main(List<String> args) async {
     throw StateError('an explicit null was replaced by the default: $unset');
   }
   checked++;
+  // An `int` literal and an empty list take the field's type, not `Object?`.
+  final scaled = await RangeSampleBridge.describeScaled(Computed(scale: 1, names: []));
+  final unscaled = await RangeSampleBridge.describeScaled(Computed(scale: null, names: null));
+  if (scaled != 'Some(1.0) Some([])' || unscaled != 'None None') {
+    throw StateError('a nullable argument changed: $scaled / $unscaled');
+  }
+  checked++;
   if (await RangeSampleBridge.isDefaultComputed(Computed(limit: BigInt.one))) {
     throw StateError('a changed BigInt still compares equal');
   }

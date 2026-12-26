@@ -155,7 +155,7 @@ fn should_construct_the_rust_default_from_dart_without_arguments() {
         Some(include_str!("fixtures/dart_constructor_native/web.dart")),
     );
     assert!(output.starts_with("web_cases=5\n"), "{output}");
-    assert!(output.ends_with("default_cases=13\n"), "{output}");
+    assert!(output.ends_with("default_cases=14\n"), "{output}");
 }
 
 /// The `dart:ffi` style's data classes, built by freezed and json_serializable.
