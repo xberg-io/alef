@@ -454,19 +454,7 @@ fn gen_service_class(api: &ApiSurface, service: &ServiceDef, package: &str, conf
         };
         let descriptor_layouts_vec = descriptor_layouts_vec(&ep.params);
         let metadata_setup: String = ep.params.iter().map(metadata_setup).collect();
-        let invoke_args_vec: Vec<String> = ep
-            .params
-            .iter()
-            .map(|param| {
-                if is_opaque_metadata(&param.ty, api) {
-                    format!("{}.handle().address()", param.name.to_lower_camel_case())
-                } else if matches!(param.ty, TypeRef::String | TypeRef::Char | TypeRef::Path) {
-                    format!("c{}", param.name.to_lower_camel_case())
-                } else {
-                    param.name.to_lower_camel_case()
-                }
-            })
-            .collect();
+        let invoke_args_vec: Vec<String> = ep.params.iter().map(|param| metadata_arg_expr(param, api)).collect();
 
         out.push_str(&template_env::render(
             "service_entrypoint_method.jinja",

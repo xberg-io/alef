@@ -238,14 +238,14 @@ fn marshal_instance_param(
         }
         TypeRef::Named(type_name) => marshal_named_instance_param(out, param, type_name, context),
         TypeRef::Optional(inner) => marshal_optional_instance_param(out, inner, &param_name, &c_name, context),
-        TypeRef::Primitive(PrimitiveType::Bool) => Some(format!("({param_name} ? 1 : 0)")),
         TypeRef::Primitive(_) | TypeRef::Duration => Some(param_name),
         _ => emit_unsupported_param(out, &param_name, context),
     }
 }
 
-/// Declare the carrier of a parameter the C ABI takes by value: an enum's ordinal, or an optional
-/// scalar with its `None` sentinel. Returns the carrier's name, or `None` for any other type.
+/// The argument for a parameter whose C carrier differs from its Java value: an enum's ordinal, a
+/// `bool` as `0`/`1`, or an optional scalar with its `None` sentinel. Returns `None` for any other
+/// type, which the caller passes or marshals itself.
 pub(super) fn marshal_scalar_param(
     out: &mut String,
     ty: &TypeRef,
@@ -257,6 +257,7 @@ pub(super) fn marshal_scalar_param(
         return Some(c_name.to_owned());
     }
     match ty {
+        TypeRef::Primitive(PrimitiveType::Bool) => return Some(format!("({param_name} ? 1 : 0)")),
         TypeRef::Optional(inner) => match inner.as_ref() {
             TypeRef::Primitive(primitive) => marshal_optional_primitive(out, param_name, primitive),
             TypeRef::Duration => marshal_optional_primitive(out, param_name, &PrimitiveType::U64),

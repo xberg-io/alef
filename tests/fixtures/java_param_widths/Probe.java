@@ -26,6 +26,15 @@ public final class Probe {
         try (var scale = Scale.create()) {
             check(scale.weigh(true, (byte) 9, (short) 11, Role.PASSAGE), "true 9 11 Passage");
         }
+        try (var scale = Scale.tuned(true, (byte) 9, Role.PASSAGE)) {
+            check(scale.label(), "true 9 Passage");
+        }
+        try (var scale = Scale.tunedLater(false, (byte) 7)) {
+            check(scale.label(), "false 7");
+        }
+        try (var token = new NativeCancellationToken(); var scale = Scale.tunedLater(true, (byte) 7, token)) {
+            check(scale.label(), "true 7");
+        }
         System.out.println("parameter widths: " + checks + " checks passed");
     }
 

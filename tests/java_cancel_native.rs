@@ -96,5 +96,5 @@ fn native_cancellation_token_cancels_running_calls_in_java() {
 #[ignore = "requires Cargo FFI dependencies, a JDK 25 and Maven"]
 fn native_parameters_arrive_at_their_c_width_in_java() {
     let output = run_probe(WIDTHS, WIDTHS_PROBE);
-    assert_eq!(output.trim_end(), "parameter widths: 6 checks passed");
+    assert_eq!(output.trim_end(), "parameter widths: 9 checks passed");
 }

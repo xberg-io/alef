@@ -303,6 +303,20 @@ fn java_class_entrypoint_uses_downcall() {
 }
 
 #[test]
+fn java_class_entrypoint_passes_a_bool_as_its_byte_carrier() {
+    let mut surface = make_fixture_surface();
+    surface.services[0].entrypoints[0].params = vec![ParamDef {
+        name: "verbose".to_owned(),
+        ty: TypeRef::Primitive(PrimitiveType::Bool),
+        ..ParamDef::default()
+    }];
+    let java = gen_service_class(&surface, &surface.services[0], "com.example", &make_test_config());
+
+    assert!(java.contains("ValueLayout.JAVA_BYTE    // verbose param"), "{java}");
+    assert_emits_line(&java, "                    , (byte) (verbose ? 1 : 0)");
+}
+
+#[test]
 fn java_class_close_frees_via_downcall() {
     let surface = make_fixture_surface();
     let config = make_test_config();

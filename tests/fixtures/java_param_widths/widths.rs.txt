@@ -28,11 +28,25 @@ pub fn absent_widths(
     format!("{flag:?} {tiny:?} {medium:?} {role:?} {count:?}")
 }
 
-pub struct Scale;
+pub struct Scale {
+    label: String,
+}
 
 impl Scale {
     pub fn new() -> Self {
-        Scale
+        Scale { label: String::new() }
+    }
+
+    pub fn tuned(flag: bool, tiny: u8, role: Role) -> Scale {
+        Scale { label: format!("{flag} {tiny} {role:?}") }
+    }
+
+    pub async fn tuned_later(flag: bool, tiny: u8) -> Result<Scale, NapError> {
+        Ok(Scale { label: format!("{flag} {tiny}") })
+    }
+
+    pub fn label(&self) -> String {
+        self.label.clone()
     }
 
     pub fn weigh(&self, flag: bool, tiny: u8, medium: u16, role: Role) -> String {
