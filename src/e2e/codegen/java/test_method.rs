@@ -517,8 +517,17 @@ pub(super) fn render_test_method(
     let (client_setup_lines, call_target) =
         client_options::setup(fixture, e2e_config, call_config, class_name, client_factory.as_deref());
 
+    if fixture.repeated_calls() > 0 {
+        let (declarations, arguments) = crate::e2e::codegen::repeat::hoist_arguments(
+            &final_args,
+            |n| format!("repeatedArg{n}"),
+            |name, value| format!("var {name} = {value};"),
+        );
+        setup_lines.extend(declarations);
+        final_args = arguments;
+    }
     // Prepend client setup before any other setup_lines.
-    let combined_setup: Vec<String> = client_setup_lines.into_iter().chain(setup_lines).collect();
+    let mut combined_setup: Vec<String> = client_setup_lines.into_iter().chain(setup_lines).collect();
 
     let call_expr = if let Some(ref handle_var) = streaming_owner_handle {
         // Instance-method invocation on the owner handle.
@@ -526,6 +535,8 @@ pub(super) fn render_test_method(
     } else {
         format!("{call_target}.{function_name}({final_args})")
     };
+
+    combined_setup.extend(std::iter::repeat_n(format!("{call_expr};"), fixture.repeated_calls()));
 
     // `is_streaming` was computed earlier (before the assertion render loop).
     let collect_snippet = if is_streaming && !expects_error {
@@ -703,6 +714,7 @@ mod dropped_field_marker_tests {
 
     fn make_fixture(id: &str, field: &str) -> Fixture {
         Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: id.to_string(),

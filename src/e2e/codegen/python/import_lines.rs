@@ -478,6 +478,7 @@ mod tests {
 
     fn fixture_with_input(id: &str, input: serde_json::Value) -> Fixture {
         Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: id.to_string(),

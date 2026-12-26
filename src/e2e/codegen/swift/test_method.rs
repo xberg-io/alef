@@ -327,6 +327,16 @@ pub(super) fn render_test_method(
         None => swift_client_factory_call(factory, api_key, base_url),
     };
     let has_mock = fixture.mock_response.is_some();
+    let mut args_str = args_str;
+    if fixture.repeated_calls() > 0 {
+        let (declarations, arguments) = crate::e2e::codegen::repeat::hoist_arguments(
+            &args_str,
+            |n| format!("repeatedArg{n}"),
+            |name, value| format!("let {name} = {value}"),
+        );
+        setup_lines.extend(declarations);
+        args_str = arguments;
+    }
     let (call_setup, call_expr) = if let Some(factory) = client_factory {
         let env_key = format!("MOCK_SERVER_{}", fixture.id.to_ascii_uppercase().replace('-', "_"));
         let mock_url = if fixture.has_host_root_route() {
@@ -441,6 +451,10 @@ pub(super) fn render_test_method(
     // Emit client construction if a client_factory is configured.
     if let Some(setup) = &call_setup {
         let _ = writeln!(out, "        {setup}");
+    }
+
+    for _ in 0..fixture.repeated_calls() {
+        let _ = writeln!(out, "        _ = {call_expr}");
     }
 
     // Each fixture's call returns a different IR type. Override the resolver's

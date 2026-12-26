@@ -931,6 +931,7 @@ mod dropped_field_marker_tests {
 
     fn make_fixture(id: &str, field: &str) -> Fixture {
         Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: id.to_string(),

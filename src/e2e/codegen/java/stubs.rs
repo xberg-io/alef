@@ -502,6 +502,7 @@ mod test_backend_tests {
 
     fn make_fixture(id: &str) -> Fixture {
         Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: id.to_string(),
@@ -630,6 +631,7 @@ mod test_backend_tests {
         name_method.trait_source = Some("Plugin".to_string());
         let methods = [&name_method];
         let fixture = Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "register_document_extractor_trait_bridge".to_string(),
@@ -841,6 +843,7 @@ mod test_backend_tests {
 
         let methods = [&method];
         let fixture = Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "register_embedding_backend_with_input".to_string(),

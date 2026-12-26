@@ -107,6 +107,7 @@ fn render_binding(typ: &TypeDef) -> String {
 /// null` on `field`.
 fn equals_null_fixture(id: &str, field: &str) -> Fixture {
     Fixture {
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: id.to_string(),

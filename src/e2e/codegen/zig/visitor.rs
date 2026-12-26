@@ -267,6 +267,7 @@ mod zig_visitor_tests {
             ..Default::default()
         };
         let fixture = crate::e2e::fixture::Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "result_binding".to_string(),
@@ -500,6 +501,7 @@ mod zig_visitor_tests {
             ..Default::default()
         };
         let fixture = crate::e2e::fixture::Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "configured_symbols".to_string(),
@@ -633,6 +635,7 @@ mod tests_trait_bridge {
         };
 
         let fixture = Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "my_fixture".to_string(),

@@ -284,6 +284,16 @@ pub(in crate::e2e::codegen::typescript::test_file) fn render_test_case(
         format!("{args_str}, {{ visitor: {visitor_arg} }}")
     };
 
+    let mut final_args = final_args;
+    if fixture.repeated_calls() > 0 {
+        let (declarations, arguments) = crate::e2e::codegen::repeat::hoist_arguments(
+            &final_args,
+            |n| format!("repeatedArg{n}"),
+            |name, value| format!("const {name} = {value};"),
+        );
+        setup_lines.extend(declarations);
+        final_args = arguments;
+    }
     let call_expr = if client_factory.is_some() {
         format!("client.{function_name}({final_args})")
     } else {
@@ -577,6 +587,11 @@ pub(in crate::e2e::codegen::typescript::test_file) fn render_test_case(
     let mut unrenderable_error_assertions =
         crate::e2e::codegen::error_path_assertions::render_with_errors(fixture, "\t\t// ", lang, &reachable_errors);
     unrenderable_error_assertions.push_str(&unrenderable_status_markers);
+
+    setup_lines.extend(std::iter::repeat_n(
+        format!("{await_kw}{call_expr};"),
+        fixture.repeated_calls(),
+    ));
 
     let ctx = crate::alef_context! {
         test_name => test_name,

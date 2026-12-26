@@ -450,11 +450,22 @@ pub(super) fn render_example(
     }
 
     // When client_factory is configured, create a client instance and call methods on it.
+    if fixture.repeated_calls() > 0 {
+        let (declarations, arguments) = crate::e2e::codegen::repeat::hoist_arguments(
+            &final_args,
+            |n| format!("repeated_arg_{n}"),
+            |name, value| format!("{name} = {value}"),
+        );
+        setup_lines.extend(declarations);
+        final_args = arguments;
+    }
     let call_expr = if client_factory.is_some() {
         format!("client.{function_name}({final_args})")
     } else {
         format!("{call_receiver}.{function_name}({final_args})")
     };
+
+    setup_lines.extend(std::iter::repeat_n(call_expr.clone(), fixture.repeated_calls()));
 
     // Render all assertions upfront into a string
     let mut assertions_rendered = String::new();
@@ -577,6 +588,7 @@ mod dropped_field_marker_tests {
 
     fn make_fixture(id: &str, field: &str) -> Fixture {
         Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: id.to_string(),

@@ -597,6 +597,7 @@ mod visitor_tests {
         callbacks.insert("visit_text".to_string(), CallbackAction::Continue);
 
         Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "custom_names".to_string(),

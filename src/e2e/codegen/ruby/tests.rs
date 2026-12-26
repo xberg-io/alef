@@ -145,6 +145,7 @@ mod trait_bridge_tests {
 
     fn make_fixture(id: &str) -> Fixture {
         Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: id.to_string(),
@@ -460,6 +461,7 @@ mod app_harness_tests {
 
         // Build a minimal HTTP fixture so render_app_harness produces server-pattern content.
         let fixture = Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "test_get".to_owned(),

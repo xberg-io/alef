@@ -177,6 +177,7 @@ fn handle_config_deserialization_uses_resolved_options_type() {
         trait_name: None,
     }];
     let fixture = Fixture {
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: "session_fixture".to_string(),
@@ -1014,6 +1015,7 @@ fn auto_detected_enum_fields_from_type_defs_route_through_get_value() {
 
 fn make_not_error_fixture_test_file(id: &str, assertions: Vec<Assertion>) -> String {
     let fixture = Fixture {
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: id.to_string(),

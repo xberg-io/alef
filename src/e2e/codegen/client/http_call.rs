@@ -383,6 +383,7 @@ mod tests {
 
     fn http_fixture(id: &str, expected: HttpExpectedResponse) -> Fixture {
         Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: id.into(),

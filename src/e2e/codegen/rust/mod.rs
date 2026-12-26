@@ -60,10 +60,12 @@ use crate::e2e::fixture::{Fixture, FixtureGroup};
 use super::E2eCodegen;
 use test_file::{is_skipped, render_test_file};
 
-/// Whether the Rust suite leaves `fixture` out: its own `skip` names rust, or it declares
-/// `client_options` the Rust client factory configuration cannot apply.
+/// Whether the Rust suite leaves `fixture` out: its own `skip` names rust, it declares
+/// `client_options` the Rust client factory configuration cannot apply, or it sets `repeat`
+/// (Rust calls take their arguments by value).
 fn rust_skips(fixture: &Fixture, e2e_config: &E2eConfig) -> bool {
     is_skipped(fixture, "rust")
+        || fixture.repeated_calls() > 0
         || crate::e2e::codegen::client_factory::client_options_exclusion(fixture, e2e_config, "rust").is_some()
 }
 

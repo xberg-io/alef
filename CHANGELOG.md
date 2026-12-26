@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A fixture can call twice with one config object (#1263).** `"repeat": 2` emits the call twice with the same input
+  and config objects and asserts on the second result, so an e2e suite can catch a binding that consumes a handle.
+  Rendered for Node, WASM, Swift, Python, Java, C#, Go, Ruby and PHP; the other targets leave the fixture out.
 - `[crates.ffi] stable_exports` lists the C functions consumers may rely on. Every other generated export is
   declared with `{PREFIX}_INTERNAL` in the header (empty unless the including program defines it), and generation
   fails on a listed name the FFI crate does not export (#1267).

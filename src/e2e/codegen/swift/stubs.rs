@@ -236,6 +236,7 @@ mod tests {
 
     fn make_fixture(id: &str) -> Fixture {
         Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: id.to_string(),

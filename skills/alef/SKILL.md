@@ -255,6 +255,13 @@ templates/docs/skills/
 └── mcp/SKILL.md.jinja
 ```
 
+## E2E fixtures
+
+`"repeat": 2` makes the generated test call the function twice with the same input and config objects, and applies
+the assertions to the second result; use it to catch a binding that consumes a handle. It is rendered for Node, WASM,
+Swift, Python, Java, C#, Go, Ruby and PHP, and the other targets leave such a fixture out. It cannot be combined with
+an `error` assertion, a streaming call or an `http` fixture.
+
 ## Snippets
 
 Use snippets as maintained examples, not generated filler. Configure validation

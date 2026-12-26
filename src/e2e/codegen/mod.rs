@@ -69,6 +69,7 @@ pub(crate) mod payload_union_skip;
 pub mod php;
 pub mod php_ext;
 mod presentation;
+pub(crate) mod repeat;
 pub use presentation::SnippetRenderSession;
 pub mod python;
 pub mod r;
@@ -157,6 +158,20 @@ pub fn call_skip_reason(fixture: &Fixture, language: &str, e2e_config: &E2eConfi
     None
 }
 
+/// The generators that render a fixture's `repeat`.
+const REPEAT_LANGUAGES: &[&str] = &[
+    "csharp",
+    "go",
+    "java",
+    "node",
+    "php",
+    "python",
+    "ruby",
+    "swift",
+    "typescript",
+    "wasm",
+];
+
 pub fn fixture_inclusion(fixture: &Fixture, language: &str, e2e_config: &E2eConfig) -> InclusionDecision {
     if !e2e_config.exclude_categories.is_empty() && e2e_config.exclude_categories.contains(&fixture.resolved_category())
     {
@@ -175,6 +190,9 @@ pub fn fixture_inclusion(fixture: &Fixture, language: &str, e2e_config: &E2eConf
     }
     if let Some(reason) = client_factory::client_options_exclusion(fixture, e2e_config, language) {
         return InclusionDecision::Exclude(reason);
+    }
+    if fixture.repeated_calls() > 0 && !REPEAT_LANGUAGES.contains(&language) {
+        return InclusionDecision::Exclude("`repeat` is not rendered for this language");
     }
     let call_config = e2e_config.resolve_call_for_fixture(
         fixture.call.as_deref(),

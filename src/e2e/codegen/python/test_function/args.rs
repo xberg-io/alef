@@ -353,6 +353,7 @@ mod tests {
     fn build_args_and_setup_empty_args_returns_empty_vecs() {
         use crate::e2e::fixture::Fixture;
         let fixture = Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "t".to_string(),
@@ -401,6 +402,7 @@ mod tests {
     fn json_object_fixture(field: &str) -> crate::e2e::fixture::Fixture {
         use crate::e2e::fixture::Fixture;
         Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "t".to_string(),

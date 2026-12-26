@@ -21,6 +21,7 @@ fn assertion(assertion_type: &str, field: Option<&str>, value: Option<serde_json
 
 fn minimal_fixture() -> Fixture {
     Fixture {
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: "widget_smoke".to_string(),

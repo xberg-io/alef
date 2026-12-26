@@ -104,6 +104,7 @@ fn render(assertions: Vec<Assertion>) -> String {
         ..Default::default()
     };
     let fixture = Fixture {
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: "get_report_sections".to_string(),

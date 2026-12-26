@@ -143,6 +143,10 @@ pub struct Fixture {
     /// Setup calls executed before the main call (used to register backends, etc).
     #[serde(default)]
     pub setup: Vec<SetupCall>,
+    /// How many times the test makes the call, passing the same input and config objects each
+    /// time. Assertions apply to the last result. A generator without support excludes the fixture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeat: Option<u32>,
     /// Named call config to use (references `[e2e.calls.<name>]`).
     /// When omitted, uses the default `[e2e.call]`.
     #[serde(default)]
@@ -209,6 +213,13 @@ pub struct Fixture {
     /// the fixture (see `codegen::fixture_inclusion`).
     #[serde(default)]
     pub client_options: Option<BTreeMap<String, serde_json::Value>>,
+}
+
+impl Fixture {
+    /// The calls made before the one the assertions read.
+    pub(crate) fn repeated_calls(&self) -> usize {
+        self.repeat.map_or(0, |repeat| repeat.saturating_sub(1) as usize)
+    }
 }
 
 /// HTTP server test specification.
@@ -444,6 +455,7 @@ fn is_host_root_path(path: &str) -> bool {
 impl Default for Fixture {
     fn default() -> Self {
         Fixture {
+            repeat: None,
             id: String::new(),
             category: None,
             description: String::new(),

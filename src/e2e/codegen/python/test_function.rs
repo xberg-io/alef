@@ -331,6 +331,16 @@ pub(super) fn render_test_function(out: &mut String, fixture: &Fixture, context:
         })
         .map(|(name, value)| format!(", {name}={}", super::json::json_to_python_literal(value)))
         .collect();
+    let mut call_args_str = call_args_str;
+    if fixture.repeated_calls() > 0 {
+        let (declarations, arguments) = crate::e2e::codegen::repeat::hoist_arguments(
+            &call_args_str,
+            |n| format!("repeated_arg_{n}"),
+            |name, value| format!("    {name} = {value}\n"),
+        );
+        arg_bindings_str.extend(declarations);
+        call_args_str = arguments;
+    }
     let mut client_setup = String::new();
     let call_expr = if let Some(ref factory) = client_factory {
         let has_mock = fixture.mock_response.is_some() || fixture.http.is_some();
@@ -399,7 +409,11 @@ pub(super) fn render_test_function(out: &mut String, fixture: &Fixture, context:
         format!("{await_prefix}{function_name}({call_args_str})")
     };
     // Prepend client setup to arg bindings so it lands inside the test function body.
-    let arg_bindings_str = format!("{client_setup}{arg_bindings_str}");
+    let repeated_call = format!("    {call_expr}\n");
+    let arg_bindings_str = format!(
+        "{client_setup}{arg_bindings_str}{}",
+        repeated_call.repeat(fixture.repeated_calls())
+    );
 
     if has_error_assertion {
         // For error-assertion fixtures, the engine creation and other arg bindings
@@ -520,6 +534,7 @@ mod tests {
     fn render_test_function_skipped_fixture_emits_skip_decorator() {
         use crate::e2e::fixture::{Fixture, SkipDirective};
         let fixture = Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "skipped_test".to_string(),
@@ -586,6 +601,7 @@ mod tests {
         use crate::e2e::fixture::Fixture;
 
         let fixture = Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "extract_from_bytes".to_string(),

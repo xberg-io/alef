@@ -33,6 +33,7 @@ fn test_indexed_element_prefix_guard_uses_array_not_element() {
     };
 
     let fixture = Fixture {
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: "edge_transcribe_with_timestamps".to_string(),

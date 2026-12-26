@@ -803,6 +803,7 @@ mod tests {
         use std::collections::BTreeMap;
 
         let cors_fixture = Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "cors_preflight_test".to_owned(),
@@ -901,6 +902,7 @@ mod tests {
         use std::collections::BTreeMap;
 
         let fixture = Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "simple_test".to_owned(),

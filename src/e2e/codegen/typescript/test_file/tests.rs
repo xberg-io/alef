@@ -1265,6 +1265,7 @@ fn render_json_body_test_file() -> String {
     use crate::e2e::fixture::{Fixture, HttpExpectedResponse, HttpFixture, HttpHandler, HttpRequest};
 
     let fixture = Fixture {
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: "get_user_returns_json".to_string(),
@@ -1458,6 +1459,7 @@ fn multipart_param_with_json_object_body_does_not_emit_boundary_content_type() {
     use crate::e2e::fixture::{Fixture, HttpExpectedResponse, HttpFixture, HttpHandler, HttpRequest};
 
     let fixture = Fixture {
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: "upload_file_basic".to_string(),
@@ -1533,6 +1535,7 @@ fn multipart_synthesized_body_emits_boundary_content_type() {
     use crate::e2e::fixture::{Fixture, HttpExpectedResponse, HttpFixture, HttpHandler, HttpRequest};
 
     let fixture = Fixture {
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: "upload_synth".to_string(),

@@ -119,6 +119,7 @@ fn union_ir() -> (Vec<TypeDef>, Vec<EnumDef>, Vec<FunctionDef>) {
 
 fn fixture(id: &str, assertion: Assertion) -> Fixture {
     Fixture {
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: id.to_string(),

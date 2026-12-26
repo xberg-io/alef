@@ -21,6 +21,7 @@ use crate::e2e::fixture::{Assertion, Fixture};
 
 fn error_fixture() -> Fixture {
     Fixture {
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: "invalid_input".to_string(),

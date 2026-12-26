@@ -29,6 +29,7 @@ fn test_go_plain_optional_string_uses_string_deref_not_text_accessor() {
         ..E2eConfig::default()
     };
     let fixture = Fixture {
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: "plain_optional_string".to_string(),
@@ -117,6 +118,7 @@ fn test_go_display_as_text_optional_uses_text_accessor_not_string_deref() {
         ..E2eConfig::default()
     };
     let fixture = Fixture {
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: "display_as_text_content".to_string(),

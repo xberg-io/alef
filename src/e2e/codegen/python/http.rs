@@ -272,6 +272,7 @@ mod tests {
 
     fn fixture_with_body(body: Option<serde_json::Value>) -> Fixture {
         Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "basic_http".to_string(),
@@ -326,6 +327,7 @@ mod tests {
     #[test]
     fn render_http_test_function_no_http_field_emits_nothing() {
         let fixture = crate::e2e::fixture::Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "test_fixture".to_string(),

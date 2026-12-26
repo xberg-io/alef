@@ -103,6 +103,7 @@ fn table_ir() -> (Vec<TypeDef>, Vec<EnumDef>, Vec<FunctionDef>) {
 
 fn equals_fixture(id: &str, field: &str, value: &str) -> Fixture {
     Fixture {
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: id.to_string(),

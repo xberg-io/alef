@@ -20,6 +20,7 @@ use crate::e2e::fixture::{Assertion, Fixture};
 
 fn void_fixture(id: &str, assertions: Vec<Assertion>) -> Fixture {
     Fixture {
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: id.to_string(),

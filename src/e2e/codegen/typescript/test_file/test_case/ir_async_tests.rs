@@ -12,6 +12,7 @@ use crate::e2e::fixture::Assertion;
 #[test]
 fn ir_async_function_gets_await_even_when_config_omits_async() {
     let fixture = Fixture {
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: "detect_widget_smoke".to_string(),
@@ -93,6 +94,7 @@ fn ir_async_function_gets_await_even_when_config_omits_async() {
 #[test]
 fn explicit_async_override_wins_over_a_sync_ir_signature() {
     let fixture = Fixture {
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: "detect_widget_smoke".to_string(),

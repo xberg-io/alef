@@ -281,6 +281,17 @@ pub(super) fn render_test_function_with_facts(
         }
     }
 
+    let mut final_args = final_args;
+    if fixture.repeated_calls() > 0 {
+        let (declarations, arguments) = crate::e2e::codegen::repeat::hoist_arguments(
+            &final_args,
+            |n| format!("repeatedArg{n}"),
+            |name, value| format!("{name} := {value}"),
+        );
+        setup_lines.extend(declarations);
+        final_args = arguments;
+    }
+
     for line in &setup_lines {
         let _ = writeln!(out, "\t{line}");
     }
@@ -326,6 +337,10 @@ pub(super) fn render_test_function_with_facts(
     } else {
         import_alias.to_string()
     };
+
+    for _ in 0..fixture.repeated_calls() {
+        let _ = writeln!(out, "\t{call_prefix}.{invocation_function_name}({final_args})");
+    }
 
     let binding_returns_error_pre = args
         .iter()

@@ -494,6 +494,7 @@ mod tests {
 
     fn fixture() -> Fixture {
         Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "neutral_fixture".to_string(),

@@ -368,6 +368,7 @@ mod tests_trait_bridge {
         };
 
         let fixture = Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "my_fixture".to_string(),
@@ -465,6 +466,7 @@ mod tests_trait_bridge {
     fn base_fixture(id: &str) -> crate::e2e::fixture::Fixture {
         use crate::e2e::fixture::Fixture;
         Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: id.to_string(),

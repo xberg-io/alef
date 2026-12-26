@@ -224,6 +224,7 @@ mod tests {
 
     fn fixture_with_error(value: Option<serde_json::Value>) -> Fixture {
         Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "streaming_error".to_string(),

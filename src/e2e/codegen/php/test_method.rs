@@ -372,6 +372,16 @@ pub(super) fn render_test_method(
         args_str
     };
 
+    let mut final_args = final_args;
+    if fixture.repeated_calls() > 0 {
+        let (declarations, arguments) = crate::e2e::codegen::repeat::hoist_arguments(
+            &final_args,
+            |n| format!("$repeatedArg{n}"),
+            |name, value| format!("{name} = {value};"),
+        );
+        setup_lines.extend(declarations);
+        final_args = arguments;
+    }
     let call_expr = if php_client_factory.is_some() {
         format!("$client->{function_name}({final_args})")
     } else if let Some(ref handle_var) = streaming_owner_handle {
@@ -380,6 +390,8 @@ pub(super) fn render_test_method(
     } else {
         format!("{class_name}::{function_name}({final_args})")
     };
+
+    setup_lines.extend(std::iter::repeat_n(format!("{call_expr};"), fixture.repeated_calls()));
 
     let has_mock = fixture.mock_response.is_some() || fixture.http.is_some();
     let api_key_var = fixture.env.as_ref().and_then(|e| e.api_key_var.as_deref());

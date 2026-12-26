@@ -77,6 +77,11 @@
           "items": { "$ref": "#/$defs/setup_call" },
           "description": "Setup calls executed before the main call"
         },
+        "repeat": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many times the test makes the call, passing the same input and config objects each time. Assertions apply to the last result. Not allowed with an error assertion, a streaming call or an http fixture."
+        },
         "call": {
           "type": "string",
           "description": "Named call config to use. References [e2e.calls.<name>]. Defaults to [e2e.call] when omitted"

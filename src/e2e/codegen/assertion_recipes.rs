@@ -223,6 +223,7 @@ mod tests {
 
     fn fixture(assertions: Vec<Assertion>) -> Fixture {
         Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "fixture".to_string(),

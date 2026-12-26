@@ -832,6 +832,16 @@ fn render_test_method(
 
     // Build call expression. For streaming methods, skip the engine argument since
     // we're calling an instance method on the engine object.
+    let mut final_args = final_args;
+    if fixture.repeated_calls() > 0 {
+        let (declarations, arguments) = crate::e2e::codegen::repeat::hoist_arguments(
+            &final_args,
+            |n| format!("repeatedArg{n}"),
+            |name, value| format!("var {name} = {value};"),
+        );
+        setup_lines.extend(declarations);
+        final_args = arguments;
+    }
     let call_expr = if is_trait_bridge_registration {
         // For trait bridge registration, emit ONLY the Bridge.Register() call, not the wrapper.
         // The Bridge.Register() method already calls native registration internally and returns
@@ -850,6 +860,11 @@ fn render_test_method(
     } else {
         format!("{}({})", effective_function_name, final_args)
     };
+
+    setup_lines.extend(std::iter::repeat_n(
+        format!("{await_kw}{call_target}.{call_expr};"),
+        fixture.repeated_calls(),
+    ));
 
     // Merge per-call C# `assert_enum_fields` keys with the global file-level
     // so call-specific sealed-union fields trigger display wrapper usage.

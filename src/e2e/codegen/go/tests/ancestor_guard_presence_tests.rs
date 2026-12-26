@@ -18,6 +18,7 @@ use super::test_function::{GoTestFunctionContext, render_test_function};
 
 fn base_fixture(id: &str, assertions: Vec<Assertion>) -> Fixture {
     Fixture {
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: id.to_string(),

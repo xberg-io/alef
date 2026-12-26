@@ -9,6 +9,7 @@ use super::test_function::{GoTestFunctionContext, render_test_function};
 
 fn make_fixture(id: &str) -> Fixture {
     Fixture {
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: id.to_string(),
@@ -371,6 +372,7 @@ fn handle_config_deserialization_uses_resolved_options_type() {
         trait_name: None,
     }];
     let fixture = Fixture {
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: "session_fixture".to_string(),
@@ -455,6 +457,7 @@ fn test_result_is_simple_contains_binds_result_and_emits_imports() {
     };
 
     let fixture = Fixture {
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: "mime_detect_bytes".to_string(),

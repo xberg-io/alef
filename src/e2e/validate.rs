@@ -77,6 +77,34 @@ pub fn validate_fixtures(fixtures_dir: &Path) -> Result<Vec<ValidationError>> {
     Ok(errors)
 }
 
+/// `repeat` renders as extra bare calls before the asserted one, so it needs a call that can be
+/// made twice and assertions about its result.
+fn check_repeat(fixture: &Fixture, call_config: &crate::e2e::config::CallConfig, errors: &mut Vec<ValidationError>) {
+    let Some(repeat) = fixture.repeat else { return };
+    let streaming =
+        crate::e2e::codegen::streaming_assertions::resolve_is_streaming(fixture, call_config.streaming_enabled());
+    let problem = if repeat == 0 {
+        "`repeat` must be at least 1"
+    } else if fixture
+        .assertions
+        .iter()
+        .any(|assertion| assertion.assertion_type == "error")
+    {
+        "`repeat` cannot be combined with an `error` assertion"
+    } else if streaming {
+        "`repeat` cannot be used with a streaming call"
+    } else if fixture.http.is_some() {
+        "`repeat` cannot be used with an `http` fixture"
+    } else {
+        return;
+    };
+    errors.push(ValidationError {
+        file: fixture.source.clone(),
+        message: format!("fixture '{}': {problem}", fixture.id),
+        severity: Severity::Error,
+    });
+}
+
 /// Perform semantic validation on loaded fixtures against e2e configuration.
 ///
 /// Checks for:
@@ -212,6 +240,8 @@ pub fn validate_fixtures_semantic_with_configured_languages(
 
         // Check 5: `preserve_input_urls` disagrees with the call's mock_url arguments.
         url_preservation::check_preserve_input_urls(fixture, call_config, &mut errors);
+
+        check_repeat(fixture, call_config, &mut errors);
     }
 
     // Check 3: empty categories (all fixtures skipped for all languages)
@@ -1000,6 +1030,7 @@ mod tests {
 
     fn make_fixture(id: &str, source: &str, skip: Option<SkipDirective>, call: Option<&str>) -> Fixture {
         Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: id.to_string(),
@@ -1242,6 +1273,7 @@ mod tests {
     #[test]
     fn test_missing_required_input_field() {
         let fixture = Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "test_missing".to_string(),
@@ -1320,6 +1352,7 @@ mod tests {
         use crate::core::config::e2e::ArgMapping;
 
         let fixture = Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "basic_chat".to_string(),
@@ -1376,6 +1409,7 @@ mod tests {
         use crate::core::config::e2e::ArgMapping;
 
         let fixture = Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "url_batch".to_string(),
@@ -1444,6 +1478,7 @@ mod tests {
         use std::collections::HashSet;
 
         let fixture = Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "budget_enforced".to_string(),

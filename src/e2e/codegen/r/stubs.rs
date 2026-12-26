@@ -213,6 +213,7 @@ mod tests {
         };
 
         let fixture = Fixture {
+            repeat: None,
             docs: None,
             requirements: Vec::new(),
             id: "my_fixture".to_string(),

@@ -11,6 +11,7 @@ use crate::core::ir::{EnumDef, EnumVariant, FieldDef, MethodDef, ParamDef, Primi
 
 fn make_fixture(id: &str) -> crate::e2e::fixture::Fixture {
     crate::e2e::fixture::Fixture {
+        repeat: None,
         docs: None,
         requirements: Vec::new(),
         id: id.to_string(),
