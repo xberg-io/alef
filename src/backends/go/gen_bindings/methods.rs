@@ -128,6 +128,7 @@ impl MethodSignature {
 ///
 /// A method backed by a cancellable FFI export is emitted twice: `<Name>WithContext(ctx, ...)`
 /// does the work, and `<Name>(...)` keeps its signature and forwards with `context.Background()`.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn gen_method_wrapper(
     typ: &TypeDef,
     method: &MethodDef,
