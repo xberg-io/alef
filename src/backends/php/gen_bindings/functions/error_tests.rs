@@ -194,6 +194,14 @@ fn an_enum_beside_a_borrowed_struct_is_decoded_instead_of_converted() {
             role("role", false, false),
             role("fallback", true, false),
             role("borrowed", false, true),
+            ParamDef {
+                is_mut: true,
+                ..role("changed", false, true)
+            },
+            ParamDef {
+                is_mut: true,
+                ..role("cleared", true, true)
+            },
         ],
         return_type: TypeRef::String,
         error_type: Some("SampleError".into()),
@@ -216,7 +224,7 @@ fn an_enum_beside_a_borrowed_struct_is_decoded_instead_of_converted() {
         true,
         &empty,
     );
-    for name in ["role", "fallback", "borrowed"] {
+    for name in ["role", "fallback", "borrowed", "changed", "cleared"] {
         assert!(!output.contains(&format!("{name}.clone().into()")), "{output}");
         assert!(output.contains(&format!("invalid `{name}`")), "{output}");
     }
@@ -229,4 +237,12 @@ fn an_enum_beside_a_borrowed_struct_is_decoded_instead_of_converted() {
         "{output}"
     );
     assert!(output.contains("config_core"), "{output}");
+    for binding in [
+        "let mut changed_core: sample::Role = ",
+        "&mut changed_core",
+        "let mut cleared_unwrapped = cleared_core.unwrap_or_default();",
+        "&mut cleared_unwrapped",
+    ] {
+        assert!(output.contains(binding), "{binding} is missing from {output}");
+    }
 }
