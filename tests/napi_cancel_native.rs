@@ -13,6 +13,8 @@ const CORE: &str = include_str!("fixtures/napi_cancel/core.rs.txt");
 const PROBE: &str = include_str!("fixtures/napi_cancel/probe.cjs");
 const SERVICE_CORE: &str = include_str!("fixtures/napi_cancel/service_core.rs.txt");
 const SERVICE_PROBE: &str = include_str!("fixtures/napi_cancel/service_probe.cjs");
+const SYNC_SERVICE_CORE: &str = include_str!("fixtures/napi_cancel/service_sync_core.rs.txt");
+const SYNC_SERVICE_PROBE: &str = include_str!("fixtures/napi_cancel/service_sync_probe.cjs");
 
 fn write(root: &Path, relative: &Path, content: &str) {
     let path = root.join(relative);
@@ -171,8 +173,8 @@ fn abort_signal_cancels_running_calls_in_node() {
 }
 
 /// The generated service package as Node loads it: `index-wrapper.cjs`, `index.js`, `service.cjs`.
-fn prepare_service(root: &Path) {
-    write(root, Path::new("crates/sample-core/src/lib.rs"), SERVICE_CORE);
+fn prepare_service(root: &Path, core: &str, service_options: &str) {
+    write(root, Path::new("crates/sample-core/src/lib.rs"), core);
     write(
         root,
         Path::new("crates/sample-core/Cargo.toml"),
@@ -211,6 +213,10 @@ wire_response_type = "Response"
 "#;
     // Extraction reads the sources from here; the manifests name them relative to the workspace. ~keep
     let core = root.join("crates/sample-core").to_string_lossy().replace('\\', "/");
+    let configuration = &configuration.replace(
+        "constructor = \"new\"\n",
+        &format!("constructor = \"new\"\n{service_options}"),
+    );
     let absolute = configuration.replace("crates/sample-core/", &format!("{core}/"));
     write(root, Path::new("alef.toml"), &absolute);
     let raw: NewAlefConfig = toml::from_str(&absolute).expect("configuration");
@@ -245,11 +251,10 @@ wire_response_type = "Response"
     write_tasks(root);
 }
 
-#[test]
-#[ignore = "requires cached Cargo NAPI dependencies, Node and mise"]
-fn abort_signal_cancels_service_entry_points_in_node() {
+/// Build the service package of `core` and return what `probe` prints against it.
+fn run_service(core: &str, service_options: &str, probe: &str) -> String {
     let directory = tempfile::tempdir().expect("native fixture");
-    prepare_service(directory.path());
+    prepare_service(directory.path(), core, service_options);
     let binding = directory.path().join("crates/sample-core-node");
     let platform = match std::env::consts::OS {
         "macos" => "darwin",
@@ -270,8 +275,25 @@ fn abort_signal_cancels_service_entry_points_in_node() {
         &binding,
         &format!("sample-core-node.{platform}-{architecture}{abi}.node"),
     );
+    run_probe(&binding, probe)
+}
+
+#[test]
+#[ignore = "requires cached Cargo NAPI dependencies, Node and mise"]
+fn abort_signal_cancels_service_entry_points_in_node() {
     assert_eq!(
-        run_probe(&binding, SERVICE_PROBE),
+        run_service(SERVICE_CORE, "", SERVICE_PROBE),
         "service cancellation: 15 checks passed\n"
+    );
+}
+
+#[test]
+#[ignore = "requires cached Cargo NAPI dependencies, Node and mise"]
+fn a_service_with_only_sync_entry_points_builds_and_runs_in_node() {
+    // A configured accessor leaves the owner unlocked, so nothing else in the bindings is `async`.
+    let options = "host_app_inner_accessor = \"Box::new(sample_core::App::new())\"\n";
+    assert_eq!(
+        run_service(SYNC_SERVICE_CORE, options, SYNC_SERVICE_PROBE),
+        "sync service: ok\n"
     );
 }

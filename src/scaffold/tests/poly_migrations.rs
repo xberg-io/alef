@@ -264,7 +264,7 @@ const OBSOLETE_TABLES: &str = "[engines.rumdl.lang.markdown.lint]\ndisable = [\"
      [tools.rubocop]\n\n[tools.shfmt]\n";
 
 #[test]
-fn should_remove_the_rumdl_format_table_and_the_rubocop_tool() {
+fn should_remove_the_rumdl_format_table_and_keep_the_consumers_tools() {
     let dir = tempfile::tempdir().expect("tempdir");
     std::fs::write(dir.path().join("poly.toml"), OBSOLETE_TABLES).expect("write poly.toml");
 
@@ -275,7 +275,10 @@ fn should_remove_the_rumdl_format_table_and_the_rubocop_tool() {
     let markdown = &parsed["engines"]["rumdl"]["lang"]["markdown"];
     assert!(markdown.get("format").is_none(), "{on_disk}");
     assert!(markdown["lint"]["disable"].is_array(), "{on_disk}");
-    assert!(parsed["tools"].get("rubocop").is_none(), "{on_disk}");
+    assert!(
+        parsed["tools"].get("rubocop").is_some(),
+        "alef never wrote [tools.rubocop]: {on_disk}"
+    );
     assert!(parsed["tools"].get("shfmt").is_some(), "{on_disk}");
     assert!(
         !migrate_poly_toml_drop_obsolete_tables(dir.path()).expect("second pass"),
@@ -283,14 +286,19 @@ fn should_remove_the_rumdl_format_table_and_the_rubocop_tool() {
     );
 }
 
+/// Every format table alef wrote disables `MD025`; one without it is the consumer's own.
 #[test]
-fn should_keep_a_rumdl_format_table_the_consumer_extended() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let poly_toml = "[engines.rumdl.lang.markdown.format]\ndisable = [\"MD013\", \"MD007\"]\n";
-    std::fs::write(dir.path().join("poly.toml"), poly_toml).expect("write poly.toml");
+fn should_keep_a_rumdl_format_table_alef_did_not_write() {
+    for poly_toml in [
+        "[engines.rumdl.lang.markdown.format]\ndisable = [\"MD013\", \"MD025\", \"MD007\"]\n",
+        "[engines.rumdl.lang.markdown.format]\ndisable = [\"MD013\"]\n",
+    ] {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("poly.toml"), poly_toml).expect("write poly.toml");
 
-    assert!(!migrate_poly_toml_drop_obsolete_tables(dir.path()).expect("migration"));
+        assert!(!migrate_poly_toml_drop_obsolete_tables(dir.path()).expect("migration"));
 
-    let on_disk = std::fs::read_to_string(dir.path().join("poly.toml")).expect("read");
-    assert_eq!(on_disk, poly_toml);
+        let on_disk = std::fs::read_to_string(dir.path().join("poly.toml")).expect("read");
+        assert_eq!(on_disk, poly_toml);
+    }
 }

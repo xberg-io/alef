@@ -22,7 +22,7 @@ use crate::extract::type_resolver;
 
 use self::functions::{
     collect_complete_serde_type_names, detect_receiver, extract_function, extract_impl_block, extract_params,
-    resolve_return_type,
+    mark_enums_with_distant_serde_impls, resolve_return_type,
 };
 use self::helpers::{
     ResultModuleContextGuard, build_rust_path, collect_reexport_map, extract_binding_exclusion_reason,
@@ -139,6 +139,8 @@ pub fn extract(
     // NOTE: Same-named function entries with disjoint cfg gates (e.g. a `pub use real::fn` under
     // `#[cfg(feature = "X")]` plus a stub `pub fn fn(...) -> Err(...)` under
     // `#[cfg(all(feature = "X-presets", not(feature = "X")))]`) are intentionally NOT collapsed
+
+    mark_enums_with_distant_serde_impls(&mut surface, sources, crate_name, workspace_root);
 
     resolve_trait_sources(&mut surface);
 

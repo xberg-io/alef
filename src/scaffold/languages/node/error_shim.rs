@@ -1,19 +1,18 @@
 use anyhow::Context as _;
 use std::path::Path;
 
-const STALE_INDEX_EXPORTS: [(&str, &str); 2] = [
-    (
-        "module.exports = nativeBinding;",
-        "module.exports = require(\"./binding.cjs\")(nativeBinding);",
-    ),
-    (
-        "module.exports = { ...nativeBinding, ..._service };",
-        "module.exports = require(\"./binding.cjs\")(nativeBinding);",
-    ),
-];
+const STALE_INDEX_EXPORTS: [(&str, &str); 1] = [(
+    "module.exports = nativeBinding;",
+    "module.exports = require(\"./binding.cjs\")(nativeBinding);",
+)];
 
 /// `service.cjs` requires `index.js`, so requiring it from there left the service classes undefined.
-/// `index-wrapper.cjs` already adds them. ~keep
+/// `index-wrapper.cjs` already adds them. The second shape is what an earlier repair made of the
+/// first. ~keep
+const CYCLIC_SERVICE_EXPORTS: [&str; 2] = [
+    "const _service = require(\"./service.cjs\");\nmodule.exports = { ...nativeBinding, ..._service };",
+    "const _service = require(\"./service.cjs\");\nmodule.exports = require(\"./binding.cjs\")(nativeBinding);",
+];
 const CYCLIC_SERVICE_EXPORT: &str = "const _service = require(\"./service.cjs\");\nmodule.exports = { ...require(\"./binding.cjs\")(nativeBinding), ..._service };";
 
 fn export_fragment(entrypoint: &str, include_import: bool) -> String {
@@ -107,9 +106,12 @@ fn refresh_napi_version_guards(index: &str) -> String {
 fn updated_index(index: &str) -> Option<String> {
     let refreshed = refresh_napi_version_guards(index);
     let index = refreshed.as_str();
-    if index.matches(CYCLIC_SERVICE_EXPORT).count() == 1 {
+    let cyclic = std::iter::once(CYCLIC_SERVICE_EXPORT)
+        .chain(CYCLIC_SERVICE_EXPORTS)
+        .find(|cyclic| index.matches(cyclic).count() == 1);
+    if let Some(cyclic) = cyclic {
         let fixed = "module.exports = require(\"./binding.cjs\")(nativeBinding);";
-        return Some(index.replacen(CYCLIC_SERVICE_EXPORT, fixed, 1));
+        return Some(index.replacen(cyclic, fixed, 1));
     }
     if index.contains("binding.cjs") {
         return Some(index.to_string());
@@ -240,6 +242,23 @@ mod error_shim_migration_tests {
             updated_index(&index).as_deref(),
             Some("\"use strict\";\nmodule.exports = require(\"./binding.cjs\")(nativeBinding);\n")
         );
+    }
+
+    #[test]
+    fn should_drop_the_service_require_of_every_index_js_shape_that_had_one() {
+        let require = "const _service = require(\"./service.cjs\");";
+        for export in [
+            "module.exports = { ...nativeBinding, ..._service };",
+            "module.exports = require(\"./binding.cjs\")(nativeBinding);",
+        ] {
+            let index = format!("\"use strict\";\n{require}\n{export}\n");
+
+            assert_eq!(
+                updated_index(&index).as_deref(),
+                Some("\"use strict\";\nmodule.exports = require(\"./binding.cjs\")(nativeBinding);\n"),
+                "{export}"
+            );
+        }
     }
 
     #[test]

@@ -113,6 +113,13 @@ pub(crate) fn effective_swift_codegen_features(
             features.insert(feature);
         }
     }
+    // The wrapper crate leaves an excluded feature off by default, and swift-bridge ignores `#[cfg]`
+    // on an extern block, so nothing behind it can be declared, not even when `full` or the configured
+    // list names it. ~keep
+    for name in excluded {
+        features.remove(name);
+        features.insert(format!("!{name}"));
+    }
     features.into_iter().collect()
 }
 

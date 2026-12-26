@@ -238,6 +238,23 @@ fn a_cancellable_export_waits_for_its_receiver_lock_through_the_token_and_the_pr
 }
 
 #[test]
+fn a_cancelled_consuming_method_releases_its_receiver_even_while_another_call_holds_it() {
+    let mut api = async_api(true);
+    for typ in &mut api.types {
+        for method in typ.methods.iter_mut().filter(|method| method.name == "fetch") {
+            method.receiver = Some(crate::core::ir::ReceiverKind::Owned);
+        }
+    }
+    let source = generated_lib(&api, false);
+    let cancellable = body_of(&source, "ml_default_client_fetch_cancellable");
+
+    assert!(
+        cancellable.contains("let _ = remove_handle::<my_lib::DefaultClient>(this);"),
+        "`take_handle` reports a held handle as busy and leaves it alive:\n{cancellable}"
+    );
+}
+
+#[test]
 fn streaming_adapter_gains_a_cancellable_start_that_the_handle_remembers() {
     let source = generated_lib(&async_api(false), true);
 

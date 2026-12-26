@@ -433,7 +433,7 @@ fn gen_method_wrapper_impl(
                 fail_ret => fail_ret.clone(),
                 owned_handle => is_owned_receiver.then_some("this"),
                 cancelled_release => (cancellable && is_owned_receiver)
-                    .then(|| format!("drop(take_handle::<{handle_qualified}>(this));")),
+                    .then(|| format!("let _ = remove_handle::<{handle_qualified}>(this);")),
                 cancellable => cancellable,
             },
         ));

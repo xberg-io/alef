@@ -142,3 +142,44 @@ fn optional_boolean_empty_default_is_null_without_frb_false_attribute() {
     assert!(mirror.contains(r#"["Response","retryEnabled","null"]"#), "{mirror}");
     assert!(!mirror.contains("#[frb(default = false)]"), "{mirror}");
 }
+
+#[test]
+fn should_read_the_field_type_from_its_declaration_when_a_doc_comment_says_final() {
+    let mirror = r#"// ~keep alef-field-fallback: ["Output","size","BigInt.from(1)"]"#;
+    let dart = "class Output {\n  /// Size of the final output.\n  final BigInt size;\n\n  const Output({required this.size});\n}\n";
+
+    let rewritten = alef::backends::dart::apply_constructor_defaults(dart, mirror).unwrap();
+
+    assert!(
+        rewritten.contains("Output({BigInt? size}) : size = size ?? BigInt.from(1);"),
+        "{rewritten}"
+    );
+}
+
+#[test]
+fn should_keep_the_field_types_of_nullable_fallback_parameters() {
+    let mirror = [
+        r#"// ~keep alef-field-fallback: ["Output","ratio","alefDefaultOutput().ratio"]"#,
+        r#"// ~keep alef-field-fallback: ["Output","size","BigInt.from(1)"]"#,
+        r#"// ~keep alef-field-default: ["Output","name","'a'"]"#,
+    ]
+    .join("\n");
+    let dart = "class Output {\n  final Map<String, int> labels;\n  final double? ratio;\n  final BigInt size;\n  \
+                final String name;\n\n  const Output({\n    required this.labels,\n    this.ratio,\n    \
+                required this.size,\n    required this.name,\n  });\n}\n";
+
+    let rewritten = alef::backends::dart::apply_constructor_defaults(dart, &mirror).unwrap();
+
+    assert!(
+        rewritten.contains(
+            "factory Output({required Map<String, int> labels, double? ratio, BigInt? size, String name}) = \
+             Output._alefDefaults;"
+        ),
+        "{rewritten}"
+    );
+    assert!(rewritten.contains("Object? ratio = const _AlefUnset()"), "{rewritten}");
+    assert_eq!(
+        alef::backends::dart::apply_constructor_defaults(&rewritten, &mirror).unwrap(),
+        rewritten
+    );
+}

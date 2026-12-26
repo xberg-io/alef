@@ -175,3 +175,46 @@ fn the_shipped_shim_has_a_table_to_fill() {
         .expect("table");
     assert!(shim.contains("const CANCELLABLE = {\"functions\":"), "{shim}");
 }
+
+#[test]
+fn leaving_a_signalled_stream_early_removes_its_abort_listener() {
+    let shim = include_str!("../../templates/binding.cjs").replace(
+        "const CANCELLABLE = {};",
+        "const CANCELLABLE = {\"functions\":{\"ticks\":0}};",
+    );
+    let directory = tempfile::tempdir().expect("tempdir");
+    std::fs::write(directory.path().join("binding.cjs"), shim).expect("shim");
+    let probe = r#"
+const assert = require("node:assert/strict");
+const { getEventListeners } = require("node:events");
+const stream = () => ({
+  [Symbol.asyncIterator]: () => ({
+    next: async () => ({ done: false, value: 1 }),
+    return: async () => ({ done: true }),
+  }),
+});
+const binding = require("./binding.cjs")({
+  __alefCancellation: class { cancel() {} },
+  ticks: async () => stream(),
+  __alefCancellable_ticks: async () => stream(),
+});
+(async () => {
+  const { signal } = new AbortController();
+  const opened = await binding.ticks(signal);
+  assert.equal(getEventListeners(signal, "abort").length, 1);
+  for await (const value of opened) break;
+  assert.equal(getEventListeners(signal, "abort").length, 0);
+  // Reading the stream again listens again, so an abort still interrupts a waiting read.
+  await opened[Symbol.asyncIterator]().next();
+  assert.equal(getEventListeners(signal, "abort").length, 1);
+  console.log("ok");
+})();
+"#;
+    let output = std::process::Command::new("node")
+        .current_dir(directory.path())
+        .args(["-e", probe])
+        .output()
+        .expect("Node is required for this runtime regression");
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "ok\n");
+}

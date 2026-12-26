@@ -389,3 +389,73 @@ fn test_struct_serde_from_under_cfg_attr_is_extracted() {
     assert_eq!(bbox.serde_container_conversion.from.as_deref(), Some("(f64, f64)"));
     assert_eq!(bbox.serde_container_conversion.into.as_deref(), Some("(f64, f64)"));
 }
+
+/// serde impls the per-module derive scan does not see: `serde_with`'s string derives, and impls
+/// written in another module, private or in its own file.
+#[test]
+fn test_enum_serde_is_found_through_serde_with_and_impls_in_other_modules() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let lib = dir.path().join("lib.rs");
+    std::fs::write(
+        &lib,
+        r#"
+        mod wire;
+        mod inline {
+            impl serde::Serialize for crate::Inline {}
+            impl<'de> serde::Deserialize<'de> for crate::Inline {}
+        }
+        #[derive(Clone, serde_with::SerializeDisplay, serde_with::DeserializeFromStr)]
+        pub enum Displayed { Named { name: String } }
+        #[derive(Clone)]
+        pub enum Filed { Sized { width: u32 } }
+        #[derive(Clone)]
+        pub enum Inline { Sized { width: u32 } }
+        #[derive(Clone, serde::Serialize)]
+        pub enum Split { Sized { width: u32 } }
+        #[derive(Clone)]
+        pub enum Plain { Sized { width: u32 } }
+        #[derive(Clone)]
+        pub enum Twin { Sized { width: u32 } }
+        #[derive(Clone)]
+        pub enum Gated { Sized { width: u32 } }
+        #[cfg(test)]
+        mod tests {
+            impl serde::Serialize for crate::Gated {}
+            impl<'de> serde::Deserialize<'de> for crate::Gated {}
+        }
+        "#,
+    )
+    .expect("write lib.rs");
+    std::fs::write(
+        dir.path().join("wire.rs"),
+        r#"
+        impl serde::Serialize for crate::Filed {}
+        impl<'de> serde::Deserialize<'de> for crate::Filed {}
+        impl<'de> serde::Deserialize<'de> for super::Split {}
+        // A private namesake: these impls may belong to it, so they prove nothing about `crate::Twin`.
+        struct Twin;
+        impl serde::Serialize for Twin {}
+        impl<'de> serde::Deserialize<'de> for Twin {}
+        "#,
+    )
+    .expect("write wire.rs");
+
+    let surface = extract(&[lib.as_path()], "test_crate", "0.1.0", None).expect("extract");
+    let has_serde: Vec<(&str, bool)> = surface
+        .enums
+        .iter()
+        .map(|item| (item.name.as_str(), item.has_serde))
+        .collect();
+    assert_eq!(
+        has_serde,
+        [
+            ("Displayed", true),
+            ("Filed", true),
+            ("Inline", true),
+            ("Split", true),
+            ("Plain", false),
+            ("Twin", false),
+            ("Gated", false),
+        ]
+    );
+}

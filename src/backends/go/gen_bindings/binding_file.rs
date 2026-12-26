@@ -119,14 +119,15 @@ fn decode_sum_types(body: &mut String, sum_types: &std::collections::HashSet<&st
             let line_end = body[next..].find('\n').map_or(body.len(), |at| next + at);
             let line = &body[next..line_end];
             from = next;
-            let Some(source) = line
+            let Some((source, on_error)) = line
                 .trim_start()
                 .strip_prefix("if err := json.Unmarshal(")
-                .and_then(|rest| rest.strip_suffix(", &result); err != nil {"))
+                .and_then(|rest| rest.split_once(", &result); err != nil {"))
             else {
                 continue;
             };
-            let replacement = format!("result, err := Unmarshal{go_name}({source})\n\tif err != nil {{");
+            // A fallible return opens a block; an infallible one closes it on the same line. ~keep
+            let replacement = format!("result, err := Unmarshal{go_name}({source})\n\tif err != nil {{{on_error}");
             body.replace_range(start..line_end, &replacement);
         }
     }

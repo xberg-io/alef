@@ -133,7 +133,7 @@ function isStream(value) {
 }
 
 // Once `signal` aborts every read rejects with its reason, including items already buffered.
-function abortableStream(stream, signal, done) {
+function abortableStream(stream, signal, listen, done) {
   const open = stream[Symbol.asyncIterator];
   Object.defineProperty(stream, Symbol.asyncIterator, {
     configurable: true,
@@ -141,6 +141,18 @@ function abortableStream(stream, signal, done) {
     value: function () {
       const iterator = open.call(this);
       const next = iterator.next;
+      const leave = iterator.return;
+      // Leaving the loop early calls `return` and never reaches the end of the stream.
+      if (typeof leave === "function") {
+        Object.defineProperty(iterator, "return", {
+          configurable: true,
+          writable: true,
+          value: function (...args) {
+            done();
+            return leave.apply(this, args);
+          },
+        });
+      }
       Object.defineProperty(iterator, "next", {
         configurable: true,
         writable: true,
@@ -149,6 +161,7 @@ function abortableStream(stream, signal, done) {
             done();
             return Promise.reject(abortReason(signal));
           }
+          listen();
           return next.apply(this, args).then(
             (result) => {
               if (result.done) done();
@@ -178,7 +191,9 @@ function abortable(run, sibling, arity, Cancellation) {
       if (signal.aborted) cancellation.cancel();
     };
     const done = () => signal.removeEventListener("abort", abort);
-    signal.addEventListener("abort", abort);
+    // Adding the same listener twice keeps one, so a stream read again after `done` can re-add it.
+    const listen = () => signal.addEventListener("abort", abort);
+    listen();
     let result;
     try {
       result = sibling.apply(this, [...args.slice(0, arity), cancellation]);
@@ -189,7 +204,7 @@ function abortable(run, sibling, arity, Cancellation) {
     return result.then(
       (value) => {
         // A stream keeps the signal until it ends.
-        if (isStream(value)) abortableStream(value, signal, done);
+        if (isStream(value)) abortableStream(value, signal, listen, done);
         else done();
         return value;
       },

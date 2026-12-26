@@ -356,6 +356,9 @@ jobs:
         run: mise run test:run -- --test ffi_optional_params_native -- --ignored --nocapture
       - name: C wrappers of a function-parameter visitor compile
         run: mise run test:run -- --test ffi_visitor_param_native -- --ignored --test-threads=1 --nocapture
+      - name: Swift crate builds with an excluded default feature
+        if: runner.os != 'Windows'
+        run: mise run test:run -- --test backends_swift_excluded_feature_native -- --ignored --nocapture
       - name: Generated Ruby specs pass poly lint
         run: mise run test:run -- --test e2e_ruby_lint_native -- --ignored --nocapture
       - name: NativeCancellationToken cancellation in Java
@@ -382,6 +385,9 @@ jobs:
       - name: asyncio task cancellation in Python
         if: runner.os != 'Windows'
         run: mise run test:run -- --test pyo3_cancel_native -- --ignored --test-threads=1 --nocapture
+      - name: Data enums with serde impls outside their derives from Python
+        if: runner.os != 'Windows'
+        run: mise run test:run -- --test pyo3_distant_serde_native -- --ignored --nocapture
       # The tests are #[ignore]d, so "Run tests" runs none of them. The task fails unless every one
       # selected for this OS executed; `tests/locked_handle_native.rs` holds this step in place. ~keep
       - name: Verify locked handles from Node, wasm and Ruby
@@ -504,6 +510,10 @@ jobs:
         run: >-
           mise run test:run -- --test php_optional_constructor_native_runtime --
           --ignored --exact should_decode_or_throw_on_php_enum_arguments_whose_enum_has_a_default --nocapture
+      - name: Decode PHP enum arguments with serde impls outside their derives
+        run: >-
+          mise run test:run -- --test php_optional_constructor_native_runtime --
+          --ignored --exact should_decode_php_enum_arguments_whose_serde_impls_are_elsewhere --nocapture
       - name: Borrowed opaque handles compile in the PHP binding
         run: >-
           mise run test:run -- --test opaque_borrow_native --

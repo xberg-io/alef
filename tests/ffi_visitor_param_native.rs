@@ -41,3 +41,27 @@ fn should_compile_the_c_wrappers_of_a_visitor_function_returning_a_named_type() 
     assert_ne!(core, FIXTURE);
     compile(&core);
 }
+
+#[test]
+#[ignore = "requires Cargo FFI dependencies"]
+fn should_leave_out_an_excluded_visitor_function_the_c_abi_cannot_wrap() {
+    let core = FIXTURE
+        .replace("Result<String, RenderError>", "Result<usize, RenderError>")
+        .replace(
+            "Ok(format!(\"{text}:{width}:{}\", visitor.is_some()))",
+            "Ok(text.len() + width as usize + usize::from(visitor.is_some()))",
+        );
+    assert_ne!(core, FIXTURE);
+    let directory = tempfile::tempdir().expect("native fixture");
+    let root = directory.path();
+    let (api, mut config) = ffi_cancel::prepare_with(root, &core, CONFIG);
+    let ffi = config.ffi.as_mut().expect("[crates.ffi]");
+    ffi.visitor_callbacks = true;
+    let visitor_function = api
+        .functions
+        .iter()
+        .find(|function| function.params.iter().any(|param| param.name == "visitor"))
+        .expect("visitor function");
+    ffi.exclude_functions.push(visitor_function.name.clone());
+    assert!(ffi_cancel::build_library(root, &api, &config).is_file());
+}
