@@ -106,72 +106,114 @@ fn absolute_under(project_root: &Path, path: &Path) -> PathBuf {
     }
 }
 
-/// Walk up from `path` to find the nearest `Cargo.toml` at or below `project_root` and read its
-/// `[package] edition = "YYYY"` value. Returns `"2024"` if no `Cargo.toml` is found within that
-/// bound or the edition field is absent.
+/// The edition of the crate that compiles `path`, which is the one `cargo fmt` hands rustfmt.
+/// Falls back to the root `[workspace.package]` edition, then to `"2024"`.
 ///
-/// The walk never climbs above `project_root`: an earlier revision walked all the way to the
-/// filesystem root, which could read a `Cargo.toml` belonging to a workspace *above* the
-/// consumer's own repo (this polyrepo's root, a CI checkout's parent, ...) and silently adopt
-/// its edition instead of the consumer's own. ~keep
+/// The owning manifest is not always an ancestor: the Ruby crate is `native/Cargo.toml` beside
+/// the `src/` it compiles (#1275). A package higher up owns only its own target directories, so a
+/// root package of another edition does not claim a binding crate nested below it.
+///
+/// The walk never climbs above `project_root`: a `Cargo.toml` of a workspace *above* the
+/// consumer's repository says nothing about the consumer's edition. ~keep
 pub(super) fn detect_crate_edition(project_root: &Path, path: &Path) -> String {
-    let resolved = absolute_under(project_root, path);
-    let start = if resolved.is_dir() {
-        Some(resolved.as_path())
+    let file = absolute_under(project_root, path);
+    let start = if file.is_dir() {
+        Some(file.as_path())
     } else {
-        resolved.parent()
+        file.parent()
     };
-    let Some(mut current) = start else {
-        return "2024".to_string();
-    };
+    std::iter::successors(start, |directory| directory.parent())
+        .take_while(|directory| directory.starts_with(project_root))
+        .find_map(|directory| {
+            owning_edition(project_root, directory, directory, &file).or_else(|| {
+                subdirectories(directory)
+                    .iter()
+                    .find_map(|child| owning_edition(project_root, child, directory, &file))
+            })
+        })
+        .or_else(|| workspace_edition(project_root, project_root))
+        .unwrap_or_else(|| "2024".to_string())
+}
 
-    loop {
-        if !current.starts_with(project_root) {
-            return "2024".to_string();
-        }
-        let candidate = current.join("Cargo.toml");
-        if candidate.is_file() {
-            if let Ok(text) = std::fs::read_to_string(&candidate)
-                && let Some(edition) = parse_package_edition(&text)
-            {
-                return edition;
-            }
-            return "2024".to_string();
-        }
-        if current == project_root {
-            return "2024".to_string();
-        }
-        match current.parent() {
-            Some(parent) => current = parent,
-            None => return "2024".to_string(),
-        }
+/// The edition of the package at `package`, when it compiles `file`. `directory` is the step of
+/// the upward walk: a package below it owns `file` only through a target path it declares.
+fn owning_edition(project_root: &Path, package: &Path, directory: &Path, file: &Path) -> Option<String> {
+    let manifest = read_manifest(package)?;
+    let section = manifest.get("package")?;
+    let declared = manifest
+        .get("lib")
+        .into_iter()
+        .chain(
+            manifest
+                .get("bin")
+                .and_then(toml::Value::as_array)
+                .into_iter()
+                .flatten(),
+        )
+        .filter_map(|target| target.get("path")?.as_str())
+        .map(|target| lexically_normalized(&package.join(target)))
+        .any(|target| target == file || target.parent().is_some_and(|sources| file.starts_with(sources)));
+    let conventional = package == directory
+        && (file == package.join("build.rs")
+            || ["src", "tests", "benches", "examples"]
+                .iter()
+                .any(|sources| file.starts_with(package.join(sources))));
+    if !declared && !conventional {
+        return None;
+    }
+    match section.get("edition") {
+        Some(toml::Value::String(edition)) => Some(edition.clone()),
+        Some(_) => workspace_edition(project_root, package),
+        None => Some("2024".to_string()),
     }
 }
 
-/// Parse the `edition = "YYYY"` value from the `[package]` section of a
-/// `Cargo.toml` string.  Returns `None` if not found.
-pub(super) fn parse_package_edition(toml_text: &str) -> Option<String> {
-    let mut in_package = false;
-    for line in toml_text.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with('[') {
-            in_package = trimmed == "[package]";
-            continue;
-        }
-        if !in_package {
-            continue;
-        }
-        if let Some(rest) = trimmed.strip_prefix("edition") {
-            let rest = rest.trim_start();
-            if let Some(rest) = rest.strip_prefix('=') {
-                let value = rest.trim().trim_matches('"');
-                if value.len() == 4 && value.chars().all(|c| c.is_ascii_digit()) {
-                    return Some(value.to_string());
-                }
+/// The `[workspace.package] edition` that `edition.workspace = true` in `package` inherits.
+fn workspace_edition(project_root: &Path, package: &Path) -> Option<String> {
+    std::iter::successors(Some(package), |directory| directory.parent())
+        .take_while(|directory| directory.starts_with(project_root))
+        .find_map(|directory| {
+            let manifest = read_manifest(directory)?;
+            Some(
+                manifest
+                    .get("workspace")?
+                    .get("package")?
+                    .get("edition")?
+                    .as_str()?
+                    .to_string(),
+            )
+        })
+}
+
+fn read_manifest(directory: &Path) -> Option<toml::Table> {
+    std::fs::read_to_string(directory.join("Cargo.toml")).ok()?.parse().ok()
+}
+
+fn subdirectories(directory: &Path) -> Vec<PathBuf> {
+    let mut children: Vec<PathBuf> = std::fs::read_dir(directory)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|path| path.is_dir())
+        .collect();
+    children.sort();
+    children
+}
+
+/// `path` with `.` and `..` folded, without touching the filesystem.
+fn lexically_normalized(path: &Path) -> PathBuf {
+    use std::path::Component;
+
+    path.components().fold(PathBuf::new(), |mut normalized, component| {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                normalized.pop();
             }
+            other => normalized.push(other),
         }
-    }
-    None
+        normalized
+    })
 }
 
 /// The nearest `rustfmt.toml`/`.rustfmt.toml` at or above `path` but at or below
@@ -297,7 +339,66 @@ pub fn format_rust_content(project_root: &Path, path: &Path, content: &str) -> S
 #[cfg(test)]
 mod tests {
     use super::format_rust_content;
+    use std::path::Path;
     use tracing_test::traced_test;
+
+    /// The Ruby crate keeps its manifest in `native/`, beside the `src/` it compiles, under a root
+    /// package of an older edition (#1275).
+    #[test]
+    fn a_nested_crate_is_formatted_with_its_own_edition_and_is_a_rustfmt_fixed_point() {
+        let root = tempfile::tempdir().expect("project");
+        let write = |relative: &str, content: &str| {
+            let path = root.path().join(relative);
+            std::fs::create_dir_all(path.parent().expect("parent")).expect("directory");
+            std::fs::write(path, content).expect("file");
+        };
+        write("Cargo.toml", "[package]\nname = \"core\"\nedition = \"2021\"\n");
+        write("rustfmt.toml", "edition = \"2024\"\nuse_small_heuristics = \"Max\"\n");
+        let path = Path::new("packages/ruby/ext/demo_rb/src/lib.rs");
+        let source = "use magnus::{function, method, prelude::*, try_convert::TryConvertOwned, Error, \
+                      IntoValueFromNative, Ruby};\n";
+
+        // Before the scaffold has written the manifest, the root package must not claim the file.
+        assert_eq!(super::detect_crate_edition(root.path(), path), "2024");
+        write(
+            "packages/ruby/ext/demo_rb/native/Cargo.toml",
+            "[package]\nname = \"demo_rb\"\nedition = \"2024\"\n\n[lib]\npath = \"../src/lib.rs\"\n",
+        );
+        let formatted = format_rust_content(root.path(), path, source);
+
+        assert!(
+            formatted.contains("Error, IntoValueFromNative, Ruby, function"),
+            "{formatted}"
+        );
+        write("packages/ruby/ext/demo_rb/src/lib.rs", &formatted);
+        let check = std::process::Command::new("rustfmt")
+            .args(["--check", "--edition", "2024", "--config-path", "rustfmt.toml"])
+            .arg(path)
+            .current_dir(root.path())
+            .output()
+            .expect("rustfmt runs");
+        assert!(check.status.success(), "{}", String::from_utf8_lossy(&check.stdout));
+    }
+
+    #[test]
+    fn an_inherited_edition_is_read_from_the_workspace() {
+        let root = tempfile::tempdir().expect("project");
+        std::fs::write(
+            root.path().join("Cargo.toml"),
+            "[workspace]\n[workspace.package]\nedition = \"2021\"\n",
+        )
+        .expect("workspace manifest");
+        std::fs::create_dir_all(root.path().join("crates/demo/src")).expect("directory");
+        std::fs::write(
+            root.path().join("crates/demo/Cargo.toml"),
+            "[package]\nname = \"demo\"\nedition.workspace = true\n",
+        )
+        .expect("member manifest");
+
+        let edition = super::detect_crate_edition(root.path(), Path::new("crates/demo/src/lib.rs"));
+
+        assert_eq!(edition, "2021");
+    }
 
     /// An unformattable render is written as is, so `alef verify` reports it as drift from then on;
     /// the user has to be told which file and why.

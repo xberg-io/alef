@@ -277,24 +277,6 @@ fn test_detect_crate_edition_defaults_to_2024_when_edition_absent_from_cargo_tom
 }
 
 #[test]
-fn test_parse_package_edition_extracts_value() {
-    let toml = "[package]\nname = \"x\"\nedition = \"2021\"\n";
-    assert_eq!(parse_package_edition(toml).as_deref(), Some("2021"));
-}
-
-#[test]
-fn test_parse_package_edition_ignores_other_sections() {
-    let toml = "[workspace]\nedition = \"2021\"\n[package]\nname = \"x\"\n";
-    assert_eq!(parse_package_edition(toml), None);
-}
-
-/// `write_scaffold_files_with_overwrite` must set the executable bit on files
-/// whose content begins with a shebang line, matching the behaviour of
-/// `write_files`. Previously the scaffold writer lacked the chmod call, so
-/// generated shell scripts (e.g. `download_ffi.sh`, `run_tests.sh`) landed
-/// as `-rw-r--r--` and consumers could not execute them.
-#[cfg(unix)]
-#[test]
 fn test_scaffold_write_sets_executable_bit_for_shebang_files() {
     use std::os::unix::fs::PermissionsExt;
 

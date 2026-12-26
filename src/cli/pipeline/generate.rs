@@ -55,7 +55,7 @@ pub use write::{
 };
 
 #[cfg(test)]
-use normalization::{detect_crate_edition, parse_package_edition};
+use normalization::detect_crate_edition;
 
 /// Like [`scaffold::write_scaffold_files_report`], but also relocks any `Cargo.lock` sitting
 /// beside an alef-generated `Cargo.toml` this call actually changed.
