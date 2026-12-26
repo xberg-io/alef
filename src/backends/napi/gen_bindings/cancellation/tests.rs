@@ -123,12 +123,18 @@ fn run_local_futures_are_cancelled_through_a_task_local() {
 }
 
 #[test]
-fn the_stream_task_local_is_declared_only_for_bindings_that_read_it() {
-    assert!(!generated().contains("static ALEF_STREAM"));
+fn the_stream_task_local_is_declared_only_for_bindings_that_use_it() {
+    let mut source = BINDINGS.to_string();
+    append_exports(&mut source, &[], "Js", false).expect("cancellable exports");
+    assert!(!source.contains("ALEF_STREAM"), "{source}");
 
-    let mut source = format!("{BINDINGS}\nfn open() {{ let cancellation = alef_stream_cancellation(); }}\n");
-    append_exports(&mut source, &[stream_adapter()], "Js", false).expect("cancellable exports");
-    assert!(source.contains("static ALEF_STREAM: AlefCancellation;"), "{source}");
+    // A sibling scopes the task local even when no body reads it.
+    assert!(generated().contains("static ALEF_STREAM: AlefCancellation;"));
+
+    // A body rewritten through `syn` arrives token-spaced (#1261).
+    let mut source = format!("{BINDINGS}\nfn open() {{ let cancellation = alef_stream_cancellation () ; }}\n");
+    append_exports(&mut source, &[], "Js", false).expect("cancellable exports");
+    assert!(source.contains("fn alef_stream_cancellation()"), "{source}");
 }
 
 #[test]

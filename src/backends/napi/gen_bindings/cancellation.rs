@@ -10,6 +10,7 @@ use super::type_stubs::native_exports::{napi_options, string_option};
 use crate::codegen::naming::to_node_name;
 use crate::core::config::{AdapterConfig, AdapterPattern};
 use anyhow::Context;
+use proc_macro2::{TokenStream, TokenTree};
 use quote::ToTokens;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use syn::ext::IdentExt;
@@ -33,7 +34,6 @@ pub(super) fn append_exports(
     prefix: &str,
     shared: bool,
 ) -> anyhow::Result<()> {
-    let run_local = source.contains("async fn alef_run_local");
     if !source.contains("async fn") && !shared {
         return Ok(());
     }
@@ -46,16 +46,24 @@ pub(super) fn append_exports(
             [(class, adapter.name.as_str()), (None, adapter.name.as_str())]
         })
         .collect();
-    let siblings = siblings(source, &streams)?;
-    if siblings.is_empty() && !run_local && !shared {
+    // Decisions read the syntax tree: a body rewritten through `syn` arrives token-spaced, so a text
+    // match on it misses. ~keep
+    let module = parse(source)?;
+    let run_local = module
+        .items
+        .iter()
+        .any(|item| matches!(item, Item::Fn(function) if function.sig.ident == "alef_run_local"));
+    let siblings = siblings(&module, &streams)?;
+    if siblings.items.is_empty() && !run_local && !shared {
         return Ok(());
     }
-    let forwards_streams = source.contains("alef_stream_cancellation()");
+    // Declared for whatever refers to it: a stream body reading the cancellation, or a sibling setting it. ~keep
+    let forwards_streams = mentions(module.to_token_stream(), "alef_stream_cancellation") || siblings.scopes_streams;
     let support = crate::backends::napi::template_env::render(
         "cancellation.rs.jinja",
         crate::alef_context! { run_local, forwards_streams },
     );
-    for item in std::iter::once(support).chain(siblings) {
+    for item in std::iter::once(support).chain(siblings.items) {
         source.push('\n');
         source.push_str(&item);
     }
@@ -64,7 +72,7 @@ pub(super) fn append_exports(
 
 /// Append the siblings of the exports of a module beside the bindings, which holds the support items.
 pub(super) fn append_service_exports(source: &mut String) -> anyhow::Result<()> {
-    let siblings = siblings(source, &HashSet::new())?;
+    let siblings = siblings(&parse(source)?, &HashSet::new())?.items;
     if siblings.is_empty() {
         return Ok(());
     }
@@ -76,13 +84,33 @@ pub(super) fn append_service_exports(source: &mut String) -> anyhow::Result<()> 
     Ok(())
 }
 
-fn siblings(source: &str, streams: &HashSet<(Option<String>, &str)>) -> anyhow::Result<Vec<String>> {
-    let module = syn::parse_file(source).context("parsing generated NAPI bindings for cancellable exports")?;
+fn parse(source: &str) -> anyhow::Result<syn::File> {
+    syn::parse_file(source).context("parsing generated NAPI bindings for cancellable exports")
+}
+
+/// Whether `tokens` uses the identifier `name` anywhere, comments and string literals aside.
+fn mentions(tokens: TokenStream, name: &str) -> bool {
+    tokens.into_iter().any(|tree| match tree {
+        TokenTree::Ident(ident) => ident == name,
+        TokenTree::Group(group) => mentions(group.stream(), name),
+        TokenTree::Punct(_) | TokenTree::Literal(_) => false,
+    })
+}
+
+struct Siblings {
+    items: Vec<String>,
+    /// Whether any of them hands its cancellation to a stream.
+    scopes_streams: bool,
+}
+
+fn siblings(module: &syn::File, streams: &HashSet<(Option<String>, &str)>) -> anyhow::Result<Siblings> {
     let mut siblings = Vec::new();
+    let mut scopes_streams = false;
     for item in &module.items {
         match item {
             Item::Fn(function) => {
                 if let Some(sibling) = sibling(&function.attrs, &function.vis, &function.sig, None, streams)? {
+                    scopes_streams |= streams.contains(&(None, function.sig.ident.unraw().to_string().as_str()));
                     siblings.push(sibling);
                 }
             }
@@ -91,7 +119,12 @@ fn siblings(source: &str, streams: &HashSet<(Option<String>, &str)>) -> anyhow::
                 let mut methods = Vec::new();
                 for item in &block.items {
                     let ImplItem::Fn(method) = item else { continue };
-                    methods.extend(sibling(&method.attrs, &method.vis, &method.sig, Some(&owner), streams)?);
+                    let Some(sibling) = sibling(&method.attrs, &method.vis, &method.sig, Some(&owner), streams)? else {
+                        continue;
+                    };
+                    let name = method.sig.ident.unraw().to_string();
+                    scopes_streams |= streams.contains(&(Some(owner.clone()), name.as_str()));
+                    methods.push(sibling);
                 }
                 if !methods.is_empty() {
                     let cfg = cfg_attributes(&block.attrs);
@@ -101,7 +134,10 @@ fn siblings(source: &str, streams: &HashSet<(Option<String>, &str)>) -> anyhow::
             _ => {}
         }
     }
-    Ok(siblings)
+    Ok(Siblings {
+        items: siblings,
+        scopes_streams,
+    })
 }
 
 /// The sibling of one item, or `None` when the item is not a cancellable export.

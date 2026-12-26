@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   holding the serialized value. `serde(skip)` and flattened fields of these kinds are still omitted.
 - Swift: a `Vec<u8>` or `bytes::Bytes` enum payload was coded as base64. Decoding Rust's JSON threw, and a
   `bytes::Bytes` payload sent to Rust silently arrived as the base64 text.
+- Node: a crate whose stream bodies are all rewritten for fallible inputs no longer refers to an undeclared
+  `ALEF_STREAM` and `alef_stream_cancellation` (#1261).
 - Extraction records `#[serde_as]` on a field as a custom codec, so its wire form is no longer assumed.
 - Swift e2e: byte-buffer fields are asserted for presence and count instead of being skipped; comparing one with a
   fixture value is skipped, since `Data` cannot express it.

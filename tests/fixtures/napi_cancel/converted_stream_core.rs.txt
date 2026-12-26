@@ -1,0 +1,52 @@
+use std::sync::atomic::{AtomicU32, Ordering};
+
+static DROPPED_STREAMS: AtomicU32 = AtomicU32::new(0);
+
+struct Stream;
+
+impl Drop for Stream {
+    fn drop(&mut self) {
+        DROPPED_STREAMS.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+pub fn dropped_streams() -> u32 {
+    DROPPED_STREAMS.load(Ordering::SeqCst)
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct Tick {
+    pub index: u32,
+}
+
+#[derive(Debug)]
+pub struct TickError;
+
+impl std::fmt::Display for TickError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("tick failed")
+    }
+}
+
+impl std::error::Error for TickError {}
+
+pub struct Napper;
+
+impl Napper {
+    pub fn new() -> Self {
+        Self
+    }
+
+    /// A tick every millisecond from `from`, forever. The binding converts the `u64` fallibly,
+    /// which rewrites the stream body.
+    pub async fn ticks(
+        &self,
+        from: u64,
+    ) -> Result<futures_util::stream::BoxStream<'static, Result<Tick, TickError>>, TickError> {
+        let ticks = futures_util::stream::unfold((from as u32, Stream), |(index, stream)| async move {
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            Some((Ok(Tick { index }), (index + 1, stream)))
+        });
+        Ok(Box::pin(ticks))
+    }
+}
