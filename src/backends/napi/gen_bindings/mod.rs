@@ -949,10 +949,8 @@ impl Backend for NapiBackend {
         }
 
         crate::backends::napi::exact_checks::append_impls(&mut content, api, &active_trait_bridges)?;
-        let serves_async = api
-            .services
-            .iter()
-            .any(|service| service.entrypoints.iter().any(|entrypoint| entrypoint.is_async));
+        // The service module's run functions are `async` whether or not the entry point is. ~keep
+        let serves_async = api.services.iter().any(|service| !service.entrypoints.is_empty());
         cancellation::append_exports(&mut content, &config.adapters, &config.node_type_prefix(), serves_async)?;
         static_members::make_configurable(&mut content)?;
         let output_dir = resolve_output_dir(config.output_paths.get("node"), &config.name, "crates/{name}-node/src/");
