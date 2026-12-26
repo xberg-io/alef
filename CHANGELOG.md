@@ -105,8 +105,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   swift-bridge ignores `#[cfg]` on an `extern` block, so the generated crate did not compile (#1254).
 - Node: a `u64` field whose name ends another field's name (`count` beside `spatial_count`) no longer overwrites that
   field's conversion. The longer field silently returned the shorter one's value, or the binding did not compile.
-- PHP: a function that takes an optional `&mut` value compiles. The value is passed as `Option<&mut T>`, and `null` stays
-  `None`.
 - PHP: a function that takes a borrowed struct and an enum decodes the enum and refuses an unknown value. The binding
   did not compile, because it converted the PHP string with a `From<String>` the enum does not have.
 - E2e (Swift, PHP): a `json_object` argument whose `element_type` is an enum is passed as the enum value. Swift passed
