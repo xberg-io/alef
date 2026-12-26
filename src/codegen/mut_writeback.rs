@@ -8,7 +8,7 @@
 //! Every backend that lowers such a parameter must consult this module so the eight host
 //! languages agree on one answer instead of each inventing its own.
 //!
-//! The supported shape is **exactly one `&mut T` DTO parameter on a unit-returning function**.
+//! The supported shape is **exactly one required `&mut T` DTO parameter on a unit-returning function**.
 //! The binding then returns the updated `T`. Any other `&mut` DTO shape is rejected at
 //! generation time by [`reject_unsupported_writeback`] rather than emitted lossily.
 
@@ -73,9 +73,10 @@ pub fn effective_return_type(
 
 /// Reject `&mut T` DTO shapes no host language in the matrix can express.
 ///
-/// Two shapes are rejected, both of which would otherwise emit a binding that accepts the
+/// Three shapes are rejected, all of which would otherwise emit a binding that accepts the
 /// argument and silently discards the mutation:
 ///
+/// - an optional `&mut T` DTO parameter — no backend returns it;
 /// - more than one `&mut T` DTO parameter — the binding has only one return slot;
 /// - a `&mut T` DTO parameter on a function that already returns a value — same reason.
 ///
@@ -87,6 +88,19 @@ pub fn reject_unsupported_writeback(
     return_type: &TypeRef,
     opaque_types: &AHashSet<String>,
 ) -> anyhow::Result<()> {
+    let optional = params.iter().find(|p| {
+        p.optional
+            && p.is_ref
+            && p.is_mut
+            && matches!(&p.ty, TypeRef::Named(name) if !opaque_types.contains(name.as_str()))
+    });
+    if let Some(param) = optional {
+        anyhow::bail!(
+            "`{function_name}` takes an optional `&mut` parameter (`{}`), whose changes no binding hands back. \
+             Change the core signature to take it by value and return it, or to require the `&mut` parameter.",
+            param.name,
+        );
+    }
     let found = writeback_params(params, opaque_types);
     if found.is_empty() {
         return Ok(());

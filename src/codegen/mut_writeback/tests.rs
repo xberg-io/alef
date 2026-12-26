@@ -140,3 +140,20 @@ fn should_accept_a_mut_opaque_param_on_a_value_returning_function() {
     let ty = TypeRef::Primitive(crate::core::ir::PrimitiveType::U32);
     reject_unsupported_writeback("bump_engine", &params, &ty, &opaque(&["Engine"])).expect("accepted");
 }
+
+#[test]
+fn should_reject_an_optional_mut_dto_param_instead_of_dropping_the_change() {
+    let mut record = mut_dto("record", "Record");
+    record.optional = true;
+    let error = reject_unsupported_writeback("tag", &[record], &TypeRef::Unit, &opaque(&[]))
+        .expect_err("nothing hands the change back");
+    let message = error.to_string();
+    assert!(message.contains("`tag`") && message.contains("`record`"), "{message}");
+}
+
+#[test]
+fn should_accept_an_optional_mut_opaque_param() {
+    let mut engine = mut_dto("engine", "Engine");
+    engine.optional = true;
+    reject_unsupported_writeback("bump", &[engine], &TypeRef::Unit, &opaque(&["Engine"])).expect("accepted");
+}

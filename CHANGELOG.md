@@ -51,6 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   default instead of `None` (#1257).
 - **Breaking** (Rust library API): `ConversionConfig::optionalize_bare_field_defaults` is renamed to
   `optionalize_serde_defaults` (#1257).
+- **Breaking** (all bindings that convert the value): a function with an optional `&mut` parameter of a plain type
+  now fails generation. Its changes were silently dropped (#1259).
 
 ### Added
 
