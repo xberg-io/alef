@@ -24,6 +24,8 @@ pub trait Plugin: Send + Sync {
 
 pub trait OcrBackend: Plugin {
     fn recognize(&self, image: String) -> Result<String, String>;
+    /// Exported as `goOcrBackendUserData`, the name a helper built from the trait alone would take.
+    fn user_data(&self, key: String) -> Result<String, String>;
 }
 
 #[doc(hidden)]

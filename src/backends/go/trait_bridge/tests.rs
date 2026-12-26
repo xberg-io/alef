@@ -697,11 +697,11 @@ fn gen_trait_bridges_file_casts_the_registered_handle_in_c() {
         "the preamble must include the header that declares uintptr_t;\nactual:\n{out}"
     );
     assert!(
-        out.contains("static inline void* goOcrBackendUserData(uintptr_t handle) {"),
+        out.contains("static inline void* _alefOcrBackendUserData(uintptr_t handle) {"),
         "the preamble must declare the helper the registration calls;\nactual:\n{out}"
     );
     assert!(
-        out.contains("C.goOcrBackendUserData(C.uintptr_t(handle)),"),
+        out.contains("C._alefOcrBackendUserData(C.uintptr_t(handle)),"),
         "the registration must pass the handle through the helper;\nactual:\n{out}"
     );
     assert!(
