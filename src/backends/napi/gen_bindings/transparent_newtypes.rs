@@ -220,7 +220,9 @@ pub(super) fn replace_field_conversion(generated: String, name: &str, expression
 }
 
 fn replace_delimited(generated: &str, marker: &str, delimiter: char, replacement: &str) -> Option<String> {
-    let start = generated.find(marker)?;
+    let (start, _) = generated.match_indices(marker).find(|(index, _)| {
+        !generated[..*index].ends_with(|character: char| character == '_' || character.is_alphanumeric())
+    })?;
     let expression_start = start + marker.len();
     let relative_end = top_level_delimiter(&generated[expression_start..], delimiter)?;
     let end = expression_start + relative_end + delimiter.len_utf8();
@@ -472,5 +474,23 @@ fn primitive_name(ty: &TypeRef) -> &'static str {
     match ty {
         TypeRef::Primitive(primitive) => primitive.rust_source_display(),
         _ => unreachable!("primitive_name requires a primitive"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::replace_field_conversion;
+
+    #[test]
+    fn a_field_whose_name_ends_with_the_replaced_one_is_left_alone() {
+        let generated =
+            "Self {\n    spatial_count: Some(val.spatial_count as i64),\n    count: Some(val.count as i64),\n}";
+        let replaced = replace_field_conversion(generated.to_string(), "count", "Some(Wide(val.count))").unwrap();
+        assert!(
+            replaced.contains("spatial_count: Some(val.spatial_count as i64),"),
+            "{replaced}"
+        );
+        assert!(replaced.contains("    count: Some(Wide(val.count)),"), "{replaced}");
+        assert!(replace_field_conversion("spatial_count: 1,".to_string(), "count", "2").is_none());
     }
 }

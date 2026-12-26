@@ -70,6 +70,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Node: a `u64` field whose name ends another field's name (`count` beside `spatial_count`) no longer overwrites that
+  field's conversion. The longer field silently returned the shorter one's value, or the binding did not compile.
+- PHP: a function that takes a borrowed struct and an enum decodes the enum and refuses an unknown value. The binding
+  did not compile, because it converted the PHP string with a `From<String>` the enum does not have.
 - Go: the generated trait-bridge registration passes `go vet`. It no longer converts a `cgo.Handle` to
   `unsafe.Pointer` in Go; a `static inline` helper in the file's cgo preamble does the cast in C (#1251).
 

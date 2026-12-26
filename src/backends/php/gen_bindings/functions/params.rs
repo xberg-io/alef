@@ -196,6 +196,21 @@ pub(super) fn gen_php_serde_let_bindings(
     for p in params {
         let php_param_name = crate::codegen::naming::to_php_name(&p.name);
         match &p.ty {
+            TypeRef::Named(name) if !opaque_types.contains(name.as_str()) && enum_names.contains(name.as_str()) => {
+                out.push_str(&crate::backends::php::template_env::render(
+                    "php_named_enum_serde_let_binding.jinja",
+                    crate::alef_context! {
+                        decode_expr => if p.optional {
+                            crate::backends::php::gen_bindings::helpers::optional_enum_expr(name, &php_param_name)
+                        } else {
+                            crate::backends::php::gen_bindings::helpers::required_enum_expr(name, &php_param_name)
+                        },
+                        php_name => &php_param_name,
+                        core_path => crate::codegen::generators::type_paths::resolve_type_path_opt(name, core_import, type_paths),
+                        is_optional => p.optional,
+                    },
+                ));
+            }
             TypeRef::Named(name) if !opaque_types.contains(name.as_str()) => {
                 if p.is_ref {
                     if p.optional {
