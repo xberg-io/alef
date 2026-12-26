@@ -14,10 +14,10 @@ use super::docs_input::render_c_docs_json;
 use super::ffi_constructors::is_std_type_without_ffi_constructor;
 use super::{
     FieldConfigSources, LeafFieldCheck, build_args_string_c, classify_nested_leaf, ensure_leaf_field_exists,
-    infer_opaque_handle_type, ir_declares_a_json_string_param, is_primitive_c_type, is_skipped_c_field, json_to_c,
-    render_assertion, render_bytes_test_function, render_c_diagnostic_skip, render_engine_factory_test_function,
-    render_streaming_test_function, resolve_c_client_owner_type, resolve_c_streaming_adapter,
-    resolve_optional_sentinel, try_emit_enum_accessor, validate_c_snippet_metadata,
+    enum_argument, infer_opaque_handle_type, ir_declares_a_json_string_param, is_primitive_c_type, is_skipped_c_field,
+    json_to_c, render_assertion, render_bytes_test_function, render_c_diagnostic_skip,
+    render_engine_factory_test_function, render_streaming_test_function, resolve_c_client_owner_type,
+    resolve_c_streaming_adapter, resolve_optional_sentinel, try_emit_enum_accessor, validate_c_snippet_metadata,
 };
 
 /// Emit the C error-path epilogue every `expects_error` return site shares: the declared `error`
@@ -352,6 +352,7 @@ pub(super) fn render_snippet_body(context: SnippetContext<'_>) -> anyhow::Result
             &info.options_type_name,
             true,
             target_params,
+            enums,
         );
         // The shared, language-agnostic `[crates.e2e.calls.*]` args config has no
         // concept of the C-only trailing `out_error` out-param that trait-bridge
@@ -636,6 +637,7 @@ pub(super) fn render_test_function_impl(
             options_type_name,
             documentation_snippet,
             target_params,
+            enums,
         );
         // Argument construction mirrors the void-call path in `render_snippet_body`, for the
         // same reason: with no configured `args` the call's argument list is genuinely empty
@@ -793,7 +795,16 @@ pub(super) fn render_test_function_impl(
         };
 
         for (index, arg) in args.iter().enumerate() {
-            if arg.arg_type == "json_object" {
+            let value = fixture.resolve_field(&arg.field);
+            if let Some(discriminant) = enum_argument(target_params, enums, arg, index, value) {
+                inline_method_args.push(discriminant);
+            } else if arg.arg_type == "json_object"
+                // An omitted enum takes its by-value sentinel below. ~keep
+                && !(value.is_null()
+                    && target_params
+                        .value_enum(enums, &arg.name, index, arg.element_type.as_deref())
+                        .is_some())
+            {
                 // Prefer options_type from the C override when set, since the result
                 // type isn't always a clean strip-Response/append-Request transform
                 // (e.g. transcribe -> Create**Transcription**Request, not TranscriptionRequest).
@@ -841,6 +852,7 @@ pub(super) fn render_test_function_impl(
                     } else {
                         let _ = writeln!(out, "    assert({var_name} != 0 && \"failed to build request\");");
                     }
+                    inline_method_args.push(var_name.clone());
                     request_handle_vars.push((arg.name.clone(), var_name));
                 }
             // ~keep A `mock_url` arg joins the string branch ONLY when the fixture opted
@@ -925,10 +937,9 @@ pub(super) fn render_test_function_impl(
         let method_args = if request_handle_vars.is_empty() && inline_method_args.is_empty() && extra_args.is_empty() {
             String::new()
         } else {
-            let handles: Vec<String> = request_handle_vars.iter().map(|(_, v)| v.clone()).collect();
-            let parts: Vec<String> = handles
-                .into_iter()
-                .chain(inline_method_args.iter().cloned())
+            let parts: Vec<String> = inline_method_args
+                .iter()
+                .cloned()
                 .chain(extra_args.iter().cloned())
                 .collect();
             format!(", {}", parts.join(", "))
@@ -1126,6 +1137,22 @@ pub(super) fn render_test_function_impl(
         // Build argument string. Void-arg functions pass nothing.
         let mut arg_setup: Vec<String> = Vec::new();
         let mut arg_cleanup: Vec<String> = Vec::new();
+        // Only a resolved signature says which `json_object` args are handles. ~keep
+        let (typed_arg_handles, typed_arg_cleanup) = if target_params.known().is_some() {
+            build_json_object_arg_handles(
+                out,
+                fixture,
+                prefix,
+                &handle_ty,
+                args,
+                options_type_name,
+                documentation_snippet,
+                target_params,
+                enums,
+            )
+        } else {
+            Default::default()
+        };
         let args_str = if args.is_empty() {
             String::new()
         } else {
@@ -1147,6 +1174,14 @@ pub(super) fn render_test_function_impl(
                     arg_cleanup.extend(rendered.cleanup);
                     parts.push(rendered.ptr_expr);
                     parts.push(rendered.len_expr);
+                    continue;
+                }
+                if let Some(handle) = typed_arg_handles.get(&arg.name) {
+                    parts.push(handle.clone());
+                    continue;
+                }
+                if let Some(discriminant) = val.and_then(|v| enum_argument(target_params, enums, arg, index, v)) {
+                    parts.push(discriminant);
                     continue;
                 }
                 match val {
@@ -1202,6 +1237,7 @@ pub(super) fn render_test_function_impl(
                 }
             }
             emit_c_error_epilogue(out, prefix, fixture, errors, documentation_snippet);
+            render_typed_arg_cleanup(out, prefix, &typed_arg_cleanup);
             let _ = writeln!(out, "}}");
             return Ok(());
         }
@@ -1370,6 +1406,7 @@ pub(super) fn render_test_function_impl(
                 let _ = writeln!(out, "    {free_fn}({result_var});");
             }
         }
+        render_typed_arg_cleanup(out, prefix, &typed_arg_cleanup);
 
         let _ = writeln!(out, "}}");
         return Ok(());
@@ -1400,6 +1437,7 @@ pub(super) fn render_test_function_impl(
         options_type_name,
         documentation_snippet,
         target_params,
+        enums,
     );
 
     let configured_args = build_args_string_c(
@@ -1680,6 +1718,7 @@ fn build_json_object_arg_handles(
     options_type_name: &str,
     documentation_snippet: bool,
     target_params: TargetParams<'_>,
+    enums: &[crate::core::ir::EnumDef],
 ) -> (HashMap<String, String>, Vec<(String, String)>) {
     let mut typed_arg_handles = HashMap::new();
     let mut typed_arg_cleanup = Vec::new();
@@ -1692,6 +1731,13 @@ fn build_json_object_arg_handles(
             continue;
         }
         if ir_declares_a_json_string_param(target_params, &arg.name, index) {
+            continue;
+        }
+        // A fieldless enum crosses as its discriminant and has no `_from_json` constructor. ~keep
+        if target_params
+            .value_enum(enums, &arg.name, index, arg.element_type.as_deref())
+            .is_some()
+        {
             continue;
         }
         // Fixture keys are camelCase; generated FFI from_json helpers

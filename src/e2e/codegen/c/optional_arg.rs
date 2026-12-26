@@ -124,6 +124,24 @@ fn by_value_sentinel(ty: &TypeRef, enums: &[EnumDef]) -> Option<&'static str> {
     })
 }
 
+/// The `int32_t` the C ABI takes for a fieldless enum argument, or `None` when the fixture value or
+/// the parameter it fills is not one.
+///
+/// A name that matches no variant becomes a discriminant past the last one, which the FFI crate
+/// rejects at run time, as the core rejects the name. ~keep
+pub(super) fn enum_argument(
+    target_params: TargetParams<'_>,
+    enums: &[EnumDef],
+    arg: &crate::e2e::config::ArgMapping,
+    index: usize,
+    value: &serde_json::Value,
+) -> Option<String> {
+    let name = value.as_str()?;
+    let enum_def = target_params.value_enum(enums, &arg.name, index, arg.element_type.as_deref())?;
+    let position = crate::e2e::codegen::call_ir::enum_variant_position(enum_def, name);
+    Some(position.unwrap_or(enum_def.variants.len()).to_string())
+}
+
 /// Resolve the "none" sentinel for an omitted optional argument, preferring the IR's declared
 /// parameter type over the fixture's configured `arg_type` label whenever a signature is
 /// available.
@@ -239,6 +257,39 @@ mod tests {
                 ..Default::default()
             }],
             ..Default::default()
+        }
+    }
+
+    #[test]
+    fn should_render_an_enum_argument_as_its_discriminant() {
+        let enums = [EnumDef {
+            name: "Role".to_string(),
+            serde_rename_all: Some("lowercase".to_string()),
+            variants: ["Query", "Document"]
+                .into_iter()
+                .map(|name| crate::core::ir::EnumVariant {
+                    name: name.to_string(),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        }];
+        let params = [param("role", TypeRef::Named("Role".into()), false)];
+        let arg = crate::e2e::config::ArgMapping {
+            name: "role".to_string(),
+            field: "input.role".to_string(),
+            arg_type: "json_object".to_string(),
+            optional: false,
+            owned: true,
+            element_type: None,
+            go_type: None,
+            vec_inner_is_ref: false,
+            trait_name: None,
+        };
+        // An unknown name is out of range, which the FFI rejects at run time.
+        for (name, expected) in [("document", "1"), ("Query", "0"), ("nope", "2")] {
+            let rendered = enum_argument(TargetParams::Known(&params), &enums, &arg, 0, &serde_json::json!(name));
+            assert_eq!(rendered.as_deref(), Some(expected), "{name}");
         }
     }
 

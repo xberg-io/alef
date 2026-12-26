@@ -393,8 +393,18 @@ fn render_test_fn(
     // of the `returns_result` override.
     //
     // This is safer than guessing wrong and producing un-compilable Zig.
-    let call_returns_error_union =
-        function_name.starts_with("unregister_") || call_overrides.and_then(|o| o.returns_result) != Some(false);
+    //
+    // A free function the IR names needs no opt-out: the backend's own signature rule answers. ~keep
+    let ir_function = ir
+        .functions
+        .iter()
+        .find(|function| client_factory.is_none() && function.name == function_name);
+    let call_returns_error_union = match ir_function {
+        Some(function) => crate::backends::zig::zig_wrapper_returns_error_union(function, type_defs, enums),
+        None => {
+            function_name.starts_with("unregister_") || call_overrides.and_then(|o| o.returns_result) != Some(false)
+        }
+    };
 
     let test_name = fixture.id.to_snake_case();
     let description = &fixture.description;
@@ -408,6 +418,8 @@ fn render_test_fn(
         config,
         type_defs,
         fixture,
+        crate::e2e::codegen::call_ir::TargetParams::resolve(call_config, lang, ir),
+        enums,
     );
     // Append per-call zig extra_args (e.g. `["null"]` for the trailing
     // optional `query` parameter on `list_files` / `list_batches`). Mirrors

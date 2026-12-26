@@ -411,6 +411,47 @@ impl<'a> TargetParams<'a> {
     pub(crate) fn declared_type_name(self, arg_name: &str, index: usize) -> Option<&'a str> {
         named_type(&self.param_for(arg_name, index)?.ty)
     }
+
+    /// The fieldless enum an `args` entry fills, which the C ABI and the Zig wrapper take by value.
+    ///
+    /// The declared parameter decides. `element_type` answers only when the IR resolved no
+    /// parameter for the entry.
+    pub(crate) fn value_enum<'e>(
+        self,
+        enums: &'e [crate::core::ir::EnumDef],
+        arg_name: &str,
+        index: usize,
+        element_type: Option<&str>,
+    ) -> Option<&'e crate::core::ir::EnumDef> {
+        let name = match self.param_for(arg_name, index) {
+            Some(param) => match &param.ty {
+                crate::core::ir::TypeRef::Named(name) => name.as_str(),
+                crate::core::ir::TypeRef::Optional(inner) => match inner.as_ref() {
+                    crate::core::ir::TypeRef::Named(name) => name.as_str(),
+                    _ => return None,
+                },
+                _ => return None,
+            },
+            None => element_type?,
+        };
+        enums
+            .iter()
+            .find(|candidate| candidate.name == name && crate::backends::ffi::type_map::is_fieldless(candidate))
+    }
+}
+
+/// The position of the variant a fixture value names, by wire name or Rust name. The position is
+/// the variant's C discriminant.
+pub(crate) fn enum_variant_position(enum_def: &crate::core::ir::EnumDef, value: &str) -> Option<usize> {
+    let rename_all = enum_def.serde_rename_all.as_deref();
+    let wire = |variant: &crate::core::ir::EnumVariant| {
+        crate::codegen::naming::wire_variant_value(&variant.name, variant.serde_rename.as_deref(), rename_all)
+    };
+    enum_def
+        .variants
+        .iter()
+        .position(|variant| wire(variant) == value)
+        .or_else(|| enum_def.variants.iter().position(|variant| variant.name == value))
 }
 
 #[cfg(test)]

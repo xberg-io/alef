@@ -2,6 +2,7 @@ use super::assertions::json_to_zig;
 use super::stubs::emit_test_backend_with_excluded;
 use super::*;
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn build_args_and_setup(
     input: &serde_json::Value,
     args: &[crate::e2e::config::ArgMapping],
@@ -10,6 +11,8 @@ pub(super) fn build_args_and_setup(
     config: &crate::core::config::ResolvedCrateConfig,
     type_defs: &[crate::core::ir::TypeDef],
     fixture: &Fixture,
+    target_params: crate::e2e::codegen::call_ir::TargetParams<'_>,
+    enums: &[crate::core::ir::EnumDef],
 ) -> (Vec<String>, String, bool) {
     if args.is_empty() {
         return (Vec::new(), String::new(), false);
@@ -19,7 +22,13 @@ pub(super) fn build_args_and_setup(
     let mut parts: Vec<String> = Vec::new();
     let mut setup_needs_gpa = false;
 
-    for arg in args {
+    for (index, arg) in args.iter().enumerate() {
+        // A fieldless enum is a Zig `enum` in the wrapper, not JSON text. ~keep
+        if let Some(member) = enum_member(target_params, enums, arg, index, fixture) {
+            parts.push(member);
+            continue;
+        }
+
         if arg.arg_type == "mock_url" {
             let name = arg.name.clone();
             let value = fixture.resolve_field(&arg.field);
@@ -204,6 +213,31 @@ pub(super) fn build_args_and_setup(
     }
 
     (setup_lines, parts.join(", "), setup_needs_gpa)
+}
+
+/// `.member` for a fixture value naming a variant of the fieldless enum the argument fills.
+fn enum_member(
+    target_params: crate::e2e::codegen::call_ir::TargetParams<'_>,
+    enums: &[crate::core::ir::EnumDef],
+    arg: &crate::e2e::config::ArgMapping,
+    index: usize,
+    fixture: &Fixture,
+) -> Option<String> {
+    let value = fixture.resolve_field_opt(&arg.field)?.as_str()?;
+    let enum_def = target_params.value_enum(enums, &arg.name, index, arg.element_type.as_deref())?;
+    let position = crate::e2e::codegen::call_ir::enum_variant_position(enum_def, value)?;
+    let variant = &enum_def.variants[position];
+    let wire = crate::codegen::naming::wire_variant_value(
+        &variant.name,
+        variant.serde_rename.as_deref(),
+        enum_def.serde_rename_all.as_deref(),
+    );
+    let tag = crate::codegen::naming::public_host_identifier(
+        crate::core::config::Language::Zig,
+        crate::codegen::naming::PublicIdentifierKind::EnumVariant,
+        &wire,
+    );
+    Some(format!(".{tag}"))
 }
 
 fn render_docs_json(

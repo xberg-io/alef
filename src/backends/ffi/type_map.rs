@@ -370,7 +370,7 @@ pub fn scalar_c_abi_param_named_types(api: &crate::core::ir::ApiSurface) -> AHas
     named
 }
 
-fn is_fieldless(enum_def: &crate::core::ir::EnumDef) -> bool {
+pub(crate) fn is_fieldless(enum_def: &crate::core::ir::EnumDef) -> bool {
     enum_def
         .variants
         .iter()

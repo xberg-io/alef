@@ -23,7 +23,7 @@ pub(super) use nested_access::NativeAccessorArgs;
 /// `c/test_function.rs` cannot independently drift on the same question. ~keep
 use super::optional_arg::handle_param_type_name;
 use super::{
-    NestedLeafOutcome, is_primitive_c_type, is_skipped_c_field, json_to_c, render_wildcard_assertion,
+    NestedLeafOutcome, enum_argument, is_primitive_c_type, is_skipped_c_field, json_to_c, render_wildcard_assertion,
     resolve_optional_sentinel, try_emit_enum_accessor,
 };
 
@@ -1677,7 +1677,9 @@ fn push_regular_arg_expr(parts: &mut Vec<String>, args: RegularArgArgs<'_>) -> a
         v => {
             // For json_object args, use the options_handle pointer
             // instead of the raw JSON string.
-            if let Some(handle) = typed_arg_handles.get(&arg.name) {
+            if let Some(discriminant) = enum_argument(target_params, enums, arg, index, v) {
+                parts.push(discriminant)
+            } else if let Some(handle) = typed_arg_handles.get(&arg.name) {
                 parts.push(handle.clone())
             } else {
                 let rendered = json_to_c(v);

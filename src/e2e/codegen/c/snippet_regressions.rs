@@ -1113,3 +1113,69 @@ fn bytes_result_client_method_still_constructs_a_handle_for_a_json_object_arg() 
         ),
     );
 }
+
+/// A client method takes the enum as its discriminant and the request as a handle, each in its
+/// declared position.
+#[test]
+fn a_client_method_enum_argument_keeps_its_position_before_the_request_handle() {
+    let fixture = Fixture {
+        id: "ask".into(),
+        description: "Ask".into(),
+        input: serde_json::json!({"role": "Document", "request": {"text": "hello"}}),
+        ..Fixture::default()
+    };
+    let mut e2e = E2eConfig::default();
+    e2e.call.function = "ask".into();
+    e2e.call.args = vec![
+        json_arg("role", "input.role", "Role"),
+        json_arg("request", "input.request", "AskRequest"),
+    ];
+    e2e.call.overrides.insert(
+        "c".into(),
+        crate::core::config::e2e::CallOverride {
+            header: Some("sample_ffi.h".into()),
+            client_factory: Some("create_client".into()),
+            options_type: Some("AskRequest".into()),
+            ..Default::default()
+        },
+    );
+    let params = [("role", "Role"), ("request", "AskRequest")].map(|(name, ty)| ParamDef {
+        name: name.into(),
+        ty: TypeRef::Named(ty.into()),
+        ..ParamDef::default()
+    });
+    let type_defs = [crate::core::ir::TypeDef {
+        name: "Client".into(),
+        is_opaque: true,
+        methods: vec![crate::core::ir::MethodDef {
+            name: "ask".into(),
+            params: params.to_vec(),
+            return_type: TypeRef::Named("Answer".into()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    }];
+    let enums = [crate::core::ir::EnumDef {
+        name: "Role".into(),
+        variants: ["Query", "Document"]
+            .into_iter()
+            .map(|name| crate::core::ir::EnumVariant {
+                name: name.into(),
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    }];
+    let config = ResolvedCrateConfig {
+        name: "sample".into(),
+        ..ResolvedCrateConfig::default()
+    };
+
+    let rendered = render_c_snippet(&fixture, &e2e, &config, &type_defs, &enums, &[]).expect("client snippet renders");
+
+    assert!(
+        rendered.contains("sample_default_client_ask(client, 1, ask_request_handle)"),
+        "{rendered}"
+    );
+    assert!(!rendered.contains("sample_role_from_json"), "{rendered}");
+}

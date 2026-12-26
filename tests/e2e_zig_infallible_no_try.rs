@@ -207,3 +207,45 @@ args = [{ name = "name", field = "language", type = "string" }]
         "has_language with string param must use `try`. Rendered:\n{rendered}"
     );
 }
+
+/// A function the IR declares infallible, with no allocating parameter, needs no
+/// `returns_result = false` opt-out: the backend's own signature rule answers.
+#[test]
+fn ir_declared_infallible_function_omits_try() {
+    let toml = r#"
+[workspace]
+languages = ["zig"]
+
+[[crates]]
+name = "sample"
+sources = ["src/lib.rs"]
+
+[crates.e2e]
+fixtures = "fixtures"
+output = "e2e"
+
+[crates.e2e.call]
+function = "language_count"
+"#;
+    let cfg: NewAlefConfig = toml::from_str(toml).expect("config parses");
+    let resolved = cfg.clone().resolve().expect("config resolves").remove(0);
+    let e2e = cfg.crates[0].e2e.clone().expect("e2e config present");
+    let functions = [alef::core::ir::FunctionDef {
+        name: "language_count".to_string(),
+        return_type: alef::core::ir::TypeRef::Primitive(alef::core::ir::PrimitiveType::U64),
+        ..Default::default()
+    }];
+    let snippet = ZigE2eCodegen
+        .render_snippet_body_with_functions(
+            &make_fixture("registry_language_count"),
+            &e2e,
+            &resolved,
+            &[],
+            &[],
+            &functions,
+            &[],
+        )
+        .expect("snippet renders");
+
+    assert!(snippet.contains("const result = sample.language_count();"), "{snippet}");
+}

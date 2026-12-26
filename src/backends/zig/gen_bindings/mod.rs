@@ -77,15 +77,33 @@ fn zig_value_enum_names(api: &ApiSurface) -> std::collections::HashSet<String> {
 /// Every `Named` that crosses the wrapper boundary as JSON: the serde structs, and the serde enums
 /// that carry data, which the FFI takes as a handle built from JSON exactly like a struct.
 fn zig_json_names(api: &ApiSurface) -> std::collections::HashSet<String> {
-    let value_enums = zig_value_enum_names(api);
-    let mut names = zig_struct_names(&api.types);
+    json_names(&api.types, &api.enums)
+}
+
+fn json_names(
+    type_defs: &[crate::core::ir::TypeDef],
+    enums: &[crate::core::ir::EnumDef],
+) -> std::collections::HashSet<String> {
+    let mut names = zig_struct_names(type_defs);
     names.extend(
-        api.enums
+        enums
             .iter()
-            .filter(|e| e.has_serde && !value_enums.contains(&e.name))
+            .filter(|e| e.has_serde && !crate::backends::ffi::type_map::is_fieldless(e))
             .map(|e| e.name.clone()),
     );
     names
+}
+
+/// Whether the wrapper of the free function `f` returns an error union, so that a caller writes
+/// `try`. The Zig e2e generator asks this, so that it answers as the emitted signature does.
+pub(crate) fn zig_wrapper_returns_error_union(
+    f: &crate::core::ir::FunctionDef,
+    type_defs: &[crate::core::ir::TypeDef],
+    enums: &[crate::core::ir::EnumDef],
+) -> bool {
+    let json_names = json_names(type_defs, enums);
+    // An opaque parameter is a `Named` one, which forces an error union without the creator map. ~keep
+    functions::wrapper_return_type(f, &[], &json_names, &Default::default()).contains('!')
 }
 
 /// A returned enum is a handle, so each returned value enum needs a decoder from its JSON form.

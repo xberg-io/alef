@@ -67,7 +67,7 @@ pub(in crate::e2e::codegen::zig) fn render_in_session(
                 functions: session.functions(),
                 type_defs,
             },
-            &[],
+            session.enums(),
         );
     }
     // The test-mode error path captures the failure with a discarded `else |_|` arm

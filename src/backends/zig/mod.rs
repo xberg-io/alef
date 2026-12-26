@@ -15,4 +15,4 @@ pub use trait_bridge::ZigTraitBridgeGenerator;
 // function/method's documented param and return types come from the same predicate the
 // emitter itself consults, rather than a docs-local guess at whether a `Named` DTO crosses
 // the wrapper boundary as a struct or as JSON bytes.
-pub(crate) use gen_bindings::{zig_boundary_param_type, zig_boundary_return_type};
+pub(crate) use gen_bindings::{zig_boundary_param_type, zig_boundary_return_type, zig_wrapper_returns_error_union};
