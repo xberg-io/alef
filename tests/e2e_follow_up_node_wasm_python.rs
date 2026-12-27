@@ -136,9 +136,18 @@ fn test_source<'a>(files: &'a [GeneratedFile], language: &str) -> &'a str {
         .content
 }
 
+/// npm installs `tsc` as a batch file on Windows, which `Command` finds only by its full name. ~keep
+fn program(tool: &str) -> &str {
+    if cfg!(windows) && tool == "tsc" {
+        "tsc.cmd"
+    } else {
+        tool
+    }
+}
+
 /// Whether `tool` runs; a missing tool fails the test only when `required` is set.
 fn available(tool: &str, required: &str) -> bool {
-    let found = Command::new(tool)
+    let found = Command::new(program(tool))
         .arg("--version")
         .output()
         .is_ok_and(|output| output.status.success());
@@ -156,7 +165,7 @@ fn write(directory: &Path, path: &str, content: &str) {
 }
 
 fn run(directory: &Path, tool: &str, arguments: &[&str], source: &str) -> String {
-    let output = Command::new(tool)
+    let output = Command::new(program(tool))
         .args(arguments)
         .current_dir(directory)
         .output()

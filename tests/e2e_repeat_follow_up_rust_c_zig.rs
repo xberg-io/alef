@@ -225,7 +225,9 @@ fn run_rust(fixture: &str, expected_log: &str) {
             .env("ALEF_CALL_LOG", &log),
         &root.join("e2e/rust/tests/contract_test.rs"),
     );
-    assert_eq!(std::fs::read_to_string(log).expect("call log"), expected_log);
+    // The C stand-in writes in text mode, so Windows ends each line with `\r\n`. ~keep
+    let logged = std::fs::read_to_string(log).expect("call log");
+    assert_eq!(logged.replace("\r\n", "\n"), expected_log);
 }
 
 const C_HEADER: &str = r#"#ifndef SAMPLE_H
@@ -412,7 +414,9 @@ fn run_c(fixture: &str, extract: &str, expected_log: &str, test_file: &str) {
         Command::new(suite.join("run_tests")).env("ALEF_CALL_LOG", &log),
         &suite.join(test_file),
     );
-    assert_eq!(std::fs::read_to_string(log).expect("call log"), expected_log);
+    // The C stand-in writes in text mode, so Windows ends each line with `\r\n`. ~keep
+    let logged = std::fs::read_to_string(log).expect("call log");
+    assert_eq!(logged.replace("\r\n", "\n"), expected_log);
 }
 
 const ZIG_STUB: &str = r#"const std = @import("std");
@@ -505,7 +509,9 @@ fn run_zig(fixture: &str, extract: &str, expected_log: &str) {
             .env("ALEF_CALL_LOG", &log),
         &suite.join("src/contract_test.zig"),
     );
-    assert_eq!(std::fs::read_to_string(log).expect("call log"), expected_log);
+    // The C stand-in writes in text mode, so Windows ends each line with `\r\n`. ~keep
+    let logged = std::fs::read_to_string(log).expect("call log");
+    assert_eq!(logged.replace("\r\n", "\n"), expected_log);
 }
 
 #[test]

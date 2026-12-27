@@ -301,7 +301,10 @@ fn ruby_runs_the_follow_up_calls_before_teardown() {
     let stub_calls = format!("{STUB_CALLS}{STUB_TEARDOWN}");
     for (fixture, expected) in [(DRIVE, DRIVE_CALLS), (STUB, stub_calls.as_str())] {
         let test = test_file("ruby", fixture, "contract_spec.rb");
-        if !available("RUBY", "ruby", &["-e", "require 'rspec/core'"]) {
+        // CI names the interpreter it installed the gems into; `PATH` may hold another one. ~keep
+        let ruby = std::env::var("ALEF_TEST_RUBY_EXECUTABLE").unwrap_or_default();
+        let ruby = if ruby.is_empty() { "ruby" } else { &ruby };
+        if !available("RUBY", ruby, &["-e", "require 'rspec/core'"]) {
             return;
         }
         let directory = tempfile::tempdir().expect("tempdir");
@@ -311,7 +314,7 @@ fn ruby_runs_the_follow_up_calls_before_teardown() {
         write(root, "json.rb", "");
         write(root, "contract_spec.rb", &test.content);
         let runner = "require 'rspec/core'; exit RSpec::Core::Runner.run(['contract_spec.rb'])";
-        let report = run(root, "ruby", &["-I", ".", "-e", runner], &test.content);
+        let report = run(root, ruby, &["-I", ".", "-e", runner], &test.content);
         assert!(report.contains("1 example, 0 failures"), "{report}\n{}", test.content);
         assert!(!report.contains("pending"), "{report}\n{}", test.content);
         assert_eq!(calls(root), expected, "{}", test.content);

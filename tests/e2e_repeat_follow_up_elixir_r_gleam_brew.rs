@@ -169,8 +169,17 @@ type = "string"
         .map(|file| file.content)
 }
 
+/// Elixir is a batch file on Windows, which `Command` finds only by its full name. ~keep
+fn program(tool: &str) -> &str {
+    if cfg!(windows) && tool == "elixir" {
+        "elixir.bat"
+    } else {
+        tool
+    }
+}
+
 fn available(tool: &str, version: &str) -> bool {
-    let found = Command::new(tool)
+    let found = Command::new(program(tool))
         .arg(version)
         .output()
         .is_ok_and(|output| output.status.success());
@@ -243,7 +252,7 @@ fn run_elixir(test: &str) -> Option<Vec<String>> {
     let directory = tempfile::tempdir().expect("tempdir");
     write(directory.path(), "contract_test.exs", test);
     write(directory.path(), "probe.exs", ELIXIR_STAND_IN);
-    let mut command = Command::new("elixir");
+    let mut command = Command::new(program("elixir"));
     command.arg("probe.exs");
     Some(run(command, directory.path(), test))
 }
