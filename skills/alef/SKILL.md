@@ -145,6 +145,17 @@ Use `include` for small curated APIs. Use `exclude` for large APIs where most
 public items should bind except known internal, generic, trait, or unsupported
 items.
 
+### Python package README
+
+```toml
+[crates.python]
+readme = "README.md"
+```
+
+The scaffolded `pyproject.toml` declares `[project] readme`, so the wheel carries the file as its long description.
+The path is relative to the Python package directory. Alef neither creates nor changes the file, and the build fails
+if it is missing. A `pyproject.toml` you own is not rewritten.
+
 ### Python keyword-only options
 
 ```toml

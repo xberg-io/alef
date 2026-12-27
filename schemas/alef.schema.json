@@ -5778,6 +5778,13 @@
             "null"
           ]
         },
+        "readme": {
+          "description": "README of the Python distribution, emitted as `[project] readme` in the scaffolded\n`pyproject.toml`, so the wheel carries it as its long description. The path is relative to\nthe Python package directory, which holds that manifest. Alef does not create or change the\nfile. Unset by default.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "reexported_types": {
           "default": [],
           "description": "Type names to skip `_rust.` qualification in function return-type annotations.\nList type names that are re-exported in the public `__init__.py` to avoid\nannotating them with `_rust.TypeName` (which causes type-checker confusion when\nthe type is also imported as a bare name in the public API).\nExample: `[\"ExtractionResult\", \"ExtractionDiff\"]` makes function returns bare\n`ExtractionResult` instead of `_rust.ExtractionResult`.",

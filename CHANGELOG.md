@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Python: a free function, associated function or `&self` method of an opaque type that returns an opaque type takes
   `&Struct` arguments (#1290). `alef generate` still rejects this when another language is configured, the returned
   type has a lifetime parameter, or the argument is `&mut`, `&'static` or follows an optional one.
+- Python: `[crates.python] readme` sets `[project] readme` in the scaffolded `pyproject.toml` (#1296).
 - Python: the same signatures take `&Enum` arguments (#1293). A data enum must derive `Clone`, and the same limits apply.
 
 ### Fixed
