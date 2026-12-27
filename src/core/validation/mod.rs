@@ -227,7 +227,17 @@ impl<'a> ValidatedApiSurface<'a> {
         suppress_codes: &[String],
         bridged_trait_names: &AHashSet<&str>,
     ) -> Result<Self, ValidationReport> {
-        let report = validate_api_surface_with_bridged_traits(api, bridged_trait_names);
+        Self::new_for_resolved_languages(api, suppress_codes, bridged_trait_names, None)
+    }
+
+    /// [`Self::new_with_bridged_traits`], scoped to the languages this run resolves.
+    pub fn new_for_resolved_languages(
+        api: &'a ApiSurface,
+        suppress_codes: &[String],
+        bridged_trait_names: &AHashSet<&str>,
+        resolved_languages: Option<&[Language]>,
+    ) -> Result<Self, ValidationReport> {
+        let report = validate_api_surface_for_resolved_languages(api, bridged_trait_names, resolved_languages);
         let fatal = report.errors().any(|diagnostic| {
             is_critical_unsuppressible(diagnostic.code)
                 || !suppress_codes.iter().any(|code| code == &diagnostic.code.to_string())

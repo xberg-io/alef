@@ -41,7 +41,8 @@ pub(super) fn validate_generation_api<'a>(
         let formatted = format_fatal_diagnostics(&fatal, &fatal_language_diagnostics);
         anyhow::bail!("{formatted}");
     }
-    ValidatedApiSurface::new_with_bridged_traits(api, &config.suppress_validation_codes, &bridged_trait_names)
+    let suppressed = &config.suppress_validation_codes;
+    ValidatedApiSurface::new_for_resolved_languages(api, suppressed, &bridged_trait_names, Some(languages))
         .map_err(|report| anyhow::anyhow!(report.format_errors()))
 }
 

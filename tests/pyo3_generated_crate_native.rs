@@ -1,12 +1,14 @@
 //! Generated Python bindings that build and behave: data enums without serde (#1289) and typed
-//! exceptions from methods (#1291).
+//! exceptions from methods (#1291), borrowed struct
+//! arguments on signatures returning opaque types (#1290).
 
 #[path = "support/python_native.rs"]
 mod python_native;
 
 use alef::backends::pyo3::Pyo3Backend;
 use alef::core::backend::Backend;
-use alef::core::config::NewAlefConfig;
+use alef::core::config::{Language, NewAlefConfig};
+use alef::core::validation::validate_api_surface_for_resolved_languages;
 
 const CORE_MANIFEST: &str = "[package]\nname='sample-core'\nversion='0.1.0'\nedition='2024'\n\
     [dependencies]\nserde={version='1',features=['derive']}\nthiserror='2'\n";
@@ -38,7 +40,8 @@ mod generated_crate_tests {
 "#;
 
 /// Generate the bindings for `core_source`, build them and run `probe` against the module.
-fn run_probe(core_source: &str, probe: &str) {
+/// `python` adds lines to the `[crates.python]` table.
+fn run_probe(core_source: &str, python: &str, probe: &str) {
     let directory = tempfile::tempdir().expect("fixture directory");
     let core = directory.path().join("sample-core");
     let binding = directory.path().join("sample-py");
@@ -47,14 +50,16 @@ fn run_probe(core_source: &str, probe: &str) {
     std::fs::write(core.join("Cargo.toml"), CORE_MANIFEST).expect("core manifest");
     std::fs::write(core.join("src/lib.rs"), core_source).expect("core source");
 
-    let raw: NewAlefConfig = toml::from_str(
+    let raw: NewAlefConfig = toml::from_str(&format!(
         "[workspace]\nlanguages=['python']\n[[crates]]\nname='sample-core'\nsources=['src/lib.rs']\n\
-         [crates.python]\nmodule_name='_sample'\n",
-    )
+         [crates.python]\nmodule_name='_sample'\n{python}"
+    ))
     .expect("configuration");
     let config = raw.resolve().expect("resolved configuration").remove(0);
     let api = alef::extract::extractor::extract(&[&core.join("src/lib.rs")], "sample_core", "0.1.0", None)
         .expect("public extraction");
+    let report = validate_api_surface_for_resolved_languages(&api, &Default::default(), Some(&[Language::Python]));
+    assert!(!report.has_errors(), "{}", report.format_errors());
     let mut source = Pyo3Backend
         .generate_bindings(&api, &config)
         .expect("bindings")
@@ -132,7 +137,7 @@ print("probe: passed", flush=True)
 #[test]
 #[ignore = "requires Python and cached PyO3 dependencies"]
 fn a_record_holding_a_data_enum_without_serde_compiles() {
-    run_probe(PLAIN_ENUM_CORE, PLAIN_ENUM_PROBE);
+    run_probe(PLAIN_ENUM_CORE, "", PLAIN_ENUM_PROBE);
 }
 
 const TYPED_ERROR_CORE: &str = r#"
@@ -256,5 +261,88 @@ print("probe: passed", flush=True)
 #[test]
 #[ignore = "requires Python and cached PyO3 dependencies"]
 fn every_method_shape_raises_the_typed_exception() {
-    run_probe(TYPED_ERROR_CORE, TYPED_ERROR_PROBE);
+    run_probe(TYPED_ERROR_CORE, "", TYPED_ERROR_PROBE);
+}
+
+const BORROWED_ARGUMENT_CORE: &str = r#"
+#[derive(Clone)]
+pub struct Profile {
+    pub width: u32,
+}
+
+pub struct Detector {
+    width: u32,
+}
+
+impl Detector {
+    pub fn from_profile(profile: &Profile) -> Self {
+        Self { width: profile.width }
+    }
+    pub fn try_from_profile(profile: &Profile) -> Result<Self, BuildError> {
+        if profile.width == 0 {
+            return Err(BuildError::InvalidWidth);
+        }
+        Ok(Self::from_profile(profile))
+    }
+    pub async fn connect(profile: &Profile) -> Self {
+        Self::from_profile(profile)
+    }
+    pub fn from_either(fallback: &Profile, preferred: Option<&Profile>) -> Self {
+        Self::from_profile(preferred.unwrap_or(fallback))
+    }
+    pub fn resized(&self, profile: &Profile) -> Detector {
+        Self { width: self.width + profile.width }
+    }
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum BuildError {
+    #[error("invalid width")]
+    InvalidWidth,
+}
+
+pub fn detect(profile: &Profile) -> Detector {
+    Detector::from_profile(profile)
+}
+"#;
+
+const BORROWED_ARGUMENT_PROBE: &str = r#"
+import asyncio
+
+profile = native.Profile(3)
+assert native.Detector.from_profile(profile).width() == 3
+assert native.Detector.try_from_profile(profile).width() == 3
+
+
+async def connect():
+    return await native.Detector.connect(profile)
+
+
+assert asyncio.run(connect()).width() == 3
+assert native.Detector.from_either(profile).width() == 3
+assert native.Detector.from_either(profile, native.Profile(5)).width() == 5
+assert native.Detector.from_profile(profile).resized(profile).width() == 6
+assert native.detect(profile).width() == 3
+assert profile.width == 3, "the caller keeps its argument"
+try:
+    native.Detector.try_from_profile(native.Profile(0))
+except native.InvalidWidthError:
+    pass
+else:
+    raise AssertionError("a zero width was accepted")
+print("probe: passed", flush=True)
+"#;
+
+#[test]
+#[ignore = "requires Python and cached PyO3 dependencies"]
+fn borrowed_struct_arguments_build_opaque_values() {
+    // `connect` builds its handle on a runtime thread, so the handle must be sendable.
+    run_probe(
+        BORROWED_ARGUMENT_CORE,
+        "send_sync_types=['Detector']\n",
+        BORROWED_ARGUMENT_PROBE,
+    );
 }

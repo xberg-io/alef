@@ -1006,3 +1006,67 @@ fn deserialized_surface_rejects_malformed_newtype_metadata_before_codegen() {
     assert!(diagnostic.reason.contains("invalid transparent newtype metadata"));
     assert!(is_critical_unsuppressible(diagnostic.code));
 }
+
+fn borrowing_constructor_api(parameter: ParamDef, returned: TypeDef) -> ApiSurface {
+    ApiSurface {
+        crate_name: "sample-lib".to_string(),
+        functions: vec![function_def(
+            "detect",
+            vec![parameter],
+            TypeRef::Named(returned.name.clone()),
+        )],
+        types: vec![
+            returned,
+            TypeDef {
+                name: "Profile".to_string(),
+                rust_path: "sample_lib::Profile".to_string(),
+                ..TypeDef::default()
+            },
+        ],
+        ..ApiSurface::default()
+    }
+}
+
+fn rejects_borrowing_constructor(api: &ApiSurface, languages: Option<&[Language]>) -> bool {
+    validate_api_surface_for_resolved_languages(api, &AHashSet::new(), languages)
+        .errors()
+        .any(|diagnostic| diagnostic.code == ValidationCode::BackendStubPath)
+}
+
+#[test]
+fn borrowed_struct_argument_to_an_opaque_return_is_accepted_for_python_alone() {
+    let detector = TypeDef {
+        name: "Detector".to_string(),
+        rust_path: "sample_lib::Detector".to_string(),
+        is_opaque: true,
+        ..TypeDef::default()
+    };
+    let profile = ParamDef {
+        name: "profile".to_string(),
+        ty: TypeRef::Named("Profile".to_string()),
+        is_ref: true,
+        ..ParamDef::default()
+    };
+    let api = borrowing_constructor_api(profile.clone(), detector.clone());
+    assert!(!rejects_borrowing_constructor(&api, Some(&[Language::Python])));
+    assert!(rejects_borrowing_constructor(&api, None));
+    assert!(rejects_borrowing_constructor(&api, Some(&[])));
+    assert!(rejects_borrowing_constructor(
+        &api,
+        Some(&[Language::Python, Language::Node])
+    ));
+
+    let mutable = ParamDef {
+        is_mut: true,
+        ..profile.clone()
+    };
+    let api = borrowing_constructor_api(mutable, detector.clone());
+    assert!(rejects_borrowing_constructor(&api, Some(&[Language::Python])));
+
+    let borrowing = TypeDef {
+        has_lifetime_params: true,
+        ..detector
+    };
+    let api = borrowing_constructor_api(profile, borrowing);
+    assert!(rejects_borrowing_constructor(&api, Some(&[Language::Python])));
+}

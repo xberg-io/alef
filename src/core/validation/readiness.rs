@@ -11,7 +11,9 @@ pub(super) fn backend_readiness_diagnostics(
     let known_names = known_type_names(api);
     let mut trait_known_names = known_names.clone();
     trait_known_names.extend(substitutable_type_names(api));
-    let opaque_names = opaque_type_names(api);
+    let opaque = OpaqueTypes::new(api, resolved_languages);
+    // Service and handler contract code has its own emitters, which bind no borrowed arguments. ~keep
+    let service_opaque = OpaqueTypes::new(api, None);
     let mut diagnostics = Vec::new();
 
     for function in &api.functions {
@@ -19,7 +21,7 @@ pub(super) fn backend_readiness_diagnostics(
             continue;
         }
         let item_path = format!("function {}", function.name);
-        collect_function_diagnostics(api, &known_names, &opaque_names, &item_path, function, &mut diagnostics);
+        collect_function_diagnostics(api, &known_names, &opaque, &item_path, function, &mut diagnostics);
     }
 
     for typ in &api.types {
@@ -40,7 +42,7 @@ pub(super) fn backend_readiness_diagnostics(
             collect_method_diagnostics(
                 api,
                 method_known_names,
-                &opaque_names,
+                &opaque,
                 &item_path,
                 method,
                 typ.is_opaque,
@@ -91,15 +93,7 @@ pub(super) fn backend_readiness_diagnostics(
                 continue;
             }
             let item_path = format!("error method {}.{}", error_def.name, method.name);
-            collect_method_diagnostics(
-                api,
-                &known_names,
-                &opaque_names,
-                &item_path,
-                method,
-                false,
-                &mut diagnostics,
-            );
+            collect_method_diagnostics(api, &known_names, &opaque, &item_path, method, false, &mut diagnostics);
         }
         for variant in &error_def.variants {
             for field in &variant.fields {
@@ -117,10 +111,10 @@ pub(super) fn backend_readiness_diagnostics(
         }
     }
     for service in &api.services {
-        collect_service_diagnostics(api, &known_names, &opaque_names, service, &mut diagnostics);
+        collect_service_diagnostics(api, &known_names, &service_opaque, service, &mut diagnostics);
     }
     for contract in &api.handler_contracts {
-        collect_handler_contract_diagnostics(api, &known_names, &opaque_names, contract, &mut diagnostics);
+        collect_handler_contract_diagnostics(api, &known_names, &service_opaque, contract, &mut diagnostics);
     }
 
     diagnostics
@@ -234,7 +228,7 @@ fn collect_serde_container_conversion_diagnostics(
 fn collect_function_diagnostics(
     api: &ApiSurface,
     known_names: &AHashSet<&str>,
-    opaque_names: &AHashSet<&str>,
+    opaque: &OpaqueTypes<'_>,
     item_path: &str,
     function: &FunctionDef,
     diagnostics: &mut Vec<ValidationDiagnostic>,
@@ -248,11 +242,13 @@ fn collect_function_diagnostics(
             "exclude the item, configure an opaque/trait bridge, or expose a binding-safe DTO",
         ));
     }
+    let delegates_borrows = !function.returns_ref && !function.returns_cow;
     if fallback_body_would_require_opaque_return(
         function.sanitized,
         &function.params,
         &function.return_type,
-        opaque_names,
+        &opaque.names,
+        opaque.borrowable(delegates_borrows, &function.return_type),
     ) {
         diagnostics.push(opaque_stub_path_diagnostic(api, item_path, &function.return_type));
     }
@@ -271,7 +267,7 @@ fn collect_function_diagnostics(
 fn collect_method_diagnostics(
     api: &ApiSurface,
     known_names: &AHashSet<&str>,
-    opaque_names: &AHashSet<&str>,
+    opaque: &OpaqueTypes<'_>,
     item_path: &str,
     method: &MethodDef,
     receiver_type_is_opaque: bool,
@@ -289,12 +285,21 @@ fn collect_method_diagnostics(
     let non_delegatable_ref_mut = matches!(method.receiver, Some(ReceiverKind::RefMut))
         && method.trait_source.is_none()
         && !receiver_type_is_opaque;
-    if (non_delegatable_ref_mut && returns_opaque(&method.return_type, opaque_names))
+    // Associated functions, and `&self` methods of an opaque type, bind each borrowed struct to an
+    // owned local. Other receivers have no delegating body. ~keep
+    let delegating_receiver = match method.receiver {
+        None => true,
+        Some(ReceiverKind::Ref) => receiver_type_is_opaque && method.trait_source.is_none(),
+        Some(_) => false,
+    };
+    let delegates_borrows = delegating_receiver && !method.returns_ref && !method.returns_cow;
+    if (non_delegatable_ref_mut && returns_opaque(&method.return_type, &opaque.names))
         || fallback_body_would_require_opaque_return(
             method.sanitized,
             &method.params,
             &method.return_type,
-            opaque_names,
+            &opaque.names,
+            opaque.borrowable(delegates_borrows, &method.return_type),
         )
     {
         diagnostics.push(opaque_stub_path_diagnostic(api, item_path, &method.return_type));
@@ -316,12 +321,64 @@ fn fallback_body_would_require_opaque_return(
     params: &[crate::core::ir::ParamDef],
     return_type: &TypeRef,
     opaque_names: &AHashSet<&str>,
+    borrowable: Option<&AHashSet<String>>,
 ) -> bool {
     returns_opaque(return_type, opaque_names)
         && (sanitized
-            || params
+            || params.iter().enumerate().any(|(index, param)| {
+                // A required argument after an optional one is bound with `unwrap_or_default`. ~keep
+                let promoted = crate::codegen::shared::is_promoted_optional(params, index);
+                param.sanitized
+                    || (is_named_ref_param(param, opaque_names)
+                        && (promoted || !borrowable.is_some_and(|structs| is_borrowable_struct(param, structs))))
+            }))
+}
+
+fn is_borrowable_struct(param: &crate::core::ir::ParamDef, structs: &AHashSet<String>) -> bool {
+    // A `&mut` argument would lose its mutations with the owned local. ~keep
+    !param.is_mut && matches!(&param.ty, TypeRef::Named(name) if structs.contains(name))
+}
+
+/// The opaque types, and what a signature returning one may borrow from: structs the binding can
+/// convert to an owned core value, provided the returned value cannot keep the borrow.
+struct OpaqueTypes<'a> {
+    names: AHashSet<&'a str>,
+    /// Empty unless every resolved language is Python, the one backend this is built and run for.
+    borrowable_structs: AHashSet<String>,
+    /// Types with a lifetime parameter, which may hold on to an argument.
+    borrowing_types: AHashSet<&'a str>,
+}
+
+impl<'a> OpaqueTypes<'a> {
+    fn new(api: &'a ApiSurface, resolved_languages: Option<&[Language]>) -> Self {
+        let python_only = resolved_languages
+            .is_some_and(|languages| !languages.is_empty() && languages.iter().all(|l| *l == Language::Python));
+        let borrowable_structs = if python_only {
+            let convertible = crate::codegen::conversions::convertible_types(api);
+            api.types
                 .iter()
-                .any(|param| param.sanitized || is_named_ref_param(param, opaque_names)))
+                .filter(|typ| !typ.is_opaque && !typ.is_trait && convertible.contains(&typ.name))
+                .map(|typ| typ.name.clone())
+                .collect()
+        } else {
+            AHashSet::new()
+        };
+        let borrowing_types = api
+            .types
+            .iter()
+            .filter(|typ| typ.has_lifetime_params)
+            .map(|typ| typ.name.as_str())
+            .collect();
+        Self {
+            names: opaque_type_names(api),
+            borrowable_structs,
+            borrowing_types,
+        }
+    }
+
+    fn borrowable(&self, delegates: bool, return_type: &TypeRef) -> Option<&AHashSet<String>> {
+        (delegates && !returns_opaque(return_type, &self.borrowing_types)).then_some(&self.borrowable_structs)
+    }
 }
 
 fn is_named_ref_param(param: &crate::core::ir::ParamDef, opaque_names: &AHashSet<&str>) -> bool {
@@ -369,14 +426,14 @@ fn type_ref_label(ty: &TypeRef) -> String {
 fn collect_service_diagnostics(
     api: &ApiSurface,
     known_names: &AHashSet<&str>,
-    opaque_names: &AHashSet<&str>,
+    opaque: &OpaqueTypes<'_>,
     service: &ServiceDef,
     diagnostics: &mut Vec<ValidationDiagnostic>,
 ) {
     collect_method_diagnostics(
         api,
         known_names,
-        opaque_names,
+        opaque,
         &format!("service {} constructor", service.name),
         &service.constructor,
         false,
@@ -386,7 +443,7 @@ fn collect_service_diagnostics(
         collect_method_diagnostics(
             api,
             known_names,
-            opaque_names,
+            opaque,
             &format!("service {} configurator {}", service.name, configurator.name),
             configurator,
             false,
@@ -448,14 +505,14 @@ fn collect_service_diagnostics(
 fn collect_handler_contract_diagnostics(
     api: &ApiSurface,
     known_names: &AHashSet<&str>,
-    opaque_names: &AHashSet<&str>,
+    opaque: &OpaqueTypes<'_>,
     contract: &HandlerContractDef,
     diagnostics: &mut Vec<ValidationDiagnostic>,
 ) {
     collect_method_diagnostics(
         api,
         known_names,
-        opaque_names,
+        opaque,
         &format!("handler contract {} dispatch", contract.trait_name),
         &contract.dispatch,
         false,
@@ -465,7 +522,7 @@ fn collect_handler_contract_diagnostics(
         collect_method_diagnostics(
             api,
             known_names,
-            opaque_names,
+            opaque,
             &format!(
                 "handler contract {} optional method {}",
                 contract.trait_name, method.name

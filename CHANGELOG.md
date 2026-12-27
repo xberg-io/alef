@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Python: a free function, associated function or `&self` method of an opaque type that returns an opaque type takes
+  `&Struct` arguments (#1290). `alef generate` still rejects this when another language is configured, the returned
+  type has a lifetime parameter, or the argument is `&mut` or follows an optional one.
+
 ### Fixed
 
 - **Breaking** (Python): methods and associated functions returning `Result` raise the typed exception a free
