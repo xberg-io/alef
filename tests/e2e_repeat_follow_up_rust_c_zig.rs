@@ -106,7 +106,7 @@ name = "sample"
 sources = ["src/lib.rs"]
 
 [crates.e2e]
-fixtures = "{fixtures}"
+fixtures = '{fixtures}'
 output = "e2e"
 
 [crates.e2e.packages.rust]

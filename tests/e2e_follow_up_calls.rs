@@ -53,7 +53,7 @@ package = "dev.sample"
 group_id = "dev.sample"
 
 [crates.e2e]
-fixtures = "{fixtures}"
+fixtures = '{fixtures}'
 output = "e2e"
 
 [crates.e2e.call]

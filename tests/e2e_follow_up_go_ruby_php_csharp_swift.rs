@@ -74,7 +74,7 @@ register_fn = "register_backend"
 unregister_fn = "unregister_backend"
 
 [crates.e2e]
-fixtures = "{fixtures}"
+fixtures = '{fixtures}'
 output = "e2e"
 
 [crates.e2e.call]

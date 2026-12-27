@@ -61,7 +61,7 @@ package = "dev.sample"
 {crate_toml}
 
 [crates.e2e]
-fixtures = "{root}"
+fixtures = '{root}'
 output = "e2e"
 
 [crates.e2e.call]
