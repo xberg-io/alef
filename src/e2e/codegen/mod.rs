@@ -160,23 +160,29 @@ pub fn call_skip_reason(fixture: &Fixture, language: &str, e2e_config: &E2eConfi
     None
 }
 
-/// The generators that render a fixture's `repeat`.
-const REPEAT_LANGUAGES: &[&str] = &[
+/// The generators that render a fixture's `repeat` and `follow_up` calls. `homebrew` and
+/// `php_ext` render no fixture calls.
+const MULTI_CALL_LANGUAGES: &[&str] = &[
+    "brew",
+    "c",
     "csharp",
+    "dart",
+    "elixir",
+    "gleam",
     "go",
     "java",
+    "kotlin",
+    "kotlin_android",
     "node",
     "php",
     "python",
+    "r",
     "ruby",
+    "rust",
     "swift",
     "typescript",
     "wasm",
-];
-
-/// The generators that render a fixture's `follow_up` calls.
-const FOLLOW_UP_LANGUAGES: &[&str] = &[
-    "csharp", "go", "java", "node", "php", "python", "ruby", "swift", "typescript", "wasm",
+    "zig",
 ];
 
 pub fn fixture_inclusion(fixture: &Fixture, language: &str, e2e_config: &E2eConfig) -> InclusionDecision {
@@ -198,7 +204,7 @@ pub fn fixture_inclusion(fixture: &Fixture, language: &str, e2e_config: &E2eConf
     if let Some(reason) = client_factory::client_options_exclusion(fixture, e2e_config, language) {
         return InclusionDecision::Exclude(reason);
     }
-    if fixture.repeated_calls() > 0 && !REPEAT_LANGUAGES.contains(&language) {
+    if fixture.repeated_calls() > 0 && !MULTI_CALL_LANGUAGES.contains(&language) {
         return InclusionDecision::Exclude("`repeat` is not rendered for this language");
     }
     if let Some(reason) = follow_up::exclusion(fixture, language, e2e_config) {

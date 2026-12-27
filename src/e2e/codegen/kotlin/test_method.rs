@@ -8,6 +8,7 @@
 
 mod client_options;
 mod inert_refusal;
+mod repeat_follow_up;
 use inert_refusal::refuse_inert_example;
 
 use crate::core::config::ResolvedCrateConfig;
@@ -21,8 +22,51 @@ use super::args::{KotlinArgsContext, build_args_and_setup};
 use super::assertions::render_assertion_with_streaming_context as render_assertion;
 use crate::e2e::escape::escape_kotlin;
 
+/// Render a fixture's test method, then one private method per `follow_up` call, which the test
+/// calls in order so that each call's locals stay its own. ~keep
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_test_method(
+    out: &mut String,
+    fixture: &Fixture,
+    class_name: &str,
+    function_name: &str,
+    result_var: &str,
+    args: &[crate::e2e::config::ArgMapping],
+    options_type: Option<&str>,
+    result_is_simple: bool,
+    e2e_config: &E2eConfig,
+    type_enum_fields: &std::collections::HashMap<String, HashSet<String>>,
+    kotlin_android_style: bool,
+    config: &ResolvedCrateConfig,
+    type_defs: &[crate::core::ir::TypeDef],
+    enums: &[crate::core::ir::EnumDef],
+    functions: &[crate::core::ir::FunctionDef],
+) -> anyhow::Result<()> {
+    let render = |out: &mut String, fixture: &Fixture| {
+        render_one_method(
+            out,
+            fixture,
+            class_name,
+            function_name,
+            result_var,
+            args,
+            options_type,
+            result_is_simple,
+            e2e_config,
+            type_enum_fields,
+            kotlin_android_style,
+            config,
+            type_defs,
+            enums,
+            functions,
+        )
+    };
+    render(out, fixture)?;
+    repeat_follow_up::render_step_methods(out, fixture, render)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_one_method(
     out: &mut String,
     fixture: &Fixture,
     class_name: &str,
@@ -395,6 +439,10 @@ pub(super) fn render_test_method(
         args_str = request_name;
     }
 
+    if fixture.repeated_calls() > 0 {
+        args_str = repeat_follow_up::hoist_arguments(&args_str, &mut setup_lines);
+    }
+
     // When client_factory is set, emit client-object instantiation + instance method call.
     // The factory name is a function on the Kotlin facade object
     // that constructs the coroutine-friendly Kotlin client wrapper from the
@@ -472,6 +520,7 @@ pub(super) fn render_test_method(
             let _ = writeln!(out, "        {line}");
         }
         let _ = writeln!(out, "        val client = {client_call}");
+        repeat_follow_up::write_earlier_calls(out, fixture, &format!("{call_receiver}.{function_name}({args_str})"));
         let _ = writeln!(
             out,
             "        val {result_var} = {call_receiver}.{function_name}({args_str})"
@@ -507,7 +556,7 @@ pub(super) fn render_test_method(
             &fixture.assertions,
         );
         crate::e2e::codegen::fail_on_unsupported_assertion_type_markers(&out[assertions_start..], lang, &fixture.id);
-        refuse_inert_example(out, assertions_start, fixture, lang);
+        repeat_follow_up::finish_assertions(out, assertions_start, fixture, lang);
         let _ = writeln!(out, "        client.close()");
         let _ = writeln!(out, "    }}");
         return Ok(());
@@ -537,6 +586,7 @@ pub(super) fn render_test_method(
         let _ = writeln!(out, "        {line}");
     }
 
+    repeat_follow_up::write_earlier_calls(out, fixture, &format!("{call_receiver}.{function_name}({args_str})"));
     let _ = writeln!(
         out,
         "        val {result_var} = {call_receiver}.{function_name}({args_str})"
@@ -574,7 +624,7 @@ pub(super) fn render_test_method(
         &fixture.id,
         &fixture.assertions,
     );
-    refuse_inert_example(out, assertions_start, fixture, lang);
+    repeat_follow_up::finish_assertions(out, assertions_start, fixture, lang);
 
     let _ = writeln!(out, "    }}");
     Ok(())

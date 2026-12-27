@@ -109,20 +109,22 @@ impl E2eCodegen for DartE2eCodegen {
                 .iter()
                 .filter(|f| super::should_include_fixture(f, lang, e2e_config))
                 .filter(|f| {
-                    let call_config = e2e_config.resolve_call_for_fixture(
-                        f.call.as_deref(),
-                        &f.id,
-                        &f.resolved_category(),
-                        &f.tags,
-                        &f.input,
-                    );
-                    let resolved_function = call_config
-                        .overrides
-                        .get(lang)
-                        .and_then(|o| o.function.as_ref())
-                        .cloned()
-                        .unwrap_or_else(|| call_config.function.clone());
-                    !dart_stub_methods.contains(&resolved_function)
+                    let calls_stub = |f: &Fixture| {
+                        let call_config = e2e_config.resolve_call_for_fixture(
+                            f.call.as_deref(),
+                            &f.id,
+                            &f.resolved_category(),
+                            &f.tags,
+                            &f.input,
+                        );
+                        let resolved_function = call_config
+                            .overrides
+                            .get(lang)
+                            .and_then(|o| o.function.as_ref())
+                            .unwrap_or(&call_config.function);
+                        dart_stub_methods.contains(resolved_function)
+                    };
+                    !calls_stub(f) && !f.follow_up_fixtures().any(|step| calls_stub(&step))
                 })
                 .collect();
 

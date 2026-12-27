@@ -21,6 +21,13 @@ pub(super) fn render_test_file(
     functions: &[crate::core::ir::FunctionDef],
     errors: &[crate::core::ir::ErrorDef],
 ) -> String {
+    // Imports and helpers cover every call the file makes, `follow_up` ones included; only
+    // `rendered` get a test of their own. ~keep
+    let rendered = fixtures;
+    let follow_ups: Vec<Fixture> = rendered.iter().flat_map(|f| f.follow_up_fixtures()).collect();
+    let calls: Vec<&Fixture> = rendered.iter().copied().chain(&follow_ups).collect();
+    let fixtures: &[&Fixture] = &calls;
+
     let mut out = String::new();
     out.push_str(&hash::e2e_header(CommentStyle::DoubleSlash));
     // Suppress unused_local_variable: `final result = await api.method(...)` is
@@ -343,8 +350,8 @@ pub(super) fn render_test_file(
     // Dart does not allow class definitions inside functions, so we must emit them
     // at the module level before void main().
     let mut test_stub_classes = String::new();
-    for fixture in fixtures {
-        super::stubs::collect_test_stub_classes(&mut test_stub_classes, fixture, e2e_config, config, type_defs, enums);
+    for fixture in rendered {
+        super::test_case::collect_stub_classes(&mut test_stub_classes, fixture, e2e_config, config, type_defs, enums);
     }
     if !test_stub_classes.is_empty() {
         out.push_str(&test_stub_classes);
@@ -359,7 +366,7 @@ pub(super) fn render_test_file(
     // the helper definition are proven consistent by construction, and a fixture with no `mock.*`
     // assertion leaves no dead, unreferenced helper in the file.
     let mut fixture_bodies = String::new();
-    for fixture in fixtures {
+    for fixture in rendered {
         super::test_case::render_test_case(
             &mut fixture_bodies,
             fixture,

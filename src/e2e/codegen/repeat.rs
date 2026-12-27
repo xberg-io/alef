@@ -9,13 +9,24 @@ pub(crate) fn hoist_arguments(
     name: impl Fn(usize) -> String,
     declare: impl Fn(&str, &str) -> String,
 ) -> (Vec<String>, String) {
+    hoist_arguments_keeping(arguments, |_| false, name, declare)
+}
+
+/// [`hoist_arguments`], leaving at the call any expression `keep` accepts, for a value whose type
+/// the target can only infer from the parameter it is passed to.
+pub(crate) fn hoist_arguments_keeping(
+    arguments: &str,
+    keep: impl Fn(&str) -> bool,
+    name: impl Fn(usize) -> String,
+    declare: impl Fn(&str, &str) -> String,
+) -> (Vec<String>, String) {
     let mut declarations = Vec::new();
     let rebound: Vec<String> = split_arguments(arguments)
         .into_iter()
         .enumerate()
         .map(|(index, argument)| {
             let (label, expression) = split_label(argument.trim());
-            if is_reusable(expression) {
+            if is_reusable(expression) || keep(expression) {
                 return format!("{label}{expression}");
             }
             let variable = name(index + 1);

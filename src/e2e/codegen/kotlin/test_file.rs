@@ -224,6 +224,13 @@ pub(super) fn render_test_file_inner(
     enums: &[crate::core::ir::EnumDef],
     functions: &[crate::core::ir::FunctionDef],
 ) -> anyhow::Result<String> {
+    // Imports, the mapper and helpers cover every call the file makes, `follow_up` ones included;
+    // only `rendered` get a test method of their own. ~keep
+    let rendered = fixtures;
+    let follow_ups: Vec<Fixture> = rendered.iter().flat_map(|f| f.follow_up_fixtures()).collect();
+    let calls: Vec<&Fixture> = rendered.iter().copied().chain(&follow_ups).collect();
+    let fixtures: &[&Fixture] = &calls;
+
     let mut out = String::new();
     out.push_str(&hash::e2e_header(CommentStyle::DoubleSlash));
     let test_class_name = format!("{}Test", sanitize_filename(category).to_upper_camel_case());
@@ -267,7 +274,10 @@ pub(super) fn render_test_file_inner(
     for f in fixtures.iter() {
         let cc =
             e2e_config.resolve_call_for_fixture(f.call.as_deref(), &f.id, &f.resolved_category(), &f.tags, &f.input);
-        let call_overrides = cc.overrides.get("kotlin");
+        // ~keep The same precedence `test_method` resolves the constructed type with: a type it
+        // names must be imported, and the mapper that builds it declared.
+        let android_overrides = cc.overrides.get("kotlin_android").filter(|_| kotlin_android_style);
+        let call_overrides = android_overrides.or_else(|| cc.overrides.get("kotlin"));
         let effective_opts: Option<String> = call_overrides
             .and_then(|o| o.options_type.clone())
             .or_else(|| options_type.map(|s| s.to_string()))
@@ -757,7 +767,7 @@ pub(super) fn render_test_file_inner(
     }
 
     let fixtures_start = out.len();
-    for fixture in fixtures {
+    for fixture in rendered {
         super::test_method::render_test_method(
             &mut out,
             fixture,

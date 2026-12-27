@@ -10,7 +10,7 @@ use std::cell::{Cell, RefCell};
 use crate::e2e::config::E2eConfig;
 use crate::e2e::fixture::Fixture;
 
-use super::{FOLLOW_UP_LANGUAGES, InclusionDecision, fixture_inclusion};
+use super::{MULTI_CALL_LANGUAGES, InclusionDecision, fixture_inclusion};
 
 thread_local! {
     static IN_STEP: Cell<bool> = const { Cell::new(false) };
@@ -87,7 +87,7 @@ pub(super) fn exclusion(fixture: &Fixture, language: &str, e2e_config: &E2eConfi
     if fixture.follow_up.is_empty() {
         return None;
     }
-    if !FOLLOW_UP_LANGUAGES.contains(&language) {
+    if !MULTI_CALL_LANGUAGES.contains(&language) {
         return Some("`follow_up` is not rendered for this language");
     }
     if fixture.is_http_test() || fixture.assertions.iter().any(|a| a.assertion_type == "error") {

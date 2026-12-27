@@ -28,6 +28,18 @@ struct ExcludedFixtureEntry {
     reason: String,
 }
 
+/// [`function_cfg_gated_out`] over the fixture's own call and each of its `follow_up` calls.
+fn any_call_cfg_gated_out(
+    fixture: &Fixture,
+    lang: &str,
+    e2e_config: &E2eConfig,
+    functions: &[crate::core::ir::FunctionDef],
+    enabled_features: &HashSet<&str>,
+) -> Option<String> {
+    let gated = |call: &Fixture| function_cfg_gated_out(call, lang, e2e_config, functions, enabled_features);
+    gated(fixture).or_else(|| fixture.follow_up_fixtures().find_map(|step| gated(&step)))
+}
+
 /// True when `fixture`'s resolved call names a free function the core IR declares with a
 /// `#[cfg(feature = "...")]` gate that `enabled_features` does not satisfy.
 ///
@@ -251,7 +263,7 @@ pub(super) fn generate(
             });
             continue;
         }
-        if let Some(cfg) = function_cfg_gated_out(fixture, lang, e2e_config, functions, &enabled_features) {
+        if let Some(cfg) = any_call_cfg_gated_out(fixture, lang, e2e_config, functions, &enabled_features) {
             // The cfg string comes from `#[cfg(...)]` and may itself contain double quotes
             // (`feature = "download"`); this reason is spliced into a Kotlin string literal
             // (`@Disabled("...")`) with no escaping downstream, so quotes are stripped here
@@ -333,7 +345,7 @@ pub(super) fn generate(
             .iter()
             .filter(|f| crate::e2e::codegen::should_include_fixture(f, lang, e2e_config))
             .filter(|fixture| !(fixture.visitor.is_some() && visitor_is_excluded))
-            .filter(|fixture| function_cfg_gated_out(fixture, lang, e2e_config, functions, &enabled_features).is_none())
+            .filter(|fixture| any_call_cfg_gated_out(fixture, lang, e2e_config, functions, &enabled_features).is_none())
             .collect();
 
         if active.is_empty() {
@@ -496,6 +508,43 @@ features = ["serde"]
             !files.iter().any(|f| f.path.ends_with("ExcludedBindingsTest.kt")),
             "no fixture should be excluded once the gating feature is enabled"
         );
+    }
+
+    #[test]
+    fn a_cfg_gated_follow_up_call_excludes_the_whole_fixture() {
+        let config = config_excluding_download_feature();
+        let functions = [FunctionDef {
+            name: "manifest_languages".into(),
+            return_type: TypeRef::String,
+            cfg: Some("feature = \"download\"".into()),
+            ..FunctionDef::default()
+        }];
+        let mut e2e_config = E2eConfig::default();
+        e2e_config.call.function = "extract".into();
+        e2e_config.calls.insert(
+            "manifest".into(),
+            crate::e2e::config::CallConfig {
+                function: "manifest_languages".into(),
+                ..Default::default()
+            },
+        );
+        let fixture: Fixture = serde_json::from_value(serde_json::json!({
+            "id": "extract_then_manifest",
+            "description": "Extract, then list",
+            "follow_up": [{"call": "manifest"}]
+        }))
+        .expect("fixture parses");
+        let groups = [FixtureGroup {
+            category: "download".into(),
+            fixtures: vec![fixture],
+        }];
+
+        let files = generate(&groups, &e2e_config, &config, &[], &[], &functions).expect("generation succeeds");
+
+        assert!(!files.iter().any(|file| file.content.contains("manifestLanguages(")));
+        assert!(files.iter().any(
+            |file| file.path.ends_with("ExcludedBindingsTest.kt") && file.content.contains("extract_then_manifest")
+        ));
     }
 
     /// Regression: local-mode build.gradle.kts's `workingDir` assignment must be guarded

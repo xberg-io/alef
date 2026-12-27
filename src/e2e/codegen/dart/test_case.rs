@@ -13,6 +13,8 @@ const COMPATIBLE_OPTIONS_TYPE_LANGS: &[&str] = &["csharp", "c", "go", "java", "p
 
 mod args;
 mod client_options;
+mod follow_up;
+pub(super) use follow_up::collect_stub_classes;
 
 fn dart_error_matcher(
     out: &mut String,
@@ -244,6 +246,7 @@ fn resolve_dart_receiver(ctx: &DartReceiverCtx<'_>) -> (String, Option<String>) 
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct DartTestCaseContext<'a> {
     pub(super) e2e_config: &'a E2eConfig,
     pub(super) lang: &'a str,
@@ -266,6 +269,27 @@ pub(super) struct DartTestCaseContext<'a> {
 }
 
 pub(super) fn render_test_case(out: &mut String, fixture: &Fixture, context: DartTestCaseContext<'_>) {
+    // HTTP fixtures: hit the mock server.
+    if let Some(http) = &fixture.http {
+        super::http::render_http_test_case(out, fixture, http);
+        return;
+    }
+
+    // All bridge methods return Future<T> because FRB v2 wraps every Rust
+    // function as async in Dart — even "sync" Rust functions. Always emit an async
+    // test body and await the call so the test framework waits for the future.
+    let _ = writeln!(out, "  test('{}', () async {{", escape_dart(&fixture.description));
+    render_call(out, fixture, context);
+    // A snippet documents the one call.
+    if !context.is_snippet {
+        follow_up::render_steps(out, fixture, context);
+    }
+    let _ = writeln!(out, "  }});");
+    let _ = writeln!(out);
+}
+
+/// One call's setup, invocation and assertions, inside an open test closure.
+fn render_call(out: &mut String, fixture: &Fixture, context: DartTestCaseContext<'_>) {
     let DartTestCaseContext {
         e2e_config,
         lang,
@@ -280,12 +304,6 @@ pub(super) fn render_test_case(out: &mut String, fixture: &Fixture, context: Dar
         native_typed_dtos,
         is_snippet,
     } = context;
-    // HTTP fixtures: hit the mock server.
-    if let Some(http) = &fixture.http {
-        super::http::render_http_test_case(out, fixture, http);
-        return;
-    }
-
     // Non-HTTP fixtures: render a call-based test using the resolved call config.
     let call_config = e2e_config.resolve_call_for_fixture(
         fixture.call.as_deref(),
@@ -321,7 +339,6 @@ pub(super) fn render_test_case(out: &mut String, fixture: &Fixture, context: Dar
     // Convert snake_case function names to camelCase for Dart conventions.
     function_name = snake_to_lower_camel_case(&function_name);
     let result_var = call_config.effective_result_var();
-    let description = escape_dart(&fixture.description);
     let fixture_id = &fixture.id;
     // `is_async` retained for future use (e.g. non-FRB backends); unused with FRB since
     // all wrappers return Future<T>.
@@ -469,12 +486,10 @@ pub(super) fn render_test_case(out: &mut String, fixture: &Fixture, context: Dar
     // Convert factory name to camelCase (same rule as function_name above).
     let client_factory_camel: Option<String> = client_factory.map(snake_to_lower_camel_case);
 
-    // All bridge methods return Future<T> because FRB v2 wraps every Rust
-    // function as async in Dart — even "sync" Rust functions. Always emit an async
-    // test body and await the call so the test framework waits for the future.
-    let _ = writeln!(out, "  test('{description}', () async {{");
-
-    let args_str = args.join(", ");
+    let mut args_str = args.join(", ");
+    if !is_snippet && fixture.repeated_calls() > 0 {
+        args_str = follow_up::hoist_arguments(&args_str, &mut setup_lines);
+    }
     let receiver_class = call_overrides
         .and_then(|o| o.class.as_ref())
         .cloned()
@@ -529,11 +544,9 @@ pub(super) fn render_test_case(out: &mut String, fixture: &Fixture, context: Dar
         field_resolver,
         result_is_simple,
         expects_error,
+        earlier_calls: if is_snippet { 0 } else { fixture.repeated_calls() },
     };
     emit_call_and_assertions(out, &emission_ctx);
-
-    let _ = writeln!(out, "  }});");
-    let _ = writeln!(out);
 }
 
 /// Emit the test body's call statement (wrapped for an expected error, or plain) and its
@@ -554,6 +567,8 @@ struct CallEmissionContext<'a> {
     field_resolver: &'a crate::e2e::field_access::FieldResolver,
     result_is_simple: bool,
     expects_error: bool,
+    /// The calls made before the one the assertions read.
+    earlier_calls: usize,
 }
 
 fn emit_call_and_assertions(out: &mut String, ctx: &CallEmissionContext<'_>) {
@@ -671,6 +686,9 @@ fn emit_call_and_assertions(out: &mut String, ctx: &CallEmissionContext<'_>) {
         // `expectLater(..., completes)` instead of leaving it a bare `await` that relies
         // only on the implicit "an uncaught rejection fails the test" behavior every other
         // `returns_void` fixture still uses. ~keep
+        for _ in 0..ctx.earlier_calls {
+            let _ = writeln!(out, "    await {receiver}.{function_name}({args_str});");
+        }
         let void_not_error = fixture
             .assertions
             .iter()
