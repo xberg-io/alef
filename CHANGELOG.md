@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A Python record holding a data enum without `Serialize` and `Deserialize` compiles (#1289). Serializing or
+  deserializing that enum through the binding raises an error that names it.
 - `alef verify` without `poly` no longer reports a Markdown page as drifted when it differs from the render, since the
   page may have been formatted with `poly`; it counts the page as skipped. Such a run cannot detect a stale page (#1287).
 - The Swift API reference declares `throws` and `async throws` as the generated function does (#1288).

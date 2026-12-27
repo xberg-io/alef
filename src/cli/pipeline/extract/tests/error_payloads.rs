@@ -137,8 +137,8 @@ fn should_share_a_python_data_enum_that_is_neither_clone_nor_serde() {
         "{generated}"
     );
     assert!(
-        !generated.contains("impl serde::Serialize for BuildError"),
-        "{generated}"
+        generated.contains("\"BuildError does not implement serde::Serialize\""),
+        "the stand-in impl fails instead of forwarding to the core enum:\n{generated}"
     );
     assert!(
         !generated.contains("impl From<BuildError> for sample::BuildError"),

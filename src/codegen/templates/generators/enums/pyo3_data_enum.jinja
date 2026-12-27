@@ -76,6 +76,14 @@ impl serde::Serialize for {{ name }} {
         self.inner.serialize(serializer)
     }
 }
+{%- else %}
+
+// Records holding this enum derive serde; the core enum has none, so both directions fail. ~keep
+impl serde::Serialize for {{ name }} {
+    fn serialize<S: serde::Serializer>(&self, _serializer: S) -> Result<S::Ok, S::Error> {
+        Err(serde::ser::Error::custom("{{ name }} does not implement serde::Serialize"))
+    }
+}
 {%- endif %}
 
 {%- if has_default %}
@@ -89,6 +97,13 @@ impl<'de> serde::Deserialize<'de> for {{ name }} {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let inner = {{ core_path }}::deserialize(deserializer)?;
         Ok(Self {% if shared %}{ inner: std::sync::Arc::new(inner) }{% else %}{ inner }{% endif %})
+    }
+}
+{%- else %}
+
+impl<'de> serde::Deserialize<'de> for {{ name }} {
+    fn deserialize<D: serde::Deserializer<'de>>(_deserializer: D) -> Result<Self, D::Error> {
+        Err(serde::de::Error::custom("{{ name }} does not implement serde::Deserialize"))
     }
 }
 {%- endif %}
