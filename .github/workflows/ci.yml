@@ -206,8 +206,10 @@ jobs:
       - name: Install Steep for generated Ruby signature regression
         if: runner.os != 'Windows'
         run: gem install steep --version 2.1.0 --no-document
-      - name: Install generated Ruby runtime dependency
-        run: gem install sorbet-runtime --version 0.6.13506 --no-document
+      - name: Install generated Ruby runtime dependencies
+        run: |
+          gem install sorbet-runtime --version 0.6.13506 --no-document
+          gem install rspec --version 3.13.2 --no-document
       - name: Verify selected Ruby runtime and gems
         shell: bash
         env:

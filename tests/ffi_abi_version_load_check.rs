@@ -93,6 +93,11 @@ fn install_library(directory: &Path) -> PathBuf {
     std::fs::create_dir_all(directory).expect("library directory");
     let path = directory.join(library_file_name());
     std::fs::write(&path, &native_library().library).expect("library copy");
+    // A program linked against the library on Linux looks for it under its SONAME. ~keep
+    if cfg!(target_os = "linux") {
+        let soname = alef::codegen::c_consumer::versioned_so_name("libsample_core_ffi", BUILT_FOR);
+        std::fs::write(directory.join(soname), &native_library().library).expect("library copy under its SONAME");
+    }
     path
 }
 
