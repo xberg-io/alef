@@ -14,7 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking** (C FFI trait bridges and their C#, Go, Java and Zig hosts): a trait method returning `Option<T>` or
   `Duration` compiles, and one returning a `Result` of a primitive yields the host's value instead of 0 (#1284). An
   optional or fallible scalar now comes back through `out_result` as JSON text (a `Duration` as milliseconds). Go hosts
-  returning an infallible `u8`, `u16`, `i8`, `i16` or float no longer read a stray pointer.
+  returning an infallible `u8`, `u16`, `i8`, `i16` or float no longer read a stray pointer. An
+  infallible `char` or `Path` return gains the `out_error` slot the Rust side already passed, so the crate compiles.
+  A `Bytes` or `Option<Bytes>` return has no slot and now fails with a `compile_error!` naming `ffi_skip_methods`.
 - The Zig `unregister` and clear wrappers of a trait bridge compile when `error_type` is unset or is not an extracted
   error enum (#1283).
 - A Go trait bridge without a `super_trait` compiles (#1282). The caller names the plugin, `Register<Trait>(impl, name)`,

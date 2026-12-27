@@ -409,7 +409,7 @@ fn test_gen_trait_bridges_file_interface_includes_plugin_lifecycle_methods() {
     let bridge_cfg = TraitBridgeConfig {
         exclude_functions: Vec::new(),
         trait_name: "Scanner".to_string(),
-        super_trait: None,
+        super_trait: Some("Plugin".to_string()),
         registry_getter: Some("my_lib::get_scanner_registry".to_string()),
         register_fn: Some("register_scanner".to_string()),
 
@@ -554,7 +554,7 @@ fn test_gen_trait_bridges_file_generates_exported_trampolines() {
     let bridge_cfg = TraitBridgeConfig {
         exclude_functions: Vec::new(),
         trait_name: "OcrBackend".to_string(),
-        super_trait: None,
+        super_trait: Some("Plugin".to_string()),
         registry_getter: Some("my_lib::get_registry".to_string()),
         register_fn: Some("register_ocr_backend".to_string()),
 
@@ -747,7 +747,7 @@ fn test_gen_trait_bridges_file_trampolines_recover_host_panics() {
     let bridge_cfg = TraitBridgeConfig {
         exclude_functions: Vec::new(),
         trait_name: "OcrBackend".to_string(),
-        super_trait: None,
+        super_trait: Some("Plugin".to_string()),
         registry_getter: Some("my_lib::get_registry".to_string()),
         register_fn: Some("register_ocr_backend".to_string()),
         unregister_fn: None,
@@ -785,7 +785,7 @@ fn test_gen_trait_bridges_file_trampolines_recover_host_panics() {
         "fallible trampolines must use a named int32 status return:\n{code}"
     );
     assert!(
-        code.contains("(ret C.uintptr_t)"),
+        code.contains("(ret C.size_t)"),
         "usize trampolines must use a named primitive return:\n{code}"
     );
     assert!(

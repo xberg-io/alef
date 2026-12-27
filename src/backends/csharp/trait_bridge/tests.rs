@@ -1242,46 +1242,46 @@ fn fallible_primitive_property_is_read_without_parentheses() {
     let content = render_bridge(method, &[]);
 
     assert!(content.contains("bool Ready { get; }"), "{content}");
-    assert!(content.contains("_ = bridge._impl.Ready;"), "{content}");
+    assert!(content.contains("var methodResult = bridge._impl.Ready;"), "{content}");
     assert!(!content.contains("_impl.Ready()"), "{content}");
 }
 
 #[test]
 fn return_without_an_out_result_slot_is_not_serialized() {
+    let content = render_bridge(make_method("payload", TypeRef::Bytes), &[]);
+    assert!(!content.contains("outResult"), "{content}");
+    assert!(content.contains("_ = bridge._impl.Payload;"), "{content}");
+}
+
+#[test]
+fn optional_and_fallible_scalar_returns_cross_through_out_result() {
     let mut fallible_duration = make_method("payload", TypeRef::Duration);
     fallible_duration.error_type = Some("Error".to_string());
     for method in [
-        make_method("payload", TypeRef::Bytes),
         fallible_duration,
         make_method("payload", TypeRef::Optional(Box::new(TypeRef::String))),
+        make_method(
+            "payload",
+            TypeRef::Optional(Box::new(TypeRef::Primitive(PrimitiveType::U32))),
+        ),
     ] {
         let return_type = method.return_type.clone();
         let content = render_bridge(method, &[]);
-        assert!(!content.contains("outResult"), "{return_type:?}:\n{content}");
-        assert!(content.contains("_ = bridge._impl.Payload;"), "{content}");
+        assert!(content.contains("out IntPtr outResult"), "{return_type:?}:\n{content}");
+        assert!(
+            content.contains("ToJsonString(methodResult)"),
+            "{return_type:?}:\n{content}"
+        );
     }
 }
 
 #[test]
-fn infallible_duration_and_optional_primitive_returns_cross_as_the_native_return() {
+fn infallible_duration_returns_cross_as_the_native_return() {
     let duration = render_bridge(make_method("timeout", TypeRef::Duration), &[]);
     assert!(duration.contains("private ulong TimeoutFnCallback("), "{duration}");
     assert!(duration.contains("delegate ulong "), "{duration}");
     assert!(duration.contains("return methodResult;"), "{duration}");
-    assert!(!duration.contains("_ = bridge._impl.Timeout;"), "{duration}");
-
-    let optional = render_bridge(
-        make_method(
-            "limit",
-            TypeRef::Optional(Box::new(TypeRef::Primitive(PrimitiveType::U32))),
-        ),
-        &[],
-    );
-    assert!(optional.contains("private uint LimitFnCallback("), "{optional}");
-    assert!(
-        optional.contains("return methodResult.GetValueOrDefault();"),
-        "{optional}"
-    );
+    assert!(!duration.contains("outResult"), "{duration}");
 }
 
 #[test]

@@ -29,6 +29,18 @@ impl FfiBridgeGenerator {
             return format!("self.{name}_strs\n");
         }
 
+        // No host encodes bytes as the Rust side would read them back, so refuse by name. ~keep
+        let returned = match &method.return_type {
+            TypeRef::Optional(inner) => inner.as_ref(),
+            other => other,
+        };
+        if matches!(returned, TypeRef::Bytes) {
+            return format!(
+                "compile_error!(\"trait bridge method `{name}` returns bytes, which the C ABI cannot carry: \
+                 list it in `ffi_skip_methods`\")\n"
+            );
+        }
+
         // A `Unit`-returning method with one `&mut T` DTO parameter is the post-processor shape:
         // the host gets its own copy of the document, so the bridge must give it an out-slot to
         // hand the (optionally) updated value back. `opaque_type_names` is empty because every

@@ -100,7 +100,7 @@ fn method_needs_json_default(method: &crate::core::ir::MethodDef) -> bool {
     use crate::core::ir::TypeRef;
     match &method.return_type {
         TypeRef::Unit => false,
-        TypeRef::Primitive(_) => false,
+        TypeRef::Primitive(_) | TypeRef::Duration => false,
         _ => true, // String, Vec, Named types, etc. need JSON encoding
     }
 }
@@ -234,9 +234,16 @@ fn emit_test_backend_inner(
             crate::codegen::generators::trait_bridge::writeback_param(method, &std::collections::HashSet::new());
         // An optional return crosses as nullable JSON text; the stub reports it absent. ~keep
         let optional_return = writeback.is_none() && matches!(method.return_type, TypeRef::Optional(_));
+        // A fallible `bool` crosses as JSON text, where the C `i32` spelling is not a boolean. ~keep
+        let fallible_bool = method.error_type.is_some()
+            && matches!(
+                method.return_type,
+                TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool)
+            );
         let ret_ty = match writeback {
             Some(wb) => zig_type_for_stub(&wb.ty, excluded_types),
             None if optional_return => "[*c]const u8".to_string(),
+            None if fallible_bool => "bool".to_string(),
             None => zig_type_for_stub(&method.return_type, excluded_types),
         };
 
@@ -244,6 +251,8 @@ fn emit_test_backend_inner(
         // These methods are wrapped in out_result parameters at the FFI boundary.
         let default_val = if writeback.is_some() || optional_return {
             "null".to_string()
+        } else if fallible_bool {
+            "false".to_string()
         } else if method_needs_json_default(method) {
             zig_json_default_for_type(&method.return_type)
         } else {

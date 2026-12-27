@@ -79,7 +79,8 @@ const CSPROJ: &str = r#"<Project Sdk="Microsoft.NET.Sdk">
 const EXPECTED: &str = "false 0 -7 2.5 1500 20|null null null null 0 null";
 
 /// What Rust reads back: every optional return present, then absent, then the direct scalars.
-const RETURNS_EXPECTED: &str = "Some(5) Some(-7) Some(\"tag\") Some(20)|None None None None|1500 1600 7 2.5 9 true";
+const RETURNS_EXPECTED: &str =
+    "Some(5) Some(-7) Some(\"tag\") Some(20)|None None None None|1500 1600 7 2.5 3000000000 true";
 
 /// A core crate, the probes of its hosts and what each of them must print.
 struct Case {

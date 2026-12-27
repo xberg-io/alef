@@ -156,9 +156,9 @@ public final class {{ bridge_class }} implements AutoCloseable {
 {% if method.has_return and method.marshal_result %}
             {{ method.return_type }} callbackResult = impl.{{ method.name }}({{ method.call_args }});
 {% if method.raw_result %}
-            MemorySegment jsonCs = allocateCallbackString(callbackResult);
+            MemorySegment jsonCs = allocateCallbackString({{ method.raw_expr }});
 {% else %}
-            String json = JSON.writeValueAsString(callbackResult);
+            String json = {{ method.json_expr }};
             MemorySegment jsonCs = allocateCallbackString(json);
 {% endif %}
             outResult.reinterpret(ValueLayout.ADDRESS.byteSize()).set(ValueLayout.ADDRESS, 0, jsonCs);

@@ -182,7 +182,12 @@ pub(super) fn java_stub_default_with_context(
         _ => {
             let def = defaults.emit_default(ty);
             // Emit 1 instead of 0 for numeric types (downstream rejects 0 for counts).
-            if def == "0" { "1".to_string() } else { def }
+            // A `Duration` stub returns a boxed `Long`, which an `int` literal does not convert to.
+            match (def.as_str(), ty) {
+                ("0", TypeRef::Duration) => "1L".to_string(),
+                ("0", _) => "1".to_string(),
+                _ => def,
+            }
         }
     }
 }

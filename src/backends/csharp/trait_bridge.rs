@@ -849,8 +849,13 @@ fn gen_single_trait_bridge(
                 ));
                 let is_named_visible =
                     matches!(&method.return_type, TypeRef::Named(n) if visible_type_names.contains(n.as_str()));
+                let is_optional_hidden = matches!(&method.return_type, TypeRef::Optional(inner)
+                    if matches!(inner.as_ref(), TypeRef::Named(n) if !visible_type_names.contains(n.as_str())));
                 let serialize_expr = if is_named_visible {
                     "methodResult.ToFfiJson()".to_string()
+                } else if is_optional_hidden {
+                    // An excluded type is already JSON text; only its absence needs spelling. ~keep
+                    "methodResult ?? \"null\"".to_string()
                 } else if matches!(method.return_type, TypeRef::String | TypeRef::Path) {
                     // The Rust side reads a string return as is; encoding it would add quotes. ~keep
                     "methodResult".to_string()

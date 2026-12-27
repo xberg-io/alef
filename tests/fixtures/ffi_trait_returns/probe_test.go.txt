@@ -27,7 +27,7 @@ func (scorer) Delay() uint64                             { return 1500 }
 func (scorer) CheckedDelay() (uint64, error)             { return 1600, nil }
 func (scorer) Small() uint8                              { return 7 }
 func (scorer) Ratio() float64                            { return 2.5 }
-func (scorer) CheckedCount() (uint32, error)             { return 9, nil }
+func (scorer) CheckedCount() (uint32, error)             { return 3_000_000_000, nil }
 func (scorer) CheckedFlag() (bool, error)                { return true, nil }
 
 func TestProbe(t *testing.T) {

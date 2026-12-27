@@ -31,7 +31,7 @@ const Scorer = struct {
         return 2.5;
     }
     pub fn checked_count(_: *Scorer) anyerror!u32 {
-        return 9;
+        return 3_000_000_000;
     }
     pub fn checked_flag(_: *Scorer) anyerror!bool {
         return true;

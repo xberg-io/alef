@@ -707,11 +707,21 @@ fn gen_bridge_file(
             } else {
                 String::new()
             };
+            let is_hidden =
+                |name: &String| !visible_type_names.contains(name.as_str()) || excluded_types.contains(name);
             let raw_result = match &method.return_type {
                 TypeRef::String | TypeRef::Char | TypeRef::Path => true,
-                TypeRef::Named(name) => !visible_type_names.contains(name.as_str()) || excluded_types.contains(name),
+                TypeRef::Named(name) => is_hidden(name),
+                // An excluded type is already JSON text; only its absence needs spelling.
+                TypeRef::Optional(inner) => matches!(inner.as_ref(), TypeRef::Named(name) if is_hidden(name)),
                 _ => false,
             };
+            let raw_expr = if matches!(method.return_type, TypeRef::Optional(_)) {
+                "callbackResult == null ? \"null\" : callbackResult"
+            } else {
+                "callbackResult"
+            };
+            let json_expr = result_json_expr(&method.return_type);
 
             let call = format!("impl.{}({})", method.name, java_args.join(", "));
             let (is_direct, direct_sig_return, direct_return_stmt, direct_default_stmt) = match &direct {
@@ -749,6 +759,8 @@ fn gen_bridge_file(
                 call_args => java_args.join(", "),
                 has_return => has_return,
                 raw_result => raw_result,
+                raw_expr => raw_expr,
+                json_expr => &json_expr,
                 direct => is_direct,
                 direct_sig_return => direct_sig_return,
                 direct_return_stmt => direct_return_stmt,
@@ -859,6 +871,27 @@ fn gen_bridge_file(
     };
 
     (template_env::render("trait_bridge.jinja", ctx), slot_names)
+}
+
+/// The expression serialising `callbackResult` for `out_result`. Java has no unsigned types, so a
+/// value with the high bit set would otherwise be written as a negative number Rust rejects. ~keep
+fn result_json_expr(ty: &TypeRef) -> String {
+    let (inner, optional) = match ty {
+        TypeRef::Optional(inner) => (inner.as_ref(), true),
+        other => (other, false),
+    };
+    let unsigned = match inner {
+        TypeRef::Primitive(PrimitiveType::U8) => "String.valueOf(Byte.toUnsignedInt(callbackResult))",
+        TypeRef::Primitive(PrimitiveType::U16) => "String.valueOf(Short.toUnsignedInt(callbackResult))",
+        TypeRef::Primitive(PrimitiveType::U32) => "Integer.toUnsignedString(callbackResult)",
+        TypeRef::Primitive(PrimitiveType::U64 | PrimitiveType::Usize) => "Long.toUnsignedString(callbackResult)",
+        _ => return "JSON.writeValueAsString(callbackResult)".to_string(),
+    };
+    if optional {
+        format!("callbackResult == null ? \"null\" : {unsigned}")
+    } else {
+        unsigned.to_string()
+    }
 }
 
 /// Shape of a direct-value (non-JSON-convention) trait-method return.

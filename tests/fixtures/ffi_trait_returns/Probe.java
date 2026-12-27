@@ -57,7 +57,7 @@ public final class Probe {
 
             @Override
             public int checked_count() {
-                return 9;
+                return (int) 3_000_000_000L;
             }
 
             @Override

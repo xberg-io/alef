@@ -133,16 +133,8 @@ fn trait_bridge_sync_infallible_primitive_uses_direct_value_convention() {
         "count_tokens must not use the int-status JSON convention: {bridge}"
     );
     assert!(
-        bridge.contains("private int handleCacheDir(MemorySegment userData, MemorySegment outResult)"),
-        "infallible Path handler must carry outResult only: {bridge}"
-    );
-    assert!(
-        !bridge.contains("handleCacheDir(MemorySegment userData, MemorySegment outResult, MemorySegment outError)"),
-        "infallible Path slot has no outError on the C ABI: {bridge}"
-    );
-    assert!(
-        bridge.contains("host 'cache_dir' threw"),
-        "infallible Path catch must log instead of writeError: {bridge}"
+        bridge.contains("handleCacheDir(MemorySegment userData, MemorySegment outResult, MemorySegment outError)"),
+        "an infallible Path slot carries outResult and outError, as String does: {bridge}"
     );
     assert!(
         bridge.contains("private int handleRawState(MemorySegment userData)"),

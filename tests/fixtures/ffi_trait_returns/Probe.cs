@@ -34,7 +34,7 @@ public sealed class Scorer : IScorer
 
     public double Ratio => 2.5;
 
-    public uint CheckedCount => 9;
+    public uint CheckedCount => 3_000_000_000;
 
     public bool CheckedFlag => true;
 }
