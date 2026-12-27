@@ -10,7 +10,7 @@ use std::cell::{Cell, RefCell};
 use crate::e2e::config::E2eConfig;
 use crate::e2e::fixture::Fixture;
 
-use super::{MULTI_CALL_LANGUAGES, InclusionDecision, fixture_inclusion};
+use super::{InclusionDecision, MULTI_CALL_LANGUAGES, fixture_inclusion};
 
 thread_local! {
     static IN_STEP: Cell<bool> = const { Cell::new(false) };
