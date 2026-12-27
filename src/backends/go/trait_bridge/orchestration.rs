@@ -99,34 +99,17 @@ pub fn gen_trait_bridges_file(
                     },
                 ));
             }
-            out.push_str(&crate::backends::go::template_env::render(
-                "plugin_trampoline_decl.jinja",
-                crate::alef_context! {
-                    pascal => pascal.clone(),
-                    method => "Name",
-                },
-            ));
-            out.push_str(&crate::backends::go::template_env::render(
-                "plugin_trampoline_decl.jinja",
-                crate::alef_context! {
-                    pascal => pascal.clone(),
-                    method => "Version",
-                },
-            ));
-            out.push_str(&crate::backends::go::template_env::render(
-                "plugin_trampoline_decl.jinja",
-                crate::alef_context! {
-                    pascal => pascal.clone(),
-                    method => "Initialize",
-                },
-            ));
-            out.push_str(&crate::backends::go::template_env::render(
-                "plugin_trampoline_decl.jinja",
-                crate::alef_context! {
-                    pascal => pascal.clone(),
-                    method => "Shutdown",
-                },
-            ));
+            if bridge_cfg.super_trait.is_some() {
+                for method in ["Name", "Version", "Initialize", "Shutdown"] {
+                    out.push_str(&crate::backends::go::template_env::render(
+                        "plugin_trampoline_decl.jinja",
+                        crate::alef_context! {
+                            pascal => pascal.clone(),
+                            method => method,
+                        },
+                    ));
+                }
+            }
             out.push_str(&crate::backends::go::template_env::render(
                 "plugin_free_user_data_extern.jinja",
                 crate::alef_context! {
@@ -181,6 +164,7 @@ pub fn gen_trait_bridges_file(
                     c_vtable_struct => &c_vtable_struct,
                     method_slots => method_slots,
                     ctor_params => &ctor_params,
+                    has_super_trait => bridge_cfg.super_trait.is_some(),
                     trait_pascal => &trait_pascal,
                     vtable_constructor => &vtable_constructor,
                     user_data_helper => c_symbols::go_user_data_symbol(&trait_def.name),
@@ -323,41 +307,24 @@ pub(super) fn gen_trait_bridge(
         },
     ));
 
-    out.push_str(&crate::backends::go::template_env::render(
-        "plugin_method_signature.jinja",
-        crate::alef_context! {
-            doc => "Name returns the plugin name.",
-            method => "Name",
-            return_type => "string",
-        },
-    ));
-
-    out.push_str(&crate::backends::go::template_env::render(
-        "plugin_method_signature.jinja",
-        crate::alef_context! {
-            doc => "Version returns the plugin version.",
-            method => "Version",
-            return_type => "string",
-        },
-    ));
-
-    out.push_str(&crate::backends::go::template_env::render(
-        "plugin_method_signature.jinja",
-        crate::alef_context! {
-            doc => "Initialize is called when the plugin is loaded.",
-            method => "Initialize",
-            return_type => "error",
-        },
-    ));
-
-    out.push_str(&crate::backends::go::template_env::render(
-        "plugin_method_signature.jinja",
-        crate::alef_context! {
-            doc => "Shutdown is called when the plugin is unloaded.",
-            method => "Shutdown",
-            return_type => "error",
-        },
-    ));
+    // The vtable has lifecycle slots only for a `super_trait`; without one the caller names the plugin. ~keep
+    let has_super_trait = bridge_cfg.super_trait.is_some();
+    let lifecycle_methods = [
+        ("Name returns the plugin name.", "Name", "string"),
+        ("Version returns the plugin version.", "Version", "string"),
+        ("Initialize is called when the plugin is loaded.", "Initialize", "error"),
+        ("Shutdown is called when the plugin is unloaded.", "Shutdown", "error"),
+    ];
+    for (doc, method, return_type) in lifecycle_methods.iter().filter(|_| has_super_trait) {
+        out.push_str(&crate::backends::go::template_env::render(
+            "plugin_method_signature.jinja",
+            crate::alef_context! {
+                doc => doc,
+                method => method,
+                return_type => return_type,
+            },
+        ));
+    }
 
     for method in trait_def.methods.iter().filter(|m| {
         !bridge_cfg.ffi_skip_methods.contains(&m.name) && !is_delegate_forwardable_defaulted_method(trait_def, m)
@@ -390,13 +357,7 @@ pub(super) fn gen_trait_bridge(
         out.push_str("}\n\n");
     }
 
-    gen_bridge_wrapper(
-        out,
-        trait_def,
-        trait_name,
-        &bridge_cfg.ffi_skip_methods,
-        excluded_named_types,
-    );
+    gen_bridge_wrapper(out, trait_def, trait_name, bridge_cfg, excluded_named_types);
 
     for method in trait_def
         .methods
@@ -423,13 +384,14 @@ pub(super) fn gen_trait_bridge(
         );
     }
 
-    gen_plugin_trampolines(out, trait_name, &trait_pascal);
+    gen_plugin_trampolines(out, trait_name, &trait_pascal, has_super_trait);
 
     out.push_str(&crate::backends::go::template_env::render(
         "register_function_header.jinja",
         crate::alef_context! {
             name => trait_name,
             register_fn => super::registration_surface::register_fn_name(trait_name),
+            has_super_trait,
         },
     ));
 
@@ -453,6 +415,7 @@ pub(super) fn gen_trait_bridge(
         ctor_args.push(format!("C.int({go_flag})"));
     }
 
+    let name_expr = if has_super_trait { "impl.Name()" } else { "name" };
     let vtable_constructor = c_symbols::go_vtable_constructor_symbol(ffi_prefix, trait_name);
     out.push_str(&crate::backends::go::template_env::render(
         "vtable_allocation_via_c_helper.jinja",
@@ -461,6 +424,7 @@ pub(super) fn gen_trait_bridge(
             vtable_constructor => &vtable_constructor,
             flag_decls => &flag_decls,
             ctor_args => ctor_args.join(", "),
+            name_expr => name_expr,
         },
     ));
 
@@ -472,6 +436,7 @@ pub(super) fn gen_trait_bridge(
             free_string_fn => c_symbols::free_string_symbol(ffi_prefix),
             trait_name => trait_name,
             trait_snake => trait_snake,
+            name_expr => name_expr,
         },
     ));
     out.push_str("}\n");

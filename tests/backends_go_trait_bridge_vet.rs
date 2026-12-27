@@ -78,13 +78,12 @@ register_fn = "register_ocr_backend"
 registry_getter = "sample_core::ocr_registry"
 "#;
 
-#[test]
-fn should_pass_go_vet_on_the_generated_trait_bridge() {
+fn vet_generated_trait_bridge(core: &str, config: &str, project: &str) {
     let directory = tempfile::tempdir().expect("tempdir");
-    let fixture = ffi_fixture::Fixture::new(directory.path(), CORE, "", ALEF_TOML);
+    let fixture = ffi_fixture::Fixture::new(directory.path(), core, "", config);
     fixture.generate(Language::Ffi, &FfiBackend);
     let go_files = fixture.generate(Language::Go, &GoBackend);
-    let library_dir = fixture.build_ffi("ffi-go-trait-bridge-vet");
+    let library_dir = fixture.build_ffi(project);
 
     let bridges = go_files
         .iter()
@@ -106,4 +105,19 @@ fn should_pass_go_vet_on_the_generated_trait_bridge() {
             .env("GOWORK", "off")
             .env("CGO_LDFLAGS", format!("-L{}", library_dir.display())),
     );
+}
+
+#[test]
+fn should_pass_go_vet_on_the_generated_trait_bridge() {
+    vet_generated_trait_bridge(CORE, ALEF_TOML, "ffi-go-trait-bridge-vet");
+}
+
+/// Without a `super_trait` the vtable has no lifecycle slots and the caller names the plugin.
+#[test]
+fn should_pass_go_vet_on_a_trait_bridge_without_a_super_trait() {
+    let config = ALEF_TOML.replace("super_trait = \"Plugin\"\n", "");
+    let core = CORE.replace("trait OcrBackend: Plugin", "trait OcrBackend: Send + Sync");
+    assert_ne!(config, ALEF_TOML);
+    assert_ne!(core, CORE);
+    vet_generated_trait_bridge(&core, &config, "ffi-go-trait-bridge-vet-no-super-trait");
 }

@@ -275,7 +275,14 @@ fn gen_result_conversion(out: &mut String, return_type: &TypeRef, is_simple_prim
 }
 
 /// Generate trampolines for plugin methods: Name, Version, Initialize, Shutdown.
-pub(super) fn gen_plugin_trampolines(out: &mut String, trait_name: &str, trait_pascal: &str) {
+pub(super) fn gen_plugin_trampolines(out: &mut String, trait_name: &str, trait_pascal: &str, lifecycle: bool) {
+    if lifecycle {
+        gen_lifecycle_trampolines(out, trait_name, trait_pascal);
+    }
+    gen_release_trampolines(out, trait_pascal);
+}
+
+fn gen_lifecycle_trampolines(out: &mut String, trait_name: &str, trait_pascal: &str) {
     out.push_str(&crate::backends::go::template_env::render(
         "export_marker.jinja",
         crate::alef_context! {
@@ -433,7 +440,10 @@ pub(super) fn gen_plugin_trampolines(out: &mut String, trait_name: &str, trait_p
     out.push_str("\treturn 0\n");
     out.push_str("}\n");
     out.push('\n');
+}
 
+/// The destructors every vtable carries, with or without a `super_trait`.
+fn gen_release_trampolines(out: &mut String, trait_pascal: &str) {
     out.push_str(&crate::backends::go::template_env::render(
         "export_marker.jinja",
         crate::alef_context! {

@@ -6,6 +6,6 @@
 		// failed allocation must not keep the bridge reachable for the life of
 		// the process (GHSA-q5pq-8g86-v9j9).
 		handle.Delete()
-		return fmt.Errorf("failed to allocate %s vtable", impl.Name())
+		return fmt.Errorf("failed to allocate %s vtable", {{ name_expr }})
 	}
 	defer C.free(unsafe.Pointer(vtable))

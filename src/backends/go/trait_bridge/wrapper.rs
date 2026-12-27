@@ -1,5 +1,6 @@
 use super::helpers::optional_provider_name;
 use super::helpers::rust_to_go_type;
+use crate::core::config::TraitBridgeConfig;
 use crate::core::ir::{MethodDef, TypeDef, TypeRef};
 use heck::ToPascalCase;
 
@@ -50,7 +51,7 @@ pub(super) fn gen_bridge_wrapper(
     out: &mut String,
     trait_def: &TypeDef,
     trait_name: &str,
-    ffi_skip_methods: &[String],
+    bridge_cfg: &TraitBridgeConfig,
     excluded_named_types: &std::collections::HashSet<&str>,
 ) {
     let trait_pascal = trait_name.to_pascal_case();
@@ -75,13 +76,15 @@ pub(super) fn gen_bridge_wrapper(
     out.push_str(&format!("\treturn &{}{{impl: impl}}\n", bridge_name));
     out.push_str("}\n\n");
 
-    gen_bridge_lifecycle_method(out, &bridge_name, "Name", "string");
-    gen_bridge_lifecycle_method(out, &bridge_name, "Version", "string");
-    gen_bridge_lifecycle_method(out, &bridge_name, "Initialize", "error");
-    gen_bridge_lifecycle_method(out, &bridge_name, "Shutdown", "error");
+    if bridge_cfg.super_trait.is_some() {
+        gen_bridge_lifecycle_method(out, &bridge_name, "Name", "string");
+        gen_bridge_lifecycle_method(out, &bridge_name, "Version", "string");
+        gen_bridge_lifecycle_method(out, &bridge_name, "Initialize", "error");
+        gen_bridge_lifecycle_method(out, &bridge_name, "Shutdown", "error");
+    }
 
     for method in &trait_def.methods {
-        if ffi_skip_methods.contains(&method.name) {
+        if bridge_cfg.ffi_skip_methods.contains(&method.name) {
             continue;
         }
         gen_bridge_trait_method(

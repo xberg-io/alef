@@ -27,10 +27,12 @@ static inline {{ c_vtable_struct }}* {{ vtable_constructor }}({{ ctor_params }})
 {%- endfor %}
 	vtable->free_string = (void(*)(void))go{{ trait_pascal }}FreeString;
 	vtable->free_user_data = (void(*)(void))go{{ trait_pascal }}FreeUserData;
+{%- if has_super_trait %}
 	vtable->name_fn = (void(*)(void))go{{ trait_pascal }}Name;
 	vtable->version_fn = (void(*)(void))go{{ trait_pascal }}Version;
 	vtable->initialize_fn = (void(*)(void))go{{ trait_pascal }}Initialize;
 	vtable->shutdown_fn = (void(*)(void))go{{ trait_pascal }}Shutdown;
+{%- endif %}
 
 	return vtable;
 }

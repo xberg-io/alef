@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A Go trait bridge without a `super_trait` compiles (#1282). The caller names the plugin, `Register<Trait>(impl, name)`,
+  as in C# and Java.
 - **Breaking** (Python): a stream no longer holds its owner's lock while it is read, so other calls on the client do
   not block or deadlock behind it (#1281). A stream of a locked owner must be `'static`, as the other bindings already
   require: an `impl Stream` return needs `+ use<>`.

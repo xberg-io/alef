@@ -1,4 +1,4 @@
 // Register{{ name }} registers a {{ name }} implementation with the C runtime.
-func {{ register_fn }}(impl {{ name }}) error {
+func {{ register_fn }}(impl {{ name }}{% if not has_super_trait %}, name string{% endif %}) error {
 	bridge := New{{ name }}Bridge(impl)
 	handle := cgo.NewHandle(bridge)
