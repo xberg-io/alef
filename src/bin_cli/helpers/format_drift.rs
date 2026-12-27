@@ -550,6 +550,11 @@ fn record_direct_comparison(full_path: &Path, existing: &str, rendered: &str, re
     }
 }
 
+fn is_reformatted_markdown(path: &Path, existing: &str, rendered: &str) -> bool {
+    path.extension().is_some_and(|extension| extension == "md")
+        && !crate::cli::pipeline::matches_alef_output(path, existing, rendered)
+}
+
 /// An unchanged render never reaches the writer's formatter: the write guard leaves the already
 /// hash-stamped file in place, and poly preserves it without `--fix-generated`. Formatting an
 /// unstamped staging copy would model a write that the real pipeline does not perform. ~keep
@@ -738,6 +743,19 @@ fn compare_text_drift(
         return;
     }
     if render_predicts_final_bytes(&full_path, context.poly_available) {
+        // A committed page may have been written where poly is installed, and alef cannot
+        // reproduce poly's Markdown pass without it: a difference is then not evidence of drift.
+        // As a candidate it is counted as skipped for the missing formatter. ~keep
+        if !context.poly_available && is_reformatted_markdown(&full_path, existing, &rendered) {
+            result.real_format_candidates.push(RealFormatCandidate {
+                full_path,
+                disk_content: existing.to_string(),
+                rendered_content: rendered,
+                format_context: context.base_dir.to_path_buf(),
+                root_pass: false,
+            });
+            return;
+        }
         record_direct_comparison(&full_path, existing, &rendered, result);
         return;
     }

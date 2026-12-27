@@ -1046,3 +1046,28 @@ fn formatter_candidates_the_root_pass_skips_keep_the_language_bytes() {
     );
     assert_eq!(stats.compared, 1);
 }
+
+/// A page formatted where poly is installed, verified where it is not (#1287): the difference is
+/// poly's, so it is counted as unverifiable rather than reported as drift.
+#[test]
+fn a_differing_markdown_page_is_skipped_not_reported_when_poly_is_unavailable() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let header = crate::core::hash::header(crate::core::hash::CommentStyle::DoubleSlash);
+    let file = crate::core::backend::GeneratedFile {
+        path: std::path::PathBuf::from("reference.md"),
+        content: format!("{header}The ` value `.\n"),
+        generated_header: false,
+    };
+    std::fs::write(dir.path().join("reference.md"), format!("{header}The `value`.\n")).unwrap();
+
+    let (drifted, stats) = drifted_managed_paths_with(
+        std::slice::from_ref(&file),
+        dir.path(),
+        &drift_test_config(),
+        &|_tool| false,
+    );
+
+    assert!(drifted.is_empty(), "{drifted:?}");
+    assert_eq!(stats.skipped_missing_formatter, 1, "{stats:?}");
+    assert_eq!(stats.matched_render_exactly, 0);
+}
