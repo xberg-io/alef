@@ -222,9 +222,21 @@ impl Backend for ConfiguredPyo3Backend {
         // generated below. Storing the names in the config prevents a `PyRef` on a type the
         // conversion loop declined to emit.
         let pyref_types = pyo3_pyref_param_type_names(api, &opaque_types);
+        let error_converters: Vec<String> = api
+            .errors
+            .iter()
+            .map(|e| {
+                use heck::ToSnakeCase;
+                format!("{}_to_py_err", e.name.to_snake_case())
+            })
+            .collect();
         let mut cfg = config::binding_config(&core_import, has_serde);
         let mut cfg_unsendable = config::unsendable_binding_config(&core_import, has_serde);
         let type_paths = crate::codegen::generators::type_paths::build_type_path_lookup(api);
+        // Every free function, method and associated function raises the typed exception through the
+        // converter for its declared error type. Set before the method configs below copy it. ~keep
+        cfg.error_converters = Some(&error_converters);
+        cfg_unsendable.error_converters = Some(&error_converters);
         cfg.type_paths = Some(&type_paths);
         cfg_unsendable.type_paths = Some(&type_paths);
         cfg.pyref_param_type_names = Some(&pyref_types);
@@ -413,21 +425,6 @@ impl Backend for ConfiguredPyo3Backend {
                 && !capsule_types.contains_key(typ.name.as_str())
                 && !error_type_names.contains(typ.name.as_str())
         })?;
-
-        let error_converters: Vec<String> = api
-            .errors
-            .iter()
-            .map(|e| {
-                use heck::ToSnakeCase;
-                format!("{}_to_py_err", e.name.to_snake_case())
-            })
-            .collect();
-        // Free functions must route their `.map_err(...)` through the same typed converter the
-        // trait-bridge and capsule call sites already use, instead of collapsing every error kind
-        // into `PyRuntimeError` (alef #452). Only `cfg` (the config the free-function loop below
-        // uses) needs this -- `cfg_unsendable` backs opaque-type method generation, which this fix
-        // does not touch. ~keep
-        cfg.error_converters = Some(&error_converters);
 
         // Track emitted #[pyclass] struct names to prevent duplicate definitions (E0255/E0428).
         let mut emitted_pyclass_names: AHashSet<&str> = AHashSet::new();

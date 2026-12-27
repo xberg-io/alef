@@ -2,7 +2,7 @@ use super::trait_names::is_trait_method_name;
 use crate::codegen::generators::binding_helpers::{
     apply_return_newtype_unwrap, gen_async_body_with_error_type as gen_async_body, gen_call_args, gen_call_args_cfg,
     gen_call_args_with_let_bindings_json_str, gen_named_let_bindings_pub_with_paths, gen_unimplemented_body,
-    has_named_params, wrap_return_with_mutex_mapped,
+    has_named_params, resolve_err_conv, wrap_return_with_mutex_mapped,
 };
 use crate::codegen::generators::{AdapterBodies, AsyncPattern, RustBindingConfig};
 use crate::codegen::shared::{function_params_vec, function_sig_defaults};
@@ -222,10 +222,9 @@ pub fn gen_static_method(
             format!("py.detach(move || {core_call})")
         };
         if method.error_type.is_some() {
+            let pyo3_err_conv = resolve_err_conv(cfg, method.error_type.as_deref());
             let err_conv = match cfg.async_pattern {
-                AsyncPattern::Pyo3FutureIntoPy => {
-                    ".map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))"
-                }
+                AsyncPattern::Pyo3FutureIntoPy => pyo3_err_conv.as_str(),
                 AsyncPattern::NapiNativeAsync => ".map_err(alef_napi_err)",
                 AsyncPattern::WasmNativeAsync => ".map_err(alef_wasm_err)",
                 AsyncPattern::TokioBlockOn | AsyncPattern::RBlockOn => {

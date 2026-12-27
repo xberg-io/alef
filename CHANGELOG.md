@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Breaking** (Python): methods and associated functions returning `Result` raise the typed exception a free
+  function raises, not `RuntimeError` (#1291). `except RuntimeError` no longer catches it.
 - A Python record holding a data enum without `Serialize` and `Deserialize` compiles (#1289). Serializing or
   deserializing that enum through the binding raises an error that names it.
 - `alef verify` without `poly` no longer reports a Markdown page as drifted when it differs from the render, since the

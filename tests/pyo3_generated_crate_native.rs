@@ -1,4 +1,5 @@
-//! Generated Python bindings that build and behave: data enums without serde (#1289).
+//! Generated Python bindings that build and behave: data enums without serde (#1289) and typed
+//! exceptions from methods (#1291).
 
 #[path = "support/python_native.rs"]
 mod python_native;
@@ -132,4 +133,128 @@ print("probe: passed", flush=True)
 #[ignore = "requires Python and cached PyO3 dependencies"]
 fn a_record_holding_a_data_enum_without_serde_compiles() {
     run_probe(PLAIN_ENUM_CORE, PLAIN_ENUM_PROBE);
+}
+
+const TYPED_ERROR_CORE: &str = r#"
+#[derive(Debug, thiserror::Error)]
+pub enum BuildError {
+    #[error("invalid width")]
+    InvalidWidth,
+}
+
+pub struct Detector {
+    width: u32,
+}
+
+impl Detector {
+    pub fn from_width(width: u32) -> Result<Self, BuildError> {
+        if width == 0 {
+            return Err(BuildError::InvalidWidth);
+        }
+        Ok(Self { width })
+    }
+    pub async fn connect(width: u32) -> Result<Self, BuildError> {
+        Self::from_width(width)
+    }
+    pub fn parse(width: u32) -> Result<u32, BuildError> {
+        Self::from_width(width).map(|d| d.width)
+    }
+    pub fn check(&self, width: u32) -> Result<u32, BuildError> {
+        Self::parse(width)
+    }
+    pub async fn recheck(&self, width: u32) -> Result<u32, BuildError> {
+        Self::parse(width)
+    }
+    pub fn resize(&mut self, width: u32) -> Result<(), BuildError> {
+        self.width = Self::parse(width)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone)]
+pub struct Limits {
+    pub width: u32,
+}
+
+impl Limits {
+    pub fn check(&self, width: u32) -> Result<u32, BuildError> {
+        Detector::parse(width)
+    }
+    pub fn narrowed(mut self, width: u32) -> Result<Limits, BuildError> {
+        self.width = Detector::parse(width)?;
+        Ok(self)
+    }
+    pub fn widen(&mut self, width: u32) -> Result<(), BuildError> {
+        self.width = Detector::parse(width)?;
+        Ok(())
+    }
+}
+
+pub fn validate(width: u32) -> Result<(), BuildError> {
+    Detector::from_width(width).map(|_| ())
+}
+
+/// Shares its short name with `std::io::Error`, which must not be converted as this one.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("unused")]
+    Unused,
+}
+
+pub struct Disk;
+
+impl Disk {
+    pub fn read() -> Result<u32, std::io::Error> {
+        Err(std::io::Error::other("unreadable"))
+    }
+}
+"#;
+
+const TYPED_ERROR_PROBE: &str = r#"
+import asyncio
+
+detector = native.Detector.from_width(1)
+limits = native.Limits(1)
+
+
+async def connect():
+    await native.Detector.connect(0)
+
+
+async def recheck():
+    await detector.recheck(0)
+
+
+calls = {
+    "free": lambda: native.validate(0),
+    "constructor": lambda: native.Detector.from_width(0),
+    "static": lambda: native.Detector.parse(0),
+    "method": lambda: detector.check(0),
+    "mutating": lambda: detector.resize(0),
+    "async static": lambda: asyncio.run(connect()),
+    "async method": lambda: asyncio.run(recheck()),
+    "record method": lambda: limits.check(0),
+    "record consuming": lambda: limits.narrowed(0),
+    "record mutating": lambda: limits.widen(0),
+}
+raised = {}
+for name, call in calls.items():
+    try:
+        call()
+    except Exception as error:
+        raised[name] = type(error).__name__
+assert raised == dict.fromkeys(calls, "InvalidWidthError"), raised
+try:
+    native.Disk.read()
+except RuntimeError as error:
+    assert str(error) == "unreadable", error
+else:
+    raise AssertionError("Disk.read did not raise")
+print("probe: passed", flush=True)
+"#;
+
+#[test]
+#[ignore = "requires Python and cached PyO3 dependencies"]
+fn every_method_shape_raises_the_typed_exception() {
+    run_probe(TYPED_ERROR_CORE, TYPED_ERROR_PROBE);
 }

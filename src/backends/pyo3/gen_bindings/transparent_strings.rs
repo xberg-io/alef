@@ -1,4 +1,5 @@
 use crate::codegen::conversions::bytes_vec::{bytes_list_to_core, is_bytes_list};
+use crate::codegen::generators::binding_helpers::resolve_err_conv;
 use crate::codegen::generators::{AdapterBodies, RustBindingConfig};
 use crate::codegen::type_mapper::TypeMapper;
 use crate::core::ir::{
@@ -711,7 +712,7 @@ fn method_adapter(
     let functional_ref_mut =
         matches!(method.receiver, Some(ReceiverKind::RefMut)) && method.trait_source.is_none() && !method.is_async;
     if functional_ref_mut {
-        let error_conversion = ".map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))?";
+        let error_conversion = format!("{}?", resolve_err_conv(cfg, method.error_type.as_deref()));
         return Some(if method.error_type.is_some() {
             format!("{field_conversions}{argument_bindings}{call}{error_conversion};\n        Ok(core_self.into())")
         } else {
@@ -720,19 +721,22 @@ fn method_adapter(
     }
     if method.is_async {
         let return_type = mapper.map_type(&method.return_type);
-        return Some(crate::codegen::generators::binding_helpers::gen_async_body(
-            &call,
-            cfg,
-            method.error_type.is_some(),
-            &converted_result,
-            false,
-            &format!("{field_conversions}{argument_bindings}"),
-            matches!(method.return_type, TypeRef::Unit),
-            Some(&return_type),
-        ));
+        return Some(
+            crate::codegen::generators::binding_helpers::gen_async_body_with_error_type(
+                &call,
+                cfg,
+                method.error_type.is_some(),
+                &converted_result,
+                false,
+                &format!("{field_conversions}{argument_bindings}"),
+                matches!(method.return_type, TypeRef::Unit),
+                Some(&return_type),
+                method.error_type.as_deref(),
+            ),
+        );
     }
     if method.error_type.is_some() {
-        let error_conversion = ".map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))?";
+        let error_conversion = format!("{}?", resolve_err_conv(cfg, method.error_type.as_deref()));
         if matches!(method.return_type, TypeRef::Unit) {
             return Some(format!(
                 "{field_conversions}{argument_bindings}{call}{error_conversion};\n        Ok(())"

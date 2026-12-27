@@ -14,6 +14,8 @@ pub(crate) fn resolve_err_conv(cfg: &RustBindingConfig<'_>, error_type: Option<&
     if cfg.async_pattern == AsyncPattern::Pyo3FutureIntoPy
         && let Some(converters) = cfg.error_converters
         && let Some(error_type) = error_type
+        // A foreign error that shares its short name with an extracted one is not that type. ~keep
+        && !["std::", "core::", "io::", "anyhow::", "serde_json::"].iter().any(|root| error_type.starts_with(root))
     {
         let short_name = error_type.rsplit("::").next().unwrap_or(error_type);
         let candidate = format!("{}_to_py_err", crate::codegen::naming::pascal_to_snake(short_name));

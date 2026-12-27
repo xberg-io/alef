@@ -3,7 +3,7 @@ use crate::codegen::generators::binding_helpers::{
     apply_return_newtype_unwrap, gen_async_body_with_error_type as gen_async_body, gen_call_args, gen_call_args_cfg,
     gen_call_args_with_let_bindings_json_str, gen_lossy_binding_to_core_fields, gen_lossy_binding_to_core_fields_mut,
     gen_named_let_bindings_pub_with_paths, gen_serde_let_bindings, gen_unimplemented_body, has_named_params,
-    is_simple_non_opaque_param, wrap_return_with_mutex_mapped,
+    is_simple_non_opaque_param, resolve_err_conv, wrap_return_with_mutex_mapped,
 };
 use crate::codegen::generators::{AdapterBodies, AsyncPattern, RustBindingConfig};
 use crate::codegen::shared::{function_params_vec, function_sig_defaults};
@@ -76,6 +76,8 @@ pub fn gen_method(
     } else {
         (gen_call_args(&method.params, opaque_types), String::new())
     };
+
+    let pyo3_err_conv = resolve_err_conv(cfg, method.error_type.as_deref());
 
     let is_owned_receiver = matches!(method.receiver.as_ref(), Some(crate::core::ir::ReceiverKind::Owned));
     let is_ref_mut_receiver = matches!(method.receiver.as_ref(), Some(crate::core::ir::ReceiverKind::RefMut));
@@ -228,9 +230,7 @@ pub fn gen_method(
         {
             // NOTE: Only executed when has_serde=true, ensuring serde_json calls are gated.
             let err_conv = match cfg.async_pattern {
-                AsyncPattern::Pyo3FutureIntoPy => {
-                    ".map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))"
-                }
+                AsyncPattern::Pyo3FutureIntoPy => pyo3_err_conv.as_str(),
                 AsyncPattern::NapiNativeAsync => ".map_err(alef_napi_err)",
                 AsyncPattern::WasmNativeAsync => ".map_err(alef_wasm_err)",
                 AsyncPattern::TokioBlockOn | AsyncPattern::RBlockOn => {
@@ -238,8 +238,15 @@ pub fn gen_method(
                 }
                 _ => ".map_err(|e| e.to_string())",
             };
-            let serde_bindings =
-                gen_serde_let_bindings(&method.params, opaque_types, cfg.core_import, err_conv, "        ");
+            // Argument (de)serialization errors are not the core error type. ~keep
+            let serde_err_conv = resolve_err_conv(cfg, None);
+            let serde_bindings = gen_serde_let_bindings(
+                &method.params,
+                opaque_types,
+                cfg.core_import,
+                &serde_err_conv,
+                "        ",
+            );
             let serde_call_args = gen_call_args_with_let_bindings_json_str(&method.params, opaque_types);
             let core_call = if self_needs_mutex {
                 format!("self.inner.lock().unwrap().{}({serde_call_args})", method.name)
@@ -286,9 +293,7 @@ pub fn gen_method(
             };
             if method.error_type.is_some() {
                 let err_conv = match cfg.async_pattern {
-                    AsyncPattern::Pyo3FutureIntoPy => {
-                        ".map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))"
-                    }
+                    AsyncPattern::Pyo3FutureIntoPy => pyo3_err_conv.as_str(),
                     AsyncPattern::NapiNativeAsync => ".map_err(alef_napi_err)",
                     AsyncPattern::WasmNativeAsync => ".map_err(alef_wasm_err)",
                     AsyncPattern::TokioBlockOn | AsyncPattern::RBlockOn => {
@@ -434,9 +439,7 @@ pub fn gen_method(
             let r_async = method.is_async && cfg.async_pattern == AsyncPattern::RBlockOn;
             if method.error_type.is_some() {
                 let err_conv = match cfg.async_pattern {
-                    AsyncPattern::Pyo3FutureIntoPy => {
-                        ".map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))"
-                    }
+                    AsyncPattern::Pyo3FutureIntoPy => pyo3_err_conv.as_str(),
                     AsyncPattern::NapiNativeAsync => ".map_err(alef_napi_err)",
                     AsyncPattern::WasmNativeAsync => ".map_err(alef_wasm_err)",
                     AsyncPattern::RBlockOn => {
@@ -596,9 +599,7 @@ pub fn gen_method(
         };
         if method.error_type.is_some() {
             let err_conv = match cfg.async_pattern {
-                AsyncPattern::Pyo3FutureIntoPy => {
-                    ".map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))"
-                }
+                AsyncPattern::Pyo3FutureIntoPy => pyo3_err_conv.as_str(),
                 AsyncPattern::NapiNativeAsync => ".map_err(alef_napi_err)",
                 AsyncPattern::WasmNativeAsync => ".map_err(alef_wasm_err)",
                 AsyncPattern::TokioBlockOn | AsyncPattern::RBlockOn => {

@@ -368,16 +368,15 @@ pub fn gen_function_with_mutex(
             adapter_body.clone()
         } else if cfg.has_serde && use_let_bindings && func.error_type.is_some() {
             let is_async_pyo3 = func.is_async && cfg.async_pattern == AsyncPattern::Pyo3FutureIntoPy;
-            let (serde_indent, serde_err_async): (&str, &str) = if is_async_pyo3 {
-                (
-                    "        ",
-                    ".map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))",
-                )
-            } else {
-                ("    ", serde_err_conv.as_str())
-            };
-            let serde_bindings =
-                gen_serde_let_bindings(&func.params, opaque_types, core_import, serde_err_async, serde_indent);
+            let serde_indent = if is_async_pyo3 { "        " } else { "    " };
+            // Argument (de)serialization errors are not the core error type. ~keep
+            let serde_bindings = gen_serde_let_bindings(
+                &func.params,
+                opaque_types,
+                core_import,
+                &resolve_err_conv(cfg, None),
+                serde_indent,
+            );
             let core_call = detach_core_call(&crate::codegen::handle_locks::locked_call(
                 format!("{core_fn_path}({call_args})"),
                 &func.params,
