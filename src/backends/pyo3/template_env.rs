@@ -182,6 +182,7 @@ static TEMPLATES: &[(&str, &str)] = &[
         "exception_variant_stub.jinja",
         include_str!("templates/exception_variant_stub.jinja"),
     ),
+    ("stub_property.jinja", include_str!("templates/stub_property.jinja")),
     (
         "exception_property_stub.jinja",
         include_str!("templates/exception_property_stub.jinja"),

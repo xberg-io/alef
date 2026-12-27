@@ -6,6 +6,7 @@ mod static_methods;
 mod trait_names;
 
 pub use constructors::{gen_constructor, gen_constructor_with_renames};
+pub(crate) use impl_blocks::has_field_constructor;
 pub use impl_blocks::{gen_impl_block, gen_impl_block_with_renames};
 pub use instance::gen_method;
 pub use opaque::{gen_opaque_constructor, gen_opaque_impl_block};

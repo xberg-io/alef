@@ -368,6 +368,13 @@ pub(crate) fn scaffold_python(api: &ApiSurface, config: &ResolvedCrateConfig) ->
         format!("authors = {authors}\nmaintainers = {maintainers}\n")
     };
 
+    let readme_toml = config
+        .python
+        .as_ref()
+        .and_then(|python| python.readme.clone())
+        .map(|readme| format!("readme = {}\n", toml::Value::String(readme)))
+        .unwrap_or_default();
+
     let keywords_toml = if meta.keywords.is_empty() {
         String::new()
     } else {
@@ -445,7 +452,7 @@ requires = [ "{maturin_build_requires}" ]
 name = "{pip_name}"
 version = "{version}"
 description = "{description}"
-{keywords}{license_toml}{authors}requires-python = ">=3.11"
+{readme}{keywords}{license_toml}{authors}requires-python = ">=3.11"
 classifiers = [
   "Programming Language :: Python :: 3 :: Only",
   "Programming Language :: Python :: 3.11",
@@ -531,6 +538,7 @@ open-unpacking = false
         version = version,
         description = meta.description,
         license_toml = license_toml,
+        readme = readme_toml,
         authors = authors_toml,
         keywords = keywords_toml,
         homepage = homepage_toml,
@@ -655,6 +663,52 @@ mod tests {
         for dependency in ["alef-component-abi", "alef-component-runtime", "directories"] {
             assert_eq!(manifest.matches(&format!("{dependency} =")).count(), 1);
         }
+    }
+}
+
+#[cfg(test)]
+mod readme_tests {
+    use super::scaffold_python;
+    use crate::core::config::NewAlefConfig;
+    use crate::core::ir::ApiSurface;
+
+    fn scaffolded(python: &str) -> Vec<crate::core::backend::GeneratedFile> {
+        let config: NewAlefConfig = toml::from_str(&format!(
+            "[workspace]\nlanguages = [\"python\"]\n[[crates]]\nname = \"sample-lib\"\nsources = []\n\
+             [crates.python]\n{python}"
+        ))
+        .expect("valid config");
+        let config = config.resolve().expect("resolve").remove(0);
+        scaffold_python(&ApiSurface::default(), &config).expect("scaffold_python ok")
+    }
+
+    fn project(files: &[crate::core::backend::GeneratedFile]) -> toml::Table {
+        let pyproject = files
+            .iter()
+            .find(|file| file.path.ends_with("pyproject.toml"))
+            .expect("pyproject.toml emitted");
+        let manifest: toml::Table = toml::from_str(&pyproject.content).expect("valid TOML");
+        manifest["project"].as_table().expect("project table").clone()
+    }
+
+    #[test]
+    fn a_configured_readme_is_declared_and_left_to_its_author() {
+        for readme in ["README.md", "docs\\the \"read me\".md"] {
+            let files = scaffolded(&format!("readme = {}\n", toml::Value::String(readme.to_string())));
+
+            assert_eq!(project(&files)["readme"].as_str(), Some(readme));
+            assert!(
+                !files
+                    .iter()
+                    .any(|file| file.path.extension().is_some_and(|ext| ext == "md")),
+                "the scaffold must not write the README it points at"
+            );
+        }
+    }
+
+    #[test]
+    fn no_readme_is_declared_unless_configured() {
+        assert!(!project(&scaffolded("")).contains_key("readme"));
     }
 }
 

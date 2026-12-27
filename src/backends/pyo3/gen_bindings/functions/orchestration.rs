@@ -12,6 +12,13 @@ use super::function_wrappers::emit_function_wrappers;
 use super::helper_type_mapping::classify_param_type;
 use crate::backends::pyo3::gen_bindings::types::collect_named_types;
 
+/// Whether the native class has the field constructor a `_to_rust_*` converter and a bare
+/// `_rust.{Type}()` fallback call. An opaque handle and a fieldless struct have no `#[new]`, so a
+/// parameter of one is passed through and stays required. ~keep
+fn builds_from_fields(typ: &crate::core::ir::TypeDef) -> bool {
+    !typ.is_opaque && !typ.fields.is_empty()
+}
+
 /// Generate api.py — wrapper functions that convert Python types to Rust binding types.
 ///
 /// For each function parameter whose type is a `has_default` struct (e.g. `ParseOptions`),
@@ -90,6 +97,7 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_api_py(
         .types
         .iter()
         .filter(|t| (t.has_default || options_dataclass_types.contains(&t.name)) && !t.name.ends_with("Update"))
+        .filter(|t| builds_from_fields(t))
         .map(|t| (t.name.clone(), t))
         .collect();
 
@@ -338,6 +346,7 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_api_py(
                 (t.has_default || options_dataclass_types.contains(&t.name))
                     && !t.name.ends_with("Update")
                     && !t.is_return_type
+                    && builds_from_fields(t)
             })
             .map(|t| t.name.clone())
             .collect();

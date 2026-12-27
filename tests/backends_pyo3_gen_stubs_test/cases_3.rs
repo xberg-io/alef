@@ -292,10 +292,10 @@ output = "packages/python/src/"
     );
 }
 
-/// Opaque types WITHOUT a client_constructor entry must NOT emit a spurious __init__
-/// stub (the Python default `__init__(self) -> None` is correct for them).
+/// An opaque type without a client_constructor entry has no `#[new]`, so its stub must refuse
+/// construction: omitting `__init__` lets a type checker accept a zero-argument call (#1294).
 #[test]
-fn test_opaque_type_without_constructor_omits_init_stub() {
+fn test_opaque_type_without_constructor_declares_a_never_init() {
     let backend = Pyo3Backend;
 
     let api = ApiSurface {
@@ -348,8 +348,8 @@ fn test_opaque_type_without_constructor_omits_init_stub() {
     let content = result.unwrap().into_iter().next().unwrap().content;
 
     assert!(
-        !content.contains("def __init__"),
-        "opaque type without constructor must NOT emit __init__. Got:\n{content}"
+        content.contains("def __init__(self, uninstantiable: Never, /) -> None: ..."),
+        "opaque type without constructor must not be constructible. Got:\n{content}"
     );
 }
 

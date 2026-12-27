@@ -32,6 +32,7 @@ fn python_config(exclude_types: &[&str], capsule_types: &[&str]) -> PythonConfig
         extra_dependencies: Default::default(),
         pip_dependencies: Vec::new(),
         sdist_include: Vec::new(),
+        readme: None,
         scaffold_output: None,
         rename_fields: Default::default(),
         run_wrapper: None,

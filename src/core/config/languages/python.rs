@@ -80,6 +80,12 @@ pub struct PythonConfig {
     /// Defaults to the crate name.
     #[serde(default)]
     pub pip_name: Option<String>,
+    /// README of the Python distribution, emitted as `[project] readme` in the scaffolded
+    /// `pyproject.toml`, so the wheel carries it as its long description. The path is relative to
+    /// the Python package directory, which holds that manifest. Alef does not create or change the
+    /// file. Unset by default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub readme: Option<String>,
     /// Per-language feature override. When set, these features are used instead of
     /// `[crate] features` for this language's binding crate.
     #[serde(default)]

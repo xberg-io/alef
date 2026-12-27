@@ -532,7 +532,7 @@ fn type_stubs_match_the_generated_bindings() {
     let pyi = python.iter().map(|file| file.content.as_str()).collect::<String>();
     assert!(pyi.contains("def attributes(self)"), "{pyi}");
     assert!(
-        pyi.contains("    depth: int\n    def __init__(self, tag_name: str, depth: int) -> None: ..."),
+        pyi.contains("    def depth(self) -> int: ...\n    def __init__(self, tag_name: str, depth: int) -> None: ..."),
         "the carried value is neither a stub attribute nor a constructor parameter:\n{pyi}"
     );
 

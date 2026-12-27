@@ -680,6 +680,29 @@ impl Backend for ConfiguredPyo3Backend {
                     type_cfg.never_skip_cfg_field_names,
                     api,
                 );
+                if constructors::has_field_constructor_beside_new(typ, api, config) {
+                    let mut fields_only = typ.clone();
+                    fields_only.methods.clear();
+                    let block = generators::gen_impl_block_with_renames(
+                        &fields_only,
+                        &mapper,
+                        methods_type_cfg,
+                        &adapter_bodies,
+                        &opaque_types,
+                        renames_ref,
+                    );
+                    let block = constructors::replace_constructor_with_serde_rename(
+                        &block,
+                        &fields_only,
+                        &mapper,
+                        type_cfg,
+                        renames_ref,
+                        &active_trait_bridges,
+                        type_cfg.never_skip_cfg_field_names,
+                        api,
+                    );
+                    impl_block = constructors::add_beside_static_new(&impl_block, &block);
+                }
                 // Inject from_json staticmethod into the existing #[pymethods] block when serde
                 if types::type_has_from_json(typ, api, has_serde) {
                     let core_type_path = crate::codegen::conversions::core_type_path(typ, &core_import);

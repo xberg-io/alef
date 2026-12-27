@@ -223,6 +223,8 @@ fn stub_readme() -> String {
 fn render_brewfile(tap: &str, cli_formula: &str, ffi_formula: Option<&str>) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "# Brewfile — managed by alef. DO NOT EDIT.");
+    // A Brewfile is Ruby, and the generated poly config lints it as such. ~keep
+    let _ = writeln!(out, "# frozen_string_literal: true\n");
     let _ = writeln!(out, "tap {}", crate::e2e::escape::ruby_string_literal(tap));
     let formula = format!("{tap}/{cli_formula}");
     let _ = writeln!(out, "brew {}", crate::e2e::escape::ruby_string_literal(&formula));
