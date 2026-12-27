@@ -374,6 +374,7 @@ The full extension walkthrough covers trait references and per-language emission
 | `alef setup`             | Install per-language development dependencies.                                                         |
 | `alef fmt` / `alef lint` | Run configured formatters, linters, and type checks.                                                   |
 | `alef test`              | Run configured unit, integration, e2e, or coverage test commands.                                      |
+| `alef coverage`          | Report binding coverage from `target/coverage` as a Markdown table.                                    |
 | `alef build`             | Build language bindings using native tools.                                                            |
 | `alef verify`            | Check generated output freshness and completeness for CI; use `alef build` and `alef lint` separately. |
 | `alef diff`              | Show what generation would change without writing files.                                               |

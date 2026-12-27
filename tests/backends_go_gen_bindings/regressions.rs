@@ -72,7 +72,7 @@ fn test_opaque_type() {
         "Should store the scalar C handle type"
     );
     assert!(
-        content.contains("if h.ptr != 0") && content.contains("h.ptr = 0"),
+        content.contains("if h != nil && h.ptr != 0") && content.contains("h.ptr = 0"),
         "Should use the scalar handle's zero sentinel"
     );
     assert!(!content.contains("ptr unsafe.Pointer"));

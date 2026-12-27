@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - C FFI: `ALEF_FFI_ARTIFACT_DIR` names the directory where `build.rs` links the SONAME of an ABI-versioned library,
   for builds whose Cargo build directory is not the target directory.
+- `alef test --e2e --coverage` runs the e2e suite instrumented against the binding package, and `alef coverage
+  [--min N]` reports it as a Markdown table from `target/coverage` (#1297). Go has a built-in instrumented command;
+  other languages set `[crates.test.<lang>] e2e_coverage` to write `target/coverage/<lang>.lcov`.
+- Go: `[crates.go] wrapper_tests = true` generates tests for the binding's own wrappers behind the
+  `alef_wrapper_tests` build tag: field round trips (also through the native library), enum constants, handle
+  lifecycle, and plugin trait-bridge callbacks and registration. `wrapper_test_skips` names what to leave out, with
+  the reason (#1297). Wrapper functions that need real inputs are left to e2e fixtures.
 
 ### Changed
 
@@ -29,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   matches, stages a download before replacing the cache, rejects archive entries without a plain file name, and locks
   the cache while it publishes. A library with `[crates.ffi] abi_version` is cached under `abi-<n>`, and a static
   download apart from the dynamic one.
+- Go: `Free` on a nil opaque-handle pointer does nothing instead of panicking.
 
 ## [1.4.0] - 2026-12-28
 
