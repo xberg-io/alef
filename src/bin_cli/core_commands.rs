@@ -384,6 +384,24 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
             tracing::info!("Tests complete");
             Ok(None)
         }
+        Commands::Coverage { min } => {
+            let (_workspace, resolved) = load_config(config_path)?;
+            let base_dir = std::env::current_dir()?;
+            for resolved_cfg in dispatch::select_crates(&resolved, &context.crate_filter)? {
+                let expected: Vec<_> = resolved_cfg
+                    .languages
+                    .iter()
+                    .copied()
+                    .filter(|lang| resolved_cfg.test_config_for_language(*lang).e2e.is_some())
+                    .collect();
+                let rows = pipeline::collect_coverage(resolved_cfg, &base_dir, &expected)?;
+                crate::bin_cli::output::payload(pipeline::coverage_markdown(&rows));
+                if let Some(minimum) = min {
+                    pipeline::enforce_minimum(&rows, minimum)?;
+                }
+            }
+            Ok(None)
+        }
         Commands::Setup { lang, timeout } => {
             let (_workspace, resolved) = load_config(config_path)?;
             let crates_to_process = dispatch::select_crates(&resolved, &context.crate_filter)?;

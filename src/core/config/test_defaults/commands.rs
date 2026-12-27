@@ -36,6 +36,7 @@ pub(super) fn python_config(output_dir: &str, ctx: &LangContext) -> TestConfig {
             e2e: None,
             e2e_precondition: None,
             coverage: Some(StringOrVec::Single(cov)),
+            e2e_coverage: None,
         }
     }
 }
@@ -64,6 +65,7 @@ pub(super) fn node_wasm_config(output_dir: &str, ctx: &LangContext) -> TestConfi
             e2e: None,
             e2e_precondition: None,
             coverage: Some(StringOrVec::Single(cov)),
+            e2e_coverage: None,
         }
     }
 }
@@ -82,6 +84,7 @@ pub(super) fn go_config(output_dir: &str, ctx: &LangContext) -> TestConfig {
             e2e: None,
             e2e_precondition: None,
             coverage: Some(StringOrVec::Single(cov)),
+            e2e_coverage: None,
         }
     }
 }
@@ -106,6 +109,7 @@ pub(super) fn ruby_config(output_dir: &str, ctx: &LangContext) -> TestConfig {
             e2e: None,
             e2e_precondition: None,
             coverage: Some(StringOrVec::Single(cov)),
+            e2e_coverage: None,
         }
     }
 }
@@ -121,6 +125,7 @@ pub(super) fn php_config(output_dir: &str, ctx: &LangContext) -> TestConfig {
             e2e: None,
             e2e_precondition: None,
             coverage: Some(StringOrVec::Single(cov)),
+            e2e_coverage: None,
         }
     }
 }
@@ -148,6 +153,7 @@ pub(super) fn java_config(output_dir: &str, ctx: &LangContext) -> TestConfig {
             e2e: None,
             e2e_precondition: None,
             coverage: Some(StringOrVec::Single(wrap(cov_path, ctx.run_wrapper))),
+            e2e_coverage: None,
         }
     }
 }
@@ -177,6 +183,7 @@ pub(super) fn csharp_config(output_dir: &str, ctx: &LangContext) -> TestConfig {
             e2e: None,
             e2e_precondition: None,
             coverage: Some(StringOrVec::Single(wrap(cov_path, ctx.run_wrapper))),
+            e2e_coverage: None,
         }
     }
 }
@@ -192,6 +199,7 @@ pub(super) fn elixir_config(output_dir: &str, ctx: &LangContext) -> TestConfig {
             e2e: None,
             e2e_precondition: None,
             coverage: Some(StringOrVec::Single(cov)),
+            e2e_coverage: None,
         }
     }
 }
@@ -213,6 +221,7 @@ pub(super) fn r_config(output_dir: &str, ctx: &LangContext) -> TestConfig {
             e2e: None,
             e2e_precondition: None,
             coverage: Some(StringOrVec::Single(cov)),
+            e2e_coverage: None,
         }
     }
 }
@@ -227,6 +236,7 @@ pub(super) fn rust_config() -> TestConfig {
         coverage: Some(StringOrVec::Single(
             "cargo llvm-cov --workspace --lcov --output-path coverage.lcov".to_string(),
         )),
+        e2e_coverage: None,
     }
 }
 
@@ -238,6 +248,7 @@ pub(super) fn ffi_config() -> TestConfig {
         e2e: None,
         e2e_precondition: None,
         coverage: None,
+        e2e_coverage: None,
     }
 }
 
@@ -249,6 +260,7 @@ pub(super) fn c_config() -> TestConfig {
         e2e: None,
         e2e_precondition: None,
         coverage: None,
+        e2e_coverage: None,
     }
 }
 
@@ -262,6 +274,7 @@ pub(super) fn kotlin_kotlin_android_config(output_dir: &str, ctx: &LangContext) 
             e2e: None,
             e2e_precondition: None,
             coverage: Some(StringOrVec::Single(cmd)),
+            e2e_coverage: None,
         }
     }
 }
@@ -276,6 +289,7 @@ pub(super) fn swift_config(output_dir: &str, ctx: &LangContext) -> TestConfig {
             e2e: None,
             e2e_precondition: None,
             coverage: Some(StringOrVec::Single(cmd)),
+            e2e_coverage: None,
         }
     }
 }
@@ -294,6 +308,7 @@ pub(super) fn dart_config(output_dir: &str, ctx: &LangContext) -> TestConfig {
             e2e: Some(StringOrVec::Single(e2e_cmd)),
             e2e_precondition: None,
             coverage: Some(StringOrVec::Single(cmd)),
+            e2e_coverage: None,
         }
     }
 }
@@ -308,6 +323,7 @@ pub(super) fn zig_config(output_dir: &str, ctx: &LangContext) -> TestConfig {
             e2e: None,
             e2e_precondition: None,
             coverage: Some(StringOrVec::Single(cmd)),
+            e2e_coverage: None,
         }
     }
 }
@@ -322,6 +338,7 @@ pub(super) fn gleam_config(output_dir: &str, ctx: &LangContext) -> TestConfig {
             e2e: None,
             e2e_precondition: None,
             coverage: Some(StringOrVec::Single(cmd)),
+            e2e_coverage: None,
         }
     }
 }
@@ -334,5 +351,6 @@ pub(super) fn jni_config() -> TestConfig {
         e2e: None,
         e2e_precondition: None,
         coverage: None,
+        e2e_coverage: None,
     }
 }
