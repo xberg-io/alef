@@ -256,17 +256,7 @@ impl Backend for ConfiguredPyo3Backend {
         let conversion_opaque_set: AHashSet<String> =
             opaque_types.iter().chain(bridge_type_aliases.iter()).cloned().collect();
         transparent_strings::add_adapters(&mut adapter_bodies, api, &core_import, &opaque_types, &mapper, &cfg);
-        let tokio_locked = api
-            .types
-            .iter()
-            .filter(|t| t.is_opaque && generators::type_needs_tokio_mutex(t));
-        crate::adapters::lock_stream_receivers(
-            &mut adapter_bodies,
-            &config.adapters,
-            &tokio_locked.map(|t| t.name.clone()).collect(),
-            "let opened = inner.",
-            "let opened = inner.lock().await.",
-        );
+        mutex::lock_stream_owners(&mut adapter_bodies, api, config)?;
         let mut opaque_names_vec: Vec<String> = opaque_types.iter().cloned().collect();
         let serializable_opaque_names_vec: Vec<String> = data_enum_names.clone();
         opaque_names_vec.extend(data_enum_names);

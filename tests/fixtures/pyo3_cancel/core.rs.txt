@@ -95,3 +95,27 @@ impl Feed {
         })))
     }
 }
+
+#[derive(Clone)]
+pub struct Tape;
+
+impl Tape {
+    pub fn new() -> Self {
+        Self
+    }
+
+    /// The synchronous `&mut self` method that puts the tape behind a blocking lock.
+    pub fn rewind(&mut self) -> u32 {
+        0
+    }
+
+    pub async fn frames(&self) -> Result<impl futures::Stream<Item = Result<String, CoreError>> + Unpin + use<>, CoreError> {
+        Ok(futures::stream::iter((0..100).map(|number| Ok(number.to_string()))))
+    }
+
+    /// A stream that takes a minute to open.
+    pub async fn stalled(&self) -> Result<impl futures::Stream<Item = Result<String, CoreError>> + Unpin + use<>, CoreError> {
+        run(60_000).await;
+        Ok(futures::stream::iter(std::iter::empty()))
+    }
+}

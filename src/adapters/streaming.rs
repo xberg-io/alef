@@ -25,7 +25,7 @@ pub fn generate_body(
         return Ok((String::new(), None));
     }
     match language {
-        Language::Python => gen_python_body(adapter, config),
+        Language::Python => gen_python_body(adapter, config, None),
         Language::Node => gen_node_body(adapter, config),
         Language::Ruby => gen_ruby_body(adapter, config),
         Language::Php => gen_php_body(adapter, config),
@@ -101,14 +101,50 @@ fn iterator_name(adapter: &AdapterConfig) -> String {
     to_pascal_case(&adapter.name) + "Iterator"
 }
 
-fn gen_python_body(adapter: &AdapterConfig, config: &ResolvedCrateConfig) -> anyhow::Result<(String, Option<String>)> {
+/// The lock of a Python stream's owner, which the body holds only until the core returns the
+/// `'static` stream.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OwnerLock {
+    Tokio,
+    /// A `std::sync::Mutex`, whose guard is not `Send`.
+    Std,
+}
+
+/// The Python method body for an owner held as `Arc<Mutex<_>>`. `mutable` says whether the core
+/// method takes `&mut self`.
+pub(crate) fn python_locked_body(
+    adapter: &AdapterConfig,
+    config: &ResolvedCrateConfig,
+    lock: OwnerLock,
+    mutable: bool,
+) -> anyhow::Result<String> {
+    Ok(gen_python_body(adapter, config, Some((lock, mutable)))?.0)
+}
+
+fn gen_python_body(
+    adapter: &AdapterConfig,
+    config: &ResolvedCrateConfig,
+    locked: Option<(OwnerLock, bool)>,
+) -> anyhow::Result<(String, Option<String>)> {
     let item_type = adapter.item_type.as_deref().unwrap_or("()");
     let error_type = adapter.error_type.as_deref().unwrap_or("anyhow::Error");
     let core_import = config.core_import_name();
     let iter_name = iterator_name(adapter);
 
     let args = call_args(adapter);
-    let core_call = super::rust_callable::receiver_call(&adapter.core_path, "inner", "&inner", &args.join(", "))?;
+    let (receiver, borrowed) = match locked {
+        None => ("inner", "&inner".to_string()),
+        Some((lock, mutable)) => {
+            // The template binds `guard`, which a temporary in its `select!` would not outlive. ~keep
+            let guard = match lock {
+                OwnerLock::Tokio => "inner.lock().await",
+                OwnerLock::Std => "guard",
+            };
+            let borrow = if mutable { "&mut *" } else { "&*" };
+            (guard, format!("{borrow}{guard}"))
+        }
+    };
+    let core_call = super::rust_callable::receiver_call(&adapter.core_path, receiver, &borrowed, &args.join(", "))?;
 
     let anext_err_handler = if error_type != "anyhow::Error" {
         let simple_name = error_type.split("::").last().unwrap_or(error_type);
@@ -173,6 +209,8 @@ fn gen_python_body(adapter: &AdapterConfig, config: &ResolvedCrateConfig) -> any
         crate::alef_context! {
             bindings_block => &bindings_block,
             core_call => &core_call,
+            std_locked => locked.is_some_and(|(lock, _)| lock == OwnerLock::Std),
+            guard_mutable => locked.is_some_and(|(_, mutable)| mutable),
             iter_name => &iter_name,
         },
     );

@@ -6,7 +6,25 @@ let inner = self.inner.clone();
             _ = tx.closed() => {}
             () = async {
                 // Bound first: a `match` on the call would keep an owner's lock for the whole stream. ~keep
+{% if std_locked %}
+                // The guard is not `Send`, so the open runs on a blocking thread, which watches for
+                // the dropped iterator itself: dropping the future here would not stop it. ~keep
+                let closed = tx.clone();
+                let Some(opened) = alef_hold_across_await(move || async move {
+                    let {% if guard_mutable %}mut {% endif %}guard = inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let opened = tokio::select! {
+                        _ = closed.closed() => None,
+                        opened = {{ core_call }} => Some(opened),
+                    };
+                    opened
+                })
+                .await
+                else {
+                    return;
+                };
+{% else %}
                 let opened = {{ core_call }}.await;
+{% endif %}
                 match opened {
                     Err(e) => {
                         let _ = tx.send(Err(e)).await;

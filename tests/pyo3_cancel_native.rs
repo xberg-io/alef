@@ -54,7 +54,11 @@ fn run_probe(async_runtime: &str) {
          [crates.python]\nmodule_name='_sample'\nasync_runtime='{async_runtime}'\n\
          [[crates.adapters]]\nname='items'\npattern='streaming'\ncore_path='items'\nowner_type='Feed'\n\
          item_type='String'\nerror_type='CoreError'\n\
-         [[crates.adapters]]\nname='numbers'\npattern='streaming'\ncore_path='numbers'\nowner_type='Feed'\n\
+         [[crates.adapters]]\nname='numbers'\npattern='streaming'\ncore_path='sample_core::Feed::numbers'\nowner_type='Feed'\n\
+         item_type='String'\nerror_type='CoreError'\n\
+         [[crates.adapters]]\nname='frames'\npattern='streaming'\ncore_path='frames'\nowner_type='Tape'\n\
+         item_type='String'\nerror_type='CoreError'\n\
+         [[crates.adapters]]\nname='stalled'\npattern='streaming'\ncore_path='stalled'\nowner_type='Tape'\n\
          item_type='String'\nerror_type='CoreError'\n"
     ))
     .expect("configuration");
@@ -68,6 +72,7 @@ fn run_probe(async_runtime: &str) {
         .find(|file| file.path.ends_with("lib.rs"))
         .expect("native source")
         .content;
+
     source.push_str(HARNESS);
     std::fs::write(binding.join("Cargo.toml"), BINDING_MANIFEST).expect("binding manifest");
     std::fs::write(binding.join("src/lib.rs"), source).expect("binding source");
@@ -90,7 +95,7 @@ fn run_probe(async_runtime: &str) {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(output.status.success(), "{diagnostics}");
-    assert!(diagnostics.contains("cancellation: 8 checks passed"), "{diagnostics}");
+    assert!(diagnostics.contains("cancellation: 10 checks passed"), "{diagnostics}");
 }
 
 #[test]

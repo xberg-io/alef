@@ -39,14 +39,18 @@ async def consume(feed):
         pass
 
 
-async def calls_while_streaming(feed):
+async def consume_stalled(tape):
+    async for _ in tape.stalled():
+        pass
+
+
+async def calls_while_streaming(stream, call):
     """The owner's lock is free while one of its streams is open."""
     global checks
-    stream = feed.numbers()
     received = [await anext(stream)]
     # The producer has filled the channel by now, and waits for this consumer.
     await asyncio.sleep(0.1)
-    assert await asyncio.wait_for(feed.reset(), 5) == 0
+    assert await call() == 0
     received += [item async for item in stream]
     assert received == [str(number) for number in range(100)], received
     checks += 1
@@ -69,7 +73,17 @@ async def main():
     await cancels("timeout", lambda: asyncio.wait_for(native.nap(60_000), 60))
     await cancels("stream", lambda: consume(native.Feed.new()))
     assert native.finished() == 2, native.finished()
-    await calls_while_streaming(native.Feed.new())
+    feed = native.Feed.new()
+    await calls_while_streaming(feed.numbers(), lambda: asyncio.wait_for(feed.reset(), 5))
+
+    # A `std::sync::Mutex` owner: the open runs on a blocking thread and is still cancelled.
+    tape = native.Tape.new()
+    await cancels("blocking-lock open", lambda: consume_stalled(tape))
+
+    async def rewind():
+        return tape.rewind()
+
+    await calls_while_streaming(tape.frames(), rewind)
 
 
 asyncio.run(main())
