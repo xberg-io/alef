@@ -81,6 +81,8 @@ pub(crate) fn add_soname_alias(
     if link {
         return std::os::unix::fs::symlink(file_name, &alias).with_context(|| format!("linking {}", alias.display()));
     }
+    #[cfg(not(unix))]
+    let _ = link;
     fs::copy(library, &alias).with_context(|| format!("copying {}", alias.display()))?;
     Ok(())
 }
