@@ -51,12 +51,31 @@ func TestReadNativeStaticLibsCleansTheNote(t *testing.T) {
 
 #[test]
 fn generated_setup_reader_returns_flags_only() {
+    run_setup_test(
+        "TestReadNativeStaticLibsCleansTheNote",
+        NATIVE_STATIC_LIBS_READER_TEST,
+        &make_config(),
+    );
+}
+
+#[test]
+fn generated_linux_setup_checks_the_native_runtime_name() {
+    let mut config = make_config();
+    config.ffi.as_mut().unwrap().abi_version = Some(42);
+    run_setup_test(
+        "TestLinuxSetupRequiresMatchingRuntimeName",
+        include_str!("setup_soname_test.go"),
+        &config,
+    );
+}
+
+fn run_setup_test(name: &str, fixture: &str, config: &ResolvedCrateConfig) {
     let api = ApiSurface {
         crate_name: "test-lib".to_string(),
         version: "1.0.0-rc.38".to_string(),
         ..ApiSurface::default()
     };
-    let files = GoBackend.generate_bindings(&api, &make_config()).unwrap();
+    let files = GoBackend.generate_bindings(&api, config).unwrap();
     let setup = files
         .iter()
         .find(|f| f.path.to_string_lossy().ends_with("cmd/setup/main.go"))
@@ -68,12 +87,12 @@ fn generated_setup_reader_returns_flags_only() {
     let setup_path = temp.path().join("main.go");
     std::fs::write(&setup_path, &setup.content).unwrap();
     let reader_test_path = temp.path().join("main_test.go");
-    std::fs::write(&reader_test_path, NATIVE_STATIC_LIBS_READER_TEST).unwrap();
+    std::fs::write(&reader_test_path, fixture).unwrap();
     let output = std::process::Command::new(go)
         .args([
             "test",
             "-run",
-            "TestReadNativeStaticLibsCleansTheNote",
+            name,
             "-v",
             setup_path.to_str().unwrap(),
             reader_test_path.to_str().unwrap(),
@@ -82,8 +101,8 @@ fn generated_setup_reader_returns_flags_only() {
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        output.status.success() && stdout.contains("--- PASS: TestReadNativeStaticLibsCleansTheNote"),
-        "generated cmd/setup must strip escape sequences from native-static-libs.txt:\n{stdout}\n{}",
+        output.status.success() && stdout.contains(&format!("=== RUN   {name}")),
+        "generated cmd/setup fixture {name} failed:\n{stdout}\n{}",
         String::from_utf8_lossy(&output.stderr)
     );
 }
