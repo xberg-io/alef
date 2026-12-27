@@ -464,7 +464,10 @@ impl Backend for ZigBackend {
             content.push('\n');
         }
 
-        let error_type = config.error_type.as_deref().unwrap_or("error");
+        // The configured name is only an error set here when extraction declared one. ~keep
+        let declared_errors: Vec<String> = api.errors.iter().map(|e| e.name.clone()).collect();
+        let error_type =
+            errors::resolve_zig_error_type(config.error_type.as_deref().unwrap_or_default(), &declared_errors);
         for bridge_cfg in config.trait_bridges_for(Language::Zig) {
             if let Some(trait_def) = api.types.iter().find(|t| t.name == bridge_cfg.trait_name && t.is_trait) {
                 let has_c_vtable = crate::backends::ffi::trait_bridge::emits_bridge_vtable(
@@ -473,7 +476,7 @@ impl Backend for ZigBackend {
                 );
                 emit_trait_bridge(
                     &prefix,
-                    error_type,
+                    &error_type,
                     bridge_cfg,
                     trait_def,
                     &exclude_types,
