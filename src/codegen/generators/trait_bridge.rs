@@ -9,6 +9,7 @@ mod carrier_prune;
 mod delegates;
 mod formatting;
 mod generator;
+mod host_params;
 mod lookup;
 mod registration;
 mod spec;
@@ -27,6 +28,7 @@ pub use formatting::{
     format_type_ref, prim, to_camel_case, trait_method_signature, visitor_param_type,
 };
 pub use generator::{BridgeOutput, TraitBridgeGenerator, gen_bridge_all};
+pub(crate) use host_params::{optional_scalar_trait_params, optional_scalar_trait_type};
 pub use lookup::{
     BridgeFieldMatch, OptionsFieldBridgeSite, active_bridge_trait_def, bridge_covers_function, bridge_handle_path,
     bridge_register_symbol, bridge_targets_language, bridge_wrapper_name, find_bridge_field, find_bridge_param,

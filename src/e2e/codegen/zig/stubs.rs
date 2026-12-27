@@ -26,6 +26,8 @@ fn zig_type_for_stub(ty: &crate::core::ir::TypeRef, _excluded_types: &std::colle
                 TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Json | TypeRef::Bytes => {
                     "?[*c]const u8".to_string()
                 }
+                // The vtable passes an absent scalar as a null pointer to its JSON text.
+                TypeRef::Primitive(_) | TypeRef::Duration => "[*c]const u8".to_string(),
                 _ => format!("?{}", zig_type_for_stub(inner, _excluded_types)),
             }
         }
@@ -38,7 +40,7 @@ fn zig_type_for_stub(ty: &crate::core::ir::TypeRef, _excluded_types: &std::colle
         // All Named types (structs, enums) map to opaque C FFI pointers.
         // The vtable thunks pass these as [*c]const u8 to user method stubs.
         TypeRef::Named(_) => "[*c]const u8".to_string(),
-        TypeRef::Duration => "i64".to_string(),
+        TypeRef::Duration => "u64".to_string(),
     }
 }
 

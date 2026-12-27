@@ -211,6 +211,7 @@ impl Backend for JavaBackend {
     }
 
     fn generate_bindings(&self, api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
+        let api = &*crate::codegen::generators::trait_bridge::optional_scalar_trait_params(api);
         // Java emits one host method per IR method and resolves native symbols eagerly at class
         // init, so binding a symbol the FFI cdylib does not export fails the whole class, not the
         // one call. Drop whatever this binding's feature set does not satisfy — cfg-gated methods
@@ -700,6 +701,7 @@ impl Backend for JavaBackend {
         api: &ApiSurface,
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
+        let api = &*crate::codegen::generators::trait_bridge::optional_scalar_trait_params(api);
         let api = &reserved_names::rename_reserved_parameters(api);
         let api = &crate::backends::ir_order::with_sorted_items(api);
         let exclude_types = effective_exclude_types(api, config);

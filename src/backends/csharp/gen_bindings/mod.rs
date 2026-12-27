@@ -229,6 +229,7 @@ impl Backend for CsharpBackend {
     }
 
     fn generate_bindings(&self, api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
+        let api = &*crate::codegen::generators::trait_bridge::optional_scalar_trait_params(api);
         // The surface as the FFI backend sees it, kept alongside the C#-filtered one so the
         // trait-bridge block can prove C#'s vtable matches the Rust vtable struct. ~keep
         let source_api = &crate::backends::ir_order::with_sorted_items(api);

@@ -32,6 +32,7 @@ use config::E2eConfig;
 use diagnostic_log::{DiagnosticLog, unreported};
 use fixture::{group_fixtures, load_fixtures};
 use fixture_api::FixtureApi;
+use std::borrow::Cow;
 use std::path::Path;
 use tracing::{error, info, warn};
 use validate::Severity;
@@ -610,6 +611,16 @@ fn run_generators(
         let excluded_type_names: Vec<String> = excluded_type_paths
             .map(|paths| paths.keys().cloned().collect())
             .unwrap_or_default();
+        // Test stubs implement the interfaces these hosts get from the C vtable, so they must see
+        // the same parameter types as the binding.
+        let type_defs: Cow<'_, [crate::core::ir::TypeDef]> = match generator.language_name() {
+            "c" | "csharp" | "go" | "java" | "kotlin" | "zig" => type_defs
+                .iter()
+                .map(|typ| crate::codegen::generators::trait_bridge::optional_scalar_trait_type(typ).into_owned())
+                .collect(),
+            _ => Cow::Borrowed(type_defs),
+        };
+        let type_defs = &*type_defs;
         match generator.generate_gated_with_excluded_types(
             groups,
             e2e_config,

@@ -581,6 +581,7 @@ fn gen_bridge_file(
             let class_literal = match &param.ty {
                 TypeRef::Primitive(PrimitiveType::Bool) => "int.class".to_string(),
                 TypeRef::Primitive(p) => format!("{}.class", java_type(&TypeRef::Primitive(p.clone()))),
+                TypeRef::Duration => "long.class".to_string(),
                 _ => "MemorySegment.class".to_string(),
             };
             method_type_params.push(class_literal);
@@ -605,6 +606,7 @@ fn gen_bridge_file(
             let ffi_layout = match &param.ty {
                 // `upcallStub` requires the method type to be exactly the descriptor's carriers. ~keep
                 TypeRef::Primitive(_) => gen_ffi_param_layout_with_enums(&param.ty, &AHashSet::new()),
+                TypeRef::Duration => "ValueLayout.JAVA_LONG".to_string(),
                 _ => "ValueLayout.ADDRESS".to_string(),
             };
             func_desc_params.push(ffi_layout);
@@ -689,6 +691,9 @@ fn gen_bridge_file(
                     TypeRef::Primitive(p) => {
                         sig_params.push(format!("{} {local}", java_type(&TypeRef::Primitive(p.clone()))));
                     }
+                    TypeRef::Duration => {
+                        sig_params.push(format!("long {local}"));
+                    }
                     _ => {
                         sig_params.push(format!("MemorySegment {local}_in"));
                     }
@@ -712,7 +717,7 @@ fn gen_bridge_file(
                 let local = java_param_name(&param.name);
                 if matches!(param.ty, TypeRef::Primitive(PrimitiveType::Bool)) {
                     unmarshal_params.push(format!("boolean {local} = {local}_raw != 0;"));
-                } else if !matches!(param.ty, TypeRef::Primitive(_)) {
+                } else if !matches!(param.ty, TypeRef::Primitive(_) | TypeRef::Duration) {
                     let segment = format!("{local}_in");
                     if let TypeRef::Named(name) = &param.ty
                         && (!visible_type_names.contains(name.as_str()) || excluded_types.contains(name))

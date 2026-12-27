@@ -101,17 +101,23 @@ impl FfiBridgeGenerator {
                             },
                         ));
                     }
-                    TypeRef::Named(_) | TypeRef::Json | TypeRef::Vec(_) | TypeRef::Map(_, _) => {
+                    TypeRef::Named(_)
+                    | TypeRef::Json
+                    | TypeRef::Vec(_)
+                    | TypeRef::Map(_, _)
+                    | TypeRef::Primitive(_)
+                    | TypeRef::Duration => {
                         out.push_str(&crate::backends::ffi::template_env::render(
                             "ffi_opt_json_storage_open.jinja",
                             crate::alef_context! {
                                 name => &p.name,
                             },
                         ));
-                        out.push_str(
-                            "    let s = serde_json::to_string(v).unwrap_or_default();
-",
-                        );
+                        // A `Duration` crosses as milliseconds, not as serde's `{secs, nanos}`.
+                        out.push_str(match inner_ty {
+                            TypeRef::Duration => "    let s = v.as_millis().to_string();\n",
+                            _ => "    let s = serde_json::to_string(v).unwrap_or_default();\n",
+                        });
                         out.push_str(
                             "    std::ffi::CString::new(s).ok()
 ",
@@ -262,10 +268,7 @@ impl FfiBridgeGenerator {
                 other => other,
             };
             let arg = if effective_optional {
-                match inner_ty {
-                    TypeRef::Primitive(_) => p.name.clone(),
-                    _ => format!("{}_ptr", p.name),
-                }
+                format!("{}_ptr", p.name)
             } else {
                 match inner_ty {
                     TypeRef::String
@@ -277,6 +280,7 @@ impl FfiBridgeGenerator {
                     | TypeRef::Map(_, _) => format!("{}_ptr", p.name),
                     TypeRef::Primitive(PrimitiveType::Bool) => format!("{} as i32", p.name),
                     TypeRef::Bytes => format!("{}.as_ptr()", p.name),
+                    TypeRef::Duration => format!("u64::try_from({}.as_millis()).unwrap_or(u64::MAX)", p.name),
                     _ => p.name.clone(),
                 }
             };

@@ -55,7 +55,7 @@ fn vtable_param_type(ty: &TypeRef) -> &'static str {
             }
         }
         TypeRef::Unit => "void",
-        TypeRef::Duration => "i64",
+        TypeRef::Duration => "u64",
         _ => "[*c]const u8",
     }
 }

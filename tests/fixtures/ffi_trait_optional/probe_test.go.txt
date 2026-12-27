@@ -1,0 +1,35 @@
+package PACKAGE
+
+import (
+	"fmt"
+	"testing"
+)
+
+type scorer struct{}
+
+func (scorer) Name() string      { return "host" }
+func (scorer) Version() string   { return "1" }
+func (scorer) Initialize() error { return nil }
+func (scorer) Shutdown() error   { return nil }
+
+func text[T any](value *T) string {
+	if value == nil {
+		return "null"
+	}
+	return fmt.Sprint(*value)
+}
+
+func (scorer) Describe(flag *bool, count *uint32, offset *int64, ratio *float64, wait uint64, maybeWait *uint64) (string, error) {
+	return fmt.Sprintf("%s %s %s %s %d %s", text(flag), text(count), text(offset), text(ratio), wait, text(maybeWait)), nil
+}
+
+func TestProbe(t *testing.T) {
+	if err := RegisterScorer(scorer{}); err != nil {
+		t.Fatal(err)
+	}
+	output, err := RunScorer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println(output)
+}

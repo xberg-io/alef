@@ -45,7 +45,7 @@ pub(super) fn csharp_unmanaged_type(ty: &TypeRef) -> String {
     match ty {
         TypeRef::Primitive(PrimitiveType::Bool) => "int".to_string(),
         TypeRef::Primitive(_) => csharp_type(ty).to_string(),
-        TypeRef::Unit => csharp_type(ty).to_string(),
+        TypeRef::Unit | TypeRef::Duration => csharp_type(ty).to_string(),
         _ => "IntPtr".to_string(),
     }
 }

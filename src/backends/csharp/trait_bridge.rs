@@ -724,7 +724,7 @@ fn gen_single_trait_bridge(
                 TypeRef::Primitive(PrimitiveType::Bool) => {
                     param_call_parts.push(format!("({} != 0)", param_name));
                 }
-                TypeRef::Primitive(_) | TypeRef::Unit => {
+                TypeRef::Primitive(_) | TypeRef::Unit | TypeRef::Duration => {
                     param_call_parts.push(param_name);
                 }
                 TypeRef::String | TypeRef::Char => {
@@ -743,9 +743,15 @@ fn gen_single_trait_bridge(
                     param_call_parts.push(format!("managed_{param_name}"));
                 }
                 _ => {
+                    // A null pointer is an absent optional value.
+                    let absent = if matches!(param.ty, TypeRef::Optional(_)) {
+                        "null"
+                    } else {
+                        "{}"
+                    };
                     callbacks.push_str(&render(
                         "callback_json_from_ptr.jinja",
-                        crate::alef_context! { param_name },
+                        crate::alef_context! { param_name, absent },
                     ));
                     if is_non_api {
                         param_call_parts.push(format!("json_{param_name}"));

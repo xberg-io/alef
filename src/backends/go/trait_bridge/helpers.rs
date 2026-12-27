@@ -298,6 +298,25 @@ pub(super) fn gen_param_conversion(out: &mut String, param: &crate::core::ir::Pa
             out.push_str("\t}\n");
             out.push('\n');
         }
+        // JSON `null` never arrives: an absent value is a null pointer and stays `nil`.
+        TypeRef::Optional(inner) if matches!(**inner, TypeRef::Primitive(_) | TypeRef::Duration) => {
+            let go_type = rust_to_go_type(&param.ty);
+            let name = &param.name;
+            out.push_str(&format!(
+                "\tvar {var_name} {go_type}\n\tif {name} != nil {{\n\t\t_ = json.Unmarshal([]byte(C.GoString({name})), &{var_name})\n\t}}\n\n"
+            ));
+        }
+        TypeRef::Duration => {
+            out.push_str(&crate::backends::go::template_env::render(
+                "var_assign_cast.jinja",
+                crate::alef_context! {
+                    var_name => &var_name,
+                    cast => &format!("uint64({})", param.name),
+                },
+            ));
+            out.push('\n');
+            out.push('\n');
+        }
         TypeRef::Optional(_) => {
             let go_type = rust_to_go_type(&param.ty);
             out.push_str(&crate::backends::go::template_env::render(

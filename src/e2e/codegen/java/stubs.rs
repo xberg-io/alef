@@ -98,7 +98,8 @@ pub(super) fn java_stub_type_with_context(
             TypeRef::Named(name) if !excluded_types.is_empty() && excluded_types.contains(name.as_str()) => {
                 "String".to_string()
             }
-            other => java_stub_type_with_context(other, binding_pkg, excluded_types),
+            // Boxed like the interface, so an absent value can be `null`.
+            other => box_java_type_for_generic(&java_stub_type_with_context(other, binding_pkg, excluded_types)),
         },
         TypeRef::Vec(inner) => match inner.as_ref() {
             TypeRef::Named(name) if !excluded_types.is_empty() && excluded_types.contains(name.as_str()) => {

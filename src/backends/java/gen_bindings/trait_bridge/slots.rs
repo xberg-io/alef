@@ -25,7 +25,8 @@ pub(super) fn java_type_visible(
                 java_type(ty).into_owned()
             }
         }
-        TypeRef::Optional(inner) => java_type_visible(inner, visible_type_names, excluded_types),
+        // Boxed, so an absent value can be `null`.
+        TypeRef::Optional(inner) => java_type_visible_boxed(inner, visible_type_names, excluded_types),
         TypeRef::Vec(inner) => format!(
             "List<{}>",
             java_type_visible_boxed(inner, visible_type_names, excluded_types)
@@ -204,7 +205,13 @@ pub(super) fn format_unmarshal_param(local: &str, segment: &str, ty: &TypeRef, b
                 "String {local}_json = {segment}.reinterpret(Long.MAX_VALUE).getString(0);\n            {type_name} {local} = JSON.readValue({local}_json, {type_name}.class);"
             )
         }
-        TypeRef::Vec(_) | TypeRef::Map(_, _) | TypeRef::Optional(_) => {
+        TypeRef::Optional(_) => {
+            let java_ty = java_type(ty);
+            format!(
+                "{java_ty} {local} = {segment}.equals(MemorySegment.NULL) ? null : JSON.readValue({segment}.reinterpret(Long.MAX_VALUE).getString(0), new com.fasterxml.jackson.core.type.TypeReference<{java_ty}>() {{ }});"
+            )
+        }
+        TypeRef::Vec(_) | TypeRef::Map(_, _) => {
             let java_ty = java_type(ty);
             format!(
                 "String {local}_json = {segment}.reinterpret(Long.MAX_VALUE).getString(0);\n            {java_ty} {local} = JSON.readValue({local}_json, new com.fasterxml.jackson.core.type.TypeReference<{java_ty}>() {{ }});"
