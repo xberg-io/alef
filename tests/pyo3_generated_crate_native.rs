@@ -7,7 +7,8 @@ mod python_native;
 
 use alef::backends::pyo3::Pyo3Backend;
 use alef::core::backend::Backend;
-use alef::core::config::{Language, NewAlefConfig};
+use alef::core::config::{Language, NewAlefConfig, ResolvedCrateConfig};
+use alef::core::ir::ApiSurface;
 use alef::core::validation::validate_api_surface_for_resolved_languages;
 
 const CORE_MANIFEST: &str = "[package]\nname='sample-core'\nversion='0.1.0'\nedition='2024'\n\
@@ -42,56 +43,74 @@ mod generated_crate_tests {
 /// Generate the bindings for `core_source`, build them and run `probe` against the module.
 /// `python` adds lines to the `[crates.python]` table.
 fn run_probe(core_source: &str, python: &str, probe: &str) {
-    let directory = tempfile::tempdir().expect("fixture directory");
-    let core = directory.path().join("sample-core");
-    let binding = directory.path().join("sample-py");
-    std::fs::create_dir_all(core.join("src")).expect("core directory");
-    std::fs::create_dir_all(binding.join("src")).expect("binding directory");
-    std::fs::write(core.join("Cargo.toml"), CORE_MANIFEST).expect("core manifest");
-    std::fs::write(core.join("src/lib.rs"), core_source).expect("core source");
+    Fixture::new(core_source, python).build_and_run(probe);
+}
 
-    let raw: NewAlefConfig = toml::from_str(&format!(
-        "[workspace]\nlanguages=['python']\n[[crates]]\nname='sample-core'\nsources=['src/lib.rs']\n\
-         [crates.python]\nmodule_name='_sample'\n{python}"
-    ))
-    .expect("configuration");
-    let config = raw.resolve().expect("resolved configuration").remove(0);
-    let api = alef::extract::extractor::extract(&[&core.join("src/lib.rs")], "sample_core", "0.1.0", None)
-        .expect("public extraction");
-    let report = validate_api_surface_for_resolved_languages(&api, &Default::default(), Some(&[Language::Python]));
-    assert!(!report.has_errors(), "{}", report.format_errors());
-    let mut source = Pyo3Backend
-        .generate_bindings(&api, &config)
-        .expect("bindings")
-        .into_iter()
-        .find(|file| file.path.ends_with("lib.rs"))
-        .expect("native source")
-        .content;
-    source.push_str(HARNESS);
-    std::fs::write(binding.join("Cargo.toml"), BINDING_MANIFEST).expect("binding manifest");
-    std::fs::write(binding.join("src/lib.rs"), source).expect("binding source");
-    std::fs::write(binding.join("src/probe.py"), probe).expect("probe");
+/// A core crate on disk, its extracted surface and the configuration that binds it.
+struct Fixture {
+    directory: tempfile::TempDir,
+    api: ApiSurface,
+    config: ResolvedCrateConfig,
+}
 
-    let mut command = std::process::Command::new("cargo");
-    python_native::configure_python(&mut command);
-    let output = command
-        .args(["test", "--manifest-path"])
-        .arg(binding.join("Cargo.toml"))
-        .args(["--", "--nocapture"])
-        .current_dir(&binding)
-        .env("CARGO_TARGET_DIR", directory.path().join("target"))
-        .env("RUSTC_WRAPPER", "")
-        // The fixture manifest names every dependency any scenario needs, and CI denies warnings. ~keep
-        .env("CARGO_BUILD_WARNINGS", "warn")
-        .output()
-        .expect("cargo");
-    let diagnostics = format!(
-        "{}\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(output.status.success(), "{diagnostics}");
-    assert!(diagnostics.contains("probe: passed"), "{diagnostics}");
+impl Fixture {
+    fn new(core_source: &str, python: &str) -> Self {
+        let directory = tempfile::tempdir().expect("fixture directory");
+        let core = directory.path().join("sample-core");
+        std::fs::create_dir_all(core.join("src")).expect("core directory");
+        std::fs::write(core.join("Cargo.toml"), CORE_MANIFEST).expect("core manifest");
+        std::fs::write(core.join("src/lib.rs"), core_source).expect("core source");
+
+        let raw: NewAlefConfig = toml::from_str(&format!(
+            "[workspace]\nlanguages=['python']\n[[crates]]\nname='sample-core'\nsources=['src/lib.rs']\n\
+             [crates.python]\nmodule_name='_sample'\n{python}"
+        ))
+        .expect("configuration");
+        let config = raw.resolve().expect("resolved configuration").remove(0);
+        let api = alef::extract::extractor::extract(&[&core.join("src/lib.rs")], "sample_core", "0.1.0", None)
+            .expect("public extraction");
+        Self { directory, api, config }
+    }
+
+    fn build_and_run(&self, probe: &str) {
+        let Self { directory, api, config } = self;
+        let binding = directory.path().join("sample-py");
+        std::fs::create_dir_all(binding.join("src")).expect("binding directory");
+        let report = validate_api_surface_for_resolved_languages(api, &Default::default(), Some(&[Language::Python]));
+        assert!(!report.has_errors(), "{}", report.format_errors());
+        let mut source = Pyo3Backend
+            .generate_bindings(api, config)
+            .expect("bindings")
+            .into_iter()
+            .find(|file| file.path.ends_with("lib.rs"))
+            .expect("native source")
+            .content;
+        source.push_str(HARNESS);
+        std::fs::write(binding.join("Cargo.toml"), BINDING_MANIFEST).expect("binding manifest");
+        std::fs::write(binding.join("src/lib.rs"), source).expect("binding source");
+        std::fs::write(binding.join("src/probe.py"), probe).expect("probe");
+
+        let mut command = std::process::Command::new("cargo");
+        python_native::configure_python(&mut command);
+        let output = command
+            .args(["test", "--manifest-path"])
+            .arg(binding.join("Cargo.toml"))
+            .args(["--", "--nocapture"])
+            .current_dir(&binding)
+            .env("CARGO_TARGET_DIR", directory.path().join("target"))
+            .env("RUSTC_WRAPPER", "")
+            // The fixture manifest names every dependency any scenario needs, and CI denies warnings. ~keep
+            .env("CARGO_BUILD_WARNINGS", "warn")
+            .output()
+            .expect("cargo");
+        let diagnostics = format!(
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(output.status.success(), "{diagnostics}");
+        assert!(diagnostics.contains("probe: passed"), "{diagnostics}");
+    }
 }
 
 const PLAIN_ENUM_CORE: &str = r#"
@@ -530,4 +549,190 @@ fn borrowed_enum_arguments_build_opaque_values() {
         "send_sync_types=['Detector']\n",
         BORROWED_ENUM_PROBE,
     );
+}
+
+const STUB_SHAPES_CORE: &str = r#"
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Options {
+    pub width: u32,
+}
+
+#[derive(Clone)]
+pub struct Odd {
+    pub property: u32,
+    pub size: u32,
+}
+
+#[derive(Clone)]
+pub struct Size {
+    pub side: u32,
+}
+
+impl Size {
+    pub fn new(side: u32) -> Size {
+        Size { side }
+    }
+}
+
+pub struct Detector {
+    width: u32,
+}
+
+impl Detector {
+    pub fn from_profile(profile: &Options) -> Self {
+        Self { width: profile.width }
+    }
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+}
+
+pub struct Builder {
+    limit: u32,
+}
+
+impl Builder {
+    pub fn new(limit: u32, extra: Option<u32>) -> Self {
+        Self {
+            limit: limit + extra.unwrap_or(0),
+        }
+    }
+    pub fn limit(&self) -> u32 {
+        self.limit
+    }
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind")]
+pub enum Shape {
+    Square { side: u32 },
+    Round(Options),
+}
+
+#[derive(Clone)]
+pub enum Plain {
+    One { key: u64 },
+    Two { key: u64 },
+}
+
+#[derive(Clone, Copy)]
+pub enum Mode {
+    Fast,
+    Slow,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum Failure {
+    #[error("rejected")]
+    Rejected { status: u16 },
+}
+
+impl Failure {
+    pub fn is_transient(&self) -> bool {
+        false
+    }
+}
+
+pub fn run(_options: Options, _odd: Odd, _shape: Shape, _plain: Plain, _mode: Mode) -> Result<(), Failure> {
+    Ok(())
+}
+"#;
+
+/// One statement per line. The type checker must reject, and the module must raise on, exactly the
+/// lines marked `# rejected`.
+const STUB_SHAPES_CONSUMER: &str = r##"import _sample as native
+
+options = native.Options(2)
+assert options.width == 2
+size = native.Size.new(4)
+assert size.side == 4
+native.Size(4)  # rejected
+detector = native.Detector.from_profile(options)
+assert detector.width() == 2
+native.Detector()  # rejected
+assert native.Builder(3, None).limit() == 3
+assert native.Builder(3, 4).limit() == 7
+native.Builder(3)  # rejected
+native.Builder()  # rejected
+shape = native.Shape.square(side=1)
+plain = native.Plain.one(key=1)
+native.Plain()  # rejected
+mode = native.Mode("fast")
+assert mode != native.Mode.SLOW
+info = native.failure_info(ValueError())
+assert info.code == 0
+native.FailureInfo()  # rejected
+error = native.RejectedError("rejected")
+error.status = 1
+"##;
+
+/// Runs each consumer line against the built module and checks which of them raise.
+const STUB_SHAPES_PROBE: &str = r##"
+import sys
+
+sys.modules["_sample"] = native
+scope = {}
+wrong = []
+for number, line in enumerate(CONSUMER.splitlines(), 1):
+    try:
+        exec(line, scope)
+        failed = None
+    except (AttributeError, TypeError) as error:
+        failed = error
+    if (failed is not None) != line.endswith("# rejected"):
+        wrong.append((number, line, failed))
+assert not wrong, wrong
+print("probe: passed", flush=True)
+"##;
+
+/// The consumer lines pyrefly reports against the generated stub must be the marked ones.
+fn assert_type_checker_rejects_marked_lines(fixture: &Fixture) {
+    let checked = fixture.directory.path().join("typed");
+    std::fs::create_dir_all(&checked).expect("type check directory");
+    let stubs = Pyo3Backend
+        .generate_type_stubs(&fixture.api, &fixture.config)
+        .expect("stubs");
+    std::fs::write(checked.join("_sample.pyi"), &stubs[0].content).expect("stub");
+    std::fs::write(checked.join("consumer.py"), STUB_SHAPES_CONSUMER).expect("consumer");
+    std::fs::write(
+        checked.join("pyrefly.toml"),
+        "project-includes=['consumer.py']\nsearch-path=['.']\npreset='strict'\n",
+    )
+    .expect("pyrefly configuration");
+    let output = std::process::Command::new("pyrefly")
+        .args(["check", "--output-format=min-text"])
+        .current_dir(&checked)
+        .output()
+        .expect("pyrefly on PATH");
+    let report = String::from_utf8_lossy(&output.stdout);
+    let mut reported: Vec<usize> = report
+        .lines()
+        .filter(|line| line.starts_with("ERROR "))
+        .map(|line| {
+            let (_, location) = line.split_once("consumer.py:").expect(line);
+            location.split(':').next().and_then(|row| row.parse().ok()).expect(line)
+        })
+        .collect();
+    reported.sort_unstable();
+    reported.dedup();
+    let marked: Vec<usize> = STUB_SHAPES_CONSUMER
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| line.ends_with("# rejected"))
+        .map(|(index, _)| index + 1)
+        .collect();
+    assert_eq!(marked.len(), 6);
+    assert_eq!(reported, marked, "{report}\n{}", stubs[0].content);
+}
+
+#[test]
+#[ignore = "requires Python, pyrefly and cached PyO3 dependencies"]
+fn stubs_reject_exactly_what_the_native_module_rejects() {
+    let mut fixture = Fixture::new(STUB_SHAPES_CORE, "[crates.python.stubs]\noutput='sample'\n");
+    // Service extraction marks the types a registration variant constructs. ~keep
+    let builder = fixture.api.types.iter_mut().find(|typ| typ.name == "Builder");
+    builder.expect("builder").is_variant_wrapper = true;
+    let consumer = format!("CONSUMER = {STUB_SHAPES_CONSUMER:?}\n");
+    fixture.build_and_run(&format!("{consumer}{STUB_SHAPES_PROBE}"));
+    assert_type_checker_rejects_marked_lines(&fixture);
 }

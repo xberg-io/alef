@@ -34,6 +34,16 @@ fn should_emit_method(
         && !crate::codegen::shared::can_auto_delegate(m, opaque_types))
 }
 
+/// Whether [`gen_impl_block_with_renames`] gives the struct a `#[new]` constructor built from its
+/// fields. A static `new` is emitted as `#[staticmethod] pub fn new(...)`, which leaves no room for one.
+pub(crate) fn has_field_constructor(typ: &TypeDef) -> bool {
+    !typ.fields.is_empty()
+        && !typ
+            .methods
+            .iter()
+            .any(|method| method.is_static && method.name == "new")
+}
+
 /// Like `gen_impl_block` but with field renames for keyword escaping in the constructor.
 pub fn gen_impl_block_with_renames(
     typ: &TypeDef,
@@ -57,9 +67,7 @@ pub fn gen_impl_block_with_renames(
     let prefixed_name = format!("{}{}", cfg.type_name_prefix, typ.name);
     let mut out = String::with_capacity(2048);
 
-    // `#[staticmethod] pub fn new(...)` and would conflict with a `#[new]` constructor).
-    let has_explicit_static_new = typ.methods.iter().any(|m| m.is_static && m.name == "new");
-    if !typ.fields.is_empty() && !cfg.skip_impl_constructor && !has_explicit_static_new {
+    if has_field_constructor(typ) && !cfg.skip_impl_constructor {
         out.push_str(&gen_constructor_with_renames(typ, mapper, cfg, field_renames));
         out.push_str("\n\n");
     }

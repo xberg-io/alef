@@ -1,5 +1,6 @@
 use super::{
-    SHADOWABLE_BUILTIN_TYPES, pyi_docstring, python_safe_name, qualify_parameter_type, qualify_shadowed_builtin_types,
+    NOT_CONSTRUCTIBLE_INIT, SHADOWABLE_BUILTIN_TYPES, pyi_docstring, python_safe_name, qualify_parameter_type,
+    qualify_shadowed_builtin_types,
 };
 use crate::backends::pyo3::type_map::python_type;
 use crate::core::ir::{EnumDef, EnumVariant, FieldDef, TypeDef, TypeRef};
@@ -176,6 +177,8 @@ fn gen_data_enum_class_stub(
         lines.push(
             "    def __init__(self, value: dict[str, Any] | str | None = None, **kwargs: Any) -> None: ...".to_string(),
         );
+    } else {
+        lines.push(NOT_CONSTRUCTIBLE_INIT.to_string());
     }
     lines.push("    def __str__(self) -> str: ...".to_string());
     lines.push("    def __repr__(self) -> str: ...".to_string());

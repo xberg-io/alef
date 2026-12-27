@@ -1,4 +1,6 @@
 mod classes;
+#[cfg(test)]
+mod constructibility_tests;
 mod enums;
 mod errors;
 mod functions;
@@ -48,6 +50,10 @@ pub(super) fn pyi_docstring(doc: &str, indent: &str) -> Option<String> {
 pub(super) fn python_safe_name(name: &str) -> String {
     crate::core::keywords::python_ident(name)
 }
+
+/// The `__init__` of a class whose native counterpart has no `#[new]`. Without one a type checker
+/// assumes the class takes no arguments; a `Never` parameter leaves no call that checks. ~keep
+pub(super) const NOT_CONSTRUCTIBLE_INIT: &str = "    def __init__(self, uninstantiable: Never, /) -> None: ...";
 
 /// Check if a parameter name shadows a Python builtin (triggers ruff A002).
 pub fn is_python_builtin_name(name: &str) -> bool {
@@ -434,6 +440,7 @@ pub fn gen_stubs(
             for (field, py_type) in crate::codegen::error_gen::pyo3_error_info_field_specs(error) {
                 info_lines.push(format!("    {field}: {py_type}"));
             }
+            info_lines.push(NOT_CONSTRUCTIBLE_INIT.to_string());
             info_lines.push("".to_string());
             info_lines.push(format!("def {fn_name}(err: Any) -> {struct_name}: ..."));
         }
@@ -506,7 +513,7 @@ pub fn gen_stubs(
     }
 
     let body_joined = body_lines.join("\n");
-    let used_typing: Vec<&str> = [
+    let mut used_typing: Vec<&str> = [
         "Any",
         "AsyncIterator",
         "Iterable",
@@ -518,7 +525,10 @@ pub fn gen_stubs(
     .iter()
     .copied()
     .filter(|name| contains_word(&body_joined, name))
+    // `Never` is also an English word docstrings use, so look for the declaration that needs it.
+    .chain(body_joined.contains(NOT_CONSTRUCTIBLE_INIT).then_some("Never"))
     .collect();
+    used_typing.sort_unstable();
     let mut lines = header_lines;
     if contains_word(&body_joined, "builtins") {
         lines.push("import builtins".to_string());

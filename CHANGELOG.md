@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Breaking** (Python): the stubs no longer let a type checker construct a class the native module cannot (#1294),
+  such as an opaque type built only by a factory, a struct with its own `new`, or a data enum without
+  `Serialize` and `Deserialize`. Its `__init__` takes a `Never` argument, so the call that raised `TypeError` at run
+  time is now a type error. A registration variant type declares the `__init__` it does have.
 - **Breaking** (Python): methods and associated functions returning `Result` raise the typed exception a free
   function raises, not `RuntimeError` (#1291). `except RuntimeError` no longer catches it.
 - A Python function or method returning another crate's error with the same name as one of the source crate's errors

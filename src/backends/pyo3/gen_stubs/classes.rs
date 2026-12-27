@@ -1,13 +1,14 @@
 use super::{
-    OptionsFieldBridges, SHADOWABLE_BUILTIN_TYPES, constructor_param_type, constructor_rust_type_to_python,
-    is_python_builtin_name, pyi_docstring, python_safe_name, qualify_parameter_type, qualify_shadowed_builtin_types,
-    substitute_capsule_type,
+    NOT_CONSTRUCTIBLE_INIT, OptionsFieldBridges, SHADOWABLE_BUILTIN_TYPES, constructor_param_type,
+    constructor_rust_type_to_python, is_python_builtin_name, pyi_docstring, python_safe_name, qualify_parameter_type,
+    qualify_shadowed_builtin_types, substitute_capsule_type,
 };
 use crate::backends::pyo3::type_map::python_type;
+use crate::codegen::generators::methods::has_field_constructor;
 use crate::codegen::shared::binding_fields;
 use crate::core::config::workspace::ClientConstructorConfig;
 use crate::core::config::{Language, ResolvedCrateConfig};
-use crate::core::ir::{ApiSurface, MethodDef, TypeDef, TypeRef};
+use crate::core::ir::{ApiSurface, MethodDef, ParamDef, TypeDef, TypeRef};
 
 /// Builtin type names that a struct field can shadow. When a field is named after one of these
 /// (e.g. a field `bytes`), that name refers to the field variable inside the class body, so any
@@ -56,6 +57,11 @@ pub(super) fn gen_opaque_type_stub(
 ) -> String {
     let mut lines = vec![];
     let shadowed = opaque_shadowed_builtins(typ);
+    // A registration variant's type gets a `#[new]` forwarding to its static `new`.
+    let variant_ctor = typ
+        .is_variant_wrapper
+        .then(|| typ.methods.iter().find(|m| m.name == "new" && m.receiver.is_none()))
+        .flatten();
 
     lines.push(format!("class {}:", typ.name));
 
@@ -83,6 +89,24 @@ pub(super) fn gen_opaque_type_stub(
             wrapped.push_str("    ) -> None: ...");
             lines.push(wrapped);
         }
+    } else if let Some(new) = variant_ctor {
+        // That `#[new]` has no signature defaults, so an optional argument is still required.
+        let init = MethodDef {
+            name: "__init__".to_string(),
+            params: new.params.iter().map(required_nullable).collect(),
+            return_type: TypeRef::Unit,
+            ..Default::default()
+        };
+        lines.push(gen_method_stub(
+            &init,
+            false,
+            capsule_names,
+            None,
+            &std::collections::HashMap::new(),
+            &shadowed,
+        ));
+    } else {
+        lines.push(NOT_CONSTRUCTIBLE_INIT.to_string());
     }
 
     for method in &typ.methods {
@@ -111,11 +135,19 @@ pub(super) fn gen_opaque_type_stub(
         }
     }
 
-    if typ.methods.is_empty() && ctor.is_none() {
-        return format!("class {}: ...", typ.name);
-    }
-
     lines.join("\n")
+}
+
+/// `param` as one the caller must pass, `None` included.
+fn required_nullable(param: &ParamDef) -> ParamDef {
+    let mut required = param.clone();
+    if required.optional {
+        required.optional = false;
+        if !matches!(required.ty, TypeRef::Optional(_)) {
+            required.ty = TypeRef::Optional(Box::new(required.ty));
+        }
+    }
+    required
 }
 
 /// Generate a Python type stub for a struct.
@@ -170,7 +202,11 @@ pub(super) fn gen_type_stub(
         }
     }
 
-    lines.push(gen_type_init_stub(typ, api, config, options_field_bridges));
+    if has_field_constructor(typ) {
+        lines.push(gen_type_init_stub(typ, api, config, options_field_bridges));
+    } else {
+        lines.push(NOT_CONSTRUCTIBLE_INIT.to_string());
+    }
 
     for method in &typ.methods {
         if !method.is_static {
@@ -485,8 +521,8 @@ fn gen_method_stub(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::ir::FieldDef;
     use crate::core::ir::PrimitiveType;
-    use crate::core::ir::{FieldDef, ParamDef};
 
     fn streaming_method(name: &str) -> crate::core::ir::MethodDef {
         crate::core::ir::MethodDef {
